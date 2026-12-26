@@ -4,9 +4,14 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
+#include <utility>
 
 #include "custominsn.hpp"
+#include "missing.hpp"
 #include "strutil.hpp"
+#include "utf16units.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -26,26 +31,6 @@ std::string server_said(std::string_view errors) {
         if (line.starts_with("Error") || line.starts_with("error") || line.starts_with("ERROR") || line.find(" ERROR ") != std::string_view::npos) last = line;
     }
     return last.empty() ? std::string() : " (" + last + ")";
-}
-
-std::string display_name(std::string_view name) {
-    std::string s(name);
-    for (const std::string_view ns : {"std::__1::", "std::__cxx11::", "std::__ndk1::"})
-        for (size_t at; (at = s.find(ns)) != std::string::npos;) s.replace(at, ns.size(), "std::");
-    for (size_t at; (at = s.find("[abi:")) != std::string::npos;) {
-        const size_t end = s.find(']', at);
-        if (end == std::string::npos) break;
-        s.erase(at, end - at + 1);
-    }
-    // (", std::allocator<T>>" after T: the default, left out.)
-    for (size_t at = 0; (at = s.find(", std::allocator<", at)) != std::string::npos;) {
-        size_t i = at + 17;
-        int depth = 1;
-        while (i < s.size() && depth) depth += s[i] == '<' ? 1 : s[i] == '>' ? -1 : 0, ++i;
-        if (depth) break;
-        s.erase(at, i - at);
-    }
-    return s;
 }
 
 std::string why_not(std::string_view m) {
@@ -145,15 +130,41 @@ std::string value_in(const std::string& v, u8 fmt) {
     return out + v.substr(end);
 }
 
+// A type without the const (volatile, restrict) at its end: "Item * const" is "Item *".
+static std::string_view unqualified(std::string_view t) {
+    for (bool more = true; more;) {
+        more = false;
+        while (t.ends_with(' ')) t.remove_suffix(1);
+        for (const std::string_view w : {"__restrict", "restrict", "volatile", "const"})
+            if (t.ends_with(w) && t.size() > w.size())
+                if (const char before = t[t.size() - w.size() - 1]; before == ' ' || before == '*' || before == '&') t.remove_suffix(w.size()), more = true;
+    }
+    return t;
+}
+
+bool pointer_type(std::string_view t) { return unqualified(t).ends_with('*'); }
+
 u64 pointer_value(std::string_view v) {
     while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
-    if (v.starts_with("(")) {  // (a cast before it: a pointer's type ends in '*')
-        const size_t close = v.find(") ");
-        if (close == std::string_view::npos || close == 0 || v[close - 1] != '*') return 0;
+    if (v.starts_with("(")) {  // (a cast before it: to its own ')', a function pointer's type having some inside)
+        size_t close = 0;
+        for (int deep = 0; close < v.size(); ++close)
+            if (v[close] == '(') ++deep;
+            else if (v[close] == ')' && --deep == 0) break;
+        if (close + 1 >= v.size() || v[close + 1] != ' ' || !(pointer_type(v.substr(1, close - 1)) || v.substr(0, close).find("(*") != std::string_view::npos)) return 0;
         v.remove_prefix(close + 2);
     }
     if (!v.starts_with("0x") || v.size() < 3) return 0;
     return address_of(v);
+}
+
+std::string plain_type(std::string t) {
+    for (const std::string_view w : {"const ", "volatile ", "struct ", "class ", "union ", "enum "})
+        for (size_t at; (at = t.find(w)) != std::string::npos && (at == 0 || t[at - 1] == ' ' || t[at - 1] == '<' || t[at - 1] == ',');) t.erase(at, w.size());
+    // (Then from its end, a const after a * as well as one before it: "ring *const *".)
+    std::string_view v = unqualified(t);
+    while (v.ends_with('*') || v.ends_with('&')) v = unqualified(v.substr(0, v.size() - 1));
+    return std::string(str_trim(v, " \t"));
 }
 
 u64 memory_named(std::string_view result, std::string_view reference) {
@@ -295,6 +306,244 @@ std::string expr_at(std::string_view line, size_t at) {
     return std::string(line.substr(start, end - start));
 }
 
+namespace {
+
+// A line of C or C++ with what its strings and characters hold made
+// spaces (their quotes left), its comments too: what is in them is no code.
+std::string code_of(std::string_view line) {
+    std::string out(line);
+    auto blank = [&](size_t from, size_t to) {
+        for (size_t k = from; k < std::min(to, out.size()); ++k) out[k] = ' ';
+    };
+    for (size_t i = 0; i < line.size();) {
+        const char c = line[i];
+        if (line.substr(i).starts_with("//")) {
+            out.resize(i);
+            break;
+        }
+        if (line.substr(i).starts_with("/*")) {
+            const size_t end = line.find("*/", i + 2), to = end == std::string_view::npos ? line.size() : end + 2;
+            blank(i, to);
+            i = to;
+            continue;
+        }
+        if (std::isdigit(static_cast<unsigned char>(c)) || c == '_' || std::isalpha(static_cast<unsigned char>(c))) {
+            const size_t s = i;
+            const bool number = std::isdigit(static_cast<unsigned char>(c)) != 0;
+            while (i < line.size() && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '_' || (number && line[i] == '\'' && i + 1 < line.size() && std::isalnum(static_cast<unsigned char>(line[i + 1]))))) {
+                if (line[i] == '\'') out[i] = '_';  // (1'000: no character begins there)
+                ++i;
+            }
+            // (R"tag(...)tag": to its own end, whatever quotes are in it.)
+            if (!number && line[i - 1] == 'R' && i - s <= 3 && i < line.size() && line[i] == '"') {
+                const size_t open = line.find('(', i);
+                if (open == std::string_view::npos) continue;
+                const std::string close = ")" + std::string(line.substr(i + 1, open - i - 1)) + "\"";
+                const size_t end = line.find(close, open);
+                blank(i + 1, end == std::string_view::npos ? line.size() : end + close.size() - 1);
+                i = end == std::string_view::npos ? line.size() : end + close.size();
+            }
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            size_t end = i + 1;
+            while (end < line.size() && line[end] != c) end += line[end] == '\\' ? 2 : 1;
+            blank(i + 1, end);
+            i = end + 1;
+            continue;
+        }
+        ++i;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::string> line_operands(std::string_view written) {
+    const std::string code = code_of(written);
+    const std::string_view line = code;
+    // (The first = that assigns: not ==, !=, <=, >=; a compound one reads what it writes too.)
+    size_t eq = std::string_view::npos;
+    bool compound = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] != '=') continue;
+        const char before = i ? line[i - 1] : ' ', after = i + 1 < line.size() ? line[i + 1] : ' ';
+        if (after == '=' || before == '=' || before == '!') {
+            ++i;
+            continue;
+        }
+        if ((before == '<' || before == '>') && !(i >= 2 && line[i - 2] == before)) continue;  // (<= and >=, not <<= and >>=)
+        compound = std::string_view("+-*/%&|^<>").find(before) != std::string_view::npos;
+        eq = i;
+        break;
+    }
+    std::string_view rhs = eq == std::string_view::npos ? line : line.substr(eq + 1);
+    std::string lhs;
+    if (compound) {  // (its own name, the left side's last word and members)
+        std::string_view l = line.substr(0, eq - 1);
+        while (!l.empty() && (l.back() == ' ' || l.back() == '<' || l.back() == '>')) l.remove_suffix(1);
+        size_t s = l.size();
+        while (s > 0 && (std::isalnum(static_cast<unsigned char>(l[s - 1])) || l[s - 1] == '_' || l[s - 1] == '.' || l[s - 1] == '>' || l[s - 1] == '-' || l[s - 1] == ']' || l[s - 1] == '[')) --s;
+        lhs = std::string(l.substr(s));
+    }
+    static const std::set<std::string_view> kWords = {
+        "return", "sizeof", "alignof", "int", "unsigned", "signed", "char", "short", "long", "float", "double", "bool", "void", "const", "static",
+        "volatile", "auto", "struct", "class", "enum", "union", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "true",
+        "false", "nullptr", "NULL", "new", "delete", "this", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "size_t", "uint8_t", "uint16_t",
+        "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "static_cast", "reinterpret_cast", "const_cast", "std"};
+    std::vector<std::string> out;
+    if (!lhs.empty()) out.push_back(lhs);
+    for (size_t i = 0; i < rhs.size();) {
+        const unsigned char c = static_cast<unsigned char>(rhs[i]);
+        if (std::isdigit(c)) {  // (a number, its suffix and all)
+            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '.' || rhs[i] == '_')) ++i;
+            continue;
+        }
+        if (c == '"' || c == '\'') {  // (a string or a character)
+            i = std::min(rhs.find(static_cast<char>(c), i + 1), rhs.size() - 1) + 1;
+            continue;
+        }
+        if (!std::isalpha(c) && c != '_') {
+            ++i;
+            continue;
+        }
+        const size_t s = i;
+        auto word = [&] {
+            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '_')) ++i;
+        };
+        word();
+        const std::string first(rhs.substr(s, i - s));
+        // (Its members and elements: . -> and [index].)
+        while (i < rhs.size()) {
+            if (rhs[i] == '.' && i + 1 < rhs.size() && (std::isalpha(static_cast<unsigned char>(rhs[i + 1])) || rhs[i + 1] == '_')) {
+                ++i, word();
+            } else if (rhs.substr(i).starts_with("->")) {
+                i += 2, word();
+            } else if (rhs[i] == '[') {
+                int depth = 0;
+                while (i < rhs.size()) {
+                    depth += rhs[i] == '[' ? 1 : rhs[i] == ']' ? -1 : 0;
+                    ++i;
+                    if (depth == 0) break;
+                }
+            } else {
+                break;
+            }
+        }
+        size_t after = i;
+        while (after < rhs.size() && rhs[after] == ' ') ++after;
+        if (after < rhs.size() && (rhs[after] == '(' || (rhs[after] == ':' && after + 1 < rhs.size() && rhs[after + 1] == ':'))) {
+            if (rhs[after] == ':') i = after + 2;  // (a namespace's or class's name: what follows is)
+            continue;                              // (a call's name)
+        }
+        std::string name(rhs.substr(s, i - s));
+        // (A keyword is none, but for this->size_: a member of this object's.
+        // And what a literal starts with, L"...", is no name.)
+        if (kWords.contains(first) && (first != "this" || !(name.starts_with("this->") || name.starts_with("this.")))) continue;
+        if (i < rhs.size() && (rhs[i] == '"' || rhs[i] == '\'')) continue;
+        std::erase(name, ' ');
+        if (std::ranges::find(out, name) == out.end()) out.push_back(std::move(name));
+    }
+    return out;
+}
+
+RrProgram rr_program(std::string_view ps, const std::function<bool(const std::string&)>& is_file) {
+    RrProgram r;
+    bool first = true;
+    for (size_t nl = ps.find('\n'); nl != std::string_view::npos && nl + 1 < ps.size(); nl = ps.find('\n', nl + 1)) {
+        const std::string_view row = ps.substr(nl + 1, std::min(ps.find('\n', nl + 1), ps.size()) - nl - 1);
+        size_t at = 0;
+        for (int tab = 0; tab < 3 && at != std::string_view::npos; ++tab) at = row.find('\t', tab ? at + 1 : 0);
+        if (at == std::string_view::npos) continue;
+        // (The words are not quoted: the program is as many of them as name a file, else the first.)
+        const std::string_view words = row.substr(at + 1);
+        std::string cmd(words.substr(0, words.find(' ')));
+        for (size_t end = words.size(); end != std::string_view::npos && end > cmd.size(); end = words.rfind(' ', end - 1))
+            if (std::string all(words.substr(0, end)); is_file(all)) {
+                cmd = std::move(all);
+                break;
+            }
+        const std::string_view name = path_base(cmd);
+        const bool runner = name == "ctest" || name == "sh" || name == "bash" || name == "dash" || name == "env";
+        if (r.program.empty() || (runner && first)) r.program = cmd;
+        if (!runner) {
+            if (!first) r.pid = std::string(row.substr(0, row.find('\t')));
+            r.program = cmd;
+            break;
+        }
+        first = false;
+    }
+    return r;
+}
+
+bool listen_address(std::string_view typed, std::string* host, i64* port) {
+    const std::string t = trimmed(typed);
+    *host = "localhost", *port = 5678;
+    if (t.empty()) return true;
+    std::string_view name = t, number;
+    if (t.starts_with('[')) {  // ([::1]:5678: an IPv6 address, its colons its own)
+        const size_t shut = t.find(']');
+        if (shut == std::string::npos || shut < 2) return false;
+        name = std::string_view(t).substr(1, shut - 1), number = std::string_view(t).substr(shut + 1);
+        if (number.empty()) return *host = name, true;
+        if (!number.starts_with(':')) return false;
+        number.remove_prefix(1);
+    } else if (const size_t colon = t.rfind(':'); colon == std::string::npos) {
+        name = {}, number = t;  // (a port alone)
+    } else {
+        name = std::string_view(t).substr(0, colon), number = std::string_view(t).substr(colon + 1);
+        if (name.ends_with(':')) return *host = t, true;  // (::1, bare: an address, no port)
+    }
+    if (number.empty() || number.size() > 5 || !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) return false;
+    *port = std::atoll(std::string(number).c_str());
+    if (!name.empty()) *host = name;
+    return *port > 0 && *port <= 65535;
+}
+
+std::string pyspy_why(std::string_view out, std::string_view host) {
+    std::string_view why = out;
+    while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.remove_suffix(1);
+    if (const size_t nl = why.rfind('\n'); nl != std::string_view::npos) why.remove_prefix(nl + 1);
+    if (why.find("not found") != std::string_view::npos && why.find("py-spy") != std::string_view::npos) return not_installed("py-spy", host);
+    return why.empty() ? std::string("py-spy said nothing") : std::string(why);
+}
+
+bool stop_is_pause(std::string_view reason, std::string_view text) {
+    if (reason == "pause") return true;
+    if (reason == "breakpoint" || reason.ends_with(" breakpoint")) return false;
+    if (reason != "signal" && reason != "exception") return true;
+    return text.empty() || text.find("SIGSTOP") != std::string_view::npos || text.find("SIGINT") != std::string_view::npos || str_lower(text).find("interrupt") != std::string::npos;
+}
+
+void OutputLines::take(std::string_view text, std::vector<std::string>* lines) {
+    auto end = [&] {
+        lines->push_back(std::move(partial));
+        partial.clear();
+    };
+    for (const char ch : text) {
+        if (esc.take(ch) != EscapeScan::kText) continue;
+        if (cr && ch != '\n' && ch != '\r') partial.clear();
+        cr = ch == '\r';
+        if (cr) continue;
+        if (ch == '\n') {
+            end();
+            continue;
+        }
+        partial += ch;
+        if (partial.size() >= kLongest) end();
+    }
+}
+
+std::string completions_share(const std::vector<std::string>& all) {
+    std::string common = all.empty() ? std::string() : all[0];
+    for (const std::string& c : all)
+        while (!c.starts_with(common)) common.pop_back();
+    // (Not half a character: é and è share a byte.)
+    if (!all.empty())
+        while (!common.empty() && common.size() < all[0].size() && is_cont(static_cast<u8>(all[0][common.size()]))) common.pop_back();
+    return common;
+}
+
 std::vector<std::string> completions_of(const std::string& typed, const json::Value& targets, bool commands) {
     // The word being typed, which a completion takes the place of (where the debugger says no other place).
     size_t word = typed.size();
@@ -313,18 +562,19 @@ std::vector<std::string> completions_of(const std::string& typed, const json::Va
             // from 1 never does: that settles it, even for a length of 0
             // (Tab straight after a dot). Else what a completion takes the
             // place of is the start of it ("desc" of "describe"): where
-            // that is so only counted from 0, it is counted from 0.)
-            const i64 start = std::max<i64>(0, t["start"].integer()), length = std::max<i64>(0, t["length"].integer());
-            auto begins = [&](size_t at) {
-                if (at > typed.size()) return false;
-                const std::string_view was = std::string_view(typed).substr(at, static_cast<size_t>(length));
-                return text.starts_with(was);
+            // that is so only counted from 0, it is counted from 0. They
+            // are DAP's columns, UTF-16's units.)
+            const size_t all_units = utf16_units(typed);
+            const size_t start = static_cast<size_t>(std::max<i64>(0, t["start"].integer())), length = static_cast<size_t>(std::max<i64>(0, t["length"].integer()));
+            auto range = [&](size_t from) { return std::pair(utf16_bytes(typed, from), utf16_bytes(typed, std::min(from, all_units) + std::min(length, all_units))); };
+            auto begins = [&](size_t from) {
+                const auto [b, e] = range(from);
+                return from <= all_units && text.starts_with(std::string_view(typed).substr(b, e - b));
             };
-            size_t at = static_cast<size_t>(std::max<i64>(0, start - 1));
-            if (start > 0 && (static_cast<size_t>(start + length) == typed.size() || (!begins(at) && begins(static_cast<size_t>(start))))) at = static_cast<size_t>(start);
-            at = std::min(at, typed.size());
-            const size_t len = std::min<size_t>(static_cast<size_t>(length), typed.size() - at);
-            whole = typed.substr(0, at) + text + typed.substr(at + len);
+            size_t from = start ? start - 1 : 0;
+            if (start > 0 && (start + length == all_units || (!begins(from) && begins(start)))) from = start;
+            const auto [b, e] = range(from);
+            whole = typed.substr(0, b) + text + typed.substr(e);
         } else {
             whole = text.starts_with(typed.substr(word)) ? typed.substr(0, word) + text : typed + text;
         }

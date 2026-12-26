@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <functional>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -53,7 +54,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "loosefile.hpp"
-#include "match.hpp"
+#include "commonregex.hpp"
 #include "missing.hpp"
 #include "notify.hpp"
 #include "remote.hpp"
@@ -83,6 +84,16 @@ void wake() {
 }
 
 std::string task_key(const BuildTask& t) { return t.system + "\t" + t.name; }
+
+// Whether a task builds the project: the Build tab's Build, or make's make
+// (not a Run, nor autotools' Configure). A preset's or another folder's
+// build is named "Build (debug)", "Build (build-asan)": a build all the
+// same. Not one that is a simulation: an HDL folder's make that runs its
+// testbench, whose traced run is no build of what Record or Debug runs, as
+// the Tests tab leaves it out too (apptest.cpp).
+bool builds_project(const BuildTask& b) {
+    return !b.config && b.action.empty() && b.kind != "simulation" && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+}
 
 // A row that is picked: lit as selected while the panel has the keyboard,
 // in the quieter tone of the mouse's while it does not.
@@ -165,7 +176,7 @@ std::string foreign_elf(const std::string& path) {
 // cmake-build-*, builddir, out, Cargo's target) that this machine can run (an executable
 // Mach-O or ELF of its own; no library, and not a test's by its name),
 // three folders in at most. "" when there is none.
-std::string built_program(const std::string& root) {
+std::string built_program(const std::string& root, const std::stop_token& stop = {}) {
     if (root.empty() || is_remote(root)) return {};
     auto runnable = [](const std::string& path, const struct stat& st) {
         if (!S_ISREG(st.st_mode) || !(st.st_mode & S_IXUSR) || st.st_size < 64) return false;
@@ -210,6 +221,7 @@ std::string built_program(const std::string& root) {
     i64 newest = 0;
     std::function<void(const std::string&, int)> walk = [&](const std::string& dir, int depth) {
         for (const FsEntry& e : fs_list(dir)) {
+            if (stop.stop_requested()) return;
             if (skipped(e.name)) continue;
             const std::string path = dir + "/" + e.name;
             if (e.dir) {
@@ -581,7 +593,22 @@ struct Builds::State {
         const std::optional<First> f = std::exchange(first, std::nullopt);
         if (f && f->no) f->no(why);
     }
-    // Last, so that it is joined first, while all it uses is still there.
+    // What the look for the program the build made found (mu), and for what
+    // (program_for and program_gen as it began).
+    struct Made {
+        std::string program, root;
+        u64 gen = 0;
+    };
+    std::optional<Made> made;
+    std::condition_variable made_cv;  // (mu)
+    bool making = false;              // (one is looking)
+    bool program_stale(const std::string& folder) const { return program_for != folder || program_gen != ended || now_ns() - program_at > 3'000'000'000ull; }
+    void program_put(Made m) {
+        program = std::move(m.program), program_for = std::move(m.root), program_gen = m.gen;
+        program_at = now_ns();
+    }
+    // Last, so that they are joined first, while all they use is still there.
+    std::jthread program_worker;
     std::jthread worker;
 };
 
@@ -733,7 +760,7 @@ void Builds::build_follow() {
     u.looking = true;
     u.looking_at = root;
     std::vector<std::string> hidden = host_.script_hidden_builds();
-    u.worker = jthread_start([&u, root, hidden = std::move(hidden)] {
+    u.worker = jthread_start([&u, root, hidden = std::move(hidden)](std::stop_token stop) {
         State::Found f;
         f.root = root;
         // (A folder on another machine read once the connection to it is
@@ -742,7 +769,9 @@ void Builds::build_follow() {
         // configurations, until it was looked at again. One that cannot be
         // made is said by the connection; the folder is looked at again when
         // it comes up: remote_sync.)
-        if (std::string there; is_remote(root)) remote_for(root, &there, kRemoteWaitMs);
+        // (blit closing meanwhile: not waited for.)
+        if (std::string there; is_remote(root)) remote_for(root, &there, kRemoteWaitMs, stop);
+        if (stop.stop_requested()) return;
         f.files = fs_list(root);
         // (The folder's own tasks first, then its run configurations, the first
         // of which is the Run button's.)
@@ -813,6 +842,7 @@ void Builds::build_follow() {
 void Builds::build_sync() {
     State& u = *s_;
     build_first_take();  // (a build that something waited for has ended)
+    if (program_take()) host_.redraw();
     if (!u.opening) {
         service_look();
         watch_look();
@@ -897,7 +927,7 @@ void Builds::build_sync() {
         const bool own = std::ranges::any_of(u.tasks, [&](const BuildTask& t) { return hand(t) && task_key(t) == u.current; });
         if (!own)
             for (const BuildTask& t : f->tasks)
-                if (hand(t) && std::ranges::none_of(u.tasks, [&](const BuildTask& o) { return task_key(o) == task_key(t); })) {
+                if (hand(t) && !(t.foreign && !t.missing.empty()) && std::ranges::none_of(u.tasks, [&](const BuildTask& o) { return task_key(o) == task_key(t); })) {
                     written = task_key(t);
                     break;
                 }
@@ -1034,6 +1064,10 @@ void Builds::run_config_take() {
 // runs it, as F5 has it: the program's folder's, or the project's for a
 // module. False: it is still looked for, and `then` is run once it is known.
 bool Builds::python_put(BuildTask* t, std::function<void()> then) {
+    if (!t->config && !t->python.empty() && (t->system != kLooseSystem || host_.vars().file.ends_with(".py"))) {  // (a finder's: task_command puts it in)
+        std::string python;
+        return host_.python_for(folder_in(s_->root, t->cwd), &python, std::move(then));
+    }
     if (!runs_python(*t)) return true;
     const std::string program = with_vars_plain(t->program, host_.vars());
     const size_t slash = program.rfind('/');
@@ -1099,24 +1133,17 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == c->before || b.system + ": " + b.name == c->before); });
         if (it == u.tasks.end()) return not_begun("No task called " + c->before + " to build before " + what);
         t = &*it;
-    } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
-        // (A preset's or another folder's build is named "Build (debug)",
-        // "Build (build-asan)": a build all the same. The default one first,
-        // else the one the Run button would run: a run or a test that skipped it ran the last binary.
-        // Not one that is a simulation: an HDL folder's make that runs its
-        // testbench, whose traced run is no build of what Record or Debug
-        // runs, as the Tests tab leaves it out too: apptest.cpp.)
-        auto building = [](const BuildTask& b) {
-            return !b.config && b.kind != "simulation" && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
-        };
+    } else {
+        // (The default build first, else the one the Run button would run: a
+        // run or a test that skipped it ran the last binary.)
         for (const BuildTask& b : u.tasks)
-            if (building(b) && b.def) {
+            if (builds_project(b) && b.def) {
                 t = &b;
                 break;
             }
         if (!t)
             for (const BuildTask& b : u.tasks)
-                if (building(b) && task_key(b) == u.current) {
+                if (builds_project(b) && task_key(b) == u.current) {
                     t = &b;
                     break;
                 }
@@ -1316,7 +1343,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         u.first_off("its build was called off");
     }
     std::vector<BuildProblem> carry;
-    if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
+    if (prev && task && !prev->running && prev->key == task_key(*task) && (prev->status >= 0 || prev->stopped))
         for (const BuildProblem& q : u.problems)
             if (!q.path.empty() && q.severity != 1 && std::ranges::any_of(prev->files, [&](const auto& f) { return f.second == q.group; })) carry.push_back(q);
     ++u.opening;
@@ -1469,18 +1496,15 @@ const BuildTask* Builds::board_config_on(const SerialPortId& port) {
 int Builds::default_task() {
     State& u = *s_;
     if (!u.looked && !is_remote(host_.root())) build_settle();
-    auto building = [](const BuildTask& b) {
-        return !b.config && b.action.empty() && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
-    };
     int at = -1;
     for (int pass = 0; pass < 3 && at < 0; ++pass)
         for (size_t i = 0; i < u.tasks.size() && at < 0; ++i) {
             const BuildTask& b = u.tasks[i];
-            if (pass == 0 ? building(b) && b.def : pass == 1 ? building(b) && task_key(b) == u.current : building(b)) at = static_cast<int>(i);
+            if (builds_project(b) && (pass == 0 ? b.def : pass == 1 ? task_key(b) == u.current : true)) at = static_cast<int>(i);
         }
-    if (at < 0) {  // (no build of its own: the Run button's task, when that is no run)
+    if (at < 0) {  // (no build of its own: the Run button's task, when that is no run, nor a simulation)
         for (size_t i = 0; i < u.tasks.size() && at < 0; ++i)
-            if (!u.tasks[i].config && task_key(u.tasks[i]) == u.current) at = static_cast<int>(i);
+            if (!u.tasks[i].config && u.tasks[i].kind != "simulation" && task_key(u.tasks[i]) == u.current) at = static_cast<int>(i);
     }
     return at;
 }
@@ -1711,10 +1735,16 @@ std::string Builds::file_command(const BuildTask& t) const {
 // CMake's build type, target and options as the Build tab has them, in its tasks' commands.
 std::string Builds::task_command(const BuildTask& t) {
     State& u = *s_;
-    if (t.system == kLooseSystem) return file_command(t);
-    if (t.system != "CMake") return t.cmd;
-    const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
-    return t.config ? cmd : cmake_asked(t.cwd.empty() ? u.root : std::string(), cmd);
+    const std::string cmd = t.system == kLooseSystem ? file_command(t) : t.cmd;
+    if (!t.config && !t.python.empty()) {  // (the project's Python, where it is known and is not the one the finder saw)
+        std::string python, host, there;
+        const std::string root = folder_in(u.root, t.cwd);
+        if (!host_.python_for(root, &python, {}) || python.empty() || python == sh_word((split_remote(root, &host, &there) ? there : root) + "/" + t.python)) return cmd;
+        return with_python(cmd, t.python, python);
+    }
+    if (t.system != "CMake") return cmd;
+    const std::string asked = with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
+    return t.config ? asked : cmake_asked(t.cwd.empty() ? u.root : std::string(), asked);
 }
 
 bool Builds::may_run(const BuildTask& t, const std::string& chosen) {
@@ -2160,13 +2190,52 @@ std::string Builds::build_program() {
     // seconds while asked for: a build in a terminal of the user's own.)
     // (The folder worked in, whether or not its tasks have been looked at yet.)
     const std::string root = host_.root();
-    if (u.program_for != root || u.program_gen != u.ended || now_ns() - u.program_at > 3'000'000'000ull) {
-        u.program_at = now_ns();
-        u.program_for = root;
-        u.program_gen = u.ended;
-        u.program = built_program(root);
-    }
+    if (u.program_stale(root)) u.program_put({built_program(root), root, u.ended});
     return u.program;
+}
+
+// The same for what is drawn, which asks for it each frame: looked for on a
+// worker, as a large build folder takes a while to go through, and the last
+// answer given until then. (A new folder's, and after a run, waited for a
+// moment: a small one's is known at once.)
+std::string Builds::build_program_seen() {
+    State& u = *s_;
+    const std::string root = host_.root();
+    if (u.program_stale(root) && !u.making) {
+        const bool first = u.program_for != root || u.program_gen != u.ended;
+        u.making = true;
+        if (u.program_worker.joinable()) u.program_worker.join();  // (it has given its answer)
+        u.program_worker = jthread_start([&u, root, gen = u.ended](std::stop_token stop) {
+            std::string found = built_program(root, stop);
+            {
+                std::lock_guard lock(u.mu);
+                u.made = State::Made{std::move(found), root, gen};
+            }
+            u.made_cv.notify_all();
+            wake();
+        });
+        if (first) {
+            std::unique_lock lock(u.mu);
+            u.made_cv.wait_for(lock, std::chrono::milliseconds(20), [&] { return u.made.has_value(); });
+        }
+        program_take();
+    }
+    return u.program_for == root ? u.program : std::string();
+}
+
+// What that look found, taken in. True: it is another program than before.
+bool Builds::program_take() {
+    State& u = *s_;
+    std::optional<State::Made> m;
+    {
+        std::lock_guard lock(u.mu);
+        m.swap(u.made);
+    }
+    if (!m) return false;
+    u.making = false;
+    const bool other = m->program != u.program || m->root != u.program_for;
+    u.program_put(std::move(*m));
+    return other;
 }
 
 std::string Builds::build_chosen() const { return s_->current; }
@@ -2331,11 +2400,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (r->kind == "simulation") host_.sim_ended(doc, r->dir, r->cmd, r->started_at);
         else if (status == 0 && !r->stopped) host_.bench_ended(doc, r->dir, r->cmd, r->name, r->started_at);
         if (!r->stopped) host_.run_ended(r->dir, r->cmd, r->name, status, r->started_at);
-        {
-            Host::RunOver o{doc, r->name, r->kind, r->cmd, r->dir, {}, status, r->stopped, r->errors, r->warnings, took, r->started_at};
-            if (TermLines lines; host_.term_lines(doc, &lines)) o.log = std::move(lines.text);
-            host_.run_over(o);
-        }
+        run_kept(doc, took);
         // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
         if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || !asic_flow_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
@@ -2357,12 +2422,10 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     if (doc == u.carry_doc && !u.carry.empty()) {  // (the last run's problems in files this one did not compile again: still standing)
         State::Run* r = u.run_of(doc);
         TermLines out;
-        if (r && !r->stopped && host_.term_lines(doc, &out)) {
-            const std::string& text = out.text;
+        if (r && host_.term_lines(doc, &out)) {  // (one stopped too: what it had not come to is as it was)
             std::vector<BuildProblem> kept;
             for (BuildProblem& q : u.carry) {
-                const std::string base = q.path.substr(q.path.find_last_of('/') + 1);
-                if (r->files.contains(q.path) || text.find(base) != std::string::npos) continue;
+                if (r->files.contains(q.path) || output_names_file(out.text, path_base(q.path))) continue;
                 q.group = q.seq = 0;
                 kept.push_back(std::move(q));
             }
@@ -2403,6 +2466,15 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     host_.redraw();
 }
 
+// A run that is over, told to who keeps them (Recent Runs), its output with it.
+void Builds::run_kept(u64 doc, double took) {
+    const State::Run* const r = s_->run_of(doc);
+    if (!r) return;
+    Host::RunOver o{doc, r->name, r->kind, r->cmd, r->dir, {}, r->status, r->stopped, r->errors, r->warnings, took, r->started_at};
+    if (TermLines lines; host_.term_lines(doc, &lines)) o.log = std::move(lines.text);
+    host_.run_over(o);
+}
+
 // A run's tab has closed (forget_doc): it is no run of the tab's now. One
 // still running was hung up on with its tab: it ends here, as Stop ends
 // it, with no exit status to say (BuildDone's -1), and what waited for it
@@ -2415,8 +2487,11 @@ void Builds::build_forget(u64 doc) {
         host_.board_run_ended(doc, false);
         r->running = false;
         r->stopped = true;
+        r->status = -1;
         if (!build_live()) ++u.overs;
-        if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, static_cast<double>(now_ns() - r->started_ns) * 1e-9);
+        const double took = static_cast<double>(now_ns() - r->started_ns) * 1e-9;
+        if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, took);
+        run_kept(doc, took);  // (its tab is still there: its output is read before it goes)
     }
     if (u.first && u.first->doc == doc && !u.first->ended) u.first_off("its build was closed");
     if (u.chain || !u.watched.empty()) wake();
@@ -2913,9 +2988,11 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             if (t.config && !u.environments.list.empty()) u.rows.push_back({kEnvRow, "Environment", 0});  // (the run configurations', chosen here)
             // (What its tasks need that is not there, its SDK: said once,
             // under its heading, in as many lines as it takes; each task
-            // says it again only when it is run.)
+            // says it again only when it is run. Another editor's entries
+            // say each its own on its row.)
             std::string missing;
-            for (size_t j = i; j < u.tasks.size() && u.tasks[j].system == t.system && missing.empty(); ++j) missing = u.tasks[j].missing;
+            for (size_t j = i; j < u.tasks.size() && u.tasks[j].system == t.system && missing.empty(); ++j)
+                if (!u.tasks[j].foreign) missing = u.tasks[j].missing;
             if (!missing.empty()) {
                 for (std::string& line : wrapped(missing, cols > 4 ? cols - 2 : 2)) u.rows.push_back({kNoteRow, std::move(line), 0});
 #if BLIT_DEV
@@ -3033,6 +3110,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
         std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.system == kLooseSystem ? "the one in front, built and run" : t.cmd;
         Ink in = ink::kMuted;
+        if (t.foreign && !t.missing.empty()) after = t.missing;  // (another editor's entry blit does not run, and why)
 
         // (A long task's run whose tab is open says how it goes here too
         // while another run is the last: still running, with its time.)
@@ -3104,7 +3182,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         }
         shown = fit_text(shown, room);
         if (room) put(box, font, y, c + 2, shown, in);
-        if (room && !last && !run) box.code(y, c + 2);  // (its command: in the code font)
+        if (room && !last && !run && !(t.foreign && !t.missing.empty())) box.code(y, c + 2);  // (its command: in the code font)
 #if BLIT_DEV
         u.drawn_rows.push_back(t.name + ": " + after);
         u.drawn_shown.push_back(t.name + ": " + (room ? shown : std::string()));

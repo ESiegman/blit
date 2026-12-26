@@ -317,7 +317,7 @@ void nvidia(const std::string& dir) {
     has("a pair's words", pair->about, "in 2 copies, busy 56% of the time");
     has("the table", p.details, "| GPU 0 | GPU 2 | NVLink \xC3\x97""2 | 50 GB/s | 19.1 MB | 1 | 22% | 20 GB/s (40%) | 20 GB/s (40%) | 19.1 MB |");
     has("where the links are known from", p.details, "The links are from gpu-links.txt.");
-    has("the links' counters", p.details, "| GPU 0 | NVLink TX Bandwidth [Throughput %] | 60 | 80 |");
+    has("the links' counters", p.details, "| GPU 0 | NVLink TX Bandwidth \\[Throughput %\\] | 60 | 80 |");
     // A part of the trace: only what was sent in it.
     p = r.page(1'000'000, 1'500'000);
     has("half of a copy", p.diagrams[0].source, "GPU 0 \xE2\x86\x92 GPU 1: 42.9 MB at 90 GB/s (90%)\"]):::full");

@@ -128,6 +128,21 @@ def test_a_window_on_a_display_of_another_scale(t):
     t.check("the window moved to a display of scale 2: its split drawn again at 2", (b("windowscale:2;frame"), sizes())[1], "zoom +0=15pt/18x36 *+2=17pt/21x41")
 
 
+def test_no_room_at_the_new_scale(t):
+    # Moved to a display so fine that the atlas has no room for its splits'
+    # sizes there: each goes back to the window's, and that is said (kept,
+    # they would be drawn with a font the atlas has nothing of).
+    setup(t)
+    b = t.blit(t.path("work/a.txt"), size="1400x800")
+    far = t.path("work/b.txt")
+    b("open:%s;frame;command:Move the tab to a new window;window:1;windowscale:1;frame" % far)
+    larger = lambda n: ";key:cmd+alt+=" * n + ";frame"
+    b("frame" + larger(2) + ";key:cmd+\\;open:%s;frame" % far + larger(4) + ";key:cmd+\\;open:%s;frame" % far + larger(7))
+    t.check("three splits, each of its own size", b.last("zoomdump"), "zoom +0=13pt/16x31 +2=15pt/9x18 +4=17pt/10x20 *+7=20pt/12x24 fonts 4")
+    out = b("windowscale:6;frame;frame;zoomdump")
+    t.check("no room: said once, each split at the window's size", (sum("No room in the glyph atlas" in l for l in out), out[-1]), (1, "zoom +0=13pt/16x31 +0=13pt/16x31 +0=13pt/16x31 *+0=13pt/16x31 fonts 0"))
+
+
 def test_a_window_of_another_scale_closed(t):
     # Its font goes with it, and the first window draws on (its atlas has no
     # page of that font left).

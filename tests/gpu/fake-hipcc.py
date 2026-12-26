@@ -3,7 +3,8 @@
 words are written to $BLIT_FAKE_HIPCC_LOG; a device-only compile to
 assembly (--cuda-device-only -S) prints isa/kernels.s, made for the source
 it is given, and the resource remarks clang 18 printed for it; an
---offload-arch=native compile fails as clang does on a machine with no GPU.
+--offload-arch=native compile fails as clang does on a machine with no GPU,
+or is for $BLIT_FAKE_NATIVE.
 A source with "// renumbered" in it gets its VGPRs numbered ten higher (the
 same code, other registers), one with "// slower" an s_sleep before each
 s_endpgm."""
@@ -17,7 +18,8 @@ log = os.environ.get("BLIT_FAKE_HIPCC_LOG")
 if log:
     with open(log, "a") as f:
         f.write(" ".join(args) + "\n")
-if "--offload-arch=native" in args:
+native = os.environ.get("BLIT_FAKE_NATIVE")
+if "--offload-arch=native" in args and not native:
     sys.stderr.write("clang++: error: cannot determine amdgcn architecture: amdgpu-arch: no GPU found; consider passing it via '--offload-arch'\n")
     sys.exit(1)
 if "--cuda-device-only" not in args or "-S" not in args:
@@ -30,6 +32,8 @@ with open(source) as f:
     said = f.read()
 with open(os.path.join(here, "isa", "kernels.s")) as f:
     asm = f.read().replace("@DIR@", folder).replace('"kernels.hip"', '"%s"' % os.path.basename(source))
+if native:
+    asm = asm.replace("amdgcn-amd-amdhsa--gfx1100", "amdgcn-amd-amdhsa--" + native)
 if "// renumbered" in said:
     asm = re.sub(r"\bv\[(\d+):(\d+)\]", lambda m: "v[%d:%d]" % (int(m.group(1)) + 10, int(m.group(2)) + 10), asm)
     asm = re.sub(r"(?<![\w.])v(\d+)\b", lambda m: "v%d" % (int(m.group(1)) + 10), asm)

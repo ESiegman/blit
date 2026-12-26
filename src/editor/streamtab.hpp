@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,7 +49,7 @@ struct StreamFrames {
     std::string name;
     std::unique_ptr<FrameDecoder> decoder;  // (null: Lua's)
     std::string pending;                    // (Lua's: what came, not yet given to it)
-    std::vector<FrameRow> rows;             // the frames found, the last kKept
+    std::deque<FrameRow> rows;              // the frames found, the last kKept
     u64 total = 0;                          // (every frame found since the decoder was chosen)
     static constexpr size_t kKept = 20000;
     ~StreamFrames();
@@ -57,6 +58,8 @@ struct StreamFrames {
 // What Return sends: CR (a terminal's own), LF, or both.
 enum class SerialReturn : u8 { kCR, kLF, kCRLF };
 const char* serial_return_name(SerialReturn r);  // "CR", "LF", "CR LF"
+// Text as it goes to a device: each of its line ends (LF, CR LF, CR) as Return is sent.
+std::string stream_lines(std::string_view text, std::string_view ret);
 bool serial_return_parse(std::string_view s, SerialReturn* r);  // "cr", "lf", "crlf", "cr lf" (any case)
 
 // A recogniser of lines (the crash decoder's place, E7: appterm.cpp's
@@ -160,9 +163,13 @@ protected:
     // The stream went, at ns, for `why` (one dim line says so, rewritten as
     // what is waited for changes); `waiting` what the tab waits for.
     void gap_begin(const std::string& why, u64 ns, const std::string& waiting);
+    // Gone while it is gone already (let go of for a flash, or its host lost
+    // with it): the same gap, for that reason now.
     // And it is back: the gap's line says how long it was (true), or
     // there was no gap open and only the waiting line goes (false).
     bool gap_end(u64 ns);
+    // (One gap at a time, always the last event: what is noted while it is
+    // open, or comes late, goes before it.)
     bool gap_open() const { return !events_.empty() && events_.back().kind == kGap && !events_.back().back; }
     // The last event's line, a gap's, with what is waited for ("" when the
     // last is no gap).
@@ -170,8 +177,9 @@ protected:
     void status(const std::string& text);  // (the last line, rewritten as what is waited for changes)
     void status_end(const std::string& last);  // (and that line made `last`, or taken away: "")
     std::string gap_text(const Event& e, const std::string& waiting = {}) const;
-    // A dim line of blit's own among what came (a waiting line taken away
-    // first), kept with it and logged: drawn again with it.
+    // A dim line of blit's own among what came (above a waiting line, or a
+    // gap still open, which stays the last), kept with it and logged: drawn
+    // again with it.
     void note(const std::string& text, u64 ns);
     // What the reader has to say, for notify.
     void say(std::string text, int level) { news_.emplace_back(std::move(text), level); }
@@ -240,6 +248,15 @@ private:
     std::string scratch_;
     // The status line on the tab's last row while the stream is down: the
     // row it starts on, counted as the Term counts lines (~0: none).
+    // The open gap and the waiting line taken away while something is drawn
+    // before them, and put back after it.
+    struct Aside {
+        std::optional<Event> gap;
+        std::string line;
+    };
+    Aside set_aside();
+    void put_back(Aside a);
+    std::string status_text_;  // (the waiting line's, while there is one)
     u64 status_row_ = ~0ull;
 
     FILE* log_ = nullptr;

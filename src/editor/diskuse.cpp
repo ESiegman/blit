@@ -54,6 +54,21 @@ u32 DiskTree::folder_at(std::string_view rel) const {
     return at;
 }
 
+void DiskTree::take_out(u32 n) {
+    if (n == 0 || n >= nodes.size()) return;
+    auto by_size = [&](u32 a, u32 b) {
+        const DiskNode &x = nodes[a], &y = nodes[b];
+        return x.size != y.size ? x.size > y.size : x.name < y.name;
+    };
+    const u64 size = nodes[n].size, files = nodes[n].files;
+    if (!std::erase(nodes[nodes[n].parent].kids, n)) return;  // (out already)
+    for (u32 at = nodes[n].parent;; at = nodes[at].parent) {
+        nodes[at].size -= size, nodes[at].files -= files;
+        if (at == 0) return;
+        std::ranges::sort(nodes[nodes[at].parent].kids, by_size);  // (smaller now: its place among the others)
+    }
+}
+
 std::string DiskTree::path(u32 n) const {
     const std::string r = rel(n);
     return r.empty() ? root : root + (root.ends_with('/') ? "" : "/") + r;

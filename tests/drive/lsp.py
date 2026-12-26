@@ -653,9 +653,12 @@ def test_peek(t):
     # closes it and gives the keyboard back; what is typed there is the file's.
     setup(t)
     e = t.path("proj/e.cpp")
-    t.check("a peek: the definition, in a box inside the split, with the keyboard", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside")
+    t.check("a peek: the definition, in a box inside the split, with the keyboard", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside | under 3")
     t.check("Esc: gone, the keyboard back where it was", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;key:Escape;peekdump;vimdump", e), "NORMAL |  | 3:20 | int three = one + two;")
     t.check("typed in the box: the file's", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;vim:A // seen<Esc>;key:Escape;vim:2G;vimdump", e), "NORMAL |  | 2:22 | int two = one; // seen")
+    lines = "vim:3G;vim:fw;command:Peek the definition;peekdump;vim:O// zero<Esc>;vim:O// less<Esc>;peekdump"
+    t.check("lines added above, in the box: it stays under the line it was asked from", got(t, lines, e), "e.cpp:2 | // less | keyboard | inside | under 5")
+    t.check("and taken out again", got(t, lines + ";vim:2dd;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside | under 3")
 
 
 def test_reference_counts(t):
@@ -1560,6 +1563,24 @@ def test_a_server_that_crashes(t):
     t.check("stopping again and again: held back, said once", got.count("not started again for") == 1 and "5 times in 3 minutes" in got, True)
     t.check("and marked on the status bar", "\u00b7 fakec (stopped)" in got, True)
     t.check("restarted by hand: said", "messagewait:" not in got and "lspdumpwait:" not in got, True)
+
+
+def test_a_server_stopped_by_hand(t):
+    # Stopped from the list, a server stays so, for files opened later too,
+    # until it is started again: from the list, the message or the status bar.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake))
+    t.write(".root", "")
+    t.write("a.cpp", "int main() { WARN }\n")
+    t.write("b.cpp", "int b;\n")
+    choose = "command:Stop or start a language server\u2026;frame;finddump;key:Return;frame;"
+    got = " ;; ".join(t.once("lspwait;frame;" + choose + "messagewait:fakec stopped for;statusdump;open:%s;frame;settle;frame;statusdump;" % t.path("b.cpp")
+                             + "command:Show the language servers;frame;lua:print(blit.text());" + choose + "messagewait:fakec started again;lspdumpwait:fakec", t.path("a.cpp")))
+    t.check("offered, and stopped", "Stop fakec (" in got and "until you start it again" in got, True)
+    t.check("so said on the status bar, for a file opened later too", got.count("\u00b7 fakec (stopped)"), 2)
+    t.check("in the servers' list", "stopped, until you start it again" in got, True)
+    t.check("then offered to start, and started", "Start fakec (" in got and "messagewait:" not in got and "lspdumpwait:" not in got, True)
 
 
 def test_watched_files(t):

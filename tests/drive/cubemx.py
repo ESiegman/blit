@@ -365,3 +365,22 @@ def test_kicad_schematic_shown(t):
         t.check("drawn, as a picture beside it", "board.svg: ready SVG" in got, True)
     else:
         t.check("said: not drawn", "kicad-cli, which draws it, was not found" in got, True)
+
+
+FAKE_KICAD = """#!/bin/sh
+# kicad-cli's: the netlist it made of tests/kicad, and a drawing that fails.
+[ "$3" = netlist ] && exec cp "%s" "$5"
+echo "Failed to plot" >&2
+exit 2
+"""
+
+
+def test_kicad_drawing_that_fails(t):
+    # The drawing alone fails: the parts and nets are kicad-cli's all the
+    # same, and the page says what went wrong with the drawing.
+    p = kicad_project(t)
+    t.write("bin/kicad-cli", FAKE_KICAD % os.path.join(t.here, "kicad", "board.net"), 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    got = "\n".join(run(t, p, "command:Show the schematic (KiCad);settle;frame;docdump:30"))
+    t.check("the parts and nets", "7 parts, 12 nets" in got, True)
+    t.check("the drawing: why not", "Not drawn: kicad-cli could not export the schematic as SVG: Failed to plot" in got and "was not found" not in got, True)

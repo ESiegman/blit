@@ -340,13 +340,18 @@ struct Out {
 
 // ---- Cortex-M's report
 
+// The fault being handled, by its exception's number (0: none).
+u32 cm_exception(const FaultFacts& f) {
+    u64 xpsr = 0;
+    u32 n = reg(f, "xpsr", &xpsr) ? static_cast<u32>(xpsr & 0x1FF) : 0;
+    if (!exception_name(n)) n = f.frames.empty() ? 0 : handler_exception(f.frames[0]);
+    return exception_name(n) ? n : 0;
+}
+
 FaultReport cm_report(const FaultFacts& f, const std::map<u64, SourceFrame>& where) {
     Out o;
-    u64 xpsr = 0;
-    const bool have_xpsr = reg(f, "xpsr", &xpsr);
-    u32 n = have_xpsr ? static_cast<u32>(xpsr & 0x1FF) : 0;
-    if (!exception_name(n)) n = f.frames.empty() ? 0 : handler_exception(f.frames[0]);
-    if (!exception_name(n)) return {};
+    const u32 n = cm_exception(f);
+    if (!n) return {};
     o.r.fault = true;
     const i64 cpuid = word(f.scb, 0);
     const bool status = cpuid >= 0 && fault_cm_has_status(static_cast<u32>(cpuid));
@@ -553,11 +558,15 @@ FaultReport rv_report(const FaultFacts& f, const std::map<u64, SourceFrame>& whe
     o.r.title = what;
     o.add(what, 2);
     o.heading("Trap");
-    o.value("mcause", mcause, std::string(interrupt ? "interrupt " : "exception ") + std::to_string(code) +
+    // (A panic from an interrupt has that interrupt's number there: no
+    // exception's, and no address with it.)
+    const bool pseudo = panic && f.pseudo;
+    if (pseudo) o.value("mcause", mcause, "the interrupt ESP-IDF's panic came from, not an exception");
+    else o.value("mcause", mcause, std::string(interrupt ? "interrupt " : "exception ") + std::to_string(code) +
                                   (!interrupt && rv_exception(code) ? ": " + std::string(rv_exception(code)) : interrupt && rv_interrupt(code) ? ": " + std::string(rv_interrupt(code)) : ""));
     o.value("mepc", mepc, named(where, mepc), mepc);
-    const bool address = !interrupt && rv_address_cause(code);
-    o.value("mtval", mtval, address ? (mtval ? "the address that faulted" : "the address 0, or the core gives none") : code == 2 && !interrupt ? (mtval ? "the instruction's bits" : "an instruction of all zeros, or the core gives none") : "");
+    const bool address = !pseudo && !interrupt && rv_address_cause(code);
+    if (!pseudo) o.value("mtval", mtval, address ? (mtval ? "the address that faulted" : "the address 0, or the core gives none") : code == 2 && !interrupt ? (mtval ? "the instruction's bits" : "an instruction of all zeros, or the core gives none") : "");
     if (mtvec) {
         const std::string handler = named(where, mtvec & ~u64{3});
         o.value("mtvec", mtvec, handler + (handler.empty() ? "" : " ") + ((mtvec & 3) == 1 ? "(vectored)" : "(direct)"));
@@ -572,7 +581,7 @@ FaultReport rv_report(const FaultFacts& f, const std::map<u64, SourceFrame>& whe
     else if (rerun) o.add("  ESP-IDF's panic handler had a breakpoint set at the instruction that faulted and returned to it: the core stopped there.", 4);
     std::string line = what;
     if (address && mtval) line += " at " + hex8(mtval) + " (mtval)";
-    else if (!interrupt && code == 2 && mtval) line += "; instruction " + hex8(mtval);
+    else if (!pseudo && !interrupt && code == 2 && mtval) line += "; instruction " + hex8(mtval);
     line += "; mepc " + hex8(mepc);
     if (const std::string p = place(where, mepc); !p.empty()) line += " in " + p;
     o.r.line = std::move(line);
@@ -749,15 +758,19 @@ std::vector<u64> fault_addresses(const FaultFacts& f) {
 // Cortex-M's cause in a plain sentence: what the program did, from the
 // first status bit that says it (a stack that could not take the frame
 // first: that is usually the stack overflowing, and the bits after it
-// follow from it).
+// follow from it). The bits stay set until the program clears them: only
+// those of the fault being handled count, a HardFault's being any.
 static std::string cm_cause(const FaultFacts& f) {
     const i64 cfsr = word(f.scb, 0x28 / 4), hfsr = word(f.scb, 0x2C / 4), mmfar = word(f.scb, 0x34 / 4), bfar = word(f.scb, 0x38 / 4);
     const i64 cpuid = word(f.scb, 0);
     if (cpuid >= 0 && !fault_cm_has_status(static_cast<u32>(cpuid))) return "A HardFault: this core keeps no record of why, so the stacked PC below is where it happened";
-    if (hfsr >= 0 && (hfsr & 2)) return "A bus error reading the vector table (VTOR, or the table's address, is wrong)";
-    if (f.sfsr > 0) return "A SecureFault: the non-secure code reached secure memory or state it may not";
+    const u32 n = cm_exception(f);
+    const bool hard = n == 3;
+    if (hard && hfsr >= 0 && (hfsr & 2)) return "A bus error reading the vector table (VTOR, or the table's address, is wrong)";
+    if ((hard || n == 7) && f.sfsr > 0) return "A SecureFault: the non-secure code reached secure memory or state it may not";
     if (cfsr < 0) return {};
-    const u32 c = static_cast<u32>(cfsr);
+    // (CFSR: MemManage's in its low byte, BusFault's in the next, UsageFault's above.)
+    const u32 c = static_cast<u32>(cfsr) & (hard ? ~0u : n == 4 ? 0xFFu : n == 5 ? 0xFF00u : n == 6 ? 0xFFFF0000u : 0u);
     const std::string mm_at = (c & (1u << 7)) && mmfar >= 0 ? " at " + hex8(static_cast<u64>(mmfar)) : std::string();
     const std::string bf_at = (c & (1u << 15)) && bfar >= 0 ? " at " + hex8(static_cast<u64>(bfar)) : std::string();
     struct Why {
@@ -792,7 +805,7 @@ static std::string cm_cause(const FaultFacts& f) {
             if (const size_t hole = out.find("{}"); hole != std::string::npos) out.replace(hole, 2, at);
             return out;
         }
-    if (hfsr >= 0 && (hfsr & (1ll << 30))) return "A configurable fault escalated to a HardFault, and its status says no more";
+    if (hard && hfsr >= 0 && (hfsr & (1ll << 30))) return "A configurable fault escalated to a HardFault, and its status says no more";
     return {};
 }
 

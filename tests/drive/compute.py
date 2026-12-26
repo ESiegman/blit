@@ -282,6 +282,20 @@ def test_memory_chart(t):
         t.check(why + ": block 3 as a table", run(t, "tablewait;tabledump:chart", q), "no memory chart: Block 3 as a table: " + why)
 
 
+def test_no_tables(t):
+    # An analysis with a roofline and a memory chart and not one metric: its
+    # pictures, and no block's table asked for.
+    t.init(INIT)
+    p = make_analysis(t.path("pictures.db"))
+    db = sqlite3.connect(p)
+    for table in ("compute_metric_definition", "compute_kernel_metric_value", "compute_workload_metric_value"):
+        db.execute("DELETE FROM " + table)
+    db.commit()
+    db.close()
+    got = run(t, "tablewait;frame;tabledump:blocks;key:Tab;key:j;key:y;key:shift+K;key:t;key:shift+G;key:Return;frame;tabledump", p)
+    t.check("its pictures alone, walked over", [got.split(" ;; ")[0], got.split(" | ")[-1]], ["3 Memory Chart | 4 Roofline", "at the roofline"])
+
+
 def test_schema_2_2(t):
     # (rocprof-compute 3.9.0, ROCm 10.1: schema 2.2.0, no short_name, no
     # memory chart layout, no Percent of Peak stored: worked out from Avg and Peak)
@@ -318,6 +332,19 @@ def test_compared(t):
     one = make_analysis(t.path("alone", "rocprof_compute_vadd.db"))
     said = "No workload to compare vadd with: none other in its database, and no workload folder beside it in " + t.path("alone")
     t.check("one workload and none beside it: nothing to compare with, said", "messagewait:" in run(t, "tablewait;key:b;comparewait;frame;messagewait:%s" % said, one), False)
+
+
+def test_compared_with_a_folder_beside_it(t):
+    # The workload folders beside a database: each one's GPU read from its
+    # sysinfo.csv, a comma in a quoted field and all; and where the
+    # database's own is not among them, said under the list.
+    t.init(INIT)
+    os.makedirs(t.path("b/other/workload"))
+    t.write("b/other/workload/sysinfo.csv", 'workload_name,command,gpu_arch,"gpu_model"\nother,"./a, ""b"", c",gfx942,MI300X\n')
+    p = make_analysis(t.path("b", "rocprof_compute_vadd.db"))
+    got = run(t, "tablewait;key:b;comparewait;frame;finddump;findfoot", p)
+    t.check("the folder, with its GPU; and that this one's own is not there", got,
+            "pick [] (This database's own workload folder is not beside it) 1 : >other \u00b7 gfx942 ;; This database's own workload folder is not beside it")
 
 
 def test_tables_and_sql(t):

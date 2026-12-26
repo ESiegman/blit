@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -392,7 +393,7 @@ def test_plots_tab(t):
         t.skip("no python3")
     t.write("p/PIL/__init__.py", "")
     t.write("p/PIL/ImageShow.py", "viewers = []\nclass Viewer:\n    pass\ndef register(v, order=1):\n    viewers.insert(0, v)\n")
-    t.write("p/PIL/Image.py", "import base64\nclass Image:\n    def save(self, f, format=None):\n        f.write(base64.b64decode(%r))\n    def show(self, title=None):\n        from PIL import ImageShow\n        ImageShow.viewers[0]().show(self, title=title)\n" % __import__("base64").b64encode(PNG).decode())
+    t.write("p/PIL/Image.py", "import base64\ndef getmodebase(mode):\n    return 'RGB' if mode == 'CMYK' else 'L'\nclass Image:\n    mode = 'CMYK'\n    def convert(self, mode):\n        to = Image()\n        to.mode = mode\n        return to\n    def save(self, f, format=None):\n        if self.mode != 'RGB':\n            raise OSError('cannot write mode ' + self.mode + ' as PNG')\n        f.write(base64.b64decode(%r))\n    def show(self, title=None):\n        from PIL import ImageShow\n        ImageShow.viewers[0]().show(self, title=title)\n" % __import__("base64").b64encode(PNG).decode())
     t.write("p/cv2.py", "class _B(bytes):\n    def tobytes(self):\n        return bytes(self)\nimport base64\ndef imencode(ext, image):\n    return True, _B(base64.b64decode(%r))\ndef imshow(name, image):\n    raise SystemExit('a window of its own')\ndef waitKey(ms=0):\n    raise SystemExit('waited')\n" % __import__("base64").b64encode(PNG).decode())
     t.write("p/show.py", "from PIL import Image\nImage.Image().show(title='pillow')\nimport cv2\ncv2.imshow('frame', None)\ncv2.waitKey(0)\nimport blit_mpl\nblit_mpl.send_png(%r, 'own')\nprint('done')\n" % PNG)
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
@@ -412,6 +413,114 @@ def test_plots_tab(t):
     import glob
     t.check("(the figures Python wrote, for blit to take: two left once x dropped one)", len(glob.glob(t.path("cache/plots/*/*.png"))), 2)
 
+
+
+def test_what_blit_mpl_says(t):
+    # blit_mpl on its own, as blit writes it, over stand-ins for the little of
+    # matplotlib it is built on: whether the script waits at its end is as its
+    # last show() asks, and what of an axes is told as points.
+    import json
+    import shutil
+    import subprocess
+    py = shutil.which("python3")
+    if not py:
+        t.skip("no python3")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    t.once("frame", t.write("x.txt", "x\n"))
+    if not os.path.exists(t.path("cache/python/blit_mpl.py")):
+        t.once("term:%s;frame" % t.path(""), t.path("x.txt"))
+    for name, text in (("__init__", ""), ("backends/__init__", ""), ("backends/backend_agg", "class FigureCanvasAgg:\n    pass\n"),
+                       ("_pylab_helpers", "class Gcf:\n    get_all_fig_managers = destroy_all = staticmethod(lambda: [])\n"),
+                       ("backend_bases", "class FigureManagerBase:\n    pass\nclass _Backend:\n    export = staticmethod(lambda c: c)\n")):
+        t.write("lib/matplotlib/%s.py" % name, text)
+    t.write("said.py", """import json
+import blit_mpl as m
+waits = []
+for a, k in (((), {}), ((), {"block": False}), ((), {}), ((False,), {}), ((), {"block": True})):
+    m._BackendBlit.show(*a, **k)
+    waits.append(m._wait_at_end)
+class Offsets:
+    def __init__(self, data): self.data = data
+    def contains_branch(self, other): return self.data
+class XY(list):
+    def __getitem__(self, at): return [p[at[1]] for p in self]
+class Drawn:
+    def __init__(self, label, xy, data=True): self.label, self.xy, self.data = label, XY(xy), data
+    def get_label(self): return self.label
+    def get_offsets(self): return self.xy
+    get_xydata = get_offsets
+    def get_offset_transform(self): return Offsets(self.data)
+class Axes:
+    name, transData = "rectilinear", None
+    collections = [Drawn("area", [(0, 0)], False), Drawn("dots", [(0, 0), (1, 2)])]
+    def get_lines(self): return [Drawn("line", [(3, 4)])]
+class Figure:
+    def get_axes(self): return [Axes()]
+print(json.dumps([waits, m._series_of(Figure())]))
+""")
+    env = dict(os.environ, PYTHONPATH=t.path("cache/python") + os.pathsep + t.path("lib"), PYTHONDONTWRITEBYTECODE="1")
+    ran = subprocess.run([py, "-S", t.path("said.py")], env=env, capture_output=True, text=True)
+    waits, series = json.loads(ran.stdout) if ran.returncode == 0 else (ran.stderr, "")
+    t.check("the last show() says whether its end waits", waits, [True, False, True, False, True])
+    t.check("fill_between's area is no point at 0, 0; a scatter's are", series, "0\tline\t3.0\t4.0\n0\tdots\t0.0,1.0\t0.0,2.0\n")
+
+
+def grey_png(w, h):
+    import struct
+    import zlib
+
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\x80" * w) * h)) + chunk(b"IEND", b"")
+
+
+def test_a_drag_and_a_new_figure(t):
+    # Figures put in the folder as blit_mpl does. Brushed: a gap in the line
+    # (NaN) is no point. A figure that comes while one is dragged ends the drag.
+    import glob
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    b = t.blit(t.write("x.txt", "x\n"), size="1400x800")
+    try:
+        b("term:%s;frame;settle" % t.path(""))
+        folder = (glob.glob(t.path("cache/plots/*/")) + [""])[0]
+
+        def put(name, lim):
+            with open(folder + name + ".axes", "w") as f:
+                f.write("0 0 0 600 300 %s linear linear\n" % lim)
+            with open(folder + name + ".data", "w") as f:
+                f.write("0\tLine 1\t1.0,2.0,3.0\t1.0,nan,3.0\n")
+            with open(folder + name + ".title", "w") as f:
+                f.write(name[-1])
+            with open(folder + name + ".part", "wb") as f:
+                f.write(grey_png(600, 300))
+            os.rename(folder + name + ".part", folder + name + ".png")
+        pid = os.getpid()
+        put("1-%d-1" % pid, "0 4 0 4")
+        b("plotswait:1;frame;settle;frame")
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.4 ", b.last("plotsaxes"))
+        t.check("its axes, where drawn", bool(m), True)
+        if not m:
+            return
+        x0, y0, x1, y1 = (int(g) for g in m.groups())
+        out = b("click:%d,%d,shift;drag:%d,%d,shift;release;frame" % (x0 + 2, y0 + 2, x1 - 2, y1 - 2))
+        t.check("brushed: the two points there are", [l for l in out if "brushed" in l], ["blit: 2 points brushed: copied, x and y a line each"])
+        xm, ym = (x0 + x1) // 2, (y0 + y1) // 2
+
+        # (Within one script, for the button to stay held: the new figure is put there once the first is asked for its limits.)
+        def come():
+            for _ in range(200):
+                if os.path.exists(folder + "1-%d-1.in" % pid):
+                    return put("2-%d-2" % pid, "10 20 10 20")
+                time.sleep(0.05)
+        coming = threading.Thread(target=come)
+        coming.start()
+        got = b.last("click:%d,%d;drag:%d,%d;drag:%d,%d;plotswait:2;frame;settle;frame;drag:%d,%d;drag:%d,%d;plotsaxes" % (xm, ym, xm + 20, ym, xm + 40, ym, xm + 60, ym, xm + 80, ym))
+        coming.join()
+        t.check("(dragged: its limits asked for)", os.path.exists(folder + "1-%d-1.in" % pid), True)
+        t.check("the new figure's limits as they came", " x 10..20 y 10..20" in got or got, True)
+        t.check("nothing asked of it", os.path.exists(folder + "2-%d-2.in" % pid), False)
+    finally:
+        b.close()
 
 
 def test_a_live_figure(t):

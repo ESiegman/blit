@@ -151,10 +151,37 @@ def test_a_range_as_a_profile(t):
     t.check("z: the window the range", got[2].strip(), "0 ns – 2.52 ms (2.64 ms shown)")
 
 
+def test_a_range_by_the_mouse(t):
+    # A drag over the tracks makes the range v does; a click lets it go; over
+    # the map of the whole trace it moves the window.
+    setup(t)
+    b = t.blit(size="1400x900")
+    b("workdir:%s;frame;command:Open a trace\u2026;key:ctrl+U;text:%s;key:Return;tracewait;frame" % (t.path("proj"), t.path("proj/run_results.db")))
+    head = lambda s: [l for l in b("%s;frame;tracedump" % s) if " shown)" in l][-1]
+    # (Rows and columns of the tab: the main thread's track is the sixth row.)
+    t.check("a press alone: no range", "range" in head("click:@5,45;release"), False)
+    made = head("click:@5,45;drag:@5,49;drag:@8,60;release")
+    t.check("dragged: a range", "range " in made, True)
+    t.check("let go: the mouse moving on leaves it", head("mouse:@5,70"), made)
+    t.check("dragged the other way, past the tracks: from their start", "range 0 ns" in head("click:@5,45;drag:@5,1;release"), True)
+    t.check("a click lets it go", "range" in head("click:@5,50;release"), False)
+    t.check("one made with v: a click moves its end", "range " in head("key:v;click:@5,60;release"), True)
+    at = head("key:v;key:Home;key:w;key:f;key:z;click:@2,40")
+    t.check("over the map: the window moves, no range", (head("drag:@2,60;release") != at, "range" in head("frame")), (True, False))
+    b.close()
+
+
 def test_find_and_fold(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:/;text:scale;key:Return;frame;tracedump:status")
     t.check("/: the first span named like it", got[-1].split(" · ")[0:3], ["scale", "1.9 ms", "at 6.1 ms"])
+    got = opened(t, t.path("proj/run_results.db"), "key:/;text:4 mb;key:Return;frame;tracedump;tracedump:status")
+    t.check("a value of its fields", (got[-1].split(" · ")[0], got[2].strip().split("   ")[-1]), ("Host to device 4 MB", "/4 mb: 1 span"))
+    t.write("proj/placed.json", json.dumps({"traceEvents": [
+        {"ph": "X", "pid": 1, "tid": 1, "ts": 10 * i, "dur": 5, "name": n, "args": {"file": "src/%s.c" % n, "line": i + 1, "bytes": 512 * i}} for i, n in enumerate(["load", "scale", "store"])]}))
+    got = opened(t, t.path("proj/placed.json"), "key:/;text:SCALE.C:2;key:Return;frame;tracedump;tracedump:status;key:Escape;key:/;text:1024;key:Return;frame;tracedump:status;key:Escape;key:/;text:nowhere;key:Return;frame;toastdump")
+    t.check("its source, a number in its fields", (got[2].strip().split("   ")[-1], got[-4].split(" · ")[0], got[-3].split(" · ")[0]), ("/SCALE.C:2: 1 span", "scale", "store"))
+    t.check("nothing: said", 'No span has "nowhere" in its name, fields or source' in got[-1], True)
     got = opened(t, t.path("proj/run_results.db"), "key:space;frame;tracedump")
     t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 1 · AMD In", "Queue 0"])
     got = opened(t, t.path("proj/run_results.db"), "key:x;frame;tracedump")
@@ -436,7 +463,7 @@ def test_rocprof_csv_ranks(t):
     t.check("the tab named for the file opened", got[0], "Trace: 4100_kernel_trace.csv")
     t.check("the heading: two processes", "2 processes" in got[1] and "rocprofv3 CSV" in got[1], True)
     labels = [label(l) for l in got[5:] if label(l)]
-    for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "GPU 2 queue 1", "GPU 3 queue 1"):
+    for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "▾ GPU 2", "▾ GPU 3", "Queue 1"):
         t.check("a track: " + want, any(l.startswith(want[:16]) for l in labels), True)
     t.check("the collectives first", labels[0].startswith("▾ RCCL collectiv"), True)
     got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;settle;frame;diagramwait;diagramtab")

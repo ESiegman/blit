@@ -21,44 +21,6 @@ constexpr size_t kMostBoxes = 1000, kMostRelations = 2000, kMostMembers = 20000;
 
 // ---------------------------------------------------------------- shared
 
-// Colours a style says (fill:#f9f,stroke:#333,color:#fff,stroke-width:2px).
-struct Paint {
-    DiagramColour fill, stroke, text;
-    float width = -1;  // Mermaid's pixels (at 16 pixel text)
-    void over(const Paint& o) {
-        if (!o.fill.none()) fill = o.fill;
-        if (!o.stroke.none()) stroke = o.stroke;
-        if (!o.text.none()) text = o.text;
-        if (o.width >= 0) width = o.width;
-    }
-};
-
-Paint parse_paint(std::string_view css) {
-    Paint p;
-    size_t at = 0;
-    int depth = 0;
-    for (size_t i = 0; i <= css.size(); ++i) {
-        if (i < css.size() && css[i] == '(') ++depth;
-        if (i < css.size() && css[i] == ')') --depth;
-        if (i < css.size() && !((css[i] == ',' || css[i] == ';') && depth <= 0)) continue;
-        const std::string_view part = css.substr(at, i - at);
-        at = i + 1;
-        const size_t colon = part.find(':');
-        if (colon == std::string_view::npos) continue;
-        const std::string key = str_lower(diagram_trim(part.substr(0, colon)));
-        std::string_view value = diagram_trim(part.substr(colon + 1));
-        if (value.ends_with("!important")) value = diagram_trim(value.substr(0, value.size() - 10));
-        if (key == "fill" || key == "background" || key == "background-color") diagram_colour(value, &p.fill);
-        else if (key == "stroke" || key == "border-color") diagram_colour(value, &p.stroke);
-        else if (key == "color") diagram_colour(value, &p.text);
-        else if (key == "stroke-width" || key == "border-width") {
-            const float v = std::strtof(std::string(value).c_str(), nullptr);
-            if (v >= 0 && v < 100) p.width = v;
-        }
-    }
-    return p;
-}
-
 // The words of a statement: split at spaces, a "quoted" part one word
 // (its quotes kept).
 std::vector<std::string> words(std::string_view s) {
@@ -115,36 +77,17 @@ size_t label_colon(std::string_view s) {
     return std::string_view::npos;
 }
 
-// The tones everything is drawn in (as flowcharts' are).
-struct Ink {
-    DiagramColour fill, head, stroke, rule, text, quiet, key, edge, label_fill, cluster_fill, cluster_stroke, note_fill, note_stroke, row_odd, row_even, bg;
+// The tones everything is drawn in: flowcharts', and an entity's rows and keys.
+struct Ink : DiagramTones {
+    DiagramColour key, row_odd, row_even;
+    Ink() = default;
+    explicit Ink(const DiagramPalette& p) : DiagramTones(p) {
+        const bool dark = p.dark();
+        key = p.tone(kMdAccent, dark ? 0.95f : 1);
+        row_odd = p.tone(kMdBorder, dark ? 0.1f : 0.05f);
+        row_even = p.tone(kMdBorder, dark ? 0.15f : 0.1f);
+    }
 };
-Ink inks(const DiagramPalette& p) {
-    const bool dark = p.dark();
-    Ink k;
-    k.fill = p.tone(kMdBorder, dark ? 0.17f : 0.11f);
-    k.head = p.tone(kMdBorder, dark ? 0.3f : 0.22f);
-    k.stroke = p.tone(kMdBorder, dark ? 0.8f : 0.75f);
-    k.rule = p.tone(kMdBorder, dark ? 0.45f : 0.4f);
-    k.text = p.of(kMdText);
-    k.quiet = p.tone(kMdText, dark ? 0.68f : 0.72f);
-    k.key = p.tone(kMdAccent, dark ? 0.95f : 1);
-    k.edge = p.tone(kMdText, dark ? 0.55f : 0.6f);
-    k.label_fill = p.tone(kMdText, dark ? 0.12f : 0.08f);
-    k.cluster_fill = p.tone(kMdAccent, dark ? 0.06f : 0.045f);
-    k.cluster_stroke = p.tone(kMdAccent, dark ? 0.4f : 0.45f);
-    k.note_fill = p.tone(kMdSlice1, dark ? 0.2f : 0.16f);
-    k.note_stroke = p.tone(kMdSlice1, 0.7f);
-    k.row_odd = p.tone(kMdBorder, dark ? 0.1f : 0.05f);
-    k.row_even = p.tone(kMdBorder, dark ? 0.15f : 0.1f);
-    k.bg = {p.bg[0], p.bg[1], p.bg[2], 1};
-    return k;
-}
-
-DiagramColour readable_on(DiagramColour fill, const DiagramPalette& p) {
-    if (fill.none() || fill.a < 0.5f) return p.of(kMdText);
-    return diagram_ink_on(fill);
-}
 
 // A line of text, its baseline's left end at (x, y) (align 1: centred on x).
 void say(Drawing& d, std::string_view s, float x, float y, float size, DiagramColour c, const DiagramFont& font, int align, bool bold, bool italic = false) {
@@ -486,9 +429,16 @@ void draw_note(Drawing& d, const Look& k, const LayeredGraph& lg, const LayeredG
     text_block(d, k, lines, n.x, n.y, k.ink.text, false);
 }
 
+// The dashes a style says, in points.
+std::vector<float> dashes(const DiagramCss& css, float u) {
+    std::vector<float> out = css.dash;
+    for (float& v : out) v *= u;
+    return out;
+}
+
 // A box with its top part (its name) in a stronger tone: the box, the
 // band, then the outline over both.
-void draw_box(Drawing& d, float x, float y, float w, float h, float head, float r, DiagramColour fill, DiagramColour band, DiagramColour stroke, float width) {
+void draw_box(Drawing& d, float x, float y, float w, float h, float head, float r, DiagramColour fill, DiagramColour band, DiagramColour stroke, float width, std::vector<float> dash) {
     RasterPath body;
     body.rect(x, y, w, h, r);
     d.shape(std::move(body), fill);
@@ -503,7 +453,7 @@ void draw_box(Drawing& d, float x, float y, float w, float h, float head, float 
     }
     RasterPath outline;
     outline.rect(x, y, w, h, r);
-    d.shape(std::move(outline), {}, stroke, width);
+    d.shape(std::move(outline), {}, stroke, width, std::move(dash));
 }
 
 // Ends that share a side of a box, kept apart: by `gap` at least, and by
@@ -854,7 +804,7 @@ struct Class {
     bool said = false;  // (members as another language says them: no empty part for methods it has none of)
     int ns = -1;
     std::vector<std::string> css;
-    Paint paint;
+    DiagramCss paint;
 };
 
 struct Note {
@@ -870,8 +820,8 @@ struct ClassModel {
     std::vector<Note> notes;
     std::vector<LayeredGraph::Cluster> spaces;  // namespaces
     std::map<std::string, int> space_ids;
-    std::map<std::string, Paint> defs;
-    std::vector<std::pair<std::string, Paint>> styles;
+    std::map<std::string, DiagramCss> defs;
+    std::vector<std::pair<std::string, DiagramCss>> styles;
     char dir = 'D';
 };
 
@@ -1093,36 +1043,23 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
             continue;
         }
         if (l.starts_with("classdef ")) {
-            const std::vector<std::string> w = words(s.substr(9));
-            if (w.size() < 2) return fail("a classDef wants a name and a style");
-            const Paint p = parse_paint(diagram_trim(s.substr(9 + s.substr(9).find(w[0]) + w[0].size())));
-            size_t at = 0;
-            const std::string& names = w[0];
-            for (size_t i = 0; i <= names.size(); ++i)
-                if (i == names.size() || names[i] == ',') {
-                    m.defs[std::string(diagram_trim(std::string_view(names).substr(at, i - at)))] = p;
-                    at = i + 1;
-                }
+            std::vector<std::string> names;
+            DiagramCss css;
+            if (!diagram_css_line(s.substr(9), &names, &css)) return fail("a classDef wants a name and a style");
+            for (const std::string& n : names) m.defs[n] = css;
             continue;
         }
         if (l.starts_with("cssclass ")) {
             const std::vector<std::string> w = words(s.substr(9));
             if (w.size() < 2) return fail("a cssClass wants classes and a name");
-            std::vector<std::string> who;
-            const std::string list = unquote(w[0]);
-            size_t at = 0;
-            for (size_t i = 0; i <= list.size(); ++i)
-                if (i == list.size() || list[i] == ',') {
-                    who.emplace_back(diagram_trim(std::string_view(list).substr(at, i - at)));
-                    at = i + 1;
-                }
-            css_of.push_back({who, w[1]});
+            css_of.push_back({diagram_names(unquote(w[0])), w[1]});
             continue;
         }
         if (l.starts_with("style ")) {
-            const std::vector<std::string> w = words(s.substr(6));
-            if (w.size() < 2) return fail("a style wants a class and a style");
-            m.styles.push_back({w[0], parse_paint(diagram_trim(s.substr(6 + s.substr(6).find(w[0]) + w[0].size())))});
+            std::vector<std::string> who;
+            DiagramCss css;
+            if (!diagram_css_line(s.substr(6), &who, &css)) return fail("a style wants a class and a style");
+            for (std::string& id : who) m.styles.push_back({std::move(id), css});
             continue;
         }
         // A relation: A "1" <|-- "many" B : label
@@ -1179,7 +1116,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
             if (const auto it = m.ids.find(id); it != m.ids.end()) m.classes[static_cast<size_t>(it->second)].css.push_back(name);
     const auto def = m.defs.find("default");
     for (Class& c : m.classes) {
-        Paint p;
+        DiagramCss p;
         if (def != m.defs.end()) p.over(def->second);
         for (const std::string& n : c.css)
             if (const auto it = m.defs.find(n); it != m.defs.end()) p.over(it->second);
@@ -1214,7 +1151,7 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
     const DiagramFont& font = *style.font;
     Look k;
     k.style = &style;
-    k.ink = inks(style.palette);
+    k.ink = Ink(style.palette);
     k.u = style.unit(), k.size = style.size, k.line = font.line(style.size);
     k.stroke_w = 1.3f * k.u, k.edge_w = 1.4f * k.u;
     const float u = k.u, size = k.size, line = k.line;
@@ -1329,9 +1266,9 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
         const DiagramColour fill = !c.paint.fill.none() ? c.paint.fill : k.ink.fill;
         const DiagramColour band = !c.paint.fill.none() ? DiagramColour{} : k.ink.head;
         const DiagramColour stroke = !c.paint.stroke.none() ? c.paint.stroke : k.ink.stroke;
-        const DiagramColour tc = !c.paint.text.none() ? c.paint.text : !c.paint.fill.none() ? readable_on(c.paint.fill, style.palette) : k.ink.text;
+        const DiagramColour tc = !c.paint.text.none() ? c.paint.text : !c.paint.fill.none() ? diagram_ink_on(c.paint.fill, style.palette) : k.ink.text;
         const float sw = c.paint.width >= 0 ? c.paint.width * u : k.stroke_w;
-        draw_box(d, x, y, n.w, n.h, b.head, 4 * u, fill, band, stroke, sw);
+        draw_box(d, x, y, n.w, n.h, b.head, 4 * u, fill, band, stroke, sw, dashes(c.paint, u));
         // Its name, under its annotations.
         float base = y + py + (note_line - font.ascent(note_size) - font.descent(note_size)) / 2 + font.ascent(note_size);
         for (const std::string& t : b.notes) {
@@ -1395,15 +1332,15 @@ struct Entity {
     std::string id, label;
     std::vector<Attr> attrs;
     std::vector<std::string> css;
-    Paint paint;
+    DiagramCss paint;
 };
 
 struct ErModel {
     std::vector<Entity> ents;
     std::map<std::string, int> ids;
     std::vector<Relation> rels;
-    std::map<std::string, Paint> defs;
-    std::vector<std::pair<std::string, Paint>> styles;
+    std::map<std::string, DiagramCss> defs;
+    std::vector<std::pair<std::string, DiagramCss>> styles;
     char dir = 'D';
 };
 
@@ -1490,33 +1427,25 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
         }
         if (keyword(l, "acctitle") || keyword(l, "accdescr") || l.starts_with("title ") || l.starts_with("click ")) continue;
         if (l.starts_with("classdef ")) {
-            const std::vector<std::string> w = words(s.substr(9));
-            if (w.size() < 2) return fail("a classDef wants a name and a style");
-            const Paint p = parse_paint(diagram_trim(s.substr(9 + s.substr(9).find(w[0]) + w[0].size())));
-            size_t at = 0;
-            for (size_t i = 0; i <= w[0].size(); ++i)
-                if (i == w[0].size() || w[0][i] == ',') {
-                    m.defs[std::string(diagram_trim(std::string_view(w[0]).substr(at, i - at)))] = p;
-                    at = i + 1;
-                }
+            std::vector<std::string> names;
+            DiagramCss css;
+            if (!diagram_css_line(s.substr(9), &names, &css)) return fail("a classDef wants a name and a style");
+            for (const std::string& n : names) m.defs[n] = css;
             continue;
         }
         if (l.starts_with("class ")) {
             const std::vector<std::string> w = words(s.substr(6));
             if (w.size() < 2) return fail("a class wants entities and a name");
-            std::vector<std::string> who;
-            for (size_t at = 0; at <= w[0].size();) {
-                const size_t comma = std::min(find_bare(w[0], ',', at), w[0].size());
-                who.push_back(unquote(std::string_view(w[0]).substr(at, comma - at)));
-                at = comma + 1;
-            }
-            css_of.push_back({who, w[1]});
+            std::vector<std::string> who = diagram_names(w[0]);
+            for (std::string& id : who) id = unquote(id);
+            css_of.push_back({std::move(who), w[1]});
             continue;
         }
         if (l.starts_with("style ")) {
-            const std::vector<std::string> w = words(s.substr(6));
-            if (w.size() < 2) return fail("a style wants an entity and a style");
-            m.styles.push_back({unquote(w[0]), parse_paint(diagram_trim(s.substr(6 + s.substr(6).find(w[0]) + w[0].size())))});
+            std::vector<std::string> who;
+            DiagramCss css;
+            if (!diagram_css_line(s.substr(6), &who, &css)) return fail("a style wants an entity and a style");
+            for (const std::string& id : who) m.styles.push_back({unquote(id), css});
             continue;
         }
         // An entity's attributes: NAME { ... }
@@ -1575,7 +1504,7 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
             if (const auto it = m.ids.find(id); it != m.ids.end()) m.ents[static_cast<size_t>(it->second)].css.push_back(name);
     const auto def = m.defs.find("default");
     for (Entity& e : m.ents) {
-        Paint p;
+        DiagramCss p;
         if (def != m.defs.end()) p.over(def->second);
         for (const std::string& n : e.css)
             if (const auto it = m.defs.find(n); it != m.defs.end()) p.over(it->second);
@@ -1606,7 +1535,7 @@ bool erdiagram(const std::vector<std::string>& st, const DiagramStyle& style, Dr
     const DiagramFont& font = *style.font;
     Look k;
     k.style = &style;
-    k.ink = inks(style.palette);
+    k.ink = Ink(style.palette);
     k.u = style.unit(), k.size = style.size, k.line = font.line(style.size);
     k.stroke_w = 1.3f * k.u, k.edge_w = 1.4f * k.u;
     const float u = k.u, size = k.size, line = k.line;
@@ -1692,7 +1621,7 @@ bool erdiagram(const std::vector<std::string>& st, const DiagramStyle& style, Dr
         if (geo) geo->boxes.push_back({"node", e.id, x, y, n.w, n.h});
         const bool own = !e.paint.fill.none();
         const DiagramColour stroke = !e.paint.stroke.none() ? e.paint.stroke : k.ink.stroke;
-        const DiagramColour tc = !e.paint.text.none() ? e.paint.text : own ? readable_on(e.paint.fill, style.palette) : k.ink.text;
+        const DiagramColour tc = !e.paint.text.none() ? e.paint.text : own ? diagram_ink_on(e.paint.fill, style.palette) : k.ink.text;
         const float sw = e.paint.width >= 0 ? e.paint.width * u : k.stroke_w;
         RasterPath body;
         body.rect(x, y, n.w, n.h, r);
@@ -1747,7 +1676,7 @@ bool erdiagram(const std::vector<std::string>& st, const DiagramStyle& style, Dr
         }
         RasterPath outline;
         outline.rect(x, y, n.w, n.h, r);
-        d.shape(std::move(outline), {}, stroke, sw);
+        d.shape(std::move(outline), {}, stroke, sw, dashes(e.paint, u));
         // Its name, its attributes.
         float base = y + (b.head - static_cast<float>(b.name.size()) * line) / 2 + (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
         for (const std::string& t : b.name) {

@@ -6,6 +6,7 @@
 #include <map>
 
 #include "addrsrc.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -38,15 +39,6 @@ constexpr const char* kClasses =
 
 // More nodes than this and which arrows others say is not worked out (its table is this squared, in bits).
 constexpr size_t kReachMost = 16384;
-
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '`' || c == '*' || c == '_' || c == '<' || c == '[' || c == ']' || c == '\\') out += '\\';
-        out += c == '\n' ? ' ' : c;
-    }
-    return out;
-}
 
 std::string titled(std::string s) {
     if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
@@ -184,8 +176,8 @@ DiagramPage gpu_graph_page(const GpuGraph& g, const std::string& file, u64 tab, 
     page.heading = g.api + " " + g.kind + ": " + name;
     page.diagrams.resize(std::max<size_t>(1, g.parts.size()));
     std::string& md = page.details;
-    md = "# " + cell(page.heading) + "\n\n";
-    if (!g.note.empty()) md += cell(g.note) + "\n\n";
+    md = "# " + md_escape(page.heading) + "\n\n";
+    if (!g.note.empty()) md += md_escape(g.note) + "\n\n";
     if (g.nodes.empty()) {
         page.diagrams[0].why = g.note.empty() ? "It has no operations." : g.note;
         return page;
@@ -256,7 +248,7 @@ DiagramPage gpu_graph_page(const GpuGraph& g, const std::string& file, u64 tab, 
         page.diagrams[p].about = about + (page.diagrams.size() > had ? " In groups, each a diagram of its own: Enter goes into one, Backspace back out." : "");
 
         // The same as a table: every node, in an order it can run in.
-        md += "## " + cell(g.parts[p].name) + "\n\n" + cell(about) + "\n\n| | Operation | Size | After | |\n|--:|---|---|---|---|\n";
+        md += "## " + md_escape(g.parts[p].name) + "\n\n" + md_escape(about) + "\n\n| | Operation | Size | After | |\n|--:|---|---|---|---|\n";
         std::vector<std::vector<u32>> after(own.size());
         for (const GpuGraphEdge& e : g.edges)
             if (g.nodes[e.from].part == p) after[at[e.to]].push_back(f.rank[at[e.from]] + 1);
@@ -268,7 +260,7 @@ DiagramPage gpu_graph_page(const GpuGraph& g, const std::string& file, u64 tab, 
             std::string said, fields;
             for (const u32 x : b) said += (said.empty() ? "" : ", ") + std::to_string(x);
             for (const auto& [key, value] : n.fields) fields += (fields.empty() ? "" : ", ") + key + (value.empty() ? "" : " " + value);
-            md += "| " + std::to_string(k + 1) + " | " + cell(n.name) + " | " + cell(n.what) + " | " + said + " | " + cell(fields) + " |\n";
+            md += "| " + std::to_string(k + 1) + " | " + md_escape(n.name) + " | " + md_escape(n.what) + " | " + said + " | " + md_escape(fields) + " |\n";
         }
         if (shape.order.size() > kRows) md += "\nThe first " + std::to_string(kRows) + " of " + std::to_string(shape.order.size()) + ".\n";
         md += "\n";

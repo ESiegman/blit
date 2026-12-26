@@ -51,6 +51,21 @@ def line(path, n):
     return lines[n - 1] if n <= len(lines) else ""
 
 
+def test_left_out_and_passed_over(t):
+    # What .git/info/exclude leaves out; and a file over 8 MB: said, whether anything was found or not.
+    t.init(INIT)
+    w = fresh(t)
+    t.write("work/.git/info/exclude", "/docs/\n*.hpp\n")
+    t.write("work/big.txt", "needle\n" * (9 * 1024 * 1024 // 7))
+    go = lambda script: t.once("workdir:%s;frame;%s" % (w, script), w + "/README.md", size="1400x800")
+    t.check("info/exclude heeded", last(go("key:cmd+P;text:.;finddump")), "names [.] 5 of 5 : >.gitignore README.md big.txt src/main.cpp src/deep/inner.txt")
+    got = go("keyof:Search in files;text:needle;findwait;finddump;findfoot;command:Open Search in files' hits as a tab;settle;frame;toastdump")
+    t.check("a file too large to be searched: said beside what was found", "src/main.cpp" in got[0] and got[0].endswith(" (1 file over 8 MB not searched)"), True)
+    t.check("in the box's footer too", "1 file over 8 MB not searched" in got[1], True)
+    t.check("and with the hits in a tab", "1 file over 8 MB not searched" in got[-1], True)
+    t.check("and when nothing was", last(go("keyof:Search in files;text:nowhere at all;findwait;finddump")), "text [nowhere at all] 0 of 0 : (1 file over 8 MB not searched)")
+
+
 def test_files_by_name(t):
     t.init(INIT)
     t.check("Cmd+P with nothing typed: the files open, then those opened lately", run(t, "key:cmd+P;finddump"), "names [] 1 of 6 : Open: >README.md")
@@ -499,7 +514,7 @@ def test_search_everywhere(t):
     t.check(
         "each kind under its heading",
         run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;finddump"),  # (the folder looked through first: no ESP-IDF commands without ESP-IDF)
-        "everywhere [wid] 9 : Commands: >Make the split wider Lock the split's width (on or off) Compare with disk Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\u2026 Show what this process is doing\u2026 Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
+        "everywhere [wid] 10 : Commands: >Make the split wider Lock the split's width (on or off) Remove the invisible characters Compare with disk Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\u2026 Show what this process is doing\u2026 Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     # ("line_num": "line num" also finds "Plot the numbers in the tab's lines" by its words' starts.)
     t.check("a setting, with its value", run(t, "key:cmd+K;text:line_num;finddump"), "everywhere [line_num] 1 : Settings: >editor.line_numbers=true")
@@ -516,7 +531,7 @@ def test_search_everywhere(t):
     t.check(
         "Tab goes to the next kind",
         run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
-        "everywhere [wid] 9 : Commands: Make the split wider Lock the split's width (on or off) Compare with disk Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\u2026 Show what this process is doing\u2026 Settings: >editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
+        "everywhere [wid] 10 : Commands: Make the split wider Lock the split's width (on or off) Remove the invisible characters Compare with disk Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\u2026 Show what this process is doing\u2026 Settings: >editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     t.check("Enter opens a file (the files waited for)", run(t, "key:cmd+K;text:help;key:Return;dump"), ">[README.md helper.hpp*]")
     t.check("runs a command (Go to file)", run(t, "key:cmd+K;text:gofile;key:Return;finddump"), "names [] 1 of 6 : Open: >README.md")
@@ -660,3 +675,14 @@ def test_todos(t):
     got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
     t.check("listed: each in a comment, in its file's order", got.split(" : ")[0], "quickfix [TODOs: 3 (1 TODO, 1 FIXME, 1 HACK)] 3 at 0")
     t.check("where they are", sorted(got.split(" : ")[1].split(" ")), ["main.cpp:1", "main.cpp:4", "tool.py:1"])
+    # What search.ignore leaves out of a search is left out here too.
+    t.init(INIT + "blit.opt.search.ignore = {\"# theirs\", \"*.py\"}\n")
+    got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
+    t.check("without what search.ignore leaves out", got.split(" : ")[0], "quickfix [TODOs: 2 (1 TODO, 1 FIXME)] 2 at 0")
+    t.init(INIT)
+    # A search that could not look, or not everywhere, is not "none": said, with why.
+    t.write("bin/grep", "#!/bin/sh\n[ \"$FAKE_GREP\" = some ] && echo './src/tool.py:1:# HACK: until numpy 2'\necho 'grep: src/deep: Permission denied' >&2\nexit 2\n", 0o755)
+    out = lambda how: t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800", env={"PATH": t.path("bin") + ":" + os.environ["PATH"], "FAKE_GREP": how})
+    t.check("could not look: said, and why", any("The TODOs could not be looked for: grep: src/deep: Permission denied" in l for l in out("none")), True)
+    got = out("some")
+    t.check("not everywhere: what was found, and that", (any("quickfix [TODOs: 1 (1 HACK)]" in l for l in got), any("Not every file could be looked through for TODOs: grep: src/deep: Permission denied" in l for l in got)), (True, True))

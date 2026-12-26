@@ -209,7 +209,7 @@ std::string TestStress::command(const Going& g, const std::string& program, cons
     if (t.runner == TestCase::kFramework) {
         std::vector<std::string> ids;
         for (const TestCase& one : of_.tests) ids.push_back(one.id);
-        std::string out = cd(t.cwd.empty() ? t.dir : t.cwd) + given + ctest_env_words(t) + here(t.command[0]);
+        std::string out = cd(t.cwd.empty() ? t.dir : t.cwd) + given + ctest_env_words(t, config ? config->env : std::vector<std::string>{}) + here(t.command[0]);
         for (const std::string& a : framework_args(t.framework, ids, {})) out += " " + sh_word(a);
         return out + seed;
     }

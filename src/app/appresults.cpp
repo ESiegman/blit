@@ -194,14 +194,14 @@ void App::results_open(int kind) {
         if (hits.empty()) return notify("No problems to show");
         what = "Problems";
     }
-    results_show(what, std::move(hits), rep.pattern.empty() ? nullptr : &rep);
+    results_show(what, std::move(hits), kind == 0 ? &rep : nullptr);
 }
 
 void App::results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace) {
     auto t = std::make_shared<ResultsTab>();
     t->title = title;
     t->hits = std::move(hits);
-    if (replace) t->can_replace = true, t->replace = *replace;
+    if (replace && !replace->pattern.empty()) t->can_replace = true, t->replace = *replace;
     u64& id = results_tabs_[title];
     Doc* d = view_tab(id, title.c_str());
     d->results = t;
@@ -210,7 +210,8 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     results_fill(*d, 0);
     const size_t n = t->hits.size(), files = t->files.size();
     notify(std::to_string(n) + (n == 1 ? " hit in " : " hits in ") + std::to_string(files) + (files == 1 ? " file" : " files") +
-           (t->can_replace ? ": dd drops one, \"Replace in the hits left\" replaces the rest" : ": dd drops one"));
+           (t->can_replace ? ": dd drops one, \"Replace in the hits left\" replaces the rest" : ": dd drops one") +
+           (replace && !replace->passed_over.empty() ? " (" + replace->passed_over + ")" : std::string()));
 }
 
 // The tab's text, made from the hits left: a heading for each file (its
@@ -425,29 +426,37 @@ void App::results_replace() {
     // (All or nothing, as one change to files: each file looked at first,
     // those not open written, then the open ones changed.)
     const u64 tab = d->id;
-    u64 hits = 0, changed = 0;
-    std::vector<std::string> failed;
-    std::vector<u64> clean, dirty;
-    FilesUndo undo{FileTx{"the replace in the hits left", 0, {}}, {}, {}};
-    std::vector<std::pair<u64, const std::vector<u32>*>> tabs;
+    FilesChange c;
+    c.tx.what = "the replace in the hits left";
     for (const auto& [path, ls] : lines) {
         Pane* where = nullptr;
         size_t at = 0;
         if (find_open(path, &where, &at)) {
             const Doc& od = *where->docs[at];
-            if (const char* kept = od.kept_as_is()) failed.push_back(leaf_of(path) + " (" + kept + ")");
-            else if (!still_listed(t, path, ls, lines_in(od.ed, {ls.begin(), ls.end()}))) failed.push_back(leaf_of(path) + kChanged);
-            else tabs.emplace_back(od.id, &ls);
+            if (!od.kept_as_is() && !still_listed(t, path, ls, lines_in(od.ed, {ls.begin(), ls.end()}))) {
+                c.failed.push_back(leaf_of(path) + kChanged);
+                continue;
+            }
+            c.tab(od, leaf_of(path), [&ls, &rep = t.replace](Doc& to) {
+                u64 n = 0;
+                to.ed.begin_group(to.ed.cursor());
+                for (size_t k = ls.size(); k-- > 0;) {  // (the last first: the places before stay where they are)
+                    if (ls[k] >= to.ed.buf.line_count()) continue;
+                    n += Vim::replace_all(to.ed, rep.pattern, rep.with, rep.rules, to.ed.buf.line_start(ls[k]), to.ed.line_end(ls[k]));
+                }
+                to.ed.end_group();
+                return n;
+            });
             continue;
         }
         std::string text, why;
         if (!fs_read_whole(path, &text, &why, kFileMost, {})) {
-            failed.push_back(leaf_of(path) + " (cannot be read)");
+            c.failed.push_back(leaf_of(path) + " (cannot be read)");
             continue;
         }
         const Encoding in = encoding_searched(&text);
         if (!still_listed(t, path, ls, lines_in(text, {ls.begin(), ls.end()}))) {
-            failed.push_back(leaf_of(path) + kChanged);
+            c.failed.push_back(leaf_of(path) + kChanged);
             continue;
         }
         std::vector<u64> starts = {0};
@@ -469,41 +478,12 @@ void App::results_replace() {
         }
         out += text.substr(from);
         if (!n) continue;
-        undo.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
-        hits += n;
-        ++changed;
+        c.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
+        c.places += n;
+        ++c.files;
     }
-    if (failed.empty()) files_do(undo.tx, &failed);
-    if (!failed.empty()) return notify("Nothing replaced, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + files_said(failed), 1);
-    for (const auto& [id, ls] : tabs) {
-        Pane* where = nullptr;
-        size_t at = 0;
-        if (!find_doc(id, &where, &at)) continue;
-        Doc& od = *where->docs[at];
-        const bool had = od.ed.modified();
-        FilesUndo::Open o = files_open_before(od);
-        u64 n = 0;
-        od.ed.begin_group(od.ed.cursor());
-        for (size_t i = ls->size(); i-- > 0;) {  // (the last first: the places before stay where they are)
-            const u32 l = (*ls)[i];
-            if (l >= od.ed.buf.line_count()) continue;
-            const u64 lo = od.ed.buf.line_start(l), hi = od.ed.line_end(l);
-            n += Vim::replace_all(od.ed, t.replace.pattern, t.replace.with, t.replace.rules, lo, hi);
-        }
-        od.ed.end_group();
-        where->cache_rev = ~0ull;
-        if (!n) continue;
-        (had ? dirty : clean).push_back(od.id);
-        files_open_after(o, od, !had);
-        undo.open.push_back(std::move(o));
-        hits += n;
-        ++changed;
-    }
-    const std::string unsaved = save_changed(clean, dirty);
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
-    if (Doc* back = find_doc(tab)) results_wrote(*back->results, undo.tx);
-    files_keep(std::move(undo));
+    c.wrote = [this, tab](const FileTx& tx) { results_wrote(tab, tx); };
+    if (!files_apply(c)) return notify("Nothing replaced, " + c.why, 1);
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;
         size_t at = 0;
@@ -514,11 +494,14 @@ void App::results_replace() {
         results_fill(*back, static_cast<i64>(back->ed.buf.line_of(back->ed.cursor())));
     }
     if (cfg_.modal) vim_attach();
-    notify("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
+    notify("Replaced " + std::to_string(c.places) + (c.places == 1 ? " hit in " : " hits in ") + std::to_string(c.files) + (c.files == 1 ? " file" : " files") + c.unsaved);
 }
 
 // Files just written: their lines, for the next time the tab is made.
-void App::results_wrote(ResultsTab& t, const FileTx& tx) {
+void App::results_wrote(u64 tab, const FileTx& tx) {
+    Doc* d = find_doc(tab);
+    if (!d || !d->results) return;
+    ResultsTab& t = *d->results;
     const std::map<std::string, std::set<u32>> wanted = lines_wanted(t.hits);
     for (const FileStep& s : tx.steps)
         if (const auto w = wanted.find(s.path); w != wanted.end()) {
@@ -589,12 +572,9 @@ bool App::results_save(Doc& d) {
     // its lines still as the tab showed them, those not open written, then
     // the open ones changed.)
     const u64 tab = d.id;
-    u64 lines = 0, files = 0;
-    std::vector<std::string> failed;
-    std::vector<u64> clean, dirty;
     std::vector<size_t> written;
-    FilesUndo undo{FileTx{"the results edited in place", 0, {}}, {}, {}};
-    std::vector<std::pair<u64, std::vector<Change>*>> tabs;
+    FilesChange all;
+    all.tx.what = "the results edited in place";
     for (auto& [fi, changes] : by_file) {
         const std::string& path = t.files[static_cast<size_t>(fi)];
         std::sort(changes.begin(), changes.end(), [](const Change& a, const Change& b) { return a.line > b.line; });  // (the last first)
@@ -602,10 +582,6 @@ bool App::results_save(Doc& d) {
         size_t at = 0;
         if (find_open(path, &where, &at)) {
             Doc& od = *where->docs[at];
-            if (const char* kept = od.kept_as_is()) {
-                failed.push_back(leaf_of(path) + " (" + kept + ")");
-                continue;
-            }
             bool same = true;
             for (const Change& c : changes) {
                 if (c.line >= od.ed.buf.line_count()) {
@@ -617,13 +593,27 @@ bool App::results_save(Doc& d) {
                 if (!now.empty() && now.back() == '\r') now.pop_back();
                 same = same && now == c.was;
             }
-            if (!same) failed.push_back(leaf_of(path) + " (changed since)");
-            else tabs.emplace_back(od.id, &changes);
+            if (!same && !od.kept_as_is()) {
+                all.failed.push_back(leaf_of(path) + " (changed since)");
+                continue;
+            }
+            all.tab(od, leaf_of(path), [&changes, &written](Doc& to) -> u64 {
+                to.ed.begin_group(to.ed.cursor());
+                for (const Change& c : changes) {
+                    const u64 s0 = to.ed.buf.line_start(c.line);
+                    u64 e = to.ed.line_end(c.line);
+                    if (e > s0 && to.ed.buf.text(e - 1, 1) == "\r") --e;
+                    to.ed.replace(s0, e, c.now);
+                    written.push_back(c.row);
+                }
+                to.ed.end_group();
+                return changes.size();
+            });
             continue;
         }
         std::string text, why;
         if (!fs_read_whole(path, &text, &why, kFileMost, {})) {
-            failed.push_back(leaf_of(path) + " (cannot be read)");
+            all.failed.push_back(leaf_of(path) + " (cannot be read)");
             continue;
         }
         const Encoding in = encoding_searched(&text);
@@ -642,7 +632,7 @@ bool App::results_save(Doc& d) {
             same = same && text.compare(s0, e - s0, c.was) == 0;
         }
         if (!same) {
-            failed.push_back(leaf_of(path) + " (changed since)");
+            all.failed.push_back(leaf_of(path) + " (changed since)");
             continue;
         }
         std::string out = text;
@@ -653,44 +643,13 @@ bool App::results_save(Doc& d) {
             if (e > s0 && out[e - 1] == '\r') --e;
             out.replace(s0, e - s0, c.now);
         }
-        undo.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
+        all.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
         for (const Change& c : changes) written.push_back(c.row);
-        lines += changes.size();
-        ++files;
+        all.places += changes.size();
+        ++all.files;
     }
-    if (failed.empty()) files_do(undo.tx, &failed);
-    if (!failed.empty()) {
-        notify("Nothing written, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + files_said(failed), 1);
-        return false;
-    }
-    for (const auto& [id, changes] : tabs) {
-        Pane* where = nullptr;
-        size_t at = 0;
-        if (!find_doc(id, &where, &at)) continue;
-        Doc& od = *where->docs[at];
-        const bool had = od.ed.modified();
-        FilesUndo::Open o = files_open_before(od);
-        od.ed.begin_group(od.ed.cursor());
-        for (const Change& c : *changes) {
-            const u64 s0 = od.ed.buf.line_start(c.line);
-            u64 e = od.ed.line_end(c.line);
-            if (e > s0 && od.ed.buf.text(e - 1, 1) == "\r") --e;
-            od.ed.replace(s0, e, c.now);
-        }
-        od.ed.end_group();
-        where->cache_rev = ~0ull;
-        (had ? dirty : clean).push_back(od.id);
-        files_open_after(o, od, !had);
-        undo.open.push_back(std::move(o));
-        for (const Change& c : *changes) written.push_back(c.row);
-        lines += changes->size();
-        ++files;
-    }
-    const std::string unsaved = save_changed(clean, dirty);
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
-    if (Doc* back = find_doc(tab)) results_wrote(*back->results, undo.tx);
-    if (!undo.tx.empty() || undo.open.size() > 1) files_keep(std::move(undo));
+    all.wrote = [this, tab](const FileTx& tx) { results_wrote(tab, tx); };
+    if (!files_apply(all)) return notify("Nothing written, " + all.why, 1), false;
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;
         size_t at = 0;
@@ -703,9 +662,9 @@ bool App::results_save(Doc& d) {
             const u64 s = back->ed.buf.line_start(r);
             bt.rows[r].whole = back->ed.buf.text(s, back->ed.line_end(r) - s);
         }
-        if (failed.empty()) back->ed.mark_saved();
+        back->ed.mark_saved();
     }
-    notify("Wrote " + std::to_string(lines) + (lines == 1 ? " line to " : " lines to ") + std::to_string(files) + (files == 1 ? " file" : " files") + unsaved);
+    notify("Wrote " + std::to_string(all.places) + (all.places == 1 ? " line to " : " lines to ") + std::to_string(all.files) + (all.files == 1 ? " file" : " files") + all.unsaved);
     return true;
 }
 

@@ -11,10 +11,12 @@
 //     byte, or 255 and two bytes, then its bytes), then the time since the
 //     last packet in the same coding. Ids below 24 have parameters fixed by
 //     the id; from 24 the id is followed by the length of the parameters.
-//   - ten zero bytes are a sync, sent when recording starts; times are
-//     in ticks of the system frequency the INIT packet names.
+//   - ten zero bytes are a sync, sent when recording starts (again too: its
+//     times go on from the last packet's, so that they never go back);
+//     times are in ticks of the system frequency the INIT packet names.
 //
 // Nothing here knows of the app, so a test (and blit's agent) can carry it.
+#include <functional>
 #include <map>
 #include <stop_token>
 #include <string>
@@ -43,6 +45,11 @@ public:
     // Bytes as they come (a packet split across two feeds is put together).
     void feed(std::string_view bytes);
     const std::vector<SysviewEvent>& events() const { return events_; }
+    // Each event given to `fn` as it comes, whether or not it is kept (a
+    // capture's are many times its size in memory).
+    void each(std::function<void(const SysviewEvent&)> fn) { each_ = std::move(fn); }
+    u64 count() const { return count_; }
+    u64 first_tick() const { return first_tick_; }
     u32 sys_freq() const { return sys_freq_; }
     u32 cpu_freq() const { return cpu_freq_; }
     u64 dropped() const { return dropped_; }  // packets the target could not send (its OVERFLOW packets)
@@ -56,13 +63,13 @@ private:
     bool one(std::string_view& in);  // a packet taken off the front (false: not all of it is there yet)
     std::string pending_;
     std::vector<SysviewEvent> events_;
+    std::function<void(const SysviewEvent&)> each_;
     bool keep_ = true;
     u64 count_ = 0, first_tick_ = 0, last_tick_ = 0;
     u64 tick_ = 0;
     u32 sys_freq_ = 0, cpu_freq_ = 0;
     u64 dropped_ = 0;
     bool started_ = false;
-    int zeros_ = 0;
     std::map<u32, std::string> tasks_;
     std::string sysdesc_;
 };

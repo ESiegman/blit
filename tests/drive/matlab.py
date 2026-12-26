@@ -824,6 +824,12 @@ def test_simulink_model(t):
     got = run(t, "workdir:%s;frame;command:Show the Simulink model;settle;frame;diagramwait;diagramtab;key:Tab;key:Return;frame;diagramwait;diagramtab" % P, P + "/main.m", n=80)
     t.check("a diagram tab: the model's first system, a block's parameters", "tab Simulink: plant" in got and "diagram 1 of 2 plant" in got and "Sine Wave: Sin \u00b7 Amplitude = 2" in got, True)
     t.check("Enter on the subsystem: into its system", "diagram 2 of 2 plant/Controller" in got and "Kp: Gain \u00b7 Gain = 0.5" in got, True)
+    # One on another machine: Simulink, which runs on this one, is not asked
+    # to run a file that is not here.
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home"), "SHELL": "/bin/sh"})
+    far = "plant.slx is on another machine, and Simulink runs on this one: open a copy of it here"
+    got = run(t, "remotewait;frame;command:Run the Simulink model (sim);frame;command:Compare fixed point with floating point\u2026;key:Return;settle;frame", "ssh://box" + P + "/plant.slx", n=80)
+    t.check("on another machine: said, run or run twice, and MATLAB not asked", (got.count(far), "sim(" in "".join(logged(t) or [])), (2, False))
 
 
 # What Embedded Coder and HDL Coder write above the code of each block, for

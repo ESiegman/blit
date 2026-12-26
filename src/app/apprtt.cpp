@@ -16,7 +16,8 @@
 // OpenOCD's driver, connects to its port there through blit's agent run
 // as a TCP pump (forward_dial: blit-agent --connect). Its ELF is fetched
 // here first, on a worker, with its files there (pyOCD's config) written
-// (make_ready), so that nothing waits on the main thread.
+// (make_ready), so that nothing waits on the main thread. An ELF here is
+// read on one too, once for each build of it.
 //
 // OpenOCD's channels are not known until the control block is read, so a
 // driver (RttDriver) talks to its Tcl port: it sets RTT up, starts it again
@@ -296,21 +297,39 @@ struct RttServer {
     }
 };
 
-// A board on another machine, made ready on a worker (make_ready): its ELF
-// fetched here, its streams planned (their files there), and what to do
-// next on the main thread.
-struct RttFar {
-    std::string board, elf, local, why;
-    BoardStreams streams;
-    std::function<void()> then;
-};
-
 }  // namespace
 
+// A board made ready on a worker (make_ready): its probe found, what its
+// ELF says, and on another machine its ELF fetched here and its streams
+// planned (their files there).
+struct RttReady {
+    BuildTask task;
+    std::string local, why;  // local: its ELF's copy here
+    i64 stamp = 0;           // (an ELF here: as it was read)
+    RttElf elf;
+    BoardStreams streams;
+    u64 ask = 0;  // (a session's: session_ready)
+};
+
 struct RttFeature::RttUi {
-    // Boards on another machine, and their ELFs' copies here, by their paths there.
-    std::map<std::string, RttFar> far;  // by board: made ready, until its session or server takes it
-    std::map<std::string, std::string> elves;
+    // Being made ready, one for each board: asked for again, the one before
+    // is given up. (`session`: for its debug session, not RTT alone.)
+    struct Pending {
+        u64 number = 0;
+        bool session = false;
+        std::stop_source work;
+    };
+    std::map<std::string, Pending> pending;
+    u64 asked = 0;
+    std::map<std::string, RttReady> far;  // by board: on another machine, made ready for its session, which takes it
+    // What the ELFs say, by path (each read once, on a worker), and the copy
+    // here of one on another machine.
+    struct Read {
+        i64 stamp = 0;
+        RttElf says;
+        std::string local;
+    };
+    std::map<std::string, Read> elves;
     std::vector<std::shared_ptr<RttDriver>> drivers;
     std::vector<std::shared_ptr<RttServer>> servers;
     // probe-rs's DAP server, for RTT on a running board: its events.
@@ -391,20 +410,21 @@ void RttFeature::probe_rs_stop(std::function<void(std::string why)> gone) {
 
 // ---------------------------------------------------------------- planning
 
-// The streams a board's session (or server) serves, from its ELF here (an
-// ELF on another machine: none, for now; the agent's TCP pump will reach
-// its ports later).
-BoardStreams RttFeature::streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) {
-    RttElf re;
-    std::string host, there;
-    if (!split_remote(elf, &host, &there)) {
-        std::string why;
-        if (const auto e = Elf::read_file(elf, &why)) re = rtt_elf(*e);
-    } else if (rttui_) {  // (its copy here, fetched by make_ready)
-        std::string why;
-        if (const auto it = rttui_->elves.find(elf); it != rttui_->elves.end())
-            if (const auto e = Elf::read_file(it->second, &why)) re = rtt_elf(*e);
-    }
+// What an ELF says of RTT, as it was last read (make_ready); of one
+// not read yet, nothing.
+RttElf RttFeature::says(const std::string& elf) const {
+    if (!rttui_) return {};
+    const auto it = rttui_->elves.find(elf);
+    return it == rttui_->elves.end() ? RttElf{} : it->second.says;
+}
+
+// The streams a board's session (or server) serves, from its ELF here as
+// it was last read (`read_now`: as it is, the tests'). (On another
+// machine: planned by make_ready.)
+BoardStreams RttFeature::streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, bool read_now) {
+    RttElf re = says(elf);
+    if (std::string unread; read_now && !is_remote(elf))
+        if (const auto e = Elf::read_file(elf, &unread)) re = rtt_elf(*e);
     // (Its files: pyOCD's config, QEMU's output; one set for each board and
     // each blit, in the cache.)
     std::string files = cache_dir() + "/rtt", why, name;
@@ -439,9 +459,7 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
         auto d = std::make_shared<RttDriver>();
         d->board = c.name;
         d->base = s.rtt_base;
-        RttElf re;
-        std::string unread;
-        if (const auto e = Elf::read_file(readable(elf), &unread)) re = rtt_elf(*e);
+        const RttElf re = says(elf);
         d->addr = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
         d->size = re.size;
         d->ptr = re.ptr;
@@ -539,73 +557,90 @@ std::string RttFeature::swo_dump() {
 std::string RttFeature::readable(const std::string& elf) {
     if (!is_remote(elf) || !rttui_) return elf;
     const auto it = rttui_->elves.find(elf);
-    return it == rttui_->elves.end() ? elf : it->second;
+    return it == rttui_->elves.end() || it->second.local.empty() ? elf : it->second.local;
 }
 
-// A board on another machine made ready on a worker, then `then` on the
-// main thread: its ELF fetched to a file here (for the block's
-// address, defmt-print and crash dumps), its streams planned with their
-// files there (pyOCD's config written there, a folder of the agent's
-// cache), and what cannot be reached there said: a tool that writes its
-// output to a file there (QEMU's), or connects out to blit.
-void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then) {
+// A board made ready on a worker, then `then` on the main thread, unless
+// another was asked for or it was called off meanwhile. Its probe is found
+// (for RTT alone: a session's is), and its ELF read for the block's
+// address. On another machine: its ELF fetched to a file here (defmt-print
+// and crash dumps want one too), its streams planned with their files there
+// (pyOCD's config written there, a folder of the agent's cache), and what
+// cannot be reached there said: a tool that writes its output to a file
+// there (QEMU's), or connects out to blit.
+void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void(RttReady)> then) {
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
-    const std::string name = c.name, local_dir = cache_dir() + "/rtt";
-    tasks_.job([this, c, elf, preset, standalone, name, local_dir, then = std::move(then)](const std::stop_token& stop) -> std::function<void()> {
-        RttFar f;
-        f.board = name;
-        f.elf = elf;
-        f.then = then;
-        std::string host, there, why;
-        split_remote(elf, &host, &there);
-        // The ELF, here.
-        std::string bytes;
-        (void)fs_mkdirs(local_dir, &why);  // (what is made in it says if this failed)
-        const u64 h = fnv1a(elf, kFnvShortStart);
-        char hex[24];
-        std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
-        const std::string copy = local_dir + "/far-" + hex + ".elf";
-        if (fs_read_whole(elf, &bytes, &why, Elf::kMaxFile, stop) && fs_write(copy, bytes, &why)) f.local = copy;
-        else f.why = "Cannot read " + there + " on " + hop_label(host) + " for the board's RTT: " + why;
-        // Its streams: its files in the agent's cache there.
-        const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs, stop);
-        const std::string home = r ? r->cache() : std::string();  // (blit's folder there)
-        RttElf re;
-        if (!f.local.empty())
-            if (const auto e = Elf::read_file(f.local, &why)) re = rtt_elf(*e);
-        std::string files, file_name;
-        for (const char ch : name) file_name += (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ? ch : '-';
-        if (!home.empty()) {
-            files = home + "/rtt";
-            if (!fs_mkdirs(remote_path(host, files), &why)) f.streams.notes.push_back("Cannot make " + files + " on " + hop_label(host) + ": " + why);
-            files += "/" + std::to_string(::getpid()) + "-" + file_name;
+    const std::string root = workspace_.build_root(), local_dir = cache_dir() + "/rtt";
+    RttUi::Pending& p = rttui_->pending[c.name];
+    p.work.request_stop();
+    p.number = ++rttui_->asked, p.session = !standalone;
+    p.work = tasks_.job([this, c, elf, preset, standalone, root, local_dir, n = p.number, then = std::move(then)](const std::stop_token& stop) -> std::function<void()> {
+        auto f = std::make_shared<RttReady>();
+        f->task = c;
+        if (standalone) probe_locate(&f->task.board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+        std::string why;
+        if (is_remote(elf)) {
+            far_ready(elf, preset, standalone, local_dir, f.get(), stop);
+        } else {
+            f->stamp = file_stamp(elf);
+            if (const auto e = Elf::read_file(elf, &why)) f->elf = rtt_elf(*e);
         }
-        // (Its ports: free here, and taken to be free there too; a tool
-        // that finds one taken says so, "couldn't bind", which is said.)
-        f.streams = board_streams(c.board, preset, re, fresh_port, files, standalone);
-        std::vector<StreamPlan> kept;
-        for (StreamPlan& p : f.streams.tabs) {
-            if (!p.file.empty() || p.listen) {
-                f.streams.notes.push_back(p.name + " on " + hop_label(host) + " is not reached from here: " + (p.listen ? "its tool connects out to this machine" : "its tool writes it to a file there"));
-                continue;
-            }
-            kept.push_back(std::move(p));
-        }
-        f.streams.tabs = std::move(kept);
-        if (!f.streams.pyocd_config.empty() && !fs_write(remote_path(host, f.streams.pyocd_path), f.streams.pyocd_config, &why))
-            f.streams.notes.push_back("Cannot write " + f.streams.pyocd_path + " on " + hop_label(host) + " for pyOCD's RTT: " + why);
-        if (!f.why.empty()) f.streams.notes.insert(f.streams.notes.begin(), f.why);
-        return [this, f = std::move(f)]() mutable {
+        return [this, f, elf, n, then] {
             RttUi& u = *rttui_;
-            if (!f.local.empty()) u.elves[f.elf] = f.local;
-            const std::function<void()> go = std::move(f.then);
-            u.far[f.board] = std::move(f);
-            if (go) go();
+            const auto it = u.pending.find(f->task.name);
+            if (it == u.pending.end() || it->second.number != n) return;
+            u.pending.erase(it);
+            if (!is_remote(elf) || !f->local.empty()) u.elves[elf] = {.stamp = f->stamp, .says = f->elf, .local = f->local};
+            then(std::move(*f));
         };
     });
 }
 
-
+// (A worker's.)
+void RttFeature::far_ready(const std::string& elf, const std::string& preset, bool standalone, const std::string& local_dir, RttReady* f, const std::stop_token& stop) {
+    std::string host, there, why;
+    split_remote(elf, &host, &there);
+    // The ELF, here.
+    std::string bytes;
+    (void)fs_mkdirs(local_dir, &why);  // (what is made in it says if this failed)
+    const u64 h = fnv1a(elf, kFnvShortStart);
+    char hex[24];
+    std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
+    const std::string copy = local_dir + "/far-" + hex + ".elf";
+    if (fs_read_whole(elf, &bytes, &why, Elf::kMaxFile, stop) && fs_write(copy, bytes, &why)) f->local = copy;
+    else f->why = "Cannot read " + there + " on " + hop_label(host) + " for the board's RTT: " + why;
+    if (stop.stop_requested()) return;
+    // Its streams: its files in the agent's cache there.
+    const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs, stop);
+    const std::string home = r ? r->cache() : std::string();  // (blit's folder there)
+    if (!f->local.empty())
+        if (const auto e = Elf::read_file(f->local, &why)) f->elf = rtt_elf(*e);
+    std::string files, file_name;
+    for (const char ch : f->task.name) file_name += (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ? ch : '-';
+    std::vector<std::string> unmade;
+    if (!home.empty()) {
+        files = home + "/rtt";
+        if (!fs_mkdirs(remote_path(host, files), &why)) unmade.push_back("Cannot make " + files + " on " + hop_label(host) + ": " + why);
+        files += "/" + std::to_string(::getpid()) + "-" + file_name;
+    }
+    // (Its ports: free here, and taken to be free there too; a tool
+    // that finds one taken says so, "couldn't bind", which is said.)
+    f->streams = board_streams(f->task.board, preset, f->elf, fresh_port, files, standalone);
+    std::vector<std::string>& notes = f->streams.notes;
+    notes.insert(notes.end(), unmade.begin(), unmade.end());
+    std::vector<StreamPlan> kept;
+    for (StreamPlan& p : f->streams.tabs) {
+        if (!p.file.empty() || p.listen) {
+            notes.push_back(p.name + " on " + hop_label(host) + " is not reached from here: " + (p.listen ? "its tool connects out to this machine" : "its tool writes it to a file there"));
+            continue;
+        }
+        kept.push_back(std::move(p));
+    }
+    f->streams.tabs = std::move(kept);
+    if (!f->streams.pyocd_config.empty() && !fs_write(remote_path(host, f->streams.pyocd_path), f->streams.pyocd_config, &why))
+        notes.push_back("Cannot write " + f->streams.pyocd_path + " on " + hop_label(host) + " for pyOCD's RTT: " + why);
+    if (!f->why.empty()) notes.insert(notes.begin(), f->why);
+}
 
 // The board's session's streams, as its session starts: the plan made
 // again with the ELF the build just made (its block's address may have
@@ -639,13 +674,25 @@ void RttFeature::session(const BuildTask& c, const std::string& elf, bool attach
 }
 
 // Whether a board's session can begin now: true, unless its RTT or
-// semihosting is on and it is on another machine, whose ELF and streams
-// are made ready first (make_ready), `go` then called again.
-bool RttFeature::session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) {
+// semihosting is on and its ELF, as it is now, was not read yet, or it is
+// on another machine: made ready first (make_ready), `go` then called
+// again. `ask`: the debugger's number for this session, so that what was
+// made ready for one called off is not taken by the next.
+bool RttFeature::session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) {
     const Board& b = c.board;
-    if ((!b.rtt && !b.semihosting && !b.swo) || !is_remote(elf)) return true;
-    if (rttui_ && rttui_->far.contains(c.name)) return true;
-    make_ready(c, elf, preset, false, std::move(go));
+    if (!b.rtt && !b.semihosting && !b.swo) return true;
+    if (!rttui_) rttui_ = std::make_shared<RttUi>();
+    if (is_remote(elf)) {
+        if (const auto it = rttui_->far.find(c.name); it != rttui_->far.end() && it->second.ask == ask) return true;
+    } else if (const auto it = rttui_->elves.find(elf); it != rttui_->elves.end() && it->second.stamp == file_stamp(elf)) {
+        rttui_->pending.erase(c.name);  // (RTT alone being made ready: the session serves it)
+        return true;
+    }
+    make_ready(c, elf, preset, false, [this, elf, ask, go = std::move(go)](RttReady f) {
+        f.ask = ask;
+        if (is_remote(elf)) rttui_->far[f.task.name] = std::move(f);
+        go();
+    });
     return false;
 }
 
@@ -670,18 +717,7 @@ void RttFeature::begin(const BuildTask& c) {
     const std::string preset = board_preset(b);
     if (preset.empty()) return status_.notify(c.name + "'s board names no debug preset (board.debug), and its probe says none", 1);
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
-    RttUi& u = *rttui_;
-    if (debug_.debug_running() && debug_.debug_board_name() == c.name) {  // (its session serves them)
-        bool any = false;
-        for (const auto& [d, t] : terms_.term_links())
-            if (t->spec().board == c.name) any = true, show(d->id);
-        if (!any) status_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
-        return;
-    }
-    // (Another board's session, or a flash, on the same probe: not stopped for this.)
-    DeviceClaim want = board_claim(b, root, c.name + "'s RTT");
-    want.part = DevicePart::kDebug;
-    if (const std::string who = devices_.devices().in_the_way(want, "rtt"); !who.empty()) return status_.notify("The probe is in use: " + who, 1);
+    if (served_or_held(c)) return;
     Board rb = b;
     rb.rtt = true;
     BuildTask rc = c;
@@ -689,21 +725,42 @@ void RttFeature::begin(const BuildTask& c) {
     if (preset == "probe-rs" && far) return status_.notify("probe-rs's RTT comes as its DAP server's events, which blit reads here: on " + host + " use the openocd, jlink or pyocd preset", 1);
     if (preset == "probe-rs") return probe_rs(rc, elf);
     if (preset == "qemu" || preset == "renode" || preset == "blackmagic") return status_.notify("The " + preset + " preset has no RTT blit reaches", 1);
-    if (far) {  // (its ELF and files made ready on a worker first)
-        if (!u.far.contains(c.name)) return make_ready(rc, elf, preset, true, [this, c] { begin(c); });
-        const BoardStreams s = u.far[c.name].streams;
-        u.far.erase(c.name);
-        return start(rc, elf, preset, s);
+    // (Its probe found and its ELF read on a worker first, which another
+    // machine can keep waiting; and then it may be debugged, or its probe
+    // have been taken.)
+    make_ready(rc, elf, preset, true, [this, elf, preset, far](const RttReady& f) {
+        if (served_or_held(f.task)) return;
+        start(f.task, elf, preset, far ? f.streams : streams(f.task, elf, preset, true));
+    });
+}
+
+// Whether RTT alone is not to be started for that board: its debug session
+// serves it (its tabs shown), or is about to, or someone else has its probe
+// (another board's session, a flash: not stopped for this), which is said.
+bool RttFeature::served_or_held(const BuildTask& c) {
+    if (debug_.debug_running() && debug_.debug_board_name() == c.name) {
+        bool any = false;
+        for (const auto& [d, t] : terms_.term_links())
+            if (t->spec().board == c.name) any = true, show(d->id);
+        if (!any) status_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
+        return true;
     }
-    start(rc, elf, preset, streams(rc, elf, preset, true));
+    if (const auto it = rttui_->pending.find(c.name); it != rttui_->pending.end() && it->second.session) {
+        status_.notify(c.name + "'s debug session is starting: it serves its RTT");
+        return true;
+    }
+    DeviceClaim want = board_claim(c.board, workspace_.build_root(), c.name + "'s RTT");
+    want.part = DevicePart::kDebug;
+    const std::string who = devices_.devices().in_the_way(want, "rtt");
+    if (!who.empty()) status_.notify("The probe is in use: " + who, 1);
+    return !who.empty();
 }
 
 // A board's tool started for RTT alone, on the machine it is on, with its
 // streams' words; and its tabs.
 void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::string& preset, const BoardStreams& s) {
     if (!status_.hardware_armed("start the board's RTT through its probe")) return;
-    BuildTask c = rc;
-    probe_locate(&c.board, workspace_.build_root());  // (an ST-LINK V2: where it is, and its serial number now)
+    const BuildTask& c = rc;
     const Board& b = c.board;
     RttUi& u = *rttui_;
     const std::string root = workspace_.build_root();
@@ -817,7 +874,9 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
 void RttFeature::stop() {
     if (!rttui_) return status_.notify("No RTT server is running");
     RttUi& u = *rttui_;
-    const bool any = !u.servers.empty() || u.prs;
+    // (One being made ready too: not started once it is.)
+    const bool any = !u.servers.empty() || u.prs || std::ranges::any_of(u.pending, [](const auto& p) { return !p.second.session; });
+    std::erase_if(u.pending, [](auto& p) { return !p.second.session && (p.second.work.request_stop(), true); });
     u.servers.clear();
     if (u.prs) probe_rs_stop({});
     u.lent.clear();
@@ -903,17 +962,14 @@ void RttFeature::sync() {
         const BuildTask* c = &*named;
         const std::string root = workspace_.build_root();
         const std::string elf = c->elf(root);
-        RttElf re;
-        std::string why;
-        if (const auto e = Elf::read_file(readable(elf), &why)) re = rtt_elf(*e);
+        const RttElf re = says(elf);
         for (size_t i = 0; i < found.size() && i < ports.size(); ++i) {
             const RttChannel& ch = found[i];
             StreamPlan p;
             p.kind = "rtt";
             p.channel = ch.number;
             p.port = ports[i];
-            const std::string_view mode = c->board.rtt_defmt;
-            p.defmt = mode == "off" ? false : mode == "on" ? ch.name == "defmt" || (ch.name.empty() && ch.number == 0) : re.defmt && ch.name == "defmt";
+            p.defmt = rtt_defmt(c->board.rtt_defmt, re, ch.number, ch.name);
             p.sysview = ch.name == "SysView";  // (SEGGER SystemView's own: its packets for the RTOS timeline)
             if (p.sysview) p.defmt = false;
             p.input = !p.defmt;

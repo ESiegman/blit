@@ -550,6 +550,21 @@ def test_several_folders(t):
     t.check("a folder in a new window: another blit on it", [l for l in got if "new window" in l], ["blit: opens ~/other in a new window"])
 
 
+def test_a_folder_not_to_be_read(t):
+    # A folder with no leave to read it: opened, and why it shows nothing said (not that it is empty).
+    setup(t)
+    if os.geteuid() == 0:
+        t.skip("root reads every folder")
+    shut = t.path("shut")
+    t.write("shut/a.c", "int a;\n")
+    os.chmod(shut, 0)
+    try:
+        got = lines(t, "folder:%s;panel;treewait;frame;treedump" % shut)
+    finally:
+        os.chmod(shut, 0o700)
+    t.check("why", [l for l in got if l.startswith("tree:")], ["tree: (Permission denied)"])
+
+
 def test_a_file_of_a_folder_beside(t):
     # A file of the second folder in front: shown in the Files tab, the rows
     # down to it opened, the folder's own too.

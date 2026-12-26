@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "fnv.hpp"
+#include "framename.hpp"
 #include "seqtrace.hpp"
 #include "traceview.hpp"
 
@@ -741,7 +742,7 @@ std::string call_module(std::string_view name, std::string* rest) {
         return std::string(module);
     };
     // "run (/w/app.py:12)" (VizTracer's), "app.py(12): run" (PyTorch's).
-    if (const size_t open = name.rfind(" ("); open != std::string_view::npos && open > 0 && name.ends_with(")")) {
+    if (const size_t open = frame_place_open(name); open != std::string_view::npos && open > 0 && name.ends_with(")")) {
         const std::string_view in = name.substr(open + 2, name.size() - open - 3);
         const size_t colon = in.rfind(':');
         if (colon != std::string_view::npos && colon > 0 && digits(in.substr(colon + 1))) return said(stem_of(in.substr(0, colon)), name.substr(0, open));

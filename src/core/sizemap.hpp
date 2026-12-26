@@ -4,8 +4,8 @@
 // configuration, the memory map's output and input sections with the
 // object or archive member each came from and the symbols in them, the
 // discarded input sections, and why each archive member was pulled in)
-// or LLD's (VMA LMA Size Align Out In Symbol), else the ELF's sections and
-// symbols alone; made into a tree: memory region, output section, object
+// or LLD's (VMA LMA Size Align Out In Symbol), or a Mach-O program's as
+// Apple's ld and LLD write it, else the ELF's sections and symbols alone; made into a tree: memory region, output section, object
 // (or archive member), input section, symbol. A section loaded from one
 // region and run in another (.data) is in both: in the one it runs in, and
 // as its load copy in the one it is stored in.
@@ -43,17 +43,19 @@ struct SizeRegion {
 struct SizeTree {
     std::vector<SizeNode> nodes;  // (0 the root)
     std::vector<SizeRegion> regions;
-    std::string from;  // "GNU ld map", "LLD map", "ELF"
+    std::string from;  // "GNU ld map", "LLD map", "Mach-O linker map", "ELF"
     // A node's path of names from the root ("FLASH/.text/main.o/.text.main").
     std::string path(u32 n) const;
     u32 add(u32 parent, SizeNode n);
 };
 
-// A map's text read (GNU ld's or LLD's, told apart by their first lines);
+// A map's text read (GNU ld's, LLD's or Apple's ld's, told apart by their first lines);
 // the ELF, where there is one, says which sections take no room where they
 // are loaded from (NOBITS: .bss, .noinit) and adds the symbols' sizes.
 // False, with why, for neither.
 bool size_from_map(std::string_view map, const Elf* elf, SizeTree* out, std::string* why);
+// The program it says it is the map of, as the linker was told to write it ("": it does not say).
+std::string_view size_map_program(std::string_view map);
 // The ELF alone: its allocated sections, each with its symbols, by section;
 // segments' load addresses for what is stored apart.
 bool size_from_elf(const Elf& elf, SizeTree* out, std::string* why);

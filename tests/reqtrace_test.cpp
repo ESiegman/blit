@@ -49,12 +49,12 @@ void test_report() {
     check("the report", req_report(t, "uart", "/p/my uart"),
           "# Requirements of uart\n\n3 requirements in 2 notes: 1 with a test, 1 only in the code, 1 in neither.\n"
           "\n## Without a test\n\n| Name | What it asks | Code |\n|---|---|---|\n"
-          "| [REQ-2](/n/Spec.md#L2) | Drops \\| noise (9 of 16) | [src/rx.cpp:1](/p/my%20uart/src/rx.cpp#L1), [3](/p/my%20uart/src/rx.cpp#L3) |\n"
+          "| [REQ-2](/n/Spec.md#L2) | Drops \\| noise (9 of 16) | [src/rx.cpp:1](</p/my uart/src/rx.cpp#L1>), [3](</p/my uart/src/rx.cpp#L3>) |\n"
           "| [REQ-3](/n/Spec.md#L3) | See the bus | none |\n"
           "\n## With a test\n\n| Name | What it asks | Code | Tests |\n|---|---|---|---|\n"
-          "| [REQ-10](/n/Spec.md#L1) | Samples at 16x | [src/rx.cpp:3](/p/my%20uart/src/rx.cpp#L3) | [tests/rx\\_test.cpp:1](/p/my%20uart/tests/rx_test.cpp#L1) |\n"
-          "\n## Named in the code, in no note\n\n- **REQ-77**: [src/rx.cpp:3](/p/my%20uart/src/rx.cpp#L3)\n"
-          "\n## Written more than once\n\nThe first is the one that counts.\n\n- **REQ-2**: [Spec.md:2](/n/Spec.md#L2), then [Old one.md:1](/n/Old%20one.md#L1)\n");
+          "| [REQ-10](/n/Spec.md#L1) | Samples at 16x | [src/rx.cpp:3](</p/my uart/src/rx.cpp#L3>) | [tests/rx\\_test.cpp:1](</p/my uart/tests/rx_test.cpp#L1>) |\n"
+          "\n## Named in the code, in no note\n\n- **REQ-77**: [src/rx.cpp:3](</p/my uart/src/rx.cpp#L3>)\n"
+          "\n## Written more than once\n\nThe first is the one that counts.\n\n- **REQ-2**: [Spec.md:2](/n/Spec.md#L2), then [Old one.md:1](</n/Old one.md#L1>)\n");
 }
 
 void test_projects() {

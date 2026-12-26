@@ -11,6 +11,7 @@
 
 #include "app.hpp"
 #include "appbinary.hpp"
+#include "appdebug.hpp"
 #include "appemb.hpp"
 #include "apptest.hpp"
 #include "appcommands.hpp"
@@ -213,6 +214,7 @@ void App::forget_doc(Doc* d) {
     dired().forget(*d);     // (a folder's tab: its lines no longer kept)
     refactors().forget(*d); // (a preview put aside: whoever waits for it told)
     testing().doc_closed(d->id);   // (its tests' lines)
+    debug().doc_closed(*d);        // (a paused program's value: the file written for it)
     embedded().doc_closed(d->id);  // (its CubeMX blocks)
     binary().forget(d->id);        // (the file its inspector read)
     if (!d->made_file.empty()) {  // (the file made for it alone goes with it)

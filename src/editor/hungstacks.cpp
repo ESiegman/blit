@@ -1,4 +1,5 @@
 #include "hungstacks.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <map>
@@ -50,7 +51,7 @@ void build(std::vector<HungBox>* out, const std::vector<const HungThread*>& thre
 std::string where(const HungFrame& f, const std::string& root) {
     if (f.path.empty()) return {};
     const std::string shown = !root.empty() && f.path.starts_with(root + "/") ? f.path.substr(root.size() + 1) : f.path.substr(f.path.rfind('/') + 1);
-    return " [" + shown + ":" + std::to_string(f.line) + "](" + f.path + "#L" + std::to_string(f.line) + ")";
+    return " " + md_file_link(shown, f.path, f.line);
 }
 
 std::string ids(const std::vector<i64>& v) {

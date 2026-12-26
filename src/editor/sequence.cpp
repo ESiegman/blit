@@ -183,17 +183,37 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
             std::string name;
             u8 kind = actor ? kActor : kParticipant;
             if (const size_t at = rest.find("@{"); at != std::string::npos) {  // A@{ "type": "database", "alias": "..." }
-                const size_t close = rest.find('}', at);
+                // (Its values may be quoted, a comma or a brace in them.)
+                size_t close = std::string_view::npos;
+                char in = 0;
+                for (size_t c = at + 2; c < rest.size() && close == std::string_view::npos; ++c) {
+                    if (in) in = rest[c] == in ? '\0' : in;
+                    else if (rest[c] == '"' || rest[c] == '\'') in = rest[c];
+                    else if (rest[c] == '}') close = c;
+                }
+                if (close == std::string_view::npos) close = rest.find('}', at);
                 const std::string meta(rest.substr(at + 2, close == std::string_view::npos ? std::string_view::npos : close - at - 2));
-                auto value = [&](const char* key) {
-                    const size_t kp = meta.find(key);
-                    if (kp == std::string::npos) return std::string();
-                    size_t q = meta.find(':', kp);
-                    if (q == std::string::npos) return std::string();
-                    std::string_view v = diagram_trim(std::string_view(meta).substr(q + 1));
-                    if (const size_t comma = v.find(','); comma != std::string_view::npos) v = diagram_trim(v.substr(0, comma));
-                    if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'')) v = v.substr(1, v.find(v.front(), 1) - 1);
-                    return std::string(v);
+                auto value = [&](std::string_view key) {
+                    size_t p = 0;
+                    // The next word, quoted or up to `ends`, which is passed too.
+                    auto word = [&](char ends) {
+                        while (p < meta.size() && (meta[p] == ' ' || meta[p] == '\t')) ++p;
+                        std::string_view v = std::string_view(meta).substr(p);
+                        const bool quoted = !v.empty() && (v[0] == '"' || v[0] == '\'');
+                        if (const size_t q = quoted ? v.find(v[0], 1) : std::string_view::npos; q != std::string_view::npos) {
+                            p += q + 1;
+                            v = v.substr(1, q - 1);
+                        } else {
+                            v = diagram_trim(v.substr(0, v.find(ends)));
+                        }
+                        p = std::min(meta.find(ends, p), meta.size()) + 1;
+                        return v;
+                    };
+                    while (p < meta.size()) {
+                        const std::string_view item = word(':'), v = word(',');
+                        if (item == key) return std::string(v);
+                    }
+                    return std::string();
                 };
                 const std::string type = str_lower(value("type"));
                 if (type == "actor") kind = kActor;
@@ -868,14 +888,12 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
     d->h = foot_y + head_h + (groups_.empty() ? 0 : group_pad) + edge;
 
     // ---- drawn, the back first
-    const DiagramColour text = p_.of(kMdText);
-    const DiagramColour node_fill = p_.tone(kMdBorder, dark ? 0.17f : 0.11f), node_stroke = p_.tone(kMdBorder, dark ? 0.8f : 0.75f);
+    const DiagramTones tones(p_);
+    const DiagramColour text = tones.text, node_fill = tones.fill, node_stroke = tones.stroke, note_fill = tones.note_fill, note_stroke = tones.note_stroke, bg = tones.bg;
     const DiagramColour lifeline = p_.tone(kMdText, dark ? 0.3f : 0.32f);
     const DiagramColour edge_c = p_.tone(kMdText, dark ? 0.62f : 0.68f);
-    const DiagramColour note_fill = p_.tone(kMdSlice1, dark ? 0.2f : 0.16f), note_stroke = p_.tone(kMdSlice1, 0.7f);
     const DiagramColour frame_c = p_.tone(kMdAccent, dark ? 0.6f : 0.85f), tab_fill = p_.tone(kMdAccent, dark ? 0.16f : 0.12f);
     const DiagramColour bar_fill = p_.tone(kMdBorder, dark ? 0.3f : 0.2f);
-    const DiagramColour bg{p_.bg[0], p_.bg[1], p_.bg[2], 1};
     const float stroke_w = 1.3f * u, edge_w = 1.5f * u;
     // A colour the text says (a box's, a rect's): made quieter in a dark theme, so that text stays readable on it.
     auto said = [&](DiagramColour c) {
@@ -908,7 +926,7 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
         const float y0 = top_y - std::max(group_band, group_pad), y1 = foot_y + head_h + group_pad;
         RasterPath box;
         box.rect(g.x0, y0, g.x1 - g.x0, y1 - y0, 4 * u);
-        d->shape(std::move(box), !g.fill.none() ? said(g.fill) : p_.tone(kMdAccent, dark ? 0.06f : 0.045f), p_.tone(kMdAccent, dark ? 0.35f : 0.4f), u);
+        d->shape(std::move(box), !g.fill.none() ? said(g.fill) : tones.cluster_fill, p_.tone(kMdAccent, dark ? 0.35f : 0.4f), u);
         text_block(d, g.label, (g.x0 + g.x1) / 2, y0 + 4 * u, text, 1, true);
         if (geo) geo->boxes.push_back({"cluster", "box:" + std::to_string(k + 1), g.x0, y0, g.x1 - g.x0, y1 - y0});
     }

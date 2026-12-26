@@ -1,4 +1,5 @@
 #include "hdlexpr.hpp"
+#include "calc.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -13,6 +14,7 @@ struct HdlExpr::Node {
     HdlBits value;   // kNum
     u32 name = 0;    // kName: in names_
     int a = -1, b = -1, c = -1;  // operands (kIndex: the name's node, msb, lsb or -1)
+    int deep = 1;    // how many nodes are one under another, from it down
 };
 
 HdlExpr::HdlExpr() = default;
@@ -21,32 +23,9 @@ HdlExpr::HdlExpr(HdlExpr&&) noexcept = default;
 HdlExpr& HdlExpr::operator=(HdlExpr&&) noexcept = default;
 
 bool HdlExpr::literal(std::string_view t, u64* out) {
-    std::string s;
-    for (const char c : t)
-        if (c != '_') s += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (s.empty()) return false;
-    int base = 10;
-    std::string digits = s;
-    if (const size_t q = s.find('\''); q != std::string::npos) {
-        std::string rest = s.substr(q + 1);
-        if (!rest.empty() && rest[0] == 's') rest.erase(0, 1);
-        if (rest.empty()) return false;
-        base = rest[0] == 'h' ? 16 : rest[0] == 'b' ? 2 : rest[0] == 'o' ? 8 : rest[0] == 'd' ? 10 : 0;
-        if (!base) return false;
-        digits = rest.substr(1);
-    } else if (s.starts_with("0x")) {
-        base = 16, digits = s.substr(2);
-    } else if (s.starts_with("0b")) {
-        base = 2, digits = s.substr(2);
-    }
-    if (digits.empty()) return false;
-    u64 v = 0;
-    for (const char c : digits) {
-        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 99;
-        if (d >= base) return false;  // (x, z, ?, or not a digit of the base)
-        v = v * static_cast<u64>(base) + static_cast<u64>(d);
-    }
-    *out = v;
+    NumberLit n;
+    if (!number_whole(t, NumberWay::kVerilog, &n)) return false;
+    *out = n.value;
     return true;
 }
 
@@ -180,28 +159,18 @@ void divided(const HdlBits& a, const HdlBits& b, HdlBits* q, HdlBits* r) {
 
 // A literal with all its bits, and its width (8'hff: 8).
 bool literal_bits(std::string_view text, HdlBits* out) {
-    if (u64 v = 0; !HdlExpr::literal(text, &v)) return false;
-    std::string s;
-    for (const char c : text)
-        if (c != '_') s += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    NumberLit n;
+    if (!number_whole(text, NumberWay::kVerilog, &n)) return false;
     *out = {};
-    u64 base = 10;
     u64 width = 0;
-    size_t at = 0;
-    if (const size_t q = s.find('\''); q != std::string::npos) {
-        for (size_t i = 0; i < q && width <= 1u << 20; ++i) width = width * 10 + static_cast<u64>(s[i] >= '0' && s[i] <= '9' ? s[i] - '0' : 0);
-        at = q + 1;
-        if (s[at] == 's') ++at;
-        base = s[at] == 'h' ? 16 : s[at] == 'b' ? 2 : s[at] == 'o' ? 8 : 10;
-        ++at;
-    } else if (s.starts_with("0x") || s.starts_with("0b")) {
-        base = s[1] == 'x' ? 16 : 2, at = 2;
-    }
+    for (const char c : n.width)
+        if (width <= 1u << 20) width = width * 10 + static_cast<u64>(c - '0');
     if (width > 1u << 20) return false;
     HdlBits digit, ten;
-    ten.low = base;
-    for (; at < s.size(); ++at) {
-        digit.low = static_cast<u64>(s[at] <= '9' ? s[at] - '0' : s[at] - 'a' + 10);
+    ten.low = static_cast<u64>(n.base);
+    for (const char c : text.substr(n.first)) {
+        if (c == '_') continue;
+        digit.low = static_cast<u64>(number_digit(c));
         const u64 bits = out->words() * 64 + 64;
         *out = sum(out->more.empty() && out->low < (u64{1} << 59) ? product(*out, ten, 64) : product(*out, ten, bits), digit, bits);
     }
@@ -261,6 +230,8 @@ int precedence(std::string_view op) {
     return 0;
 }
 
+constexpr int kDeepest = 400;
+
 }  // namespace
 
 bool HdlExpr::parse(std::string_view text, std::string* why) {
@@ -276,13 +247,26 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
         n.kind = k, n.op = op;
         return n;
     };
+    // (Reading it and working it out both go down it by calls: an expression too deep for a thread's stack is not read.)
+    int open = 0;
+    bool deep = false;
+    struct Level {
+        int& n;
+        explicit Level(int& of) : n(of) { ++n; }
+        ~Level() { --n; }
+    };
     auto add = [&](Node n) {
+        for (const int k : {n.a, n.b, n.c})
+            if (k >= 0) n.deep = std::max(n.deep, nodes_[static_cast<size_t>(k)].deep + 1);
+        if (n.deep > kDeepest) deep = true, err = "it is nested too deeply";
         nodes_.push_back(std::move(n));
         return static_cast<int>(nodes_.size() - 1);
     };
     std::function<int(int)> binary;
     std::function<int()> unary = [&]() -> int {
         if (!err.empty()) return -1;
+        const Level level(open);
+        if (open > kDeepest) return deep = true, err = "it is nested too deeply", -1;
         if (lx.tok == "!" || lx.tok == "~" || lx.tok == "-" || lx.tok == "+") {
             Node n = node(Node::kUnary, lx.tok);
             lx.next();
@@ -337,6 +321,7 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
         return err = lx.tok.empty() ? "it ends too soon" : "not expected: " + lx.tok, -1;
     };
     binary = [&](int least) -> int {
+        const Level level(open);
         int left = unary();
         while (err.empty()) {
             if (lx.tok == "?" && least == 0) {
@@ -362,6 +347,7 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
     };
     root_ = binary(0);
     if (err.empty() && !lx.tok.empty()) err = "not expected: " + lx.tok;
+    if (deep) err = "it is nested too deeply";  // (not what was then found missing after it)
     if (!err.empty()) {
         if (why) *why = err;
         nodes_.clear(), names_.clear(), root_ = -1;

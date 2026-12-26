@@ -281,6 +281,8 @@ SvdPeripheral mpu(int arch) {
 
 }  // namespace
 
+bool core_is_cm(std::string_view cpu) { return cpu.starts_with("CM") || cpu.starts_with("cm") || cpu.starts_with("ARMV8M") || cpu.starts_with("SC"); }
+
 void core_peripherals(Svd* svd) {
     const int arch = core_cm_arch(svd->cpu);
     std::vector<SvdPeripheral> core;

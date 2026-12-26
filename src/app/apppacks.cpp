@@ -17,13 +17,12 @@
 #include "apppacks.hpp"
 #include "build.hpp"
 #include "config.hpp"
-#include "netlog.hpp"
 #include "doclib.hpp"
-#include "engine.hpp"
 #include "fsio.hpp"
 #include "packs.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -38,29 +37,11 @@ std::string url_key(const std::string& url) { return std::to_string(std::hash<st
 
 std::string index_file(const std::string& url) { return packs_dir() + "/index-" + url_key(url) + ".pidx"; }
 
-// A command run (curl's), or why it failed; on a worker thread.
-bool run_sh(const std::string& script, const std::stop_token& stop, std::string* why, u32 timeout_ms = 1'800'000) {
-    EngineSpec es;
-    es.argv = {"/bin/sh", "-c", script};
-    es.timeout_ms = timeout_ms;
-    const EngineSaid said = engine_say(std::move(es), stop);
-    if (said.well()) return true;
-    *why = !said.exit.started ? said.exit.error : said.err.empty() ? "curl failed" : said.err.substr(0, said.err.find('\n'));
-    return false;
-}
-
 // A web address's file into `to` (written whole, or not at all).
 bool fetch(const std::string& url, const std::string& to, const std::stop_token& stop, std::string* why) {
-    std::string err;
-    (void)fs_mkdirs(parent_of(to), &err);  // (what is made in it says if this failed)
-    const std::string part = to + ".part";
-    net_log("chip pack", url);
-    if (!run_sh("curl -fsSL --max-time 1800 -A blit -o " + sh_word(part) + " --url " + sh_word(url) + " && mv -f " + sh_word(part) + " " + sh_word(to), stop, why)) {
-        ::remove(part.c_str());
-        *why = url + ": " + *why;
-        return false;
-    }
-    return true;
+    if (web_get({.what = "chip pack", .url = url, .seconds = 1800}, to, why, stop)) return true;
+    *why = url + ": " + *why;
+    return false;
 }
 
 // The start of a pack's name a chip's suggests (STM32F4 for STM32F407VGT6):
@@ -230,6 +211,7 @@ void PacksFeature::taken(const PackJob& j) {
     } else if (!j.svd.empty()) {
         said += "; its SVD: " + j.svd;
     }
+    debug_.chip_packs_changed();
     board_.library_sync(true);  // (read again: the packs' folder with it)
     status_.notify(said);
 }

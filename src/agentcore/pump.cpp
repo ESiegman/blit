@@ -158,6 +158,7 @@ class SerialPump {
 public:
     SerialPortId id;
     SerialConfig cfg;
+    bool learned = false;  // (the USB device `id` is on, known)
 
     int run() {
         no_wait(0);
@@ -225,8 +226,18 @@ private:
 
     std::string name() const { return base_name(device_.empty() ? id.path : device_); }
 
+    // The USB device it is on, once it is there: found again by that, and
+    // blit told of it.
+    void learn() {
+        if (!(learned = serial_learn(&id)) || id.serial.empty()) return;
+        char ids[16];
+        std::snprintf(ids, sizeof ids, "%04x:%04x", id.vid, id.pid);
+        say("id", {id.serial, ids, std::to_string(id.iface), id.name});
+    }
+
     // The port looked for, and opened if it is there.
     void look(u64 now) {
+        if (!learned) learn();
         std::string why;
         const std::string path = serial_locate(id, &why);
         if (!path.empty()) {
@@ -600,17 +611,7 @@ int pump_serial(int argc, char** argv) {
         p.id.vid = static_cast<u16>(std::strtoul(ids.c_str(), nullptr, 16));
         if (const size_t colon = ids.find(':'); colon != std::string::npos) p.id.pid = static_cast<u16>(std::strtoul(ids.c_str() + colon + 1, nullptr, 16));
         p.id.iface = static_cast<int>(std::strtol(argv[4], nullptr, 10));
-    } else {
-        const SerialPortId found = serial_identify(p.id.path);
-        p.id.serial = found.serial;
-        p.id.vid = found.vid, p.id.pid = found.pid;
-        p.id.iface = found.iface;
-        p.id.name = found.name;
-        if (!found.serial.empty()) {
-            char ids[16];
-            std::snprintf(ids, sizeof ids, "%04x:%04x", found.vid, found.pid);
-            say("id", {found.serial, ids, std::to_string(found.iface), found.name});
-        }
+        p.learned = true;
     }
     return p.run();
 }

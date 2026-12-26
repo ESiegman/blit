@@ -22,9 +22,9 @@ static void check(const char* what, const std::string& got, const std::string& w
 
 int main() {
     std::string got;
-    for (const PrInfo& p : pr_list_read(R"([{"number":7,"title":"Fix","author":{"login":"ada"},"headRefName":"fix","baseRefName":"main","isDraft":true,"reviewDecision":"APPROVED"}])"))
-        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.decision + "|";
-    check("pull requests", got, "7 Fix ada fix>main draft APPROVED|");
+    for (const PrInfo& p : pr_list_read(R"([{"number":7,"title":"Fix","author":{"login":"ada"},"headRefName":"fix","baseRefName":"main","isDraft":true,"reviewDecision":"APPROVED","url":"https://x/7"}])"))
+        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.decision + " " + p.url + "|";
+    check("pull requests", got, "7 Fix ada fix>main draft APPROVED https://x/7|");
     got.clear();
     for (const PrComment& c :
          pr_comments_read(R"([{"id":1,"path":"a.c","user":{"login":"bo"},"body":"Why?","line":3,"side":"RIGHT"},{"id":2,"in_reply_to_id":1,"path":"a.c","user":{"login":"ada"},"body":"So.","line":null,"side":"LEFT"}])"))
@@ -36,11 +36,11 @@ int main() {
         got += std::to_string(r.id) + " " + r.workflow + " #" + std::to_string(r.number) + " " + r.status + "/" + r.conclusion + " " + r.title + " " + r.branch + " " + r.event + " " + r.created;
     check("runs", got, "99 CI #12 completed/failure Fix main push 2026-01-02T03:04:05Z");
     CiRunView v;
-    const bool ok = ci_run_read(R"({"displayTitle":"Fix","status":"completed","conclusion":"success","headBranch":"main","headSha":"abc","event":"push",)"
+    const bool ok = ci_run_read(R"({"displayTitle":"Fix","status":"completed","conclusion":"success","headBranch":"main","headSha":"abc","event":"push","url":"https://x/r/99",)"
                                 R"("jobs":[{"databaseId":5,"name":"build","status":"completed","conclusion":"success","steps":[{"name":"Set up","status":"completed","conclusion":"success"}]}]})",
                                 &v);
-    check("a run", std::string(ok ? "" : "no ") + v.title + " " + v.sha + " " + std::to_string(v.jobs.size()) + " " + (v.jobs.empty() ? "" : v.jobs[0].name + " " + std::to_string(v.jobs[0].id) + " " + v.jobs[0].steps.at(0).name),
-          "Fix abc 1 build 5 Set up");
+    check("a run", std::string(ok ? "" : "no ") + v.title + " " + v.sha + " " + std::to_string(v.jobs.size()) + " " + (v.jobs.empty() ? "" : v.jobs[0].name + " " + std::to_string(v.jobs[0].id) + " " + v.jobs[0].steps.at(0).name) + " " + v.url,
+          "Fix abc 1 build 5 Set up https://x/r/99");
     check("a run, not JSON", ci_run_read("<html>", &v) ? "yes" : "no", "no");
     got.clear();
     for (const CiArtefact& a : ci_artefacts_read(R"({"total_count":1,"artifacts":[{"name":"logs","size_in_bytes":2048,"expired":true}]})"))
@@ -69,14 +69,25 @@ int main() {
     for (const IssueRow& i : issues_read(R"([{"number":3,"title":"Crash","author":{"login":"bo"},"labels":[{"name":"bug"},{"name":"ui"}],"comments":[{},{}]}])"))
         got += std::to_string(i.number) + " " + i.title + " " + i.author + " " + i.labels + " " + std::to_string(i.comments);
     check("issues", got, "3 Crash bo bug, ui 2");
+    check("one closed as not planned", issues_read(R"([{"number":3,"stateReason":"NOT_PLANNED"}])").at(0).unplanned ? "yes" : "no", "yes");
+    got.clear();
+    for (const char* typed : {"12", " #12 ", "0", "", "#", "12a", "-3", "1.5", "9999999999999"}) got += std::to_string(issue_number(typed)) + " ";
+    check("an issue's number as typed", got, "12 12 0 0 0 0 0 0 0 ");
     got.clear();
     for (const GitLabMr& m : gitlab_mrs_read(R"([{"iid":4,"title":"Add","author":{"username":"cy"},"source_branch":"add","target_branch":"main","web_url":"https://x/4","work_in_progress":true}])"))
         got += "!" + std::to_string(m.iid) + " " + m.title + " " + m.author + " " + m.source + ">" + m.target + " " + m.url + (m.draft ? " draft" : "");
     check("merge requests", got, "!4 Add cy add>main https://x/4 draft");
     got.clear();
-    for (const GitLabPipelineRow& p : gitlab_pipelines_read(R"([{"id":8,"status":"failed","ref":"main","source":"push","created_at":"2026-01-01T00:00:00Z"}])"))
-        got += std::to_string(p.id) + " " + p.status + " " + p.ref + " " + p.source + " " + p.created;
-    check("pipelines", got, "8 failed main push 2026-01-01T00:00:00Z");
+    for (const GitLabMr& m : gitlab_mrs_read(R"([{"iid":4,"source_project_id":1,"target_project_id":1},{"iid":5,"source_project_id":2,"target_project_id":1}])")) got += m.fork ? "fork " : "own ";
+    check("a fork's merge request", got, "own fork ");
+    got.clear();
+    for (const char* status : {"success", "failed", "running", "pending", "canceled", "skipped", "manual", ""}) got += gitlab_branch_said(7, status) + "|";
+    check("a branch with a merge request, and its pipeline", got, "!7 ✓|!7 ✗|!7 ●|!7 ●|!7 ⊘|!7 ⊘|!7 ○|!7|");
+    check("one with none", gitlab_branch_said(0, "failed") + "|" + gitlab_branch_said(0, "") + "|", "CI ✗||");
+    got.clear();
+    for (const GitLabPipelineRow& p : gitlab_pipelines_read(R"([{"id":8,"status":"failed","ref":"main","source":"push","created_at":"2026-01-01T00:00:00Z","web_url":"https://x/p/8"}])"))
+        got += std::to_string(p.id) + " " + p.status + " " + p.ref + " " + p.source + " " + p.created + " " + p.url;
+    check("pipelines", got, "8 failed main push 2026-01-01T00:00:00Z https://x/p/8");
     std::vector<GitLabJob> jobs;
     const bool jok = gitlab_jobs_read(R"([{"id":2,"name":"test","stage":"test","status":"failed","duration":12.5,"allow_failure":true},{"id":1,"name":"build","stage":"build","status":"success","duration":null}])", &jobs);
     got.clear();

@@ -2020,6 +2020,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "memory: own %.1f MB, resident %.1f MB, peak %.1f MB, %zu tabs\n", static_cast<double>(own_memory_bytes()) / (1 << 20), static_cast<double>(resident_bytes()) / (1 << 20), static_cast<double>(peak_resident_bytes()) / (1 << 20), docs);
         } else if (verb == "usage") {  // usage[:FRAMES], the memory, open files, threads and a frame's CPU time (the median of FRAMES, 15) now, for a soak test (tests/drive/soaking.py)
             std::fprintf(stderr, "%s\n", soak_usage([this] { frame(); }, arg.empty() ? 15 : std::atoi(arg.c_str())).c_str());
+        } else if (verb == "cputime") {  // the CPU time of the main thread so far, in ms (and nothing else: the scripts get no turn after it)
+            std::fprintf(stderr, "cputime %.3f\n", thread_cpu_us() / 1000);
+            continue;
         } else if (verb == "plant") {  // plant:heap|files|threads|frames N, a leak of that many more (appsoak.hpp), for a soak test to find
             if (!soak_plant(arg)) std::fprintf(stderr, "plant: not %s\n", arg.c_str());
         } else if (verb == "perfdump") {  // the performance HUD: on or not, its box, its lines; the last commands kept, oldest first
@@ -2182,7 +2185,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return stopped() >= want; }, 20'000)) std::fprintf(stderr, "debugstoppedwait: %zu stopped\n", stopped());
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
-        } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
+        } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame); debugrows:controls:N, its controls and their keys
             frame();
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
@@ -2357,7 +2360,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "bookmarks %s\n", bookmarks().dump().c_str());
         } else if (verb == "drawerdump") {  // the drawer: its tool, its tab, whether it has the keyboard and is inside the splits
             std::fprintf(stderr, "%s\n", drawer_dump().c_str());
-        } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
+        } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split, and the split's line it is under
             for (const u64 until = now_ns() + 10'000'000'000ull; peek_pending_ && now_ns() < until;) {
                 lsp().sync_lsp();
                 SDL_Delay(2);
@@ -2375,7 +2378,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", minimap_dump().c_str());
         } else if (verb == "spellwords") {  // spellwords:TEXT, the words of TEXT that would be checked (whatever the checker)
             std::string words;
-            for (const auto& [at, n] : spell_words(arg)) words += (words.empty() ? "" : " ") + arg.substr(at, n);
+            for (const auto& [at, n] : spell_words(arg, spell_scripts(spell_languages(cfg_.spell_language)))) words += (words.empty() ? "" : " ") + arg.substr(at, n);
             std::fprintf(stderr, "%s\n", words.empty() ? "none" : words.c_str());
         } else if (verb == "spelldump") {  // the words underlined as wrong in the split in front, once checked
             std::fprintf(stderr, "%s\n", spelling().dump().c_str());
@@ -2430,6 +2433,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (sv().started()) sv().regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", system_log().dump().c_str());
+        } else if (verb == "logfills") {  // how many times that tab's lines have been made from what is kept
+            std::fprintf(stderr, "%llu\n", static_cast<unsigned long long>(system_log().fills()));
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
             const bool gone = arg.starts_with('!');
             const std::string want = gone ? arg.substr(1) : arg;
@@ -2456,8 +2461,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", gitlab().dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
             if (!settle_until([&] { return folder_cmp().dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
-        } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
-            std::fprintf(stderr, "%s\n", folder_cmp().dump().c_str());
+        } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path; foldercmpdump:go:PATH puts the cursor on that row
+            std::fprintf(stderr, "%s\n", folder_cmp().dump(arg).c_str());
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
             std::fprintf(stderr, "%s\n", hexdiffs().dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
@@ -2554,6 +2559,29 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             e.drop.x = static_cast<float>((pane_->text_x + (cell + 0.2) * text_cw()) / density_);
             e.drop.y = static_cast<float>((pane_->text_y + (static_cast<double>(row) + 0.5) * text_ch() - pane_->scroll_y) / density_);
             handle(e);
+        } else if (verb == "droptext") {  // droptext:TEXT|LINE|COL, text of another program dropped there as SDL says it: a line at a time, no blank ones, then that it is whole
+            const size_t bar2 = arg.rfind('|'), bar = bar2 == std::string::npos || !bar2 ? std::string::npos : arg.rfind('|', bar2 - 1);
+            const int line = bar == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar + 1)) - 1;
+            const int col = bar == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar2 + 1)) - 1;
+            u64 row = 0;
+            u32 cell = 0;
+            if (pane_->doc->term) row = static_cast<u64>(line), cell = static_cast<u32>(col);
+            else shown_at(*pane_, static_cast<u64>(line), static_cast<u32>(col), &row, &cell);
+            const float x = static_cast<float>((pane_->text_x + (cell + 0.2) * text_cw()) / density_);
+            const float y = static_cast<float>((pane_->text_y + (static_cast<double>(row) + 0.5) * text_ch() - pane_->scroll_y) / density_);
+            const std::string text = arg.substr(0, bar);
+            for (size_t at = 0; at < text.size();) {
+                const size_t end = std::min(text.find('\n', at), text.size());
+                const std::string piece = text.substr(at, end - at);
+                at = end + 1;
+                if (piece.empty()) continue;
+                e.type = SDL_EVENT_DROP_TEXT;
+                e.drop.data = piece.c_str(), e.drop.x = x, e.drop.y = y;
+                handle(e);
+            }
+            e.type = SDL_EVENT_DROP_COMPLETE;
+            e.drop.data = nullptr;
+            handle(e);
         } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
             if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
@@ -2585,8 +2613,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             pdfs().wait();
         } else if (verb == "docsearchdump") {  // "Search the documentation": how long its first answers to what was typed took to be found, and listed
             std::fprintf(stderr, "%s\n", doc_search().dump().c_str());
-        } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !doc_library().busy() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
+        } else if (verb == "librarywait") {  // the document library's folders read into its index, and what is typed in its search looked for (60 s at most)
+            if (!settle_until([&] { return !doc_library().busy() && !doc_library().searching() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
@@ -3464,6 +3492,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "finddump") {
             find_settle();
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), find_dump().c_str());
+        } else if (verb == "findprompt") {  // what the open box asks
+            find_settle();
+            std::fprintf(stderr, "%s\n", find_prompt().c_str());
         } else if (verb == "qfdump") {  // the quickfix list: its title, how many, the one gone to and the first entries
             settle(5'000);
             std::fprintf(stderr, "%s\n", qf_dump().c_str());
@@ -3528,8 +3559,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", modal().float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
-        } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen)
-            std::fprintf(stderr, "%s\n", plugins().context_dump().c_str());
+        } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen); contextdump:keys, their keys too
+            std::fprintf(stderr, "%s\n", plugins().context_dump(arg == "keys").c_str());
         } else if (verb == "contextpick") {  // contextpick:LABEL, that item of the menu open run, as a click would
             if (!plugins().context_pick(arg)) std::fprintf(stderr, "no item %s\n", arg.c_str());
         } else if (verb == "signdump") {  // the plugins' signs beside the lines of the file in front: line (from 1) and its ink's number

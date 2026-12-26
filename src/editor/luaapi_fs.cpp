@@ -82,7 +82,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.secret.set: a key and its secret are wanted");
         std::string key(str_at(L, 1)), why;
         if (!secret_key(L, &key)) return fail("blit.secret.set: that key is blit's own");
-        if (!::blit::secret_set(key, std::string(str_at(L, 2)), &why)) {
+        if (!::blit::secret_set_soon(key, std::string(str_at(L, 2)), &why)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;
@@ -95,7 +95,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.secret.delete: a key is wanted");
         std::string key(str_at(L, 1)), why;
         if (!secret_key(L, &key)) return fail("blit.secret.delete: that key is blit's own");
-        if (!::blit::secret_delete(key, &why)) {
+        if (!::blit::secret_delete_soon(key, &why)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;
@@ -258,9 +258,9 @@ const LuaDocs kSecretDocs{
         {"get", "fun(key: string): string?, string?",
          "A secret, or nil; nil and why when the keychain cannot be asked, or has not answered in three seconds (it may be asking you first: try again then)."},
         {"set", "fun(key: string, value: string): boolean?, string?",
-         "Keeps a secret, or gives nil and why."},
+         "Keeps a secret, or gives nil and why; one the keychain has not answered about in three seconds is kept once it has."},
         {"delete", "fun(key: string): boolean?, string?",
-         "Forgets a secret, or gives nil and why."},
+         "Forgets a secret, or gives nil and why; the same three seconds hold."},
     }};
 }  // namespace
 

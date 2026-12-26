@@ -210,6 +210,7 @@
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "projenv.hpp"
 #include "appspack.hpp"
@@ -299,7 +300,7 @@ Theme make_theme(const ThemeColors& c) {
     const Rgb& pb = c.popup;
     std::ranges::copy(std::array<float, 4>{pb.r + (c.foreground.r - pb.r) * 0.09f, pb.g + (c.foreground.g - pb.g) * 0.09f, pb.b + (c.foreground.b - pb.b) * 0.09f, 1}, t.hover);
     // A shadow has to be darker to show on a dark background than on a light one.
-    t.shadow = 0.299f * c.background.r + 0.587f * c.background.g + 0.114f * c.background.b < 0.5f ? 0.6f : 0.24f;
+    t.shadow = is_dark(c.background.r, c.background.g, c.background.b) ? 0.6f : 0.24f;
     // Lines added and changed since the last commit are in the theme's
     // colours for diffs where it has them.
     auto same = [](const Rgb& a, const Rgb& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
@@ -699,10 +700,13 @@ bool App::init(std::string* err) {
     }
     place_panes(px_w_, px_h_);  // so that the view has a size before its first frame
     if (opt_.goto_line > 0) {
-        pane_->doc->ed.move_to(pane_->doc->ed.buf.line_start(opt_.goto_line - 1), false);
+        Editor& ed = pane_->doc->ed;
+        const u64 start = ed.buf.line_start(opt_.goto_line - 1), line = ed.buf.line_of(start);
+        ed.move_to(std::min(start + (opt_.goto_at ? opt_.goto_at - 1 : 0), ed.line_end(line)), false);
         pane_->target_y = pane_->scroll_y = static_cast<double>(opt_.goto_line - 1) * text_ch();
     }
     pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * text_cw();
+    if (opt_.goto_at > 0) scroll_to_cursor();  // (file:LINE:COL: a column far along its line in view)
     if (opt_.select_all) pane_->doc->ed.select_all();
     if (pane_->doc->nb) markdown().open();  // (a notebook: drawn beside its script)
     if (win_) {
@@ -732,7 +736,7 @@ bool App::init(std::string* err) {
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
     notebooks().keeping.on = !opt_.clean && (win_ || std::getenv("BLIT_KERNEL_KEEP"));  // (a scripted run leaves none, and joins none)
     script_started(!file_ok && !folder);
-    if (later_file) open_place({opt_.file, opt_.goto_line, 0});
+    if (later_file) open_place({opt_.file, opt_.goto_line, opt_.goto_at});
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
@@ -842,8 +846,7 @@ void App::pick_theme() {
     // on a dark ground a little heavier, as the system draws it), as much as
     // font.contrast says.
     {
-        const float lum = tc.foreground.r * 0.3f + tc.foreground.g * 0.59f + tc.foreground.b * 0.11f;
-        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (lum > 0.5f ? 0.78f : 0.92f));
+        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (is_dark(tc.foreground.r, tc.foreground.g, tc.foreground.b) ? 0.92f : 0.78f));
         if (font_) font_->set_gamma(text_gamma_);
         for (const ZoomFont& z : zoom_fonts_) z.font->set_gamma(text_gamma_);
         for (const std::unique_ptr<AppWindow>& w : windows_)
@@ -1754,6 +1757,7 @@ bool App::save() {
         // never read here: once it is written, with that text before it.)
         history().before_save(*pane_->doc, over);
         const bool known = !over && !pane_->doc->renamed_from;
+        if (!autosaving_) (void)autosave_sent(*pane_->doc);  // (asked for: what comes of it is this save's)
         if (!remote().save(*pane_->doc, over)) return false;
         if (known) history().saved(*pane_->doc, autosaving_);
         return true;
@@ -2922,11 +2926,12 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         p.thumb_x = p.thumb_y = -1;
     }
     MatlabFeature::app_layout(*p.doc, theme_, static_cast<int>(ch), fd, v);  // (what App Designer writes in an app: faint)
-    // A line down the text after column editor.ruler (Vim's colorcolumn),
-    // under what is laid over the text later (a sticky header, a box).
-    if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
+    // A line down the text after the file's longest line by its .editorconfig,
+    // else column editor.ruler (Vim's colorcolumn), under what is laid over
+    // the text later (a sticky header, a box).
+    if (const u32 ruler = editorconfig().ruler(*p.doc); ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
         static constexpr u32 kNoCell = 0;
-        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(cfg_.ruler) * cw;
+        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(ruler) * cw;
         if (x > p.text_x && x < p.x1) {
             Popup& r = fd.popups[fd.popup_count++];
             r.x = static_cast<int>(x);
@@ -3383,6 +3388,7 @@ void App::handle_event(const SDL_Event& e) {
             images().mouse_up();
             pdfs().mouse_up();
             wave_mouse_up();
+            profiling().trace_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
@@ -3407,6 +3413,7 @@ void App::handle_event(const SDL_Event& e) {
             if (note_plan().mouse_motion(e.motion)) break;  // a task dragged on the time grid
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
+            if (profiling().trace_mouse_motion(e.motion)) break;  // a range of a trace
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (over_drawer(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_))) {  // (what is under it does not hear of it)
                 hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
@@ -3428,6 +3435,14 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             on_mouse_motion(e.motion);
+            break;
+        case SDL_EVENT_DROP_TEXT:  // (a line of it: App::TextDrop)
+            if (!e.drop.data) break;
+            if (text_drop_.any) text_drop_.text += '\n';
+            text_drop_.any = true, text_drop_.text += e.drop.data, text_drop_.x = e.drop.x, text_drop_.y = e.drop.y;
+            break;
+        case SDL_EVENT_DROP_COMPLETE:
+            if (const TextDrop drop = std::exchange(text_drop_, {}); !drop.text.empty()) text_dropped(drop);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
             open_event(-1);
@@ -3643,6 +3658,10 @@ void App::handle_event(const SDL_Event& e) {
                 updates().tick();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kGpuLook)) {  // the status bar's GPU word, looked at again
+                gpu_dumps().tick();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
                 instances().take();
                 break;
@@ -3761,7 +3780,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
-        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, b, a, r (appcompare.cpp)
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (farm().key(k)) return;         // the Board farm tab's: Enter, s, c, p, r (appfarm.cpp)
@@ -4013,7 +4032,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
                     std::string text;
                     std::vector<std::string> pieces;
-                    if (!carets_text(&text, &pieces)) return;  // (nothing selected: the clipboard as it was)
+                    if (!carets_text(&text, &pieces)) {
+                        if (!carets_lines_text(&text, &pieces)) return;
+                        clip_set(text, std::move(pieces), true);
+                        if (k.key == SDLK_X) lines_delete();
+                        return;
+                    }
                     clip_set(text, std::move(pieces));
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
@@ -4025,6 +4049,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                         pane_->doc->ed.backspace();
                         scroll_to_cursor();
                     }
+                } else {  // (nothing selected: the cursor's line)
+                    std::string text;
+                    std::vector<std::string> pieces;
+                    if (!carets_lines_text(&text, &pieces)) return;
+                    clip_set(text, {}, true);
+                    if (k.key == SDLK_X) lines_delete();
                 }
                 return;
             case SDLK_V: {
@@ -4324,7 +4354,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), landing_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), landing_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms(), system_log().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4376,6 +4406,7 @@ bool App::loop_once(int block_ms) {
         pipelines().tick();  // (the pipeline followed: typed in, or its page closed)
         if (matlab_code().wait_ms() == 0) dirty_ = true;  // (a MATLAB file typed in: checked again)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
+        if (system_log().wait_ms() == 0) dirty_ = true;  // (a log's lines that came just after it was drawn)
         if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)
         notes_here().tick();  // (the cursor at rest: the notes about where it is)

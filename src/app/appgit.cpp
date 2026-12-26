@@ -232,6 +232,7 @@ struct GitFeature::Ui final : GitPanel::Host {
     void view_toggle() override { git.view_toggle(); }
     void stage_here(bool stage) override { git.stage_here(stage); }
     void bisect_pick() override { git.bisect_pick(); }
+    void remote_add(const std::string& then) override { git.repo_.git_remote_add(then); }
     void blame_toggle() override {
         Doc& d = *git.docs_.front_doc();
         d.blame_on = !d.blame_on;
@@ -431,10 +432,6 @@ void GitFeature::sync() {
                         }
                     }
                     if (p.waiting == 0) pic_diffs_.erase(it);
-                    status_.redraw();
-                    break;
-                }
-                if (repo_.hexdiff_git_text(r.doc, r.ok, &r.text)) {  // a binary file's version, for its hex diff (apphexdiff.cpp)
                     status_.redraw();
                     break;
                 }

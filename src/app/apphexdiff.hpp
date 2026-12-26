@@ -5,7 +5,6 @@
 // the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,8 +23,10 @@ struct HexDiffText;
 
 struct HexSide {
     std::string path, name, bytes;
-    bool have = false;  // (bytes given: not read from path)
+    bool have = false;      // (bytes given: not read from path)
+    bool may_miss = false;  // (no file at path: none, and not a fault)
 };
+struct HexDiffTab;
 
 class HexDiffFeature {
 public:
@@ -39,14 +40,14 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     std::string dump();
     // A binary file's diff in the Git tab, as a hex diff (false: the file is
-    // text, or it is not a file's diff); whether a tab waits for git show's
-    // answer, and that answer.
+    // text, or it is not a file's diff).
     bool git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root);
-    bool git_waiting(u64 doc) const;
-    void git_text(u64 doc, bool ok, std::string text);
 
 private:
-    void compared(u64 doc, HexDiffText& t, const std::string& why);
+    // The tab, if it still shows the comparison that `of` was made for (null:
+    // closed since, or another was asked for in it).
+    Doc* showing(u64 doc, const std::weak_ptr<HexDiffTab>& of);
+    void compared(u64 doc, const std::weak_ptr<HexDiffTab>& of, HexDiffText& t, const std::string& why);
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
@@ -54,12 +55,6 @@ private:
     LayoutAccess& layout_;
     TaskRunner& tasks_;
     u32 working_ = 0;
-    struct Wait {
-        HexSide a, b;
-        int waiting = 0, got = 0;
-        u8 kind = 0;  // (how they are compared: hexdiff.hpp's kDiff…)
-    };
-    std::map<u64, Wait> waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
 };
 
 }  // namespace blit

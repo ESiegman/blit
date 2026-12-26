@@ -36,6 +36,7 @@ public:
 
 private:
     struct Ui;
+    void save(const Board& b, u64 from, u32 n, const std::string& out, const std::string& name);
     void read(const std::string& file, const std::string& name, u64 base, bool board);
     void paint();
     void footer();

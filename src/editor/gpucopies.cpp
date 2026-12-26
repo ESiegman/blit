@@ -1,4 +1,5 @@
 #include "gpucopies.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -51,13 +52,6 @@ struct Kernel {
 const char* way_words(GpuUse::Way w) { return w == GpuUse::Way::kIn ? "Host to GPU" : "GPU to host"; }
 
 std::string counted(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
-
-std::string cell(std::string s) {
-    if (s.empty()) return "";
-    std::erase(s, '`');
-    for (size_t i = 0; (i = s.find('|', i)) != std::string::npos; i += 2) s.replace(i, 1, "\\|");
-    return "`" + s + "`";
-}
 
 // The devices' names, without the process where there is only the one.
 std::vector<std::string> names_of(const GpuUse& use) {
@@ -253,8 +247,8 @@ std::string gpu_copies_page(const GpuUse& use, const CopyReport& r, const std::s
         s += std::string("| Direction | Asked for by | Copies |") + (sized ? " Size |" : "") + " Alone | Could save |\n|---|---|---|" + (sized ? "---|" : "") + "---|---|\n";
         for (const CopyGroup& g : r.groups) {
             if (g.why != w) continue;
-            s += std::string("| ") + way_words(g.way) + (names.size() > 1 ? kDot + names[g.device] : std::string()) + " | " + (g.place.call.empty() ? std::string("?") : cell(g.place.call)) +
-                 (g.place.in.empty() ? std::string() : " in " + cell(gpu_same_name(g.place.in))) + (g.place.file.empty() ? "" : " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")") + " | " +
+            s += std::string("| ") + way_words(g.way) + (names.size() > 1 ? kDot + names[g.device] : std::string()) + " | " + (g.place.call.empty() ? std::string("?") : md_code_cell(g.place.call)) +
+                 (g.place.in.empty() ? std::string() : " in " + md_code_cell(gpu_same_name(g.place.in))) + (g.place.file.empty() ? "" : " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")") + " | " +
                  std::to_string(g.count) + " | " + (!sized ? std::string() : (g.bytes ? gpu_bytes(g.bytes) : std::string("?")) + " | ") + gpu_time(g.alone) + " | " + gpu_time(g.saved) + " |\n";
         }
         s += "\n";

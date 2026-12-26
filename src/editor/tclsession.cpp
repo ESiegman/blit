@@ -56,21 +56,24 @@ std::string tcl_quote(std::string_view s) {
 
 std::string tcl_frame(u64 id, std::string_view command) {
     const std::string n = std::to_string(id);
-    return "set ::blit_c " + tcl_quote(command) + "; puts \"\\001B" + n + "\"; if {[catch {uplevel #0 $::blit_c} ::blit_r]} {puts \"\\001E" + n + "\"} else {puts \"\\001R" + n +
+    return "set ::blit_c " + tcl_quote(command) + "; puts \"\\001B" + n + "\"; flush stdout; if {[catch {uplevel #0 $::blit_c} ::blit_r]} {puts \"\\001E" + n + "\"} else {puts \"\\001R" + n +
            "\"}; puts $::blit_r; puts \"\\001Z" + n + "\"; flush stdout\n";
 }
 
-std::string tcl_hello() { return "puts \"\\001P[pid]\"; flush stdout\n"; }
+// (Its output is a pipe, which Tcl would fill before it writes any of it: a line at a time, so that a long command's comes as it is printed.)
+std::string tcl_hello() { return "puts \"\\001P[pid]\"; flush stdout; catch {fconfigure stdout -buffering line}\n"; }
 
 std::string tcl_resync(u64 id) { return "puts \"\\001Z" + std::to_string(id) + "\"; flush stdout\n"; }
 
 std::string tcl_interrupt_probe(u64 pid) {
     const std::string p = std::to_string(pid);
     // (A Mac's ps does not have it: sysctl's KERN_PROC_PID does, 236 bytes into
-    // its struct kinfo_proc, and every Mac has the perl that can ask for that.
-    // Its ps lists the words it knows instead, on stdout: a mask alone counts.)
+    // its struct kinfo_proc, and every Mac's own perl can ask for that: by its
+    // path, since one built from perl's source (Homebrew's, first on many a
+    // PATH) has no syscall there. Its ps lists the words it knows instead, on
+    // stdout: a mask alone counts.)
     return "sh -c 'sed -n \"s/^SigCgt://p\" /proc/" + p + "/status 2>/dev/null | grep . || ps -o sigcatch= -p " + p + " 2>/dev/null | grep -E \"^ *[0-9a-fA-F]+ *$\" || " +
-           "perl -e \"\\$^O eq q(darwin) or exit; \\$n = pack(q(Q), 648); \\$b = chr(0) x 648; \\$m = pack(q(i4), 1, 14, 1, " + p + "); syscall(202, \\$m, 4, \\$b, \\$n, 0, 0) == 0 and unpack(q(Q), \\$n) and printf(qq(%x\\n), unpack(q(x236L), \\$b))\"'";
+           "/usr/bin/perl -e \"\\$^O eq q(darwin) or exit; \\$n = pack(q(Q), 648); \\$b = chr(0) x 648; \\$m = pack(q(i4), 1, 14, 1, " + p + "); syscall(202, \\$m, 4, \\$b, \\$n, 0, 0) == 0 and unpack(q(Q), \\$n) and printf(qq(%x\\n), unpack(q(x236L), \\$b))\"'";
 }
 
 TclInterrupt tcl_takes_interrupt(std::string_view said) {
@@ -239,6 +242,12 @@ void TclSession::Link::read_loop(std::stop_token stop) {
             });
             give();
         }, .due = {}});
+        // (What it said last may have no line's end.)
+        if (!err.rest().empty()) {
+            got.push_back({TclEvent::kText, 0, false, {}, {}, err.rest()});
+            child.set_errors(err.rest());
+            give();
+        }
         lost = !stopping && child.lost();
     }
     ended = true;

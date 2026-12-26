@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 
+#include "strutil.hpp"
 #include "traceindex.hpp"
 #include "sysview.hpp"
 #include "tracereaders.hpp"
@@ -99,10 +100,10 @@ int main(int argc, char** argv) {
         print_tracks(x, static_cast<u32>(std::atoi(argv[3])));
         if (argc > 4) {  // (find TEXT: how many, and the first's flow)
             const auto f = x.find(argv[4]);
-            std::printf("find %s: %zu\n", argv[4], f.size());
-            for (const u32 s : f) {
-                const auto fl = x.flow(s);
-                if (!fl.empty()) std::printf("flow from %s: %s\n", x.name_of(x.spans()[s].name).c_str(), x.name_of(x.spans()[fl[0]].name).c_str());
+            std::printf("find %s: %llu\n", argv[4], static_cast<unsigned long long>(x.count(f)));
+            if (const i64 s = x.next_found(f, -1, -1); s >= 0) {
+                const auto fl = x.flow(static_cast<u32>(s));
+                if (!fl.empty()) std::printf("flow from %s: %s\n", x.name_of(x.spans()[static_cast<size_t>(s)].name).c_str(), x.name_of(x.spans()[fl[0]].name).c_str());
             }
         }
     } else if (what == "flows") {
@@ -162,7 +163,10 @@ int main(int argc, char** argv) {
         }
         // (On a second track, spans of the same names: a find's steps go over both.)
         const u32 other = x.track("u", -1, TraceKind::kThread);
-        for (int i = 0; i < n / 4; ++i) x.span(other, rng() % 1000000, rng() % 1000000, i % 2 ? "b" : "c");
+        for (int i = 0; i < n / 4; ++i) {
+            const u64 a = rng() % 1000000, b = rng() % 1000000;
+            x.span(other, a, b, i % 2 ? "b" : "c", 0, i % 3 ? "size=" + std::to_string(i % 5) : "", i % 7 ? "" : i % 2 ? "main.c:7" : "main.c:9");
+        }
         x.finish();
         // Each row's busy time per column, made span by span, against the index's.
         int bad = 0;
@@ -191,22 +195,28 @@ int main(int argc, char** argv) {
                 last = x.spans()[s].t1;
             }
         }
-        // The next and the last found, from every kind of place, against a look at each span.
-        std::vector<i64> found;
-        const std::vector<u32> names = x.find("A");
-        for (size_t i = 0; i < x.spans().size(); ++i)
-            if (x.name_of(x.spans()[i].name).find('a') != std::string::npos) found.push_back(static_cast<i64>(i));
+        // The next and the last found, from every kind of place, against a look at each span: by name, by a field, by the source, and by all three.
         const auto place = [&](i64 s) { return std::pair(static_cast<i64>(x.spans()[static_cast<size_t>(s)].t0), s); };
-        std::ranges::sort(found, {}, place);
-        size_t listed = 0;
-        for (const u32 name : names) listed += x.named(name).size();
-        if (names.size() != 2 || listed != found.size()) ++bad;
-        for (int i = 0; i < 2000; ++i) {
-            const i64 span = found[rng() % found.size()], t = i % 2 ? static_cast<i64>(rng() % 1000000) : place(span).first, at = i % 2 ? -1 : span;
-            const auto next = std::ranges::upper_bound(found, std::pair(t, at), {}, place), here = std::ranges::lower_bound(found, std::pair(t, at), {}, place);
-            if (x.next_named(names, t, at) != (next == found.end() ? -1 : *next)) ++bad;
-            if (x.prev_named(names, t, at) != (here == found.begin() ? -1 : *(here - 1))) ++bad;
+        for (const std::string text : {"A", "Size=3", "MAIN.c:7", "c"}) {
+            std::vector<i64> found;
+            for (size_t i = 0; i < x.spans().size(); ++i) {
+                const TraceSpan& s = x.spans()[i];
+                if (str_lower(x.name_of(s.name) + "\n" + x.detail_of(s.detail) + "\n" + x.name_of(s.place)).find(str_lower(text)) != std::string::npos) found.push_back(static_cast<i64>(i));
+            }
+            std::ranges::sort(found, {}, place);
+            const TraceFound got = x.find(text);
+            if (found.empty() || x.count(got) != found.size()) {
+                ++bad;
+                continue;
+            }
+            for (int i = 0; i < 2000; ++i) {
+                const i64 span = found[rng() % found.size()], t = i % 2 ? static_cast<i64>(rng() % 1000000) : place(span).first, at = i % 2 ? -1 : span;
+                const auto next = std::ranges::upper_bound(found, std::pair(t, at), {}, place), here = std::ranges::lower_bound(found, std::pair(t, at), {}, place);
+                if (x.next_found(got, t, at) != (next == found.end() ? -1 : *next)) ++bad;
+                if (x.prev_found(got, t, at) != (here == found.begin() ? -1 : *(here - 1))) ++bad;
+            }
         }
+        if (x.count(x.find("no such")) || x.count(x.find(""))) ++bad;
         std::printf("rows %u, wrong %d\n", x.tracks()[tr].rows, bad);
         return bad ? 1 : 0;
     } else {

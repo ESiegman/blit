@@ -205,6 +205,28 @@ bool cr_ends_line(const Buffer::Reader& rd, size_t n) {
     return c.empty() || c[0] == '\n';
 }
 
+// The cells a character takes (w: 0 for one with none of its own), the
+// bytes it is, and the slot of its first. This is the one place that says
+// so: what is laid over the text (white space, masks) goes by it too.
+struct CharCells {
+    u32 w = 1, len = 1, slot = Font::kTofu;
+};
+// Of byte i of the reader's chunk p (n bytes, `off` in the text), which is
+// neither printable ASCII nor a newline, at column `col`. (Inlined into the
+// row's loop, as it was before others needed it.)
+[[gnu::always_inline]] inline
+CharCells char_cells(const Buffer::Reader& rd, Font& font, Cluster& cl, const u8* p, size_t n, size_t i, u32 col, u64 off, u32 tab_width, u32* row, u32 first_col) {
+    const u8 b = p[i];
+    if (b == '\t') return {(col / tab_width + 1) * tab_width - col, 1, ' '};
+    if (b == '\r' && (i + 1 < n ? p[i + 1] == '\n' : cr_ends_line(rd, n))) return {0, 1, 0};  // the CR of a CRLF takes no space
+    if (b < 0x80) return {};
+    const Decoded d = decode_utf8(p + i, n - i);
+    if (d.cp == 0xFFFD && d.len == 1) return {};
+    const u32 g = font.cell_glyph(d.cp);
+    if ((g & kAttention) && no_cell(font, cl, d.cp, g, off + i, d.len, p, i, row, col, first_col)) [[unlikely]] return {0, d.len, 0};
+    return {g & Font::kWide ? 2u : 1u, d.len, g & (Font::kPict - 1)};
+}
+
 // Fills one grid row. The reader sits on the line at display column `col`
 // and byte offset `off`, which is left at the start of the next line when
 // the row reaches it. With a style cursor, each cell also gets its colour
@@ -278,26 +300,13 @@ u32 fill_row(Buffer::Reader& rd, Font& font, u32 first_col, u32 cols, u32* row, 
                 done = true;
                 break;
             }
-            u32 w = 1, len = 1, slot = Font::kTofu;
-            if (b == '\t') {
-                w = (col / tab_width + 1) * tab_width - col;
-                slot = ' ';
-            } else if (b == '\r' && (i + 1 < n ? p[i + 1] == '\n' : cr_ends_line(rd, n))) {
-                ++i;  // the CR of a CRLF takes no space
+            const CharCells c = char_cells(rd, font, cl, p, n, i, col, off, tab_width, row, first_col);
+            if (!c.w) {
+                i += c.len;
                 continue;
-            } else if (b >= 0x80) {
-                Decoded d = decode_utf8(p + i, n - i);
-                len = d.len;
-                if (d.cp != 0xFFFD || len != 1) {
-                    const u32 g = font.cell_glyph(d.cp);
-                    if ((g & kAttention) && no_cell(font, cl, d.cp, g, off + i, len, p, i, row, col, first_col)) [[unlikely]] {
-                        i += len;
-                        continue;
-                    }
-                    slot = g & (Font::kPict - 1);
-                    w = g & Font::kWide ? 2 : 1;
-                }
             }
+            const u32 w = c.w, len = c.len;
+            u32 slot = c.slot;
             u32 bits = 0;
             if (sc && col + w > first_col) {
                 sc->advance(off + i);
@@ -503,10 +512,50 @@ i32 line_indent(const Buffer& buf, u64 line, u32 tab, u64* start = nullptr) {
 
 }  // namespace
 
-// Spaces and tabs shown. Each row's line is read from its start (columns
-// go by tabs and wide characters) up to the row's last column; a cell is
-// changed only if it holds the blank the fill put there.
-void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells) {
+namespace {
+
+// The characters of a line that have cells, as fill_row() lays them out, up
+// to column `to`: f(byte in the line, column, cells, first byte), until it
+// says false. Read from the line's start, or, for a view far along a long
+// line (from column `from` on), from the nearest place fill_grid() keeps.
+template <class F>
+void each_character(const Buffer& buf, Font& font, u64 line, u32 from, u64 to, u32 tab, AnchorCache* anchors, F&& f) {
+    u64 start = 0;
+    Buffer::Reader rd = buf.line_reader(line, &start);
+    u64 off = start;
+    u32 col = 0;
+    if (const LineAnchors* const la = anchors && from >= LineAnchors::kStep ? anchors->find(line) : nullptr)
+        if (const auto it = std::upper_bound(la->cols.begin(), la->cols.end(), from); it != la->cols.begin()) {
+            const size_t k = static_cast<size_t>(it - la->cols.begin()) - 1;
+            col = la->cols[k], off = la->offs[k];
+            rd = buf.reader(off);
+        }
+    Cluster cl;  // (with no columns to draw in, no_cell() only says what has no cell)
+    constexpr u32 kNoColumn = 1;
+    for (;;) {
+        const std::string_view c = rd.chunk();
+        if (c.empty()) return;
+        const u8* const p = reinterpret_cast<const u8*>(c.data());
+        const size_t n = c.size();
+        for (size_t i = 0; i < n;) {
+            if (col >= to || p[i] == '\n') return;
+            CharCells x{1, 1, 0};
+            if (static_cast<u8>(p[i] - 0x20) >= 0x5F) x = char_cells(rd, font, cl, p, n, i, col, off, tab, nullptr, kNoColumn);
+            if (x.w && !f(off + i - start, col, x.w, p[i])) return;
+            col += x.w;
+            i += x.len;
+        }
+        if (p[n - 1] >= 0x80) chunk_end(font, cl, p, n, off);
+        rd.advance(static_cast<u32>(n));
+        off += n;
+    }
+}
+
+}  // namespace
+
+// Spaces and tabs shown: a cell is changed only if it holds the blank the
+// fill put there.
+void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, AnchorCache* anchors) {
     if (!g.whitespace || !g.rows) return;
     const u32 lead = std::min(g.lead, g.cols), cols = g.cols - lead;
     const u32 tab = std::max<u32>(1, g.tab_width);
@@ -517,39 +566,14 @@ void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cell
         const u64 line = g.line_at(r);
         if (line >= lines) continue;
         const u32 from = g.col_at(r);
-        const u64 to = std::min<u64>(g.end_at(r), u64(from) + cols);
         u32* row = cells + static_cast<size_t>(r) * g.cols + lead;
-        Buffer::Reader rd = buf.line_reader(line);
-        u64 col = 0, read = 0;
-        bool done = false;
-        while (!done && col < to && read < (1u << 22)) {
-            const std::string_view c = rd.chunk();
-            if (c.empty()) break;
-            for (size_t i = 0; i < c.size() && col < to; ++i) {
-                const u8 b = static_cast<u8>(c[i]);
-                u32 w = 1;
-                if (b == '\n') {
-                    done = true;
-                    break;
-                }
-                if (b == '\r' && (i + 1 == c.size() || c[i + 1] == '\n')) continue;
-                if (b == '\t') w = static_cast<u32>((col / tab + 1) * tab - col);
-                else if (b >= 0x80 && b < 0xC0) continue;  // (a character's later bytes take no column)
-                else if (b >= 0x80) {
-                    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(c.data()) + i, c.size() - i);
-                    const u32 gl = font.cell_glyph(d.cp);
-                    w = gl & Font::kJoin && !(gl & Font::kWide) ? 0 : gl & Font::kWide ? 2 : 1;
-                }
-                if ((b == ' ' || b == '\t') && col >= from) {
-                    u32& cell = row[col - from];
-                    const bool guide = (cell & kCellDecoMask) == kDecoGuide << kCellDecoShift;  // (an indent line's cell keeps its ink: the line is drawn in it)
-                    if ((cell & 0xFFFFu) == ' ') cell = (cell & ~(0xFFFFu | (guide ? 0 : kInkMask))) | (b == ' ' ? dot : arrow) | (guide ? 0 : kInkMuted << kCellInkShift);
-                }
-                col += w;
-            }
-            read += c.size();
-            rd.advance(static_cast<u32>(c.size()));
-        }
+        each_character(buf, font, line, from, std::min<u64>(g.end_at(r), u64(from) + cols), tab, anchors, [&](u64, u32 col, u32, u8 b) {
+            if ((b != ' ' && b != '\t') || col < from) return true;
+            u32& cell = row[col - from];
+            const bool guide = (cell & kCellDecoMask) == kDecoGuide << kCellDecoShift;  // (an indent line's cell keeps its ink: the line is drawn in it)
+            if ((cell & 0xFFFFu) == ' ') cell = (cell & ~(0xFFFFu | (guide ? 0 : kInkMask))) | (b == ' ' ? dot : arrow) | (guide ? 0 : kInkMuted << kCellInkShift);
+            return true;
+        });
     }
 }
 
@@ -567,48 +591,16 @@ void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, Anc
         const u32 from = g.col_at(r);
         const u64 to = std::min<u64>(g.end_at(r), u64(from) + cols);
         u32* row = cells + static_cast<size_t>(r) * g.cols + lead;
-        u64 start = 0;
-        Buffer::Reader rd = buf.line_reader(line, &start);
-        u64 col = 0, read = 0, byte = 0;
-        // (Far along a long line: from the nearest place fill_grid keeps.)
-        if (const LineAnchors* const la = anchors && from >= LineAnchors::kStep ? anchors->find(line) : nullptr)
-            if (const auto it = std::upper_bound(la->cols.begin(), la->cols.end(), from); it != la->cols.begin()) {
-                const size_t k = static_cast<size_t>(it - la->cols.begin()) - 1;
-                col = la->cols[k], byte = la->offs[k] - start;
-                rd = buf.reader(la->offs[k]);
-            }
-        bool done = false;
-        while (!done && col < to && read < (1u << 22) && m != g.masks.end() && m->line == line) {
-            const std::string_view c = rd.chunk();
-            if (c.empty()) break;
-            for (size_t i = 0; i < c.size() && col < to; ++i, ++byte) {
-                const u8 b = static_cast<u8>(c[i]);
-                u32 w = 1;
-                if (b == '\n') {
-                    done = true;
-                    break;
+        each_character(buf, font, line, from, to, tab, anchors, [&](u64 byte, u32 col, u32 w, u8) {
+            while (m != g.masks.end() && m->line == line && byte >= m->col1) ++m;
+            if (m == g.masks.end() || m->line != line) return false;
+            if (byte >= m->col0)
+                for (u64 k = std::max(col, from); k < std::min<u64>(u64(col) + w, to); ++k) {
+                    u32& cell = row[k - from];
+                    cell = (cell & ~0xFFFFu) | dot;
                 }
-                if (b == '\r' && (i + 1 == c.size() || c[i + 1] == '\n')) continue;
-                if (b == '\t') w = static_cast<u32>((col / tab + 1) * tab - col);
-                else if (b >= 0x80 && b < 0xC0) continue;  // (a character's later bytes take no column)
-                else if (b >= 0x80) {
-                    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(c.data()) + i, c.size() - i);
-                    const u32 gl = font.cell_glyph(d.cp);
-                    w = gl & Font::kJoin && !(gl & Font::kWide) ? 0 : gl & Font::kWide ? 2 : 1;
-                }
-                while (m != g.masks.end() && m->line == line && byte >= m->col1) ++m;
-                if (m == g.masks.end() || m->line != line) break;
-                if (byte >= m->col0)
-                    for (u64 k = col; k < col + w; ++k)
-                        if (k >= from && k < to) {
-                            u32& cell = row[k - from];
-                            cell = (cell & ~0xFFFFu) | dot;
-                        }
-                col += w;
-            }
-            read += c.size();
-            rd.advance(static_cast<u32>(c.size()));
-        }
+            return true;
+        });
     }
 }
 

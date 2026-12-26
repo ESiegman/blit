@@ -63,8 +63,10 @@
 #include "jstests.hpp"
 #include "cmakeproj.hpp"
 #include "formal.hpp"
+#include "testmatch.hpp"
 #include "testpick.hpp"
 #include "look.hpp"
+#include "mainqueue.hpp"
 #include "matlabsession.hpp"
 #include "missing.hpp"
 #include "projenv.hpp"
@@ -99,26 +101,6 @@ std::string exactly(std::string_view name) {
 }
 
 bool python_path(std::string_view p) { return p.ends_with(".py"); }
-
-// The tests a file's definitions (find_test_defs's) are, each line with
-// its test's index (-1: none known). A parametrised pytest test is a case
-// for each of its parameters, "test_x[1-2]": each is the def's, one after
-// another. Its id matched whole: a module's test_x is not its TestK::test_x.
-void match_defs(const std::vector<TestCase>& tests, const std::string& full, const std::vector<std::pair<u32, std::string>>& defs, std::vector<std::pair<u32, int>>* at) {
-    auto unparametrised = [](std::string_view id) { return id.ends_with(']') ? id.substr(0, id.find('[', id.find("::"))) : id; };
-    for (const auto& [line, name] : defs) {
-        const size_t before = at->size();
-        for (size_t i = 0; i < tests.size(); ++i) {
-            const TestCase& t = tests[i];
-            if (t.adapter) {  // (its own way of saying so; each case of one)
-                if (t.adapter->defined(t, full, name)) at->emplace_back(line, static_cast<int>(i));
-                continue;
-            }
-            if (t.runner == TestCase::kPytest && unparametrised(t.id) == t.group + "::" + name && full.ends_with("/" + t.group)) at->emplace_back(line, static_cast<int>(i));
-        }
-        if (at->size() == before) at->emplace_back(line, -1);
-    }
-}
 
 // Each test program's sources, as CMake has them (its whole path; theirs).
 using ProgramSources = std::unordered_map<std::string, std::vector<std::string>>;
@@ -388,6 +370,33 @@ bool cpp_path(std::string_view p) {
     return false;
 }
 
+// Tests named so that they are the same ones in a later list of them (a
+// report's rows have no such name: they are run by what wrote it).
+std::vector<std::string> test_keys(const std::vector<TestCase>& tests, const std::vector<size_t>& which) {
+    std::vector<std::string> out;
+    for (const size_t i : which)
+        if (i < tests.size())
+            if (std::string key = test_result_key(tests[i]); !key.empty()) out.push_back(std::move(key));
+    return out;
+}
+std::vector<size_t> tests_of_keys(const std::vector<TestCase>& tests, const std::vector<std::string>& keys) {
+    const std::unordered_set<std::string> asked(keys.begin(), keys.end());
+    std::vector<size_t> out;
+    for (size_t i = 0; !asked.empty() && i < tests.size(); ++i)
+        if (asked.contains(test_result_key(tests[i]))) out.push_back(i);
+    return out;
+}
+
+// How an outcome from elsewhere says a test went.
+void outcome_put(const TestOutcome& o, TestCase* t) {
+    t->result = o.result;
+    t->message = o.message;
+    t->failure_text = o.failure_text;
+    t->failure_output = o.failure_output;
+    t->seconds = o.seconds;
+    t->fail_path.clear(), t->fail_line = 0;
+}
+
 }  // namespace
 
 // The folder's tests, as a worker found them.
@@ -463,9 +472,12 @@ struct TestsFeature::TestUi {
     };
     std::unordered_map<u64, Defs> defs;
     u64 runs = 0;
-    // A run asked for before the tests were found: the ids of those asked
-    // for (empty: all), run once they are.
+    // A run asked for before the tests were found: those asked for, by their
+    // keys (empty: all), run once they are; and how many times.
     std::optional<std::vector<std::string>> pending;
+    u32 pending_repeat = 0;
+    std::vector<std::string> tasks_left;  // (the Build tab's test tasks still to run, by their keys: each once the one before has ended)
+    std::string task_now;                 // (and the name of the one that runs)
     bool pending_here = false;  // (or the one at the cursor)
     bool pending_touched = false;  // (or those the change touches)
     bool looking_touched = false;  // (which those are, being worked out)
@@ -497,6 +509,7 @@ struct TestsFeature::TestUi {
         std::vector<std::vector<JsOutcome>> suites;  // (beside junit: a report of a language's own runner)
         std::vector<std::vector<std::pair<std::string, FileCoverage>>> coverage;
         std::vector<SbyOutcome> formal;  // (each formal run's)
+        std::vector<HypoStats> hypo;     // (Hypothesis's observations, a day's file of them)
     };
     std::shared_ptr<Parsed> parsed;
     // On another machine: the build folders' CMakeCache.txt, read there
@@ -528,8 +541,8 @@ struct TestsFeature::TestUi {
     // "Locate the fault" and "Lines only this test runs": each test run
     // alone with coverage, one after another, what each ran kept; then `done`.
     struct Each {
-        std::vector<size_t> queue;  // (those still to run, last first)
-        size_t current = ~size_t{0};
+        std::vector<std::string> queue;  // (those still to run, last first, by their keys: they may be found again meanwhile)
+        std::string current;
         size_t total = 0, left_out = 0;
         std::vector<SpectrumRun> ran;
         std::function<void()> done;
@@ -727,9 +740,9 @@ void TestsFeature::find(bool built) {
             // in its place, as it lists them. Which framework, by the words
             // its program has in it (nothing else is run to ask).
             std::string probe;
+            std::set<std::string> probed;
             for (const TestCase& t : listed)
-                if (t.command.size() == 1 && t.command[0].starts_with('/') && probe.find(sh_word(t.command[0])) == std::string::npos)
-                    probe += " " + sh_word(t.command[0]);
+                if (t.command.size() == 1 && t.command[0].starts_with('/') && probed.insert(t.command[0]).second) probe += " " + sh_word(t.command[0]);
             for (const auto& [target, program] : apart) probe += " " + sh_word(program);
             std::vector<std::pair<std::string, std::string>> kinds;  // (program, framework)
             if (!probe.empty()) {
@@ -1036,12 +1049,16 @@ void TestsFeature::taken(Found* f) {
                 if (t.adapter && t.adapter->suite) u.shut.insert(t.group);
     }
     // A task's output's tests stay, unless a runner here has them now (its own takes how it went, if it has not run).
+    std::unordered_map<std::string, size_t> listed;  // (by the name an output or a JUnit report gives each)
+    if (std::ranges::any_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput; }))
+        for (size_t i = 0; i < f->tests.size(); ++i)
+            if (const TestCase& t = f->tests[i]; t.runner == TestCase::kCTest || t.runner == TestCase::kPytest) listed.emplace(t.runner == TestCase::kPytest ? pytest_junit_name(t.id) : t.id, i);
     for (TestCase& old : u.tests) {
         if (old.runner != TestCase::kOutput) continue;
         if (std::ranges::any_of(f->tests, [&](const TestCase& t) { return t.runner == TestCase::kOutput && t.id == old.id && t.group == old.group; })) continue;  // (a task listed again: how it went, taken above)
-        const auto same = std::ranges::find_if(f->tests, [&](const TestCase& t) { return t.runner == TestCase::kCTest && t.id == old.id; });
-        if (same == f->tests.end()) f->tests.push_back(std::move(old));
-        else if (same->result == TestCase::kNotRun) same->result = old.result, same->message = old.message;
+        const auto same = listed.find(old.id);
+        if (same == listed.end()) f->tests.push_back(std::move(old));
+        else if (TestCase& t = f->tests[same->second]; t.result == TestCase::kNotRun) t.result = old.result, t.message = old.message;
     }
     u.tests = std::move(f->tests);
     u.root = f->root;
@@ -1062,13 +1079,10 @@ void TestsFeature::taken(Found* f) {
     u.sel = 0;
     ++gen_;
     status_.redraw();
-    if (auto ids = std::exchange(u.pending, std::nullopt)) {  // (a run asked for meanwhile)
+    if (const auto keys = std::exchange(u.pending, std::nullopt)) {  // (a run asked for meanwhile)
         const auto trial = std::exchange(u.pending_trial, nullptr);
         const auto replay = std::exchange(u.pending_replay, nullptr);
-        std::vector<size_t> which;
-        for (size_t i = 0; i < u.tests.size(); ++i)
-            if (std::ranges::find(*ids, u.tests[i].id) != ids->end()) which.push_back(i);
-        if (ids->empty() || !which.empty()) run(which, std::exchange(u.pending_coverage, false), trial, replay);
+        run_keys(*keys, std::exchange(u.pending_repeat, 0), std::exchange(u.pending_coverage, false), trial, replay);
     }
     if (std::exchange(u.pending_here, false)) run_here();
     if (std::exchange(u.pending_touched, false)) run_touched();
@@ -1155,6 +1169,17 @@ bool TestsFeature::plugins_write(const std::string& dir) {
     return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err) && fs_write(dir + "/blit_fixtures.py", kFixturePytest, &err) && fs_write(dir + "/blit_replay.py", kReplayPytest, &err);
 }
 
+// A run asked for before, now that it can start: its tests as they are
+// listed now (they may have been found again since), as many times as asked.
+void TestsFeature::run_keys(const std::vector<std::string>& keys, u32 repeat, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
+    TestUi& u = *testui_;
+    const std::vector<size_t> which = tests_of_keys(u.tests, keys);
+    if (which.empty() && !keys.empty()) return u.each.reset(), status_.notify("The tests asked for are not among those here now: none were run", 1);
+    u.repeat = repeat;
+    run(which, coverage, trial, replay);
+    u.repeat = 0;
+}
+
 void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
     TestUi& u = *testui_;
     // (One run at a time: two over the same build folder and coverage
@@ -1165,23 +1190,26 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (stress_->busy()) return status_.notify("A stress run is being got ready, or read: ask again in a moment", 1);
     if (u.running) return status_.notify("Tests are running: s in the Tests tab stops them", 1);
     if (u.reading) return status_.notify("The last run's reports are still being read: ask again in a moment", 1);
-    // A task's output's tests: the task run again (with others, it is left out).
-    auto run_task = [this, &u, &which](const std::string& key) {
-        if (key.empty()) {  // (a report's: run by what wrote it)
-            const std::string& g = which.empty() ? std::string() : u.tests[which[0]].group;
-            return status_.notify("Those came from " + g.substr(0, g.rfind(" (")) + ": run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes");
-        }
-        if (!build_.run_task_key(key)) return status_.notify("The task those tests came from is not there");
+    // A task's output's tests: their tasks run again, one after another (with others, they are left out).
+    u.tasks_left.clear();
+    auto run_tasks = [this, &u](const std::vector<size_t>& of) {
+        for (const size_t i : of)
+            if (const TestCase& t = u.tests[i]; t.runner == TestCase::kOutput && !t.dir.empty() && std::ranges::find(u.tasks_left, t.dir) == u.tasks_left.end()) u.tasks_left.push_back(t.dir);
+        if (!u.tasks_left.empty()) return task_next();
+        // (A report's: run by what wrote it.)
+        const std::string& g = u.tests[of[0]].group;
+        status_.notify("Those came from " + g.substr(0, g.rfind(" (")) + ": run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes");
     };
-    if (!which.empty() && std::ranges::all_of(which, [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kOutput; }))
-        return run_task(u.tests[which[0]].dir);
-    if (which.empty() && u.looked && !u.looking && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput || t.runner == TestCase::kHardware; }))
-        if (const auto t = std::ranges::find(u.tests, TestCase::kOutput, &TestCase::runner); t != u.tests.end()) return run_task(t->dir);  // (all of them a task's: that task, `make test`)
+    if (!which.empty() && std::ranges::all_of(which, [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kOutput; })) return run_tasks(which);
+    if (which.empty() && u.looked && !u.looking && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput || t.runner == TestCase::kHardware; })) {
+        std::vector<size_t> of;  // (all of them tasks': those tasks, `make test`)
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (u.tests[i].runner == TestCase::kOutput) of.push_back(i);
+        if (!of.empty()) return run_tasks(of);
+    }
     if (tests_unready()) {  // (found first, in the folder worked in now; then it runs)
-        std::vector<std::string> ids;
-        for (const size_t i : which)
-            if (i < u.tests.size()) ids.push_back(u.tests[i].id);
-        u.pending = std::move(ids);
+        u.pending = test_keys(u.tests, which);
+        u.pending_repeat = u.repeat;
         u.pending_coverage = coverage;
         u.pending_trial = trial, u.pending_replay = replay;
         find();
@@ -1214,20 +1242,12 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (pick.empty())
         for (size_t i = 0; i < u.tests.size(); ++i)
             if (u.tests[i].runner != TestCase::kHardware) pick.push_back(i);
-    std::string env;
-    if (const BuildTask* c = build_.run_config(); c && !c->env.empty()) {
-        env = "env";
-        for (const std::string& e : c->env) env += " " + sh_word(e);
-        env += " ";
-    }
-    if (trial && !trial->env.empty()) {
-        if (env.empty()) env = "env ";
-        for (const std::string& e : trial->env) env += sh_word(e) + " ";
-    }
-    if (replay && !replay->given.env.empty()) {
-        if (env.empty()) env = "env ";
-        for (const std::string& e : replay->given.env) env += sh_word(e) + " ";
-    }
+    std::vector<std::string> given;  // (the run configuration's variables, then the trial's or the replayed run's)
+    if (const BuildTask* c = build_.run_config()) given = c->env;
+    if (trial) given.insert(given.end(), trial->env.begin(), trial->env.end());
+    if (replay) given.insert(given.end(), replay->given.env.begin(), replay->given.env.end());
+    std::string env = given.empty() ? "" : "env ";
+    for (const std::string& e : given) env += sh_word(e) + " ";
     u.replay = replay;
     u.replay_was = replay && pick.size() == 1 ? std::optional(u.tests[pick[0]]) : std::nullopt;
     u.run_lines.clear();
@@ -1249,14 +1269,14 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (remote) {
         if (coverage && !dirs.empty() && !u.caches) {  // (the folders' compilers first, read there: then it runs)
             u.preparing = true;
-            tasks_.remote_errand([this, dirs, which, coverage](std::stop_token stop) -> std::function<void()> {
+            tasks_.remote_errand([this, dirs, keys = test_keys(u.tests, which), coverage, trial, replay, repeat = u.repeat](std::stop_token stop) -> std::function<void()> {
                 std::unordered_map<std::string, std::string> caches;
                 std::string why;
                 for (const std::string& d : dirs) (void)fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);  // (none: that folder is not CMake's)
-                return [this, caches = std::move(caches), which, coverage] {
+                return [this, caches = std::move(caches), keys, coverage, trial, replay, repeat] {
                     testui_->preparing = false;
                     testui_->caches = std::move(caches);
-                    run(which, coverage);
+                    run_keys(keys, repeat, coverage, trial, replay);
                 };
             });
             return;
@@ -1288,8 +1308,9 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         std::string names, theirs;  // (CTest's tests to run; and those whose programs' own tests are run alone, left out of all of them)
         for (const size_t i : pick)
             if (u.tests[i].runner == TestCase::kCTest && u.tests[i].dir == d) names += (names.empty() ? "" : "|") + exactly(u.tests[i].id);
+        std::set<std::string> left_out;
         for (const TestCase& t : u.tests)
-            if (t.runner == TestCase::kFramework && t.dir == d && !t.ctest.empty() && theirs.find(exactly(t.ctest)) == std::string::npos)
+            if (t.runner == TestCase::kFramework && t.dir == d && !t.ctest.empty() && left_out.insert(t.ctest).second)
                 theirs += (theirs.empty() ? "" : "|") + exactly(t.ctest);
         std::string gcov;  // (with coverage: the gcov of the compiler the folder builds with, GCC's)
         std::string compiler;  // (and where that one says its gcov is, when it is not on the PATH)
@@ -1348,7 +1369,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
                     }
                 if (every) ids.clear();
             }
-            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t) + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
+            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t, given) + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
             for (const std::string& a : framework_args(t.framework, ids, on_host(report("framework:" + t.command[0])))) line += " " + sh_word(a);
             for (const std::string& a : trial ? trial->program : std::vector<std::string>{}) line += " " + sh_word(a);
             parts.push_back(line + ")");
@@ -1358,11 +1379,10 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             // coverage map; else (built with --coverage) LLVM's gcov's text.
             // llvm-profdata and llvm-cov from the PATH, else Xcode's.
             std::string objects;
+            std::set<std::string> among;
             for (const size_t i : pick)
-                if ((u.tests[i].runner == TestCase::kCTest || u.tests[i].runner == TestCase::kFramework) && u.tests[i].dir == d && !u.tests[i].command.empty()) {
-                    const std::string w = here(u.tests[i].command[0]);
-                    if (objects.find(" " + w) == std::string::npos) objects += (objects.empty() ? " " : " -object ") + w;
-                }
+                if ((u.tests[i].runner == TestCase::kCTest || u.tests[i].runner == TestCase::kFramework) && u.tests[i].dir == d && !u.tests[i].command.empty() && among.insert(u.tests[i].command[0]).second)
+                    objects += (objects.empty() ? " " : " -object ") + here(u.tests[i].command[0]);
             const std::string lcov = report(), text = report();
             u.reports.pop_back(), u.reports.pop_back();
             u.cov_reports.push_back({lcov, d, false, 'l'});
@@ -1401,12 +1421,12 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         auto write = [dir] { return plugins_write(dir); };
         if (!u.plugins.contains(dir) && remote) {
             u.preparing = true;
-            tasks_.remote_errand([this, dir, write, which, coverage, trial, replay](std::stop_token) -> std::function<void()> {
+            tasks_.remote_errand([this, dir, write, keys = test_keys(u.tests, which), coverage, trial, replay, repeat = u.repeat](std::stop_token) -> std::function<void()> {
                 const bool ok = write();
-                return [this, dir, ok, which, coverage, trial, replay] {
+                return [this, dir, ok, keys, coverage, trial, replay, repeat] {
                     testui_->preparing = false;
                     testui_->plugins[dir] = ok;
-                    run(which, coverage, trial, replay);
+                    run_keys(keys, repeat, coverage, trial, replay);
                 };
             });
             return;
@@ -1585,8 +1605,10 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         u.repeat_mark.clear();
     }
     if (cmd.empty()) {  // (all of them, and all a task's output's)
+        std::vector<size_t> of;
         for (const size_t i : pick)
-            if (u.tests[i].runner == TestCase::kOutput) return run_task(u.tests[i].dir);
+            if (u.tests[i].runner == TestCase::kOutput) of.push_back(i);
+        if (!of.empty()) run_tasks(of);
         return;
     }
     if (trial) cmd = golden_trial_sh(on_host(u.root), on_host(trial->work), workspace_.config().test_golden_files, cmd);
@@ -1626,7 +1648,8 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
 }
 
 // What a change touches, worked out on a worker: git's list `out` of what
-// changed (a new file's after "?") in `root`; `suites`, the files that are
+// changed (each name ended by a NUL, so that none is quoted; the new files
+// after an empty one) in `root`; `suites`, the files that are
 // tests themselves (a compiler's).
 struct TestsFeature::Touched {
     std::vector<std::string> changed;
@@ -1637,13 +1660,12 @@ TestsFeature::Touched TestsFeature::touched_by(const std::string& root, const st
     // (A new file counts when it is a source file of the project's, not a
     // cache a run left: __pycache__, .pytest_cache.)
     std::vector<ArchFile> files = arch_files(root);
+    bool fresh = false;
     for (size_t at = 0; at < out.size();) {
-        size_t nl = out.find('\n', at);
-        if (nl == std::string::npos) nl = out.size();
-        std::string f = out.substr(at, nl - at);
-        at = nl + 1;
-        const bool fresh = f.starts_with('?');
-        if (fresh) f.erase(0, 1);
+        const size_t end = std::min(out.find('\0', at), out.size());
+        std::string f = out.substr(at, end - at);
+        at = end + 1;
+        fresh = fresh || f.empty();
         if (f.empty() || std::ranges::find(t.changed, f) != t.changed.end()) continue;
         if (fresh && !suites.contains(root + "/" + f) && !test_adapter_for(f) && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
         t.changed.push_back(std::move(f));
@@ -1667,7 +1689,7 @@ void TestsFeature::run_touched() {
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6");
     }
-    tasks_.host_run({}, {"sh", "-c", git_guard_sh(root) + "git diff HEAD --name-only --no-renames 2>/dev/null || git diff --name-only; git ls-files -o --exclude-standard | sed 's/^/?/'"}, root, [this, root](int, const std::string& out, const std::string&) {
+    tasks_.host_run({}, {"sh", "-c", git_guard_sh(root) + "git diff HEAD --name-only --no-renames -z 2>/dev/null || git diff --name-only -z; printf '\\000'; git ls-files -o --exclude-standard -z"}, root, [this, root](int, const std::string& out, const std::string&) {
         // (The project's files read and what each includes worked out on a
         // worker: in a large one that takes seconds.)
         std::set<std::string> suites;  // (the tests that are files themselves: a compiler's)
@@ -1709,7 +1731,7 @@ void TestsFeature::run_touching(const std::string& root, const Touched& t) {
         const bool py = python_path(f.path);
         std::vector<std::pair<u32, int>> at;
         if (js_file(f.path)) match_js_defs(u.tests, root + "/" + f.path, find_js_tests(f.text), &at);
-        else if (py) match_defs(u.tests, root + "/" + f.path, find_test_defs(f.text, true), &at);
+        else if (py) match_defs(u.tests, u.root, root + "/" + f.path, find_test_defs(f.text, true), &at);
         else if (cpp_path(f.path)) match_cpp_defs(u.tests, u.sources, root + "/" + f.path, f.text, &at);
         for (const auto& [line, i] : at)
             if (i >= 0 && std::ranges::find(which, static_cast<size_t>(i)) == which.end()) which.push_back(static_cast<size_t>(i));
@@ -1855,7 +1877,7 @@ void TestsFeature::ended(u64 doc) {
         readers.push_back(t == u.tests.end() ? nullptr : t->adapter);
     }
     // (A formal run's files are read there too: which, its tool's reader knows once it has read the first.)
-    auto parse = [covs, nreports, own, readers, formal = u.formal](const std::vector<std::string>& texts) {
+    auto parse = [covs, nreports, own, readers, formal = u.formal, observed = !u.hypo_file.empty(), since = u.hypo_since - 0.01](std::vector<std::string>& texts) {
         auto parsed = std::make_shared<TestUi::Parsed>();
         for (size_t i = 0; i < nreports && i < texts.size(); ++i) {
             parsed->suites.emplace_back();
@@ -1870,6 +1892,10 @@ void TestsFeature::ended(u64 doc) {
                                        : kind == 'c' ? parse_cobertura(text, dir)
                                        : kind == 't' ? parse_gcov_text(text, dir)
                                                      : parse_gcov_json(text, dir));
+        }
+        if (observed && !texts.empty()) {  // (the last)
+            parsed->hypo = parse_hypothesis_observed(texts.back(), since);
+            texts.pop_back();
         }
         for (const TestUi::FormalRun& f : formal)
             parsed->formal.push_back(f.tool->outcome(f.workdir, [](const std::string& path, u64 most) {
@@ -1921,8 +1947,8 @@ void TestsFeature::ended(u64 doc) {
 // Hypothesis's observations (read last), and the next test run alone.
 void TestsFeature::take(std::vector<std::string> texts) {
     TestUi& u = *testui_;
-    std::string observed;
-    if (!u.hypo_file.empty() && !texts.empty()) observed = std::move(texts.back()), texts.pop_back();
+    std::vector<HypoStats> observed;
+    if (u.parsed) observed = std::move(u.parsed->hypo);
     u.hypo_file.clear();
     std::string fixtures;
     const bool fixed = !u.fixture_file.empty() && !texts.empty();
@@ -1932,7 +1958,7 @@ void TestsFeature::take(std::vector<std::string> texts) {
     const auto replay = std::exchange(u.replay, nullptr);
     const std::optional<TestCase> was = std::exchange(u.replay_was, std::nullopt);
     take_run(std::move(texts));
-    if (!observed.empty()) take_hypothesis(observed);
+    if (!observed.empty()) take_hypothesis(std::move(observed));
     if (!replay) props_->took(u.root, u.tests, u.run_lines);
     else if (const auto t = std::ranges::find(u.tests, replay->id, &TestCase::id); t != u.tests.end() && was) props_->replayed(*replay, *t, *was, told);
     if (fixed || told) props_->fixtures_took(u.root, fixtures, u.tests);
@@ -1954,27 +1980,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     size_t k = 0;
     texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind));
     const std::shared_ptr<TestUi::Parsed> parsed = std::exchange(u.parsed, nullptr);
-    // (The tests by the name a report gives each, once: an outcome is
-    // looked up, not matched against every test. pytest's, whose report
-    // names its class apart from its file, by their last part, and checked.)
-    std::unordered_multimap<std::string, size_t> by_name;
-    for (size_t i = 0; i < u.tests.size(); ++i) {
-        const TestCase& t = u.tests[i];
-        const CppTests* const f = t.runner == TestCase::kFramework ? cpp_tests(t.framework) : nullptr;
-        const bool whole = !t.adapter && (t.runner == TestCase::kCTest || t.runner == TestCase::kHdl || (f && f->suites));
-        by_name.emplace(whole ? t.id : f && !t.adapter ? t.id.substr(0, t.id.find('/')) : t.name, i);
-    }
-    auto candidates = [&](const TestOutcome& o, std::vector<size_t>* out) {
-        out->clear();
-        auto add = [&](const std::string& key) {
-            for (auto [a, b] = by_name.equal_range(key); a != b; ++a) out->push_back(a->second);
-        };
-        add(o.name);
-        if (!o.classname.empty()) add(o.classname + "." + o.name);  // (GoogleTest's suite.name, VUnit's lib.tb.test)
-        if (const size_t slash = o.name.find('/'); slash != std::string::npos) add(o.name.substr(0, slash));  // (Catch2's "name/section")
-        std::ranges::sort(*out);
-        out->erase(std::unique(out->begin(), out->end()), out->end());
-    };
+    OutcomeNames by_name(u.tests);
     std::vector<BuildProblem> js_problems;
     std::string no_report;  // (a runner that wrote none: it stopped before its tests)
     bool any_suites = false;
@@ -2003,7 +2009,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         std::unordered_set<size_t> told;  // (a suite's: those the report has)
         for (const TestOutcome& o : parsed && ri < parsed->junit.size() ? parsed->junit[ri] : parse_junit(xml)) {
             bool known = false;
-            candidates(o, &found);
+            by_name.of(o, &found);
             if (std::ranges::any_of(found, [&](size_t ti) { return u.tests[ti].adapter && report_is(u.tests[ti], of); })) {
                 std::erase_if(found, [&](size_t ti) { return !report_is(u.tests[ti], of); });
                 const int one = adapter_test(u.tests, found, o.name, o.classname, suite ? std::vector<std::string>{} : u.last_run);
@@ -2020,10 +2026,11 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     add.result = TestCase::kNotRun, add.message.clear(), add.failure_output.clear();
                     if (remote && add.source.starts_with('/')) add.source = remote_path(host, add.source);
                     found.push_back(u.tests.size());
-                    by_name.emplace(add.name, u.tests.size());
+                    by_name.add(add, u.tests.size());
                     u.tests.push_back(std::move(add));
                 }
             }
+            if (!suite) best_first(u.tests, o, &found);
             for (const size_t ti : found)
                 if (TestCase& t = u.tests[ti]; report_is(t, of) && (t.adapter || outcome_is(o, t))) {  // (two build folders have tests of the same name)
                     // (Failed, then passed with nothing saved since: flaky.)
@@ -2154,12 +2161,11 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                         if (base.starts_with("test") || base.ends_with("Test.m") || base.ends_with("_test.m")) continue;
                     }
                     if (!path.starts_with(u.root + "/") || path_inside(path, u.root).find("/_deps/") != std::string_view::npos || path_inside(path, u.root).find("/CMakeFiles/") != std::string_view::npos) continue;  // (the project's own)
-                    hit += c.hit.size();
-                    all += c.hit.size() + c.missed.size();
                     u.cov_files.push_back(path);
-                    u.coverage[path] = std::move(c);
+                    merge_coverage(&u.coverage[path], std::move(c));  // (a source built in two folders: what either's tests ran)
                 }
         }
+        for (const auto& [path, c] : u.coverage) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
         for (const TestUi::CovReport& r : u.cov_reports)
             if (r.kind == 'j')
                 if (const std::string& v = texts[k++]; !v.empty()) llvm = v;
@@ -2693,46 +2699,107 @@ std::string_view listed_name(const BuildScan::TestResult& r) { return r.program.
 // added, under the task's name and its framework.
 void TestsFeature::output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) {
     TestUi& u = *testui_;
-    std::vector<size_t> all;  // (an adapter's tests)
-    for (size_t i = 0; i < u.tests.size(); ++i)
-        if (u.tests[i].adapter) all.push_back(i);
+    // (The tests looked through once for all the results: those of their names.)
+    std::unordered_map<std::string_view, std::vector<size_t>> adapted, own;
     for (const BuildScan::TestResult& r : results) {
+        if (!r.program.empty()) adapted[listed_name(r)];
+        own[r.name];
+    }
+    std::vector<std::string> dirs;  // (the build folders, as listed)
+    for (size_t i = 0; i < u.tests.size(); ++i) {
+        const TestCase& t = u.tests[i];
+        if (t.adapter) {
+            if (const auto at = adapted.find(t.name); at != adapted.end()) at->second.push_back(i);
+        }
+        if (t.runner != TestCase::kCTest && t.runner != TestCase::kFramework && t.runner != TestCase::kOutput) continue;
+        if (t.runner != TestCase::kOutput && std::ranges::find(dirs, t.dir) == dirs.end()) dirs.push_back(t.dir);
+        if (const auto at = own.find(t.id); at != own.end()) at->second.push_back(i);
+    }
+    // Which of the build folders a result is of: the one CTest said, else the
+    // one the task's command names; nullopt: not known, "": none of them.
+    const std::optional<std::string> by_command = task_dir(key, dirs);
+    std::unordered_map<std::string_view, std::optional<std::string>> by_ctest;
+    const auto dir_of = [&](const BuildScan::TestResult& r) -> const std::optional<std::string>& {
+        if (r.dir.empty()) return by_command;
+        const auto [at, first] = by_ctest.try_emplace(r.dir);
+        if (!first) return at->second;
+        const auto same = std::ranges::find_if(dirs, [&](const std::string& d) { return on_host(d) == r.dir; });
+        if (same != dirs.end()) return at->second = *same;
+        if (is_remote(u.root) || fs_kind(r.dir) != 2) return at->second = by_command;  // (a container's own path, say)
+        std::error_code ec;
+        const auto linked = std::ranges::find_if(dirs, [&](const std::string& d) { return std::filesystem::equivalent(d, r.dir, ec); });
+        return at->second = linked == dirs.end() ? std::string() : *linked;
+    };
+    std::vector<std::pair<std::string, std::vector<TestCase>>> added;  // (those in no list, by their group)
+    std::unordered_map<std::string, std::pair<size_t, size_t>> added_at;
+    const auto take = [](const BuildScan::TestResult& r, TestCase* t) {
+        // (CTest's line in the output says only "Failed": the message its
+        // report gave, what the test said, is kept.)
+        if (!r.message.empty() || r.result != static_cast<int>(TestCase::kFailed)) t->message = r.message;
+        t->result = static_cast<TestCase::Result>(r.result);
+        t->seconds = 0;
+    };
+    for (const BuildScan::TestResult& r : results) {
+        if (!r.program.empty())
+            if (const int i = adapter_test(u.tests, adapted[listed_name(r)], listed_name(r), r.program, {}); i >= 0) {
+                mark_live(&u.tests[static_cast<size_t>(i)], r);
+                continue;
+            }
         const std::string group = task + " (" + r.framework + ")";
         bool marked = false;
-        if (const int i = r.program.empty() ? -1 : adapter_test(u.tests, all, listed_name(r), r.program, {}); i >= 0) {
-            mark_live(&u.tests[static_cast<size_t>(i)], r);
-            continue;
-        }
-        size_t after = u.tests.size();  // (a new one: after the others of its group)
-        for (size_t i = 0; i < u.tests.size(); ++i) {
+        for (const size_t i : own[r.name]) {
             TestCase& t = u.tests[i];
-            if (t.runner == TestCase::kOutput && t.group == group) after = i + 1;
-            if (t.id != r.name || !(t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || (t.runner == TestCase::kOutput && t.group == group))) continue;
-            // (CTest's line in the output says only "Failed": the message its
-            // report gave, what the test said, is kept.)
-            if (!r.message.empty() || r.result != static_cast<int>(TestCase::kFailed)) t.message = r.message;
-            t.result = static_cast<TestCase::Result>(r.result);
-            t.seconds = 0;
+            if (t.runner == TestCase::kOutput ? t.group != group : dir_of(r).value_or(t.dir) != t.dir) continue;
+            take(r, &t);
             marked = true;
         }
         if (marked) continue;
+        const auto [at, first] = added_at.try_emplace(group + "\n" + r.name);
+        if (!first) {
+            take(r, &added[at->second.first].second[at->second.second]);
+            continue;
+        }
+        auto g = std::ranges::find(added, group, &std::pair<std::string, std::vector<TestCase>>::first);
+        if (g == added.end()) g = added.insert(g, {group, {}});
         TestCase t;
         t.runner = TestCase::kOutput;
         t.id = t.name = r.name;
         t.group = group;
         t.dir = key;
-        t.result = static_cast<TestCase::Result>(r.result);
-        t.message = r.message;
-        u.tests.insert(u.tests.begin() + static_cast<std::ptrdiff_t>(after), std::move(t));
+        take(r, &t);
+        at->second = {static_cast<size_t>(g - added.begin()), g->second.size()};
+        g->second.push_back(std::move(t));
+    }
+    for (auto& [group, its] : added) {  // (after the others of its group)
+        size_t after = u.tests.size();
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (u.tests[i].runner == TestCase::kOutput && u.tests[i].group == group) after = i + 1;
+        u.tests.insert(u.tests.begin() + static_cast<std::ptrdiff_t>(after), std::make_move_iterator(its.begin()), std::make_move_iterator(its.end()));
     }
     ++gen_;
     status_.redraw();
+}
+
+// The build folder a task's command names, of those the tests are in.
+std::optional<std::string> TestsFeature::task_dir(const std::string& key, const std::vector<std::string>& dirs) {
+    if (key.empty() || dirs.size() < 2) return std::nullopt;
+    for (const BuildTask& t : build_.build_tasks()) {
+        if (t.system + "\t" + t.name != key) continue;
+        std::vector<std::string> there;
+        for (const std::string& d : dirs) there.push_back(on_host(d));
+        const std::string in = command_test_dir(t.cmd, on_host(folder_in(testui_->root, t.cwd)), there);
+        if (!in.empty()) return dirs[static_cast<size_t>(std::ranges::find(there, in) - there.begin())];
+        break;
+    }
+    return std::nullopt;
 }
 
 // A Build tab task the Tests tab lists as an entry of its own (`make
 // test`): passed or failed as it ended (stopped: not run).
 void TestsFeature::task_ended(const std::string& task, int status, bool stopped) {
     if (!testui_) return;
+    const bool next = !testui_->tasks_left.empty() && task == testui_->task_now;
+    if (next && (stopped || status < 0)) testui_->tasks_left.clear();
     bool any = false;
     for (TestCase& t : testui_->tests)
         if (t.runner == TestCase::kOutput && t.group == "Build tab" && t.id == task) {
@@ -2744,6 +2811,19 @@ void TestsFeature::task_ended(const std::string& task, int status, bool stopped)
         ++gen_;
         status_.redraw();
     }
+    if (next && !testui_->tasks_left.empty()) tasks_.main_queue().post([this] { task_next(); });  // (once its end is dealt with)
+}
+
+// The next of the test tasks asked for.
+void TestsFeature::task_next() {
+    TestUi& u = *testui_;
+    if (u.tasks_left.empty()) return;
+    const std::string key = u.tasks_left.front();
+    u.tasks_left.erase(u.tasks_left.begin());
+    u.task_now = key.substr(key.find('\t') + 1);
+    if (build_.run_task_key(key)) return;
+    u.tasks_left.clear();
+    status_.notify("The task those tests came from is not there");
 }
 
 // The Tests tab's run's pytest tests and an adapter's, each as it ends
@@ -2754,21 +2834,25 @@ void TestsFeature::live(u64 doc, const std::vector<BuildScan::TestResult>& resul
     TestUi& u = *testui_;
     if (!u.running || u.trial || doc != u.term) return;
     bool any = false;
-    std::vector<size_t> adapted;
-    for (size_t i = 0; i < u.tests.size(); ++i)
-        if (u.tests[i].adapter) adapted.push_back(i);
+    // (The tests looked through once for all the results.)
+    std::unordered_map<std::string_view, std::vector<size_t>> adapted, own;
+    for (const BuildScan::TestResult& r : results) {
+        if (!r.program.empty()) adapted[listed_name(r)];
+        else if (r.framework == "pytest") own[r.name];
+    }
+    for (size_t i = 0; i < u.tests.size(); ++i) {
+        const TestCase& t = u.tests[i];
+        if (!t.adapter && t.runner != TestCase::kPytest) continue;
+        auto& in = t.adapter ? adapted : own;
+        if (const auto at = in.find(t.adapter ? t.name : t.id); at != in.end()) at->second.push_back(i);
+    }
     for (const BuildScan::TestResult& r : results) {
         if (!r.program.empty()) {
-            if (const int i = adapter_test(u.tests, adapted, listed_name(r), r.program, u.last_run); i >= 0) mark_live(&u.tests[static_cast<size_t>(i)], r), any = true;
-            continue;
+            if (const int i = adapter_test(u.tests, adapted[listed_name(r)], listed_name(r), r.program, u.last_run); i >= 0) mark_live(&u.tests[static_cast<size_t>(i)], r), any = true;
+        } else if (const auto at = own.find(r.name); at != own.end() && !at->second.empty()) {
+            mark_live(&u.tests[at->second.front()], r);
+            any = true;
         }
-        if (r.framework != "pytest") continue;
-        for (TestCase& t : u.tests)
-            if (t.runner == TestCase::kPytest && t.id == r.name) {
-                mark_live(&t, r);
-                any = true;
-                break;
-            }
     }
     if (!any) return;
     ++gen_;
@@ -2828,38 +2912,64 @@ void TestsFeature::saved(const std::string& path) {
 // A JUnit report's results (twister's, pio test's --junit-output-path, a
 // board's test runner's), each test under the report's name; the report
 // remembered, and read again whenever a task's run ends and it has changed.
-bool TestsFeature::junit_read(const std::string& path, bool say) {
+void TestsFeature::junit_read(const std::string& path, bool say, i64 was) {
+    constexpr u64 kMost = 64u << 20;
+    if (!is_remote(path)) {
+        const i64 when = file_stamp(path);
+        std::string xml;
+        const bool read = when != was && fs_read(path, &xml, kMost);
+        if (when != was) junit_take(path, xml, read, when, say);
+        return;
+    }
+    // (Another machine's: asked there, off this thread.)
+    tasks_.remote_errand([this, path, say, was, root = workspace_.build_root()](std::stop_token) -> std::function<void()> {
+        const i64 when = fs_stamp(path);
+        if (when == was || (!when && !say)) return {};
+        std::string xml;
+        const bool read = fs_read(path, &xml, kMost);
+        return [this, path, say, root, when, read, xml = std::move(xml)] {
+            if (workspace_.build_root() == root) junit_take(path, xml, read, when, say);
+        };
+    });
+}
+
+void TestsFeature::junit_take(const std::string& path, const std::string& xml, bool read, i64 when, bool say) {
     TestUi& u = *testui_;
-    std::string xml;
-    if (!fs_read(path, &xml, 64u << 20)) return say ? (status_.notify("Cannot read " + path, 1), false) : false;
-    const std::vector<TestOutcome> got = parse_junit(xml);
-    if (got.empty()) return say ? (status_.notify(path.substr(path.rfind('/') + 1) + " has no test cases (a JUnit report has <testcase>s)", 1), false) : false;
+    const std::string leaf(path_base(path));
+    if (!read) return say ? status_.notify("Cannot read " + path, 1) : void();
+    std::vector<TestOutcome> got = parse_junit(xml);
+    if (got.empty()) return say ? status_.notify(leaf + " has no test cases (a JUnit report has <testcase>s)", 1) : void();
+    // (Those of tests listed here are how they went; the rest, rows of the report's own.)
     std::vector<BuildScan::TestResult> results;
     u32 passed = 0, failed = 0, skipped = 0;
-    for (const TestOutcome& o : got) {
+    const OutcomeNames names(u.tests);
+    for (TestOutcome& o : got) {
+        (o.result == TestCase::kFailed ? failed : o.result == TestCase::kSkipped ? skipped : passed)++;
+        o.from = path;
+        const std::vector<size_t> its = outcome_tests(u.tests, names, o);
+        for (const size_t i : its) outcome_put(o, &u.tests[i]);
+        if (!its.empty()) continue;
         BuildScan::TestResult r;
         // (Its name, with its class where that is not in it already: "kernel.common.timing", "suite.test".)
         r.name = o.classname.empty() || o.name.starts_with(o.classname) ? o.name : o.classname + "." + o.name;
         r.framework = "JUnit";
         r.result = o.result == TestCase::kFailed ? 2 : o.result == TestCase::kSkipped ? 3 : 1;
         r.message = o.message;
-        (r.result == 2 ? failed : r.result == 3 ? skipped : passed)++;
         results.push_back(std::move(r));
     }
-    output(path.substr(path.rfind('/') + 1), {}, results);
-    const i64 when = file_stamp(path);
+    output(leaf, {}, results);
+    keep_results();
     if (auto it = std::ranges::find_if(u.junit, [&](const auto& p) { return p.first == path; }); it != u.junit.end()) it->second = when;
     else u.junit.emplace_back(path, when);
     if (say || failed)
-        status_.notify(path.substr(path.rfind('/') + 1) + ": " + (failed ? std::to_string(failed) + " failed, " : std::string()) + std::to_string(passed) + " passed" + (skipped ? ", " + std::to_string(skipped) + " skipped" : std::string()), failed ? 1 : 0);
-    return true;
+        status_.notify(leaf + ": " + (failed ? std::to_string(failed) + " failed, " : std::string()) + std::to_string(passed) + " passed" + (skipped ? ", " + std::to_string(skipped) + " skipped" : std::string()), failed ? 1 : 0);
 }
 
 void TestsFeature::junit_pick() {
     status_.ask_file("Read test results from a JUnit report", {}, [this](const std::string& typed) {
         if (typed.empty()) return;
         const std::string root = workspace_.build_root();
-        junit_read(typed[0] == '/' || root.empty() ? typed : root + "/" + typed, true);
+        junit_read(typed_path(root, typed), true);
     });
 }
 
@@ -2870,7 +2980,7 @@ void TestsFeature::junit_again() {
     TestUi& u = *testui_;
     const std::vector<std::pair<std::string, i64>> was = u.junit;
     for (const auto& [path, when] : was)
-        if (const i64 now = file_stamp(path); now && now != when) junit_read(path, false);
+        if (is_remote(path) || file_stamp(path)) junit_read(path, false, when);
     if (const std::string root = workspace_.build_root(); !root.empty() && !is_remote(root)) {
         const std::string twister = root + "/twister-out/twister_report.xml";
         const bool known = std::ranges::any_of(u.junit, [&](const auto& p) { return p.first == twister; });
@@ -2948,7 +3058,7 @@ const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
     }
     const std::vector<std::pair<u32, std::string>> defs = adapter ? adapter->defs(text) : find_test_defs(text, true);
     if (!defs.empty() && tests_stale()) find();  // (a file with tests in it: the project's are looked for)
-    match_defs(u.tests, full, defs, &x.at);
+    match_defs(u.tests, u.root, full, defs, &x.at);
     return x.at;
 }
 
@@ -3321,17 +3431,17 @@ void TestsFeature::debug_these(const std::vector<size_t>& which) {
 u32 TestsFeature::take_outcomes(const std::vector<TestOutcome>& outcomes) {
     TestUi& u = *testui_;
     u32 known = 0;
-    for (const TestOutcome& o : outcomes)
-        for (TestCase& t : u.tests)
-            if (outcome_is(o, t)) {
-                t.result = o.result;
-                t.message = o.message;
-                t.failure_text = o.failure_text;
-                t.failure_output = o.failure_output;
-                t.seconds = o.seconds;
-                ++known;
-                break;
-            }
+    const OutcomeNames names(u.tests);
+    std::unordered_set<size_t> bad;  // (one that failed in any of the reports has failed)
+    for (const TestOutcome& o : outcomes) {
+        const std::vector<size_t> its = outcome_tests(u.tests, names, o);
+        for (const size_t i : its) {
+            if (o.result == TestCase::kFailed) bad.insert(i);
+            else if (bad.contains(i)) continue;
+            outcome_put(o, &u.tests[i]);
+        }
+        known += !its.empty();
+    }
     if (known) props_->took(u.root, u.tests, {}), ++gen_, status_.redraw();
     return known;
 }
@@ -3346,7 +3456,7 @@ size_t TestsFeature::take_coverage(std::vector<std::pair<std::string, FileCovera
     for (auto& [path, c] : files) {
         if (!path.starts_with(root + "/")) continue;
         u.cov_files.push_back(path);
-        u.coverage[path] = std::move(c);
+        merge_coverage(&u.coverage[path], std::move(c));
     }
     std::ranges::sort(u.cov_files);
     u.cov_files.erase(std::ranges::unique(u.cov_files).begin(), u.cov_files.end());
@@ -3788,18 +3898,20 @@ void TestsFeature::waves(size_t i) {
     if (!u.started) return status_.notify("No waves yet: run the tests first");
     const std::string dir = t.runner == TestCase::kHdl ? t.dir : u.root;
     const i64 ago = std::max<i64>(0, now_seconds() - u.started);
-    std::vector<SimDump> found;
-    std::string host, there;
-    if (split_remote(dir, &host, &there)) {
+    const auto show = [this, dir, id = t.id, name = t.name](const std::vector<SimDump>& found) {
+        if (found.empty()) return status_.notify("No waves were written by the last run (a .vcd or .fst under " + dir.substr(dir.rfind('/') + 1) + ")");
+        const auto named = std::ranges::find_if(found, [&](const SimDump& d) { return d.path.find(id) != std::string::npos || d.path.find(name) != std::string::npos; });
+        const SimDump& d = named != found.end() ? *named : found.front();
+        panels_.show_waves(d.path.starts_with('/') || is_remote(d.path) ? d.path : dir + "/" + d.path, true, true);
+    };
+    if (!is_remote(dir)) return show(files_written_here(dir, u.started - 2, is_wave_file));
+    tasks_.remote_errand([this, dir, ago, show](std::stop_token stop) -> std::function<void()> {
         std::string out;
-        if (fs_run(dir, files_written_command(ago, {"*.vcd", "*.fst"}), &out, 20'000)) found = sim_find_read(out, ago);
-    } else {
-        found = files_written_here(dir, u.started - 2, is_wave_file);
-    }
-    if (found.empty()) return status_.notify("No waves were written by the last run (a .vcd or .fst under " + dir.substr(dir.rfind('/') + 1) + ")");
-    auto named = std::ranges::find_if(found, [&](const SimDump& d) { return d.path.find(t.id) != std::string::npos || d.path.find(t.name) != std::string::npos; });
-    const SimDump& d = named != found.end() ? *named : found.front();
-    panels_.show_waves(d.path.starts_with('/') || is_remote(d.path) ? d.path : dir + "/" + d.path, true, true);
+        const bool ran = fs_run(dir, files_written_command(ago, {"*.vcd", "*.fst"}), &out, 20'000, stop);
+        return [this, dir, show, found = ran ? sim_find_read(out, ago) : std::vector<SimDump>{}] {
+            if (testui_->root == dir || dir.starts_with(testui_->root + "/")) show(found);  // (not over another project)
+        };
+    });
 }
 
 void TestsFeature::waves_chosen() {
@@ -3898,7 +4010,7 @@ void TestsFeature::each(std::vector<size_t> which, std::function<void()> done) {
     TestUi& u = *testui_;
     TestUi::Each e;
     e.total = which.size();
-    e.queue = std::move(which);
+    e.queue = test_keys(u.tests, which);
     std::ranges::reverse(e.queue);
     e.done = std::move(done);
     u.each = std::move(e);
@@ -3911,21 +4023,23 @@ void TestsFeature::each_next() {
     TestUi& u = *testui_;
     if (!u.each) return;
     TestUi::Each& e = *u.each;
-    if (e.current < u.tests.size()) {
+    if (const std::vector<size_t> ran = tests_of_keys(u.tests, {e.current}); !e.current.empty() && !ran.empty()) {
         SpectrumRun r;
-        r.id = u.tests[e.current].name;
-        r.failed = u.tests[e.current].result == TestCase::kFailed;
+        r.id = u.tests[ran[0]].name;
+        r.failed = u.tests[ran[0]].result == TestCase::kFailed;
         r.cov = std::move(u.coverage);
         u.coverage.clear();
         u.cov_files.clear();
         e.ran.push_back(std::move(r));
     }
-    e.current = ~size_t{0};
+    e.current.clear();
     while (!e.queue.empty()) {
-        const size_t i = e.queue.back();
+        const std::string key = std::move(e.queue.back());
         e.queue.pop_back();
-        if (i >= u.tests.size()) continue;
-        e.current = i;
+        const std::vector<size_t> at = tests_of_keys(u.tests, {key});
+        if (at.empty()) continue;
+        const size_t i = at[0];
+        e.current = key;
         u.tests[i].result = TestCase::kNotRun;  // (as this run alone says)
         run({i}, true);
         status_.notify("Running each test alone with coverage: " + std::to_string(e.ran.size() + 1) + " of " + std::to_string(e.total) + " (" + u.tests[i].name + ")");
@@ -4087,10 +4201,8 @@ std::string TestsFeature::located_dump() {
 
 // ------------------------------------------------- Hypothesis's observations
 
-void TestsFeature::take_hypothesis(const std::string& jsonl) {
+void TestsFeature::take_hypothesis(std::vector<HypoStats> stats) {
     TestUi& u = *testui_;
-    std::vector<HypoStats> stats = parse_hypothesis_observed(jsonl, u.hypo_since - 0.01);
-    if (stats.empty()) return;
     for (const HypoStats& h : stats)
         for (TestCase& t : u.tests)
             if (t.runner == TestCase::kPytest && (t.id == h.property || h.property.ends_with("/" + t.id) || t.id.ends_with("/" + h.property))) t.stats = hypo_summary(h);
@@ -4244,7 +4356,7 @@ std::string leaf_of(const std::string& path) { return std::string(path_base(path
 // a chunk taken away while the file still fails the same way (the
 // interestingness script exits 0); the file put back as it was, whatever
 // happens, and what is left written beside it, FILE.reduced.
-constexpr const char* kDdmin = R"PY(import os, shutil, signal, subprocess, sys
+constexpr const char* kDdmin = R"PY(import os, shutil, signal, subprocess, sys, time
 
 path, script = sys.argv[1], sys.argv[2]
 backup = path + ".blit-orig"
@@ -4273,11 +4385,30 @@ def put(data):
     os.replace(tmp, path)
 
 
+# (How long one try may take: ten times what the file as it was took, and at
+# least a minute, as a build in it can have more to do. One that goes on
+# longer, a loop that lost its end, is stopped, and is not that failure.)
+limit = None
+
+
 def interesting(ls):
-    global tests
+    global tests, limit
     tests += 1
     put(b"".join(ls))
-    return subprocess.run(["sh", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    began = time.monotonic()
+    p = subprocess.Popen(["sh", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        status = p.wait(limit)
+    except subprocess.TimeoutExpired:
+        print("blit: a try stopped after %g s" % limit, flush=True)
+        status = 1
+    finally:
+        if p.poll() is None:  # (with all it started: in a session of its own, where ^C is not sent to it)
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+    if limit is None:
+        limit = float(os.environ.get("BLIT_REDUCE_LIMIT") or max(60, 10 * (time.monotonic() - began)))
+    return status == 0
 
 
 try:
@@ -4357,7 +4488,7 @@ void TestsFeature::reduce() {
             const std::string copied = dir + "/candidate.sh";
             // (Each put in a new file moved into the file's place, never written where it is.)
             const std::string tmp = sh_word(path + ".blit-try");
-            const std::string cand = "#!/bin/sh\ncp -p \"${1:-$PWD/" + leaf_of(path) + "}\" " + tmp + " && mv -f " + tmp + " " + sh_word(path) + " && exec sh " + sh_word(interesting) + "\n";
+            const std::string cand = "#!/bin/sh\ncp -p \"${1:-$PWD/" + leaf_of(path) + "}\" " + tmp + " && mv -f " + tmp + " " + sh_word(path) + " && exec $(command -v timeout >/dev/null 2>&1 && echo timeout 300) sh " + sh_word(interesting) + "\n";  // (one that never ends: C-Vise's own limit, which sv-bugpoint has not)
             if (!fs_write(interesting, check, &err) || !fs_write(ddmin, kDdmin, &err) || !fs_write(copied, cand, &err)) return status_.notify("Could not write the reduction's scripts: " + err, 1);
             ::chmod(interesting.c_str(), 0755);
             ::chmod(copied.c_str(), 0755);

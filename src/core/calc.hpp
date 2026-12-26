@@ -24,11 +24,23 @@ struct NumberLit {
     double fvalue = 0;
     std::string width;          // Verilog's size before the ' ("8" in 8'hFF), "" if none
     bool verilog = false;       // written 'h 'd 'b 'o
-    std::string suffix;         // C's u, l, ul... after it
+    std::string suffix;         // C's u, l, ul... after it (Verilog's: what is between the size and the digits, 'h or 'sh)
+    size_t first = 0;           // where its digits start, past 0x or 'h
+    size_t count = 0;           // how many there are (the ' and _ between them not counted)
+    bool upper = false;         // a digit of it in upper case
+    bool grouped = false;       // a ' or a _ between them
 };
 // The literal at or around byte `at` of the line: false if there is none.
 // (`c_octal`: a 0 in front means octal, as in C.)
 bool number_at(std::string_view line, size_t at, NumberLit* out, bool c_octal = true);
+// A word that is a number and nothing else, as the language writes them: C's
+// (0x1F, 0b101, 017, 1'000u) or Verilog's (8'hFF, 'b1010_0101, 12; and
+// 0x1F). Not a floating-point one, nor one with an x, a z or a ? in it.
+// `value` wraps where it has more than 64 bits (too_large).
+enum class NumberWay : u8 { kC, kVerilog };
+bool number_whole(std::string_view word, NumberWay way, NumberLit* out);
+// The value of a digit in any base up to 16 (99: none is).
+int number_digit(char c);
 // The literal written in the next base: 0x10 -> 16 -> 0b10000 -> 0o20 ->
 // 0x10 (Verilog's 'h 'd 'b 'o the same way round; in C, octal as 020).
 // "" for a floating-point one, and one of more than 64 bits.

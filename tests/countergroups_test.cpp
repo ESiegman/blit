@@ -100,7 +100,7 @@ static void perf() {
     check("what is missing", r.missing == std::vector<std::string>{"ex_ret_brn_tkn"});
     r.group = "branch_prediction";
     const std::string md = counter_markdown(r, tool("perf"), "app");
-    check("the page", has(md, "# branch_prediction: app") && has(md, "branch_misprediction_ratio") && has(md, "8 M") && has(md, "`ex_ret_brn_tkn`"), md);
+    check("the page", has(md, "# branch_prediction: app") && has(md, "branch\\_misprediction\\_ratio") && has(md, "8 M") && has(md, "`ex_ret_brn_tkn`"), md);
 
     check("a virtual machine", has(tool("perf").read("blit: status 0\n{\"counter-value\" : \"<not supported>\", \"unit\" : \"\", \"event\" : \"cycles\"}\n").error, "counts none of the group's events"));
     check("events it does not know", has(tool("perf").read("blit: status 129\nblit: err event syntax error: 'cpu/slots/'\n").error, "does not have the group's events"));

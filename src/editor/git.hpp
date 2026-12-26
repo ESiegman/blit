@@ -411,6 +411,11 @@ std::string git_folder(const std::vector<std::string>& argv, const std::string& 
 // A file's path from the top of a repository ("": not in it). (Git names
 // the top by its real path: so is a file here.)
 std::string path_in_repo(const std::string& root, std::string full);
+
+// A path as the repository's machine names it: one there is given without
+// its "ssh://host" (git runs there), one here as it is; "" when it is on
+// another machine than the repository.
+std::string path_for_repo(const std::string& root, const std::string& path);
 // That path as git takes it after a "--": itself and no other, where git
 // would read it as a pattern ("a[1].txt" is a1.txt's too).
 std::string git_pathspec(const std::string& path);

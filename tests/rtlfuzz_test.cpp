@@ -32,6 +32,14 @@ int main() {
           "clocks clk clock aclk i_clk clk_i clk_a sys_clk bus_clock; reset ; driven");
     check("no clocks: a wide one, words that only begin so", plan({{"clk_div", 4}, {"clken", 1}, {"clocked", 1}, {"clkm", 1}}), "clocks; reset ; driven clk_div clken clocked clkm");
     check("a clock's own reset", plan({{"clk", 1}, {"clk_rst_n", 1}, {"d", 8}}), "clocks clk; reset clk_rst_n (low); driven d");
+    // The harness's constants: a first one of 0 is one like the others; none, none.
+    const auto line = [](const std::vector<u64>& constants) {
+        const std::string h = fuzz_harness(fuzz_plan("top", {{"clk", 1}, {"d", 8}}), constants);
+        const size_t at = h.find("kConstantCount = ");
+        return at == std::string::npos ? h : h.substr(at + 17, h.find(';', at) - at - 17) + (h.find("if (!kConstantCount) break;") != std::string::npos ? "" : ", not asked") + (h.find("!kConstants[0]") != std::string::npos ? ", the first asked" : "");
+    };
+    check("a zero first", line({0, 0x42}), "2");
+    check("no constants", line({}), "0");
     if (!failed) std::puts("rtlfuzz_test: ok");
     return failed ? 1 : 0;
 }

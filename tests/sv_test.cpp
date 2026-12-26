@@ -92,6 +92,12 @@ static void configs() {
     v.tool = "verilator";
     SimRun run{"smoke", "7", {"+X=1"}};
     check("verilator compile", sim_compile_command(v, fl, "/b/f.f", "/b"), "verilator --binary -Wno-fatal --top-module tb --Mdir /b/obj_dir -f /b/f.f");
+    {
+        SimConfig any = v;
+        any.top.clear();
+        check("verilator, no top named: its program is", sim_compile_command(any, fl, "/b/f.f", "/b") + " then " + sim_run_command(any, "/b/f.f", "/b", run),
+              "verilator --binary -Wno-fatal --prefix Vtop --Mdir /b/obj_dir -f /b/f.f then /b/obj_dir/Vtop +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
+    }
     check("verilator run", sim_run_command(v, "/b/f.f", "/b", run), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
     v.tool = "questa";
     check("questa run: every signal into a VCD, the design kept by +acc", sim_run_command(v, "/b/f.f", "/b", run),
@@ -259,17 +265,18 @@ static void regress() {
         return j;
     };
     RegressRun a, b;
-    a.jobs = {job("t.1", JobState::kPassed), job("t.2", JobState::kFailed), job("t.3", JobState::kFailed)};
-    b.jobs = {job("t.1", JobState::kFailed), job("t.2", JobState::kPassed), job("t.3", JobState::kFailed), job("t.4", JobState::kPassed)};
+    a.jobs = {job("t.1", JobState::kPassed), job("t.2", JobState::kFailed), job("t.3", JobState::kFailed), job("t.5", JobState::kStopped), job("t.6", JobState::kWaiting)};
+    b.jobs = {job("t.1", JobState::kFailed), job("t.2", JobState::kPassed), job("t.3", JobState::kFailed), job("t.4", JobState::kPassed), job("t.5", JobState::kFailed), job("t.6", JobState::kPassed)};
     b.name = "n";
     RegressRun back;
     check("kept and read back", regress_run_read(regress_run_json(b), &back), true);
-    check("its jobs", static_cast<long long>(back.jobs.size()), 4);
+    check("its jobs", static_cast<long long>(back.jobs.size()), 6);
     const RegressDiff d = regress_compare(a, back);
     check("broke", join(d.broke), "t.1");
     check("fixed", join(d.fixed), "t.2");
     check("still", join(d.still), "t.3");
     check("added", join(d.added), "t.4");
+    check("failing, not finished then", join(d.first), "t.5");
 }
 
 static void logs() {
@@ -289,6 +296,9 @@ static void logs() {
     check("vhdl's", sev("/p/tb.vhd:21:5:@20ns:(assertion error): ack not up") + " " + sev("tb.vhd:21:5:@20ns:(report note): seed 1") + " " + sev("%%   20.0 ns    Alert   ERROR     in TB: Rx,   Big 20") + " " +
                         sev("%%   20.0 ns    Log   ALWAYS     in TB: Rx,   Alert ERROR") + " " + sev("UVVM: ***  TB_WARNING #1  ***") + " " + sev("UVVM: ***  ERROR #12  ***"),
           "error " + sev("") + " error " + sev("") + " warning error");
+    check("a clock and a number with a colon after it",
+          log_masked("Item 1: x\nItem 12: x\nat top.sv:40:12: y\n12:34:56.789 a 9:05 b 2026-12-07 c\n2026-12-07T12:34:56 d 1000-2000\nran 0:00:01\n"),
+          "Item 1: x\nItem 12: x\nat top.sv:40:12: y\n<clock> a <clock> b <clock> c\n<clock> d 1000-2000\nran <clock>\n");
     check("masked", log_masked("UVM_INFO @ 100: x [A] seed=12345 at 50 ns\nCPU time: 1.2 seconds\n"), "UVM_INFO @ <time>: x [A] seed=<seed> at <time>\nCPU time: <time> seconds\n");
 
     const std::string out = "[50] %Error: tb.sv:12: Assertion failed in TOP.tb.a_valid: valid dropped\n"
@@ -396,6 +406,21 @@ static void uvm() {
     check("glob, not", glob_ends("env.scb", "drv"), false);
     check("tlm", uvm_tlm_mermaid(calls), "flowchart LR\n  n0[\"agent.mon\"]\n  n1[\"scb\"]\n  n0 -->|\"ap to imp\"| n1\n");
 
+    // Two packages' classes of one name, each with what is under it.
+    tree.clear();
+    for (const SvClassRow& r : sv_class_tree(sv_classes({{"/p/two.sv", "package a;\nclass item;\nendclass\nclass big extends item;\nendclass\nendpackage\n"
+                                                                       "package b;\nclass item extends a::item;\nendclass\nclass small extends item;\nendclass\nendpackage\n"}})))
+        tree += std::string(r.depth * 2, ' ') + r.name + "|";
+    check("one name in two packages", tree, "item|  big|  item|    small|");
+    // Bodies outside their classes, and classes with parameters.
+    got.clear();
+    for (const UvmCall& c : uvm_calls({{"/p/out.sv", "class my_env extends uvm_env;\n  extern function void build_phase(uvm_phase phase);\n  extern function void connect_phase(uvm_phase phase);\nendclass\n"
+                                                     "function void my_env::build_phase(uvm_phase phase);\n  a = agent#(8, pkg::T)::type_id::create(\"a\", this);\n"
+                                                     "  agent#(8)::type_id::set_type_override(fast#(8)::get_type());\nendfunction\n"
+                                                     "function void my_env::connect_phase(uvm_phase phase);\n  a.ap.connect(s.imp);\nendfunction\n"}}))
+        got += std::to_string(c.kind) + ":" + c.a + ">" + c.b + "@" + c.path + "(" + c.in_class + ")|";
+    check("bodies outside their class", got, "2:agent>@a(my_env)|0:agent>fast@(my_env)|5:a.ap>s.imp@(my_env)|");
+
     SvRandClass rc;
     check("rand class at a line", sv_rand_class(files, "/p/tb.sv", 7, {}, &rc), true);
     check("its name", rc.name, "my_item");
@@ -495,6 +520,22 @@ addrmap top { default sw = r; reg { field {} v[8]; } id @ 0x0;
     check("names SystemVerilog has taken", taken.find("uvm_reg_field reg_;") != std::string::npos && taken.find("uvm_reg_field build_;") != std::string::npos && taken.find("_output_reg output_;") != std::string::npos &&
               taken.find("default_map.add_reg(output_,") != std::string::npos && taken.find(" reg;") == std::string::npos, 1);
 
+    // A field's definition used where there are different defaults, and a top placed at an address.
+    RegMap s;
+    check("rdl with a shared field", reg_read("s.rdl", R"(field f_t {};
+addrmap chip {
+  reg { default sw = r; f_t v[4]; } id @ 0x0;
+  reg { default sw = w; f_t v[4]; } cmd @ 0x4;
+  reg { f_t v[4]; } both @ 0x8; };
+chip u0 @ 0x1000;
+)", &s, &why), true);
+    got = s.name + " " + why;
+    for (const RegBlock& b : s.blocks) {
+        got += b.name + "@" + reg_hex(b.base, 16) + ":";
+        for (const Reg& r : b.regs) got += r.name + " " + r.fields[0].access + " ";
+    }
+    check("each its own defaults, at its address", got, "u0 u0@0x1000:id RO cmd WO both RW ");
+
     const char* xml = R"(<?xml version="1.0"?>
 <ipxact:component xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2014">
   <ipxact:name>timer</ipxact:name>
@@ -505,6 +546,10 @@ addrmap top { default sw = r; reg { field {} v[8]; } id @ 0x0;
           <ipxact:resets><ipxact:reset><ipxact:value>0x10</ipxact:value></ipxact:reset></ipxact:resets><ipxact:access>read-write</ipxact:access></ipxact:field>
         <ipxact:field><ipxact:name>done</ipxact:name><ipxact:bitOffset>31</ipxact:bitOffset><ipxact:bitWidth>1</ipxact:bitWidth>
           <ipxact:access>read-write</ipxact:access><ipxact:modifiedWriteValue>oneToClear</ipxact:modifiedWriteValue></ipxact:field>
+      </ipxact:register>
+      <ipxact:register><ipxact:name>keep</ipxact:name><ipxact:addressOffset>0xc</ipxact:addressOffset><ipxact:size>32</ipxact:size><ipxact:reset><ipxact:value>0xff00ff01</ipxact:value></ipxact:reset>
+        <ipxact:field><ipxact:name>on</ipxact:name><ipxact:bitOffset>0</ipxact:bitOffset><ipxact:bitWidth>8</ipxact:bitWidth>
+          <ipxact:resets><ipxact:reset><ipxact:value>0x2</ipxact:value></ipxact:reset></ipxact:resets><ipxact:modifiedWriteValue>zeroToSet</ipxact:modifiedWriteValue></ipxact:field>
       </ipxact:register>
       <ipxact:register><ipxact:name>id</ipxact:name><ipxact:addressOffset>0</ipxact:addressOffset><ipxact:size>32</ipxact:size><ipxact:access>read-only</ipxact:access></ipxact:register>
     </ipxact:addressBlock></ipxact:memoryMap></ipxact:memoryMaps>
@@ -518,7 +563,7 @@ addrmap top { default sw = r; reg { field {} v[8]; } id @ 0x0;
         for (const RegField& f : r.fields) got += f.name + "[" + std::to_string(f.lsb) + "+" + std::to_string(f.width) + "]" + f.access + " ";
         got += "|";
     }
-    check("its regs", got, "id@0x00=0x00000000 RO line 12:|load@0x08=0x00000010 RW line 6:value[0+16]RW done[31+1]W1C |");
+    check("its regs", got, "id@0x00=0x00000000 RO line 16:|load@0x08=0x00000010 RW line 6:value[0+16]RW done[31+1]W1C |keep@0x0c=0xff00ff02 W0S line 12:on[0+8]W0S |");
     check("its base", reg_hex(x.blocks[0].base, 16), "0x4000");
 }
 
@@ -561,6 +606,15 @@ static void expressions() {
     check("128 bits, not the low 64 alone", of("data == 'hffffffff"), "0");
     check("a number with no width widens nothing", of("n + 1 > 15"), "1");
     check("unknown", of("u == 1"), "unknown");
+    // Nested as deep as a file may be made to be: said, not gone into.
+    const auto times = [](const char* s, int n) {
+        std::string out;
+        for (int i = 0; i < n; ++i) out += s;
+        return out;
+    };
+    check("nested", of((times("(", 50) + "1" + times(")", 50)).c_str()), "1");
+    check("a long sum", of(("1" + times(" + 1", 300)).c_str()), "301");
+    for (const std::string& deep : {times("(", 200'000), times("!", 200'000) + "1", "1" + times(" + 1", 200'000), times("1 ? 1 : ", 200'000) + "1", times("1 ? ", 200'000)}) check("nested too deeply", of(deep.c_str()), "it is nested too deeply");
 }
 
 static void xtrace() {

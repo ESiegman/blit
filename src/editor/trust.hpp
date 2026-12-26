@@ -67,6 +67,9 @@ FolderScripts folder_scripts(const std::string& dir, std::string* env_text = nul
 // Those of them that wait: all, in a folder held back; else each that is
 // not as it was approved.
 std::vector<std::string> folder_scripts_waiting(const std::string& dir);
+// Whether a script was ever approved, as it is or as it was then: one that
+// waits has changed since, else it is new to the user.
+bool folder_script_known(const std::string& dir, const std::string& name);
 // Whether none does. *env_text, if given: the .blit/env that may run (""
 // if it may not), as it was checked (run that, not the file read again).
 bool folder_scripts_ok(const std::string& dir, std::string* env_text = nullptr);

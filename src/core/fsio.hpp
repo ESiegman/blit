@@ -61,6 +61,9 @@ std::vector<FsEntry> fs_list(const std::string& dir);
 void fs_drop_old(const std::string& dir, i64 seconds);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// Whether it is known that nothing is there (false too where it cannot be
+// told: another machine that does not answer, a folder not to be looked in).
+bool fs_missing(const std::string& path);
 // Whether two names in one folder that differ in case are one file there (a
 // disk that does not tell them apart): `from` is what the folder lists, and
 // `to` is not in its list, though something answers to it.
@@ -100,6 +103,9 @@ bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // asked for. False, and why, if it cannot be read, is too big, or was stopped.
 [[nodiscard]] bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
                    const std::function<void(u64 done, u64 total)>& progress = {}, i64* modified = nullptr);
+// The end of a file, no more than `most` bytes of it, as fs_read_range reads
+// a part (a worker's call); *left_out, the bytes before what was read.
+[[nodiscard]] bool fs_read_tail(const std::string& path, u64 most, std::string* bytes, std::string* why, std::stop_token stop, u64* left_out);
 // Another machine's dump read there by blit's agent (Remote::wave_read:
 // VCD, FST or an ILA capture's CSV, under `most` bytes of memory there),
 // and its lanes fetched here as a file is (in parts, on the bottom row), up

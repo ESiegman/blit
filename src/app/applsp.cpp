@@ -293,6 +293,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     if (const Lsp::Down* down = lsp.down_of(d.id)) {
         if (!down->crashed) return why + down->shown + " would not start (Restart this file's language server tries it again)";
         if (!down->held) return down->shown + " stopped and is starting again";
+        if (down->by_hand) return why + down->why + " (Restart this file's language server starts it)";
         return why + down->shown + " stopped too often (Restart this file's language server)";
     }
     if (d.ed.path.empty()) return why + "it has no name yet";
@@ -1714,12 +1715,14 @@ void LspFeature::action_make(LspAction act) {
 // has those done before it put back. *said: how much changed, in words, and
 // (saved after, as `how` asks) which open files were not saved.
 bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how) {
-    size_t edits = 0, files = 0;
-    std::vector<std::string> failed;
-    FileTx tx{how.what, 0, {}};
+    FilesChange change;
+    change.save = how.save, change.keep = how.keep;
+    change.moved_from = how.moved_from, change.moved_to = how.moved_to;
+    FileTx& tx = change.tx;
+    tx.what = how.what;
+    std::vector<std::string>& failed = change.failed;
     std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
     std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
-    std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
     auto real = [&](std::string p) {
         for (auto it = from.find(p); it != from.end(); it = from.find(p)) p = it->second;
         return p;
@@ -1784,8 +1787,26 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (k == e.files.size()) break;
         const LspFileEdit& f = e.files[k];
         if (Doc* d = lsp_edit_doc(real(f.path))) {
-            if (d->read_only || d->loading) failed.push_back(std::string(path_base(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
-            else tabs.emplace_back(d, &f);
+            change.tab(*d, std::string(path_base(f.path)), [&f, utf16 = e.utf16](Doc& to) -> u64 {
+                Editor& ed = to.ed;
+                std::vector<Change> c;
+                for (const LspTextEdit& t : f.edits) {
+                    const u64 a0 = Lsp::offset_at(ed.buf, t.l0, t.c0, utf16), a1 = Lsp::offset_at(ed.buf, t.l1, t.c1, utf16);
+                    if (a1 >= a0) c.push_back({a0, a1, t.text});
+                }
+                if (c.empty()) return 0;
+                sort_changes(c);
+                u64 cur = ed.cursor();
+                ed.begin_group();
+                for (const Change& x : c) {
+                    ed.replace(x.start, x.end, x.text);
+                    if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
+                    else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
+                }
+                ed.end_group();
+                ed.move_to(std::min(cur, ed.buf.size()), false);
+                return c.size();
+            });
             continue;
         }
         std::string text;
@@ -1802,59 +1823,20 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (same != tx.steps.end()) same->after = out;
         else tx.steps.push_back({FileStep::kText, f.path, {}, encoding_before(std::move(text), in), out});
         texts[f.path] = std::move(out);
-        edits += c.size();
-        ++files;
+        change.places += c.size();
+        ++change.files;
     }
-    if (failed.empty()) session_.files_do(tx, &failed);
-    if (!failed.empty()) {
-        *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + session_.files_said(failed);
+    if (!session_.files_apply(change)) {
+        *said = "nothing changed, " + change.why;
         if (!e.unsupported.empty()) *said += "; not done either: " + e.unsupported;
         return false;
     }
-    FilesUndo undo{std::move(tx), {}, {}};
-    std::vector<u64> clean, dirty;  // (the open files changed: saved after, if asked, unless they had changes of their own)
-    for (const auto& [d, f] : tabs) {
-        if (!docs_.find_doc(d->id)) continue;
-        std::vector<Change> c;
-        for (const LspTextEdit& t : f->edits) {
-            const u64 a0 = Lsp::offset_at(d->ed.buf, t.l0, t.c0, e.utf16), a1 = Lsp::offset_at(d->ed.buf, t.l1, t.c1, e.utf16);
-            if (a1 >= a0) c.push_back({a0, a1, t.text});
-        }
-        if (c.empty()) continue;
-        sort_changes(c);
-        Editor& ed = d->ed;
-        const bool save = how.save && !ed.modified();
-        if (how.save) (save ? clean : dirty).push_back(d->id);
-        FilesUndo::Open o = files_open_before(*d);
-        u64 cur = ed.cursor();
-        ed.begin_group();
-        for (const Change& x : c) {
-            ed.replace(x.start, x.end, x.text);
-            if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
-            else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
-        }
-        ed.end_group();
-        ed.move_to(std::min(cur, ed.buf.size()), false);
-        files_open_after(o, *d, save);
-        undo.open.push_back(std::move(o));
-        edits += c.size();
-        ++files;
-    }
-    const std::string unsaved = how.save ? session_.save_changed(clean, dirty) : std::string();
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
-    // (One open file changed and nothing else: its own undo is enough.)
-    if (how.keep || !undo.tx.empty() || undo.open.size() > 1) {
-        if (how.moved_from.empty()) session_.files_undo_keep(std::move(undo));
-        else session_.files_undo_join(std::move(undo), how.moved_from, how.moved_to);
-    }
-    frame_.splits_relaid();
     if (workspace_.config().modal) docs_.vim_attach();
     input_.find_stale();
-    status_.redraw();
+    const u64 edits = change.places, files = change.files;
     *said = (files || e.ops.empty() ? std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files") + ops_said(e.ops) : ops_said(e.ops).substr(2));  // ("1 file made", a workspace edit of files alone)
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
-    *said += unsaved;
+    *said += change.unsaved;
     return true;
 }
 
@@ -5796,16 +5778,58 @@ void LspFeature::lsp_restart_server(const std::string& shown, const std::string&
     if (any && say) status_.notify(shown + " started again");
 }
 
+// "Stop or start a language server": each running one to stop, the front
+// file's first, and each that stopped to start again.
+void LspFeature::lsp_stop_choose() {
+    if (!workspace_.config().lsp) return status_.notify("Language servers are off (lsp.enabled in Settings)");
+    struct Row {
+        std::string shown, root;
+        bool stop = true;
+    };
+    std::vector<Row> rows;
+    for (const Lsp::ServerRow& r : lsp_->server_rows()) rows.push_back({r.shown, r.root});
+    const Doc* const front = docs_.front_doc();
+    if (const std::string* mine = lsp_->server_of(front->id)) {
+        const std::string path = is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path);
+        std::ranges::stable_partition(rows, [&](const Row& r) { return r.shown == *mine && path.starts_with(r.root + "/"); });
+    }
+    for (const Lsp::Down& d : lsp_->downs())
+        if (!d.crashed || d.held || !d.due) rows.push_back({d.shown, d.root, d.crashed && !d.held});  // (one in its pause: not to come back)
+    if (rows.empty()) return status_.notify("No language server is running");
+    std::vector<std::string> names, roots;
+    for (const Row& r : rows) {
+        names.push_back((r.stop ? "Stop " : "Start ") + r.shown + " (" + std::string(path_base(r.root)) + ")");
+        roots.push_back(is_remote(r.root) ? r.root : tilde_path(r.root));
+    }
+    status_.choose("Stop or start a language server", std::move(names), [this, rows](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= rows.size()) return;
+        const Row& r = rows[static_cast<size_t>(i)];
+        r.stop ? lsp_stop_server(r.shown, r.root) : lsp_restart_server(r.shown, r.root);
+    });
+    status_.find_notes(std::move(roots));
+}
+
+void LspFeature::lsp_stop_server(const std::string& shown, const std::string& root) {
+    stop_lsp(true);
+    const bool any = lsp_->hold_server(shown, root);
+    start_lsp();
+    if (!any) return status_.notify(shown + " is not running");
+    status_.notify_act(shown + " stopped for " + std::string(path_base(root)) + ", until you start it again", 0, "Start", [this, shown, root] { lsp_restart_server(shown, root); });
+}
+
 // A click on the status bar's "clangd (stopped)": start it again, its log,
 // or every server's state.
 void LspFeature::lsp_down_choose() {
     const Lsp::Down* d = lsp_->down_of(docs_.front_doc()->id);
     if (!d) return code_.servers_show();
-    const std::string name = d->name, shown = d->shown;
-    status_.choose(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
+    const std::string name = d->name, shown = d->shown, root = d->root;
+    std::vector<std::string> rows = {(d->by_hand ? "Start " : "Restart ") + shown, "Show " + shown + "'s log", "Show the language servers"};
+    if (d->crashed && !d->held) rows.push_back("Stop " + shown + " (it is about to start again)");
+    status_.choose(d->why.empty() ? shown : d->why, std::move(rows), [this, name, shown, root](int i) {
         if (i == 0) lsp_restart_one();
         else if (i == 1) lsp_log_of(name);
         else if (i == 2) code_.servers_show();
+        else if (i == 3) lsp_stop_server(shown, root);
     });
 }
 

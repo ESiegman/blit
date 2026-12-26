@@ -866,6 +866,7 @@ void SvFeature::regress_compare_with(u64 doc, const std::string& kept) {
         }
     };
     part("Failing now, passed then", df.broke, kStError);
+    if (!df.first.empty()) part("Failing now, not finished then", df.first, kStError);
     part("Passing now, failed then", df.fixed, kStOk);
     part("Failing in both", df.still, kStWarn);
     if (!df.added.empty()) part("Only in this run", df.added, kStMuted);

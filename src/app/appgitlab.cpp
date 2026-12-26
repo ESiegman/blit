@@ -30,12 +30,13 @@
 #include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
 struct GitlabPipeline {
     i64 id = 0;
-    std::string title;
+    std::string title, url;
     std::vector<i64> job_of_line;  // (each line of its tab: the job on it, or 0)
     std::vector<std::string> name_of_line;
 };
@@ -73,6 +74,8 @@ std::string ago(std::string_view iso) {
     return ago_text(s);
 }
 
+std::string pipeline_title(i64 id) { return "pipeline #" + std::to_string(id); }
+
 }  // namespace
 
 // (Origin on a host named gitlab, or one git.forge or git.forges says is GitLab's.)
@@ -82,6 +85,10 @@ bool GitLabFeature::origin() const { return forge_.git_forge() == "gitlab"; }
 void GitLabFeature::glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
     const std::string root = workspace_.git_root();
     if (root.empty()) return status_.notify("Not in a git repository");
+    glab_at(root, std::move(args), std::move(done));
+}
+
+void GitLabFeature::glab_at(const std::string& root, std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
     std::string host, there = root;
     split_remote(root, &host, &there);
     args.insert(args.begin(), glab_program());
@@ -193,28 +200,29 @@ void GitLabFeature::pipelines(i64 mr) {
     glab_run({"api", what}, [this](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         std::vector<std::string> rows;
-        std::vector<std::pair<i64, std::string>> ids;
-        for (const GitLabPipelineRow& p : gitlab_pipelines_read(out)) {
-            const std::string title = "pipeline #" + std::to_string(p.id);
-            ids.push_back({p.id, title});
+        std::vector<GitLabPipelineRow> all = gitlab_pipelines_read(out);
+        for (const GitLabPipelineRow& p : all) {
+            const std::string title = pipeline_title(p.id);
             const std::string when = ago(p.created);
             rows.push_back(mark(p.status) + " " + title + "  \xC2\xB7 " + p.ref + ", " + p.source + (when.empty() ? "" : ", " + when));
         }
-        if (ids.empty()) return status_.notify("No pipelines");
-        status_.choose("Pipelines", std::move(rows), [this, ids](int k) {
-            if (k >= 0 && static_cast<size_t>(k) < ids.size()) pipeline(ids[static_cast<size_t>(k)].first, ids[static_cast<size_t>(k)].second);
+        if (all.empty()) return status_.notify("No pipelines");
+        status_.choose("Pipelines", std::move(rows), [this, all = std::move(all)](int k) {
+            if (k < 0 || static_cast<size_t>(k) >= all.size()) return;
+            const GitLabPipelineRow& p = all[static_cast<size_t>(k)];
+            pipeline(p.id, pipeline_title(p.id), p.url);
         });
     });
 }
 
 // A pipeline's tab: its jobs by stage, each marked, the cursor on the first that failed.
-void GitLabFeature::pipeline(i64 id, const std::string& title) {
-    glab_run({"api", "projects/:id/pipelines/" + std::to_string(id) + "/jobs?per_page=100", "--paginate"}, [this, id, title](int code, const std::string& out, const std::string& err) {
+void GitLabFeature::pipeline(i64 id, const std::string& title, const std::string& url) {
+    glab_run({"api", "projects/:id/pipelines/" + std::to_string(id) + "/jobs?per_page=100", "--paginate"}, [this, id, title, url](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         std::vector<GitLabJob> jobs;
         if (!gitlab_jobs_read(out, &jobs)) return status_.notify("glab's answer could not be read", 1);
         auto p = std::make_shared<GitlabPipeline>();
-        p->id = id, p->title = title;
+        p->id = id, p->title = title, p->url = url;
         // (the stages in the order their first job came, the jobs in each as GitLab lists them, oldest first)
         std::vector<std::string> stages;
         for (const GitLabJob& j : jobs)
@@ -231,6 +239,7 @@ void GitLabFeature::pipeline(i64 id, const std::string& title) {
             p->name_of_line.push_back(name);
         };
         put(title + "  \xC2\xB7 Enter: a job's log; r runs the failed jobs again, x cancels", 3, 0, {});
+        if (!url.empty()) put(url, 4, 0, {});
         for (const std::string& s : stages) {
             put("", 0, 0, {});
             put(s, 3, 0, {});
@@ -259,7 +268,8 @@ bool GitLabFeature::key(const SDL_KeyboardEvent& k) {
     switch (k.key) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (line < p->job_of_line.size() && p->job_of_line[line]) log(p->job_of_line[line], p->title + " " + p->name_of_line[line]);
+            if (line == 1 && !p->url.empty()) panels_.open_link_outside(p->url);
+            else if (line < p->job_of_line.size() && p->job_of_line[line]) log(p->job_of_line[line], p->title + " " + p->name_of_line[line]);
             return true;
         case SDLK_R:
         case SDLK_X: {
@@ -299,6 +309,41 @@ void GitLabFeature::log(i64 job, const std::string& title) {
         build_.build_crashes(d->id, "GitLab: " + title, std::move(found));
         status_.notify(n ? std::to_string(n) + (n == 1 ? " problem" : " problems") + " in the log of " + title : "The log of " + title + ": no problems found in it");
     });
+}
+
+bool GitLabFeature::browse() {
+    const auto it = pipes_.find(docs_.front_doc()->id);
+    if (it == pipes_.end()) return false;
+    if (it->second->url.empty()) status_.notify("No address known for " + it->second->title, 1);
+    else panels_.open_link_outside(it->second->url);
+    return true;
+}
+
+// The branch's open merge request (not a fork's of the same name), then its
+// latest pipeline, or the branch's where it has no merge request. blit asks
+// by itself, once a minute: what goes wrong is not said.
+void GitLabFeature::branch_state(const std::string& root, const std::string& branch, std::function<void(const std::string&)> got) {
+    if (branch.empty()) return got({});
+    const std::string ref = percent_encoded(branch);
+    glab_at(root, {"api", "projects/:id/merge_requests?state=opened&source_branch=" + ref + "&per_page=20"},
+            [this, root, ref, got = std::move(got)](int code, const std::string& out, const std::string&) {
+        if (code != 0) return branch_ = {}, got({});
+        const std::vector<GitLabMr> mrs = gitlab_mrs_read(out);
+        const auto own = std::ranges::find(mrs, false, &GitLabMr::fork);
+        const i64 mr = own == mrs.end() ? 0 : own->iid;
+        glab_at(root, {"api", mr ? "projects/:id/merge_requests/" + std::to_string(mr) + "/pipelines?per_page=1" : "projects/:id/pipelines?ref=" + ref + "&per_page=1"},
+                [this, root, mr, got](int failed, const std::string& said, const std::string&) {
+            const std::vector<GitLabPipelineRow> latest = failed ? std::vector<GitLabPipelineRow>{} : gitlab_pipelines_read(said);
+            branch_ = {};
+            if (!latest.empty()) branch_ = {root, latest[0].id, latest[0].url};
+            got(gitlab_branch_said(mr, latest.empty() ? std::string() : latest[0].status));
+        });
+    });
+}
+
+void GitLabFeature::branch_open() {
+    if (branch_.id && branch_.root == workspace_.git_root()) pipeline(branch_.id, pipeline_title(branch_.id), branch_.url);
+    else mrs();
 }
 
 // (The tests.) The pipeline tab in front: each job's line.

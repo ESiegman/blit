@@ -837,7 +837,7 @@ void AsmFeature::asm_taken(AsmMade& m) {
     }
     if (a.vendor) {
         a.res = std::move(m.res);
-        if ((a.arch.empty() || a.kernel) && !m.arch.empty()) {  // (none was named: the compiler's own choice)
+        if ((a.arch.empty() || a.arch == "native" || a.kernel) && !m.arch.empty()) {  // (none was named: the compiler's own choice)
             a.arch = std::move(m.arch);
             if (!a.kernel) tab->title = gpu_title(a);
             status_.redraw();

@@ -235,6 +235,17 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+bool fs_missing(const std::string& path) {
+    if (is_remote(path)) {
+        std::string there;
+        RemoteStat rs;
+        const std::shared_ptr<Remote> r = remote_for(path, &there);
+        return r && r->stat(there, &rs) && rs.kind == 0;
+    }
+    struct stat st;
+    return ::stat(path.c_str(), &st) != 0 && (errno == ENOENT || errno == ENOTDIR);
+}
+
 namespace {
 
 // Hidden folders that no build writes its program into: a repository's, a
@@ -414,6 +425,22 @@ bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, st
     }
     if (progress) progress(bytes->size(), bytes->size());
     return true;
+}
+
+bool fs_read_tail(const std::string& path, u64 most, std::string* bytes, std::string* why, std::stop_token stop, u64* left_out) {
+    u64 size = 0;
+    if (is_remote(path)) {
+        std::string there;
+        std::shared_ptr<Remote> r;
+        for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+        if (RemoteStat st; r && r->stat(there, &st)) size = st.size;
+    } else {
+        std::error_code ec;
+        size = std::filesystem::file_size(path, ec);
+        if (ec) size = 0;  // (none there: the read says so)
+    }
+    *left_out = size > most ? size - most : 0;
+    return fs_read_range(path, *left_out, most, most, bytes, why, stop);
 }
 
 int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop) {

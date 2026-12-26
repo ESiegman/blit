@@ -23,8 +23,11 @@ struct ScpiAddress {
 // (a socket); "/dev/usbtmc0" (a device file); "/dev/ttyUSB0@115200" (a
 // serial port, 9600 baud unless said); any other VISA resource
 // ("USB0::0x1AB1::0x04CE::DS1ZA1::INSTR", "TCPIP::host::INSTR", "GPIB0::5"),
-// through PyVISA. kNone (and why) if it is none of them.
+// through PyVISA. An IPv6 host is "fe80::1%en0", or in brackets with a port
+// ("[fe80::1%en0]:5555", "TCPIP0::[::1]::5025::SOCKET"). kNone (and why) if it is none of them.
 ScpiAddress scpi_address(std::string_view text, std::string* why);
+// A socket's host and port ("192.168.1.50:5025", "[::1]:5025").
+std::string scpi_host_port(const ScpiAddress& a);
 
 // A query is a command whose header ends with '?' ("*IDN?", "MEAS:VOLT? CH1"),
 // or a line of several with one among them ("VOLT 3.3;VOLT?"): it is answered.

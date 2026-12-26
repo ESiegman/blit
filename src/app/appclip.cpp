@@ -27,12 +27,14 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "apppicturelink.hpp"
+#include "appterm.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
 #include "paths.hpp"
 #include "picturelink.hpp"
 #include "process.hpp"
+#include "termtabs.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 
@@ -58,11 +60,12 @@ std::string clip_label(const std::string& text) {
 
 }  // namespace
 
-void App::clip_set(const std::string& text, std::vector<std::string> pieces) {
+void App::clip_set(const std::string& text, std::vector<std::string> pieces, bool whole) {
     clip_put(text);
     clip_note(text, !text.empty() && text.back() == '\n');
-    if (!clip_hist_.empty() && clip_hist_.front().text == text) clip_hist_.front().pieces = pieces;
+    if (!clip_hist_.empty() && clip_hist_.front().text == text) clip_hist_.front().pieces = pieces, clip_hist_.front().whole = whole;
     clip_pieces_ = std::move(pieces);
+    clip_whole_ = whole;
 }
 
 // The system's clipboard; a blit with no window (a test's, --offscreen) has
@@ -72,6 +75,7 @@ void App::clip_set(const std::string& text, std::vector<std::string> pieces) {
 void App::clip_put(const std::string& text) {
     clip_owned_ = text;
     clip_pieces_.clear();
+    clip_whole_ = false;
     if (!win_) {
         clip_own_ = text;
         return;
@@ -166,14 +170,14 @@ void App::clip_history_show() {
         if (d->read_only) return notify("The tab in front is not one to type in");
         const ClipEntry e = clip_hist_[static_cast<size_t>(i)];
         clip_note(e.text, e.linewise, e.blockwise);  // (to the front: the newest again)
-        if (!clip_hist_.empty() && clip_hist_.front().text == e.text) clip_hist_.front().pieces = e.pieces;
+        if (!clip_hist_.empty() && clip_hist_.front().text == e.text) clip_hist_.front().pieces = e.pieces, clip_hist_.front().whole = e.whole;
         if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_attach();
             vim_->set_register('"', e.text, e.linewise, e.blockwise);
             vim_->keys(d->ed, "p");
             vim_after(Vim::kHandled);
         } else {
-            paste_text(*d, e.text);
+            paste_text(*d, e.text, &e);
             scroll_to_cursor();
         }
         dirty_ = true;
@@ -224,20 +228,44 @@ bool App::clip_primary_paste(u64 at) {
 #if defined(__linux__)
     std::string text;
     if (!pane_ || !pane_->doc || pane_->doc->read_only || !clip_primary_get(&text)) return false;
-    if (text.empty()) return true;
-    Editor& ed = pane_->doc->ed;
-    if (cfg_.modal) vim_attach();
-    ed.clear_carets();
-    ed.move_to(std::min(at, ed.buf.size()), false);
-    paste_text(*pane_->doc, text);
-    if (cfg_.modal) vim_->adopt_selection(ed);
-    scroll_to_cursor();
-    dirty_ = true;
+    if (!text.empty()) paste_at(at, text);
     return true;
 #else
     (void)at;
     return false;
 #endif
+}
+
+void App::paste_at(u64 at, const std::string& text) {
+    Editor& ed = pane_->doc->ed;
+    if (cfg_.modal) vim_attach();
+    ed.clear_carets();
+    ed.move_to(std::min(at, ed.buf.size()), false);
+    const ClipEntry as_it_is{text, false};  // (where it was put, though the same text was copied as a whole line)
+    paste_text(*pane_->doc, text, &as_it_is);
+    if (cfg_.modal) vim_->adopt_selection(ed);
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+void App::text_dropped(const TextDrop& drop) {
+    const int px = static_cast<int>(drop.x * density_), py = static_cast<int>(drop.y * density_);
+    Pane* const p = pane_at(px, py);
+    if (!p || !p->doc || py < p->text_y) return notify("Text is dropped on a file's text, or on a terminal");
+    Doc& d = *p->doc;
+    if (d.term) {
+        TermView& v = *d.term;
+        if (TermTabs::ended(v) || TermTabs::follow(v)) return notify("Nothing reads what is dropped on this terminal");
+        focus_pane(p);
+        terms().tabs().paste(v, drop.text);  // (as Cmd+V there: several lines asked about first)
+        dirty_ = true;
+        return;
+    }
+    if (d.loading) return notify("The file is still being read: nothing dropped in it");
+    if (vendor_refuse(d)) return;  // (vendored code or a binary: said why)
+    if (d.read_only || d.drawn_over()) return notify("This tab is not one to put text in");
+    focus_pane(p);
+    paste_at(offset_at_point(drop.x, drop.y), drop.text);
 }
 
 void App::clip_handoff() {
@@ -258,7 +286,7 @@ void App::clip_handoff() {
 }
 
 // One step to undo, and the one that "Paste the copy before, in its place" changes.
-void App::paste_text(Doc& d, const std::string& text) {
+void App::paste_text(Doc& d, const std::string& text, const ClipEntry* from) {
     Editor& ed = d.ed;
     PasteLast last;
     last.doc = d.id;
@@ -269,12 +297,15 @@ void App::paste_text(Doc& d, const std::string& text) {
         if (!others.empty()) to.ed.add_carets(others);
         if (to.ed.multi()) return carets_paste(e, fit);
         std::string t = e.text;
-        paste_prepare(to, &t, to.ed.sel_min(), fit);
-        to.ed.insert(t);
+        const bool line = e.whole && !to.ed.has_selection();
+        paste_prepare(to, &t, line ? to.ed.buf.line_start(to.ed.buf.line_of(to.ed.cursor())) : to.ed.sel_min(), fit);
+        if (line) paste_line(to.ed, std::move(t));
+        else to.ed.insert(t);
     };
     ClipEntry entry{text, !text.empty() && text.back() == '\n'};
-    if (text == clip_owned_) entry.pieces = clip_pieces_;
-    else if (const auto it = std::ranges::find(clip_hist_, text, &ClipEntry::text); it != clip_hist_.end()) entry.pieces = it->pieces;
+    if (from) entry.pieces = from->pieces, entry.whole = from->whole;
+    else if (text == clip_owned_) entry.pieces = clip_pieces_, entry.whole = clip_whole_;
+    else if (const auto it = std::ranges::find(clip_hist_, text, &ClipEntry::text); it != clip_hist_.end()) entry.pieces = it->pieces, entry.whole = it->whole;
     last.was = [e = std::move(entry)] { return e; };
     ed.begin_group();
     last.put(d, last.was(), false);

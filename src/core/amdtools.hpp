@@ -3,10 +3,12 @@
 // the newest version there of one: for what runs them when the PATH has not
 // got them (a shell over ssh has no settings64.sh sourced). One list, for
 // the Makefiles blit writes, the steps it runs and the tools it looks for.
+// ROCm's installs too, and its profiler's names in words.
 #include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blit {
 
@@ -28,5 +30,16 @@ std::string amd_newest_make(std::initializer_list<std::string_view> tools, std::
 // 2025.1.1 (<0, 0, >0); whether a name is a version at all.
 int amd_version_compare(std::string_view a, std::string_view b);
 bool amd_version(std::string_view name);
+
+// ROCm's installs with a version in their folder's name: /opt/rocm-6.10.0,
+// and from ROCm 10 /opt/rocm/core-10.1. The newest of those given by that
+// version ("" of none), and the sh command that prints the newest that has
+// `leaf` in it ("/bin/rocgdb").
+std::string rocm_newest(const std::vector<std::string>& dirs);
+std::string rocm_newest_command(std::string_view leaf);
+
+// A copy's kind as rocprofv3 names it, in words: "MEMORY_COPY_HOST_TO_DEVICE"
+// is "Host to device" (another name: as it is).
+std::string rocm_copy_name(std::string_view name);
 
 }  // namespace blit

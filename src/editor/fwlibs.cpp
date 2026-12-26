@@ -131,8 +131,9 @@ std::string fw_lib_install(std::string_view system, const FwLib& lib) {
 std::string fw_lib_search(std::string_view system, std::string_view query) {
     if (system == "PlatformIO") return "pio pkg search " + sh_quote("type:library " + std::string(query));
     if (system == "Arduino") return "arduino-cli lib search " + sh_quote(query) + " --format json";
-    if (system == "ESP-IDF") return "curl -fsSL --max-time 30 " + sh_quote("https://components.espressif.com/api/components?q=" + percent_encoded(query) + "&per_page=50");
     return {};
 }
+
+std::string idf_search_url(std::string_view query) { return "https://components.espressif.com/api/components?q=" + percent_encoded(query) + "&per_page=50"; }
 
 }  // namespace blit

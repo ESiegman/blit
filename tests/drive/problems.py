@@ -315,6 +315,17 @@ def test_read_from_a_file(t):
     got = run(t, R, "problemsread:%s/build.log;buildwait;buildproblemsdump" % R)
     got = str(sum(1 for p in got.split("|") if p.lstrip(" ")[:2] in ("E ", "W ")))
     t.check("a log of GCC's JSON, one array after another", got, "7")
+    # Between them, what a tool said in words: the linker's, make's.
+    with open(R + "/gcc15.json") as c:
+        t.write("read/mixed.log", "g++ -c src/c.cpp\n" + c.read() + "\nsrc/c.cpp:7: error: said in words\nmake: *** [Makefile:3: all] Error 1\n")
+    got = run(t, R, "problemsread:%s/mixed.log;buildwait;buildproblemsdump" % R)
+    t.check("a log of GCC's JSON and words: both", ("d.hpp:3:27 'nothing'" in got, "c.cpp:7" in got and "said in words" in got), (True, True))
+    # A byte order mark, as PowerShell's Out-File writes: passed over.
+    for name in ("gcc15.json", "gcc16.sarif"):
+        with open(R + "/" + name) as whole:
+            t.write("read/bom-" + name, "\ufeff" + whole.read())
+        got = run(t, R, "problemsread:%s/bom-%s;buildwait;buildproblemsdump" % (R, name))
+        t.check("a byte order mark before it: " + name, "d.hpp:3:27 'nothing' was not declared in this scope" in got, True)
     # A plain log: as a build's output, from the log's folder.
     t.write("read/out/build.txt", "make: Entering directory\nsrc/c.cpp:5:5: error: from a log\n")
     shutil.copytree(R + "/src", R + "/out/src")

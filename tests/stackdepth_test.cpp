@@ -54,6 +54,26 @@ int main() {
     StackGraph g;
     check("a.ci", g.add_ci(kA, "/b") ? "ok" : "no", "ok");
     g.add_ci(kB, "/b");
+    // Why a function's depth has no bound: what it reaches alone, not a
+    // recursion somewhere else in the program.
+    {
+        StackGraph w;
+        w.add_ci(kA, "/b"), w.add_ci(kB, "/b");
+        w.add_ci("graph: { title: \"c.c\"\nnode: { title: \"ping\" label: \"ping\\nc.c:1:5\\n8 bytes (static)\" }\nnode: { title: \"pong\" label: \"pong\\nc.c:2:5\\n8 bytes (static)\" }\n"
+                 "node: { title: \"game\" label: \"game\\nc.c:3:5\\n8 bytes (static)\" }\nedge: { sourcename: \"ping\" targetname: \"pong\" }\n"
+                 "edge: { sourcename: \"pong\" targetname: \"ping\" }\nedge: { sourcename: \"game\" targetname: \"ping\" }\n}\n", "/b");
+        w.solve();
+        const auto why = [&](std::string_view name) {
+            std::string out;
+            for (u32 i = 0; i < w.fns().size(); ++i)
+                if (w.fns()[i].name == name)
+                    for (const std::string& s : w.unbounded(i)) out += (out.empty() ? "" : ", ") + s;
+            return out;
+        };
+        check("unbounded: what main reaches", why("main"), "recursion in rec, a frame of no bound in dyn");
+        check("unbounded: not what another entry does", why("ISR_Handler"), "");
+        check("unbounded: two that call each other", why("game"), "recursion");
+    }
     check("not a call graph", g.add_ci("hello", "/b") ? "ok" : "no", "no");
     g.solve();
     std::string got;
@@ -82,6 +102,15 @@ int main() {
     // The .su for a function the call graph has: its frame known already, kept.
     g.add_su("a.c:7:5:main\t999\tstatic\n", "/b");
     check("the call graph's frame kept", std::to_string(g.fns()[main_fn].frame), "32");
+
+    // A function whose calls are known but not its frame (built without its .su).
+    {
+        StackGraph m;
+        m.add_ci("graph: { title: \"m.c\"\nnode: { title: \"main\" label: \"main\\nm.c:9:5\\n32 bytes (static)\" }\nnode: { title: \"mid\" label: \"mid\\nm.c:5:5\" }\n"
+                 "node: { title: \"leaf\" label: \"leaf\\nm.c:1:5\\n16 bytes (static)\" }\nedge: { sourcename: \"main\" targetname: \"mid\" }\nedge: { sourcename: \"mid\" targetname: \"leaf\" }\n}\n", "/b");
+        m.solve();
+        check("a frame not known, on the way", show(m, m.entries()[0]), "main 48/32 (calls code with no stack data)");
+    }
 
     // Main's worst path, the deepest handler and a frame on top, against the stack's size.
     {

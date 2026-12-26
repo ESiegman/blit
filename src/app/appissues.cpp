@@ -1,6 +1,6 @@
 // Issues, through GitHub's own command, gh (as pull requests are,
-// apppr.cpp): "Git: Issues…" lists the repository's open ones; one chosen
-// opens its tab (what it is, its labels, who it is for, its description and
+// apppr.cpp): "Git: Issues…" lists the repository's open ones, "Git: Closed
+// issues…" the closed; one chosen, or asked for by its number, opens its tab (what it is, its labels, who it is for, its description and
 // its conversation, as Markdown made readable); from there it can be
 // commented on, closed or opened again, each asked first, as is a new one.
 #include <algorithm>
@@ -42,10 +42,13 @@ bool IssuesFeature::served() {
     return false;
 }
 
-// "Git: Issues…": the open ones, the most lately changed first.
-void IssuesFeature::list() {
+// "Git: Issues…": the open ones, the most lately changed first, then a row
+// for the closed; "Git: Closed issues…": those.
+void IssuesFeature::list(bool closed) {
     if (!served()) return;
-    forge_.pr_run({"issue", "list", "--limit", "50", "--search", "sort:updated-desc", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
+    std::vector<std::string> args = {"issue", "list", "--limit", "50", "--search", "sort:updated-desc", "--json", "number,title,author,labels,comments,updatedAt"};
+    if (closed) args.insert(args.begin() + 2, {"--state", "closed"}), args.back() += ",stateReason";
+    forge_.pr_run(std::move(args), [this, closed](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         std::vector<std::string> rows;
         std::vector<i64> numbers;
@@ -53,13 +56,27 @@ void IssuesFeature::list() {
             std::string row = "#" + std::to_string(i.number) + "  " + i.title + "  \xC2\xB7 " + i.author;
             if (!i.labels.empty()) row += "  \xC2\xB7 " + i.labels;
             if (i.comments) row += "  \xC2\xB7 " + std::to_string(i.comments) + (i.comments == 1 ? " comment" : " comments");
+            if (i.unplanned) row += "  \xC2\xB7 not planned";
             rows.push_back(std::move(row));
             numbers.push_back(i.number);
         }
-        if (numbers.empty()) return status_.notify("No open issues");
-        status_.choose("Issues", std::move(rows), [this, numbers](int k) {
-            if (k >= 0 && static_cast<size_t>(k) < numbers.size()) tab(numbers[static_cast<size_t>(k)]);
+        if (numbers.empty() && closed) return status_.notify("No closed issues");
+        if (numbers.empty()) return status_.notify_act("No open issues", 0, "Closed issues\xE2\x80\xA6", [this] { list(true); });
+        if (!closed) rows.push_back("Closed issues\xE2\x80\xA6");
+        status_.choose(closed ? "Closed issues" : "Issues", std::move(rows), [this, numbers](int k) {
+            if (k < 0) return;
+            if (static_cast<size_t>(k) < numbers.size()) tab(numbers[static_cast<size_t>(k)]);
+            else list(true);
         });
+    });
+}
+
+void IssuesFeature::open_number() {
+    if (!served()) return;
+    status_.ask("The issue's number", {}, [this](const std::string& typed) {
+        if (typed.empty()) return;
+        if (const i64 n = issue_number(typed)) return tab(n);
+        status_.notify("Not an issue's number: " + typed, 1);
     });
 }
 
@@ -97,6 +114,9 @@ void IssuesFeature::tab(i64 n) {
                if (!who.empty()) said += " \xC2\xB7 for " + who;
                if (v["milestone"].exists() && !v["milestone"]["title"].str().empty()) said += " \xC2\xB7 " + std::string(v["milestone"]["title"].str());
                put(said);
+               const std::string url(v["url"].str());
+               urls_[n] = url;
+               if (!url.empty()) put(url);
                put("");
                put("## Description");
                put("");
@@ -138,6 +158,10 @@ void IssuesFeature::tell(const std::string& what) {
     const i64 n = here();
     if (!n) return status_.notify("No issue open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
+    if (what == "browse") {
+        if (const std::string& url = urls_[n]; !url.empty()) return panels_.open_link_outside(url);
+        return status_.notify("No address known for issue " + tag, 1);
+    }
     auto again = [this, n](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         tab(n);

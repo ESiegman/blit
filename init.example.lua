@@ -282,7 +282,8 @@
 -- blit.opt.editor.large_file_mb = 8           -- larger files open with no language server and no soft wrap (0: none by size)
 -- blit.opt.editor.long_line = 10000           -- and files with a line longer than this many bytes (0: none by lines)
 -- blit.opt.editor.local_history = true        -- each file's text kept at its saves and while it is typed in
--- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in English
+-- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in the languages below
+-- blit.opt.editor.spell_language = "en"       -- the languages they may be in, a comma between two: "de", "pt_BR", "en,de" (Vim's spelllang)
 -- blit.opt.editor.start_screen = true         -- started with no file: what to do first, and what was opened lately
 -- blit.opt.editor.autosave = "off"            -- files saved by themselves: "focus" (when you leave their tab or blit), "pause" (once you stop typing), "off"
 -- blit.opt.editor.autosave_ms = 1000          -- how long after the last change "pause" saves, in milliseconds
@@ -336,7 +337,7 @@
 -- blit.opt.docs.hosts = {}                 -- more hosts whose pages open in the Docs tab: { "docs.example.com" }
 -- blit.opt.docs.sphinx = {}                -- Python packages' Sphinx documentation, K looks names up in: { "mypkg=https://mypkg.readthedocs.io/en/latest/" }
 -- blit.opt.docs.devdocs = ""               -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
--- blit.opt.search.gitignore = true         -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
+-- blit.opt.search.gitignore = true         -- leave out what .gitignore files and .git/info/exclude say (build folders and compiled files are left out anyway)
 -- blit.opt.search.hidden = true            -- show files and folders whose names start with a dot
 -- blit.opt.search.preview = true           -- Go to file and Search in files show the file chosen beside the list (or under it)
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V

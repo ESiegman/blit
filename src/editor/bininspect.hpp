@@ -250,7 +250,7 @@ bool bin_sizes(const BinFile& f, SizeTree* out, std::string* why);
 // newest .map in its folder ("": none).
 std::string bin_map_beside(const std::string& program);
 // That map read, with its name, if it is this program's: named after it, or
-// saying that it is the map of it (GNU ld's "OUTPUT(fw.elf"). On a worker.
+// saying that it is the map of it (size_map_program). On a worker.
 bool bin_map_of(const std::string& program, const BinFile& f, SizeTree* out, std::string* name, std::stop_token stop);
 
 // The tabs whose state others set: the Size tab's tree (appbinsize.cpp

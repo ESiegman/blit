@@ -285,6 +285,17 @@ struct Doc {
             });
         }
     } closers;
+    // The place a peek was asked from (apppeek.cpp), moved with every edit;
+    // where the whole text goes for another, its line's number stays.
+    struct PeekFrom final : EditListener {
+        u64 at = 0, line = 0;
+        void on_edit(const TextEdit& e) override {
+            if (at >= e.old_end) at = at - e.old_end + e.new_end;
+            else at = std::min(at, e.start);
+        }
+        void replaced(const Buffer& buf) override { at = buf.line_start(std::min(line, buf.line_count() - 1)); }
+        u64 line_in(const Buffer& buf) { return line = buf.line_of(std::min<u64>(at, buf.size())); }
+    } peek_from;
 
     // (Git's worker may be reading the text: it lets go first. app.cpp)
     ~Doc();

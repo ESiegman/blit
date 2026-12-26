@@ -1860,6 +1860,11 @@ bool App::project_create() {
         s.error = s.name.empty() ? "It needs a name first." : "A name of letters, digits, '-', '_' and '.', starting with a letter or digit.";
         return false;
     }
+    if (k->wrong)
+        if (std::string why = k->wrong(s.kind_values()); !why.empty()) {
+            s.error = std::move(why);
+            return false;
+        }
     ++s.gen;
     s.creating = true;
     if (!s.facts.done || s.facts.stale()) {

@@ -4,6 +4,9 @@
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <optional>
+
+#include "hdlexpr.hpp"
 
 namespace blit {
 
@@ -177,20 +180,19 @@ std::vector<Fsm> fsm_from_netlist(const NlModule& m, const std::function<std::st
 
 namespace {
 
-// A literal's value: 5, 'd5, 2'b01, 8'hff, 3'o7 (x and z bits: -1).
-long long literal(std::string_view v) {
-    std::string t;
-    for (const char c : v)
-        if (c != '_' && c != ' ') t += c;
-    const size_t q = t.find('\'');
-    if (q == std::string::npos) return std::strtoll(t.c_str(), nullptr, 10);
-    std::string rest = t.substr(q + 1);
-    if (!rest.empty() && (rest[0] == 's' || rest[0] == 'S')) rest.erase(0, 1);
-    if (rest.empty()) return -1;
-    const char base = static_cast<char>(std::tolower(static_cast<unsigned char>(rest[0])));
-    const std::string digits = rest.substr(1);
-    if (digits.find_first_of("xXzZ?") != std::string::npos) return -1;
-    return std::strtoll(digits.c_str(), nullptr, base == 'b' ? 2 : base == 'o' ? 8 : base == 'h' ? 16 : 10);
+// What a member of an enum is given: 5, 2'b01, 1 << 3, IDLE + 1 (`known`: the
+// members before it). Nothing where it is not known: x and z bits, a parameter.
+std::optional<u64> member_value(std::string_view text, const std::map<std::string, u64, std::less<>>& known) {
+    HdlExpr e;
+    if (!e.parse(text, nullptr)) return {};
+    u64 v = 0;
+    const auto of = [&](const std::string& name, u64* out) {
+        const auto it = known.find(name);
+        if (it != known.end()) *out = it->second;
+        return it != known.end();
+    };
+    if (!e.eval(of, &v)) return {};
+    return v;
 }
 
 bool word_at(std::string_view s, size_t at, size_t len) {
@@ -232,8 +234,10 @@ bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text)
         }
     if (it == enums.end()) return false;
     // Its members, valued as SystemVerilog values them (each one more than the last, from 0).
-    std::map<long long, std::string> by_value;
-    long long next = 0;
+    // (One whose value is not known has no name here, nor those counted on from it.)
+    std::map<u64, std::string> by_value;
+    std::map<std::string, u64, std::less<>> known;
+    std::optional<u64> next = 0;
     const std::string_view body = it->second;
     size_t from = 0;
     while (from <= body.size()) {
@@ -246,13 +250,15 @@ bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text)
         while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);
         while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.remove_suffix(1);
         if (name.empty()) continue;
-        if (eq != std::string_view::npos) next = literal(item.substr(eq + 1));
-        if (next >= 0) by_value[next] = std::string(name);
-        ++next;
+        if (eq != std::string_view::npos) next = member_value(item.substr(eq + 1), known);
+        if (!next) continue;
+        by_value[*next] = std::string(name);
+        known.emplace(name, *next);
+        ++*next;
     }
     bool any = false;
     for (FsmState& st : f->states) {
-        long long v = 0;
+        u64 v = 0;
         for (const char c : st.code) v = v * 2 + (c == '1');
         if (const auto m = by_value.find(v); m != by_value.end()) st.name = m->second, any = true;
     }

@@ -170,9 +170,11 @@ public:
     virtual bool keys_in_view() = 0;
 
     // A command's keys as the menus write them; the front file's language's
-    // comment start (Vim's comment syntax: "" none).
+    // comment start (Vim's comment syntax: "" none), and what opens and
+    // closes a comment that has an end (false: the language has none).
     virtual std::string command_keys_shown(std::string_view title, size_t which = 0) = 0;
     virtual std::string comment_left() = 0;
+    virtual bool comment_block(std::string* open, std::string* close) = 0;
 
     // A command's first keys that work where the keyboard is; the command
     // menu.

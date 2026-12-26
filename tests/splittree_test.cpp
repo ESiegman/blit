@@ -68,6 +68,14 @@ int main() {
         check("a leaf found, and what it is a half of", split_leaf(t.get(), &C, &parent) == t->b->b.get() && parent == t->b.get() ? "yes" : "no", "yes");
     }
     {
+        // Locked wider than the window has room for, then let go: it stays where it was on show.
+        auto t = two(true, leaf(A), leaf(B), 0.3f);
+        A.lock.cols = 200;
+        check("locked wider than there is room for", placed(*t, 1000, 600), "A 900x600 B 100x600");
+        fresh();
+        check("let go: nothing moves", placed(*t, 1000, 600), "A 900x600 B 100x600");
+    }
+    {
         auto t = two(true, leaf(A), leaf(B));
         placed(*t, 1000, 600);
         A.lock.cols = 50;

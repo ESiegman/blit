@@ -328,10 +328,13 @@ def test_the_new_project_forms_rows(t):
     setup(t)
     W = t.path("work")
     t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
-    t.write("pc/pkg-config", "#!/bin/sh\necho 'zlib zlib - a library'\n", 0o755)
+    # (A vcpkg of its own, of one library: some machines have a real one.)
+    t.write("vcpkg/scripts/buildsystems/vcpkg.cmake", "")
+    t.write("vcpkg/versions/baseline.json", '{"default": {"zlib": {"baseline": "1.3.1"}}}\n')
+    t.write("vcpkg/ports/zlib/vcpkg.json", '{"name": "zlib", "description": "Compression"}\n')
     t.write("rocm/lib/cmake/hip/x", "")
     t.write("rocm/bin/rocm_agent_enumerator", "#!/bin/sh\necho gfx1100\n", 0o755)
-    env = {"SHELL": t.path("plainsh"), "PATH": t.path("pc") + ":" + os.environ["PATH"], "ROCM_PATH": t.path("rocm")}
+    env = {"SHELL": t.path("plainsh"), "VCPKG_ROOT": t.path("vcpkg"), "ROCM_PATH": t.path("rocm")}
     go = "workdir:%s;frame;newproject;project:where=%s;" % (W, W)
     clicks = "".join("click:300,%d;release;projectwait;frame;finddump;" % y for y in range(215, 300, 6))  # (the rows under the first group's)
     got = lines(t, go + "project:kind=C;project:build=Make;projectfacts;frame;" + clicks, env=env, size="1000x1400")
@@ -344,6 +347,29 @@ def test_the_new_project_forms_rows(t):
 
     got = lines(t, go + "project:kind=Python;project:name=left;projectcreate;key:Escape;projectfacts;frame;wait:300;frame;startdump", env=env)
     t.check("left before it was made: the page, and nothing made", (got[-1].startswith("start "), os.path.exists(os.path.join(W, "left"))), (True, False))
+
+
+def test_a_pin_the_chip_has_not(t):
+    # The STM32's LED pin, one its chip has not: said on the form, nothing made.
+    setup(t)
+    W = t.path("work")
+    go = "workdir:%s;frame;newproject;project:where=%s;project:kind=STM32;project:name=fw;project:configure=false;" % (W, W)
+    got = lines(t, go + "project:led=PL1;projectcreate;projectwait;frame;projectdump", size="1000x1400")[-1]
+    t.check("said", got.split(" | error: ")[1:], ['"PL1" is not a pin of the STM32H743: PA0 to PJ15, or PK0 to PK7.'])
+    t.check("nothing made", os.path.exists(W + "/fw"), False)
+
+
+def test_started_at_a_place(t):
+    # blit FILE:LINE:COL with none running: the cursor in that column, as a
+    # blit that runs puts it; past the line's end, at its end; FILE:LINE at its start.
+    setup(t)
+    f = t.write("work/place.txt", "one\ntwo words\n" + "far " * 200 + "\nlast\n")
+    at = lambda place: lines(t, "frame;lua:local l, c = blit.cursor() print(l, c)", f + place, size="1000x700")[-1].split()[-2:]
+    t.check("a line and a column", at(":2:5"), at(":2:1")[:1] + [str(int(at(":2:1")[1]) + 4)])
+    t.check("a line: its start", at(":2"), at(":2:1"))
+    t.check("past the end: the end", at(":2:99"), at(":2:10"))
+    x = int(re.search(r" area (-?[0-9]+),", lines(t, "frame;focus;frame;imedump", f + ":3:700", size="1000x700")[-1]).group(1))  # (where the system is told the cursor is)
+    t.check("far along its line: in view", 0 < x < 1000 or x, True)
 
 
 def test_packages_with_versions(t):

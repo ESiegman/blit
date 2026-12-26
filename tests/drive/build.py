@@ -1390,6 +1390,30 @@ def test_vscode_tasks_and_launch(t):
     t.check("trusted: remembered, not asked again", "nothing asked" in got and "said-on-%s vs" % here in got[-1], True)
 
 
+def test_vscode_modules_attach_and_a_mark(t):
+    # launch.json's Python module, a process to attach to, what is left out
+    # said on its row; both files with a byte order mark before them.
+    setup(t)
+    P = t.path("vm")
+    mark = "\N{ZERO WIDTH NO-BREAK SPACE}"
+    t.write("vm/.vscode/tasks.json", mark + '{ "tasks": [ { "label": "say", "type": "shell", "command": "echo hi" } ] }\n')
+    t.write("vm/.vscode/launch.json", mark + """{ "configurations": [
+      { "name": "Nothing named", "type": "cppdbg", "request": "launch" },
+      { "name": "Join", "type": "debugpy", "request": "attach", "connect": { "host": "localhost", "port": 5678 } },
+      { "name": "Module", "type": "debugpy", "request": "launch", "module": "pkg.tool", "args": ["a b"] },
+      { "name": "Process", "type": "cppdbg", "request": "attach", "program": "app", "processId": "4321" },
+      { "name": "Pick", "type": "cppdbg", "request": "attach", "program": "app", "processId": "${command:pickProcess}" } ] }
+""")
+    got = t.once("workdir:%s;frame;buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.system == 'VS Code' then print(x.name .. ' | ' .. x.cmd .. ' | ' .. x.program .. ' | ' .. x.request) end end" % P)
+    t.check("all listed", [l[len("blit: "):] for l in got if " | " in l],
+            ["say | echo hi |  | ", "Nothing named |  |  | ", "Join |  |  | ", "Module | python3 -m pkg.tool 'a b' | -m pkg.tool | launch", "Process | %s/app | %s/app | attach" % (P, P), "Pick | %s/app | %s/app | attach" % (P, P)])
+    why = lambda name: [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:%s;frame" % (P, name)) if l.startswith("blit: ")]
+    t.check("and on its row before it is run", 'Nothing named: it names no "program" to run' in run(t, P, "frame;buildsettle;buildpanel;frame;builddump:rows"), True)
+    t.check("no program: why", why("Nothing named"), ['blit: it names no "program" to run'])
+    t.check("attach with none: what does it", "Attach to debugpy listening" in " ".join(why("Join")), True)
+    t.check("a process asked for: why", why("Pick"), ["blit: it uses ${command:pickProcess}, which blit has no answer for"])
+
+
 def test_trust_says_all_it_lets_run(t):
     # One box, for one task: what trusting its folder lets run besides is
     # named in it, its scripts said to be asked about by themselves.
@@ -1435,6 +1459,21 @@ def test_trust_before_the_build_first(t):
     t.write("first/test_one.py", "def test_one():\n    pass\n")
     got = "\n".join(l for l in t.once("workdir:%s;frame;buildsettle;testdump;asked;command:Run the tests;testdump;asked" % P, P + "/test_one.py") if not l.startswith("blit:"))
     t.check("the build before the tests: the folder's trust asked first", "nothing asked\n" in got and "Trust %s?" % P in got and "It runs:\n\necho built-by-it" in got, True)
+
+
+def test_vcpkgs_toolchain_and_a_folder_with_a_space(t):
+    # vcpkg's toolchain goes after the build folder's name, not into it.
+    setup(t)
+    R = t.path("vq")
+    t.write("vq/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(x NONE)\n")
+    t.write("vq/vcpkg.json", '{"name": "vq"}\n')
+    t.write("vq/build it/CMakeCache.txt", "")
+    t.write("vq/build it/Makefile", "")
+    t.write("bin/cmake", '#!/bin/sh\nprintf "[%s]" "$@" >>"' + t.path("cmake.txt") + '"\n', 0o755)
+    run(t, R, "buildrun:Configure (build it);buildwait", env={"PATH": t.path("bin") + ":" + os.environ["PATH"], "VCPKG_ROOT": "/vcpkg"})
+    with open(t.path("cmake.txt")) as f:
+        got = f.read()
+    t.check("the folder whole, the toolchain after it", "[-S][.][-B][build it][-DCMAKE_TOOLCHAIN_FILE=/vcpkg/scripts/buildsystems/vcpkg.cmake]" in got or got, True)
 
 
 def test_vcpkg_state_and_chain_loading(t):
@@ -1602,6 +1641,46 @@ def test_make_beside_a_simulation(t):
     f = t.write("ms2/a.c", "int main(void) { return 0; }\n")
     run(t, P, "open:%s;frame;buildsettle;key:F5;buildwait;debugwait:idle" % f)
     t.check("Debug: the folder's build first", os.path.exists(P + "/built.txt"), True)
+
+
+def test_the_projects_build_is_no_simulation(t):
+    # A Makefile whose first target runs a simulator: "Build the project"
+    # runs the folder's build, and where it has none says so.
+    setup(t)
+    t.write("ms3/Makefile", "sim:\n\t@echo simulated > simulated.txt; true || iverilog -o sim tb.v\n")
+    P = t.path("ms3")
+    f = t.write("ms3/a.c", "int main(void) { return 0; }\n")
+    got = t.once("workdir:%s;frame;open:%s;frame;buildsettle;command:Build the project;buildwait" % (P, f))
+    t.check("none: said", ([l for l in got if "Nothing here builds" in l] != [], os.path.exists(P + "/simulated.txt")), (True, False))
+    t.write("ms3/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built > built.txt" } ] }\n')
+    run(t, P, "open:%s;frame;buildsettle;command:Build the project;buildwait" % f)
+    t.check("the build, not the simulation", (os.path.exists(P + "/built.txt"), os.path.exists(P + "/simulated.txt")), (True, False))
+
+
+def test_warnings_carried_past_a_stop(t):
+    # A warning in a file a later run did not compile stands: after one that
+    # was stopped, and after one that compiled a file whose name has its in it.
+    setup(t)
+    P = t.path("car")
+    t.write("car/main.c", "int x;\n")
+    t.write("car/domain.c", "int y;\n")
+    t.write("car/go.sh", "case $(cat n 2>/dev/null) in\n'') echo 1 >n; echo 'main.c:1:1: warning: kept' ;;\n1) echo 2 >n; echo 'cc -c domain.c' ;;\n*) echo 'cc -c domain.c'; sleep 30 ;;\nesac\n")
+    t.write("car/.blit/tasks.json", '{ "tasks": [ { "label": "Go", "command": "sh go.sh" } ] }\n')
+    f = P + "/domain.c"
+    twice = "workdir:%s;frame;buildsettle;buildrun:Go;buildwait;buildrun:Go;buildwait;" % P
+    t.check("past a file whose name ends as its does", "main.c | >W 1:1 kept" in t.once(twice + "problemsdump", f)[-1], True)
+    os.remove(P + "/n")
+    t.check("past a run stopped", "main.c | >W 1:1 kept" in t.once(twice + "buildrun:Go;buildtextwait:domain.c;command:Stop the build;buildwait;problemsdump", f)[-1], True)
+
+
+def test_a_place_in_a_folder_with_a_space(t):
+    setup(t)
+    P = t.path("sp")
+    t.write("sp/My Project/src/a.c", "int a;\nint b;\nint c;\n")
+    t.write("sp/.blit/tasks.json", '{ "tasks": [ { "label": "Say", "command": "echo \'My Project/src/a.c:3:5: note this\'" } ] }\n')
+    f = t.write("sp/b.txt", "b\n")
+    got = t.once("workdir:%s;frame;buildsettle;buildrun:Say;frame;buildwait;frame;termclick:Project/src;frame;statusdump" % P, f)[-1]
+    t.check("Cmd+click: the file, its folder's space in the path", ("a.c" in got, "Ln 3, Col 5" in got), (True, True))
 
 
 def test_numbers_and_booleans_in_run_json(t):

@@ -1,10 +1,12 @@
 // An STM32CubeMX project (ioc.hpp): a .ioc read, its pins and clocks; a
 // pin assigned, labelled and freed, the file written back with the rest
 // as it was; ST's pin data read and laid out as the package is.
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "ioc.hpp"
 
@@ -103,6 +105,13 @@ int main(int argc, char** argv) {
     g.read(R"(<Mcu Package="UFBGA64" RefName="X"><Pin Name="PA0" Position="A1" Type="I/O"/><Pin Name="PB0" Position="H8" Type="I/O"/><Pin Name="VDD" Position="J2" Type="Power"/></Mcu>)", &why);
     const PackageLayout G = package_layout(g);
     check("grid", std::to_string(G.kind) + " " + std::to_string(static_cast<int>(G.w)) + "x" + std::to_string(static_cast<int>(G.h)), "2 8x9");
+    // A large package's: row by row, the two-letter rows after the others.
+    std::vector<std::string> balls = {"AB2", "B1", "AA10", "AB1", "A2", "AA1", "A10", "AA2"};
+    std::ranges::stable_sort(balls, pin_before);
+    std::string in_order;
+    for (const std::string& s : balls) in_order += s + " ";
+    check("balls row by row", in_order, "A2 A10 B1 AA1 AA2 AA10 AB1 AB2 ");
+    check("a quad's pins by number", std::string(pin_before("9", "10") ? "yes" : "no") + (pin_before("10", "9") ? " yes" : " no"), "yes no");
     // A TSSOP's two sides.
     McuPins d;
     d.read(R"(<Mcu Package="TSSOP20" RefName="Y"><Pin Name="A" Position="1" Type="I/O"/><Pin Name="B" Position="10" Type="I/O"/><Pin Name="C" Position="11" Type="I/O"/><Pin Name="D" Position="20" Type="I/O"/></Mcu>)", &why);

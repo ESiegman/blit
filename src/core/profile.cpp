@@ -1812,6 +1812,31 @@ struct ProfileJob::Impl {
         if (notify) notify();
     }
 
+    // A tool or a program run to its end, `what` said meanwhile, and its
+    // exit status: none if it could not be started (*err says why). While it
+    // is recording, Stop ends it as Ctrl-C would, and it then keeps what it
+    // has; while what was recorded is read, its reader ending kills it. The
+    // end of what it prints is kept.
+    std::optional<int> run_tool(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, State st, const std::string& what, std::string* out, std::string* err,
+                                const std::vector<std::string>& env = {}) {
+        Run r;
+        if (!start(remote, argv, cwd, &r, err, env)) return std::nullopt;
+        {
+            std::lock_guard lock(mu);
+            run = r;
+            recording = st == kRecording;
+            if (started == std::chrono::steady_clock::time_point{}) started = std::chrono::steady_clock::now();
+        }
+        set(st, what);
+        if (stop) r.signal(SIGINT);
+        const int code = finish(r, out, err, 64 * 1024, st == kRecording ? std::stop_token() : quit.token());
+        std::lock_guard lock(mu);
+        recording = false;
+        return code;
+    }
+    // What it printed, and then what it wrote as errors.
+    static std::string both(const std::string& out, const std::string& err) { return out.empty() ? err : out + (err.empty() ? "" : "\n" + err); }
+
     // Allocations: the program run with blit's sampler in front of its
     // allocator (here only), then what the sampler wrote, named.
     template <class Clean>
@@ -1831,26 +1856,12 @@ struct ProfileJob::Impl {
         env.push_back("BLIT_ALLOC_OUT=" + dir + "/alloc.txt");
         std::vector<std::string> argv{there};
         argv.insert(argv.end(), req.args.begin(), req.args.end());
-        Run r;
-        if (!start(nullptr, argv, cwd, &r, &err, env)) {
-            clean();
-            return fail(err);
-        }
-        {
-            std::lock_guard lock(mu);
-            run = r;
-            recording = true;
-            started = std::chrono::steady_clock::now();
-        }
-        set(kRecording, "Recording allocations");
-        if (stop) r.signal(SIGINT);
         std::string output, rec_err;
-        finish(r, &output, &rec_err, 64 * 1024);
-        {
-            std::lock_guard lock(mu);
-            recording = false;
+        if (!run_tool(nullptr, argv, cwd, kRecording, "Recording allocations", &output, &rec_err, env)) {
+            clean();
+            return fail(rec_err);
         }
-        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        p->output = both(output, rec_err);
         set(kReading, "Reading the allocations");
         std::string text;
         bool wrote = false;
@@ -1966,27 +1977,14 @@ struct ProfileJob::Impl {
         if (there.starts_with("-m ")) argv.insert(argv.end(), {"-m", there.substr(3)});
         else argv.push_back(there);
         argv.insert(argv.end(), req.args.begin(), req.args.end());
-        Run r;
-        std::string err;
-        if (!start(remote, argv, cwd, &r, &err)) {
-            clean();
-            return fail(err);
-        }
-        {
-            std::lock_guard lock(mu);
-            run = r;
-            recording = true;
-            started = std::chrono::steady_clock::now();
-        }
-        set(kRecording, std::string(memory ? "Recording its memory" : "Recording") + where);
-        if (stop) r.signal(SIGINT);
         std::string output, rec_err;
-        const int code = finish(r, &output, &rec_err, 64 * 1024);
-        {
-            std::lock_guard lock(mu);
-            recording = false;
+        const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, std::string(memory ? "Recording its memory" : "Recording") + where, &output, &rec_err);
+        if (!ran) {
+            clean();
+            return fail(rec_err);
         }
-        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        const int code = *ran;
+        p->output = both(output, rec_err);
         if (quit) {
             clean();
             return fail("Stopped");
@@ -2108,27 +2106,14 @@ struct ProfileJob::Impl {
             }
             argv.push_back(req.args[k]);
         }
-        Run r;
-        std::string err;
-        if (!start(remote, argv, cwd, &r, &err)) {
-            clean();
-            return fail(err);
-        }
-        {
-            std::lock_guard lock(mu);
-            run = r;
-            recording = true;
-            started = std::chrono::steady_clock::now();
-        }
-        set(kRecording, "Recording, with MATLAB's profiler");
-        if (stop) r.signal(SIGINT);
         std::string output, rec_err;
-        const int code = finish(r, &output, &rec_err, 64 * 1024);
-        {
-            std::lock_guard lock(mu);
-            recording = false;
+        const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording, with MATLAB's profiler", &output, &rec_err);
+        if (!ran) {
+            clean();
+            return fail(rec_err);
         }
-        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        const int code = *ran;
+        p->output = both(output, rec_err);
         if (quit) {
             clean();
             return fail("Stopped");
@@ -2215,41 +2200,23 @@ struct ProfileJob::Impl {
         program.push_back(there);
         program.insert(program.end(), req.args.begin(), req.args.end());
 
-        // A tool run to its end, through a shell that has ROCm's own folder
-        // after the PATH (where ROCm puts them, which a PATH may not have).
-        // Stop ends it as Ctrl-C would, and both tools then keep what they
-        // have. -1: it could not be started; 127: not found (*missing says
-        // which).
-        std::string missing;
-        // (rocprof-compute's: see rocm_tool_shell)
+        // (Through a shell that has ROCm's own folder after the PATH, where
+        // ROCm puts its tools, which a PATH may not have. rocprof-compute's:
+        // see rocm_tool_shell.)
         const bool compute = req.kind == ProfileRequest::kGpuCounters;
-        auto run_tool = [&](std::vector<std::string> argv, const std::string& in, State st, const std::string& what, std::string* out, std::string* err) {
+        std::string tool;  // (the one run last)
+        auto run_rocm = [&](std::vector<std::string> argv, const std::string& in, State st, const std::string& what, std::string* out, std::string* err) {
+            tool = argv[0];
             argv.insert(argv.begin(), {"/bin/sh", "-c", rocm_tool_shell(compute), "sh"});
-            Run r;
-            if (!start(remote, argv, in, &r, err)) return -1;
-            {
-                std::lock_guard lock(mu);
-                run = r;
-                recording = st == kRecording;
-                if (started == std::chrono::steady_clock::time_point{}) started = std::chrono::steady_clock::now();
-            }
-            set(st, what + where);
-            if (stop) r.signal(SIGINT);
-            const int code = finish(r, out, err, 64 * 1024, st == kRecording ? std::stop_token() : quit.token());
-            {
-                std::lock_guard lock(mu);
-                recording = false;
-            }
-            if (code == 127) {
-                missing = shell_not_found(*err);
-                if (missing.empty()) missing = argv[4];
-            }
-            return code;
+            return run_tool(remote, argv, in, st, what + where, out, err);
         };
-        auto gone = [&](int code, const std::string& err) {
-            if (code == 127) return fail(not_installed(missing, host) + " (nor in /opt/rocm/bin)"), true;
-            if (code == -1) return fail(err), true;
-            if (code < 0 && err.empty()) return fail(remote_error(req.program)), true;
+        auto gone = [&](std::optional<int> code, const std::string& err) {
+            if (!code) return fail(err), true;
+            if (*code == 127) {
+                const std::string missing = shell_not_found(err);
+                return fail(not_installed(missing.empty() ? tool : missing, host) + " (nor in /opt/rocm/bin)"), true;
+            }
+            if (*code < 0) return fail(err.empty() ? remote_error(req.program) : err), true;
             if (quit) return fail("Stopped"), true;
             return false;
         };
@@ -2263,7 +2230,6 @@ struct ProfileJob::Impl {
             finish(r, &out, &ignore);
             return last_line(out);
         };
-        auto said = [](const std::string& out, const std::string& err) { return out.empty() ? err : out + (err.empty() ? "" : "\n" + err); };
 
         if (req.kind == ProfileRequest::kGpuCounters) {
             // rocprof-compute: its profile step (the program run once for
@@ -2275,20 +2241,20 @@ struct ProfileJob::Impl {
             argv.insert(argv.end(), {"profile", "--output-directory", workload});
             argv.insert(argv.end(), program.begin(), program.end());
             std::string out, err;
-            int code = run_tool(argv, cwd, kRecording, "Profiling the GPU's counters", &out, &err);
+            std::optional<int> code = run_rocm(argv, cwd, kRecording, "Profiling the GPU's counters", &out, &err);
             if (gone(code, err)) return;
-            p->output = said(out, err);
+            p->output = both(out, err);
             if (code != 0 && stop) return fail("Stopped before rocprof-compute had all its counters");
             if (code != 0 && rocprof_compute_python_missing(p->output)) return fail(rocprof_compute_python_text(p->output, host));
             if (code != 0) return fail("rocprof-compute could not profile it" + where + compute_errors(p->output));
             argv = engine("analyze");
             argv.insert(argv.end(), {"analyze", "-p", workload, "--output-format", "db", "--output-name", name});
             out.clear(), err.clear();
-            code = run_tool(argv, dir, kReading, "Analyzing the counters", &out, &err);
+            code = run_rocm(argv, dir, kReading, "Analyzing the counters", &out, &err);
             if (gone(code, err)) return;
             const std::string db = made(".db");
-            if (code != 0 && rocprof_compute_python_missing(said(out, err))) return fail(rocprof_compute_python_text(said(out, err), host));
-            if (code != 0 || db.empty()) return fail("rocprof-compute could not analyze it" + where + compute_errors(said(out, err)));
+            if (code != 0 && rocprof_compute_python_missing(both(out, err))) return fail(rocprof_compute_python_text(both(out, err), host));
+            if (code != 0 || db.empty()) return fail("rocprof-compute could not analyze it" + where + compute_errors(both(out, err)));
             {
                 std::lock_guard lock(mu);
                 database = prefix + db;
@@ -2303,7 +2269,7 @@ struct ProfileJob::Impl {
             std::vector<std::string> argv = engine("rocprofv3");
             argv.insert(argv.end(), {"--runtime-trace", "--kernel-trace", "--memory-copy-trace", "--marker-trace", "--output-format", "rocpd", "-d", dir, "-o", name});
             argv.insert(argv.end(), program.begin(), program.end());
-            const int code = run_tool(argv, cwd, kRecording, "Tracing the GPU", &out, &err);
+            const std::optional<int> code = run_rocm(argv, cwd, kRecording, "Tracing the GPU", &out, &err);
             if (gone(code, err)) return;
             suffix = "_results.db";
         } else {
@@ -2328,9 +2294,9 @@ struct ProfileJob::Impl {
                                          "--output-format", "csv", "-d", dir, "-o", name});
                 argv.insert(argv.end(), program.begin(), program.end());
                 out.clear(), err.clear();
-                const int code = run_tool(argv, cwd, kRecording, "Sampling the GPU's PCs", &out, &err);
+                const std::optional<int> code = run_rocm(argv, cwd, kRecording, "Sampling the GPU's PCs", &out, &err);
                 if (gone(code, err)) return;
-                const std::string all = said(out, err);
+                const std::string all = both(out, err);
                 if (beta && all.find("pc-sampling-beta-enabled") != std::string::npos && all.find("unrecognized") != std::string::npos) {
                     beta = false;
                     --w;
@@ -2345,12 +2311,12 @@ struct ProfileJob::Impl {
                 break;
             }
             if (suffix.empty()) {
-                p->output = said(out, err);
+                p->output = both(out, err);
                 if (const size_t at = refused.find("] "); at != std::string::npos) refused = refused.substr(at + 2);  // (glog's "E1201 18:41:27.62 ... tool.cpp:2508] ")
                 return fail("rocprofv3 cannot sample the PCs of the GPU" + where + ": " + refused);
             }
         }
-        p->output = said(out, err);
+        p->output = both(out, err);
         const std::string file = made(suffix);
         if (file.empty()) {
             const std::string why = last_line(err);
@@ -2558,29 +2524,16 @@ struct ProfileJob::Impl {
         std::string output, rec_err;
         int recorded = 0;  // (the recording's status: perf's is the program's own)
         for (int attempt = 0; attempt < 3; ++attempt) {
-            Run r;
-            std::string err;
-            if (!start(remote, argv, cwd, &r, &err)) {
-                clean();
-                return fail(err.find("No such file") != std::string::npos || err.find("not found") != std::string::npos
-                                ? tool + " is not installed" + where
-                                : err);
-            }
-            {
-                std::lock_guard lock(mu);
-                run = r;
-                recording = true;
-                started = std::chrono::steady_clock::now();
-            }
-            set(kRecording, "Recording" + where);
-            if (stop) r.signal(SIGINT);
             output.clear();
             rec_err.clear();
-            const int code = recorded = finish(r, &output, &rec_err, 64 * 1024);
-            {
-                std::lock_guard lock(mu);
-                recording = false;
+            const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording" + where, &output, &rec_err);
+            if (!ran) {
+                clean();
+                return fail(rec_err.find("No such file") != std::string::npos || rec_err.find("not found") != std::string::npos
+                                ? tool + " is not installed" + where
+                                : rec_err);
             }
+            const int code = recorded = *ran;
             // An older perf has no --user-callchains, or no --all-user: once
             // more without the one it does not know.
             bool again = false;
@@ -2598,7 +2551,7 @@ struct ProfileJob::Impl {
         }
         // perf and xctrace say how the recording went on the error stream;
         // the program's own output is in both. Keep it for the profile.
-        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        p->output = both(output, rec_err);
 
         // Read it.
         set(kReading, "Reading the recording" + where);

@@ -148,11 +148,14 @@ struct JsonTab {
     };
     std::vector<Row> rows;
     bool z = false, y = false;
+    u64 asked = 0;             // (counts the filters asked for and taken off: an answer to an older one is dropped)
+    std::stop_source running;  // (the last filter's: stopped once another is asked for)
 };
 
 // What a worker read: a file, or a filter's answer.
 struct JsonTreeFeature::Read {
     u64 doc = 0;  // (the tab's: 0 for a file's first read)
+    u64 asked = 0;  // (a filter's: the tab's count as it was asked for)
     std::string path, name, filter, engine, why;
     std::shared_ptr<json::Doc> doc_read;
     u64 results = 0;
@@ -250,13 +253,16 @@ void JsonTreeFeature::open_from(const std::string& key, const std::string& name,
 void JsonTreeFeature::taken(Read& x) {
     --working_;
     if (x.doc == 0) status_.unnotify("Reading " + x.name + "\xE2\x80\xA6");
+    if (x.doc) {  // (another filter asked for since, or this one taken off: its answer, or why it has none, is not wanted)
+        const Doc* d = docs_.find_doc(x.doc);
+        if (!d || !d->jtree || d->jtree->asked != x.asked) return;
+    }
     if (!x.why.empty()) {
         status_.notify(x.why, 1);
         return;
     }
     if (x.doc) {  // (a filter's answer for a tab that is open)
         Doc* d = docs_.find_doc(x.doc);
-        if (!d || !d->jtree) return;
         JsonTab& t = *d->jtree;
         t.doc = std::move(x.doc_read), t.filter = x.filter, t.engine = x.engine, t.results = x.results;
         t.open = {"$"};
@@ -385,6 +391,8 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
         return took();
     }
     if (shift && k.key == SDLK_F) {
+        ++t.asked;  // (one still being worked out is taken off too)
+        t.running.request_stop();
         if (t.filter.empty()) return status_.notify("No filter"), took();
         t.doc = t.whole, t.filter.clear(), t.engine.clear(), t.results = 0;
         t.open = {"$"};
@@ -414,10 +422,12 @@ void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
     const std::string host = host_of(t.path);
     std::shared_ptr<json::Doc> whole = t.whole;
     // (the whole file's text, as jq's input: written back from what was read)
+    t.running.request_stop();
+    const u64 asked = ++t.asked;
     ++working_;
-    tasks_.job([this, doc, host, whole, expr](std::stop_token stop) -> std::function<void()> {
+    t.running = tasks_.job([this, doc, asked, host, whole, expr](std::stop_token stop) -> std::function<void()> {
         Read done;
-        done.doc = doc, done.filter = expr;
+        done.doc = doc, done.asked = asked, done.filter = expr;
         std::vector<std::string> results;
         if (!Engine::which(host, "jq").empty()) {
             std::string input, out, err, why;
@@ -460,10 +470,13 @@ void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
     });
 }
 
-// t: an array (of objects: their keys the columns; of values: one column)
-// as a table, in a tab of its own.
-void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
-    if (!v.is_array() && !v.is_object()) return status_.notify("Not an array: no table");
+namespace {
+
+constexpr u64 kTableRowsMost = 1'000'000;  // (an array's items as a table's rows, at most)
+
+// An array's items (of objects: their keys the columns; of values: one
+// column), or an object's members, as a table; null when stopped. (On a worker.)
+std::unique_ptr<SqlTable> table_of(json::Value v, const std::stop_token& stop) {
     std::vector<std::string> names;
     std::unordered_map<std::string, size_t> col;
     bool objects = false;
@@ -498,7 +511,10 @@ void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
         }
     };
     std::vector<std::string> cells(names.size());
+    u64 at = 0;
     for (const json::Value m : v) {
+        if (at == kTableRowsMost) break;
+        if (at++ % 1024 == 0 && stop.stop_requested()) return nullptr;
         std::ranges::fill(cells, std::string());
         if (objects && m.is_object()) {
             for (const json::Value f : m)
@@ -514,7 +530,24 @@ void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
         t->add(cells);
     }
     t->done();
-    panels_.table_show_source(d.jtree->name + " " + path, std::move(t));
+    return t;
+}
+
+}  // namespace
+
+// t: an array or an object as a table, in a tab of its own.
+void JsonTreeFeature::table(Doc& d, json::Value v, const std::string& path) {
+    if (!v.is_array() && !v.is_object()) return status_.notify("Not an array: no table");
+    ++working_;
+    tasks_.job([this, v, keep = d.jtree->doc, title = d.jtree->name + " " + path](std::stop_token stop) -> std::function<void()> {
+        auto made = std::make_shared<std::unique_ptr<SqlTable>>(table_of(v, stop));
+        return [this, made, title, all = static_cast<u64>(v.size()), keep] {  // (keep: what the values are in, till the table is made)
+            --working_;
+            if (!*made) return;
+            panels_.table_show_source(title, std::move(*made));
+            if (all > kTableRowsMost) status_.notify("The first " + std::to_string(kTableRowsMost) + " of " + std::to_string(all) + " items");
+        };
+    });
 }
 
 }  // namespace blit

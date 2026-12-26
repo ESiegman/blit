@@ -212,6 +212,13 @@ jobs:
           retention-days: 1
           compression-level: 1
 
+      # (A cancelled job ends in the middle: what it had running is stopped,
+      # .github/ci/leftovers.py. GitHub's machines are gone after the job.)
+      - &leftovers
+        name: Stop what is left running
+        if: always() && runner.environment == 'self-hosted'
+        run: python3 .github/ci/leftovers.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "${TMPDIR:-}"
+
   test:
     needs: [mac-machine, build]
     runs-on: ${{ needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
@@ -334,9 +341,11 @@ jobs:
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' "$RUNNER_TEMP/cpu.log"
           exit $rc
 
-      # (Each test's result, for .github/ci/passrate.py's pass rates.)
+      # (Each test's result, for .github/ci/passrate.py's pass rates: a run
+      # whose tests passed does not fail for GitHub not taking them.)
       - name: Keep the results
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-macos-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
@@ -352,6 +361,8 @@ jobs:
           path: |
             build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
+
+      - *leftovers
 
   # The debugger suites (.github/ci/part.py's), on GitHub's Mac when the
   # rest run on the Mac's own runner. (Not its build sent over: that is for
@@ -388,6 +399,8 @@ jobs:
         run: python3 .github/ci/greps.py
       - name: Which machine a run goes to
         run: python3 .github/ci/pick.py --test
+      - name: What a job leaves running
+        run: python3 .github/ci/leftovers.py --test
 
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC
@@ -427,7 +440,7 @@ jobs:
             mkdir -p "$HOME/.ccache-linux"
             set -- "$@" -v "$HOME/.ccache-linux:/src/.ccache" -e CCACHE_MAXSIZE=5G
           fi
-          docker run --rm -u "$(id -u):$(id -g)" "$@" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
+          docker run --rm --label blit-ci -u "$(id -u):$(id -g)" "$@" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
 
       # Each library's sources use only the libraries below it, and are in its
       # folder (.github/ci/layers.py).
@@ -476,6 +489,8 @@ jobs:
           path: blit-build-linux.tar
           retention-days: 1
           compression-level: 1
+
+      - *leftovers
 
   linux-test:
     needs: [arch-machine, linux-build]
@@ -531,7 +546,7 @@ jobs:
       # that stops gdb turning off address randomization.)
       - name: Test
         run: >
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          docker run --rm --label blit-ci -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
           --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
           -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_CI_EXPECT -e BLIT_CI_JOBS
           blit-ci .github/ci/linux.sh test ${{ matrix.part }} ${{ strategy.job-total }}
@@ -548,6 +563,7 @@ jobs:
 
       - name: Keep the results
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-linux-${{ matrix.part }}
@@ -562,6 +578,8 @@ jobs:
           name: linux-test-output-${{ matrix.part }}
           path: build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
+
+      - *leftovers
 
   linux:
     needs: [linux-build, linux-test, clang]
@@ -597,11 +615,13 @@ jobs:
           tar -xf "$f" && rm -f blit-build-linux.tar
       - name: clang
         run: >
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e GITHUB_STEP_SUMMARY=/src/summary.md
+          docker run --rm --label blit-ci -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e GITHUB_STEP_SUMMARY=/src/summary.md
           blit-ci python3 .github/ci/clang.py build-debug -j "$(nproc)"
       - name: Summary
         if: ${{ !cancelled() }}
         run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - *leftovers
 
   # The installer and uninstaller (packaging/install.sh) against a release
   # of stand-ins made by the test, with each shell that may run it: macOS's
@@ -627,6 +647,8 @@ jobs:
         run: shellcheck -s sh packaging/install.sh tests/installer/test.sh packaging/linux/*.sh tests/packages/test.sh
       - name: Install, update, uninstall
         run: for s in ${{ matrix.shells }}; do tests/installer/test.sh "$s"; done
+
+      - *leftovers
 
   # One check for the whole run, as before the tests were split.
   macos:

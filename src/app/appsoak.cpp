@@ -79,13 +79,13 @@ u64 threads_now() {
 #endif
 }
 
+}  // namespace
+
 double thread_cpu_us() {
     timespec t{};
     ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return static_cast<double>(t.tv_sec) * 1e6 + static_cast<double>(t.tv_nsec) * 1e-3;
 }
-
-}  // namespace
 
 std::string soak_usage(const std::function<void()>& draw, int frames) {
     // (The memory first: what drawing leaves is the next round's.)

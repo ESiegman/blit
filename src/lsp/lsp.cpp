@@ -34,6 +34,8 @@
 #include "strutil.hpp"
 #include "threadstart.hpp"
 #include "uri.hpp"
+#include "utf16units.hpp"
+#include "utf8.hpp"
 #include "windowshost.hpp"
 
 #if !defined(_WIN32)
@@ -5849,6 +5851,14 @@ void Lsp::server_crashed(Server* s, const std::string& why) {
     d->held = d->at.size() >= static_cast<size_t>(kRestarts);
     d->retry_ns = d->held ? 0 : now + (500'000'000ull << (d->at.size() - 1));
     d->due = false;
+    park_documents(s, d);
+    impl_->crashed_.push_back(*d);
+    for (const std::unique_ptr<Document>& x : impl_->docs_)
+        if (x->server == s) x->opened = false;
+    stop_server(s, false);
+}
+
+void Lsp::park_documents(Server* s, Down* d) {
     d->keys.clear();
     d->beside = false;
     for (const std::unique_ptr<Document>& x : impl_->docs_)
@@ -5856,14 +5866,47 @@ void Lsp::server_crashed(Server* s, const std::string& why) {
             if (x->primary) d->beside = true;
             if (std::ranges::find(d->keys, x->key) == d->keys.end()) d->keys.push_back(x->key);
         }
-    impl_->crashed_.push_back(*d);
     ++impl_->state_gen_;
-    if (!d->beside)  // (a file's own: the file has none until it is back. One beside it: the file keeps its own meanwhile)
-        for (const std::unique_ptr<Document>& x : impl_->docs_)
-            if (x->server == s) (x->cells ? x->cells->parked[x->language] : impl_->parked_[x->key]) = down_key(*d);
+    if (d->beside) return;  // (a file's own: the file has none until it is back. One beside it: the file keeps its own meanwhile)
     for (const std::unique_ptr<Document>& x : impl_->docs_)
-        if (x->server == s) x->opened = false;
-    stop_server(s, false);
+        if (x->server == s) (x->cells ? x->cells->parked[x->language] : impl_->parked_[x->key]) = down_key(*d);
+}
+
+bool Lsp::hold_server(const std::string& shown, const std::string& root) {
+    bool any = false;
+    const auto hold = [&](Down& d) {
+        d.crashed = d.held = d.by_hand = any = true;
+        d.due = false;
+        d.retry_ns = 0;
+        d.at.clear();
+        d.why = d.shown + " was stopped";
+    };
+    for (size_t i = impl_->servers_.size(); i-- > 0;) {
+        Server* const s = impl_->servers_[i].get();
+        if (s->shown != shown || s->root != root) continue;
+        Down* d = down_at(s->name, s->remote, s->root);
+        if (!d) d = &impl_->down_.emplace_back();
+        *d = {};
+        d->name = s->name, d->shown = s->shown, d->remote = s->remote, d->root = s->root;
+        hold(*d);
+        park_documents(s, d);
+        stop_server(s, true);
+    }
+    if (!any)
+        for (Down& d : impl_->down_)
+            if (d.shown == shown && d.root == root && d.crashed && !d.held) hold(d);
+    if (any) ++impl_->state_gen_;
+    return any;
+}
+
+void Lsp::reopen_beside(const std::string& shown, const std::string& root) {
+    std::vector<u64> keys;
+    for (const Down& d : impl_->down_)
+        if (d.beside && d.shown == shown && d.root == root) keys.insert(keys.end(), d.keys.begin(), d.keys.end());
+    for (const std::unique_ptr<Document>& x : impl_->docs_)
+        if (x->primary && x->server->shown == shown && x->server->root == root) keys.push_back(x->key);
+    for (const u64 key : keys)
+        while (Document* x = doc_of(key)) drop_document(x, true);
 }
 
 const Lsp::Down* Lsp::down_of(u64 key) const {
@@ -5901,6 +5944,7 @@ std::string Lsp::restart(u64 key) {
 }
 
 bool Lsp::restart_server(const std::string& shown, const std::string& root) {
+    reopen_beside(shown, root);
     bool any = std::erase_if(impl_->down_, [&](const Down& d) { return d.shown == shown && d.root == root; }) > 0;
     for (size_t i = impl_->servers_.size(); i-- > 0;)
         if (impl_->servers_[i]->shown == shown && impl_->servers_[i]->root == root) stop_server(impl_->servers_[i].get(), true), any = true;
@@ -6798,14 +6842,7 @@ std::vector<std::string> Lsp::take_failed() {
     return out;
 }
 
-u32 Lsp::utf16_units(std::string_view s) {
-    u32 units = 0;
-    for (const char ch : s) {
-        const u8 c = static_cast<u8>(ch);
-        units += static_cast<u32>((c & 0xC0) != 0x80) + static_cast<u32>(c >= 0xF0);
-    }
-    return units;
-}
+u32 Lsp::utf16_units(std::string_view s) { return static_cast<u32>(blit::utf16_units(s)); }
 
 u64 Lsp::offset_at(const Buffer& b, u32 line, u32 character, bool utf16) {
     if (line >= b.line_count()) return b.size();

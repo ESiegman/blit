@@ -61,6 +61,7 @@ target_sources(blit PRIVATE
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binnested.cpp
   binparts.cpp
   binsizes.cpp
   binsymbols.cpp
@@ -149,7 +150,9 @@ target_sources(blit PRIVATE
   covdb.cpp
   covlines.cpp
   coredumps.cpp
+  programlook.cpp
   corereg.cpp
+  boardsvd.cpp
   countergroups.cpp
   coz.cpp
   cpuroof.cpp
@@ -276,6 +279,8 @@ target_sources(blit PRIVATE
   git.cpp
   gitabsorb.cpp
   gitclone.cpp
+  gitremotes.cpp
+  gitmail.cpp
   gitpanel.cpp
   gittree.cpp
   rangediff.cpp
@@ -435,6 +440,8 @@ target_sources(blit PRIVATE
   luaapi_embedded.cpp
   luaapi_fs.cpp
   luaapi_git.cpp
+  luaapi_json.cpp
+  luaapi_clipboard.cpp
   luaapi_layout.cpp
   luaapi_lsp.cpp
   luaapi_marks.cpp
@@ -700,6 +707,7 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  accessors.cpp
   simboard.cpp
   simcompare.cpp
   simcomparerun.cpp
@@ -772,6 +780,7 @@ target_sources(blit PRIVATE
   changepick.cpp
   goldenfiles.cpp
   langdebug.cpp
+  testmatch.cpp
   testpick.cpp
   testtally.cpp
   testresults.cpp

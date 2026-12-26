@@ -124,8 +124,16 @@ void SlxFeature::show_read(const std::shared_ptr<Read>& r, const std::shared_ptr
     if (compared) status_.notify(r->model.name + ": " + said);
 }
 
+// MATLAB runs on this machine: it can add no folder of another one to its path.
+bool SlxFeature::runs_here(const std::string& path) {
+    if (!is_remote(path)) return true;
+    status_.notify(std::string(path_base(path)) + " is on another machine, and Simulink runs on this one: open a copy of it here", 1);
+    return false;
+}
+
 void SlxFeature::run() {
     pick([this](const std::string& path) {
+        if (!runs_here(path)) return;
         const std::string dir = parent_of(path);
         std::string name = path.substr(path.rfind('/') + 1);
         name = name.substr(0, name.size() - 4);
@@ -261,6 +269,7 @@ void SlxFeature::compared(const std::string& model, std::shared_ptr<SlxCompared>
 }
 
 void SlxFeature::run_twice(const std::string& path) {
+    if (!runs_here(path)) return;
     const std::string name = stem(path), numbers = cache_dir() + "/matlab/fixfloat-" + name + ".bin";
     const std::string busy = "Running " + name + " twice (as designed, and in double)\xE2\x80\xA6";
     std::string err;

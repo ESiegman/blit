@@ -50,6 +50,18 @@ int main() {
     }
     check("its regions", got, "on; 0 c0fe000-c0fffff nsc; 1 8100000-81fffff; 2 20040000-200bffff off");
 
+    // What lies in regions that adjoin, in one with a gap, past the last.
+    TzReport s;
+    s.sau = {{1, 0x20000000, 0x2000FFFF, false, true}, {0, 0x20010000, 0x2001FFFF, false, true}, {2, 0x20020020, 0x2002FFFF, false, true}, {3, 0x20030000, 0x2003FFFF, true, true}, {4, 0xFFFFFFFFFFFF0000, ~0ull, false, true}};
+    auto in = [&](u64 lo, u64 hi) { return std::string(tz_covered(s, lo, hi, false) ? "yes" : "no"); };
+    check("in one region", in(0x20000000, 0x20010000) + in(0x20010010, 0x20020000), "yesyes");
+    check("across two that adjoin", in(0x2000F000, 0x20011000) + in(0x20000000, 0x20020000), "yesyes");
+    check("across a gap, before the first, past the last", in(0x2001F000, 0x20021000) + in(0x1FFFFFFF, 0x20000010) + in(0x20020020, 0x20050000), "nonono");
+    check("across one that is callable", in(0x2002F000, 0x20031000), "no");
+    check("to the end of all addresses", in(0xFFFFFFFFFFFF0000, ~0ull) + in(0xFFFFFFFFFFFE0000, ~0ull), "yesno");
+    s.sau[1].enabled = false;
+    check("one of the two off", in(0x2000F000, 0x20011000), "no");
+
     TzReport p;
     p.veneers.push_back({"secure_add", 0x0C000000, 0x0C0FE008, true, true, 0x0C0FE000});
     p.secure.push_back({0x0C000000, 0x0C000028, "code"});

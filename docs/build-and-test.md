@@ -646,7 +646,8 @@ which are problems at their places as any compiler's are.
 with hipify-perl (else hipify-clang) on its machine, and shows what it
 would make of it as a diff against the file, in a *HIPIFY* tab, before
 anything is changed; in that tab **a** applies it to the file (one change,
-which undo takes back as one) and **w** writes it beside the file as
+which undo takes back as one; not once the file has changed since it was
+ported, which is said) and **w** writes it beside the file as
 `NAME.hip` and opens that. Either way the result is linted. The file must
 be saved first, as hipify reads it from disk.
 
@@ -1051,7 +1052,8 @@ after any tools already named), which writes every wave of a GPU fault to
 `gpu-dumps/NAME.txt` in [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`.blit/gpu-dumps` of the
 project on another machine). When the run fails, that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
-reason and place, each group a problem at its line (F8). For a kernel
+reason and place, each group a problem at its line (F8). Of a dump of
+more than 64 MB the end is read, as the tab says. For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
 running program SIGQUIT, on which the agent writes every wave there, and
 opens that dump the same way (on Linux, where the agent is). Debug runs
@@ -1073,15 +1075,19 @@ matches its problem matcher's `endsPattern`), and each launch
 configuration a run configuration F5 debugs: `cppdbg` with gdb (its
 `miDebuggerPath`, `-i dap`; a `miDebuggerServerAddress` is a target
 attached to, `setupCommands` run once it has; `MIMode: lldb` is
-lldb-dap), `lldb` (lldb-dap), `debugpy` and `python`, and `cortex-debug`
+lldb-dap), `lldb` (lldb-dap), `debugpy` and `python` (a `program`, or a
+`module` run with `python -m`), and `cortex-debug`
 against an `external` server (`gdbTarget`, `gdbPath`, its `svdFile` for
-the Peripherals tab); its `preLaunchTask` runs first. They are read as VS
+the Peripherals tab); its `preLaunchTask` runs first. One that attaches
+goes to its `processId` (or a debugpy's `connect`), its `program` named
+too. They are read as VS
 Code reads them: comments and trailing commas, the platform's own part
 (`osx`, `linux`) over the rest, `${workspaceFolder}`,
-`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in, and
+`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in (the
+last two from the machine the folder is on), and
 `${file}` and the rest of the file in front's at run time. A task that
 names `${input:...}` or `${command:...}`, or a configuration of a
-debugger blit has not, says so on its row and is not run.
+debugger blit has not or with no program, says so on its row and is not run.
 
 They are not yours, so none runs before the folder is trusted: the first
 time one is run, debugged, profiled, or built before something that needs
@@ -1580,8 +1586,8 @@ search when it does.
 
 | Kind | What it is | Its choices |
 |---|---|---|
-| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest: from vcpkg, or fetched by CMake where vcpkg is not installed), warnings, sanitizers, release tuning, link-time optimization, OpenMP, a Python module of the library (pybind11 or nanobind, fetched by CMake), generator, presets, install rules, clangd, clang-tidy, clang-format |
-| HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
+| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest: from vcpkg, or fetched by CMake where vcpkg is not installed), warnings, sanitizers, release tuning, link-time optimization, OpenMP, a Python module of the library (pybind11 or nanobind, fetched by CMake), generator, presets, install rules (`find_package(NAME CONFIG)` finds it once installed), clangd, clang-tidy, clang-format |
+| HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script for a program |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
 | Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
@@ -1667,7 +1673,7 @@ away) and the search comes back for the next. Where they come from:
   to write when it installs it. The CMakeLists uses vcpkg's toolchain when
   `VCPKG_ROOT` is set.
 - **ROCm**: the packages in its `lib/cmake` (`ROCM_PATH`, `/opt/rocm`, the
-  newest `/opt/rocm-*`), each linked by the targets its targets file
+  newest `/opt/rocm-*` or `/opt/rocm/core-*`), each linked by the targets its targets file
   makes, to the GPU code alone.
 - **pkg-config**: its modules (`pkg-config --list-all`), as
   `pkg_check_modules`, Meson's `dependency()`, or make's flags. The row

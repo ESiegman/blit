@@ -306,10 +306,12 @@ int bench_bisect(int argc, char** argv) {
         (c.verdict > 0 ? slower : faster) += 1;
         std::printf("bench: %s %s %+.1f%% (%s)\n", c.name.c_str(), c.verdict > 0 ? "slower" : "faster", c.change * 100.0, c.how.c_str());
     }
-    // (One that failed has no time to tell by: the commit is neither, unless another is slower.)
-    const char* const verdict = slower ? "bad" : failed ? "skipped, as some failed" : "good";
+    // (One that failed has no time to tell by: the commit is neither, unless
+    // another is slower. Nor where no benchmark is in both: nothing was compared.)
+    const bool compared = slower + faster + same > 0;
+    const char* const verdict = slower ? "bad" : failed ? "skipped, as some failed" : !compared ? "skipped, as no benchmark is in both" : "good";
     std::printf("bench: %d slower, %d faster, %d the same: %s\n", slower, faster, same, verdict);
-    return slower ? 1 : failed ? kSkip : 0;
+    return slower ? 1 : failed || !compared ? kSkip : 0;
 }
 
 }  // namespace blit

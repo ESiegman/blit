@@ -172,11 +172,13 @@ def test_memory_nodes(t):
     cc = shutil.which("gcc-16") or shutil.which("gcc") or shutil.which("cc")
     if not cc:
         return
+    # (No huge pages, which a machine may give everything: one that is written
+    # to in part lands whole, and less than half is never touched.)
     t.write(
         "proj/big.c",
-        '#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n'
+        '#include <stdlib.h>\n#include <string.h>\n#include <sys/prctl.h>\n#include <unistd.h>\n'
         "__attribute__((noinline)) static char* load(size_t n) {\n    char* p = malloc(n);\n    memset(p, 1, n / 2);\n    return p;\n}\n"
-        "int main(void) {\n    char* a = load(8 << 20);\n    usleep(100000);\n    return a[1] - 1;\n}\n",
+        "int main(void) {\n    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);\n    char* a = load(8 << 20);\n    usleep(100000);\n    return a[1] - 1;\n}\n",
     )
     subprocess.run([cc, "-g", "-O1", "-o", t.path("proj/big"), t.path("proj/big.c")], check=True)
     got = drive(t, NODES + ";settle;frame;toastdump;docdump:60", env, "proj/big")
@@ -185,5 +187,5 @@ def test_memory_nodes(t):
         return
     t.check("where it landed, half of it touched", "MB landed: " in got and "node 0" in got or got, True)
     if shutil.which("addr2line"):
-        t.check("by the line that allocated it", "big.c:5" in got or got, True)
+        t.check("by the line that allocated it", "big.c:6" in got or got, True)
     t.check("the half never touched", "48% never touched" in got or got, True)

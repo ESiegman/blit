@@ -36,6 +36,9 @@ struct DiskTree {
     std::string path(u32 n) const;
     // The folder at a path from the root; where it is gone, the nearest above it.
     u32 folder_at(std::string_view rel) const;
+    // A file or folder taken out (it is gone from the disk): of its folder's
+    // children and of every sum above it. The other nodes keep their numbers.
+    void take_out(u32 n);
 };
 
 // What a folder's walk saw: a file or folder by its path from the root.

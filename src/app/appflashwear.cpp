@@ -67,18 +67,20 @@ void FlashWearFeature::from_board() {
         const std::string dir = cache_dir() + "/fsimage", out = dir + "/flash.bin";
         std::string why;
         if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep what is read", 1);
-        Board b = board;
-        probe_locate(&b, workspace_.build_root());
-        const BoardMemory m = board_flash_save(b, from, n, out);
-        if (m.command.empty()) return status_.notify("The flash cannot be read: " + m.why, 1);
-        const std::string name = std::string(at);
-        device_run(devices_, tasks_, status_, board_claim(b, workspace_.build_root(), "reading its flash"), workspace_.build_root(), m.command, "Read the board's flash", DeviceAfter::kAsWas,
-                   [this, out, from, name, tool = m.tool](int status) {
-                       if (status == 127) return status_.notify(tool + " is not installed", 1);
-                       if (status != 0) return status_.notify(tool + " could not read the flash: its output is in its tab", 1);
-                       read(out, name, from, true);
-                   });
+        probe_located(tasks_, board, workspace_.build_root(), [this, from, n, out, name = std::string(at)](const Board& b) { save(b, from, n, out, name); });
     });
+}
+
+// The board's flash read into `out` by its tool, then shown.
+void FlashWearFeature::save(const Board& b, u64 from, u32 n, const std::string& out, const std::string& name) {
+    const BoardMemory m = board_flash_save(b, from, n, out);
+    if (m.command.empty()) return status_.notify("The flash cannot be read: " + m.why, 1);
+    device_run(devices_, tasks_, status_, board_claim(b, workspace_.build_root(), "reading its flash"), workspace_.build_root(), m.command, "Read the board's flash", DeviceAfter::kAsWas,
+               [this, out, from, name, tool = m.tool](int status) {
+                   if (status == 127) return status_.notify(tool + " is not installed", 1);
+                   if (status != 0) return status_.notify(tool + " could not read the flash: its output is in its tab", 1);
+                   read(out, name, from, true);
+               });
 }
 
 void FlashWearFeature::pick() {

@@ -2,12 +2,17 @@
 
 #include "usbdesc.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <set>
+
+#include "fsio.hpp"
+#include "remote.hpp"
+#include "shell.hpp"
 
 
 #if defined(__APPLE__)
@@ -23,15 +28,6 @@ namespace {
 
 u16 le16(std::string_view b, size_t at) { return at + 1 < b.size() ? static_cast<u16>(static_cast<u8>(b[at]) | static_cast<u8>(b[at + 1]) << 8) : 0; }
 u8 byte(std::string_view b, size_t at) { return at < b.size() ? static_cast<u8>(b[at]) : 0; }
-
-bool fs_read(const std::string& path, std::string* out, size_t most = 1u << 20) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return false;
-    out->assign(most, '\0');
-    f.read(out->data(), static_cast<std::streamsize>(most));
-    out->resize(static_cast<size_t>(f.gcount()));
-    return true;
-}
 
 std::string hex2(unsigned v) {
     char b[8];
@@ -101,13 +97,15 @@ std::string usb_class_name(u8 cls, u8 sub, u8 proto) {
     }
 }
 
-bool usb_descriptors_sysfs(const std::string& root, const std::string& location, UsbDescriptors* out, std::string* why) {
-    const std::string at = root + "/" + location + "/";
-    std::string raw;
-    if (!fs_read(at + "descriptors", &raw, 1u << 20)) {
-        *why = "cannot read " + at + "descriptors";
-        return false;
-    }
+namespace {
+
+// What sysfs has of a device: its descriptors file, and its speed and strings, each a line ("" with none).
+struct SysfsDevice {
+    std::string raw, speed, manufacturer, product, serial;
+};
+
+bool sysfs_read(const SysfsDevice& f, UsbDescriptors* out, std::string* why) {
+    const std::string& raw = f.raw;
     if (raw.size() < 18) {
         *why = "its descriptors are shorter than a device descriptor";
         return false;
@@ -123,16 +121,26 @@ bool usb_descriptors_sysfs(const std::string& root, const std::string& location,
         out->configs.push_back(raw.substr(p, total));
         p += total;
     }
-    std::string s;
-    if (fs_read(at + "speed", &s)) out->speed_mbps = std::atoi(s.c_str());
-    auto str = [&](const char* file, size_t idx_at) {
-        std::string t;
-        if (!fs_read(at + file, &t)) return;
+    out->speed_mbps = std::atoi(f.speed.c_str());
+    auto str = [&](std::string t, size_t idx_at) {
         while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
-        if (const u8 idx = byte(out->device, idx_at)) out->strings.emplace_back(idx, t);
+        if (const u8 idx = byte(out->device, idx_at); idx && !t.empty()) out->strings.emplace_back(idx, t);
     };
-    str("manufacturer", 14), str("product", 15), str("serial", 16);
+    str(f.manufacturer, 14), str(f.product, 15), str(f.serial, 16);
     return true;
+}
+
+}  // namespace
+
+bool usb_descriptors_sysfs(const std::string& root, const std::string& location, UsbDescriptors* out, std::string* why) {
+    const std::string at = root + "/" + location + "/";
+    SysfsDevice f;
+    if (!fs_read(at + "descriptors", &f.raw, 1u << 20)) {
+        *why = "cannot read " + at + "descriptors";
+        return false;
+    }
+    fs_read(at + "speed", &f.speed), fs_read(at + "manufacturer", &f.manufacturer), fs_read(at + "product", &f.product), fs_read(at + "serial", &f.serial);
+    return sysfs_read(f, out, why);
 }
 
 #if defined(__APPLE__)
@@ -224,6 +232,34 @@ bool iokit_descriptors(const std::string& location, UsbDescriptors* out, std::st
 }  // namespace
 #endif
 
+bool usb_descriptors_at(const std::string& root, const std::string& location, UsbDescriptors* out, std::string* why) {
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return usb_descriptors(location, out, why);
+    // (In one question; in hex, as a command's output is text.)
+    const char* r = std::getenv("BLIT_USB_ROOT");
+    const std::string at = std::string(r && *r ? r : "/sys/bus/usb/devices") + "/" + location;
+    std::string said;
+    if (!fs_run(root, "cd " + sh_word(at) + " && od -An -v -tx1 descriptors && for f in speed manufacturer product serial; do echo \"=$(cat $f 2>/dev/null | head -n 1)\"; done", &said, 20'000)) {
+        *why = "it is plugged in on " + host + ", and another machine's are read from Linux's /sys/bus/usb alone";
+        return false;
+    }
+    SysfsDevice f;
+    std::string* const lines[] = {&f.speed, &f.manufacturer, &f.product, &f.serial};
+    size_t line = 0;
+    for (size_t p = 0; p < said.size();) {
+        const size_t nl = std::min(said.find('\n', p), said.size());
+        const std::string l = said.substr(p, nl - p);
+        p = nl + 1;
+        if (l.starts_with('=')) {
+            if (line < std::size(lines)) *lines[line++] = l.substr(1);
+            continue;
+        }
+        for (size_t i = 0; line == 0 && i + 1 < l.size(); ++i)
+            if (std::isxdigit(static_cast<unsigned char>(l[i])) && std::isxdigit(static_cast<unsigned char>(l[i + 1]))) f.raw += static_cast<char>(std::strtoul(l.substr(i, 2).c_str(), nullptr, 16)), ++i;
+    }
+    return sysfs_read(f, out, why);
+}
+
 bool usb_descriptors(const std::string& location, UsbDescriptors* out, std::string* why) {
     if (const char* r = std::getenv("BLIT_USB_ROOT"); r && *r) return usb_descriptors_sysfs(r, location, out, why);
 #if defined(__APPLE__)
@@ -275,6 +311,7 @@ UsbDescReport usb_desc_check(const UsbDescriptors& u) {
         if (!(attr & 0x40) && power == 0) warn("bus-powered and bMaxPower 0: says it draws nothing");
         if (power * 2 > 500 && !ss) warn("bMaxPower asks " + std::to_string(power * 2) + " mA, more than a USB 2 port gives (500)");
         std::set<u8> numbers, eps;
+        const size_t before = functions.size();  // (the configurations' before it: one of them is in use at a time)
         std::set<u8> in_iad;
         int iads = 0, cur_if = -1, cur_alt = 0, eps_left = 0, ep_count = 0;
         u8 cur_cls = 0;
@@ -376,7 +413,7 @@ UsbDescReport usb_desc_check(const UsbDescriptors& u) {
         }
         // A composite device: each function of more than one interface (CDC's
         // two) inside an interface association, and the device's class 0xEF.
-        const bool composite = numbers.size() > 1 && functions.size() > 1;
+        const bool composite = numbers.size() > 1 && functions.size() - before > 1;
         for (const auto& [ctl, data] : unions)
             if (composite && !(in_iad.contains(ctl) && in_iad.contains(data)))
                 err("CDC interfaces " + std::to_string(ctl) + " and " + std::to_string(data) + " are not in an interface association: Windows binds them as two devices, and the serial port does not appear");

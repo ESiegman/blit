@@ -197,6 +197,7 @@ public:
     // The program the folder's build made (its newest, not a test's): what
     // Debug and Profile run when no run configuration or choice says.
     std::string build_program();
+    std::string build_program_seen();  // (for what is drawn: the last answer, looked for again on a worker)
     std::string build_chosen() const;
     bool build_chosen_auto() const;  // (blit chose it, as the default: a session does not keep it)
     void build_choose(const std::string& key);
@@ -237,6 +238,8 @@ public:
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
     void build_forget(u64 doc);
+    void run_kept(u64 doc, double took);
+    bool program_take();
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr, std::function<void(const std::string& why)> no = {});
     bool build_first_busy() const;
     void build_first_take();

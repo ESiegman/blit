@@ -47,6 +47,9 @@ public:
 
     // GitLab's merge requests (appgitlab.hpp: through glab).
     virtual void gitlab_mrs() = 0;
+    // A branch's merge request and its pipeline, as the Git tab says them
+    // ("!7 ✓"; "": neither, or glab could not say).
+    virtual void gitlab_branch_state(const std::string& root, const std::string& branch, std::function<void(const std::string&)> got) = 0;
 };
 
 }  // namespace blit

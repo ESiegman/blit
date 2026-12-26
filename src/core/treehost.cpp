@@ -303,8 +303,7 @@ bool TreeHost::walk(const std::string& root, const FinderOptions& o, FileIndex* 
     const Entry* dir = find(root);
     if (!dir || dir->kind != kFolder) return false;
     FindScope out;  // (what the settings leave out; no .gitignore: what a commit or an image has is there on purpose)
-    for (const std::string& rule : o.ignore)
-        if (!rule.empty() && rule[0] != '#' && rule[0] != '!') out.exclude.push_back(rule);
+    out.leave_out(o.ignore);
     const size_t cut = dir->path.empty() ? 0 : dir->path.size() + 1;
     const auto [first, last] = range(dir->path);
     for (size_t i = first; i < last; ++i) {
@@ -328,8 +327,8 @@ bool TreeHost::walk(const std::string& root, const FinderOptions& o, FileIndex* 
 }
 
 void TreeHost::grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
-                    std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
-    hits->clear(), hit_files->clear(), *capped = false;
+                    std::vector<u32>* hit_files, bool* capped, u64* too_big, const std::function<bool()>& stopped) {
+    hits->clear(), hit_files->clear(), *capped = false, *too_big = 0;
     const std::vector<FuzzyTerm> terms = plain_terms(typed);
     if (terms.empty()) return;
     std::vector<const Entry*> ask;
@@ -351,7 +350,7 @@ void TreeHost::grep(const std::vector<u32>& files, const std::vector<u32>* only,
     if (stopped && stopped()) return;
     take_all(with_words(std::move(ask), words, halt.get_token()), most_bytes, [&](const Entry& e, const std::string* bytes) {
         if (stopped && stopped()) return false;
-        if (!bytes) return true;
+        if (!bytes) return *too_big += size(e) > most_bytes, true;
         std::string wide;
         if (utf16_bom(*bytes) && utf16_to_utf8(&(wide = *bytes))) bytes = &wide;
         if (no_generated && generated_marker(*bytes)) return true;

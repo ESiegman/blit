@@ -10,6 +10,7 @@
 #include <string>
 
 #include "eqycheck.hpp"
+#include "formal.hpp"
 #include "fsio.hpp"
 #include "wave.hpp"
 #include "wavedump.hpp"
@@ -102,6 +103,17 @@ int main(int argc, char** argv) {
           eqy_sat_unsound(gold("0.66+12 (git sha1 1)", "")) + "/" + eqy_sat_unsound(gold("0.72 (git sha1 1)", "")) + "/" + eqy_sat_unsound(gold("0.9", init)) + "/" + eqy_sat_unsound(gold("0.9", "  attribute \\init 2'0x\n")) + "/" +
               eqy_sat_unsound(gold("0.9", init + "  wire width 2 \\r\n", "  connect \\q \\r\n")) + "/" + eqy_sat_unsound(from_disk(alu + "/gold.il", 1u << 20)),
           "0.66///0.9//");
+
+    // sby's own lines: the file with spaces in its path, by each engine's way of saying it.
+    {
+        std::string places;
+        for (const SbyProperty& p : sby_outcome("FAIL 2 1", "SBY 12:00:00 [c_bmc] engine_0: ##   0:00:00  Assert failed in top: my rtl/top.sv:20.5-20.27 (a_count)\n"
+                                                            "SBY 12:00:01 [c_bmc] summary: failed assertion top.$assert$my rtl/b.sv:7$3 at my rtl/b.sv:7.9-7.20 in step 4\n"
+                                                            "SBY 12:00:02 [c_cover] engine_0: ##   0:00:00  Reached cover statement in step 2 at rtl (old)/c.sv:9.1-9.8\n"
+                                                            "SBY 12:00:03 [c_bmc] engine_0: ##   0:00:00  Assert failed in top: counter.sv:3.5-3.9 (a_plain)\n").failed)
+            places += p.file + ":" + std::to_string(p.line) + " " + p.name + "|";
+        check("sby's places", places, "my rtl/top.sv:20 a_count|my rtl/b.sv:7 top.$assert$my rtl/b.sv:7$3|rtl (old)/c.sv:9 |counter.sv:3 a_plain|");
+    }
 
     // A trace as it is first shown: the first step that differs, each design's output, then the inputs.
     check("sby's trace", first(pwm + "/strategies/pwm.out/sby/pwm.out/engine_0/trace.vcd"),

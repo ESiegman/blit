@@ -3,6 +3,7 @@
 #include "scpi.hpp"
 #include "fsio.hpp"  // (errno_text)
 
+#include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -353,13 +354,29 @@ int socket_open(const ScpiAddress& a, int timeout_ms, const std::atomic<bool>* q
     }
     ::freeaddrinfo(found);
     if (fd < 0) {
-        *why = "could not connect to " + a.host + ":" + std::to_string(a.port) + (last.empty() ? std::string() : ": " + last);
+        *why = "could not connect to " + scpi_host_port(a) + (last.empty() ? std::string() : ": " + last);
         return -1;
     }
     return fd;
 }
 
+// "::1", "fe80::1%en0".
+bool is_ipv6(std::string_view host) {
+    in6_addr a;
+    return ::inet_pton(AF_INET6, std::string(host.substr(0, host.find('%'))).c_str(), &a) == 1;
+}
+
+// "[::1]" without its brackets, for getaddrinfo, which wants none.
+std::string bare_host(std::string_view h) {
+    if (h.size() > 2 && h.front() == '[' && h.back() == ']') h = h.substr(1, h.size() - 2);
+    return std::string(h);
+}
+
 }  // namespace
+
+std::string scpi_host_port(const ScpiAddress& a) {
+    return (a.host.find(':') == std::string::npos ? a.host : "[" + a.host + "]") + ":" + std::to_string(a.port);
+}
 
 ScpiAddress scpi_address(std::string_view text, std::string* why) {
     ScpiAddress a;
@@ -379,29 +396,34 @@ ScpiAddress scpi_address(std::string_view text, std::string* why) {
         return a;
     }
     const std::string up = str_upper(t);
+    const auto socket = [&](const std::string& host, std::string_view port) {
+        a.host = bare_host(host);
+        a.port = std::atoi(std::string(port).c_str());
+        const bool v6 = a.host.find(':') != std::string::npos;
+        if (a.host.empty() || a.port <= 0 || a.port > 65535 || a.host.find_first_of(" /[]") != std::string::npos || (v6 && !is_ipv6(a.host))) {
+            *why = "not an address: a host (and :port), /dev/usbtmc0, /dev/ttyUSB0@9600, or a VISA resource (USB0::...::INSTR)";
+            return ScpiAddress{};
+        }
+        a.kind = ScpiAddress::kSocket;
+        return a;
+    };
+    // (An IPv6 host, before VISA's "::" is looked for: it may have one too.)
+    if (is_ipv6(t)) return socket(t, "5025");
+    if (const size_t end = t.find(']'); t[0] == '[' && end != std::string::npos && (end + 1 == t.size() || t[end + 1] == ':'))
+        return socket(t.substr(0, end + 1), end + 1 == t.size() ? "5025" : std::string_view(t).substr(end + 2));
     if (up.find("::") != std::string::npos) {
         // TCPIP[n]::HOST::PORT::SOCKET: a socket, no VISA needed.
         if (up.starts_with("TCPIP") && up.ends_with("::SOCKET")) {
-            const size_t h = t.find("::") + 2, p = t.find("::", h);
-            const size_t s = p == std::string::npos ? std::string::npos : t.find("::", p + 2);
-            if (p != std::string::npos && s != std::string::npos) {
-                a.kind = ScpiAddress::kSocket, a.host = t.substr(h, p - h), a.port = std::atoi(t.c_str() + p + 2);
-                return a;
-            }
+            // (From its end: an IPv6 host has a "::" of its own.)
+            const size_t h = t.find("::") + 2, s = t.rfind("::"), p = t.rfind("::", s - 1);
+            if (p > h) return socket(t.substr(h, p - h), std::string_view(t).substr(p + 2, s - p - 2));
         }
         a.kind = ScpiAddress::kVisa, a.resource = t;
         return a;
     }
     // host or host:port
     const size_t colon = t.rfind(':');
-    a.host = colon == std::string::npos ? t : t.substr(0, colon);
-    if (colon != std::string::npos) a.port = std::atoi(t.c_str() + colon + 1);
-    if (a.host.empty() || a.port <= 0 || a.port > 65535 || a.host.find_first_of(" /") != std::string::npos) {
-        *why = "not an address: a host (and :port), /dev/usbtmc0, /dev/ttyUSB0@9600, or a VISA resource (USB0::...::INSTR)";
-        return ScpiAddress{};
-    }
-    a.kind = ScpiAddress::kSocket;
-    return a;
+    return colon == std::string::npos ? socket(t, "5025") : socket(t.substr(0, colon), std::string_view(t).substr(colon + 1));
 }
 
 bool scpi_is_query(std::string_view cmd) {

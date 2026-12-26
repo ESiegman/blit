@@ -10,6 +10,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "addrsrc.hpp"
 #include "amount.hpp"
 #include "elf.hpp"
 #include "runfeed.hpp"
@@ -36,6 +37,9 @@ u32 SizeTree::add(u32 parent, SizeNode n) {
 }
 
 namespace {
+
+// How a Mach-O linker's map starts: the program, as the linker was told to write it.
+constexpr std::string_view kMachoMap = "# Path: ";
 
 bool hexnum(std::string_view s, u64* v, bool need_0x = true) {
     if (s.starts_with("0x") || s.starts_with("0X")) s.remove_prefix(2);
@@ -108,6 +112,7 @@ struct OutSec {
         u64 addr = 0, size = 0;
         bool fill = false;
         std::vector<std::pair<u64, std::string>> syms;
+        bool symbol = false;  // (the map lists symbols, not input sections)
     };
     std::vector<In> ins;
 };
@@ -196,7 +201,7 @@ void build(SizeTree* t, std::vector<OutSec>& outs, const std::vector<OutSec::In>
             const u32 obj = it->second;
             t->nodes[obj].size += i.size;
             SizeNode in;
-            in.name = i.name, in.kind = SizeNode::kInput, in.addr = i.addr, in.size = i.size;
+            in.name = i.name, in.kind = i.symbol ? SizeNode::kSymbol : SizeNode::kInput, in.addr = i.addr, in.size = i.size;
             const u32 inn = t->add(obj, std::move(in));
             // (Its symbols, where it has more than one: each to the next, or as the ELF sizes it.)
             if (i.syms.size() >= 2) {
@@ -246,7 +251,7 @@ void build(SizeTree* t, std::vector<OutSec>& outs, const std::vector<OutSec::In>
             t->nodes[it->second].size += i.size;
             t->nodes[dn].size += i.size;
             SizeNode in;
-            in.name = i.name, in.kind = SizeNode::kInput, in.size = i.size;
+            in.name = i.name, in.kind = i.symbol ? SizeNode::kSymbol : SizeNode::kInput, in.size = i.size;
             t->add(it->second, std::move(in));
         }
         if (t->nodes[dn].kids.empty()) {
@@ -273,8 +278,14 @@ bool read_gnu(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
         if (l.starts_with("Allocating common symbols") || l.starts_with("Cross Reference Table")) { part = kNone; continue; }
         if (part == kArchive) {
             if (l.empty()) continue;
-            if (l[0] != ' ') member = std::string(l);
-            else if (!member.empty()) whys[member] = std::string(str_words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
+            if (l[0] != ' ') {
+                member = std::string(l);
+                // (A short one has its reason beside it, from the 31st column on.)
+                constexpr size_t kReason = 30;
+                if (l.size() <= kReason || l[kReason - 1] != ' ' || l[kReason] == ' ') continue;
+                const std::string_view head = str_trim(l.substr(0, kReason));
+                if (head.ends_with(')')) whys[std::string(head)] = std::string(l.substr(kReason)), member.clear();
+            } else if (!member.empty()) whys[member] = std::string(str_words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
             continue;
         }
         const std::vector<std::string_view> w = str_words(l);
@@ -405,6 +416,70 @@ bool read_lld(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
     return true;
 }
 
+// Apple's ld (-map), and LLD for Mach-O: "# Object files:", numbered, then
+// "# Sections:" and "# Symbols:", each symbol with its file's number, and
+// after "# Dead Stripped Symbols:" those that were left out.
+bool read_macho(const std::vector<std::string_view>& ls, SizeTree* t, std::string* why) {
+    std::map<std::string, std::string, std::less<>> files;
+    std::vector<OutSec> outs;
+    std::vector<OutSec::In> discarded;
+    enum { kNone, kFiles, kSections, kSymbols, kDead } part = kNone;
+    size_t last = 0;  // (the section the symbol before is in: they are in order of address)
+    for (const std::string_view l : ls) {
+        if (l.starts_with("# ")) {
+            if (l.starts_with("# Object files:")) part = kFiles;
+            else if (l.starts_with("# Sections:")) part = kSections;
+            else if (l.starts_with("# Symbols:")) part = kSymbols;
+            else if (l.starts_with("# Dead Stripped Symbols:")) part = kDead;
+            continue;
+        }
+        if (part == kSections) {
+            const std::vector<std::string_view> w = str_words(l);
+            OutSec o;
+            if (w.size() < 4 || !hexnum(w[0], &o.addr) || !hexnum(w[1], &o.size) || !o.size) continue;
+            o.name = w[3];
+            // (A region for each segment, from its first section to its last.)
+            auto r = std::ranges::find(t->regions, w[2], &SizeRegion::name);
+            if (r == t->regions.end()) r = t->regions.insert(r, SizeRegion{std::string(w[2]), o.addr, 0, 0});
+            if (o.addr >= r->origin) r->length = std::max(r->length, o.addr - r->origin + o.size);
+            outs.push_back(std::move(o));
+            continue;
+        }
+        // "[  2] help.o", or a symbol's address and size before that.
+        const size_t open = l.find('['), close = l.find(']', open == std::string_view::npos ? l.size() : open);
+        if (part == kNone || close == std::string_view::npos) continue;
+        std::string number(l.substr(open + 1, close - open - 1));
+        std::erase(number, ' ');
+        const std::string_view name = close + 2 <= l.size() ? l.substr(close + 2) : std::string_view();
+        if (part == kFiles) {
+            // (An archive's member with its processor and its place there: "libhelp.a[arm64][2](help.o)".)
+            const size_t member = name.rfind('('), extra = name.find('[');
+            files[number] = member != std::string_view::npos && extra < member ? std::string(name.substr(0, extra)) + std::string(name.substr(member)) : std::string(name);
+            continue;
+        }
+        const std::vector<std::string_view> w = str_words(l.substr(0, open));
+        OutSec::In i;
+        if (w.size() < 2 || !hexnum(w[1], &i.size) || !i.size) continue;
+        i.name = demangled(name.substr(name.starts_with('_') ? 1 : 0));  // (the format's own, before a C name)
+        i.symbol = true;
+        const auto f = files.find(number);
+        i.file = number == "0" || f == files.end() ? "(the linker's)" : f->second;
+        if (part == kDead) {
+            discarded.push_back(std::move(i));
+            continue;
+        }
+        if (!hexnum(w[0], &i.addr)) continue;
+        const auto in = [&](const OutSec& o) { return i.addr >= o.addr && i.addr - o.addr < o.size; };
+        if (last >= outs.size() || !in(outs[last])) last = static_cast<size_t>(std::ranges::find_if(outs, in) - outs.begin());
+        if (last < outs.size()) outs[last].ins.push_back(std::move(i));
+    }
+    if (outs.empty()) return *why = "no sections in it", false;
+    t->from = "Mach-O linker map";
+    build(t, outs, discarded, {}, nullptr);
+    for (SizeRegion& r : t->regions) r.length = 0;  // (where a segment ends is not how much it may hold)
+    return true;
+}
+
 }  // namespace
 
 bool size_from_map(std::string_view map, const Elf* elf, SizeTree* out, std::string* why) {
@@ -414,7 +489,17 @@ bool size_from_map(std::string_view map, const Elf* elf, SizeTree* out, std::str
     const std::vector<std::string_view> w = str_words(ls[0]);
     if (w.size() >= 4 && w[0] == "VMA" && w[1] == "LMA") return read_lld(ls, elf, out, why);
     if (map.find("Linker script and memory map") != std::string_view::npos || map.find("Memory Configuration") != std::string_view::npos) return read_gnu(ls, elf, out, why);
-    return *why = "not a linker map GNU ld or LLD writes", false;
+    if (ls[0].starts_with(kMachoMap)) return read_macho(ls, out, why);
+    return *why = "not a linker map GNU ld, LLD or Apple's ld writes", false;
+}
+
+std::string_view size_map_program(std::string_view map) {
+    if (map.starts_with(kMachoMap)) return map.substr(kMachoMap.size(), map.find_first_of("\r\n") - kMachoMap.size());
+    constexpr std::string_view kOutput = "OUTPUT(";
+    const size_t at = map.rfind(kOutput);
+    if (at == std::string_view::npos) return {};
+    map.remove_prefix(at + kOutput.size());
+    return map.substr(0, map.find_first_of(" )"));
 }
 
 bool size_from_elf(const Elf& elf, SizeTree* t, std::string* why) {

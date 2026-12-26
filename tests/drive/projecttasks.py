@@ -259,18 +259,20 @@ def test_run_again_once_for_a_burst(t):
     t.check("the task's own globs are offered, and taken with Enter", said(t, out), "Count is run again as src/**/*.{c,h} !src/gen/ change")
     t.check("nothing run yet", lines_of(t.path("w/runs")), [])
     # (blit held while they are written: a busy machine could spread five
-    # saves past the time blit waits for the next one.)
-    b.proc.send_signal(signal.SIGSTOP)
-    try:
-        for i in range(5):
-            t.write("w/src/deep/f%d.c" % i, "int b;\n")
-    finally:
-        b.proc.send_signal(signal.SIGCONT)
+    # saves past the time blit waits for the next one, and let it see a file
+    # emptied and not written yet, which is a change.)
+    def written(*files):
+        b.proc.send_signal(signal.SIGSTOP)
+        try:
+            for name, text in files:
+                t.write(name, text)
+        finally:
+            b.proc.send_signal(signal.SIGCONT)
+
+    written(*(("w/src/deep/f%d.c" % i, "int b;\n") for i in range(5)))
     b("rerunwait:1;wait:900")
     t.check("five saves in a burst: run once", lines_of(t.path("w/runs")), ["run"])
-    t.write("w/src/gen/x.c", "int c;\n")
-    t.write("w/notes.txt", "x")
-    t.write("w/src/deep/f1.c", "int b;\n")
+    written(("w/src/gen/x.c", "int c;\n"), ("w/notes.txt", "x"), ("w/src/deep/f1.c", "int b;\n"))
     b("wait:900")
     t.check("not for a file left out, another, or one written as it was", lines_of(t.path("w/runs")), ["run"])
     t.write("w/src/new.h", "int d;\n")

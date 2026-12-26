@@ -204,7 +204,7 @@ int main() {
             {12, false, R"({"stopped":12})"},
             {13, false, R"({"disconnected":true})"},
         };
-        check("the BLE exchange", lines(ble_sequence(log, "Sensor")),
+        check("the BLE exchange", lines(ble_sequence(log, "Sensor", {})),
               "blit note Sensor: connected, MTU 247\n"
               "blit ->> Sensor: read Battery Level\n"
               "Sensor -->> blit: Battery Level = 5a  \"Z\"  = 90\n"
@@ -218,6 +218,25 @@ int main() {
               "blit ->> Sensor: notify Battery Level off\n"
               "Sensor -->> blit: Battery Level stopped\n"
               "blit note Sensor: disconnected\n");
+        // A long exchange: its first lines, with the characteristics' names, are gone from the log.
+        BleLink link;
+        (void)ble_take(&link, log[0].line);
+        check("the last of a long BLE exchange", lines(ble_sequence({log[1], log[2]}, "Sensor", link)),
+              "blit ->> Sensor: read Battery Level\n"
+              "Sensor -->> blit: Battery Level = 5a  \"Z\"  = 90\n");
+    }
+
+    // ---- what a device says of itself, a line each
+    {
+        const BleScan scan = ble_scan_read(R"({"device":"AA:BB","name":"two\nlines\u0007","rssi":-40,"services":["18\n0f"]})" "\n" R"({"error":"no\tradio\nhere"})");
+        check("a scan's texts", scan.devices.size() == 1 ? scan.devices[0].name + "|" + scan.devices[0].services + "|" + scan.error : "none", "two lines |18 0f|no radio here");
+        BleLink link;
+        (void)ble_take(&link, R"({"connected":"AA:BB","services":[{"uuid":"180f","description":"Bat\ntery","chars":[{"uuid":"2a\n19","description":"Le\nvel","handle":12,"properties":["re\nad"]}]}]})");
+        (void)ble_take(&link, R"({"error":"not\npermitted","handle":12})");
+        check("a device's texts", link.chars.size() == 1 ? link.services[0].second + "|" + link.chars[0].uuid + "|" + link.chars[0].desc + "|" + link.chars[0].props.at(0) + "|" + link.chars[0].error : "none",
+              "Bat tery|2a 19|Le vel|re ad|not permitted");
+        (void)ble_take(&link, R"({"error":"lost\nit"})");
+        check("an error's", link.state, "failed: lost it");
     }
 
     if (!failed) std::printf("seqtrace: all passed\n");

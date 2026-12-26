@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -61,15 +62,7 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
     for (const char c : str_trim(text)) said += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
     if (said.empty()) return {};
     if (path.empty()) return "- " + said + "\n";
-    const std::string number = std::to_string(line + 1);
-    std::string name;
-    for (const char c : path.substr(path.find_last_of('/') + 1)) {
-        if (c == '[' || c == ']' || c == '\\' || c == '*' || c == '_' || c == '`') name += '\\';
-        name += c;
-    }
-    std::string to = std::string(path) + "#L" + number;
-    if (to.find_first_of(" ()") != std::string::npos) to = "<" + to + ">";
-    return "- " + said + " ([" + name + ":" + number + "](" + to + "))\n";
+    return "- " + said + " (" + md_line_link(md_escape(path_base(path), false) + ":" + std::to_string(line + 1), path, line + 1) + ")\n";
 }
 
 std::string note_line_after(std::string_view have, std::string_view line) { return (have.empty() || have.ends_with('\n') ? "" : "\n") + std::string(line); }

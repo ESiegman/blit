@@ -188,10 +188,55 @@ void sizes() {
     const std::vector<std::string> from = bin_map_objects(*rv, t);
     for (size_t i = 0; i < rv->symbols.size(); ++i)
         if (rv->symbols[i].name == "help") check("the object a symbol is from", from[i] == "rv-help.o", from[i]);
+    // A Mach-O program's, by Apple's ld: an archive's member, what the linker made itself, a C++ name, what was left out.
+    const auto mac = open("prog-mac.macho");
+    const std::string path = dir + "/binaries/prog-mac.macho";
+    check("a Mach-O's map beside it is its own", bin_map_of(path, *mac, &t, &name, {}) && name == "prog-mac.map" && t.from == "Mach-O linker map", name + " " + t.from);
+    const auto has_node = [&](const std::string& at, u64 size, SizeNode::Kind kind) {
+        bool got = false;
+        for (u32 i = 0; i < t.nodes.size(); ++i) got = got || (t.path(i) == at && t.nodes[i].size == size && t.nodes[i].kind == kind);
+        check(at.c_str(), got);
+    };
+    has_node("__TEXT/__text/mac-prog.o/add_up", 0x30, SizeNode::kSymbol);
+    has_node("__TEXT/__text/libmac.a(mac-help.o)/help", 0x14, SizeNode::kSymbol);
+    has_node("__TEXT/__text/mac-cxx.o/sum(shape::Square const*, unsigned int)", 0x2c, SizeNode::kSymbol);
+    has_node("__TEXT/__unwind_info/(the linker's)/compact unwind info", 0x60, SizeNode::kSymbol);
+    has_node("__DATA/__common/mac-prog.o/zeroed", 4096, SizeNode::kSymbol);
+    has_node("Discarded input sections/mac-cxx.o/shape::Square::area() const", 12, SizeNode::kSymbol);
+    const std::vector<std::string> mac_from = bin_map_objects(*mac, t);
+    for (size_t i = 0; i < mac->symbols.size(); ++i)
+        if (mac->name_of(i) == "help") check("the object a Mach-O's symbol is from", mac_from[i] == "libmac.a(mac-help.o)", mac_from[i]);
+    check("nor a Mach-O's for another", !bin_map_of(dir + "/binaries/prog-arm64.macho", *open("prog-arm64.macho"), &t, &name, {}));
+    check("an object has none", !bin_map_of(dir + "/binaries/prog-mac.macho", *open("help-armv7m.macho.o"), &t, &name, {}));
+    const auto mac_map = open("prog-mac.map");
+    check("a Mach-O linker's map by itself", mac_map->tree && mac_map->format == "Mach-O linker map" && mac_map->kind == "linker map", mac_map->format);
     check("another program's map is not taken", !bin_map_of(dir + "/binaries/prog-x64.elf", *open("prog-x64.elf"), &t, &name, {}));
 }
 
 }  // namespace
+
+static void same(const char* what, const std::string& got, const std::string& want) { check(what, got == want, got); }
+
+// An ESP8266's image, whose segments follow its first eight bytes, and an ESP32's.
+static void esp_images() {
+    auto le = [](u32 v) { std::string s; for (int i = 0; i < 4; ++i) s += static_cast<char>(v >> (8 * i)); return s; };
+    auto segment = [&](u32 at, size_t n) { return le(at) + le(static_cast<u32>(n)) + std::string(n, 'x'); };
+    auto read = [](const std::string& bytes) {
+        FwImage img;
+        std::string why, out;
+        if (!fw_read(bytes, "esp", &img, &why)) return "not: " + why;
+        for (const std::string& f : img.facts) out += f + " | ";
+        for (const FwRange& r : img.ranges) out += r.from + ":" + std::to_string(r.bytes.size()) + " ";
+        return out;
+    };
+    const std::string old = std::string("\xE9\x02\x02\x40", 4) + le(0x40100004) + segment(0x40100000, 32) + segment(0x3FFE8000, 16);
+    same("an ESP8266's", read(old), "ESP8266 | flash DIO, 4 MB | 2 segments | DRAM:16 IRAM:32 ");
+    const std::string head = std::string("\xE9\x02\x02\x20", 4) + le(0x40375000) + std::string("\xEE\0\0\0\x09\0", 6) + std::string(10, '\0');
+    const std::string now = head + segment(0x3C020000, 32) + segment(0x40374000, 16);
+    same("an ESP32-S3's", read(now), "ESP32-S3 | flash DIO, 4 MB | 2 segments | DROM:32 IRAM:16 ");
+    same("one cut short", read(now.substr(0, now.size() - 8)), "not: segment 1 is past the file's end");
+    same("an ESP8266's cut short", read(old.substr(0, 60)).substr(0, 4), "not:");
+}
 
 int main(int argc, char** argv) {
     if (argc < 2) return std::printf("usage: %s DIR [FILE...]\n", argv[0]), 2;
@@ -200,6 +245,7 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) std::printf("== %s\n%s", argv[i], words(*open(argv[i])).c_str());
         return 0;
     }
+    esp_images();
     elf_files();
     macho_files();
     archives();

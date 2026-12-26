@@ -24,6 +24,9 @@ std::string core_reg_words(std::string_view name, u64 value);
 // v8-M and v8.1-M); 7 where it names none.
 int core_cm_arch(std::string_view cpu);
 
+// Whether that <cpu> is a Cortex-M ("CM4", "ARMV8MML", "SC300").
+bool core_is_cm(std::string_view cpu);
+
 // The Cortex-M core's peripherals added to an SVD (a chip's, or an empty
 // one), group "Core": SCB, SysTick, NVIC and MPU for the architecture its
 // <cpu> says, NVIC's lines named from its interrupts, their priorities as

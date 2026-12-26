@@ -12,7 +12,7 @@
 
 #include "common.hpp"
 #include "logread.hpp"
-#include "match.hpp"
+#include "commonregex.hpp"
 
 namespace blit {
 

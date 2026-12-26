@@ -13,7 +13,7 @@
 #include <unordered_map>
 
 #include "chunkcodec.hpp"
-#include "match.hpp"
+#include "commonregex.hpp"
 #include "ncusource.hpp"
 #include "protowire.hpp"
 #include "strutil.hpp"

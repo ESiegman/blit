@@ -99,8 +99,15 @@ void FpgaResultsFeature::timing_show() {
         look(*root + "/build", [](const std::string& n) { return n.ends_with(".rpt") && n.find("timing") != std::string::npos; });
         for (const FsEntry& e : fs_list(*root))
             if (e.dir && e.name.ends_with(".runs")) look(*root + "/" + e.name + "/impl_1", [](const std::string& n) { return n.ends_with("_timing_summary_routed.rpt"); });
-        // (the summary first: report_timing_summary's has the worst paths)
-        std::ranges::stable_sort(reports, [](const std::string& a, const std::string& b) { return (a.find("summary") != std::string::npos) > (b.find("summary") != std::string::npos); });
+        // (Of those the last build wrote, within two minutes of the newest, the
+        // summary first: report_timing_summary's has the worst paths.)
+        std::vector<std::pair<i64, std::string>> by_time;
+        for (std::string& r : reports) by_time.emplace_back(fs_stamp(r), std::move(r));
+        std::ranges::stable_sort(by_time, std::ranges::greater{}, &std::pair<i64, std::string>::first);
+        const auto older = std::ranges::find_if(by_time, [&](const auto& r) { return r.first < by_time.front().first - 120'000'000'000; });
+        std::stable_partition(by_time.begin(), older, [](const auto& r) { return r.second.find("summary", r.second.rfind('/')) != std::string::npos; });
+        reports.clear();
+        for (auto& [when, r] : by_time) reports.push_back(std::move(r));
         for (const std::string& r : reports) {
             std::string text;
             if (!fs_read(r, &text, 64u << 20)) continue;
@@ -262,9 +269,12 @@ void FpgaResultsFeature::timing_go(i32 path, i32 hop) {
 
 // The registers a path's line (or a hop) names, added to the waves.
 void FpgaResultsFeature::timing_waves(i32 path, i32 hop) {
-    if (hdl_tools_.hdl_wait_far([this, path, hop] { timing_waves(path, hop); })) return;
-    TimingUi& u = *timingui_;
-    const TimingPath& p = u.paths[static_cast<size_t>(path)];
+    timing_waves(timingui_->paths[static_cast<size_t>(path)], hop);
+}
+
+// (The path itself: other paths may be in the tab by the time the design is read.)
+void FpgaResultsFeature::timing_waves(const TimingPath& p, i32 hop) {
+    if (hdl_tools_.hdl_wait_far([this, p, hop] { timing_waves(p, hop); })) return;
     std::vector<std::string> names;
     if (hop >= 0) {
         const TimingHop& h = p.hops[static_cast<size_t>(hop)];

@@ -75,6 +75,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::string find_typed() override { return f.input_.find_typed_text(); }
     void find_set_typed(const std::string& text) override { f.input_.find_set_typed(text); }
     std::string chord_text(SDL_Keycode key, SDL_Keymod mod) override { return f.input_.chord_text(static_cast<u32>(key), static_cast<u16>(mod)); }
+    std::string command_chord(std::string_view title) override { return f.input_.command_chord(title); }
     std::string folder() override { return f.layout_.panel_root_dir(); }
     std::string build_root() override { return f.workspace_.build_root(); }
     std::string default_workdir() override { return f.workspace_.default_workdir(); }
@@ -163,6 +164,7 @@ struct DebugFeature::Host final : Debugger::Host {
     void run_config_take() override { f.build_.run_config_take(); }
     bool run_config_trusted() override { return f.build_.run_config_trusted(); }
     std::string build_program() override { return f.build_.build_program(); }
+    std::string build_program_seen() override { return f.build_.build_program_seen(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
     std::string boards_root() override { return f.build_.boards_root(); }
@@ -193,9 +195,9 @@ struct DebugFeature::Host final : Debugger::Host {
     void probe_choose() override { f.board_.probe_choose({}); }
     void probe_match(const Board& board, std::function<void(const Board*)> go) override { f.board_.probe_match(board, std::move(go)); }
     std::function<std::vector<std::string>()> dump_elfs() override { return f.board_.crash_elfs(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return f.board_.rtt_streams(c, elf, preset, standalone); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) override { return f.board_.rtt_streams(c, elf, preset, read_now); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { f.board_.rtt_session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return f.board_.rtt_session_ready(c, elf, preset, std::move(go)); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) override { return f.board_.rtt_session_ready(c, elf, preset, ask, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return f.debug_.py_adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return f.debug_.py_debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return f.debug_.py_debugpy_why(remote); }
@@ -252,6 +254,9 @@ void DebugFeature::create() {
     });
 }
 void DebugFeature::gone() { ui_.reset(); }
+void DebugFeature::doc_closed(const Doc& d) {
+    if (ui_) ui_->dbg.debug_file_closed(d.ed.path);
+}
 
 // A click in that cell sets a breakpoint on its line, or takes it away. A
 // test's mark there runs the test and a fold's opens it, as before (where
@@ -307,9 +312,12 @@ void DebugFeature::marks(FrameDesc& fd) {
 }
 
 void DebugFeature::wait(const std::string& state) {
+    const auto ready = [&] { return !ui_->dbg.debug_board_readying(); };
+    tasks_.settle_until(ready, 20'000);
     build_.build_first_settle();  // (what F5 builds first, and the session after it)
     // (F5 on a board: its flash, then the session.)
     tasks_.settle_until([&] { return !(ui_->dbg.debug_board_waiting() && (board_.flash_busy() || build_.build_first_busy())); }, 120'000);
+    tasks_.settle_until(ready, 20'000);
     tasks_.settle_until([&] { return ui_->dbg.debug_settled(state); }, 20'000);
     // (And every request then made answered: the variables' values.)
     tasks_.settle_until([&] { return ui_->dbg.debug_answered(); }, 2'000);
@@ -458,9 +466,8 @@ void DebugFeature::array_picture() {
     ui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return tasks_.forget_made(path);
+        if (!docs_.open_file(path)) return ui_->dbg.debug_file_closed(path);
         docs_.front_doc()->title = "Picture: " + expr;
-        docs_.front_doc()->made_file = path;
         status_.redraw();
     });
 }
@@ -472,10 +479,9 @@ void DebugFeature::value_table(const std::string& expr, bool plot) {
     ui_->dbg.debug_table(expr, [this, expr, plot](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return tasks_.forget_made(path);
+        if (!docs_.open_file(path)) return ui_->dbg.debug_file_closed(path);
         Doc& d = *docs_.front_doc();
         d.title = "Value: " + expr;
-        d.made_file = path;
         // (Plotted: its first column of values, against its index, as p in the table would.)
         if (plot && d.table) TableTabs::plot_when_read(*d.table, -1, {1});
         status_.redraw();

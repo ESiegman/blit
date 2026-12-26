@@ -83,24 +83,18 @@ void indented(std::string& out, json::Value v, int depth) {
 // &#39;), which Markdown reads as HTML would.
 std::string html_markdown(std::string_view text) {
     std::string out;
+    size_t from = 0;  // (what is not put yet)
     for (size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (c == '&') {  // (an entity whole: &name; or &#123;)
-            size_t e = i + 1;
-            while (e < text.size() && e - i < 12 && (std::isalnum(static_cast<unsigned char>(text[e])) || text[e] == '#')) ++e;
-            if (e < text.size() && text[e] == ';' && e > i + 1) {
-                out += text.substr(i, e + 1 - i);
-                i = e;
-                continue;
-            }
-            out += "\\&";
-        } else if (std::isspace(static_cast<unsigned char>(c))) {
-            out += ' ';
-        } else {
-            out += md_escape(std::string_view(&c, 1));
-        }
+        if (text[i] != '&') continue;  // (an entity whole: &name; or &#123;)
+        size_t e = i + 1;
+        while (e < text.size() && e - i < 12 && (std::isalnum(static_cast<unsigned char>(text[e])) || text[e] == '#')) ++e;
+        if (e >= text.size() || text[e] != ';' || e == i + 1) continue;
+        out += md_escape(text.substr(from, i - from));
+        out += text.substr(i, e + 1 - i);
+        from = e + 1;
+        i = e;
     }
-    return out;
+    return out + md_escape(text.substr(from));
 }
 
 // ---------------------------------------------------------------- HTML

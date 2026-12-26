@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
           "PC13:0\n"
           "PD0:2 the .ioc makes it RCC_OSC_IN, the schematic connects it to nothing\n");
     const std::string md = kicad_check_markdown(c, "board.kicad_sch", "board.ioc");
-    check("the page", md.find("| PA9 | 30 | USART1_TX | /UART_RX | J1 pin 1 | net /UART_RX on USART1_TX") != std::string::npos && md.find("4 disagree, 2 to look at") != std::string::npos ? "yes" : md, "yes");
+    check("the page", md.find("| PA9 | 30 | USART1\\_TX | /UART\\_RX | J1 pin 1 | net /UART\\_RX on USART1\\_TX") != std::string::npos && md.find("4 disagree, 2 to look at") != std::string::npos ? "yes" : md, "yes");
     std::vector<IocPin> crossed = ioc.pins();
     for (IocPin& p : crossed)
         if (p.name == "PB7") p.signal = "I2C1_SCL";
@@ -122,6 +122,16 @@ int main(int argc, char** argv) {
     for (const KicadPinCheck& p : kicad_check_ioc(d2, crossed, ioc.part()).pins)
         if (p.pin == "PB7") sda = p.note;
     check("SDA and SCL crossed", sda, "net /sensor/SDA_TEMP on I2C1_SCL: SCL and SDA crossed?");
+    // Nested past any depth a schematic has: read, what is that deep left out, what comes after it kept.
+    {
+        const size_t deep = 1'000'000;
+        const Sx x = sx_parse("(a " + std::string(deep, '(') + "b" + std::string(deep, ')') + " (c 1))");
+        size_t levels = 0;
+        for (const Sx* at = x.list.size() > 1 ? &x.list[1] : nullptr; at && !at->list.empty(); at = &at->list[0]) ++levels;
+        check("no deeper than a cap", levels < 1000 ? "yes" : std::to_string(levels), "yes");
+        check("a deeply nested file", x.head() + (x.get("c") ? x.get("c")->str(1) : "none"), "a1");
+        check("one that is never closed", sx_parse(std::string(deep, '(')).is_list ? "read" : "", "read");
+    }
     const std::string page = kicad_design_markdown(sch, "board.kicad_sch");
     check("the parts and nets page", page.find("7 parts, 12 nets") != std::string::npos && page.find("| SCL | J3.1 (Pin_1), U1.42 (PB6) |") != std::string::npos ? "yes" : page.substr(0, 300), "yes");
     check("no MCU", kicad_check_ioc(KicadDesign{}, {}, "").why.empty() ? "no" : "yes", "yes");

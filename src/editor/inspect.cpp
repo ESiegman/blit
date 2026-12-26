@@ -679,7 +679,7 @@ std::string Inspect::status() const {
         s = show_ == kB ? name_b_ : show_ == kAbsolute ? "|" + name_b_ + " − " + name_a_ + "|" : show_ == kSigned ? name_b_ + " − " + name_a_ : show_ == kSwipe ? name_a_ + " | " + name_b_ : show_ == kSide ? name_a_ + " ‖ " + name_b_ : show_ == kThreshold ? name_a_ + ", past " + num(threshold_) + " marked" : name_a_;
         s += "   ";
     }
-    s += t.channels == 1 ? "grey" : one ? kNames[channel] : "RGB";
+    s += !one ? (t.channels == 2 ? "grey" : "RGB") : t.channels == 1 || (t.grey_alpha && channel == 0) ? "grey" : t.grey_alpha ? "A" : kNames[channel];
     if (view_.exposure != 0) s += std::string("   exposure ") + (view_.exposure > 0 ? "+" : "") + num(view_.exposure);
     const bool diffs = (show_ == kAbsolute || show_ == kSigned) && shown_data(2);
     if (one || range_ == kShownRange || diffs) {

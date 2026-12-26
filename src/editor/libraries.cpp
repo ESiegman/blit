@@ -1,7 +1,6 @@
 #include "libraries.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
-#include "netlog.hpp"
 
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -14,12 +13,12 @@
 #include <algorithm>
 #include <string_view>
 
+#include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
-#include "missing.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
-#include "uri.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -152,10 +151,11 @@ std::string rocm_root(const std::string& where) {
         if (fs_run(where, "printf %s \"$ROCM_PATH\"", &out, 5000) && !out.empty() && is_rocm(trim(out))) return trim(out);
     }
     if (is_rocm("/opt/rocm")) return "/opt/rocm";
-    std::string best;
-    for (const FsEntry& e : fs_list(at("/opt")))
-        if (e.dir && e.name.starts_with("rocm-") && e.name > best && is_rocm("/opt/" + e.name)) best = e.name;
-    return best.empty() ? std::string() : "/opt/" + best;
+    std::vector<std::string> found;
+    for (const auto& [dir, head] : {std::pair<std::string, std::string_view>{"/opt", "rocm-"}, {"/opt/rocm", "core-"}})
+        for (const FsEntry& e : fs_list(at(dir)))
+            if (e.dir && e.name.starts_with(head) && is_rocm(dir + "/" + e.name)) found.push_back(dir + "/" + e.name);
+    return rocm_newest(found);
 }
 
 std::vector<VcpkgPort> rocm_packages(const std::string& root) {
@@ -244,21 +244,8 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why, cons
     const bool fresh = ::stat(file.c_str(), &st) == 0 && st.st_mtime + 7 * 24 * 3600 > ::time(nullptr);
     std::string said;  // (why the fetch failed: curl's own words, or that there is no curl)
     if (!fresh) {
-        std::string err;
-        (void)fs_mkdirs(cache, &err);  // (what is made in it says if this failed)
         const char* own = std::getenv("BLIT_PYPI_URL");  // (another, for the tests)
-        std::string url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json";
-        if (url.starts_with('/')) url = file_uri(url);
-        net_log("Python package list", url);
-        if (!fs_run(cache, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --compressed -o pypi-top.json.part " + sh_quote(url) +
-                               " 2>&1 && mv pypi-top.json.part pypi-top.json",
-                    &said, 30000, stop)) {
-            said = said.starts_with("blit-no-curl") ? not_installed("curl", {}) : trim(said);
-            said = said.substr(said.find_last_of('\n') + 1);  // (npos + 1: all of it)
-            if (said.empty()) said = "curl did not finish";
-        } else {
-            said.clear();
-        }
+        web_get({.what = "Python package list", .url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json", .compressed = true}, file, &said, stop);
     }
     std::string text;
     json::Doc d;

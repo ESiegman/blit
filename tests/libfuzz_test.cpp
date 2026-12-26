@@ -57,7 +57,7 @@ int main() {
     const std::string md = fuzz_markdown("parse_fuzz", r, s, {fuzz_crash_of("/p/fuzz/crashes/parse_fuzz/crash-abc", 7)}, "/p");
     check("summary", std::to_string(md.find("**1500000 runs**, coverage 21 (41 features), 8 inputs in the corpus, 500000 runs a second.") != std::string::npos), "1");
     check("growth", std::to_string(md.find("| 13 | 14 | 2 | NEW |") != std::string::npos), "1");
-    check("crashes", std::to_string(md.find("- **crash** [fuzz/crashes/parse_fuzz/crash-abc](/p/fuzz/crashes/parse_fuzz/crash-abc) (7 bytes)") != std::string::npos), "1");
+    check("crashes", std::to_string(md.find("- **crash** [fuzz/crashes/parse\\_fuzz/crash-abc](/p/fuzz/crashes/parse_fuzz/crash-abc) (7 bytes)") != std::string::npos), "1");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("libfuzz: all passed\n");
     return failed ? 1 : 0;

@@ -58,13 +58,14 @@ void add(std::vector<SecretSpan>* out, size_t b, size_t e) {
 // scheme://user:password@host: the password.
 void url_passwords(std::string_view s, std::vector<SecretSpan>* out) {
     for (size_t p = s.find("://"); p != std::string_view::npos; p = s.find("://", p + 3)) {
-        size_t colon = std::string_view::npos, q = p + 3;
+        size_t colon = std::string_view::npos, q = p + 3, at = std::string_view::npos;
         for (; q < s.size(); ++q) {
             const char c = s[q];
-            if (c == '/' || space(c) || quote(c) || c == '?' || c == '#' || c == '<' || c == '>' || c == '@') break;
+            if (c == '/' || space(c) || quote(c) || c == '?' || c == '#' || c == '<' || c == '>') break;
             if (c == ':' && colon == std::string_view::npos) colon = q;
+            if (c == '@') at = q;  // (the last one ends it: a password may have more)
         }
-        if (q < s.size() && s[q] == '@' && colon != std::string_view::npos) add(out, colon + 1, q);
+        if (at != std::string_view::npos && colon < at) add(out, colon + 1, at);
     }
 }
 

@@ -13,6 +13,7 @@
 #include "binfile.hpp"
 #include "debuginfo.hpp"
 #include "markdown.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -623,9 +624,9 @@ std::string contend_markdown(const ContendRun& run, const Contended& c, const st
             std::string by;
             for (const ContendWho& w : f.who) {
                 const std::string what = w.waits && w.stores ? "reads, writes" : w.stores ? "writes" : w.waits ? "reads" : "";
-                by += (by.empty() ? "" : ", ") + ("`" + call(w.function) + "`") + (w.path.empty() ? "" : std::format(" [{}:{}]({}#L{})", md_escape(path_base(w.path)), w.line, w.path, w.line)) + (what.empty() ? "" : " " + what);
+                by += (by.empty() ? "" : ", ") + ("`" + call(w.function) + "`") + (w.path.empty() ? "" : " " + md_file_link(path_base(w.path), w.path, w.line)) + (what.empty() ? "" : " " + what);
             }
-            const std::string name = f.path.empty() ? "`" + f.name + "`" : std::format("[`{}`]({}#L{})", f.name, f.path, f.at);
+            const std::string name = f.path.empty() ? "`" + f.name + "`" : md_line_link("`" + f.name + "`", f.path, f.at);
             md += std::format("| {} | {} | {} | {} | {} |\n", f.offset, name, f.waits, f.stores, by);
         }
         if (!c.doubt[i].empty()) {

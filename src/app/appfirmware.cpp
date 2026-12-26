@@ -47,10 +47,13 @@ std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& 
 }
 
 std::string esp_port_here(std::string_view chip, const std::string& port) {
-    if (!port.empty()) return port;
+    return port.empty() ? esp_port_among(chip, usb_list()) : port;
+}
+
+std::string esp_port_among(std::string_view chip, const std::vector<UsbDevice>& devices) {
     Board b;
     b.chip = esp_chip(chip) ? std::string(chip) : std::string("esp32");
-    const std::vector<ProbeRow> ports = board_ports(b, usb_list());
+    const std::vector<ProbeRow> ports = board_ports(b, devices);
     return ports.size() == 1 ? ports.front().port : std::string();
 }
 

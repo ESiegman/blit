@@ -86,7 +86,7 @@ void PyConsoleFeature::vars() {
         for (const char c : csv) n += c == '\n';
         const std::string title = "Variables: Python console (" + std::to_string(n ? n - 1 : 0) + ")";
         auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
-            return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
+            return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why, ',');
         };
         views_.open_table(title, std::move(make), [this](const std::string& var) { value(var); });
     });

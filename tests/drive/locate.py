@@ -207,6 +207,21 @@ def test_reduce_a_failure(t):
     t.check("not failing that way: nothing reduced", said(out), "blit: Nothing was reduced: its terminal says why")
 
 
+LOOP = "n = 3\nwhile n:\n    n -= 1\n    m = n\nboom = 1 / n\n"
+
+
+def test_reduce_past_an_endless_loop(t):
+    # A try that never ends (the loop without the line that counts down) is
+    # stopped, with what it started, and is not one that fails so.
+    setup(t)
+    f = t.write("rl/loop.py", LOOP)
+    P = t.path("rl")
+    out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:python3 loop.py;key:Return;frame;text:ZeroDivisionError;key:Return;buildwait;frame" % P, f, env={"BLIT_REDUCE_LIMIT": "2"})
+    t.check("it ended", said(out).startswith("blit: Reduced from 5 lines to ") or said(out), True)
+    with open(f) as r:
+        t.check("the file put back as it was", r.read() == LOOP, True)
+
+
 BAD_C = """static int twice(int x) { return 2 * x; }
 int main(void) {
     int a = twice(2);

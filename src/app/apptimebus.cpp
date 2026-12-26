@@ -117,7 +117,8 @@ void App::time_bus_sync() {
             alive.push_back(id);
             if (!bus.find(id)) bus.join(id, st->name() + ": the board's clock", TimeBus::Kind::kClock, {});
             std::vector<TimePair> pairs;
-            if (link->clock_pairs(&time_bus_clock_gen_[id], &pairs)) bus.calibrate(id, std::move(pairs));
+            bool ticks = false;
+            if (link->clock_pairs(&time_bus_clock_gen_[id], &pairs, &ticks)) bus.calibrate(id, std::move(pairs), ticks);
         }
     }
     std::vector<u64> gone;
@@ -161,10 +162,7 @@ bool front_time(Doc* d, TimeBus& bus, u64* id, i64* local, std::string* why) {
 
 std::string drift_said(const TimeBus::Source& s) {
     if (s.pairs.size() < 2) return {};
-    char b[64];
-    if (std::fabs(s.map.drift) >= 0.01) std::snprintf(b, sizeof b, ", %.6g ns a tick", 1 + s.map.drift);
-    else std::snprintf(b, sizeof b, ", its clock %+.3f ppm", s.map.drift_ppm());
-    return b;
+    return (s.ticks ? ", " : ", its clock ") + TimeBus::rate_text(s);
 }
 
 }  // namespace

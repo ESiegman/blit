@@ -41,7 +41,8 @@ bool serial_open(const std::string& path, const SerialConfig& c, int* fd, std::s
 // The port closed, its hold on it let go of first (on Linux the hold
 // is the tty's, and stays while another program has it open).
 void serial_close(int fd);
-// The speed, framing and flow control of a port open already.
+// The speed, framing and flow control of a port open already. False (why in
+// err): it is as it was, its old speed and framing put back.
 bool serial_configure(int fd, const SerialConfig& c, std::string* err);
 // DTR and RTS set together (one change of the lines, not two): 1 on, 0
 // off, -1 as they are.
@@ -62,6 +63,10 @@ struct SerialPortId {
 // The port at a path, named from the USB devices plugged in (just the path
 // when it is on none). Slow enough to be a worker's call.
 SerialPortId serial_identify(const std::string& path);
+// What a port asked for by its path is, learned once: the USB device it is
+// on, put into *id to find it again by. False while there is nothing at the
+// path yet (it is not plugged in): to be asked again, before it is opened.
+bool serial_learn(SerialPortId* id);
 // Where that port is now: on the USB device with its serial number (and
 // ids, and interface), else at its path, if it is there; "" when it is not
 // (why empty: it is not plugged in). A worker's call.

@@ -27,7 +27,6 @@
 #include "strutil.hpp"
 #include "mdparse.hpp"
 #include "sphinxinv.hpp"
-#include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -39,6 +38,7 @@
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "uri.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -578,6 +578,21 @@ void DocsFeature::run(const std::shared_ptr<ManJob>& job, const std::string& scr
     });
 }
 
+// The same for what is fetched from the web: `get`, on a worker, says in the job what came of it.
+void DocsFeature::fetch(const std::shared_ptr<ManJob>& job, std::function<void(ManJob& j, const std::stop_token& stop)> get) {
+    tasks_.job([this, job, get = std::move(get)](std::stop_token stop) -> std::function<void()> {
+        auto got = std::make_shared<ManJob>();  // (one of its own: the window looks at `job` meanwhile)
+        got->kind = "none";
+        get(*got, stop);
+        return [this, job, got] {
+            std::erase(man_jobs_, job);
+            job->kind = got->kind, job->text = std::move(got->text), job->said = got->said;
+            man_done(*job);
+            status_.redraw();
+        };
+    });
+}
+
 namespace {
 
 // A host whose pages are documentation (opened in the Docs tab): these, and docs.hosts's.
@@ -653,8 +668,9 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
     job->file = url;  // (the address, for its links)
     man_jobs_.push_back(job);
     status_.notify("Fetching " + url + "\xE2\x80\xA6");
-    net_log("documentation page", url);
-    run(job, "o=$(curl -fsSL --max-time 30 -A blit " + sh_word(url) + " 2>&1) || { echo none; printf '%s\\n' \"$o\" | tail -n 1 >&2; exit 0; }; echo html; printf '%s\\n' \"$o\"");
+    fetch(job, [url](ManJob& j, const std::stop_token& stop) {
+        if (web_text({.what = "documentation page", .url = url}, &j.text, &j.said, stop)) j.kind = "html";
+    });
 }
 
 namespace {
@@ -693,13 +709,14 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
         job->file = base;
         man_jobs_.push_back(job);
         status_.notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
-        // (written straight to the cache: it is zlib's bytes, not text)
-        std::string err;
-        (void)fs_mkdirs(cache_dir() + "/docs/inv", &err);  // (what is made in it says if this failed)
-        net_log("documentation index (docs.sphinx)", base + "objects.inv");
-        run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") +
-                     " && { head -c 26 " + sh_word(inv_cache(base) + ".part") + " | grep -q '^# Sphinx inventory version' || { echo 'what it sent is not an inventory' >&2; false; }; } && mv " +
-                     sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
+        fetch(job, [url = base + "objects.inv", to = inv_cache(base)](ManJob& j, const std::stop_token& stop) {
+            if (web_get({.what = "documentation index (docs.sphinx)", .url = url}, to, &j.said, stop, [](const std::string& path, std::string* why) {
+                    std::string head;
+                    if (fs_read(path, &head, 64u << 20) && sphinx_inventory(head)) return true;
+                    return *why = "what it sent is not an inventory", false;
+                }))
+                j.kind = "inv";
+        });
         return true;
     }
     auto& inv = sphinx_[base];

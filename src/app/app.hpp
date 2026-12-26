@@ -62,6 +62,8 @@ struct lua_State;
 
 namespace blit {
 
+struct Chord;  // (appcommands.hpp)
+
 
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
@@ -310,6 +312,8 @@ class GitFeature;
 class GitMoreFeature;
 class GitAbsorbFeature;
 class GitCloneFeature;
+class GitRemotesFeature;
+class GitMailFeature;
 class RangeDiffFeature;
 class WorksetFeature;
 class UpdateFeature;
@@ -395,6 +399,7 @@ struct Options {
     float scale = 0;               // 0 = ask the display
     int off_w = 0, off_h = 0;      // offscreen target size in pixels (no window)
     u64 goto_line = 0;             // 1-based line to show at start
+    u64 goto_at = 0;               // 1-based column of that line for the cursor (0: its start)
     u32 goto_col = 0;              // columns scrolled horizontally at start
     int frames = 0;                // benchmark length override
     bool select_all = false;
@@ -553,6 +558,7 @@ struct Pane {
     bool floating = false;
     u64 host = 0;
     u64 peek_line = 0;
+    u64 peek_doc = 0;  // (the file the peek was asked from: its Doc::peek_from is the place)
     // Its files, in the order of their tabs, and the one in front. Never
     // empty while the pane is on show.
     std::vector<std::shared_ptr<Doc>> docs;  // (shared: one file can show in several splits, each with its own place in it)
@@ -723,6 +729,8 @@ private:
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
     bool carets_text(std::string* out, std::vector<std::string>* pieces) const;
+    bool carets_lines_text(std::string* out, std::vector<std::string>* pieces) const;  // the line of each caret, whole, where none has anything selected
+    void lines_delete();  // the lines the carets and what they have selected are on
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -1048,6 +1056,7 @@ private:
     bool find_wheel(const SDL_MouseWheelEvent& w);
     void find_layout(int w, int h, FrameDesc& fd);
     std::string find_dump();
+    std::string find_prompt() const;  // (what the open box asks, "" when it is closed)
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     void find_a11y(std::string* heading, std::string* typed, std::string* chosen) const;  // (a screen reader's: the box's purpose, what is typed, the row chosen)
@@ -1230,7 +1239,7 @@ private:
     bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row, i32 near_hit = -1);  // its text made again from the hits left, the cursor on the hit nearest that row
     void results_read(Doc& d);                // its files' lines read, on a thread, and the tab made again with them
-    static void results_wrote(ResultsTab& t, const FileTx& tx);  // (files written from it: their lines as they are now)
+    void results_wrote(u64 tab, const FileTx& tx);  // (files written from it: their lines as they are now)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
     // Dev containers (appcontainer.cpp).
@@ -1453,6 +1462,7 @@ private:
         i64 when = 0;
         bool blockwise = false;  // (yanked as a rectangle)
         std::vector<std::string> pieces = {};  // (copied from several carets: what each had selected)
+        bool whole = false;  // (the cursor's line, copied with nothing selected: pasted as a line above the cursor's)
     };
     std::vector<ClipEntry> clip_hist_;
     // The paste last made (Cmd+V, one from the history, Vim's puts), for
@@ -1470,14 +1480,18 @@ private:
         size_t at = 0, first = 0;
     } paste_last_;
     void carets_paste(const ClipEntry& e, bool fit = false);
-    void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
+    // Text pasted at its carets, or over what they have selected (from: the
+    // copy it is; else the one on the clipboard, or of the history, that has this text).
+    void paste_text(Doc& d, const std::string& text, const ClipEntry* from = nullptr);
+    static void paste_line(Editor& ed, std::string line);  // whole lines put above the cursor's, the cursor where it was in its own
     bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
     std::string clip_own_primary_;  // (and its PRIMARY: clip_primary_set)
     std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
-    void clip_set(const std::string& text, std::vector<std::string> pieces = {});
+    bool clip_whole_ = false;  // (and ClipEntry::whole)
+    void clip_set(const std::string& text, std::vector<std::string> pieces = {}, bool whole = false);
     std::string clip_get();
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
@@ -1493,6 +1507,16 @@ private:
     bool clip_primary_get(std::string* text);
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
+    void paste_at(u64 at, const std::string& text);  // text pasted there in the tab in front, the cursor after it
+    // Text dragged here from another program: SDL gives it a line at a time
+    // (without the blank ones), then says that it is whole, and it goes in
+    // where it was let go.
+    struct TextDrop {
+        bool any = false;
+        std::string text;
+        float x = 0, y = 0;
+    } text_drop_;
+    void text_dropped(const TextDrop& drop);
     void clip_handoff();
     void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: paste_clean, then paste_fit)
     void paste_clean(const Doc& d, std::string* text);  // (the scripts' "paste" pipe, and prompts off where the settings say so)
@@ -1568,6 +1592,7 @@ private:
     // Peek (apppeek.cpp).
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
     void peek_place(Pane& p, Pane& host);
+    u64 peek_line(Pane& host);
     void peek_close();
     void peek_layout();
     bool peek_key(const SDL_KeyboardEvent& k);
@@ -1671,6 +1696,12 @@ private:
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
     void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
+    bool files_apply(FilesChange& c);  // a change made to files on disk and open ones, all or none, and kept (false: not made, c.why)
+    // What a command run in several tabs (:cdo, :bufdo) did in them, each as
+    // it was before in `touched`: kept as one change to files, or, stopped
+    // by an error, taken back.
+    static void files_touch(std::vector<FilesUndo::Open>* touched, Doc& d);  // (before it runs in one)
+    void files_ran(const std::string& what, std::vector<FilesUndo::Open> touched, bool stopped);
     void files_undo();
     void files_redo();
     bool files_step(bool back, bool quiet = false);
@@ -1702,6 +1733,7 @@ private:
     void text_note(Doc& d);  // a file as it opens: large (no server, no wrap), invisible characters, mixed line ends, said once (appbigfile.cpp)
     void large_allow();
     void invisible_next();
+    void invisible_remove();
     void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
@@ -1890,6 +1922,7 @@ private:
     int autosave_wait_ms() const;
     bool autosave_wants(Doc& d);   // it may be saved with nobody asked
     bool autosave_conflict(Doc& d);  // (another machine's, saved so, had changed there: said, not asked)
+    bool autosave_sent(const Doc& d);  // whether the last save of it there was by itself (told once)
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_soon();           // (one due in a while from now, whatever was)
     void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);
@@ -1919,6 +1952,7 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     bool build_chosen_auto() const;    // (appbuild.cpp) it is blit's default, not one chosen
+    std::string build_program_seen();
     std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
@@ -2184,6 +2218,7 @@ private:
     bool command_key(const SDL_KeyboardEvent& k);
     bool debug_step_key(const SDL_KeyboardEvent& k) const;  // whether it is a key, now, of a command that steps a debug session (Commands::Command::steps)
     bool command_has_key(const SDL_KeyboardEvent& k) const;
+    bool command_key_moved(const Chord& k) const;
     std::vector<PaletteItem> palette_items(bool all = false);  // (all: those for a kind of tab not in front too)
     // The key that does a command now (its title whole, else the first that
     // starts so): the first of its keys that Vim would not take (the tests'
@@ -2521,6 +2556,8 @@ private:
     GitMoreFeature& git_more();
     GitAbsorbFeature& git_absorb();
     GitCloneFeature& git_clone();
+    GitRemotesFeature& git_remotes();
+    GitMailFeature& git_mail();
     RangeDiffFeature& range_diff();
     WorksetFeature& workset();
     UpdateFeature& updates();
@@ -3250,7 +3287,8 @@ private:
     void plugin_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     void native_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool plugins);
     void plug_install();
-    void plug_update();
+    void plug_update(const std::string& only);  // ("": every one)
+    void plug_clean();
     void plug_update_detached(const std::string& name, const std::string& dir, const std::string& rev, std::function<void(const std::string&)> moved);
     void plug_list();
     void plug_restore();

@@ -19,6 +19,7 @@
 #include "escapes.hpp"
 #include "strutil.hpp"
 #include "pyvalue.hpp"
+#include "pysite.hpp"
 #include "pathmap.hpp"
 #include "projenv.hpp"
 
@@ -52,9 +53,11 @@
 
 #include "base64.hpp"
 #include "boarddebug.hpp"
+#include "boardsvd.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
 #include "coredumps.hpp"
+#include "programlook.hpp"
 #include "csv.hpp"
 #include "dap.hpp"
 #include "devicedesk.hpp"
@@ -88,6 +91,7 @@
 #include "windowshost.hpp"
 #include "trust.hpp"
 #include "render.hpp"
+#include "cxxtext.hpp"
 #include "custominsn.hpp"
 #include "elf.hpp"
 #include "insnuse.hpp"
@@ -101,6 +105,7 @@
 #include "rtt.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
+#include "utf16units.hpp"
 #include "utf8.hpp"
 #include "vecregs.hpp"
 #include "wake.hpp"
@@ -179,7 +184,7 @@ constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 // protocol: gdb -i dap); debugpy for Python. A program with HIP's code for
 // the GPU in it ($BLIT_DEBUG_PROGRAM has a .hipFatBinSegment) gets ROCm's rocgdb
 // where there is one (on the PATH, in $ROCM_PATH/bin, /opt/rocm/bin or the
-// newest /opt/rocm-*/bin), and one with CUDA's (.nvFatBinSegment) cuda-gdb
+// newest /opt/rocm-*/bin or /opt/rocm/core-*/bin), and one with CUDA's (.nvFatBinSegment) cuda-gdb
 // (gpudebug.hpp): a gdb that sees the GPU's waves as threads, its
 // kernels' frames and variables. `want` (a run configuration's
 // debug.adapter) is "lldb-dap" or "gdb" for that one alone, wherever it is.
@@ -360,7 +365,7 @@ const ScriptDebugger* script_debugger(const std::string& program, const std::str
 // Mach-O, 64-bit) whose symbols from its libraries include C's stdin, C++'s
 // std::cin, scanf, getchar or gets (on Linux, stdin and std::cin copied into
 // it as its own). Here alone (another machine's would be a round trip), and
-// only the headers and the symbol table are read.
+// only the headers and the symbol table are read (binary_reads_input).
 bool reads_input(const std::string& path) {
     if (path.empty() || is_remote(path)) return false;
     if (path.ends_with(".py")) {
@@ -374,96 +379,7 @@ bool reads_input(const std::string& path) {
         std::string text;
         return fs_read(path, &text, 1u << 20) && std::ranges::any_of(d->reads, [&](std::string_view w) { return text.find(w) != std::string::npos; });
     }
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return false;
-    auto at = [&](u64 off, void* into, u64 n) { return ::pread(fd, into, n, static_cast<off_t>(off)) == static_cast<ssize_t>(n); };
-    auto u16_at = [](const u8* p) { return static_cast<u32>(p[0] | p[1] << 8); };
-    auto u32_at = [](const u8* p) { return static_cast<u32>(p[0]) | static_cast<u32>(p[1]) << 8 | static_cast<u32>(p[2]) << 16 | static_cast<u32>(p[3]) << 24; };
-    auto u64_at = [&](const u8* p) { return static_cast<u64>(u32_at(p)) | static_cast<u64>(u32_at(p + 4)) << 32; };
-    auto reader = [](std::string_view name) {
-        while (name.starts_with('_') && !name.starts_with("_Z") && !name.starts_with("__stdinp")) name.remove_prefix(1);  // (Mach-O's names start with _)
-        if (name.starts_with("_Z")) return name == "_ZSt3cin" || name == "_ZSt4wcin" || name == "_ZNSt3__13cinE" || name == "_ZNSt3__14wcinE";
-        if (const size_t v = name.find('@'); v != std::string_view::npos) name = name.substr(0, v);
-        return name == "stdin" || name == "__stdinp" || name == "scanf" || name == "isoc99_scanf" || name == "isoc23_scanf" || name == "getchar" || name == "gets";
-    };
-    constexpr u64 kMost = 64u << 20;  // (a symbol table larger than this is not read)
-    bool found = false;
-    std::vector<u8> head(64);
-    if (at(0, head.data(), 64) && std::memcmp(head.data(), "\x7f" "ELF\x02\x01", 6) == 0) {
-        // ELF, 64-bit, little-endian: the dynamic symbols (else all of them), those not defined here.
-        const u64 shoff = u64_at(&head[40]);
-        const u32 shentsize = u16_at(&head[58]), shnum = u16_at(&head[60]);
-        std::vector<u8> sh(static_cast<size_t>(shentsize) * shnum);
-        if (shentsize >= 64 && shnum && at(shoff, sh.data(), sh.size())) {
-            auto section = [&](u32 i) { return &sh[static_cast<size_t>(i) * shentsize]; };
-            i64 sym = -1;
-            bool dynamic = false;
-            for (u32 i = 0; i < shnum; ++i) {
-                const u32 type = u32_at(section(i) + 4);
-                if (type == 11) sym = i, dynamic = true;  // SHT_DYNSYM
-                else if (type == 2 && sym < 0) sym = i;  // SHT_SYMTAB
-            }
-            if (sym >= 0) {
-                const u8* s = section(static_cast<u32>(sym));
-                const u32 link = u32_at(s + 40);
-                const u64 off = u64_at(s + 24), size = u64_at(s + 32);
-                if (link < shnum && size <= kMost && u64_at(section(link) + 32) <= kMost) {
-                    std::vector<u8> syms(size), strs(u64_at(section(link) + 32));
-                    if (at(off, syms.data(), size) && at(u64_at(section(link) + 24), strs.data(), strs.size()))
-                        for (u64 i = 0; i + 24 <= size && !found; i += 24) {
-                            const u32 name = u32_at(&syms[i]);
-                            // (Defined here: not one of its libraries', unless it is a library's
-                            // object copied into the program, as the linker copies C's stdin and
-                            // C++'s std::cin into one that uses them: an object among the dynamic
-                            // symbols, with a place in the program's own .bss.)
-                            const bool copied = dynamic && (syms[i + 4] & 0xF) == 1;  // STT_OBJECT
-                            if ((u16_at(&syms[i + 6]) != 0 && !copied) || name >= strs.size()) continue;
-                            const char* n = reinterpret_cast<const char*>(&strs[name]);
-                            found = reader(std::string_view(n, ::strnlen(n, strs.size() - name)));
-                        }
-                }
-            }
-        }
-    } else {
-        // Mach-O, 64-bit (or a universal file's slices): LC_SYMTAB's symbols that are undefined and external.
-        std::vector<u64> slices;
-        if (u32_at(head.data()) == 0xBEBAFECA) {  // FAT_MAGIC, big-endian
-            const u32 n = std::min<u32>(__builtin_bswap32(u32_at(&head[4])), 8);
-            std::vector<u8> arch(static_cast<size_t>(n) * 20);
-            if (at(8, arch.data(), arch.size()))
-                for (u32 i = 0; i < n; ++i) slices.push_back(__builtin_bswap32(u32_at(&arch[i * 20 + 8])));
-        } else {
-            slices.push_back(0);
-        }
-        for (const u64 base : slices) {
-            u8 mh[32];
-            if (found || !at(base, mh, 32) || u32_at(mh) != 0xFEEDFACF) continue;
-            const u32 ncmds = u32_at(mh + 16), sizeofcmds = u32_at(mh + 20);
-            if (sizeofcmds > kMost) continue;
-            std::vector<u8> cmds(sizeofcmds);
-            if (!at(base + 32, cmds.data(), sizeofcmds)) continue;
-            for (u32 i = 0, off = 0; i < ncmds && off + 8 <= sizeofcmds && !found; ++i) {
-                const u32 cmd = u32_at(&cmds[off]), size = u32_at(&cmds[off + 4]);
-                if (cmd == 2 && off + 24 <= sizeofcmds) {  // LC_SYMTAB
-                    const u32 symoff = u32_at(&cmds[off + 8]), nsyms = u32_at(&cmds[off + 12]), stroff = u32_at(&cmds[off + 16]), strsize = u32_at(&cmds[off + 20]);
-                    if (static_cast<u64>(nsyms) * 16 > kMost || strsize > kMost) break;
-                    std::vector<u8> syms(static_cast<size_t>(nsyms) * 16), strs(strsize);
-                    if (!at(base + symoff, syms.data(), syms.size()) || !at(base + stroff, strs.data(), strsize)) break;
-                    for (u32 k = 0; k < nsyms && !found; ++k) {
-                        const u8* s = &syms[static_cast<size_t>(k) * 16];
-                        const u32 name = u32_at(s);
-                        if ((s[4] & 0xE0) || (s[4] & 0x0E) != 0 || !(s[4] & 0x01) || name >= strsize) continue;  // (a debugger's entry, defined here, or not external)
-                        const char* n = reinterpret_cast<const char*>(&strs[name]);
-                        found = reader(std::string_view(n, ::strnlen(n, strsize - name)));
-                    }
-                }
-                if (size < 8) break;
-                off += size;
-            }
-        }
-    }
-    ::close(fd);
-    return found;
+    return binary_reads_input(path);
 }
 
 }  // namespace
@@ -485,6 +401,16 @@ u64 pause_wait_ns() {
         return ms && *ms ? static_cast<u64>(std::atoll(ms)) * 1'000'000ull : kPauseWaitNs;
     }();
     return ns;
+}
+
+// How long a session's start waits for its program to be looked at for a
+// sanitizer's runtime (the tests' shorter: BLIT_DEBUG_SANITIZED_WAIT_MS).
+std::chrono::milliseconds sanitized_wait() {
+    static const std::chrono::milliseconds ms = [] {
+        const char* given = std::getenv("BLIT_DEBUG_SANITIZED_WAIT_MS");
+        return std::chrono::milliseconds(given && *given ? std::atoll(given) : 10'000);
+    }();
+    return ms;
 }
 
 // A board session's hold of its probe: what it debugs and how, to begin it
@@ -513,6 +439,7 @@ struct DebugSession {
     std::shared_ptr<BoardHold> hold;  // a board's
     // The session, and what its debugger says it can do (initialize's answer).
     std::unique_ptr<Dap> dap;
+    u64 number = 0;  // (which of the sessions it is, the same in front or aside: debug_open's count)
     struct Can {
         bool data_breaks = false, set_variable = false, goto_targets = false, function_breaks = false, log_points = false;
         bool disassemble = false, read_memory = false, write_memory = false, instruction_breaks = false, granularity = false;
@@ -528,6 +455,7 @@ struct DebugSession {
         bool condition = false;  // (it takes a condition)
     };
     std::vector<Filter> filters;
+    SourceKinds sources;  // (the languages of the project's sources, looked at as the session began: none where they were not)
     // The debugger's breakpoints for the filters on, by their ids, each its
     // filter's label: gdb's catchpoints, at whose stop it says "breakpoint".
     std::map<i64, std::string> catches;
@@ -643,7 +571,7 @@ struct DebugSession {
     struct PyDump {             // (py-spy's dump, on a thread of its own: done, and what it said)
         std::atomic<bool> done = false;
         bool ran = false;
-        std::string out;
+        std::string dir, out;  // (the folder it ran in: another machine's, perhaps)
     };
     std::shared_ptr<PyDump> py_job;
     struct Var {
@@ -660,6 +588,7 @@ struct DebugSession {
         i64 chunk = -1, chunk_count = 0;  // a row of its parent's elements ([chunk, chunk + chunk_count)), not a member: ref is the parent's
         std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
         std::string was = {};     // (changed: what it was)
+        u64 asked = 0;            // (its members asked for as it was last opened: State::opens. An answer to an earlier asking is dropped)
     };
     // The values of the frame shown as the program went on (a step,
     // continue), by the frame and each variable's path ("Locals/p/x"): the
@@ -701,6 +630,7 @@ struct DebugSession {
     struct Data {
         std::string id, name;
         std::string access = "write";  // what stops it: "write", "read", "readWrite" (DAP's accessType)
+        std::string expr = {}, frame = {};  // (gdb's: the expression it watches and the frame it is of, frame_key: another frame's of that name is another)
     };
     std::vector<Data> data;
     // Questions asked of a recording (an rr replay's, or gdb's own record
@@ -762,7 +692,7 @@ struct DebugSession {
     u64 watch_gen = 0;  // (answers from before the last evaluation are dropped)
     u32 asking = 0;    // questions about the stack and the variables not answered yet (debug_wait)
     std::vector<std::string> output;
-    std::string partial;
+    OutputLines printed;  // (what it prints, made `output`'s lines)
     // The lines printed since the debug console was given them, each with
     // its style there (print_style's as it was printed: 2 an error's, 4 the
     // debugger's own).
@@ -829,32 +759,10 @@ struct DebugSession {
     // holds the device open and reads nothing, ended with the session.
     u64 term_doc = 0;
     std::string tty;
-    // A terminal's escape sequences (colours, mostly) are left out, as the
-    // build's scanner leaves them out; one may be cut between two events.
-    // A carriage return goes back to the line's start, as a terminal's does
-    // (a progress bar drawn again in place, tqdm's, pip's): what comes after
-    // it takes the line's place, unless it is a line's end (\r\n, which a
-    // program on a terminal ends its lines with, the two perhaps in two
-    // events). A line that never ends is cut into lines of kLongest.
-    bool cr = false;
-    static constexpr size_t kLongest = 4096;
-    EscapeScan esc;
     void print(std::string_view text) {
-        size_t line = 0;  // (where the line not ended yet starts in partial: the lines before are split off below)
-        for (const char ch : text) {
-            if (esc.take(ch) != EscapeScan::kText) continue;
-            if (cr && ch != '\n' && ch != '\r') partial.resize(line);
-            cr = ch == '\r';
-            if (!cr) partial += ch;
-            if (ch != '\n' && partial.size() - line >= kLongest) partial += '\n';
-            if (partial.ends_with('\n')) line = partial.size();
-        }
-        size_t nl;
-        while ((nl = partial.find('\n')) != std::string::npos) {
-            output.push_back(partial.substr(0, nl));
-            said.emplace_back(output.back(), print_style);
-            partial.erase(0, nl + 1);
-        }
+        const size_t had = output.size();
+        printed.take(text, &output);
+        for (size_t i = had; i < output.size(); ++i) said.emplace_back(output[i], print_style);
         if (output.size() > 500) output.erase(output.begin(), output.begin() + static_cast<std::ptrdiff_t>(output.size() - 500));
     }
     // A path as the debugger knows it (another machine's: without ssh://host), and back.
@@ -863,6 +771,12 @@ struct DebugSession {
 };
 
 struct Debugger::State : DebugSession {
+    u64 sessions = 0;  // (how many have been begun: DebugSession::number)
+    // The files a paused Python program wrote its values and pictures to for
+    // a tab (debug_table, debug_picture): each gone once its tab is shut
+    // (debug_file_closed), or with blit.
+    std::vector<std::unique_ptr<const WrittenFile>> made;
+    u64 opens = 0;     // (how many times a value's members have been asked for: Var::asked)
     // What to debug.
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's, given the debugger and so the program)
@@ -885,6 +799,19 @@ struct Debugger::State : DebugSession {
     std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
+    bool looked = false;           // (and debug_board_look's done)
+    // A board session asked for: its number, and whether it waits for what
+    // is read or fetched before it starts; asked for again, or stopped, it
+    // does not begin.
+    u64 board_ask = 0;
+    bool readying = false;
+    // The board's ELF last looked at, and whether it has an RTOS or a heap
+    // that is read live.
+    struct BoardElf {
+        std::string path;
+        i64 stamp = 0;
+        bool rtos_or_heap = false;
+    } board_elf;
     DeviceId waiting_device;       // (the probe that one is to have)
     std::vector<std::shared_ptr<const std::atomic<bool>>> board_gone;  // the last board sessions' debuggers (and their gdb servers) let go of
     DeviceId gone_device;          // (the probe the last of them had)
@@ -942,6 +869,7 @@ struct Debugger::State : DebugSession {
         std::mutex mu;
         std::condition_variable done;
         int found = -1;
+        bool late = false;  // (the main thread's: it has been waited for, and had not come)
     };
     std::shared_ptr<SanitizedLook> sanitized_look;
     ~State() {
@@ -1114,9 +1042,19 @@ struct Debugger::State : DebugSession {
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
     // each line of the tab is (a peripheral's name; else none).
-    std::string svd_path, svd_why, board_chip;
-    std::vector<std::string> svd_no_read;  // (the board's registers not read unasked: run.json's svd.no_read)
+    BoardSvd board_svd;  // (which it is: boardsvd.hpp)
+    std::string svd_why;
     std::shared_ptr<const Svd> svd;
+    // That of a run configuration not being debugged (debug_config_svd), and
+    // how often a pack has been fetched.
+    struct ConfigSvd {
+        BoardSvd of;
+        std::string file;
+        i64 stamp = 0;
+        std::shared_ptr<const Svd> svd;
+    } config_svd;
+    u64 packs_gen = 0;
+    bool svd_core_only = false;  // (it is the core's own peripherals alone, for want of the chip's: debug_packs_changed)
     u8 svd_arch = 0;    // (board_arch as the SVD was read)
     u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
     // (Also those pinned to the top, kept in the folder's session; the
@@ -1127,6 +1065,7 @@ struct Debugger::State : DebugSession {
         i32 reg = -1, field = -1;  // (which of its registers, and of its fields: -1 none)
     };
     u64 periph_doc = 0, periph_gen = 0;
+    u32 periph_asked = 0;  // (registers asked for since periph_gen changed, not answered yet)
     std::set<std::string> periph_open, periph_pinned;
     std::map<u64, i64> periph_values, periph_before;
     std::vector<PeriphLine> periph_lines;
@@ -1198,9 +1137,10 @@ struct Debugger::State : DebugSession {
         // the debugger's reference for them, kept from its last evaluation.
         i64 ref = 0, named = 0, indexed = 0;
         bool open = false;
-        std::vector<Var> kids;
+        std::vector<Var> kids = {};
         std::string before = {};  // (its value when the program went on: a value that differs at the next stop is marked changed)
         bool changed = false;
+        u64 asked = 0;  // (as a variable's)
     };
     std::vector<Watch> watches;
     // How a variable's or a watch's value is shown (X): 1 in hex, 2 in
@@ -1296,6 +1236,7 @@ struct Debugger::State : DebugSession {
         i64 ref = 0;    // a value with members (its variablesReference): opened a level at a time
         bool open = false;
         u64 id = 0;
+        u64 asked = 0;  // (as a variable's)
     };
     std::vector<Said> con;
     u64 con_doc = 0, con_ids = 0;
@@ -1873,8 +1814,9 @@ bool Debugger::debug_sanitized() {
         // program must not run before the hooks' breakpoints are set.)
         State::SanitizedLook& look = *u.sanitized_look;
         std::unique_lock lock(look.mu);
-        look.done.wait_for(lock, std::chrono::seconds(10), [&] { return look.found >= 0; });
-        u.sanitized = look.found == 1;
+        if (!look.late) look.done.wait_for(lock, sanitized_wait(), [&] { return look.found >= 0; });
+        look.late = look.found < 0;  // (not known yet, a large program's or one far away: waited for this once, debug_sync takes it when it comes)
+        if (!look.late) u.sanitized = look.found;
     }
     return u.sanitized == 1;
 }
@@ -1925,13 +1867,16 @@ void Debugger::debug_sanitized_look() {
     u.sanitized = -1;
     auto look = std::make_shared<State::SanitizedLook>();
     u.sanitized_look = look;
-    thread_start([look, dir = host_.default_workdir(), program = u.there(full_path(u.program))] {
+    // (On the program's machine, or its session's: not that of the file in front.)
+    const std::string full = full_path(u.program);
+    thread_start([look, dir = is_remote(full) ? parent_of(full) : u.remote.empty() ? std::string() : u.remote + "/", program = u.there(full)] {
         const bool yes = sanitizer_in(dir, program);
         {
             std::lock_guard lock(look->mu);
             look->found = yes;
         }
         look->done.notify_all();
+        wake();  // (debug_sync takes it, where the wait for it was given up)
     }).detach();  // (it holds nothing of the debugger's: only what it found, shared)
 }
 
@@ -2325,6 +2270,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.remote = remote ? remote_prefix(host) : std::string();
     u.image = near;
     u.dap = std::make_unique<Dap>();
+    u.number = ++u.sessions;
     u.dap->set_deadline(pause_wait_ns());  // (a request not answered after that long, while stopped: debug_request_overdue)
     u.overdue_seq = 0;
     u.gdb = u.rr = u.core = false;
@@ -2343,8 +2289,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.threads.clear();
     u.vars.clear();
     u.output.clear();
-    u.partial.clear(), u.cr = false;
-    u.esc = {};
+    u.printed = {};
     u.error.clear();
     u.reason.clear();
     u.exception.clear();
@@ -2384,8 +2329,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
         std::string why;
         if (fs_mkdirs(fpe, &why) &&
             fs_write(fpe + "/sitecustomize.py",
-                     "# blit's \"Stop at the first NaN\": NumPy raises FloatingPointError where a NaN, an Inf or a division by zero is made.\n"
-                     "try:\n    import numpy\n    numpy.seterr(invalid='raise', divide='raise', over='raise')\nexcept Exception:\n    pass\n",
+                     std::string("# blit's \"Stop at the first NaN\": NumPy raises FloatingPointError where a NaN, an Inf or a division by zero is made.\n"
+                     "try:\n    import numpy\n    numpy.seterr(invalid='raise', divide='raise', over='raise')\nexcept Exception:\n    pass\n") + kPyNextSite,
                      &why))
             exports += "PYTHONPATH=" + sh_word(fpe) + "${PYTHONPATH:+:$PYTHONPATH}; export PYTHONPATH; ";
     }
@@ -2393,7 +2338,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     // on the same machine, else in the program's.)
     std::string launch = formatter_probe() + native(adapter);  // (a Rust or a Go program's: its language's own formatters looked for first)
     if (!python && !adapter.empty() && adapter != "lldb-dap" && adapter != "gdb") {  // a command line of the run configuration's
-        const std::string first = adapter.substr(0, adapter.find(' '));
+        const std::vector<std::string> words = command_words(adapter);  // (its path may be quoted: one with a space in it)
+        const std::string first = words.empty() ? std::string() : words[0];
         launch = (base_name(first).find("gdb") != std::string::npos ? formatter_probe() + "echo 'blit-debugger: gdb' >&2; " : "") + adapter;  // (arm-none-eabi-gdb, gdb-multiarch: a gdb)
     }
     u.python.clear(), u.cell.clear();
@@ -2603,69 +2549,9 @@ void Debugger::debug_ranks_all(const std::string& what) {
     debug_each_other([&] { debug_command(what); });
 }
 
-// A core file: the program it is of, then the core, each chosen.
-namespace {
-
-// The program a core file is of, as the core itself says (this machine's
-// ELF cores): of the files it had mapped (its NT_FILE note), the one whose
-// name its NT_PRPSINFO names (pr_fname, the first 15 characters), else the
-// first. "" where it cannot be read.
-std::string core_program(const std::string& core) {
-    if (core.empty() || is_remote(core)) return {};
-    const int fd = ::open(core.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return {};
-    auto at = [&](u64 off, void* into, u64 n) { return ::pread(fd, into, n, static_cast<off_t>(off)) == static_cast<ssize_t>(n); };
-    auto u16_at = [](const u8* p) { return static_cast<u32>(p[0] | p[1] << 8); };
-    auto u32_at = [](const u8* p) { return static_cast<u32>(p[0]) | static_cast<u32>(p[1]) << 8 | static_cast<u32>(p[2]) << 16 | static_cast<u32>(p[3]) << 24; };
-    auto u64_at = [&](const u8* p) { return static_cast<u64>(u32_at(p)) | static_cast<u64>(u32_at(p + 4)) << 32; };
-    std::string fname;
-    std::vector<std::string> files;
-    u8 h[64];
-    if (at(0, h, 64) && std::memcmp(h, "\x7f" "ELF\x02\x01", 6) == 0 && u16_at(&h[16]) == 4) {  // (64-bit, little-endian, ET_CORE)
-        const u64 phoff = u64_at(&h[32]);
-        const u32 phentsize = u16_at(&h[54]), phnum = u16_at(&h[56]);
-        std::vector<u8> ph(static_cast<size_t>(phentsize) * phnum);
-        if (phentsize >= 56 && phnum && at(phoff, ph.data(), ph.size()))
-            for (u32 i = 0; i < phnum; ++i) {
-                const u8* p = &ph[static_cast<size_t>(i) * phentsize];
-                if (u32_at(p) != 4) continue;  // PT_NOTE
-                const u64 off = u64_at(p + 8), size = u64_at(p + 32);
-                if (size > (16u << 20)) continue;
-                std::vector<u8> notes(size);
-                if (!at(off, notes.data(), size)) continue;
-                for (u64 k = 0; k + 12 <= size;) {
-                    const u32 namesz = u32_at(&notes[k]), descsz = u32_at(&notes[k + 4]), type = u32_at(&notes[k + 8]);
-                    const u64 desc = k + 12 + ((namesz + 3) & ~3u);
-                    if (desc + descsz > size) break;
-                    const u8* d = &notes[desc];
-                    if (type == 3 && descsz >= 56) {  // NT_PRPSINFO: pr_fname after 40 bytes
-                        const char* n = reinterpret_cast<const char*>(d + 40);
-                        fname.assign(n, ::strnlen(n, 16));
-                    } else if (type == 0x46494c45 && descsz >= 16) {  // NT_FILE: count, page size, count (start, end, offset), then the names
-                        const u64 count = u64_at(d);
-                        u64 name = 16 + count * 24;
-                        for (u64 c = 0; c < count && name < descsz; ++c) {
-                            const char* n = reinterpret_cast<const char*>(d + name);
-                            const size_t len = ::strnlen(n, descsz - name);
-                            files.emplace_back(n, len);
-                            name += len + 1;
-                        }
-                    }
-                    k = desc + ((descsz + 3) & ~3u);
-                }
-            }
-    }
-    ::close(fd);
-    for (const std::string& f : files)
-        if (!fname.empty() && base_name(f).starts_with(fname)) return f;
-    return files.empty() ? std::string() : files.front();
-}
-
-}  // namespace
-
 // "Debug a core file…": the machine's recent cores first, as systemd keeps
-// them (coredumpctl, here or on the folder's machine, read on a worker),
-// the newest first, each of the program it says; else any file, the core
+// them (coredumpctl, here or on the folder's machine, read on a worker) or
+// a Mac leaves them in /cores, the newest first, each of the program it says; else any file, the core
 // first, its program then as the core says (asked, to confirm).
 namespace {
 
@@ -2681,6 +2567,25 @@ bool board_dump(const std::string& file) {
     return h != "\x7f" "ELF" && h != "\xCF\xFA\xED\xFE" && h != "\xCE\xFA\xED\xFE";
 }
 
+// Where the system leaves cores as files of their own, a Mac's (the tests': BLIT_CORES_DIR); "": nowhere blit knows.
+std::string system_cores() {
+    if (const char* dir = std::getenv("BLIT_CORES_DIR"); dir && *dir) return dir;
+#if defined(__APPLE__)
+    return "/cores";
+#else
+    return {};
+#endif
+}
+
+// When a core was written (seconds since 1970), as the list says it: "Dec  5 10:02"; "" where it is not known.
+std::string core_when(i64 seconds) {
+    char when[32] = "";
+    const std::time_t t = static_cast<std::time_t>(seconds);
+    std::tm tm{};
+    if (t > 0 && ::localtime_r(&t, &tm)) std::strftime(when, sizeof when, "%b %e %H:%M", &tm);
+    return when;
+}
+
 }  // namespace
 
 // Whether a core is a board's dump, said to `then`: at once for one here;
@@ -2694,7 +2599,9 @@ void Debugger::debug_core_pick() {
     host_.job([this, dir](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(dir, "coredumpctl list --json=short --no-pager -r 2>/dev/null", &out, 10000);
-        return [this, dir, ok, out = std::move(out)] {
+        // (A Mac's, where it is told to keep them: files of its /cores.)
+        const std::vector<CoreFile> files = is_remote(dir) || system_cores().empty() ? std::vector<CoreFile>{} : cores_in(system_cores(), 30);
+        return [this, dir, ok, files, out = std::move(out)] {
             struct Core {
                 std::string exe, label;
                 i64 pid = 0;
@@ -2705,36 +2612,37 @@ void Debugger::debug_core_pick() {
                 for (const json::Value c : doc.root()) {
                     if (c["corefile"].str() != "present" || c["exe"].str().empty() || cores.size() >= 30) continue;
                     const i64 pid = c["pid"].integer();
-                    char when[32] = "";
-                    const std::time_t t = static_cast<std::time_t>(c["time"].integer() / 1'000'000);
-                    std::tm tm{};
-                    if (t > 0 && ::localtime_r(&t, &tm)) std::strftime(when, sizeof when, "%b %e %H:%M", &tm);
+                    const std::string when = core_when(c["time"].integer() / 1'000'000);
                     const std::string exe(c["exe"].str());
                     cores.push_back({exe, base_name(exe) + "  (pid " + std::to_string(pid) + (c["sig"].integer() ? ", signal " + std::to_string(c["sig"].integer()) : std::string()) +
-                                              (*when ? std::string(", ") + when : std::string()) + ")  " + exe,
+                                              (when.empty() ? when : ", " + when) + ")  " + exe,
                                      pid});
                 }
-            auto any_file = [this] {
+            auto of_file = [this](const std::string& core) {
+                debug_core_look(full_path(core), [this, core](bool dump) {
+                    if (dump) return debug_dump({}, full_path(core));
+                    const std::string said = core_program(full_path(core));
+                    const std::string guess = !said.empty() ? said : !s_->program.empty() ? s_->program : parent_of(full_path(core)) + "/";
+                    host_.ask(Host::kFile, said.empty() ? "Program the core is of" : "Program the core is of (as the core says)", guess, [this, core](const std::string& program) { debug_core(program, core); });
+                });
+            };
+            auto any_file = [this, of_file] {
                 State& u = *s_;
                 const std::string root = host_.folder();
                 const std::string start = u.program.empty() ? (!root.empty() ? root : host_.default_workdir()) + "/" : parent_of(u.program) + "/";
-                host_.ask(Host::kFile, "Core file", start, [this](const std::string& core) {
-                    debug_core_look(full_path(core), [this, core](bool dump) {
-                        if (dump) return debug_dump({}, full_path(core));
-                        const std::string said = core_program(full_path(core));
-                        const std::string guess = !said.empty() ? said : !s_->program.empty() ? s_->program : parent_of(full_path(core)) + "/";
-                        host_.ask(Host::kFile, said.empty() ? "Program the core is of" : "Program the core is of (as the core says)", guess, [this, core](const std::string& program) { debug_core(program, core); });
-                    });
-                });
+                host_.ask(Host::kFile, "Core file", start, of_file);
             };
-            if (cores.empty()) return any_file();
+            if (cores.empty() && files.empty()) return any_file();
             std::vector<std::string> items;
             for (const Core& c : cores) items.push_back(c.label);
+            for (const CoreFile& f : files) items.push_back(base_name(f.path) + "  (" + core_when(f.time) + ")  " + f.path);
             items.push_back("Another core file\xE2\x80\xA6");
-            host_.choose_item("Debug a core file (recent cores, newest first)", items, [this, dir, cores, any_file](int i) {
+            host_.choose_item("Debug a core file (recent cores, newest first)", items, [this, dir, cores, files, of_file, any_file](int i) {
                 if (i < 0) return;
-                if (static_cast<size_t>(i) >= cores.size()) return any_file();
-                const Core& c = cores[static_cast<size_t>(i)];
+                const size_t at = static_cast<size_t>(i);
+                if (at >= cores.size() + files.size()) return any_file();
+                if (at >= cores.size()) return of_file(files[at - cores.size()].path);
+                const Core& c = cores[at];
                 debug_core_kept(dir, c.exe, c.pid);
             });
         };
@@ -2744,7 +2652,7 @@ void Debugger::debug_core_pick() {
 // The core systemd keeps of a process that crashed (on `dir`'s machine,
 // `exe` its program's path there) debugged: it is kept compressed, in the
 // journal, so it is written out first to a file the debugger reads, which
-// goes with the session (WrittenCore).
+// goes with the session (WrittenFile).
 void Debugger::debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) {
     const std::string writing = "Writing out the core of " + base_name(exe) + "\xE2\x80\xA6";
     host_.notify(writing);
@@ -2753,8 +2661,8 @@ void Debugger::debug_core_kept(const std::string& dir, const std::string& exe, i
         const std::string prefix = split_remote(dir, &host, &there) ? remote_prefix(host) : std::string();
         fs_run(dir, core_write_command(pid, prefix.empty() ? cache_dir() + "/cores" : std::string()), &said, 120'000, stop);
         const std::string file = core_written(said);
-        std::shared_ptr<const WrittenCore> core;
-        if (!file.empty()) core = std::make_shared<const WrittenCore>(prefix + file);
+        std::shared_ptr<const WrittenFile> core;
+        if (!file.empty()) core = std::make_shared<const WrittenFile>(prefix + file);
         return [this, exe, prefix, core, writing] {
             host_.unnotify_starting(writing);
             if (!core) return host_.notify("coredumpctl could not write out the core of " + base_name(exe) + " (it may need your group to read the journal's cores)", 2);
@@ -2847,8 +2755,8 @@ void Debugger::debug_dump_open(const std::string& program, const std::string& el
     u.name = "dump " + base_name(file);
     u.core = u.board = u.simulator = true;
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = task, .elf = elf, .attach = true, .go_on = false, .again = false, .device = {}});
-    u.board_chip = board.chip;
-    u.svd_path.clear(), u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
+    u.board_svd = {.file = {}, .chip = board.chip, .no_read = board.svd_no_read};
+    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.elf = elf;
     u.dump = std::move(dump);
     u.again = [this, program, file] { debug_dump(program, file); };
@@ -2863,7 +2771,7 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
     });
 }
 // (written: one blit had written out, let go of with the session.)
-void Debugger::debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written) {
+void Debugger::debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenFile> written) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();
     u.program = full_path(program);
@@ -2957,15 +2865,8 @@ void Debugger::debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, con
     json::Doc doc;
     const size_t open = out.find('[');
     if (!ran || open == std::string::npos || !doc.parse(out.substr(open)) || doc.root().type() != json::Type::Array) {
-        // (What py-spy said, its last line: not installed, not allowed to read the process, no Python in it.)
-        std::string why = out;
-        while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
-        why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) {
-            std::string ph, pt;
-            why = not_installed("py-spy", split_remote(dir, &ph, &pt) ? ph : std::string());
-        }
-        return host_.notify("py-spy dump of " + std::to_string(pid) + ": " + (why.empty() ? std::string("it said nothing") : why), 2);
+        std::string ph, pt;
+        return host_.notify("py-spy dump of " + std::to_string(pid) + ": " + pyspy_why(out, split_remote(dir, &ph, &pt) ? ph : std::string()), 2);
     }
     if (u.state != State::kIdle && !(u.snapshot() && u.pid == pid)) debug_park();  // (beside the session under way; a dump of the same process, in its place)
     std::string host, there;
@@ -3019,13 +2920,10 @@ void Debugger::debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, con
 // map them ("pathMappings": its "localRoot" here, "remoteRoot" there).
 void Debugger::debug_py_listen_pick() {
     host_.ask(Host::kText, "Attach to debugpy listening at host:port (nothing: localhost:5678)", "", [this](const std::string& typed) {
-        std::string t = trimmed(typed);
-        if (t.empty()) t = "localhost:5678";
-        const size_t colon = t.rfind(':');
-        const std::string host = colon == std::string::npos ? std::string("localhost") : t.substr(0, colon);
-        const i64 port = std::atoll(colon == std::string::npos ? t.c_str() : t.c_str() + colon + 1);
-        if (port <= 0 || port > 65535) return host_.notify("Not a port: " + typed, 1);
-        debug_py_listen(host.empty() ? std::string("localhost") : host, port);
+        std::string host;
+        i64 port = 0;
+        if (!listen_address(typed, &host, &port)) return host_.notify("Not a port: " + typed, 1);
+        debug_py_listen(host, port);
     });
 }
 
@@ -3533,10 +3431,18 @@ bool Debugger::debug_mix_stopped(const json::Value& b) {
     State& u = *s_;
     const std::string_view reason = b["reason"].str();
     const i64 thread = b["threadId"].integer(u.thread);
+    const std::string said = std::string(b["description"].str()) + " " + std::string(b["text"].str());
     if (u.snap_tid) {
-        u.stopped_thread = thread;
-        debug_mix_snap();
-        return true;
+        if (stop_is_pause(reason, trimmed(said))) {
+            u.stopped_thread = thread;
+            debug_mix_snap();
+            return true;
+        }
+        // (The program's own, come before the pause asked for: it is shown.
+        // The Python thread's stack is asked for again once this side runs on.)
+        u.snap_tid = 0;
+        for (DebugSession& o : u.others)
+            if (o.mixed && !o.python.empty() && o.mixed_pid == u.mixed_pid) o.snap_sent = 0;
     }
     const bool own = reason == "breakpoint" || reason.ends_with(" breakpoint") || reason == "exception" || reason == "signal";
     if (std::exchange(u.mixed_first_stop, false) && !own) {
@@ -3546,8 +3452,9 @@ bool Debugger::debug_mix_stopped(const json::Value& b) {
     auto job = std::make_shared<DebugSession::PyDump>();
     u.py_job = job;
     const std::string cmd = sh_path_with_installs() + "py-spy dump --json --nonblocking --pid " + std::to_string(u.mixed_pid) + " 2>&1";
-    thread_start([job, cmd, dir = host_.default_workdir()] {
-        job->ran = fs_run(dir, cmd, &job->out, 15000);
+    job->dir = host_.default_workdir();
+    thread_start([job, cmd] {
+        job->ran = fs_run(job->dir, cmd, &job->out, 15000);
         job->done = true;
         wake();
     }).detach();
@@ -3626,11 +3533,8 @@ void Debugger::debug_mix_sync() {
             json::Doc doc;
             const size_t open = job->out.find('[');
             if (!job->ran || open == std::string::npos || !doc.parse(job->out.substr(open)) || doc.root().type() != json::Type::Array) {
-                std::string why = job->out;
-                while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
-                why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = not_installed("py-spy", "");
-                p->py_snap_why = why.empty() ? "py-spy said nothing" : why;
+                std::string host, there;
+                p->py_snap_why = pyspy_why(job->out, split_remote(job->dir, &host, &there) ? host : std::string());
             } else {
                 for (const json::Value t : doc.root()) {
                     std::vector<DebugSession::Frame> frames;
@@ -3727,27 +3631,7 @@ void Debugger::debug_rr_replay(const std::string& given) {
 #if !defined(__APPLE__)
 void Debugger::debug_rr_listed(const std::string& trace, const std::string& ps) {
     State& u = *s_;
-    // ("PID\tPPID\tEXIT\tCMD", then a row a process: the first's command's
-    // first word, unless it is a runner's (CTest's, a shell's), whose first
-    // child's is the test's, replayed from its exec, rr replay -p PID.)
-    std::string program, pid;
-    bool first = true;
-    for (size_t nl = ps.find('\n'); nl != std::string::npos && nl + 1 < ps.size(); nl = ps.find('\n', nl + 1)) {
-        const std::string row = ps.substr(nl + 1, ps.find('\n', nl + 1) - nl - 1);
-        size_t at = 0;
-        for (int tab = 0; tab < 3 && at != std::string::npos; ++tab) at = row.find('\t', tab ? at + 1 : 0);
-        if (at == std::string::npos) continue;
-        const std::string cmd = row.substr(at + 1, row.find(' ', at + 1) - at - 1);
-        const std::string name = base_name(cmd);
-        const bool runner = name == "ctest" || name == "sh" || name == "bash" || name == "dash" || name == "env";
-        if (program.empty() || (runner && first)) program = cmd;
-        if (!runner) {
-            if (!first) pid = row.substr(0, row.find('\t'));
-            program = cmd;
-            break;
-        }
-        first = false;
-    }
+    const auto [program, pid] = rr_program(ps, [](const std::string& path) { return path.starts_with('/') && fs_kind(path) == 1; });
     if (program.empty()) return host_.notify("rr ps says no program for " + trace, 1);
     if (u.state != State::kIdle) debug_park();
     std::random_device rd;
@@ -3790,96 +3674,6 @@ void Debugger::debug_reverse(const std::string& how) {
 // ---------------------------------------------------------------- questions asked of a recording
 
 namespace {
-
-// What a line of C or C++ reads, as the operands of the value it writes:
-// after its assignment (`total += square(i)`: total and i; `y = x * x`:
-// x), else all of it (`return y`). Names and their members (p->next.v,
-// a[i]), not a call's name, a keyword, a number or a type's cast.
-std::vector<std::string> line_operands(std::string_view line) {
-    if (const size_t c = line.find("//"); c != std::string_view::npos) line = line.substr(0, c);
-    // (The first = that assigns: not ==, !=, <=, >=; a compound one reads what it writes too.)
-    size_t eq = std::string_view::npos;
-    bool compound = false;
-    for (size_t i = 0; i < line.size(); ++i) {
-        if (line[i] != '=') continue;
-        const char before = i ? line[i - 1] : ' ', after = i + 1 < line.size() ? line[i + 1] : ' ';
-        if (after == '=' || before == '=' || before == '!') {
-            ++i;
-            continue;
-        }
-        if ((before == '<' || before == '>') && !(i >= 2 && line[i - 2] == before)) continue;  // (<= and >=, not <<= and >>=)
-        compound = std::string_view("+-*/%&|^<>").find(before) != std::string_view::npos;
-        eq = i;
-        break;
-    }
-    std::string_view rhs = eq == std::string_view::npos ? line : line.substr(eq + 1);
-    std::string lhs;
-    if (compound) {  // (its own name, the left side's last word and members)
-        std::string_view l = line.substr(0, eq - 1);
-        while (!l.empty() && (l.back() == ' ' || l.back() == '<' || l.back() == '>')) l.remove_suffix(1);
-        size_t s = l.size();
-        while (s > 0 && (std::isalnum(static_cast<unsigned char>(l[s - 1])) || l[s - 1] == '_' || l[s - 1] == '.' || l[s - 1] == '>' || l[s - 1] == '-' || l[s - 1] == ']' || l[s - 1] == '[')) --s;
-        lhs = std::string(l.substr(s));
-    }
-    static const std::set<std::string_view> kWords = {
-        "return", "sizeof", "alignof", "int", "unsigned", "signed", "char", "short", "long", "float", "double", "bool", "void", "const", "static",
-        "volatile", "auto", "struct", "class", "enum", "union", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "true",
-        "false", "nullptr", "NULL", "new", "delete", "this", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "size_t", "uint8_t", "uint16_t",
-        "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "static_cast", "reinterpret_cast", "const_cast", "std"};
-    std::vector<std::string> out;
-    if (!lhs.empty()) out.push_back(lhs);
-    for (size_t i = 0; i < rhs.size();) {
-        const unsigned char c = static_cast<unsigned char>(rhs[i]);
-        if (std::isdigit(c)) {  // (a number, its suffix and all)
-            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '.' || rhs[i] == '_')) ++i;
-            continue;
-        }
-        if (c == '"' || c == '\'') {  // (a string or a character)
-            const char q = rhs[i++];
-            while (i < rhs.size() && rhs[i] != q) i += rhs[i] == '\\' ? 2 : 1;
-            ++i;
-            continue;
-        }
-        if (!std::isalpha(c) && c != '_') {
-            ++i;
-            continue;
-        }
-        const size_t s = i;
-        auto word = [&] {
-            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '_')) ++i;
-        };
-        word();
-        const std::string first(rhs.substr(s, i - s));
-        // (Its members and elements: . -> and [index].)
-        while (i < rhs.size()) {
-            if (rhs[i] == '.' && i + 1 < rhs.size() && (std::isalpha(static_cast<unsigned char>(rhs[i + 1])) || rhs[i + 1] == '_')) {
-                ++i, word();
-            } else if (rhs.substr(i).starts_with("->")) {
-                i += 2, word();
-            } else if (rhs[i] == '[') {
-                int depth = 0;
-                while (i < rhs.size()) {
-                    depth += rhs[i] == '[' ? 1 : rhs[i] == ']' ? -1 : 0;
-                    ++i;
-                    if (depth == 0) break;
-                }
-            } else {
-                break;
-            }
-        }
-        size_t after = i;
-        while (after < rhs.size() && rhs[after] == ' ') ++after;
-        if (after < rhs.size() && (rhs[after] == '(' || (rhs[after] == ':' && after + 1 < rhs.size() && rhs[after + 1] == ':'))) {
-            if (rhs[after] == ':') i = after + 2;  // (a namespace's or class's name: what follows is)
-            continue;                              // (a call's name)
-        }
-        if (kWords.contains(first)) continue;
-        std::string name(rhs.substr(s, i - s));
-        std::erase(name, ' ');
-        if (std::ranges::find(out, name) == out.end()) out.push_back(std::move(name));
-    }
-    return out;
-}
 
 // blit's gdb Python, defined once a session: a breakpoint that keeps the
 // values of expressions at each hit and never stops (a logpoint over a
@@ -3968,7 +3762,7 @@ void Debugger::debug_record_toggle() {
     debug_gdb(on ? "record full" : "record stop", [this, on](bool ok, const std::string& said) {
         if (!ok) return host_.notify(std::string(on ? "gdb could not record: " : "record stop: ") + said, 1);
         s_->recording = on;
-        if (!on) s_->origins.clear(), s_->hits.clear();
+        if (!on) s_->origins.clear(), s_->hits.clear(), s_->hits_at.clear();
         host_.notify(on ? "Recording from here: Step back (Shift+F10) and Continue backwards go back as far as this, and \"Where did this value come from?\" asks of it"
                         : "No longer recording");
         ++gen_;
@@ -4071,10 +3865,12 @@ void Debugger::debug_origin_landed() {
 // stops at. MATLAB's is its own: "MATLAB: stop on NaN or Inf".
 void Debugger::debug_nan_toggle() {
     nan_traps_ = !nan_traps_;
-#if !defined(__x86_64__)
-    if (nan_traps_) host_.notify("This machine's processor does not stop at a NaN (it has no trap for it): a Python program's NumPy still raises at one");
+#if defined(__x86_64__)
+    const char* on = "The next debugging session stops at the first NaN, division by zero or overflow";
+#else
+    const char* on = "The next debugging session of a Python program stops at the first NaN, division by zero or overflow NumPy makes. Not a C or C++ program's: this machine's processor has no trap for it";
 #endif
-    host_.notify(nan_traps_ ? "The next debugging session stops at the first NaN, division by zero or overflow" : "Debugging no longer stops at a NaN");
+    host_.notify(nan_traps_ ? on : "Debugging no longer stops at a NaN");
     ++gen_;
     host_.redraw();
 }
@@ -4561,19 +4357,51 @@ const BuildTask* Debugger::debug_board_config() {
 // The board F5 (or attaching) debugs, and what its preset starts (`why`
 // says when it cannot): false when no run configuration has a board. The
 // ELF is the board's (from the folder), else what the configuration runs.
-bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset) {
+bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset, bool whole) {
     const BuildTask* found = attach ? host_.board_config() : debug_board_config();
     if (!found) return false;
     *c = *found;
     if (s_->matched) c->board = *s_->matched;
     if (under_reset) c->board.debug_under_reset = true;
-    debug_board_plan_of(attach, c, elf, plan);
+    debug_board_plan_of(attach, c, elf, plan, whole);
     return true;
 }
 
-void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) {
+namespace {
+bool rtos_or_heap(const std::string& elf) {
+    std::string unread;
+    const auto e = Elf::read_file(elf, &unread);
+    const auto has = [&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); };
+    return e && (rtos_in(has) || heap_in(has));
+}
+}  // namespace
+
+// What a board's plan asks of its ELF and its probe, had before it is made:
+// on a worker, where there is something to wait for (an ELF not read since
+// it was built, the USB devices of another machine); then `go`, unless
+// another session was asked for, or this one stopped, meanwhile.
+void Debugger::debug_board_look(BuildTask c, std::function<void(const BuildTask&)> go) {
+    State& u = *s_;
+    const std::string root = host_.build_root(), elf = c.elf(root);
+    const bool devices = is_remote(root) && probe_moves(c.board);
+    const bool read = !is_remote(elf) && (u.board_elf.path != elf || u.board_elf.stamp != file_stamp(elf));
+    if (!devices && !read) return go(c);
+    u.readying = true;
+    host_.job([this, ask = ++u.board_ask, c = std::move(c), go = std::move(go), root, elf, devices, read](std::stop_token) mutable -> std::function<void()> {
+        if (devices) probe_locate(&c.board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+        State::BoardElf is{.path = elf, .stamp = read ? file_stamp(elf) : 0, .rtos_or_heap = read && rtos_or_heap(elf)};
+        return [this, ask, c = std::move(c), go = std::move(go), is = std::move(is), read] {
+            if (ask != s_->board_ask) return;
+            s_->readying = false;
+            if (read) s_->board_elf = is;
+            go(c);
+        };
+    });
+}
+
+void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool whole) {
     const std::string root = host_.build_root();
-    probe_locate(&c->board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+    if (whole || !is_remote(root)) probe_locate(&c->board, root);  // (another machine's: debug_board_look) (an ST-LINK V2: where it is, and its serial number now)
     // (The gdb server blit starts here, on a port of its own unless the
     // board names one: probe-rs's 1337, J-Link's 2331 or pyOCD's 3333 may
     // be held by a server a crashed session left, or another window's
@@ -4593,15 +4421,13 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
         init = split_remote(full, &on, &path) ? path : full;
     }
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
-    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), whole);
     // (Live watch's second connection, where it has expressions, or the
     // firmware an RTOS whose tasks, or a heap that is read through it:
     // livewatch.hpp.)
     auto has_rtos_or_heap = [&] {
-        std::string unread;
-        const auto e = remote ? nullptr : Elf::read_file(*elf, &unread);
-        const auto has = [&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); };
-        return e && (rtos_in(has) || heap_in(has));
+        if (remote) return false;
+        return s_->board_elf.path == *elf && !whole ? s_->board_elf.rtos_or_heap : rtos_or_heap(*elf);
     };
     s_->live_why.clear();
     if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers()) || has_rtos_or_heap()) {
@@ -4633,6 +4459,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
 void Debugger::debug_qemu_replay(const std::string& dir) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
+    if (debug_board_ending()) return debug_board_free([this, dir] { debug_qemu_replay(dir); });  // (all of it: what follows its start too)
     BuildTask c;
     std::string elf;
     BoardDebug plan;
@@ -4642,11 +4469,7 @@ void Debugger::debug_qemu_replay(const std::string& dir) {
     if (!found) return host_.notify("No run configuration has a board");
     if (plan.preset != "qemu") return host_.notify("A QEMU recording replays through a board whose debug preset is qemu");
     if (!plan.why.empty()) return host_.notify(plan.why, 1);
-    debug_board_begin(c, plan, elf, {});
-    if (u.state == State::kIdle) return;
-    u.rr = true;  // (it steps back)
-    u.name = c.name + " (QEMU replay)";
-    u.again = [this, dir] { debug_qemu_replay(dir); };
+    debug_board_begin(c, plan, elf, {.replay = dir});
 }
 
 // (The tests: what F5, or attaching, would start for the board.)
@@ -4654,7 +4477,7 @@ std::string Debugger::debug_board_dump(bool attach) {
     BuildTask c;
     std::string elf;
     BoardDebug p;
-    if (!debug_board_plan(attach, &c, &elf, &p)) return "no board";
+    if (!debug_board_plan(attach, &c, &elf, &p, false, true)) return "no board";
     if (!p.why.empty()) return p.preset + ": " + p.why;
     std::string after;
     for (const std::string& a : p.after) after += (after.empty() ? "" : "; ") + a;
@@ -4673,6 +4496,7 @@ void Debugger::debug_board(bool attach, bool under_reset) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
     if (!host_.hardware_armed(attach ? "attach to the board through its probe" : "flash and debug the board")) return;
+    if (!u.looked) ++u.board_ask, u.readying = false;  // (one still being made ready: this one in its place)
     // (The last board session's gdb server still letting go of the probe:
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
@@ -4689,6 +4513,17 @@ void Debugger::debug_board(bool attach, bool under_reset) {
             debug_board(attach, under_reset);
             s_->matched.reset();
         });
+    if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.looked) {
+        BuildTask c = *found;
+        if (u.matched) c.board = *u.matched;
+        return debug_board_look(std::move(c), [this, attach, under_reset](const BuildTask& looked) {
+            s_->matched = looked.board;
+            s_->looked = true;
+            debug_board(attach, under_reset);
+            s_->looked = false;
+            s_->matched.reset();
+        });
+    }
     BuildTask c;
     std::string elf;
     BoardDebug plan;
@@ -4717,11 +4552,13 @@ void Debugger::debug_board(bool attach, bool under_reset) {
         if (!well) return;
         if (built) return debug_board_begin(c, plan, elf, {});
         // (Its first build: planned again, now that the ELF says whether it has an RTOS.)
-        BuildTask task = c;
-        std::string made;
-        BoardDebug again;
-        debug_board_plan_of(false, &task, &made, &again);
-        debug_board_begin(task, again, made, {});
+        debug_board_look(c, [this](const BuildTask& looked) {
+            BuildTask task = looked;
+            std::string made;
+            BoardDebug again;
+            debug_board_plan_of(false, &task, &made, &again);
+            debug_board_begin(task, again, made, {});
+        });
     };
     if (plan.flash && !load) host_.flash_board(go, under_reset);
     else host_.build_first("Debug", [go] { go(true); }, nullptr, [go](const std::string&) { go(false); });
@@ -4737,9 +4574,17 @@ void Debugger::debug_board_under_reset() {
 // the configuration's own arguments laid over the preset's and its own
 // commands after the preset's.
 void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, const std::string& elf, BoardStart start) {
-    // (A board on another machine with RTT or semihosting: its ELF and
-    // streams made ready first, on a worker: apprtt.cpp.)
-    if (!host_.rtt_session_ready(c, elf, planned.preset, [this, c, planned, elf, start] { debug_board_begin(c, planned, elf, start); })) return;
+    // (Gone on with after a wait: unless it was stopped, or asked for again.)
+    State& u = *s_;
+    if (!start.ask) start.ask = ++u.board_ask;
+    if (start.ask != u.board_ask) return;
+    u.readying = false;
+    // (A board with RTT or semihosting: its ELF read first, on a worker, and
+    // on another machine fetched, its streams made ready: apprtt.cpp.)
+    if (!host_.rtt_session_ready(c, elf, planned.preset, start.ask, [this, c, planned, elf, start] { debug_board_begin(c, planned, elf, start); })) {
+        u.readying = true;
+        return;
+    }
     // The last board session's gdb server gone first (it may hold the probe,
     // or the port): its debugger is let go of within a few seconds
     // (debug_end's grace, then a signal); this waits for it on a wake.
@@ -4777,9 +4622,7 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = c, .elf = elf, .attach = attach, .go_on = start.go_on, .again = start.again, .device = {}});
     if (!board_simulated(plan.preset)) u.hold->device = board_device(c.board, device_host(root));
     if (!start.again) std::erase_if(u.lent, [&](const BoardHold& h) { return same_device(h.device, u.hold->device); });  // (this one instead)
-    u.svd_path = c.board.svd.empty() || c.board.svd[0] == '/' ? c.board.svd : root + "/" + c.board.svd;  // (its peripherals' description)
-    u.board_chip = c.board.chip;
-    u.svd_no_read = c.board.svd_no_read;
+    u.board_svd = board_svd_of(root, c.board);  // (its peripherals' description)
     u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.simulator = plan.simulator;
     u.run_to = plan.run_to;
@@ -4792,6 +4635,10 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     // flashed last is no longer known to be there.)
     if (std::ranges::any_of(u.after, [](const std::string& a) { return a == "load" || a.starts_with("load "); })) host_.flash_forget();
     debug_begin("attach", plan.arguments);
+    if (start.replay.empty() || u.state == State::kIdle) return;
+    u.rr = true;  // (it steps back)
+    u.name = c.name + " (QEMU replay)";
+    u.again = [this, dir = start.replay] { debug_qemu_replay(dir); };
 }
 
 // ---- its probe, shared with whatever flashes the board (devicedesk.hpp)
@@ -4844,14 +4691,16 @@ void Debugger::debug_board_take_back(const DeviceClaim& c, const DeviceLeft& lef
     const std::string not_again = h.task.name + " is not debugged again: ";
     if (left.how == DeviceAfter::kUnknown) return host_.notify(not_again + "what is on the board now is not known", 1);
     if (!left.program.empty() && base_name(left.program) != base_name(h.elf)) return host_.notify(not_again + "the board has " + base_name(left.program) + " now", 0);
-    BuildTask task = h.task;
-    std::string elf;
-    BoardDebug plan;
     // (The program that was there goes on as it was: attached to, not reset.)
     const bool attach = h.attach || left.how == DeviceAfter::kAsWas;
-    debug_board_plan_of(attach, &task, &elf, &plan);
-    if (!plan.why.empty()) return host_.notify(not_again + plan.why, 1);
-    debug_board_begin(task, plan, elf, {.attach = attach, .again = true, .go_on = attach && h.go_on});
+    debug_board_look(h.task, [this, not_again, attach, go_on = attach && h.go_on](const BuildTask& looked) {
+        BuildTask task = looked;
+        std::string elf;
+        BoardDebug plan;
+        debug_board_plan_of(attach, &task, &elf, &plan);
+        if (!plan.why.empty()) return host_.notify(not_again + plan.why, 1);
+        debug_board_begin(task, plan, elf, {.attach = attach, .again = true, .go_on = go_on});
+    });
 }
 
 
@@ -5138,7 +4987,7 @@ void Debugger::debug_vector_registers(std::function<void(VecRegs, std::string)> 
 std::string Debugger::debug_where() const {
     const State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return {};
-    std::string s = u.frame < u.frames.size() ? display_name(u.frames[u.frame].name) : std::string();
+    std::string s = u.frame < u.frames.size() ? short_symbol_name(u.frames[u.frame].name) : std::string();
     if (u.threads.size() > 1)  // (which of them, by the name the panel has for it)
         for (const State::Thread& t : u.threads)
             if (t.id == u.thread) s += (s.empty() ? "" : ", ") + (t.name.empty() ? "thread " + std::to_string(t.id) : t.name);
@@ -5636,7 +5485,11 @@ void Debugger::debug_lanes_ask() {
     debug_gpu_ask(lines, [this, thread = u.thread](std::vector<std::string> said) {
         State& v = *s_;
         v.lane_asking = false;
-        if (v.thread != thread || !v.gpu) return;  // (another chosen meanwhile)
+        if (!v.gpu) return;
+        if (v.thread != thread) {  // (another chosen meanwhile: its lanes, where it is a wave)
+            if (v.state == State::kStopped && std::ranges::find(v.wave_list, v.thread, &GpuWave::thread) != v.wave_list.end()) debug_lanes_ask();
+            return;
+        }
         v.lane_for = thread;
         v.lane = v.gpu->read_lanes(std::span(said).last(v.gpu->lanes.size()));
         if (!v.lane.exception.empty() && v.thread == v.stopped_thread && v.reason.find(v.lane.exception) == std::string::npos) {
@@ -6321,17 +6174,10 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // C++'s for a C firmware, lldb Objective-C's off a Mac.)
                        if (v.compiled()) {
                            const std::string root = host_.build_root();
-                           bool cxx = root.empty() || is_remote(root), ada = false;
-                           if (!cxx)
-                               for (const std::string& dir : {root, root + "/src", root + "/Core/Src", root + "/source", root + "/app", root + "/main"})
-                                   for (const FsEntry& e : fs_list(dir)) {
-                                       const std::string& n = e.name;
-                                       cxx |= n.ends_with(".cpp") || n.ends_with(".cc") || n.ends_with(".cxx") || n.ends_with(".hip") || n.ends_with(".cu") || n.ends_with(".mm");
-                                       ada |= n.ends_with(".adb") || n.ends_with(".ads") || n.ends_with(".gpr");
-                                   }
+                           const SourceKinds is = root.empty() || is_remote(root) ? SourceKinds{.cxx = true} : (v.sources = source_kinds(root));
                            std::erase_if(v.filters, [&](const State::Filter& f) {
                                const std::string t = str_lower(f.id + " " + f.label);
-                               if (t.find("ada") != std::string::npos && (t.find("ada ") != std::string::npos || t.starts_with("ada") || t.find(" ada") != std::string::npos)) return !ada;
+                               if (t.find("ada") != std::string::npos && (t.find("ada ") != std::string::npos || t.starts_with("ada") || t.find(" ada") != std::string::npos)) return !is.ada;
                                if (t.find("objc") != std::string::npos || t.find("objective-c") != std::string::npos) {
 #if defined(__APPLE__)
                                    return false;
@@ -6339,7 +6185,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                    return true;
 #endif
                                }
-                               if (t.find("cpp") != std::string::npos || t.find("c++") != std::string::npos) return !cxx;
+                               if (t.find("cpp") != std::string::npos || t.find("c++") != std::string::npos) return !is.cxx;
                                return false;
                            });
                        }
@@ -6449,6 +6295,10 @@ void Debugger::debug_end() {
     for (auto& [path, lines] : u.breaks)  // (its ids for the breakpoints were its own)
         for (auto& [l, b] : lines)
             if (b.by && b.by == u.dap.get()) b.id = 0, b.by = nullptr;
+    // (An attached process here, its debugger gone of itself, a crash of
+    // it or killed: left stopped as well, and told to go on too.)
+    if (u.dap && u.dap->ended() && u.how == "attach" && !u.simulator && u.pid > 0 && u.remote.empty() && u.state != State::kStarting && u.exit_code < 0)
+        u.letting_go.push_back(u.dap->stop(0, 500, [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); }));
     if (u.dap && !u.dap->ended()) {
         // (A process attached to is let go of, which takes the debugger a
         // while: ended before it has, the process is left stopped. A program
@@ -6536,9 +6386,12 @@ void Debugger::debug_restart() {
         return;
     }
     if (u.state == State::kIdle || !u.dap) return host_.notify("Not debugging");
-    auto restart = [this] {
+    auto restart = [this, number = u.number] {
         State& v = *s_;
-        if (v.state == State::kIdle || !v.dap) return;  // (ended meanwhile)
+        // (The one it was asked of, which a build may have left time to put aside: in front again.)
+        if (v.number != number)
+            if (const auto it = std::ranges::find(v.others, number, &DebugSession::number); it != v.others.end()) debug_switch(static_cast<size_t>(it - v.others.begin()));
+        if (v.number != number || v.state == State::kIdle || !v.dap) return;  // (ended meanwhile)
         if (v.can_restart && !v.began.empty()) {
             // (Refused, a stopped program is stopped still: its stack asked for again.)
             v.dap->request("restart", "{\"arguments\":" + v.began_args + "}", [this, stops = v.stops, was_stopped = v.state == State::kStopped](const Dap::Message& r) {
@@ -6552,7 +6405,7 @@ void Debugger::debug_restart() {
             v.threads.clear();
             v.vars.clear();
             v.output.clear();
-            v.partial.clear(), v.cr = false;
+            v.printed = {};
             if (v.others.empty()) v.logs.clear();
             if (v.locks) v.locks_shown = v.locks = std::make_shared<LockRecord>();  // (the debugger's breakpoints stay)
             v.reason.clear();
@@ -6617,6 +6470,11 @@ void Debugger::debug_command(const std::string& what) {
         ++gen_;
         host_.redraw();
         return host_.notify("The board is not debugged again after this");
+    }
+    if (what == "stop" && u.state == State::kIdle && u.readying) {  // (a board's, about to start: not to)
+        ++u.board_ask;
+        u.readying = false;
+        return host_.notify("The board's debug session is not started");
     }
     if (!u.dap) return;
     if (what == "stop") return debug_end();
@@ -7003,12 +6861,13 @@ void Debugger::debug_expand(u32 i) {
     const u64 gen = u.vars_gen;
     const i64 ref = var.ref, chunk = var.chunk, chunk_count = var.chunk_count, indexed = var.indexed;
     const u32 depth = var.depth + 1;
-    debug_variables(ref, var.named, [this, gen, ref, chunk, depth](std::vector<DebugVar> got) {
+    const u64 asked = var.asked = ++u.opens;
+    debug_variables(ref, var.named, [this, gen, asked, chunk, depth](std::vector<DebugVar> got) {
         State& v = *s_;
         if (gen != v.vars_gen) return;
         // (Where its parent is now: the list may have changed meanwhile.)
         size_t at = 0;
-        while (at < v.vars.size() && !(v.vars[at].ref == ref && v.vars[at].chunk == chunk && v.vars[at].depth + 1 == depth && v.vars[at].open)) ++at;
+        while (at < v.vars.size() && !(v.vars[at].asked == asked && v.vars[at].open)) ++at;
         if (at == v.vars.size()) return;
         // (gdb gives a pointer to a struct one child, its pointee, "value"
         // or "*it", that must be opened again: its members at once instead.)
@@ -7039,7 +6898,7 @@ void Debugger::debug_expand(u32 i) {
             if (u64 n = 0; registers && register_value(value, &n))
                 if (const std::string words = core_reg_words(x.name, n); !words.empty()) value += "  " + words;
             if (!x.type.empty() && value.size() < 40) value += "  (" + x.type + ")";
-            kids.push_back({std::move(x.name), std::move(value), x.ref, depth, false, ref, x.addr, x.named, x.unreadable});
+            kids.push_back({std::move(x.name), std::move(value), x.ref, depth, false, v.vars[at].ref, x.addr, x.named, x.unreadable});
             kids.back().indexed = x.indexed, kids.back().chunk = x.chunk, kids.back().chunk_count = x.chunk_count, kids.back().expr = std::move(x.expr);
         }
         // gdb gives a map's (libstdc++'s printer's) entries as keys and values
@@ -7114,14 +6973,17 @@ void Debugger::debug_watch_open(u32 w, i32 k) {
     (whole ? watch.open : var->open) = true;
     const u64 gen = u.watch_gen;
     const std::string expr = watch.expr;
-    debug_variables(ref, named, [this, gen, w, expr, ref, chunk, depth, whole](std::vector<DebugVar> got) {
+    const u64 asked = (whole ? watch.asked : var->asked) = ++u.opens;
+    debug_variables(ref, named, [this, gen, w, expr, ref, asked, depth, whole](std::vector<DebugVar> got) {
         State& v = *s_;
         if (gen != v.watch_gen || w >= v.watches.size() || v.watches[w].expr != expr) return;
         State::Watch& x = v.watches[w];
         // (Where what was opened is now.)
         size_t at = 0;
-        if (!whole) {
-            while (at < x.kids.size() && !(x.kids[at].ref == ref && x.kids[at].chunk == chunk && x.kids[at].depth + 1 == depth && x.kids[at].open)) ++at;
+        if (whole) {
+            if (!x.open || x.asked != asked) return;  // (shut, or shut and opened again)
+        } else {
+            while (at < x.kids.size() && !(x.kids[at].asked == asked && x.kids[at].open)) ++at;
             if (at == x.kids.size()) return;
             ++at;
         }
@@ -7160,6 +7022,7 @@ void Debugger::debug_sync() {
         debug_sync_session(&stopped);
         u.background = false;
         if (!u.dap && !(u.snapshot() && u.state != State::kIdle)) {  // (ended; a dump stays until it is closed)
+            if (!u.error.empty()) host_.notify(u.name + ": " + u.error, 1);  // (why, if it failed: its row goes)
             std::swap(u.session(), u.others[i]);
             // (A program that ended before a worker or process of its own shown
             // now: what it printed stays to be read, before what that one did.)
@@ -7384,7 +7247,7 @@ void Debugger::debug_sync_session(bool* stopped) {
         }
     }
     if (!u.exit_said.empty() && (u.end_soon || u.dap->ended())) {
-        if (!u.partial.empty()) u.print("\n");
+        if (!u.printed.partial.empty()) u.print("\n");
         u.print(std::exchange(u.exit_said, {}));
     }
     if (u.locks && (u.state == State::kStopped || u.end_soon))  // (the last lock before it stopped)
@@ -7398,9 +7261,20 @@ void Debugger::debug_sync_session(bool* stopped) {
         u.say(std::move(text), style);
     }
     u.said.clear();
-    if (u.partial != u.con_partial) {  // (a line the program has not ended yet: a prompt waiting for what is typed, say)
-        u.con_partial = u.partial;
+    if (u.printed.partial != u.con_partial) {  // (a line the program has not ended yet: a prompt waiting for what is typed, say)
+        u.con_partial = u.printed.partial;
         u.con_changed = true;
+    }
+    if (u.sanitized_look && u.sanitized_look->late) {  // (known now, after the wait for it was given up: its reports stopped at from here)
+        const int found = [&] {
+            std::lock_guard lock(u.sanitized_look->mu);
+            return u.sanitized_look->found;
+        }();
+        if (found >= 0) {
+            u.sanitized_look->late = false;
+            u.sanitized = found;
+            if (found) debug_send_functions();
+        }
     }
     if (u.end_soon) {
         u.end_soon = false;
@@ -7471,7 +7345,7 @@ void Debugger::debug_evaluate(const std::string& start) {
             w.print(said + "\n");
             // (Said where it was asked too: the console, where it is kept,
             // may be shut. A long answer cut, the console has it whole.)
-            if (!m.success || !m.body()["result"].str().empty()) host_.notify(said.size() > 400 ? said.substr(0, 400) + "\xE2\x80\xA6 (the debug console has it all)" : said, m.success ? 0 : 1);
+            if (!m.success || !m.body()["result"].str().empty()) host_.notify(said.size() > 400 ? std::string(utf8_head(said, 400)) + "\xE2\x80\xA6 (the debug console has it all)" : said, m.success ? 0 : 1);
             ++gen_;
             host_.redraw();
         });
@@ -7520,16 +7394,18 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyValues) + "_blit_file(path, _blit_table, x)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
-    u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, path, done](const Dap::Message& m) {
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, remote = u.remote, path, done](const Dap::Message& m) {
         State& w = *s_;
         if (w.asking) --w.asking;
+        auto file = std::make_unique<const WrittenFile>(remote + path);  // (what is there of it goes, where the program could not write it all)
         if (!m.success) {
             std::string why = m.message.empty() ? std::string(m.body()["result"].str()) : m.message;
             if (const size_t nl = why.find_last_not_of("\n "); nl != std::string::npos) why.resize(nl + 1);
             if (const size_t last = why.rfind('\n'); last != std::string::npos) why = why.substr(last + 1);
             return done({}, why);
         }
-        done(w.remote + path, {});
+        w.made.push_back(std::move(file));
+        done(remote + path, {});
     });
 }
 
@@ -7588,17 +7464,24 @@ void Debugger::debug_picture(const std::string& expr, std::function<void(const s
                            expr + "))";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
-    u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, path, done](const Dap::Message& m) {
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, remote = u.remote, path, done](const Dap::Message& m) {
         State& w = *s_;
         if (w.asking) --w.asking;
+        auto file = std::make_unique<const WrittenFile>(remote + path);  // (what is there of it goes, where the program could not write it all)
         if (!m.success) {
             std::string why = m.message.empty() ? std::string(m.body()["result"].str()) : m.message;
             if (const size_t nl = why.find_last_not_of("\n "); nl != std::string::npos) why.resize(nl + 1);
             if (const size_t last = why.rfind('\n'); last != std::string::npos) why = why.substr(last + 1);  // (a traceback's last line: what went wrong)
             return done({}, why);
         }
-        done(w.remote + path, {});
+        w.made.push_back(std::move(file));
+        done(remote + path, {});
     });
+}
+
+// A tab shut: the file one of those two had written for it goes with it.
+void Debugger::debug_file_closed(const std::string& path) {
+    std::erase_if(s_->made, [&](const std::unique_ptr<const WrittenFile>& f) { return f->path == path; });
 }
 
 // A value read whole (debug_value_tree): each member asked for, and what
@@ -7614,8 +7497,7 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         u32 nodes = 1, left = 0;
         std::function<void(std::shared_ptr<ValueNode>, const std::string&)> done;
         static bool is_pointer(const std::string& type, const std::string& value) {
-            const std::string t = trimmed(type);
-            return (t.ends_with('*') || t.ends_with("* const")) && value.find("0x") != std::string::npos;
+            return pointer_type(type) && value.find("0x") != std::string::npos;
         }
         void open(const std::shared_ptr<ValueNode>& n, i64 ref, i64 named, u32 depth, bool through, i64 indexed = 0, i64 start = -1, i64 count = 0) {
             if (!d->s_->dap) return;
@@ -7697,14 +7579,6 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
 
 namespace {
 
-// What several completions share (more than is typed, or nothing).
-std::string completions_share(const std::vector<std::string>& all) {
-    std::string common = all.empty() ? std::string() : all[0];
-    for (const std::string& c : all)
-        while (!c.starts_with(common)) common.pop_back();
-    return common;
-}
-
 }  // namespace
 
 // What is typed to be evaluated, completed as the debugger would (its
@@ -7714,7 +7588,7 @@ void Debugger::debug_complete(const std::string& typed) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
-    u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(typed.size() + 1) + frame + "}", [this, typed](const Dap::Message& m) {
+    u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(utf16_units(typed) + 1) + frame + "}", [this, typed](const Dap::Message& m) {
         if (!m.success || host_.find_typed() != typed) return;  // (typed on meanwhile, or the box shut)
         const std::vector<std::string> all = completions_of(typed, m.body()["targets"], false);
         if (all.empty()) return;
@@ -7769,19 +7643,20 @@ void Debugger::debug_watch_writes(u32 i, const std::string& access) {
     const State::Var v = u.vars[i];
     const char* const doing = access == "read" ? "reads of " : access == "readWrite" ? "reads and writes of " : "writes of ";
     if (!u.can.data_breaks && u.gdb) {  // (gdb's DAP has no data breakpoints; gdb has watchpoints: one set through its console)
-        if (const auto had = std::ranges::find_if(u.data, [&](const State::Data& d) { return d.name == v.name && d.id.starts_with("gdb:"); }); had != u.data.end()) {
+        // (A member by its whole expression, as the debugger names it: watch -l inv->count.)
+        const std::string expr = v.depth > 1 ? v.expr : v.name;
+        const std::string frame_of = u.frame_key();
+        if (const auto had = std::ranges::find_if(u.data, [&](const State::Data& d) { return d.id.starts_with("gdb:") && d.name == v.name && d.expr == expr && d.frame == frame_of; }); had != u.data.end()) {
             debug_data_drop(static_cast<size_t>(had - u.data.begin()));
             ++gen_;
             host_.redraw();
             return;
         }
-        // (A member by its whole expression, as the debugger names it: watch -l inv->count.)
-        const std::string expr = v.depth > 1 ? v.expr : v.name;
         if (expr.empty()) return host_.notify("gdb watches a member through its console: type watch -l and the member's whole expression (watch -l inv->count) in the debug console");
         const std::string command = access == "read" ? "rwatch" : access == "readWrite" ? "awatch" : "watch";
         const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
         ++u.asking;
-        u.dap->request("evaluate", "{\"expression\":" + json::quoted(command + " -l " + expr) + frame + ",\"context\":\"repl\"}", [this, v, expr, access, doing](const Dap::Message& m) {
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted(command + " -l " + expr) + frame + ",\"context\":\"repl\"}", [this, v, expr, frame_of, access, doing](const Dap::Message& m) {
             State& x = *s_;
             if (x.asking) --x.asking;
             const std::string said(m.success ? m.body()["result"].str() : m.message);
@@ -7789,7 +7664,7 @@ void Debugger::debug_watch_writes(u32 i, const std::string& access) {
             if (!m.success || at == std::string::npos) return host_.notify("gdb could not watch " + std::string(doing) + expr + (said.empty() ? std::string() : ": " + said));
             const u64 n = address_of(std::string_view(said).substr(at + 10));
             if (!n) return host_.notify("gdb could not watch " + std::string(doing) + expr + ": " + said);
-            x.data.push_back({"gdb:" + std::to_string(n), v.name, access});
+            x.data.push_back({"gdb:" + std::to_string(n), v.name, access, expr, frame_of});
             ++gen_;
             host_.redraw();
         });
@@ -8445,7 +8320,8 @@ void Debugger::debug_memory_write() {
             if (half < 0) half = digit;
             else raw += static_cast<char>(half << 4 | digit), half = -1;
         }
-        if (raw.empty() || half >= 0 || !v.dap || v.state != State::kStopped) return;
+        if (half >= 0) return host_.notify("Not whole bytes (each is two hex digits; nothing written): " + typed, 1);
+        if (raw.empty() || !v.dap || v.state != State::kStopped) return;
         ++v.asking;
         v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex_u64(at)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, at](const Dap::Message& m) {
             State& w = *s_;
@@ -8612,7 +8488,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
         }
         // (None chosen: the program the folder's build made, which F5 takes.)
-        if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty()) {
+        if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program_seen() : std::string(); !made.empty()) {
             const std::string root = host_.build_root(), path = made.starts_with(root + "/") ? made.substr(root.size() + 1) : shown(made);
             const bool room = width_of(path) + 2 + 14 <= cols;  // (the note where the path fits whole beside it, else the path alone)
             Row& r = add(State::kProgram, 0, fit_text(path, cols > 2 ? cols - 2 : 1, true), ink::kText, 2);
@@ -8658,44 +8534,45 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     add(State::kNone, 0, "");
     if (!u.error.empty())  // (all of it, on as many rows as it takes: its end is often the machine it is about)
         for (std::string& line : wrap_words(u.error, cols)) add(State::kNone, 0, std::move(line), ink::kError);
-    // The controls, each with its key; starting (or going on) is the button.
-    auto control = [&](State::Act act, const char* mark, const char* label, const char* key, Ink in = ink::kText) {
+    // The controls, each with the key its command (named by its title) has
+    // now; starting (or going on) is the button.
+    auto control = [&](State::Act act, const char* mark, const char* label, const char* command, Ink in = ink::kText) {
         Row& r = add(act, 0, label, in);
         r.mark = mark;
         r.mark_ink = in.ink == ink::kText.ink ? ink::kMuted : in;
-        r.key = key_symbols(key, font);
+        if (*command) r.key = key_symbols(host_.command_chord(command), font);
     };
     if (u.state == State::kIdle && !u.lent.empty()) {
-        control(State::kStop, "\xE2\x96\xA0", "Don't debug it again", "Shift+F5");
+        control(State::kStop, "\xE2\x96\xA0", "Don't debug it again", "Stop debugging");
     } else if (u.state == State::kIdle) {
-        control(State::kStart, "\xE2\x96\xB6", "Start", "F5", ink::kAccentStrong);
+        control(State::kStart, "\xE2\x96\xB6", "Start", "Start or continue debugging", ink::kAccentStrong);
         const bool flashing = u.board_waiting && (host_.flash_busy() || host_.build_first_busy());  // (F5 on a board: its session follows)
         if (rc && rc->board.set && !board_preset(rc->board).empty() && !flashing) control(State::kAttachBoard, "\xE2\x86\xB3", "Attach to the board", "");
     } else if (u.state == State::kStarting) {  // (F5 again, or Shift+F5, calls it off)
-        control(State::kStop, "\xE2\x96\xA0", "Cancel", "F5");
+        control(State::kStop, "\xE2\x96\xA0", "Cancel", "Start or continue debugging");
     } else if (u.state == State::kStopped && u.snapshot()) {  // (py-spy's dump: taken again, or closed)
-        control(State::kRestart, "\xE2\x86\xBB", "Dump again", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
-        control(State::kStop, "\xE2\x96\xA0", "Close", "Shift+F5");
+        control(State::kRestart, "\xE2\x86\xBB", "Dump again", "Restart debugging");
+        control(State::kStop, "\xE2\x96\xA0", "Close", "Stop debugging");
     } else if (u.state == State::kStopped && u.core) {  // (a core: nothing runs; its stack, values and memory only)
         add(State::kNone, 0, u.name + (u.reason.empty() || u.reason == "attach" ? std::string() : " \xC2\xB7 " + u.reason), ink::kMuted);
-        control(State::kStop, "\xE2\x96\xA0", "Close", "Shift+F5");
+        control(State::kStop, "\xE2\x96\xA0", "Close", "Stop debugging");
     } else if (u.state == State::kStopped) {
-        control(State::kContinue, "\xE2\x96\xB6", "Continue", "F5", ink::kAccentStrong);
-        control(State::kOver, "\xE2\x86\xB7", "Step over", "F10");
-        control(State::kInto, "\xE2\x86\x93", "Step into", "F7");
-        control(State::kOut, "\xE2\x86\x91", "Step out", "Shift+F11");
+        control(State::kContinue, "\xE2\x96\xB6", "Continue", "Start or continue debugging", ink::kAccentStrong);
+        control(State::kOver, "\xE2\x86\xB7", "Step over", "Step over");
+        control(State::kInto, "\xE2\x86\x93", "Step into", "Step into");
+        control(State::kOut, "\xE2\x86\x91", "Step out", "Step out");
         if (debug_simulation()) control(State::kClock, "\xE2\x86\xA6", "Step a clock", "");
         if (u.back()) {  // (a replay's, a recording's: backwards too)
-            control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Shift+F10");
-            control(State::kBackOut, "\xE2\x86\x9F", "Step back out", host_.chord_text(SDLK_F11, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
-            control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kCtrlShared ? SDL_KMOD_CTRL : SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
+            control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Step back (rr)");
+            control(State::kBackOut, "\xE2\x86\x9F", "Step back out", "Step back out of the function (rr)");
+            control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", "Continue backwards (rr)");
         }
-        control(State::kRestart, "\xE2\x86\xBB", "Restart", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
-        control(State::kStop, "\xE2\x96\xA0", "Stop", "Shift+F5");
+        control(State::kRestart, "\xE2\x86\xBB", "Restart", "Restart debugging");
+        control(State::kStop, "\xE2\x96\xA0", "Stop", "Stop debugging");
     } else {
-        control(State::kPause, "\xE2\x80\x96", "Pause", "F6");
-        control(State::kRestart, "\xE2\x86\xBB", "Restart", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
-        control(State::kStop, "\xE2\x96\xA0", "Stop", "Shift+F5");
+        control(State::kPause, "\xE2\x80\x96", "Pause", "Pause the program being debugged");
+        control(State::kRestart, "\xE2\x86\xBB", "Restart", "Restart debugging");
+        control(State::kStop, "\xE2\x96\xA0", "Stop", "Stop debugging");
     }
     // A section: its heading, with a count where it is a list.
     auto heading = [&](const char* title, size_t count) {
@@ -8774,7 +8651,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             const bool own = (m.side == 'p') == mix.py_own;
             const State::Frame& f = (m.side == 'p' ? *mix.py : *mix.native)[m.index];
             const bool here = own && m.index == u.frame;
-            Row& r = add(own ? State::kFrame : State::kOtherFrame, own ? m.index : static_cast<u32>(u.mix_rows.size()), display_name(std::string(fn_name(f.name))),
+            Row& r = add(own ? State::kFrame : State::kOtherFrame, own ? m.index : static_cast<u32>(u.mix_rows.size()), short_symbol_name(std::string(fn_name(f.name))),
                          here ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             if (!own) u.mix_rows.push_back({m.side, false, m.index, f.path, f.line});
             r.mark = here ? "\xE2\x96\xB8" : " ";
@@ -8816,7 +8693,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             const State::Frame& f = u.frames[i];
             // (Its name without its parameters, which in C++ would push the
             // name off the row; the dumps keep the whole of it.)
-            const std::string whole = display_name(f.name);
+            const std::string whole = short_symbol_name(f.name);
             const std::string_view bare = fn_name(whole);
             Row& r = add(State::kFrame, i, bare.empty() ? whole : std::string(bare), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             if (bare != whole) r.words = whole;
@@ -9004,8 +8881,8 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     auto relevant = [&](const std::string& label) {
         if (langs.empty() || langs.contains("python")) return true;
         if (label.find("Objective-C") != std::string::npos) return langs.contains("objc");
-        if (label.find("C++") != std::string::npos) return langs.contains("c++");
-        if (label.find("Ada") != std::string::npos) return langs.contains("ada");
+        if (label.find("C++") != std::string::npos) return langs.contains("c++") || u.sources.cxx;  // (a C file of a project that has C++ too)
+        if (label.find("Ada") != std::string::npos) return langs.contains("ada") || u.sources.ada;
         if (label.find("Swift") != std::string::npos) return langs.contains("swift");
         if (label.find("Rust") != std::string::npos) return langs.contains("rust");
         return true;
@@ -9031,7 +8908,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             if (focused && u.sel == out.size() - 1 && u.filters[i].condition && u.can.exception_options) r.key = key_symbols("Shift+F9", font);
         }
     }
-    if (!u.output.empty() || !u.partial.empty()) {
+    if (!u.output.empty() || !u.printed.partial.empty()) {
         // (Its last lines: the whole of it, a test runner's report say, is
         // the Console's, at the window's foot, where it has the room.)
         heading("Output", 0);
@@ -9044,7 +8921,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             for (std::string& w : wrap_words(l, cols)) add(State::kNone, 0, std::move(w));
         };
         for (size_t i = from; i < u.output.size(); ++i) line(u.output[i]);
-        if (!u.partial.empty()) line(u.partial);
+        if (!u.printed.partial.empty()) line(u.printed.partial);
     }
     // The chosen row: one that does something.
     if (chose && (u.sel >= out.size() || out[u.sel].act != chosen_act || out[u.sel].index != chosen_index))
@@ -9246,15 +9123,12 @@ void Debugger::debug_do(u32 i) {
         case State::kSession:  // that one shown
             if (row.index > 0) debug_switch(row.index - 1);
             break;
-        case State::kInstr: {  // its instruction, where the disassembly has it
+        case State::kInstr: {  // its instruction, in the disassembly
             auto it = u.ibreaks.begin();
             std::advance(it, std::min<size_t>(row.index, u.ibreaks.size() - 1));
-            Editor* d = u.disasm_doc ? host_.editor_of(u.disasm_doc) : nullptr;
-            const auto at = std::ranges::find(u.disasm_addrs, *it);
-            if (!d || at == u.disasm_addrs.end()) break;
+            if (it == u.ibreaks.end()) break;
+            u.disasm_at = *it;  // (until another frame is chosen, or the next stop)
             debug_disasm_open();
-            d->move_to(d->buf.line_start(static_cast<u64>(at - u.disasm_addrs.begin())), false);
-            host_.scroll_to_cursor();
             break;
         }
         case State::kNone: break;
@@ -9590,7 +9464,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                         if (z == value.size() || value[z] == ' ') value = "NULL" + value.substr(z);
                         else if (z > 2) value.erase(2, z - 2);
                     }
-                    if (width_of(value) > 40) value = value.substr(0, 39) + "\xE2\x80\xA6";
+                    value = fit_text(value, 40);
                     if (v.changed && !values.contains(v.name)) changed.insert(v.name);
                     values.try_emplace(v.name, std::move(value));
                 }
@@ -9946,12 +9820,13 @@ void Debugger::debug_console_value(u64 id) {
     if (!u.dap) return;
     it->open = true;
     const u32 depth = it->depth + 1;
+    const u64 asked = it->asked = ++u.opens;
     ++u.asking;
-    u.dap->request("variables", "{\"variablesReference\":" + std::to_string(it->ref) + "}", [this, id, depth](const Dap::Message& m) {
+    u.dap->request("variables", "{\"variablesReference\":" + std::to_string(it->ref) + "}", [this, id, asked, depth](const Dap::Message& m) {
         State& v = *s_;
         if (v.asking) --v.asking;
         const auto at = std::ranges::find_if(v.con, [&](const State::Said& s) { return s.id == id; });
-        if (at == v.con.end() || !at->open) return;
+        if (at == v.con.end() || !at->open || at->asked != asked) return;
         std::vector<State::Said> kids;
         if (!m.success) kids.push_back({why_not(m.message), 4, depth, 0, false, ++v.con_ids});  // (gone: the program has gone on since)
         for (const json::Value x : m.success ? m.body()["variables"] : json::Value()) {
@@ -9976,7 +9851,7 @@ void Debugger::debug_console_complete() {
     if (!u.dap || u.state == State::kIdle || u.state == State::kStarting) return;
     const std::string typed = u.con_input.substr(0, u.con_at), rest = u.con_input.substr(u.con_at);
     const std::string frame = u.state == State::kStopped && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
-    u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(typed.size() + 1) + frame + "}", [this, typed, rest](const Dap::Message& m) {
+    u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(utf16_units(typed) + 1) + frame + "}", [this, typed, rest](const Dap::Message& m) {
         State& v = *s_;
         if (!m.success || v.con_input != typed + rest || v.con_at != typed.size()) return;  // (typed on meanwhile)
         const std::vector<std::string> all = completions_of(typed, m.body()["targets"], true);
@@ -10275,6 +10150,11 @@ std::string Debugger::debug_rows_text() const {
 std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
     const State& u = *s_;
     std::string out;
+    if (from == "controls") {  // (those with a key, and it)
+        for (const State::Row& r : u.rows)
+            if (!r.key.empty() && n-- > 0) out += (out.empty() ? "" : " | ") + r.text + " " + r.key;
+        return out.empty() ? "no controls" : out;
+    }
     bool on = false;
     for (const State::Row& r : u.rows) {
         on |= r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style && r.text == from;
@@ -10295,7 +10175,7 @@ bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& 
     const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "more" ? State::kMoreFrames : section == "watch" || section == "watchopen" ? State::kWatch
                              : section == "add"   ? State::kWatchAdd : section == "breaks" ? State::kBreak : section == "vars" ? State::kVar : section == "sessions" ? State::kSession : section == "waves" ? State::kWaves
                              : section == "exceptions" ? State::kException : section == "board" ? State::kBoard : section == "fault" ? State::kFault
-                             : section == "origins" ? State::kOrigin : section == "operands" ? State::kOperand : section == "hits" ? State::kHit : State::kNone;
+                             : section == "origins" ? State::kOrigin : section == "operands" ? State::kOperand : section == "hits" ? State::kHit : section == "instructions" ? State::kInstr : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
         if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : (u.rows[i].text == name || u.rows[i].text.starts_with(name + " ")))) {
@@ -10321,6 +10201,7 @@ u64 Debugger::debug_disasm_doc() const { return s_->disasm_doc; }
 u64 Debugger::debug_console_back() const { return s_->con_back; }
 
 bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
+bool Debugger::debug_board_readying() const { return s_->readying; }
 
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
@@ -10346,46 +10227,60 @@ const Svd* Debugger::debug_svd() {
     if (u.svd && !(u.svd_arch == FaultFacts::kUnknown && u.board_arch != FaultFacts::kUnknown && u.svd->cpu.empty())) return u.svd.get();
     u.svd_arch = u.board_arch;
     if (!u.board) return u.svd_why = "No board is being debugged", nullptr;
-    std::string path = u.svd_path;
-    if (path.empty() && !u.board_chip.empty()) path = debug_pack_svd(u.board_chip);
+    const std::string path = board_svd_file(u.board_svd);
     auto svd = std::make_shared<Svd>();
-    if (!path.empty()) {
-        std::string text, why;
-        if (!fs_read_whole(path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = path + ": " + why, nullptr;
-        if (!svd_read(text, svd.get(), &why)) return u.svd_why = path + ": " + why, nullptr;
-        if (!u.svd_no_read.empty()) svd_mark_reads_change(svd.get(), u.svd_no_read);  // (the board's own: run.json's svd.no_read)
-    }
+    if (!path.empty() && !board_svd_read(path, u.board_svd.no_read, svd.get(), &u.svd_why)) return nullptr;
     // (The core's peripherals where it is a Cortex-M: as the SVD's <cpu> says, else as its registers did at a stop.)
-    const bool cm = !svd->cpu.empty() ? svd->cpu.starts_with("CM") || svd->cpu.starts_with("cm") || svd->cpu.starts_with("ARMV8M") || svd->cpu.starts_with("SC")
-                                      : u.board_arch == FaultFacts::kCortexM;
+    const bool cm = !svd->cpu.empty() ? core_is_cm(svd->cpu) : u.board_arch == FaultFacts::kCortexM;
     if (cm) core_peripherals(svd.get());
     if (path.empty()) {
         if (!cm)
-            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_chip + "'s") + ")", nullptr;
+            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
         svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
     }
+    u.svd_core_only = path.empty();
     u.svd = std::move(svd);
     return u.svd.get();
 }
 
-// The SVD of a chip's pack in the cache (packs fetched before, each folder's
-// .pdsc read for the chip's device), "" for none.
-std::string Debugger::debug_pack_svd(const std::string& chip) {
-    const std::string dir = cache_dir() + "/docs/packs";
-    for (const FsEntry& e : fs_list(dir)) {
-        if (!e.dir) continue;
-        const std::string pdsc = dir + "/" + e.name + "/" + e.name + ".pdsc";
-        std::string xml;
-        std::vector<PackDevice> devices;
-        std::string why;
-        if (!fs_read(pdsc, &xml, 256u << 20) || !pack_pdsc_read(xml, &devices, &why)) continue;
-        const PackDevice* d = pack_device(devices, chip);
-        if (!d || d->svd.empty()) continue;
-        const std::string svd = dir + "/" + e.name + "/" + d->svd;
-        if (fs_kind(svd) == 1) return svd;
-    }
-    return {};
+// A pack has been fetched: the board debugged, if it had only its core's
+// peripherals for want of its chip's, has those of the pack from here, and
+// the Peripherals tab, if it is open, shows them.
+void Debugger::debug_packs_changed() {
+    State& u = *s_;
+    ++u.packs_gen;
+    if (!u.board || (u.svd && !u.svd_core_only)) return;
+    u.svd.reset(), u.svd_why.clear();
+    if (!u.periph_doc || !host_.editor_of(u.periph_doc)) return;  // (read when it is wanted)
+    if (const Svd* svd = debug_svd())
+        for (const SvdPeripheral& p : svd->peripherals)
+            if (u.periph_open.contains(p.name)) debug_periph_read(p);
+    debug_periph_refill();
+    host_.redraw();
 }
+
+// The SVD of a board's configuration whether it is being debugged or not:
+// the session's, else that of `board` (a run configuration's), kept while
+// it is the same file. Null, and why, where there is none or it cannot be read.
+std::shared_ptr<const Svd> Debugger::debug_config_svd(const std::string& root, const Board* board, std::string* why) {
+    State& u = *s_;
+    std::shared_ptr<const Svd> now = debug_board_svd(why);
+    if ((now && !u.svd_core_only) || !board) return now;
+    const BoardSvd of = board_svd_of(root, *board);
+    State::ConfigSvd& c = u.config_svd;
+    if (!c.svd || c.of != of || c.stamp != file_stamp(c.file)) {
+        c = {.of = of, .file = board_svd_file(of), .stamp = 0, .svd = {}};
+        if (c.file.empty()) return now;
+        c.stamp = file_stamp(c.file);
+        auto svd = std::make_shared<Svd>();
+        if (!board_svd_read(c.file, of.no_read, svd.get(), why)) return now;
+        if (core_is_cm(svd->cpu)) core_peripherals(svd.get());
+        c.svd = std::move(svd);
+    }
+    return why->clear(), c.svd;
+}
+
+u64 Debugger::debug_packs_gen() const { return s_->packs_gen; }
 
 // "Show the peripherals": the chip's, a line each; Enter on one opens it.
 void Debugger::debug_periph_open() {
@@ -10542,15 +10437,14 @@ void Debugger::debug_periph_read_one(const SvdRegister& r, std::function<void()>
     if (u.state != State::kStopped || !u.dap) return;
     const u64 gen = u.periph_gen, addr = r.address;
     const u32 size = r.size;
-    const u32 words = size > 32 ? 2 : 1;
-    debug_read_words(addr & ~u64{3}, words, [this, addr, size, gen, then](std::vector<i64> w) {
+    ++u.periph_asked;
+    debug_read_words(addr & ~u64{3}, svd_words(size), [this, addr, size, gen, then](std::vector<i64> w) {
         State& v = *s_;
         if (v.periph_gen != gen) return;
-        i64 val = w.empty() ? -1 : w[0];
-        if (size > 32) val = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
-        else if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);  // (a byte's or a half's of its word)
+        const i64 val = svd_words_value(w, addr, size);
         v.periph_values[addr] = val;
         if (then) then();
+        if (--v.periph_asked) return;  // (the tab filled once, with the last of those asked for)
         debug_periph_refill();
         host_.redraw();
     });
@@ -10566,7 +10460,7 @@ void Debugger::debug_periph_read(const SvdPeripheral& p) {
 // changed); the peripherals open in the tab read again.
 void Debugger::debug_periph_stopped() {
     State& u = *s_;
-    ++u.periph_gen;
+    ++u.periph_gen, u.periph_asked = 0;
     if (!u.periph_values.empty()) u.periph_before = std::move(u.periph_values);
     u.periph_values.clear();
     if (!u.periph_doc || !u.svd) return;
@@ -10693,10 +10587,8 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
         // (A field: the register as it is now, read again first, and only that field changed.)
         const SvdRegister one = *reg;
         const size_t fi = static_cast<size_t>(field);
-        debug_read_words(one.address & ~u64{3}, one.size > 32 ? 2 : 1, [this, one, fi, value, write](std::vector<i64> w) {
-            i64 now = w.empty() ? -1 : w[0];
-            if (one.size > 32) now = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
-            else if (now >= 0 && one.size < 32) now = (now >> ((one.address & 3) * 8)) & ((i64{1} << one.size) - 1);
+        debug_read_words(one.address & ~u64{3}, svd_words(one.size), [this, one, fi, value, write](std::vector<i64> w) {
+            const i64 now = svd_words_value(w, one.address, one.size);
             if (now < 0) return host_.notify(one.name + " could not be read, so its field is not written alone (F2 on the register writes it whole)", 1);
             write(svd_field_write(one, one.fields[fi], static_cast<u64>(now), value));
         });
@@ -10757,7 +10649,7 @@ bool Debugger::debug_inspect_value(const std::string& expr, std::function<void(b
 // while the board is stopped: what the SVD says of it and its value now.
 bool Debugger::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) {
     State& u = *s_;
-    if (!u.board || u.state != State::kStopped || u.svd_path.empty()) return false;
+    if (!u.board || u.state != State::kStopped || u.board_svd.file.empty()) return false;
     const Svd* svd = debug_svd();
     if (!svd) return false;
     const SvdPeripheral* p = svd->peripheral(periph);
@@ -10800,11 +10692,7 @@ bool Debugger::debug_periph_hover(const std::string& periph, const std::string& 
     }
     const u64 addr = one.address;
     const u32 size = one.size;
-    debug_read_words(addr & ~u64{3}, 1, [addr, size, said, then](std::vector<i64> w) {
-        i64 val = w.empty() ? -1 : w[0];
-        if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);
-        then(said(val));
-    });
+    debug_read_words(addr & ~u64{3}, svd_words(size), [addr, size, said, then](std::vector<i64> w) { then(said(svd_words_value(w, addr, size))); });
     return true;
 }
 
@@ -11037,6 +10925,20 @@ void Debugger::debug_live_resolve() {
             } else {
                 w.addr = addr, w.size = size, w.resolved = true;
                 w.type = live_type((*parts)[2], size);
+                // (`char` alone: whether it has a sign is the target's to say. Asked
+                // once the type is known; signed where gdb cannot tell.)
+                if (w.type.plain_char && v.dap) {
+                    ++v.asking;
+                    v.dap->request("evaluate", "{\"expression\":" + json::quoted(live_char_ask(expr, w.type)) + ",\"context\":\"watch\"}", [this, i, expr, gen](const Dap::Message& a) {
+                        State& x = *s_;
+                        if (x.asking) --x.asking;
+                        if (!a.success || gen != x.live_gen || i >= x.live.size() || x.live[i].expr != expr || !x.live[i].type.plain_char) return;
+                        const std::string_view said = a.body()["result"].str();
+                        x.live[i].type.char_unsigned = said == "false" || said == "0";
+                        debug_live_refill();
+                        host_.redraw();
+                    });
+                }
             }
             debug_live_spans();
             debug_live_refill();
@@ -11156,7 +11058,7 @@ std::string Debugger::debug_probe_words(size_t i) const {
     if (!l.resolved) return l.expr + " = (its address at the next stop)";
     if (l.bytes.empty()) return l.expr + " = \xE2\x80\xA6";
     std::string said = l.expr + " = " + live_format(l.type, l.bytes, s_->live_hex);
-    if (width_of(said) > 48) said = said.substr(0, 47) + "\xE2\x80\xA6";
+    said = fit_text(said, 48);
     if (l.seen) said += "  [" + probe_number(l.lo) + " \xE2\x80\xA6 " + probe_number(l.hi) + "]  " + sparkline(l.hist);
     return said;
 }
@@ -11317,7 +11219,7 @@ std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
     State& u = *s_;
     if (!u.board || u.state == State::kIdle) return {};
     debug_svd();
-    if (why) *why = !u.svd ? u.svd_why : u.svd->device.starts_with("Cortex-M core (") ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
+    if (why) *why = !u.svd ? u.svd_why : u.svd_core_only ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
     return u.svd;
 }
 
@@ -11376,7 +11278,7 @@ void Debugger::debug_live_take() {
     // sample, an array's or a struct's has none.)
     if (probed) ++u.probe_gen, host_.redraw();
     debug_probe_sample(reads);
-    if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
+    if (why != u.live_why && (u.live_why.empty() || !got.empty() || !why.empty() || std::ranges::none_of(u.live, &State::LiveVar::resolved))) u.live_why = why, changed = true;
     if (changed && front) debug_live_refill(), host_.redraw();
 }
 

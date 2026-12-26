@@ -202,7 +202,7 @@ void BuildScan::tests_counted(u32 passed, u32 failed, u32 skipped) {
 
 void BuildScan::test_result(std::string_view framework, std::string_view name, u8 result, std::string_view message) {
     if (name.empty() || results_.size() >= 10000) return;
-    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600)), {}, 0, 0});
+    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600)), {}, 0, 0, {}, ctest_dir_});
 }
 
 // A failure's place: what its framework says under it is read to the
@@ -329,6 +329,11 @@ bool BuildScan::test_line(std::string_view text) {
             }
             break;
         case 'T':
+            if (text.starts_with("Test project /")) {  // CTest's first line
+                ctest_dir_ = std::string(trim(text.substr(13)));
+                return true;
+            }
+            if (text.starts_with("Total Test time (real) = ")) ctest_dir_.clear();  // (and its last)
             if (text.starts_with("TEST CASE:  ")) {  // doctest's, under its place
                 test_case("doctest", trim(text.substr(11)));
                 return true;
@@ -356,7 +361,7 @@ bool BuildScan::test_line(std::string_view text) {
     if (digit(text[0]) || text[0] == ' ') {
         const std::string_view t = trim(text);
         // Catch2's time for a test (--durations yes): "0.000 s: name", after what it said of it.
-        if (const size_t s = t.find(" s: "); s != std::string_view::npos && s > 2 && t[s - 4] == '.' && digit(t[0])) {
+        if (const size_t s = t.find(" s: "); s != std::string_view::npos && s > 3 && t[s - 4] == '.' && digit(t[0])) {
             const std::string_view name = t.substr(s + 4);
             if (name == test_name_ && case_framework_ == "Catch2") {
                 if (!case_result_) case_result_ = 1;
@@ -498,17 +503,17 @@ void BuildScan::vivado_timing_said() {
     add(constraints_.empty() ? std::string_view("Vivado") : std::string_view(constraints_), 1, 0, 1, buf);
 }
 
-void BuildScan::test_end() {
+void BuildScan::test_end(bool ended) {
     test_case_end();
     skip_ = false;
     heading_ = 0;
     size_table_ = 0;
     vivado_ = 0;
-    if (vivado_read_ && (wns_ < 0 || failing_ > 0 || whs_ < 0)) vivado_timing_said();
-    timing_said_ = false;
+    if (vivado_read_ && (ended || vivado_over_) && (wns_ < 0 || failing_ > 0 || whs_ < 0)) vivado_timing_said();
+    if (ended || vivado_over_) timing_said_ = false;
     // A clock nextpnr could not make as fast as it was asked for.
     for (const Clock& c : clocks_) {
-        if (c.pass) continue;
+        if (c.pass || (!ended && !c.last)) continue;
         char buf[200];
         std::snprintf(buf, sizeof buf, "Timing not met: clock '%s' at %.2f MHz, %.2f MHz asked for (slack %+.2f ns)", c.name.c_str(), c.mhz, c.wanted,
                       c.mhz > 0 && c.wanted > 0 ? 1000.0 / c.wanted - 1000.0 / c.mhz : 0.0);
@@ -583,6 +588,7 @@ bool BuildScan::timing_line(std::string_view text) {
         c.mhz = mhz;
         c.wanted = wanted;
         c.pass = verdict != "(FAIL";
+        c.last = head != "Info: ";
         c.error = head == "ERROR: ";  // (nextpnr stopped for it: not let fail)
         const auto it = std::ranges::find(clocks_, c.name, &Clock::name);
         if (it != clocks_.end()) *it = std::move(c);
@@ -627,10 +633,12 @@ bool BuildScan::timing_line(std::string_view text) {
         if (ok) {
             wns_ = f[0], tns_ = f[1], failing_ = static_cast<u32>(f[2]), whs_ = f[4];
             vivado_read_ = true;
+            vivado_over_ = false;
             outcome_changed();
             return true;
         }
     }
+    if (vivado_read_ && t.starts_with("INFO: [Common 17-206] Exiting Vivado")) vivado_over_ = true;
     if (t == "Timing constraints are not met.") {
         vivado_timing_said();
         return true;

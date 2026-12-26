@@ -116,6 +116,8 @@ bool sigrok_to_vcd(std::string zip, std::string* vcd, std::string* why) {
     int unitsize = 1, probes = 0, analogs = 0;
     std::from_chars(kv["unitsize"].data(), kv["unitsize"].data() + kv["unitsize"].size(), unitsize);
     std::from_chars(kv["total probes"].data(), kv["total probes"].data() + kv["total probes"].size(), probes);
+    if (unitsize < 1 || unitsize > 8) return *why = "unitsize " + std::to_string(unitsize) + " is not one blit reads", false;
+    if (probes > unitsize * 8) return *why = "the session's metadata says " + std::to_string(probes) + " channels, but a sample holds " + std::to_string(unitsize * 8), false;
     std::from_chars(kv["total analog"].data(), kv["total analog"].data() + kv["total analog"].size(), analogs);
     const std::string capture = kv.contains("capturefile") ? kv["capturefile"] : "logic-1";
     // The logic samples: its chunks in order (or the one file of an older session).
@@ -142,11 +144,10 @@ bool sigrok_to_vcd(std::string zip, std::string* vcd, std::string* why) {
         std::string name;
     };
     std::vector<Probe> ps_;
-    for (int k = 1; k <= std::max(probes, 64); ++k) {
+    for (int k = 1; k <= unitsize * 8; ++k) {
         const auto it = kv.find("probe" + std::to_string(k));
         if (it != kv.end()) ps_.push_back({k - 1, it->second});
     }
-    if (unitsize < 1 || unitsize > 8) return *why = "unitsize " + std::to_string(unitsize) + " is not one blit reads", false;
     // Analog channels: analogN=name, their samples in analog-1-N-M chunks.
     struct Analog {
         int ch;

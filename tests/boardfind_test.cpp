@@ -1,6 +1,7 @@
 // The board a project is for as other tools' files say it (boardfind.hpp),
 // and which of the probes plugged in goes with a board (probes_for).
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -8,7 +9,9 @@
 #include "boarddebug.hpp"
 #include "boardfind.hpp"
 #include "build.hpp"
+#include "fsio.hpp"
 #include "probes.hpp"
+#include "shell.hpp"
 
 using namespace blit;
 
@@ -102,6 +105,20 @@ int main() {
     qemu.probe.clear(), qemu.probe_kind.clear();
     qemu.debug = "qemu", qemu.chip = "Cortex-M3";
     check("a simulator wants none", board_wants_probe(qemu) ? "yes" : "no", "no");
+
+    // A probe looked for by its ids in ioreg's USB plane: both on one device.
+    setenv("SHELL", "/bin/sh", 1);
+    const std::string plane = "+-o Root  <class IORegistryEntry>\n"
+                              "  +-o Hub@01100000  <class IOUSBHostDevice>\n    | {\n    |   \"idProduct\" = 4097\n    |   \"idVendor\" = 1507\n    | }\n"
+                              "    +-o USB JTAG_serial debug unit@01110000  <class IOUSBHostDevice>\n        {\n          \"idProduct\" = 40970\n          \"idVendor\" = 12346\n        }\n"
+                              "    +-o ST-Link@01120000  <class IOUSBHostDevice>\n        {\n          \"idVendor\" = 1155\n          \"idProduct\" = 14152\n        }\n";
+    auto plugged = [&](const char* vid, const char* pid) {
+        std::string out;
+        (void)fs_run("/", "printf %s " + sh_quote(plane) + " | awk " + sh_quote(ioreg_device_awk(vid, pid)) + " && echo there || echo not there", &out);
+        return out.substr(0, out.find('\n'));
+    };
+    check("a probe plugged in, its ids in either order", plugged("0483", "3748"), "there");
+    check("another device's product alone (a hub's 4097), and one that only begins with it", plugged("303a", "1001"), "not there");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("boardfind: all passed\n");

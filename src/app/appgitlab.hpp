@@ -33,13 +33,17 @@ public:
     void mrs();
     void pipelines(i64 mr = 0);
     bool key(const SDL_KeyboardEvent& k);
+    bool browse();  // the page of the pipeline whose tab is in front (false: none is)
+    void branch_state(const std::string& root, const std::string& branch, std::function<void(const std::string&)> got);
+    void branch_open();  // the branch's pipeline's tab, else the merge requests
     std::string dump();
 
 private:
+    void glab_at(const std::string& root, std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
     void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
     void mr_diff(i64 iid, const std::string& title);
     void mr_comments(i64 iid);
-    void pipeline(i64 id, const std::string& title);
+    void pipeline(i64 id, const std::string& title, const std::string& url);
     void log(i64 job, const std::string& title);
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -53,6 +57,11 @@ private:
     std::map<i64, u64> tabs_;                          // (a pipeline's tab, by its id)
     std::map<u64, std::shared_ptr<GitlabPipeline>> pipes_;  // (by the tab's document)
     std::map<std::string, u64> logs_;
+    struct {
+        std::string root;
+        i64 id = 0;
+        std::string url;
+    } branch_;  // (the pipeline branch_state last found: 0, none)
 };
 
 }  // namespace blit

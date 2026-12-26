@@ -132,7 +132,7 @@ static void reports() {
     check("on another machine", gpurace_problems(placed("race.cu.jsonl", cuda, "src/race.cu"))[0].path, "ssh://gpu/w/src/race.cu");
 
     const std::string page = gpurace_page(r, hip.root);
-    check("the page's places", page.contains("| First | The kernel saxpy writes on stream | [race.hip:48](/p/my%20src/race.hip#L48) | [race.hip:22](/p/my%20src/race.hip#L22) |\n| Then | The CPU reads | \xE2\x80\x94 | [race.hip:40]"));
+    check("the page's places", page.contains("| First | The kernel saxpy writes on stream | [race.hip:48](</p/my src/race.hip#L48>) | [race.hip:22](</p/my src/race.hip#L22>) |\n| Then | The CPU reads | \xE2\x80\x94 | [race.hip:40]"));
     check("the page's wait", page.contains("**The missing wait:** add hipStreamSynchronize(stream) before [race.hip:49]("));
     check("the page's calls", page.contains("The CPU was in:\n\n- add\\_up, [race.hip:40]("));
 

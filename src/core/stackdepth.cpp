@@ -182,7 +182,7 @@ void StackGraph::solve() {
             }
             if (state[c] == kNew) visit(c);
             const StackFn& g = fns_[c];
-            if (!g.known && g.calls.empty()) flags |= kUnknown;
+            if (!g.known) flags |= kUnknown;
             flags |= g.flags;
             if (worst == ~0u || g.depth > best) best = g.depth, worst = c;
         }
@@ -207,6 +207,26 @@ std::vector<u32> StackGraph::callees(u32 f) const {
     std::vector<u32> out = fns_[f].calls;
     std::ranges::stable_sort(out, [&](u32 a, u32 b) { return fns_[a].depth != fns_[b].depth ? fns_[a].depth > fns_[b].depth : fns_[a].name < fns_[b].name; });
     return out;
+}
+
+std::vector<std::string> StackGraph::unbounded(u32 from) const {
+    std::vector<std::string> why;
+    if (from >= fns_.size()) return why;
+    // (Nearest first: what it calls itself, then what those call.)
+    std::vector<u32> reached{from};
+    std::vector<bool> seen(fns_.size());
+    seen[from] = true;
+    bool recursion = false;
+    for (size_t at = 0; at < reached.size() && why.size() < 3; ++at) {
+        const StackFn& f = fns_[reached[at]];
+        if (std::ranges::find(f.calls, reached[at]) != f.calls.end()) recursion = true, why.push_back("recursion in " + f.name);
+        else if (f.dynamic && !f.bounded) why.push_back("a frame of no bound in " + f.name);
+        for (const u32 c : f.calls)
+            if (!seen[c]) seen[c] = true, reached.push_back(c);
+    }
+    // (Functions that call each other: none of them by itself.)
+    if ((fns_[from].flags & kRecursive) && !recursion && why.size() < 3) why.emplace_back("recursion");
+    return why;
 }
 
 std::string StackGraph::flag_words(u8 flags) const {

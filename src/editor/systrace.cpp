@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "json.hpp"
 #include "shell.hpp"
@@ -202,6 +203,7 @@ bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, 
     std::vector<Mark> marks;
     std::unordered_map<u64, size_t> open;  // a thread's unfinished call
     std::vector<u64> order;                // threads by their first line
+    std::unordered_set<u64> known;         // (those in it)
     u64 bad = 0, lines = 0;
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
@@ -218,7 +220,7 @@ bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, 
             continue;
         }
         if (day) t = sys_time_of_day(t, clock);
-        if (std::ranges::find(order, tid) == order.end()) order.push_back(tid);
+        if (known.insert(tid).second) order.push_back(tid);
         if (line.starts_with("--- ")) {  // a signal: "--- SIGCHLD {...} ---"
             std::string_view s = line.substr(4);
             marks.push_back({tid, t, std::string(word(&s))});
@@ -273,7 +275,7 @@ bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, 
             const u64 child = to_u64(c.result);
             if (c.text.find("CLONE_THREAD") != std::string::npos) thread_of[child] = c.tid;
             else parent_of[child] = c.tid;
-            if (std::ranges::find(order, child) == order.end()) order.push_back(child);
+            if (known.insert(child).second) order.push_back(child);
         }
     }
     std::function<u64(u64, int)> proc = [&](u64 tid, int depth) -> u64 {

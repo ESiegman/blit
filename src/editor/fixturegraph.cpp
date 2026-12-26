@@ -7,6 +7,7 @@
 
 #include "amount.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -23,14 +24,12 @@ _stack = []  # (the fixtures being set up or taken down now: the time of those i
 _workers = []  # (pytest-xdist's: what each wrote)
 _total = [0]
 
-
 def _place(func):
     try:
         code = inspect.unwrap(func).__code__
         return os.path.abspath(code.co_filename), code.co_firstlineno
     except Exception:
         return "", 0
-
 
 def _entry(d):
     known = _seen.get(id(d))
@@ -44,21 +43,17 @@ def _entry(d):
         known = _seen[id(d)] = (d, e)
     return known[1]
 
-
 def _key(e):
     return "%s\n%s\n%d\n%s" % (e["name"], e["file"], e["line"], e["in"])
-
 
 def _need(e, other):
     if other is not None and other is not e and _key(other) not in e["needs"]:
         e["needs"].append(_key(other))
 
-
 def _used(item, e):
     where = item.nodeid.split("::")[0]
     e["tests"] += 1
     e["where"][where] = e["where"].get(where, 0) + 1
-
 
 def _asked(item, defs, name):
     """The fixtures of a name a test can see, the nearest last."""
@@ -72,7 +67,6 @@ def _asked(item, defs, name):
         except Exception:
             pass
     return []
-
 
 def pytest_collection_finish(session):
     _total[0] = len(session.items)
@@ -98,13 +92,11 @@ def pytest_collection_finish(session):
                     _need(e, _entry(same[-1]))
         item._blit_fixtures = met
 
-
 def _timed(e, what, began):
     took = time.perf_counter() - began
     e[what] += max(0.0, took - _stack.pop()[1])
     if _stack:
         _stack[-1][1] += took
-
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_fixture_setup(fixturedef, request):
@@ -134,17 +126,14 @@ def pytest_fixture_setup(fixturedef, request):
 
     fixturedef.addfinalizer(going_down)
 
-
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error):
     got = getattr(node, "workeroutput", {}).get("blit_fixtures")
     if got:
         _workers.append(json.loads(got))
 
-
 def _said():
     return {"tests": _total[0], "workers": 0, "fixtures": [dict(e, key=_key(e)) for d, e in _seen.values() if e["tests"]]}
-
 
 def _together(all_of_them):
     out = {"tests": 0, "workers": len(all_of_them), "fixtures": []}
@@ -163,7 +152,6 @@ def _together(all_of_them):
             if f["tests"] > have["tests"]:
                 have["tests"], have["where"] = f["tests"], f["where"]
     return out
-
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session):
@@ -205,12 +193,6 @@ std::string label(std::string_view s) {
         else out += c;
     }
     return out + (s.size() > 60 ? "\xE2\x80\xA6" : "");
-}
-
-std::string cell(std::string_view s) {  // (in a Markdown table)
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : std::string(1, c);
-    return out;
 }
 
 std::string count(u64 n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); }
@@ -361,7 +343,7 @@ DiagramPage fixture_page(const std::vector<FixtureGraph>& graphs, const std::str
             const std::string share = g.ran && all > 0 ? std::to_string(static_cast<int>(100 * f.cost() / all + 0.5)) + "%" : "";
             const std::string path = f.file.empty() ? std::string() : host + f.file;
             const std::string more = again(g, f);
-            md += "| " + (path.empty() ? "`" + cell(f.name) + "`" : "[" + cell(f.name) + "](" + path + "#L" + std::to_string(f.line) + ")") + " | " + f.scope + (f.params ? ", with parameters" : "") + " | " + std::to_string(f.tests) + " | " +
+            md += "| " + (path.empty() ? md_code_cell(f.name) : md_line_link(md_escape(f.name), path, f.line)) + " | " + f.scope + (f.params ? ", with parameters" : "") + " | " + std::to_string(f.tests) + " | " +
                   (g.ran ? std::to_string(f.setups) : "") + " | " + (f.setups ? time_text(f.setup * 1e9) : "") + " | " + (f.setups ? time_text(f.teardown * 1e9) : "") + " | " + share + " |\n";
             if (!more.empty()) advice += "- **" + f.name + "** was " + more + ".\n";
             if (!drawn[i]) continue;

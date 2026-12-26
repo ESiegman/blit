@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "amdtools.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -366,6 +367,7 @@ bool read_cuda_focus(std::string_view said, CudaFocus* out) {
 }
 
 std::span<const GpuDebugger> gpu_debuggers() {
+    static const std::string kRocgdb = "${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(" + rocm_newest_command("/bin/rocgdb") + ")";
     static const std::vector<GpuDebugger> kAll = {
         {
             .name = "rocgdb",
@@ -374,7 +376,7 @@ std::span<const GpuDebugger> gpu_debuggers() {
             .mark = "AMDGPU Wave",
             .words = {},
             .prepare = rocm_prepare,
-            .places = "${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1)",
+            .places = kRocgdb,
             .arguments = nothing,
             .needs = {},
             .waves = {"info threads"},

@@ -158,7 +158,7 @@ struct ServiceReady {
     int port = 0;         // something listens on it, on the machine the service runs on
     std::string url;      // it answers (with less than 400)
     std::string command;  // it exits with 0 (a line for sh, in the folder)
-    std::string output;   // a line of what the service prints matches (match.hpp's Regex)
+    std::string output;   // a line of what the service prints matches (commonregex.hpp)
     std::string file;     // it is there (a socket, a pid file), from the folder
     u32 timeout_s = 60;   // the longest that a task waits for it
     bool any() const { return port || !url.empty() || !command.empty() || !output.empty() || !file.empty(); }
@@ -178,7 +178,8 @@ struct BuildTask {
     std::string elf(const std::string& root) const { return path_in(root, board.elf.empty() ? program : board.elf); }
     std::string args;              // as one line, as a shell splits it
     std::string matlab;            // a MATLAB run configuration's statement (`program` its matlab): F5 and Record use MATLAB's own
-    std::string python;            // a Python program's or module's: the words that run the project's Python (Builds::python_put), for a shell on its machine; "" python3
+    std::string python;            // a Python program's or module's: the words that run the project's Python (Builds::python_put), for a shell on its machine; "" python3.
+                                   // (A finder's task: those `cmd` runs it with, for with_python to change.)
     std::vector<std::string> env;  // "NAME=value" (a run configuration's: its own, then the environment chosen's)
     std::vector<std::string> own_env;  // (a run configuration's own, before the environment chosen)
     std::string before;           // a task of the Build tab's to run first (its name)
@@ -339,10 +340,15 @@ struct RunEnvironments {
 inline constexpr const char* kCaptures = "captures";  // where captures go (fsio.hpp's project_state)
 inline constexpr const char* kGpuDumps = "gpu-dumps";  // where rocr-debug-agent's dumps go ("capture": "rocm"; project_state's)
 inline constexpr const char* kGpuDumpWord = "blit-gpu-dump";  // (the run's word before its dump's file)
+// A command that starts with the Python `was` (after any variables it is
+// given), with `now` in its place; any other, as it is.
+std::string with_python(const std::string& cmd, const std::string& was, const std::string& now);
+
 // The file a run's rocr-debug-agent writes its dump to, as its command
 // says ("capture": "rocm"'s, or ROCM_DEBUG_AGENT_OPTIONS's --output=FILE;
 // a whole path, or from where it ran); "" when none.
-std::string gpu_dump_of(std::string_view cmd);
+// `preset`: whether it is the preset's, whose program's pid is beside it.
+std::string gpu_dump_of(std::string_view cmd, bool* preset = nullptr);
 // A run configuration in an environment (null: none): its env, its own and
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).

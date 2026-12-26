@@ -22,7 +22,7 @@ struct EditorConfig {
     int crlf = -1;                     // end_of_line: 1 crlf, 0 lf (cr is taken as lf)
     int trim_trailing = -1;            // trim_trailing_whitespace
     int final_newline = -1;            // insert_final_newline
-    int max_line_length = -1;
+    int max_line_length = -1;          // 0: "off", lines as long as they like
     // Where each that was given came from: "PATH:LINE", by property name.
     std::vector<std::pair<std::string, std::string>> from;
     bool any() const { return !from.empty(); }

@@ -41,6 +41,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if BLIT_HAVE_RSVG
@@ -240,7 +241,8 @@ bool decode_apng_frame(const Apng& a, const Apng::Frame& f, Pixels* p) {
 }
 
 // The frames laid on the canvas one after another; each, whole as it is
-// shown, handed to `show` (straight colours, not yet multiplied by alpha).
+// shown, handed to `show` (straight colours, not yet multiplied by alpha),
+// which says false when it needs no more of them.
 template <class Show>
 bool play_apng(const Apng& a, int w, int h, Show&& show) {
     std::vector<uint8_t> canvas(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0), before;
@@ -250,7 +252,7 @@ bool play_apng(const Apng& a, int w, int h, Show&& show) {
         // nothing of it is drawn, nor cleared after it.)
         const bool inside = static_cast<uint64_t>(f.x) + f.w <= static_cast<uint64_t>(w) && static_cast<uint64_t>(f.y) + f.h <= static_cast<uint64_t>(h);
         if (!inside) {
-            show(i, canvas.data(), f.ms);
+            if (!show(i, canvas.data(), f.ms)) return true;
             continue;
         }
         Pixels p;
@@ -271,7 +273,7 @@ bool play_apng(const Apng& a, int w, int h, Show&& show) {
                 }
             }
         }
-        show(i, canvas.data(), f.ms);
+        if (!show(i, canvas.data(), f.ms)) return true;
         if (f.dispose == 1) {
             for (uint32_t y = 0; y < f.h; ++y)
                 std::memset(canvas.data() + ((static_cast<size_t>(f.y) + y) * static_cast<size_t>(w) + f.x) * 4, 0, static_cast<size_t>(f.w) * 4);
@@ -392,6 +394,34 @@ int gif_read(GifFileType* g, GifByteType* buf, int n) {
     return static_cast<int>(k);
 }
 
+// The images in it, counted by its blocks with none of them decoded, and
+// where the first one ends (0: there is no whole one).
+int gif_images(const uint8_t* b, size_t size, size_t* first_end) {
+    *first_end = 0;
+    if (size < 13) return 0;
+    const auto colours = [](uint8_t flags) { return flags & 0x80 ? size_t{3} << ((flags & 7) + 1) : size_t{0}; };
+    size_t at = 13 + colours(b[10]);
+    // (Data in blocks of up to 255 bytes, each after its length, up to an empty one.)
+    const auto blocks = [&] {
+        while (at < size && b[at]) at += size_t{b[at]} + 1;
+        return at < size ? (++at, true) : false;
+    };
+    int n = 0;
+    while (at < size) {
+        if (b[at] == 0x21) {  // an extension: what it is, then its data
+            at += 2;
+            if (!blocks()) break;
+        } else if (b[at] == 0x2C && at + 10 < size) {  // an image: its place and size, its colours, how it is coded, its data
+            at += 10 + colours(b[at + 9]) + 1;
+            if (!blocks()) break;
+            if (n++ == 0) *first_end = at;
+        } else {
+            break;
+        }
+    }
+    return n;
+}
+
 GifFileType* open_gif(GifSource* src) {
     int e = 0;
     GifFileType* g = DGifOpen(src, gif_read, &e);
@@ -418,7 +448,8 @@ int gif_loops(const GifFileType* g) {
 }
 
 // The frames laid on the canvas one after another, as GIF's disposal says,
-// each handed whole to `show` (straight colours).
+// each handed whole to `show` (straight colours), which says false when it
+// needs no more of them.
 template <class Show>
 void play_gif(GifFileType* g, Show&& show) {
     const int w = g->SWidth, h = g->SHeight;
@@ -445,7 +476,7 @@ void play_gif(GifFileType* g, Show&& show) {
         }
         // (As browsers do: a frame said to show for 10 ms or less shows for 100.)
         const int ms = gcb.DelayTime * 10;
-        show(i, canvas.data(), ms <= 10 ? 100 : ms);
+        if (!show(i, canvas.data(), ms <= 10 ? 100 : ms)) return;
         if (gcb.DisposalMode == DISPOSE_BACKGROUND) {
             for (int y = std::max(0, fy); y < std::min(h, fy + fh); ++y)
                 for (int x = std::max(0, fx); x < std::min(w, fx + fw); ++x) std::memset(canvas.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4, 0, 4);
@@ -453,6 +484,23 @@ void play_gif(GifFileType* g, Show&& show) {
             canvas.swap(before);
         }
     }
+}
+
+// ---------------------------------------------------------------- WebP
+
+// How many frames it has, and the canvas they are laid on, from its headers:
+// nothing is decoded, nor room made for it. (0 by 0: not a WebP picture.)
+int webp_frames(const WebPData& d, int* w, int* h) {
+    *w = *h = 0;
+    int frames = 0;
+    if (WebPDemuxer* dmx = WebPDemux(&d)) {
+        frames = static_cast<int>(WebPDemuxGetI(dmx, WEBP_FF_FRAME_COUNT));
+        *w = static_cast<int>(WebPDemuxGetI(dmx, WEBP_FF_CANVAS_WIDTH)), *h = static_cast<int>(WebPDemuxGetI(dmx, WEBP_FF_CANVAS_HEIGHT));
+        WebPDemuxDelete(dmx);
+    }
+    // (One picture: what its own header says, which is what is decoded.)
+    if (frames < 2 && !WebPGetInfo(d.bytes, d.size, w, h)) *w = *h = 0;
+    return frames;
 }
 
 // ---------------------------------------------------------------- what kind
@@ -727,6 +775,7 @@ int blit_picture_read(const void* data, size_t size, int max_side, BlitPicture* 
                 bool got = false;
                 play_apng(a, w, h, [&](size_t i, const uint8_t* canvas, int) {
                     if (i == 0) p.px.assign(canvas, canvas + static_cast<size_t>(w) * static_cast<size_t>(h) * 4), got = true;
+                    return false;
                 });
                 if (got) return hand_out(p, max_side, "PNG", static_cast<int>(a.frames.size()), out, err, err_size);
                 break;
@@ -740,14 +789,18 @@ int blit_picture_read(const void* data, size_t size, int max_side, BlitPicture* 
             say(err, err_size, "the picture could not be read");
             return 0;
         case kGif: {
-            GifSource src{b, size, 0};
+            // (giflib decodes every image it is given: it is given up to the first's end.)
+            size_t first_end = 0;
+            const int images = gif_images(b, size, &first_end);
+            GifSource src{b, images ? first_end : size, 0};
             GifFileType* g = open_gif(&src);
             if (!g) break;
             p.w = g->SWidth, p.h = g->SHeight;
-            const int frames = g->ImageCount;
+            const int frames = images ? images : g->ImageCount;
             if (!too_many(p.w, p.h) && frames > 0) {
                 play_gif(g, [&](int i, const uint8_t* canvas, int) {
                     if (i == 0) p.px.assign(canvas, canvas + static_cast<size_t>(p.w) * static_cast<size_t>(p.h) * 4);
+                    return false;
                 });
             }
             int e = 0;
@@ -757,11 +810,10 @@ int blit_picture_read(const void* data, size_t size, int max_side, BlitPicture* 
         }
         case kWebp: {
             WebPData wd{b, size};
-            WebPDemuxer* dmx = WebPDemux(&wd);
-            const int frames = dmx ? static_cast<int>(WebPDemuxGetI(dmx, WEBP_FF_FRAME_COUNT)) : 0;
-            if (dmx) WebPDemuxDelete(dmx);
             int w = 0, h = 0;
+            const int frames = webp_frames(wd, &w, &h);
             uint8_t* rgba = nullptr;
+            if (too_many(w, h)) break;  // (before a decoder makes room for them)
             if (frames > 1) {  // (its first frame, as it is first shown)
                 WebPAnimDecoderOptions o;
                 WebPAnimDecoderOptionsInit(&o);
@@ -848,7 +900,7 @@ int blit_frames_read(const void* data, size_t size, int max_side, size_t max_byt
             fw = static_cast<int>(be32(a.ihdr.data())), fh = static_cast<int>(be32(a.ihdr.data() + 4));
             count = static_cast<int>(a.frames.size());
             if (too_many(fw, fh) || !make(static_cast<int>(a.loops))) return 0;
-            play_apng(a, fw, fh, [&](size_t i, const uint8_t* canvas, int ms) { put(static_cast<int>(i), canvas, ms); });
+            play_apng(a, fw, fh, [&](size_t i, const uint8_t* canvas, int ms) { return put(static_cast<int>(i), canvas, ms), true; });
             return 1;
         }
         case kGif: {
@@ -857,13 +909,14 @@ int blit_frames_read(const void* data, size_t size, int max_side, size_t max_byt
             if (!g) return 0;
             fw = g->SWidth, fh = g->SHeight, count = g->ImageCount;
             const bool ok = count >= 2 && !too_many(fw, fh) && make(gif_loops(g));
-            if (ok) play_gif(g, [&](int i, const uint8_t* canvas, int ms) { put(i, canvas, ms); });
+            if (ok) play_gif(g, [&](int i, const uint8_t* canvas, int ms) { return put(i, canvas, ms), true; });
             int e = 0;
             DGifCloseFile(g, &e);
             return ok;
         }
         case kWebp: {
             WebPData wd{b, size};
+            if (webp_frames(wd, &fw, &fh) < 2 || too_many(fw, fh)) return 0;
             WebPAnimDecoderOptions o;
             WebPAnimDecoderOptionsInit(&o);
             o.color_mode = MODE_RGBA;
@@ -901,7 +954,7 @@ void blit_frames_free(BlitFrames* f) {
 // curl, in a process of its own: what it writes is the answer, what it says
 // on its error stream why there is none. (blit keeps what it fetches; curl
 // keeps nothing.)
-int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size) {
+int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, int (*stopped)(void*), void* with, char** data, size_t* size, char* err, size_t err_size) {
     *data = nullptr;
     *size = 0;
     const std::string_view u = url ? url : "";
@@ -917,7 +970,8 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
             got.append(part);
             return got.size() <= max_bytes;
         },
-        &said);
+        &said, [&] { return stopped && stopped(with); });
+    if (stopped && stopped(with)) return say(err, err_size, "stopped"), 0;
     if (rc == -1) return say(err, err_size, "cannot run curl to fetch it"), 0;
     if (rc == -2) return say(err, err_size, "the server took too long"), 0;
     if (rc == -3 || rc == 63) return say(err, err_size, "it is too large"), 0;
@@ -946,9 +1000,9 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
 // word boxes for the text and where it is, and pdftohtml's XML for the
 // links and the outline. The document's bytes are written to a file of
 // blit's own for them (0600, in $XDG_RUNTIME_DIR, else $TMPDIR or /tmp),
-// taken away when it is closed. The text of all its pages is read in one
-// run the first time a page's text is wanted without where it is (to find
-// in it, or for the document library), and kept while it is open. What
+// taken away when it is closed. A page's text wanted without where it is (to
+// find in it, or for the document library) is read with that of the pages
+// beside it, some at a time, and kept while it is open. What
 // they do not say: where on its page a link or an outline entry goes (its
 // page's top), and where each character of a word is (its share of the
 // word's box, as wide as Helvetica has it). A locked document's password is given them on their command line.
@@ -958,15 +1012,17 @@ struct BlitPdf {
     std::string password;  // (the one that opened it)
     int locked = 0, pages = 0;
     std::vector<std::pair<double, double>> sizes;  // (as shown: turned, if the page says so)
-    std::vector<std::string> text;                 // every page's, once read
-    bool text_read = false;
+    std::vector<std::string> text;                 // each page's, once read
+    std::vector<char> text_read;                   // (which are)
+    int text_run = 16;                             // how many pages the next run reads
+    double text_page_ms = 0;                       // (how long the last one took for each)
     int (*stopped)(void*) = nullptr;  // (blit_pdf_stop_when)
     void* stopped_with = nullptr;
 };
 
 namespace {
 
-constexpr int kQuick = 60'000, kLong = 1'800'000;  // (ms: a page; the whole document)
+constexpr int kQuick = 60'000, kLong = 1'800'000;  // (ms: a page; some pages' text)
 
 std::string temp_dir() {
     for (const char* v : {"XDG_RUNTIME_DIR", "TMPDIR"})
@@ -998,6 +1054,7 @@ bool write_temp(const void* data, size_t size, std::string* path) {
 // One of poppler's programs on the document: its name, then the password
 // (if one opened it), then `words`, "FILE" in them standing for the file.
 int pdf_tool(const BlitPdf* pdf, const std::string& password, std::initializer_list<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said = nullptr) {
+    if (pdf->stopped && pdf->stopped(pdf->stopped_with)) return -3;
     std::vector<std::string> argv;
     for (const std::string& w : words) {
         argv.push_back(w == "FILE" ? pdf->file : w);
@@ -1146,24 +1203,39 @@ std::string text_of(const Laid& l) {
     return t;
 }
 
-// Every page's text, in one run of pdftotext (once; again if it was stopped).
-void read_all(BlitPdf* pdf) {
-    if (pdf->text_read) return;
-    pdf->text_read = true;
-    pdf->text.assign(static_cast<size_t>(pdf->pages), {});
+// A page's text, read with the pages after it (or, those read already, the
+// ones before it): as many in one run of pdftotext as take it about a third
+// of a second, or more where most of a run is opening the document.
+void read_some(BlitPdf* pdf, int wanted) {
+    const size_t pages = static_cast<size_t>(pdf->pages), at = static_cast<size_t>(wanted);
+    if (pdf->text_read.empty()) pdf->text_read.assign(pages, 0), pdf->text.assign(pages, {});
+    if (pdf->text_read[at]) return;
+    size_t first = at, past = at + 1;
+    const size_t run = static_cast<size_t>(pdf->text_run);
+    while (past < pages && past - first < run && !pdf->text_read[past]) ++past;
+    if (past == at + 1)
+        while (first > 0 && past - first < run && !pdf->text_read[first - 1]) --first;
     std::string buf;
-    size_t page = 0;
-    const int rc = pdf_tool(pdf, pdf->password, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "FILE", "-"}, kLong, [&](std::string_view part) {
+    size_t page = first;
+    timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    const int rc = pdf_tool(pdf, pdf->password, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "-f", std::to_string(first + 1), "-l", std::to_string(past), "FILE", "-"}, kLong, [&](std::string_view part) {
         buf.append(part);
         for (size_t end; (end = buf.find("</page>")) != std::string::npos;) {
             const size_t start = buf.find("<page ");
-            if (page < pdf->text.size() && start < end) pdf->text[page] = text_of(lay(std::string_view(buf).substr(start, end - start)));
+            if (page < pages && start < end) pdf->text[page] = text_of(lay(std::string_view(buf).substr(start, end - start)));
             ++page;
             buf.erase(0, end + 7);
         }
         return true;
     });
-    if (rc == -3) pdf->text_read = false;
+    if (rc == -3) return;  // (stopped: read again when next wanted)
+    std::fill(pdf->text_read.begin() + static_cast<ptrdiff_t>(first), pdf->text_read.begin() + static_cast<ptrdiff_t>(past), 1);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    const double ms = static_cast<double>(t1.tv_sec - t0.tv_sec) * 1e3 + static_cast<double>(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    const double each = ms / static_cast<double>(past - first), before = std::exchange(pdf->text_page_ms, each);
+    if (ms < 250 || before == 0 || each < before * 0.75) pdf->text_run = std::min(pdf->text_run * 2, 1 << 20);
+    else if (ms > 500 && each < before * 1.25) pdf->text_run = std::max(pdf->text_run / 2, 1);
 }
 
 }  // namespace
@@ -1268,7 +1340,7 @@ int blit_pdf_text(BlitPdf* pdf, int page, int boxes, BlitPdfText* out) {
     Laid laid;
     std::string text;
     if (!boxes) {
-        read_all(pdf);
+        read_some(pdf, page);
         text = pdf->text[static_cast<size_t>(page)];
     } else {
         const std::string p = std::to_string(page + 1);

@@ -172,7 +172,8 @@ src/syntax/grammars.*       fetching and building tree-sitter grammars
 src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions; sql/: SQL; http/: network requests), with their queries
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
-src/base/match.*            Lua-pattern and regex matchers for query predicates
+src/base/match.*            Lua patterns, for query predicates and a build's output
+src/core/commonregex.*      regular expressions as most tools write them, run by Vim's engine (src/agentcore/regex.*)
 src/view/grid.*             visible text -> cell grid
 src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws
@@ -658,6 +659,13 @@ Delete and Vim's commands take it whole. It takes the cells Unicode's
 widths say: an accent none (drawn over its letter, lifted clear of a
 capital), an emoji two.
 
+The tables behind that, in `src/base/utf8.hpp`, are written by
+`.github/ci/unicode_tables.py` from Unicode's own files (`--check` says
+whether they still match; CI's `unicode` workflow runs it when they
+change). For a new Unicode version, follow the steps at the top of that
+script. The rules that are code are held against the tables by the test
+`unicodetables`.
+
 Emoji come from the system's colour font: Apple Color Emoji on a Mac, the
 one fontconfig names for emoji elsewhere (such as Noto Color Emoji). Past
 U+1F000 the colour font is asked first; an older pictograph (a heart, an
@@ -1071,6 +1079,11 @@ come through a socket that only the owner can open (`runner/serve.py`), not
 through sudo. On Linux the services cannot see `/home` or `/mnt`, and
 containers are rootless Podman. On the Mac the tools are Homebrew's,
 installed by hand: the jobs install nothing there.
+
+The last step of each job there stops what it left running, for a
+cancelled one too (`.github/ci/leftovers.py`): the account's programs
+started in the job's own folders, and its containers. Tests started by hand
+run on.
 
 A fork's pull request can change the workflow it runs, so the machine looks
 at each job itself before it starts (`runner/job-started.sh`, which root

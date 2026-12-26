@@ -33,10 +33,6 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
 // diagram has no style lines) as they are.
 std::string diagram_lit(std::string_view source, const std::string& id, const std::string& fill, const std::string& stroke);
 
-// A picture painted clear around what is drawn put over the palette's
-// background (a picture tab would show a checkerboard through it).
-void diagram_opaque(RasterImage& img, const DiagramPalette& pal);
-
 // "#rrggbb".
 std::string diagram_hex(DiagramColour c);
 

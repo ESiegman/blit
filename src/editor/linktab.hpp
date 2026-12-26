@@ -100,7 +100,7 @@ public:
     // copied when they have changed since *gen (brought up to date): false
     // if they have not.
     bool has_clock() const { return spec_.plan.defmt || swo(); }
-    bool clock_pairs(u64* gen, std::vector<TimePair>* out);
+    bool clock_pairs(u64* gen, std::vector<TimePair>* out, bool* ticks);
     std::string swo_report(const std::function<std::string(u32)>& function_of);
     void swo_clear();
     // SystemView's channel: its packets kept (the tab shows how many have

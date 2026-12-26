@@ -55,6 +55,9 @@ std::string remote_prefix(std::string_view host);
 // svd): one that is not whole is from the project's folder, and a whole one
 // in a project on another machine is a path there.
 std::string path_in(const std::string& root, const std::string& path);
+// A path typed into a box: a whole one as it is (here, or "ssh://HOST/..."),
+// else from the folder.
+std::string typed_path(const std::string& root, const std::string& typed);
 // A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
 // the host ssh is given, and the port ("" for ssh's own), ssh -p's.
 void host_port(const std::string& written, std::string* host, std::string* port);
@@ -392,9 +395,10 @@ public:
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id);
     // (stopped: asked as it waits, a search no longer wanted, which the agent
     // is told to stop (kCancel, agent 13): false at once. gone: false is
-    // because that walk, one of the last few, is no longer kept there.)
+    // because that walk, one of the last few, is no longer kept there.
+    // too_big: how many files it passed over as larger than most_bytes.)
     bool grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
-              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {}, bool* gone = nullptr);
+              std::vector<u32>* hit_files, bool* capped, u64* too_big, const std::function<bool()>& stopped = {}, bool* gone = nullptr);
 
     // A program, run in `cwd` there.
     // (rows and cols: on a pseudo-terminal of that size there; its output and

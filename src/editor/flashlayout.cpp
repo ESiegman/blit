@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 
+#include "mdtext.hpp"
 #include "memmap.hpp"
 #include "strutil.hpp"
 
@@ -229,11 +230,6 @@ Text drawn(const FlashLayout& l, const std::vector<FlashIssue>& issues) {
     return t;
 }
 
-std::string cell(std::string s) {
-    for (size_t at = s.find('|'); at != std::string::npos; at = s.find('|', at + 2)) s.insert(at, "\\");
-    return s;
-}
-
 }  // namespace
 
 std::string flash_memmap(const FlashLayout& l, const std::vector<FlashIssue>& issues) { return drawn(l, issues).text; }
@@ -242,7 +238,7 @@ DiagramPage flash_page(const std::vector<FlashLayout>& all, int full, const std:
     DiagramPage page;
     page.title = "Flash layout";
     auto from_root = [&](const std::string& p) { return !root.empty() && p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
-    auto link = [&](const std::string& name, const std::string& file, u32 line) { return file.empty() ? cell(name) : "[" + cell(name) + "](" + file + (line ? "#L" + std::to_string(line) : "") + ")"; };
+    auto link = [&](const std::string& name, const std::string& file, u32 line) { return file.empty() ? md_escape(name) : md_line_link(md_escape(name), file, line); };
     size_t errors = 0, warnings = 0;
     for (const FlashLayout& l : all) {
         const std::vector<FlashIssue> issues = flash_check(l, full);
@@ -273,12 +269,12 @@ DiagramPage flash_page(const std::vector<FlashLayout>& all, int full, const std:
         if (!l.pieces.empty()) {
             d += "| Written | From | To | Size | File | |\n|---|---|---|---|---|---|\n";
             for (const FlashPiece& p : l.pieces)
-                d += "| " + link(p.name, p.file, p.line) + " | " + mem_hex(p.at) + " | " + (p.size ? mem_hex(end_of(p.at, p.size) - 1) : "") + " | " + mem_words(p.size) + " | " + cell(from_root(p.path)) + " | " + cell(p.what) + " |\n";
+                d += "| " + link(p.name, p.file, p.line) + " | " + mem_hex(p.at) + " | " + (p.size ? mem_hex(end_of(p.at, p.size) - 1) : "") + " | " + mem_words(p.size) + " | " + md_escape(from_root(p.path)) + " | " + md_escape(p.what) + " |\n";
             d += "\n";
         }
         if (!l.slots.empty()) {
             d += "| Partition | From | To | Size | |\n|---|---|---|---|---|\n";
-            for (const FlashSlot& s : l.slots) d += "| " + link(s.name, s.file, s.line) + " | " + mem_hex(s.at) + " | " + mem_hex(end_of(s.at, std::max<u64>(s.size, 1)) - 1) + " | " + mem_words(s.size) + " | " + cell(s.what) + " |\n";
+            for (const FlashSlot& s : l.slots) d += "| " + link(s.name, s.file, s.line) + " | " + mem_hex(s.at) + " | " + mem_hex(end_of(s.at, std::max<u64>(s.size, 1)) - 1) + " | " + mem_words(s.size) + " | " + md_escape(s.what) + " |\n";
             d += "\n";
         }
         if (!l.regions.empty()) {

@@ -10,6 +10,7 @@
 #include "escapes.hpp"
 #include "graphfold.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "shell.hpp"
 #include "traceview.hpp"
 
@@ -77,12 +78,6 @@ double pcie_lane(u32 gen) {
 constexpr std::pair<std::string_view, const char*> kPaths[] = {
     {"PIX", "PCIe through one switch"}, {"PXB", "PCIe through several switches"}, {"PHB", "PCIe through the CPU"}, {"NODE", "PCIe through the CPU"}, {"SYS", "PCIe between CPU sockets"},
 };
-
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : std::string(1, c);
-    return out;
-}
 
 }  // namespace
 
@@ -465,7 +460,7 @@ DiagramPage gpu_traffic_page(const TraceIndex& ix, const GpuTraffic& t, u64 tab,
         md += "| From | To | Link | One way | Sent | Copies | Busy | While busy | Peak | Largest |\n|---|---|---|--:|--:|--:|--:|--:|--:|--:|\n";
         for (const GpuPairSent& f : flows) {
             const GpuTraffic::Link* l = t.link(f.from, f.to);
-            md += "| " + cell(t.gpus[f.from].label) + " | " + cell(t.gpus[f.to].label) + " | " + (l ? cell(l->text()) : "not known") + " | " + (l && l->gbps > 0 ? rate_text(l->gbps) : "") + " | " + (f.bytes ? bytes_text(f.bytes) : "") + " | " + std::to_string(f.copies) + " | " +
+            md += "| " + md_escape(t.gpus[f.from].label) + " | " + md_escape(t.gpus[f.to].label) + " | " + (l ? md_escape(l->text()) : "not known") + " | " + (l && l->gbps > 0 ? rate_text(l->gbps) : "") + " | " + (f.bytes ? bytes_text(f.bytes) : "") + " | " + std::to_string(f.copies) + " | " +
                   share(f.busy / length) + " | " + (f.bytes ? rate_text(f.mean()) + of_link(l, f.mean()) : "") + " | " + (f.bytes ? rate_text(f.peak) + of_link(l, f.peak) : "") + " | " + (f.bytes ? bytes_text(t.copies[f.largest].bytes) : "") + " |\n";
         }
         md += "\n";
@@ -486,7 +481,7 @@ DiagramPage gpu_traffic_page(const TraceIndex& ix, const GpuTraffic& t, u64 tab,
             if (static_cast<double>(at) < a || static_cast<double>(at) >= b) continue;
             sum += v, peak = std::max(peak, v), ++n;
         }
-        if (n) rows += "| " + cell(t.gpus[c.gpu].label) + " | " + cell(c.name) + " | " + figure(sum / static_cast<double>(n)) + " | " + figure(peak) + " |\n";
+        if (n) rows += "| " + md_escape(t.gpus[c.gpu].label) + " | " + md_escape(c.name) + " | " + figure(sum / static_cast<double>(n)) + " | " + figure(peak) + " |\n";
     }
     if (!rows.empty()) md += "## The links' own counters\n\nAll that went over them, what kernels sent themselves with it, in the unit each is recorded in.\n\n| GPU | Counter | Mean | Peak |\n|---|---|--:|--:|\n" + rows + "\n";
     else md += "A collective whose kernels read another GPU's memory themselves (NCCL's and RCCL's, on one machine) makes no copies: only a link's own counters show it, and this trace has none (nsys profile --gpu-metrics-devices=all, or rocprof-sys with its XGMI metrics).\n";

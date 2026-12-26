@@ -122,7 +122,8 @@ bool topology_read(std::string_view text, Topology* out, std::string* why) {
         }
         if (line.starts_with("node/node")) {  // "node/node0/cpulist:0-31"
             const size_t colon = line.find(':');
-            if (colon != std::string_view::npos) t.nodes.push_back(cpu_list(line.substr(colon + 1)));
+            if (colon == std::string_view::npos) continue;
+            if (std::vector<u32> of = cpu_list(line.substr(colon + 1)); !of.empty()) t.nodes[static_cast<u32>(num(line.substr(9, line.find('/', 9) - 9)))] = std::move(of);
             continue;
         }
         if (line.starts_with("machdep.") || line.starts_with("hw.")) {  // a Mac's sysctl: "hw.perflevel0.name: Performance"
@@ -142,15 +143,15 @@ bool topology_read(std::string_view text, Topology* out, std::string* why) {
     std::set<std::tuple<u32, std::string, std::string>> seen;
     for (const auto& [key, x] : idx) {
         if (!x.level || !seen.insert({x.level, x.type, x.shared}).second) continue;
-        t.caches.push_back({x.level, x.type, x.bytes, cpu_list(x.shared)});
+        if (std::vector<u32> of = cpu_list(x.shared); !of.empty()) t.caches.push_back({x.level, x.type, x.bytes, std::move(of)});  // (none: the output was cut off before them)
     }
     std::ranges::stable_sort(t.caches, [](const TopoCache& a, const TopoCache& b) {
         return a.level != b.level ? a.level > b.level : a.cpus.front() != b.cpus.front() ? a.cpus.front() < b.cpus.front() : a.type < b.type;
     });
-    for (std::vector<u32>& n : t.nodes)
-        for (u32 c : n)
+    for (const auto& [n, of] : t.nodes)
+        for (u32 c : of)
             for (TopoCpu& tc : t.cpus)
-                if (tc.id == c) tc.node = static_cast<u32>(&n - t.nodes.data());
+                if (tc.id == c) tc.node = n;
     for (const auto& [lv, kv] : mac) {
         if (lv.empty()) continue;
         Topology::Level l;
@@ -280,7 +281,7 @@ std::string topology_text(const Topology& t, const Profile* p) {
     }
     if (t.nodes.size() > 1) {
         out += "\nNUMA nodes:";
-        for (size_t i = 0; i < t.nodes.size(); ++i) out += " " + std::to_string(i) + " (CPUs " + list_text(t.nodes[i]) + ")";
+        for (const auto& [n, of] : t.nodes) out += " " + std::to_string(n) + " (CPUs " + list_text(of) + ")";
         out += "\n";
     }
     if (groups.size() > 1 && most != least) {

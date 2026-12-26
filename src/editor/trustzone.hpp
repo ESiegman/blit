@@ -51,6 +51,9 @@ struct TzReport {
 bool tz_is_secure(const Elf& e);
 // The SAU's set-up from a CMSIS partition header's text: false when it has none.
 bool tz_sau(std::string_view header, TzReport* out);
+// Whether `lo` up to `hi` (not in it) lies in the enabled regions that are
+// non-secure callable, or in those that are not: in one, or in several that adjoin.
+bool tz_covered(const TzReport& r, u64 lo, u64 hi, bool nsc);
 // The two checked (ns null: the secure one alone); the header's SAU too
 // when it has one.
 TzReport tz_check(const Elf& secure, const Elf* ns, std::string_view header);

@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <map>
+#include <unordered_map>
 
 namespace blit {
 
@@ -109,8 +110,10 @@ std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string&
     if (cur) head += " \xC2\xB7 stopped: " + std::string(words.wave) + " " + name(*cur) + " at " + where(*cur) + " (" + unit(*cur) + ")";
     add(head, cur ? cur->thread : 0);
     // (A filter with a colon is a dispatch's id, "1:1:2:"; else part of a work-group's and wave's name.)
+    // (One typed without its last colon has it put there: 1:1:1 is not 1:1:10.)
     const bool by_dispatch = filter.find(':') != std::string::npos;
-    if (!filter.empty()) add(by_dispatch ? "only " + std::string(words.dispatch) + " " + filter.substr(0, filter.size() - (filter.ends_with(':') ? 1 : 0)) + "'s " + std::string(words.waves) + " (/ and nothing: all)"
+    const std::string only = by_dispatch && !filter.ends_with(':') ? filter + ":" : filter;
+    if (!filter.empty()) add(by_dispatch ? "only " + std::string(words.dispatch) + " " + only.substr(0, only.size() - 1) + "'s " + std::string(words.waves) + " (/ and nothing: all)"
                                          : "only the " + std::string(words.waves) + " with \"" + filter + "\" in their " + std::string(words.group), 0);
     // Groups: (dispatch, kernel), then their places, in the order they came, the current one's first.
     struct Place {
@@ -124,7 +127,7 @@ std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string&
     };
     std::vector<Group> groups;
     for (const GpuWave& g : waves) {
-        if (!filter.empty() && (by_dispatch ? !(g.id + ":").starts_with(filter) : name(g).find(filter) == std::string::npos)) continue;
+        if (!filter.empty() && (by_dispatch ? !(g.id + ":").starts_with(only) : name(g).find(filter) == std::string::npos)) continue;
         auto it = std::ranges::find_if(groups, [&](const Group& x) { return x.dispatch == g.dispatch && x.kernel == g.kernel; });
         if (it == groups.end()) groups.push_back({g.dispatch, g.kernel, {}, 0}), it = groups.end() - 1;
         const std::string w = where(g);
@@ -246,6 +249,7 @@ GpuVectorRegs read_vector_registers(std::string_view text) {
 
 std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text) {
     std::vector<GpuDumpWave> out;
+    std::unordered_map<std::string, size_t> by_name;  // (where each is in out)
     GpuDumpWave* w = nullptr;
     std::string file;  // (the disassembly's current source file)
     bool at_pc = false;
@@ -263,14 +267,10 @@ std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text) {
             if (const size_t lt = line.find('<'), gt = line.find(">,"); lt != std::string_view::npos && gt != std::string_view::npos && gt > lt) g.kernel = std::string(line.substr(lt + 1, gt - lt - 1));
             if (const size_t r = line.find("reason: "); r != std::string_view::npos) g.reason = std::string(line.substr(r + 8, line.find(')', r) - r - 8));
             // (A wave written again: the later block in the earlier's place.)
-            const auto same = std::ranges::find_if(out, [&](const GpuDumpWave& x) { return x.name == g.name; });
-            if (same != out.end()) {
-                *same = std::move(g);
-                w = &*same;
-            } else {
-                out.push_back(std::move(g));
-                w = &out.back();
-            }
+            const auto [it, fresh] = by_name.try_emplace(g.name, out.size());
+            if (fresh) out.emplace_back();
+            w = &out[it->second];
+            *w = std::move(g);
             file.clear();
             at_pc = false;
             w->text = std::string(line) + "\n";

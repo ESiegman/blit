@@ -17,6 +17,7 @@
 
 namespace blit {
 
+class BleEnding;  // (bleending.hpp)
 struct SerialConfig;
 struct SerialPortId;
 struct SmpImage;
@@ -63,6 +64,7 @@ private:
     BuildAccess& build_;
     DeviceAccess& devices_;
     std::shared_ptr<Ui> ui_;
+    std::unique_ptr<BleEnding> ending_;  // a BLE device let go of, on its way
     int asked_ = 0;             // ports being listed, a scan under way
     bool then_update_ = false;  // ("Update the device…" with none connected: once one is)
 };

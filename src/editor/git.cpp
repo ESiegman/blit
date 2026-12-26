@@ -403,7 +403,7 @@ std::string gh_failed(int code, const std::string& out, const std::string& err) 
     const std::string first = said.substr(0, nl);
     if (code < 0) return first;
     if (said.find("no git remotes found") != std::string::npos || said.find("none of the git remotes configured for this repository point to a known GitHub host") != std::string::npos)
-        return "This repository has no GitHub remote: add one (git remote add origin URL), or make one with gh repo create";
+        return "This repository has no GitHub remote: add one (\"Git: Add a remote\xE2\x80\xA6\"), or make one with gh repo create";
     if (said.find("not a git repository") != std::string::npos) return "Not in a git repository: GitHub's runs, issues and pull requests are a repository's";
     if (said.find("gh auth login") != std::string::npos) return "gh is not signed in to GitHub: run gh auth login in a terminal";
     return "gh: " + first;
@@ -1624,6 +1624,13 @@ bool runs_a_program(const std::string& key, std::string* none) {
     // (remote.NAME.vcs: git-remote-VCS is run in place of git's own way there. With
     // none git has no helper to run, and the fetch fails: nothing takes the setting back.)
     if (section == "remote") return sub && (name == "uploadpack" || name == "receivepack" || name == "vcs");
+    // (sendemail.IDENTITY.* too. A server's name may be a program's path; with
+    // none, or with a program that fails, no mail goes.)
+    if (section == "sendemail") {
+        if (name == "sendmailcmd") return *none = "false", true;
+        if (name == "tocmd" || name == "cccmd" || name == "headercmd") return *none = "true", true;
+        return name == "smtpserver";
+    }
     if (section == "submodule" && sub && name == "update") return *none = "checkout", true;
     if (section == "lfs") return sub && (name == "path" || name == "args");  // (lfs.customtransfer.<name>.path: git-lfs runs it)
     if (section == "interactive" && !sub && name == "difffilter") return true;
@@ -2093,7 +2100,7 @@ std::string submodule_records(std::string_view z) {
 bool goes_out(const std::vector<std::string>& args) {
     for (const std::string& a : args) {
         if (a.starts_with("-c") || a.find('=') != std::string::npos) continue;  // (an option before the command, or its value)
-        return a == "fetch" || a == "pull" || a == "push" || a == "clone" || a == "ls-remote" || a == "remote" || a == "submodule";
+        return a == "fetch" || a == "pull" || a == "push" || a == "clone" || a == "ls-remote" || a == "remote" || a == "submodule" || a == "send-email";
     }
     return false;
 }
@@ -2146,6 +2153,13 @@ std::string git_guard_sh(const std::string& root) {
 
 std::vector<std::string> git_guard(const std::string& program, const std::string& root) { return git_guard_words(guard_of(program, root)); }
 
+std::string path_for_repo(const std::string& root, const std::string& path) {
+    std::string rh, rt, ph, pt;
+    const bool rr = split_remote(root, &rh, &rt), pr = split_remote(path, &ph, &pt);
+    if (rr != pr || (rr && rh != ph)) return {};
+    return rr ? pt : path;
+}
+
 std::string path_in_repo(const std::string& root, std::string full) {
     char real[PATH_MAX];
     if (!is_remote(full) && ::realpath(full.c_str(), real)) full = real;
@@ -2167,12 +2181,14 @@ bool merge_file_read(const std::string& path, std::string* text, std::string* wh
 }
 
 u8 merge_as_text(std::string* file, std::initializer_list<std::string*> versions) {
-    constexpr size_t kHead = 64u << 10;  // (as much as a file opened is guessed by)
-    auto guess = [](const std::string& s) { return encoding_guess(std::string_view(s).substr(0, kHead), s.size() <= kHead); };
-    Encoding e = guess(*file);
+    Encoding e = encoding_of(*file);
     if (e == Encoding::kUtf8 && std::ranges::none_of(*file, [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
         for (const std::string* v : versions)
-            if (e == Encoding::kUtf8) e = guess(*v);
+            if (e == Encoding::kUtf8) e = encoding_of(*v);
+    // (Latin-1, and a version has a curly quote: Windows-1252, the same but for those.)
+    if (e == Encoding::kLatin1 && std::ranges::any_of(versions, [](const std::string* v) { return encoding_of(*v) == Encoding::kWindows1252; }) &&
+        std::ranges::none_of(*file, [](char c) { return static_cast<unsigned char>(c) - 0x80u < 32; }))
+        e = Encoding::kWindows1252;
     if (std::string text; e != Encoding::kUtf8) {
         if (!encoding_decode(*file, e, &text)) return static_cast<u8>(Encoding::kUtf8);  // (not that after all: all as their bytes are)
         *file = std::move(text);

@@ -361,11 +361,12 @@ void LinkTab::health_clear() {
     lost_said_ = 0;
 }
 
-bool LinkTab::clock_pairs(u64* gen, std::vector<TimePair>* out) {
+bool LinkTab::clock_pairs(u64* gen, std::vector<TimePair>* out, bool* ticks) {
     std::lock_guard lock(clock_mu_);
     if (clock_.gen == *gen) return false;
     *gen = clock_.gen;
     *out = clock_.pairs;
+    *ticks = clock_.ticks;
     return true;
 }
 

@@ -400,7 +400,7 @@ std::string timing_cell(std::string_view pin) {
     if (slash == std::string_view::npos) return std::string(pin);
     std::string_view last = pin.substr(slash + 1);
     if (const size_t b = last.find('['); b != std::string_view::npos && last.ends_with(']')) last = last.substr(0, b);
-    const bool is_pin = !last.empty() && last.size() <= 8 && last[0] >= 'A' && last[0] <= 'Z' &&
+    const bool is_pin = !last.empty() && last[0] >= 'A' && last[0] <= 'Z' &&
                         std::ranges::all_of(last, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; });
     return std::string(is_pin ? pin.substr(0, slash) : pin);
 }

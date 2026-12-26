@@ -21,6 +21,7 @@
 #include <SDL3/SDL.h>
 
 #include "boarddebug.hpp"
+#include "boardsvd.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "mainqueue.hpp"
@@ -88,7 +89,7 @@ void SimCompareFeature::ask_of(const std::string& root, const CompareConfig& c, 
     } else if (const BuildTask* const r = build_.run_config()) {
         out->elf = r->program;
     }
-    if (c.svd.empty() && out->board.svd.empty()) out->svd = debug_.chip_svd(out->board.chip);
+    if (c.svd.empty() && out->board.svd.empty()) out->svd = pack_svd(out->board.chip);
 }
 
 // ---------------------------------------------------------------- a run

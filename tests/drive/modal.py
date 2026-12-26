@@ -431,6 +431,14 @@ def test_command_line_preview_and_completion(t):
     os.makedirs(t.path("sub"), exist_ok=True)
     t.write("sub/inner.txt", "x\n")
     t.check("a folder with / after it, to go on into", run(t, "workdir:%s;frame;text::;text:e su;key:Tab;key:Tab;vimdump" % d), "COMMAND | :e sub/ | 1:1 | hello world")
+    # :b's tabs: a name there are two of with its folder; that name alone then says the tab.
+    t.write("deep/b.txt", "in deep\n")
+    t.write("deep/far.txt", "far\n")
+    tabs = "open:%s/b.txt;open:%s/deep/b.txt;open:%s/deep/far.txt;frame;text::;" % (d, d, d)
+    t.check("Tab after :b: a tab's name", run(t, tabs + "text:b fa;key:Tab;vimdump").split(" | ")[1], ":b far.txt")
+    t.check("a piece of its path: as much of it as names it alone", run(t, tabs + "text:sb ep/b;key:Tab;vimdump").split(" | ")[1], ":sb deep/b.txt")
+    t.check("and Enter goes there", run(t, tabs + "text:b b.t;key:Tab;key:Tab;key:Return;frame;vimdump").split(" | ")[3], "in deep")
+    t.check("no tab has it: as typed", run(t, tabs + "text:b zz;key:Tab;vimdump").split(" | ")[1], ":b zz")
     t.check("and on into it", run(t, "workdir:%s;frame;text::;text:e sub/;key:Tab;vimdump" % d), "COMMAND | :e sub/inner.txt | 1:1 | hello world")
 
 
@@ -763,6 +771,12 @@ def test_cdo_one_change_to_files(t):
     t.check(":cdo: each file changed", (head(t, "a.txt")[0], head(t, "b.txt")[0]), ("hell0 w0rld", "0ther"))
     t.once("frame;command:Undo the last change to files;text::wa;key:Return;frame", t.path("c.c"), env={"BLIT_STATE_DB": t.path("state/state.db")})
     t.check("undone whole, after a restart", (head(t, "a.txt")[0], head(t, "b.txt")[0]), ("hello world", "other"))
+    # One file changed, and it is still the last change to files: not the one before it.
+    lines(t, "frame;lua:blit.quickfix.set({%s}, 'One');" % (entry % t.path("a.txt")) + "text::cdo s/o/0/g;key:Return;text::wa;key:Return;frame;"
+             "command:Undo the last change to files;text::wa;key:Return;frame")
+    t.check(":cdo in one file: undone as one too", head(t, "a.txt")[0], "hello world")
+    lines(t, "frame;text::bufdo s/o/0/g;key:Return;command:Undo the last change to files;text::wa;key:Return;frame")
+    t.check("and :bufdo", head(t, "a.txt")[0], "hello world")
     qf = "lua:blit.quickfix.set({%s}, 'Two');" % ",".join(entry % t.path(f) for f in ("a.txt", "dir"))
     out = lines(t, "frame;" + qf + "text::cdo s/o/0/g;key:Return;frame;vimdump;text::wa;key:Return;frame")
     t.check("stopped part way: said", out[-1] if out else "", "NORMAL | :cdo stopped at dir, which cannot be opened: nothing changed | 1:1 | hello world")

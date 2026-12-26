@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "amdtools.hpp"
 #include "amount.hpp"
 #include "fsio.hpp"
 #include "importtime.hpp"
@@ -24,6 +25,7 @@
 #include "pyrun.hpp"
 #include "ninjalog.hpp"
 #include "profile.hpp"
+#include "framename.hpp"
 #include "proton.hpp"
 #include "remote.hpp"
 #include "build.hpp"
@@ -47,7 +49,7 @@ Profile::Frame frame_of(std::string_view s) {
     Profile::Frame f;
     f.name = s;
     if (s.ends_with(')')) {
-        const size_t open = s.rfind(" (");
+        const size_t open = frame_place_open(s);
         const size_t colon = s.rfind(':');
         if (open != std::string_view::npos && colon != std::string_view::npos && colon > open) {
             const std::string_view digits = s.substr(colon + 1, s.size() - colon - 2);
@@ -365,7 +367,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
         std::string ignore;
         if (read_isa_samples(samples, {}, isa.get(), &ignore)) p.isa = std::move(isa);
     }
-    auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why);
+    auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why, ',');
     if (!s) return false;
     const i64 c_time = column_of(*s, "Sample_Timestamp"), c_dispatch = column_of(*s, "Dispatch_Id"), c_where = column_of(*s, "Instruction_Comment"),
               c_kernel = column_of(*s, "Kernel_Name"), c_stall = column_of(*s, "Stall_Reason");
@@ -377,7 +379,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     std::unordered_map<std::string, Dispatch> dispatches;
     if (!kernels.empty()) {
         std::string ignore;
-        if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore)) {
+        if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore, ',')) {
             const i64 id = column_of(*k, "Dispatch_Id"), name = column_of(*k, "Kernel_Name"), agent = column_of(*k, "Agent_Id");
             if (id >= 0 && name >= 0)
                 for (u64 r = 0; r < k->rows() && !stop.stop_requested(); ++r)
@@ -425,7 +427,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
 
 bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why, std::stop_token stop) {
     Profile& p = *out;
-    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why);
+    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why, ',');
     if (!s) return false;
     const i64 c_insn = column_of(*s, "Instruction"), c_hits = column_of(*s, "Hitcount"), c_lat = column_of(*s, "Latency"), c_stall = column_of(*s, "Stall"),
               c_idle = column_of(*s, "Idle"), c_src = column_of(*s, "Source");
@@ -582,7 +584,7 @@ bool parse_massif(std::string_view text, Profile* out, std::string* why, std::st
         }
         f.name = d;
         if (d.ends_with(')')) {
-            const size_t open = d.rfind(" (");
+            const size_t open = frame_place_open(d);
             if (open != std::string_view::npos) {
                 const std::string_view in = d.substr(open + 2, d.size() - open - 3);
                 f.name = d.substr(0, open);
@@ -1143,12 +1145,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     if (auto cs = ask(db, "SELECT name, start, \"end\" FROM memory_copies ORDER BY start", stop, &ignore)) {
         for (u64 r = 0; r < cs->rows(); ++r) {
             if ((r & 0xfff) == 0 && stopped(stop, why)) return false;
-            std::string name = cs->cell(r, 0);
-            if (name.starts_with("MEMORY_COPY_")) {  // ("MEMORY_COPY_HOST_TO_DEVICE": "Host to device")
-                name = name.substr(12);
-                for (char& c : name) c = c == '_' ? ' ' : static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-                if (!name.empty()) name[0] = static_cast<char>(name[0] - 'a' + 'A');
-            }
+            const std::string name = rocm_copy_name(cs->cell(r, 0));
             const double start = number(cs->cell(r, 1)), end = number(cs->cell(r, 2));
             if (!std::isfinite(start) || !std::isfinite(end) || end < start) continue;
             frames[0] = {name, runtime, {}, 0};

@@ -31,6 +31,7 @@ namespace blit {
 struct CiTab {
     i64 run = 0;
     std::string title;  // "tests #128"
+    std::string url;    // its page
     struct Row {
         i64 job = 0;      // the job a line is of (0: none)
         bool failed = false;
@@ -39,6 +40,7 @@ struct CiTab {
         i64 artefact_id = 0;
         u64 size = 0;
         bool expired = false;
+        bool page = false;     // (the line of the run's own page)
         std::string file;      // (an artefact's tab: a file's line, its path here)
     };
     std::vector<Row> rows;  // by line
@@ -124,7 +126,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
     server().ci_run(run, [this, run, title](const ForgeFault& f, const CiRunView& v) {
                if (failed(f)) return;
                auto tab = std::make_shared<CiTab>();
-               tab->run = run, tab->title = title;
+               tab->run = run, tab->title = title, tab->url = v.url;
                std::string text;
                std::vector<u32> off;
                std::vector<u8> style;
@@ -136,6 +138,11 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                };
                put(mark(v.status, v.conclusion) + " " + title + "  " + v.title, 3, {});
                put(v.branch + ", " + v.event + ", " + v.sha.substr(0, 10), 4, {});
+               if (!v.url.empty()) {
+                   CiTab::Row row;
+                   row.page = true;
+                   put(v.url, 4, row);
+               }
                put("", 0, {});
                for (const CiJob& j : v.jobs) {
                    const bool failed = j.conclusion == "failure";
@@ -179,7 +186,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
            });
 }
 
-// Enter in a run's tab: the log of the job on that line.
+// Enter in a run's tab: its page, or the log of the job on that line.
 bool CiFeature::key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (!d || !d->ci || (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
@@ -187,7 +194,8 @@ bool CiFeature::key(const SDL_KeyboardEvent& k) {
     const CiTab& t = *d->ci;
     if (line < t.rows.size()) {
         const CiTab::Row& r = t.rows[line];
-        if (r.job) log(t.run, r.job, t.title + " " + r.name);
+        if (r.page) panels_.open_link_outside(t.url);
+        else if (r.job) log(t.run, r.job, t.title + " " + r.name);
         else if (!r.artefact.empty()) artefact(t.run, t.title, {r.artefact_id, r.artefact, r.size, r.expired});
         else if (!r.file.empty()) docs_.open_file(r.file.c_str());
     }
@@ -268,7 +276,10 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
                 std::vector<TestOutcome> got = parse_junit(body);
                 const size_t bad = static_cast<size_t>(std::ranges::count(got, TestCase::kFailed, &TestOutcome::result));
                 as = std::to_string(got.size()) + (got.size() == 1 ? " test" : " tests") + (bad ? ", " + std::to_string(bad) + " failed" : std::string());
-                for (TestOutcome& o : got) outcomes.push_back(std::move(o));
+                for (TestOutcome& o : got) {
+                    o.from = f.starts_with(dir + "/") ? f.substr(dir.size() + 1) : f;  // (which build folder, where the artefact keeps their names)
+                    outcomes.push_back(std::move(o));
+                }
             } else if (lcov && body.find("SF:") != std::string::npos) {
                 std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(server().ci_here(body, root), root);
                 as = "coverage of " + std::to_string(got.size()) + (got.size() == 1 ? " file" : " files");
@@ -361,6 +372,13 @@ void CiFeature::rerun(bool cancel) {
     };
     if (cancel) server().ci_cancel(run, done);
     else server().ci_rerun(run, done);
+}
+
+void CiFeature::browse() {
+    const Doc* d = docs_.front_doc();
+    if (!d || !d->ci) return status_.notify("No CI run's tab in front", 1);
+    if (d->ci->url.empty()) return status_.notify("No address known for " + d->ci->title, 1);
+    panels_.open_link_outside(d->ci->url);
 }
 
 }  // namespace blit

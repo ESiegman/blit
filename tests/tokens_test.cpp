@@ -194,6 +194,50 @@ int main() {
     check("secret_delete", secret_delete("token:wokwi", &why) ? "yes" : why, "yes");
     check("secret_get: none", secret_get("token:wokwi", &got, &why) ? got : "none", "none");
 
+    // Keeping one and taking it out, as the keychain asks the person: the main
+    // thread waits a few seconds at most, and the change is made once the
+    // keychain has answered, in the order asked for.
+    {
+        const auto timed = [](auto&& f) {
+            const auto t0 = std::chrono::steady_clock::now();
+            f();
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const auto over = [&](const char* key) {
+            for (int i = 0; i < 400 && secret_changing(key); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            return !secret_changing(key);
+        };
+        const TokenKind& wokwi = *token_by_id("wokwi");
+        flag(".slow", true);
+        bool made = true;
+        why.clear();
+        auto ms = timed([&] { made = token_keep(wokwi, "one", &why); });
+        check("keeping, waiting: not said to be kept", made ? "kept" : "no", "no");
+        check("keeping, waiting: a few seconds", ms >= kSecretSoonMs - 100 && ms < kSecretSoonMs + 5000 ? "yes" : std::to_string(ms), "yes");
+        check("keeping, waiting: said", why.find("has not answered yet") != std::string::npos ? "yes" : why, "yes");
+        ms = timed([&] { made = token_keep(wokwi, "one", &why); });
+        check("asked for again: the same one, not waited for anew", made ? "kept" : ms < 1000 ? "at once" : std::to_string(ms), "at once");
+        check("(still going on)", secret_changing("token:wokwi") ? "yes" : "no", "yes");
+        std::stop_source stop;
+        stop.request_stop();
+        check("a worker's, stopped", secret_set("token:wokwi", "never", &why, stop.get_token()) ? "kept" : why, "it was stopped");
+        flag(".slow", false);
+        check("answered: over", over("token:wokwi") ? "yes" : "no", "yes");
+        check("answered: kept", secret_get("token:wokwi", &got, &why) ? got : "none: " + why, "one");
+        check("answered: the token given", joined(token_env("wokwi-cli .")), "WOKWI_CLI_TOKEN=one");
+
+        flag(".slow", true);
+        check("forgetting, waiting", token_forget(wokwi, &why) ? "forgotten" : why.find("has not answered yet") != std::string::npos ? "not yet" : why, "not yet");
+        std::jthread later([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            flag(".slow", false);
+        });
+        check("kept anew behind it", token_keep(wokwi, "two", &why) ? "yes" : why, "yes");
+        later.join();
+        check("the last asked for is what stays", secret_get("token:wokwi", &got, &why) ? got : "none: " + why, "two");
+        check("taken out", token_forget(wokwi, &why) ? "yes" : why, "yes");
+    }
+
     // A Gitea's or a Forgejo's: one for each server, by its address.
     check("a server's kept", server_token_keep("https://codeberg.org", token, &why) ? "yes" : why, "yes");
     token_cache_clear();

@@ -7,6 +7,8 @@
 #include <set>
 
 #include "compat.hpp"
+#include "csv.hpp"
+#include "cxxtext.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -80,23 +82,6 @@ std::string own_names(std::string_view s) {
         else out += s[at++];
     }
     return out;
-}
-
-// A type as one would write it: std::string, std::vector<int>.
-std::string plain_types(std::string s) {
-    const auto without = [&](std::string_view what, std::string_view with) {
-        for (size_t at = 0; (at = s.find(what, at)) != std::string::npos; at += with.size()) s.replace(at, what.size(), with);
-    };
-    without("std::__cxx11::", "std::"), without("std::__1::", "std::");
-    for (const std::string_view of : {", std::char_traits<", ", std::allocator<", ", std::less<", ", std::hash<", ", std::equal_to<", ", std::default_delete<"})
-        for (size_t at = 0; (at = s.find(of, at)) != std::string::npos;) {
-            size_t to = at + of.size();
-            for (int depth = 1; to < s.size() && depth; ++to) depth += s[to] == '<' ? 1 : s[to] == '>' ? -1 : 0;
-            s.erase(at, to - at);
-        }
-    without("std::basic_string<char>", "std::string"), without("std::basic_string<char >", "std::string");
-    without(" >", ">");
-    return s;
 }
 
 // main() by another name, which has to say its "return 0;".
@@ -470,11 +455,24 @@ void NativeTalk::ended(Said* s) {
         return;
     }
     if (s->kind == Said::kVariables) {
-        s->text = plain_types(own_names(s->text));
+        // (Its type alone as one would write it: a string's value may have a type in it.)
+        std::string said;
+        const std::string text = own_names(s->text);
+        for (const std::string_view line : str_lines(text)) {
+            if (said.empty()) {  // (the columns' names)
+                said = std::string(line) + "\n";
+                continue;
+            }
+            std::vector<std::string> of = csv_fields(line);
+            if (of.size() > 1) of[1] = short_type_names(of[1]);
+            for (size_t k = 0; k < of.size(); ++k) said += (k ? "," : "") + cell_csv(of[k]);
+            said += '\n';
+        }
+        s->text = std::move(said);
         return;
     }
     running_ = false;
-    s->error = plain_types(plain(s->cell, s->error));
+    s->error = short_type_names(plain(s->cell, s->error));
     if (s->status == 1000) {
         s->status = 0;
         s->error = "it ended its program with exit(): what it made is gone, the cells before it are as they were";

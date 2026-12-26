@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "amount.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -39,18 +40,6 @@ u64 pieces_along(u64 length, u64 chunk) { return chunk ? (length + chunk - 1) / 
 u64 times(u64 a, u64 b) {
     u64 r = 0;
     return __builtin_mul_overflow(a, b, &r) ? ~0ull : r;
-}
-
-std::string md(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '\n' || c == '\r') out += ' ';
-        else {
-            if (c == '|' || c == '\\' || c == '`' || c == '*' || c == '_' || c == '<' || c == '[' || c == '$') out += '\\';
-            out += c;
-        }
-    }
-    return out;
 }
 
 // The axes scaled alike until their product is `cells`, none below 1 or past its length.
@@ -194,8 +183,8 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
         const AccessCost* worst = nullptr;
         for (const AccessCost& c : costs)
             if (c.pieces > 1000 && (!worst || c.pieces > worst->pieces)) worst = &c;
-        if (m.records) out.push_back("It is kept a record at a time, between the other variables' records: reading it along **" + md(n.axis(0)) + "** skips over theirs.");
-        if (worst) out.push_back("It is in one piece, so nothing is read that is not wanted, but reading it **" + md(worst->what) + "** takes " + commas(worst->pieces) + " separate reads. Chunks would keep what is read together in one place.");
+        if (m.records) out.push_back("It is kept a record at a time, between the other variables' records: reading it along **" + md_escape(n.axis(0)) + "** skips over theirs.");
+        if (worst) out.push_back("It is in one piece, so nothing is read that is not wanted, but reading it **" + md_escape(worst->what) + "** takes " + commas(worst->pieces) + " separate reads. Chunks would keep what is read together in one place.");
         else if (out.empty()) out.push_back("It is in one piece: small enough, or read in its own order, that chunks would bring nothing.");
         return out;
     }
@@ -210,7 +199,7 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
         if (!worst || c.times() > worst->times()) worst = &c;
     }
     if (best && worst->times() > kFine && worst->times() > 2 * worst->better_times)
-        out.push_back("Its chunks suit reading **" + md(best->what) + "** (" + times_text(best->times()) + " times what is wanted is unpacked), and cost most **" + md(worst->what) + "**: " + commas(worst->pieces) +
+        out.push_back("Its chunks suit reading **" + md_escape(best->what) + "** (" + times_text(best->times()) + " times what is wanted is unpacked), and cost most **" + md_escape(worst->what) + "**: " + commas(worst->pieces) +
                       " chunks, " + times_text(worst->times()) + " times what is wanted. If that is how you read it, chunks of " + shape_of(worst->better) + " bring it to " + times_text(worst->better_times) +
                       "; if you read it both ways, " + shape_of(chunks_for(n, std::vector<bool>(nd, true))) + " cost none of them much.");
     else if (best) out.push_back("Its chunks suit every way of reading it: none unpacks much more than is wanted, or no chunks would do much better.");
@@ -226,7 +215,7 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
         const size_t next = nd > 2 ? nd - 3 : 0;
         const AccessCost c = access_cost(n, m.chunk, page);
         if (m.chunk[next] > 1 && n.shape[next] > 1 && c.unpacked > m.cache)
-            out.push_back("Going along **" + md(n.axis(next)) + "** one at a time uses the same " + commas(c.pieces) + " chunks " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " times over, and " + size_text(c.unpacked) + " of them do not fit the " + size_text(m.cache) +
+            out.push_back("Going along **" + md_escape(n.axis(next)) + "** one at a time uses the same " + commas(c.pieces) + " chunks " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " times over, and " + size_text(c.unpacked) + " of them do not fit the " + size_text(m.cache) +
                           " the library keeps, so each is unpacked every time. Read " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " at once, or open the file with a larger cache (h5py: `rdcc_nbytes=" + std::to_string(c.unpacked) + "`).");
     }
     if (one < (16 << 10) && count > 1000)
@@ -244,8 +233,8 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
     const u64 written = m.there == ArrayStorage::kNotKnown ? all : std::min(all, times(m.there, one));
     if (m.stored != ArrayStorage::kNotKnown && m.stored && written) {
         const double ratio = static_cast<double>(written) / static_cast<double>(m.stored);
-        if (packs && ratio < 1.1) out.push_back("Packing it with " + md(packs->text()) + " saves next to nothing (" + times_text(ratio) + " to 1), and every read pays for the unpacking: it is better left unpacked, or " + (shuffles ? "rounded first if its last digits mean nothing." : "shuffled first."));
-        else if (packs && !shuffles && n.type.number() && n.type.size > 1) out.push_back("It is packed with " + md(packs->text()) + " and not shuffled first: a shuffle costs almost nothing and usually makes numbers of " + std::to_string(n.type.size) + " bytes pack smaller.");
+        if (packs && ratio < 1.1) out.push_back("Packing it with " + md_escape(packs->text()) + " saves next to nothing (" + times_text(ratio) + " to 1), and every read pays for the unpacking: it is better left unpacked, or " + (shuffles ? "rounded first if its last digits mean nothing." : "shuffled first."));
+        else if (packs && !shuffles && n.type.number() && n.type.size > 1) out.push_back("It is packed with " + md_escape(packs->text()) + " and not shuffled first: a shuffle costs almost nothing and usually makes numbers of " + std::to_string(n.type.size) + " bytes pack smaller.");
     }
     if (packs && packs->name == "gzip" && packs->level > 6) out.push_back("gzip " + std::to_string(packs->level) + " takes far longer to write than gzip 4 for little less space; reading is the same.");
     if (!packs && n.type.number() && all > (16ull << 20)) out.push_back("It is not packed. Shuffled and packed (gzip 4, or zstd where every reader has it), numbers like these often take half the space.");
@@ -253,11 +242,11 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
 }
 
 std::string array_page(const ArrayNode& n, const std::string& format, const ArrayStorage& m, const std::string& rechunk, const std::string& language) {
-    std::string s = "# " + md(n.path) + "\n\n";
+    std::string s = "# " + md_escape(n.path) + "\n\n";
     auto attributes = [&] {
         if (n.attrs.empty()) return;
         s += "## Attributes\n\n";
-        for (const auto& [k, v] : n.attrs) s += "- " + md(k) + ": " + md(v) + "\n";
+        for (const auto& [k, v] : n.attrs) s += "- " + md_escape(k) + ": " + md_escape(v) + "\n";
         s += "\n";
     };
     if (n.kind != ArrayNode::kArray) {
@@ -269,8 +258,8 @@ std::string array_page(const ArrayNode& n, const std::string& format, const Arra
     auto fact = [&](const std::string& k, const std::string& v) {
         if (!v.empty()) s += "- " + k + ": " + v + "\n";
     };
-    fact("Shape", md(n.shape_text()) + (n.dims_text().empty() ? "" : ", " + md(n.dims_text())));
-    fact("Type", md(n.type.name));
+    fact("Shape", md_escape(n.shape_text()) + (n.dims_text().empty() ? "" : ", " + md_escape(n.dims_text())));
+    fact("Type", md_escape(n.type.name));
     fact("Format", format);
     fact("Unpacked", size_text(all) + (n.type.size || n.type.kind == 'V' ? "" : " (text: a guess)"));
     if (m.stored != ArrayStorage::kNotKnown) {
@@ -285,10 +274,10 @@ std::string array_page(const ArrayNode& n, const std::string& format, const Arra
         if (!m.shard.empty()) fact("Shards", shape_of(m.shard) + " (a file each)");
         if (m.there != ArrayStorage::kNotKnown) fact(m.shard.empty() ? "Written" : "Shards written", commas(m.there) + (m.shard.empty() && m.there < count ? ", the others all the fill value" : ""));
         if (m.least != ArrayStorage::kNotKnown) fact("Smallest and largest", size_text(m.least) + ", " + size_text(m.most));
-        fact("Packing", md(m.filters_text()));
+        fact("Packing", md_escape(m.filters_text()));
         if (m.cache) fact("Kept unpacked", size_text(m.cache) + " by the library, unless a program asks for more");
     }
-    fact("Fill value", md(n.fill));
+    fact("Fill value", md_escape(n.fill));
     s += "\n";
     if (!n.shape.empty() && n.cells()) {
         const bool chunks = !m.chunk.empty();
@@ -298,8 +287,8 @@ std::string array_page(const ArrayNode& n, const std::string& format, const Arra
             const bool fine = chunks ? c.times() <= kFine || c.times() <= 2 * c.better_times : c.pieces <= 1000;
             const std::string better = fine ? std::string("as it is") : shape_of(c.better);
             // (Few and narrow columns: the page is read in half a window.)
-            if (chunks) cells.push_back({md(c.what), commas(c.pieces), times_text(c.times()), better});
-            else cells.push_back({md(c.what), size_text(c.wanted), commas(c.pieces), better});
+            if (chunks) cells.push_back({md_escape(c.what), commas(c.pieces), times_text(c.times()), better});
+            else cells.push_back({md_escape(c.what), size_text(c.wanted), commas(c.pieces), better});
         }
         s += table(cells) + "\n";
         s += chunks ? "Chunks: how many are read. Times: how much is unpacked for each byte wanted. Suited by: chunks that would cost that way of reading least.\n\n"

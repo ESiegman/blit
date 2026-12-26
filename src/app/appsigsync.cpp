@@ -12,6 +12,8 @@
 // nothing is changed until it is made there.
 #include "appsigsync.hpp"
 
+#include "accessors.hpp"
+
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -557,6 +559,67 @@ void SigSyncFeature::run(std::string_view what) {
     if (what == "carry") carry();
     else if (what == "take") take();
     else if (what == "create") create();
+}
+
+// ---------------------------------------------------------------- getters and setters
+
+// One list: the field at the cursor first, then all of them, then each of
+// the others; Tab marks several. What is written goes straight into the
+// class, one undo taking it back.
+void SigSyncFeature::accessors() {
+    Doc* d = docs_.front_doc();
+    if (!sig_doc(d)) return status_.notify("Getters and setters are written for a C++ class: open its file");
+    if (d->read_only || d->vendor_locked()) return status_.notify("This file is only to read", 1);
+    bool tabs = false;
+    const u32 width = d->ed.guess_indent(&tabs);
+    const std::string unit = tabs ? "\t" : std::string(std::max(1u, width), ' ');
+    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const u64 cursor = d->ed.cursor();
+    AccessorClass c;
+    if (!accessors_read(text, cursor, unit, &c)) return status_.notify("No class at the cursor");
+    const std::string name = c.name.empty() ? "The class" : c.name;
+    if (c.fields.empty()) return status_.notify(c.had ? name + " needs no getter or setter: each field has its own, or can have none" : name + " has no fields");
+    std::vector<std::string> rows;
+    std::vector<std::vector<AccessorPick>> does;
+    const auto offer = [&](std::string row, std::vector<AccessorPick> picks) { rows.push_back(std::move(row)), does.push_back(std::move(picks)); };
+    const auto both = [&](size_t i) {
+        const Accessor& x = c.fields[i];
+        return x.field + (x.set.empty() ? ": getter" : x.get.empty() ? ": setter" : ": getter and setter");
+    };
+    const size_t here = accessors_at(c, text, cursor);
+    if (here < c.fields.size()) {
+        const Accessor& x = c.fields[here];
+        offer(both(here), {{here, true, true}});
+        if (!x.get.empty() && !x.set.empty()) offer(x.field + ": getter", {{here, true, false}}), offer(x.field + ": setter", {{here, false, true}});
+    }
+    if (c.fields.size() > 1) {
+        std::vector<AccessorPick> all, gets, sets;
+        for (size_t i = 0; i < c.fields.size(); ++i) {
+            all.push_back({i, true, true});
+            if (!c.fields[i].get.empty()) gets.push_back({i, true, false});
+            if (!c.fields[i].set.empty()) sets.push_back({i, false, true});
+        }
+        const bool some = !gets.empty() && !sets.empty();
+        offer("Every field (" + std::to_string(c.fields.size()) + "): " + (some ? "getters and setters" : sets.empty() ? "getters" : "setters"), std::move(all));
+        if (some) offer("Every field: getters", std::move(gets)), offer("Every field: setters", std::move(sets));
+    }
+    for (size_t i = 0; i < c.fields.size(); ++i)
+        if (i != here) offer(both(i), {{i, true, true}});
+    status_.choose_some("Getters and setters: " + (c.name.empty() ? "the class" : c.name), std::move(rows), [this, c, does = std::move(does), id = d->id, rev = d->ed.revision()](const std::vector<int>& chosen) {
+        Doc* now = docs_.front_doc();
+        if (!now || now->id != id || now->ed.revision() != rev) return status_.notify("The file changed meanwhile: ask again", 1);
+        std::vector<AccessorPick> picks(c.fields.size());
+        for (size_t i = 0; i < picks.size(); ++i) picks[i] = {i, false, false};
+        for (const int n : chosen)
+            if (n >= 0 && static_cast<size_t>(n) < does.size())
+                for (const AccessorPick& p : does[static_cast<size_t>(n)]) picks[p.field].get |= p.get, picks[p.field].set |= p.set;
+        const PlanEdit e = accessors_write(c, picks, now->ed.crlf() ? "\r\n" : "\n");
+        if (e.text.empty()) return;
+        input_.remember_place();
+        now->ed.replace(e.start, e.end, e.text);
+        now->ed.move_to(e.start + e.text.find(c.indent, c.before.size()) + c.indent.size(), false);  // (on the first of them)
+        status_.redraw();
+    });
 }
 
 // ---------------------------------------------------------------- the marks

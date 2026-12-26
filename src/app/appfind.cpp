@@ -38,6 +38,7 @@
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appworkset.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
@@ -319,16 +320,6 @@ struct FindPreview {
 
 namespace {
 
-// How far apart two colours are to the eye: WCAG's contrast ratio, 1 to 21.
-float contrast(const float* a, const float* b) {
-    auto lum = [](const float* c) {
-        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-        return 0.2126f * lin(c[0]) + 0.7152f * lin(c[1]) + 0.0722f * lin(c[2]);
-    };
-    const float x = lum(a), y = lum(b);
-    return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
-}
-
 // What Go to file is asked, apart: a name, and a line (and a column) to go
 // to in the file chosen ("render.cpp:120", "render.cpp:120:5"; ":120" is
 // a line of the file in front). Numbers from 1; 0: none.
@@ -537,6 +528,11 @@ struct App::Find : FindBox {
     static bool is_marked(App& a, size_t i);
     static void open_marked(App& a);
 };
+
+std::string FindBox::too_big_said(const FindResults& r) const {
+    if (!r.text || !r.too_big) return {};
+    return std::to_string(r.too_big) + (r.too_big == 1 ? " file" : " files") + " over " + std::to_string(walked_opt.max_file_bytes >> 20) + " MB not searched";
+}
 
 std::shared_ptr<const FindResults> FindBox::marked_hits() const {
     if (marks.empty() || !shown || !shown->index) return nullptr;
@@ -1372,6 +1368,8 @@ void App::Find::load_commands(App& a) {
             {"Rename the symbol\xE2\x80\xA6", " refactor"},
             {"Move the lines up", " move line up"},
             {"Move the lines down", " move line down"},
+            {"Delete the lines", " delete line remove"},
+            {"Remove the invisible characters", " delete zero width bidi unicode strip"},
             {"Split to the right", " split editor"},
             {"Close the tab", " close editor"},
             {"Close the other tabs", " close other editors"},
@@ -2474,8 +2472,11 @@ void App::find_accept() {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
                 if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = RemoteFeature::ask_key(a.program, a.host, a.prompt);
-            if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
-            else if (!key.empty() && f.ask_program) remote().ask_kept(key, true);
+            std::string why;
+            const bool kept = !key.empty() && secret_set_soon(key, f.typed, &why);
+            if (!key.empty() && !kept) notify("Not kept in the keychain: " + why, 1);
+            // (One the keychain has not answered yet may be kept all the same.)
+            if (f.ask_program && (kept || (!key.empty() && secret_changing(key)))) remote().ask_kept(key, true);
         }
         Remote::answer(id, &f.typed);
         find_close(true);
@@ -3143,7 +3144,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         float* lit = f.palette[kInkChosenMuted];
         for (int step = 0; step <= 8; ++step) {
             for (int k = 0; k < 3; ++k) lit[k] = theme_.palette[kInkMuted][k] + (theme_.fg[k] - theme_.palette[kInkMuted][k]) * static_cast<float>(step) / 8;
-            if (contrast(lit, theme_.sel) >= 4.5f) break;
+            if (contrast_ratio(lit, theme_.sel) >= 4.5f) break;
         }
         lit[3] = 1;
         for (u32 k = 0; k < kSwatchInks; ++k) std::copy(f.swatch_rgb[k], f.swatch_rgb[k] + 4, f.palette[kInkSwatch + k]);
@@ -3320,6 +3321,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // Before it, how many rows are marked and what the filters typed let in.
         std::string narrowed = f.marks.empty() || f.asking ? std::string() : std::to_string(f.marks.size()) + " marked";
         if (const std::string said = f.asking ? std::string() : filters_said(f.filters); !said.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + said;
+        // (And what the search did not look in, for its size: a match in there is not among these.)
+        const std::string passed_over = text && f.shown && !f.asking && !f.pattern.bad() ? f.too_big_said(*f.shown) : std::string();
+        if (!passed_over.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + passed_over;
         if (!narrowed.empty()) where = narrowed + (where.empty() ? "" : "  \xC2\xB7 " + where);
         f.foot = where;
 
@@ -3728,10 +3732,10 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
         const u32 foot = rows - 1;
-        // (A question needs its room more than the keys do: the last of them make way where that shows it whole.)
+        // (A question, and files not searched, need their room more than the keys do: the last of them make way where that shows it whole.)
         std::vector<Hint> shown = fit_hints(hints, cols, font);
-        if (where_ink.ink == ink::kAccentStrong.ink || where_ink.ink == ink::kWarning.ink)
-            if (const u32 whole = width_of(where); whole <= cols)
+        if (where_ink.ink == ink::kAccentStrong.ink || where_ink.ink == ink::kWarning.ink || !passed_over.empty())
+            if (const u32 whole = width_of(passed_over.empty() ? where : narrowed); whole <= cols)
                 while (!shown.empty() && whole + hints_width(shown, font) + 3 > cols) shown.pop_back();
         const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
@@ -3830,7 +3834,7 @@ std::string App::find_inks_dump() {
             const float* c = f.palette[ink];
             char text[32];
             std::snprintf(text, sizeof text, "#%02x%02x%02x %.2f", static_cast<int>(c[0] * 255 + 0.5f), static_cast<int>(c[1] * 255 + 0.5f), static_cast<int>(c[2] * 255 + 0.5f),
-                          static_cast<double>(contrast(c, lit ? theme_.sel : theme_.popup_bg)));
+                          static_cast<double>(contrast_ratio(c, lit ? theme_.sel : theme_.popup_bg)));
             (lit ? chosen : muted) = text;
             break;
         }
@@ -3860,6 +3864,8 @@ std::string App::find_row_notes() {
     }
     return out;
 }
+
+std::string App::find_prompt() const { return find_open_ ? find_->prompt : std::string(); }
 
 std::string App::find_dump() {
     Find& f = *find_;
@@ -3950,6 +3956,7 @@ std::string App::find_dump() {
         else out += f.entries[i].kind == Find::Entry::kNew ? "+" + f.entries[i].name : f.entries[i].name + (f.entries[i].dir ? "/" : "");
     }
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.count() == 0 && !f.shown->note.empty()) out += " (" + f.shown->note + ")";  // (why there is nothing)
+    if (f.mode == kFindText && f.shown && f.shown->too_big) out += " (" + f.too_big_said(*f.shown) + ")";
     if (f.mode == kFindCommand && f.chord_query && !f.chord_note.empty()) out += " (" + f.chord_note + ")";  // (keys looked up that are Vim's here)
     return out;
 }
