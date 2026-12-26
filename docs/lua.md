@@ -6,7 +6,7 @@ Every function and value scripts have, area by area. [Settings and plugins](plug
 says how scripts are loaded and shows them at work. A type ending in `?` may be nil, and an argument ending
 in `?` may be left out; `A[]` is a list of A.
 
-On this page: [blit](#blit) · [blit.ui](#blitui) · [blit.fs](#blitfs) · [blit.build](#blitbuild) · [blit.project](#blitproject) · [blit.tests](#blittests) · [blit.panel](#blitpanel) · [blit.toolbar](#blittoolbar) · [blit.status](#blitstatus) · [blit.menu](#blitmenu) · [blit.theme](#blittheme) · [blit.plugin](#blitplugin) · [blit.tree](#blittree) · [blit.doc](#blitdoc) · [blit.marks](#blitmarks) · [blit.complete](#blitcomplete) · [blit.hover](#blithover) · [blit.layout](#blitlayout) · [blit.perspective](#blitperspective) · [blit.workspace](#blitworkspace) · [blit.profile](#blitprofile) · [blit.quickfix](#blitquickfix) · [blit.secret](#blitsecret) · [blit.serial](#blitserial) · [blit.debug](#blitdebug) · [blit.vivado](#blitvivado) · [blit.pane](#blitpane) · [blit.share](#blitshare) · [blit.git](#blitgit) · [blit.lsp](#blitlsp) · [blit.diagnostics](#blitdiagnostics) · [blit.hardware](#blithardware) · [blit.async](#blitasync) · [blit.http](#blithttp) · [blit.tcp](#blittcp) · [blit.store](#blitstore) · [blit.db](#blitdb) · [blit.buffer](#blitbuffer) · [blit.pipe](#blitpipe) · [blit.waves](#blitwaves)
+On this page: [blit](#blit) · [blit.ui](#blitui) · [blit.fs](#blitfs) · [blit.build](#blitbuild) · [blit.project](#blitproject) · [blit.tests](#blittests) · [blit.panel](#blitpanel) · [blit.toolbar](#blittoolbar) · [blit.status](#blitstatus) · [blit.menu](#blitmenu) · [blit.theme](#blittheme) · [blit.plugin](#blitplugin) · [blit.tree](#blittree) · [blit.doc](#blitdoc) · [blit.marks](#blitmarks) · [blit.complete](#blitcomplete) · [blit.hover](#blithover) · [blit.layout](#blitlayout) · [blit.perspective](#blitperspective) · [blit.workspace](#blitworkspace) · [blit.profile](#blitprofile) · [blit.quickfix](#blitquickfix) · [blit.secret](#blitsecret) · [blit.serial](#blitserial) · [blit.debug](#blitdebug) · [blit.vivado](#blitvivado) · [blit.pane](#blitpane) · [blit.share](#blitshare) · [blit.git](#blitgit) · [blit.json](#blitjson) · [blit.clipboard](#blitclipboard) · [blit.lsp](#blitlsp) · [blit.diagnostics](#blitdiagnostics) · [blit.hardware](#blithardware) · [blit.async](#blitasync) · [blit.http](#blithttp) · [blit.tcp](#blittcp) · [blit.store](#blitstore) · [blit.db](#blitdb) · [blit.buffer](#blitbuffer) · [blit.pipe](#blitpipe) · [blit.waves](#blitwaves)
 
 ## blit
 
@@ -398,6 +398,22 @@ What the Git tab knows.
 - `blit.git.status(): { root: string, branch: string, head: string, upstream: string, ahead: integer, behind: integer, origin: string, merging: boolean, rebasing: boolean, files: { path: string, index: string, work: string, staged: boolean, conflict: boolean }[] }?`: The repository as git's status last said, or nil outside one. `index` and `work` are git's letters: `M`, `A`, `D`, `?`, `.`.
 - `blit.git.branches(): { name: string, current: boolean, remote: boolean }[]?`: The repository's branches, or nil outside one.
 - `blit.git.on(fn: fun(e: blit.Event)): integer`: Calls a function whenever git's status is read again. Its number is for `blit.off`.
+
+## blit.json
+
+JSON text as Lua's values, and back.
+
+- `blit.json.encode(value: any): string?, string?`: A value as JSON, on one line, or nil and why it cannot be. A table with the keys 1 to n is a list; any other, an empty one too, is an object.
+- `blit.json.decode(text: string, nulls?: boolean): any, string?`: The value of a JSON text, or nil and where it stops being JSON. A null is nil, so it leaves no trace in a table; with `nulls` it is `blit.json.null`, and `encode` writes it back.
+- `blit.json.array(t?: table): table`: Marks a table (a new one, if none is given) as a list, so that `encode` writes `[]` for it when it is empty. The lists `decode` gives are marked already. It takes the place of the table's metatable.
+- `blit.json.null: lightuserdata`: JSON's null, for a table that has to keep one: `{ parent = blit.json.null }`. Lua takes it for true, so compare with it.
+
+## blit.clipboard
+
+The system's clipboard. What was copied before: `blit.clipboard_history()`.
+
+- `blit.clipboard.set(text: string)`: Copies a text, as if you had: it is in the clipboard history too.
+- `blit.clipboard.get(): string`: The text on the clipboard, or an empty one.
 
 ## blit.lsp
 

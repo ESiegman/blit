@@ -330,6 +330,7 @@ Fuzz the design with coverage (Verilator)… -- Tries random inputs on a module 
 Gather the code for this output -- Collects the statements that a result came from into one script.
 Generate C from the MATLAB function (MATLAB Coder)… -- Generates C code from the MATLAB function with MATLAB Coder.
 Generate a table or test data… -- Writes a lookup table, bit sequence, random numbers or UUIDs from a one-line recipe.
+Generate getters and setters… -- Writes getters and setters for fields of the C++ class at the cursor.
 Generate the file's data again -- Makes all generated data in the file again from the recipes in its comments.
 Generate the system's HDL from its blocks -- Writes the AXI interconnect, the wrappers, the top module, a C header and a file list for the .blocks file in front.
 Git: Abort the merge, rebase or cherry-pick -- Gives up the merge, rebase or cherry-pick under way and goes back to where it started.
@@ -1301,6 +1302,7 @@ Stop broadcasting typing -- Has typing go only to the terminal in front again.
 Stop debugging -- Ends the debugging session.
 Stop logging the serial port -- Stops writing what the serial port sends to a file.
 Stop looking for the step that changes -- Ends the runs that look for the step whose result changes.
+Stop or start a language server… -- Stops a language server that is running, or starts one that stopped.
 Stop plotting the tab's numbers -- Ends the plot of the serial port's numbers.
 Stop reaching a port on another machine… -- Ends a port forward to another machine.
 Stop recording -- Ends the recording and shows the profile.

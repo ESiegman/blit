@@ -94,6 +94,11 @@ would not start is marked "(would not start)" in the same way, and
 another server for the language is tried for that project.
 **Restart this file's language server** starts the front file's server
 again alone, the others left as they are.
+**Stop or start a language server…** (`\ xS`) lists the servers running,
+the front file's first, to stop one that uses too much of the machine: no file
+of that project has it, marked "(stopped)" as above, until you start it again
+from the same list, the message's Start button or the mark on the bottom line,
+or blit starts its servers anew (a change to their settings, another run).
 
 What a server says to you, an error or a warning (a configuration it
 cannot use, a workspace it cannot load), is shown as a message, each
