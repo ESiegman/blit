@@ -100,8 +100,9 @@ namespace blit {
 // to blit's cache beside blit_figures, on MATLABPATH): what it does with
 // each line blit writes, and the marks it frames the answers with.
 std::string_view matlab_session_helper();
-// Its function that writes a figure's picture, picture(f, PNG, w, h, scale,
-// ppi), for another file of MATLAB's to end with (blit_figures, a run's).
+// Its functions that write a figure's picture, picture(f, PNG, w, h, scale,
+// ppi), and say what it is called, figure_title(f), for another file of
+// MATLAB's to end with (blit_figures, a run's).
 std::string_view matlab_picture_function();
 
 // blit --matlab-dap: MATLAB's debugger as a debug adapter on the standard

@@ -425,6 +425,11 @@ def test_scpi_instrument(t):
     m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
     t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
+    csv = t.path("readings.csv")
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;scpiwait:3;key:x;key:s;frame;key:cmd+a;text:%s;key:Return;settle;frame;docdump:20" % csv, p + "/setup.scpi")
+    rows = [l.split(",") for l in open(csv).read().splitlines()] if os.path.exists(csv) else []
+    t.check("saved as CSV: the seconds from the log's start, and each reading", (rows[:1], len(rows) >= 4, all(0 <= float(a) < 60 and float(b) > 0 for a, b in rows[1:])), ([["seconds", "MEAS_VOLT"]], True, True))
+    t.check("its key said", any("s saves the log as CSV" in l for l in out), True)
     out = t.once(connect + "desk;command:Close the tab;desk;wait:300;settle;desk", p + "/setup.scpi")
     t.check("its tab closed, nobody has the instrument", [out[0], out[-1]], ["whole: the instrument's tab", "nothing held"])
     # Closed while the instrument owes an answer: blit goes on at once, and the

@@ -7,8 +7,7 @@
 #include <cstdlib>
 #include <utility>
 
-#include "fsio.hpp"
-#include "paths.hpp"
+#include "pyhelper.hpp"
 
 namespace blit {
 
@@ -156,28 +155,11 @@ constexpr const char* kRequirements = "ppk2-api==0.9.2\npyserial==3.5\n";
 
 }  // namespace
 
-bool ppk2_command(const Ppk2Ask& ask, std::vector<std::string>* argv, std::string* why, bool* missing) {
-    *missing = false;
-    const char* home = std::getenv("HOME");
-    if (!home || !*home) {
-        *why = "No HOME: nowhere to keep the PPK2's helper";
-        return false;
-    }
-    const std::string dir = std::string(home) + "/.local/share/blit/ppk2";
-    // (The Python with ppk2-api: blit's venv's; BLIT_PPK2_PYTHON, for the tests: another.)
-    std::string python = std::string(home) + "/.local/share/blit/venvs/blit-ppk2/bin/python3";
-    if (const char* p = std::getenv("BLIT_PPK2_PYTHON"); p && *p) python = p;
-    std::string err;
-    if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/blit_ppk2.py", kHelper, &err) || !fs_write(dir + "/requirements.txt", kRequirements, &err)) {
-        *why = "Cannot write the PPK2's helper: " + err;
-        return false;
-    }
-    if (!is_program(python)) {
-        *missing = true;
-        *why = "The PPK2 helper's Python packages are not installed (ppk2-api, pyserial: blit offers to install them)";
-        return false;
-    }
-    *argv = {python, dir + "/blit_ppk2.py", "--out", ask.out, "--mode", ask.source ? "source" : "ampere", "--mv", std::to_string(ask.mv)};
+bool ppk2_command(const Ppk2Ask& ask, std::vector<std::string>* argv, std::string* why) {
+    PyHelperAt at;
+    *why = py_helper({"ppk2", "PPK2 helper", "ppk2-api, pyserial", kHelper, kRequirements}, &at);
+    if (!why->empty()) return false;
+    *argv = {at.python, at.script, "--out", ask.out, "--mode", ask.source ? "source" : "ampere", "--mv", std::to_string(ask.mv)};
     if (ask.rate > 0) argv->insert(argv->end(), {"--rate", std::to_string(ask.rate)});
     std::string port = ask.port;
     if (const char* p = std::getenv("BLIT_PPK2_PORT"); port.empty() && p && *p) port = p;

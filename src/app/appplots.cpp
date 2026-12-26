@@ -509,7 +509,7 @@ if not any(type(_f).__name__ == "_Hook" and "PIL.ImageShow" in getattr(_f, "name
 // matlab_statement): the figures it left open, each exported at the Plots
 // tab's size into BLIT_PLOTS (through a folder beside the pictures, then
 // renamed into place, so that a picture is never seen half written), its
-// title the figure's name, else its first axes' title. Nothing where there
+// title what figure_title says. Nothing where there
 // is no Plots tab (BLIT_PLOTS not set, or not a folder). print, not
 // exportgraphics, which crops to what is drawn: the whole figure, laid out
 // at the tab's size. Named by the time in UTC, as blit_mpl names Python's (datetime's
@@ -576,40 +576,6 @@ for k = 1:numel(order)
     f.PaperUnits = 'inches';
     f.PaperPositionMode = 'manual';
     f.PaperPosition = [0 0 w h] / scale / ppi;
-    called = f.Name;
-    if isempty(called)  % (a whole figure's title: sgtitle's, a tiled layout's)
-        try
-            sup = [findall(f, 'Type', 'subplottext'); findall(f, 'Type', 'tiledlayout')];
-            for i = 1:numel(sup)
-                if isprop(sup(i), 'String')
-                    said = sup(i).String;
-                else
-                    said = sup(i).Title.String;
-                end
-                if iscell(said)
-                    said = strjoin(said, ' ');
-                end
-                if ~isempty(strtrim(char(said)))
-                    called = strtrim(char(said));
-                    break
-                end
-            end
-        catch
-        end
-    end
-    if isempty(called)
-        ax = findobj(f, 'Type', 'axes');
-        if ~isempty(ax)
-            said = ax(end).Title.String;  % (the first made: findobj lists the newest first)
-            if iscell(said)
-                said = strjoin(said, ' ');
-            end
-            called = strtrim(char(said));
-        end
-    end
-    if isempty(called)
-        called = sprintf('Figure %d', numbers(order(k)));
-    end
     % (A figure drawn live keeps its name: the same picture, drawn again.)
     name = getappdata(f, 'blit_live');
     if isempty(name)
@@ -619,7 +585,7 @@ for k = 1:numel(order)
         end
     end
     fid = fopen(fullfile(folder, [name '.title']), 'w', 'n', 'UTF-8');
-    fprintf(fid, '%s', called);
+    fprintf(fid, '%s', figure_title(f));
     fclose(fid);
     png = fullfile(part, [name '.png']);
     picture(f, png, w, h, scale, ppi);

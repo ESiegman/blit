@@ -22,7 +22,9 @@
 #include "appscpi.hpp"
 #include "devicelist.hpp"
 #include "fsio.hpp"
+#include "plotcsv.hpp"
 #include "scpi.hpp"
+#include "streamplot.hpp"
 #include "threadstart.hpp"
 #include "wake.hpp"
 
@@ -33,7 +35,10 @@ struct ScpiFeature::ScpiUi {
     ScpiAddress addr;
     u64 tab = 0;
     std::vector<std::pair<std::string, u8>> lines;  // the transcript (style 3: a command; 4: what blit says)
-    std::string vcd_path, logging;                  // (logging: the query logged, "" for none)
+    std::string logging;                            // the query logged, "" for none
+    std::shared_ptr<StreamPlot> plot;               // the last log's readings, in a file a wave tab follows
+    std::string quantity;                           // what they are called there
+    u64 origin = 0;                                 // when that log began (Unix ns)
     double last_value = 0;
     u64 samples = 0;
     bool any_value = false;
@@ -82,8 +87,8 @@ std::string vcd_name(const std::string& q) {
 
 }  // namespace
 
-ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), status_(status), devices_(devices) {
+ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), devices_(devices) {
     devices_.devices().holder({
         .name = "scpi",
         .claims =
@@ -284,7 +289,7 @@ void ScpiFeature::fill(ScpiUi& u) {
     };
     char value[64] = "";
     if (u.any_value) std::snprintf(value, sizeof value, " = %.6g", u.last_value);
-    put(u.name + "  \xC2\xB7 i sends a command, l logs a reading" + (u.logging.empty() ? std::string() : ", x stops logging"), 3);
+    put(u.name + "  \xC2\xB7 i sends a command, l logs a reading" + (u.logging.empty() ? "" : ", x stops logging") + (u.samples ? ", s saves the log as CSV" : ""), 3);
     if (!u.logging.empty()) put("Logging " + u.logging + value + " (" + std::to_string(u.samples) + (u.samples == 1 ? " reading)" : " readings)"), 4);
     put("", 0);
     for (const auto& [l, st] : u.lines) put(l, st);
@@ -386,9 +391,11 @@ void ScpiFeature::log(ScpiUi& from) {
             std::string why;
             if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);
             static u32 made = 0;
-            u.vcd_path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-            const i64 wall = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();  // (for the shared time cursor)
-            if (!fs_write(u.vcd_path, "$comment " + vcd_name(u.name) + ", unix_ns=" + std::to_string(wall) + " $end\n$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return status_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
+            const std::string path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
+            u.origin = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());  // (for the shared time cursor)
+            u.plot = std::make_shared<StreamPlot>(path, u.name, u.origin);
+            if (!u.plot->error().empty()) return status_.notify(u.plot->error(), 1);
+            u.quantity = vcd_name(q);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;
@@ -398,7 +405,7 @@ void ScpiFeature::log(ScpiUi& from) {
             }
             u.cv.notify_all();
             u.lines.emplace_back("Logging " + q + " every " + std::to_string(every).substr(0, std::to_string(every).find_last_not_of('0') + 1) + " s", 4);
-            panels_.show_waves(u.vcd_path, false, false);
+            panels_.show_waves(path, false, false);
             panels_.view_open(&u.tab, ("Instrument: " + u.name).c_str());
             fill(u);
             return;
@@ -408,19 +415,10 @@ void ScpiFeature::log(ScpiUi& from) {
 
 // Writes readings the link took into the log's wave file and counts them.
 void ScpiFeature::log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values) {
-    if (values.empty() || u.vcd_path.empty()) return;
-    std::string vcd;
-    char b[64];
-    for (const auto& [t, v] : values) {
-        std::snprintf(b, sizeof b, "#%lld\nr%.10g !\n", static_cast<long long>(t * 1e6), v);
-        vcd += b;
-    }
-    if (FILE* f = std::fopen(u.vcd_path.c_str(), "ab")) {
-        std::fwrite(vcd.data(), 1, vcd.size(), f);
-        std::fclose(f);
-    }
+    if (values.empty() || !u.plot) return;
+    for (const auto& [t, v] : values) u.plot->values({{u.quantity, v}}, u.origin + static_cast<u64>(t * 1e9));
     u.last_value = values.back().second, u.any_value = true, u.samples += values.size();
-    panels_.waves_changed(u.vcd_path);
+    if (u.plot->take_written()) panels_.waves_changed(u.plot->path());
 }
 
 void ScpiFeature::stop_log(ScpiUi& u) {
@@ -471,6 +469,10 @@ bool ScpiFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_X:
             if (u->logging.empty()) return false;
             panels_.key_taken(), stop_log(*u);
+            return true;
+        case SDLK_S:
+            if (!u->samples) return false;
+            panels_.key_taken(), plot_csv_ask(workspace_, status_, u->name, u->plot);
             return true;
         default: return false;
     }

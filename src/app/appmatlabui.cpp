@@ -33,6 +33,7 @@
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "archive.hpp"
+#include "consoletab.hpp"
 #include "csv.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -56,7 +57,7 @@ namespace blit {
 
 namespace {
 
-constexpr size_t kMostLines = 20000, kMostHistory = 1000;
+constexpr size_t kMostHistory = 1000;
 
 std::string history_file() { return cache_dir() + "/matlab/history"; }
 
@@ -82,128 +83,70 @@ private:
 void MatlabFeature::read_history(MatlabUi& u) {
     if (u.history_read) return;
     u.history_read = true;
+    std::vector<std::string> lines;
     std::string text;
     if (fs_read(history_file(), &text, 4u << 20))
         for (size_t at = 0; at < text.size();) {
             size_t nl = text.find('\n', at);
             if (nl == std::string::npos) nl = text.size();
-            if (nl > at) u.history.push_back(text.substr(at, nl - at));
+            if (nl > at) lines.push_back(text.substr(at, nl - at));
             at = nl + 1;
         }
-    u.hist = u.history.size();
+    u.con.history_is(std::move(lines));
 }
 
 // ---------------------------------------------------------------- the command window
 
-bool MatlabFeature::console_doc(const Doc& d) const { return matlabui_ && matlabui_->doc && d.id == matlabui_->doc; }
+bool MatlabFeature::console_doc(const Doc& d) const { return matlabui_ && matlabui_->con.is(d); }
 
 // Its tab: in the terminals' split (made, or brought back), unless moved
 // elsewhere, with the keyboard; MATLAB started if it is not running.
 void MatlabFeature::console() {
     MatlabUi& u = ui();
     read_history(u);
-    const bool made = !u.doc || !docs_.find_doc(u.doc);
+    const bool made = !u.con.doc || !docs_.find_doc(u.con.doc);
     const MatlabRunner run = runner();
-    layout_.dock_tab(&u.doc, run.name());
+    u.con.open(run.name());
     if (made) {
-        u.filled = 0;
+        u.con.lines_changed();
         const std::string& program = run.program;
         std::string host, there;
         if (split_remote(workspace_.build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
-            u.lines.push_back({std::string(run.name()) + " on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
+            u.con.put(std::string(run.name()) + " on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4);
         } else if (program.empty()) {
-            u.lines.push_back({"No MATLAB on this machine, and no Octave (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
+            u.con.put("No MATLAB on this machine, and no Octave (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2);
         } else if (run.octave) {
-            u.lines.push_back({"GNU Octave, " + program + (matlab_program().empty() ? ", as there is no MATLAB here" : ", as the project asks for") + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
+            u.con.put("GNU Octave, " + program + (matlab_program().empty() ? ", as there is no MATLAB here" : ", as the project asks for") + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4);
         } else {
             const std::string root = program.substr(0, program.size() - 11);
             std::string name = root.substr(root.find_last_of('/') + 1);  // ("MATLAB_R2026b.app" on a Mac: R2026b)
             if (name.starts_with("MATLAB_")) name.erase(0, 7);
             if (name.ends_with(".app")) name.resize(name.size() - 4);
-            u.lines.push_back({"MATLAB " + name + ", in " + root + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
+            u.con.put("MATLAB " + name + ", in " + root + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4);
         }
     }
-    u.typing = true;
     console_fill(true);
     // (Started now, if it is not running: it is ready sooner.)
     if (!u.interactive && u.waiting.empty() && u.running.empty() && (!run.program.empty() || is_remote(workspace_.build_root()))) eval("", {});
     status_.redraw();
 }
 
-// The tab's text made to say its lines, then the prompt and the line typed
-// on: what is new put after the lines it has (u.filled), or, with none, all of it.
+// The tab's text made to say its lines, then the prompt and the line typed on.
 void MatlabFeature::console_fill(bool to_input) {
-    if (!matlabui_) return;
-    MatlabUi& u = *matlabui_;
-    if (u.lines.size() > kMostLines + kMostLines / 4) {  // (now and then, as all of it is made again)
-        u.lines.erase(u.lines.begin(), u.lines.end() - static_cast<std::ptrdiff_t>(kMostLines));
-        u.filled = 0;
-    }
-    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
-    if (!d) return;
-    const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    auto add = [&](std::string_view s, u8 st) {
-        off.push_back(static_cast<u32>(text.size()));
-        style.push_back(st);
-        text += s;
-    };
-    const std::string prompt = u.debugging ? "K>> " : ">> ";
-    auto from = [&](size_t first) {
-        for (size_t i = first; i < u.lines.size(); ++i) {
-            add(u.lines[i].text, u.lines[i].style);
-            add("\n", 0);
-        }
-        add(prompt, 3);
-        add(u.input, 0);
-    };
-    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    const i64 line = to_input || on_line ? static_cast<i64>(u.lines.size()) : -1;
-    const size_t had = std::exchange(u.filled, u.lines.size());
-    if (had && had <= u.lines.size()) {
-        from(had);
-        if (panels_.view_tail(d->id, had, text, off, style, line, prompt.size() + u.cur)) return;
-        text.clear(), off.clear(), style.clear();
-    }
-    from(0);
-    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, prompt.size() + u.cur);
-}
-
-// The line typed on, again, alone.
-void MatlabFeature::console_line() {
-    MatlabUi& u = ui();
-    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
-    if (!d) return;
-    Editor& ed = d->ed;
-    const size_t prompt = u.debugging ? 4 : 3;
-    if (ed.buf.line_count() != u.lines.size() + 1) return console_fill(true);
-    const u64 start = ed.buf.line_start(ed.buf.line_count() - 1) + prompt;
-    if (start > ed.buf.size()) return console_fill(true);
-    ed.replace(start, ed.buf.size(), u.input);
-    ed.mark_saved();
-    if (d->marks) d->marks->end = ed.buf.size();
-    ed.move_to(start + u.cur, false);
-    layout_.tab_cursor_shown(d->id);
-    status_.redraw();
+    if (matlabui_) matlabui_->con.fill(matlabui_->debugging ? "K>> " : ">> ", to_input);
 }
 
 // (Its prompt changed: >> or K>>.)
 void MatlabFeature::console_state() {
-    if (matlabui_ && matlabui_->doc) console_fill(false);
+    if (matlabui_ && matlabui_->con.doc) console_fill(false);
 }
 
 void MatlabFeature::console_said(const std::string& text, u8 style, const std::string& link) {
     MatlabUi& u = ui();
-    if (!u.doc) return;
+    if (!u.con.doc) return;
     std::string_view t = text;
     if (t.ends_with('\n')) t.remove_suffix(1);
-    for (size_t at = 0; at <= t.size();) {
-        const size_t nl = std::min(t.find('\n', at), t.size());
-        u.lines.push_back({std::string(t.substr(at, nl - at)), style, link});
-        at = nl + 1;
-    }
+    u.con.put_text(t, style, link);
     console_fill(false);
 }
 
@@ -215,21 +158,21 @@ void MatlabFeature::command(const std::string& line, bool shown, std::function<v
     if (shown) {
         std::string first = code.substr(0, code.find('\n'));
         if (first.size() < code.size()) first += " \xE2\x80\xA6";  // (several lines: the first, and an ellipsis)
-        u.lines.push_back({(u.debugging ? "K>> " : ">> ") + first, 3, {}});
+        u.con.put((u.debugging ? "K>> " : ">> ") + first, 3);
         console_fill(true);
     }
     if (code.empty()) return;
     // (clc, and what may follow it on its line.)
     if (const size_t after = code.starts_with("clc") ? std::min(code.find_first_not_of(" \t", 3), code.size()) : 0; after && (after == code.size() || code[after] == ';' || code[after] == ',' || code[after] == '\n')) {
-        u.lines.clear();
-        u.filled = 0;
+        u.con.lines.clear();
+        u.con.lines_changed();
         console_fill(true);
         const size_t rest = code.find_first_not_of(" \t\n;,", after);
         return rest == std::string::npos ? void() : command(code.substr(rest), false, std::move(ended));
     }
     if (code == "exit" || code == "quit") {
         stop();
-        u.lines.push_back({std::string(runner().name()) + " ended (the next command starts another)", 4, {}});
+        u.con.put(std::string(runner().name()) + " ended (the next command starts another)", 4);
         return console_fill(true);
     }
     auto each = [this, ended = std::move(ended)](const MatlabSaid& e) {
@@ -260,154 +203,34 @@ void MatlabFeature::command(const std::string& line, bool shown, std::function<v
 void MatlabFeature::console_enter(const std::string& typed) {
     MatlabUi& u = ui();
     read_history(u);
-    if (const std::string t = trimmed_line(typed); !t.empty()) {
-        if (u.history.empty() || u.history.back() != t) {
-            u.history.push_back(t);
-            if (u.history.size() > kMostHistory) u.history.erase(u.history.begin());
-            std::string all, err;
-            for (const std::string& h : u.history)
-                if (h.find('\n') == std::string::npos) all += h + "\n";
-            if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) status_.notify("MATLAB's command history is not kept: " + err, 1);
-        }
+    if (const std::string t = trimmed_line(typed); !t.empty() && u.con.sent(t, kMostHistory)) {
+        std::string all, err;
+        for (const std::string& h : u.con.history())
+            if (h.find('\n') == std::string::npos) all += h + "\n";
+        if (!fs_mkdirs(cache_dir() + "/matlab", &err) || !fs_write(history_file(), all, &err)) status_.notify("MATLAB's command history is not kept: " + err, 1);
     }
-    u.hist = u.history.size();
     command(typed);
 }
 
 // Keys in the command window: on the line typed on, they edit it; Enter on
-// a figure's line shows it. The editor's shortcuts and Esc stay the
-// editor's; with Vim's keys, Esc leaves the line until i or a comes back.
+// a figure's line shows it.
 bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
-    if (!docs_.front_doc() || !console_doc(*docs_.front_doc())) return false;
-    MatlabUi& u = *matlabui_;
-    const Editor& ed = docs_.front_doc()->ed;
-    const bool primary = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
-    if ((k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24)) return false;
-    // Ctrl+C: what runs interrupted (a selection is copied, as anywhere).
-    if (ctrl && !alt && !shift && k.key == SDLK_C && !ed.has_selection()) {
-        interrupt();
-        return true;
-    }
-    if (k.key == SDLK_ESCAPE) {
-        if (workspace_.config().modal) u.typing = false;
-        return false;
-    }
-    const u64 line = ed.buf.line_of(ed.cursor());
-    const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
-    if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (run as one)
-        std::string text = input_.clip_get();
-        u.typing = true;
-        u.input.insert(u.cur, text);
-        u.cur += text.size();
-        u.hist = u.history.size();
-        console_line();
-        return true;
-    }
-    if (primary || ctrl) return false;
-    const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
-    if (enter && !on_line && line < u.lines.size() && !u.lines[line].link.empty()) {
-        const std::string link = u.lines[line].link;
-        if (link.ends_with(".png")) docs_.open_file(link.c_str());
-        return true;
-    }
-    if (workspace_.config().modal && !u.typing) {
-        if (!enter) return false;
-        u.typing = true;
-        console_line();
-        return true;
-    }
-    auto back = [&](size_t at) {
-        while (at > 0 && (static_cast<u8>(u.input[--at]) & 0xC0) == 0x80) {
-        }
-        return at;
-    };
-    auto on = [&](size_t at) {
-        if (at < u.input.size()) ++at;
-        while (at < u.input.size() && (static_cast<u8>(u.input[at]) & 0xC0) == 0x80) ++at;
-        return at;
-    };
-    auto word = [&](size_t at) {
-        while (at > 0 && u.input[at - 1] == ' ') --at;
-        while (at > 0 && u.input[at - 1] != ' ') --at;
-        return at;
-    };
-    switch (k.key) {
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER: {
-            const std::string typed = u.input;
-            u.input.clear();
-            u.cur = 0;
-            console_enter(typed);
-            return true;
-        }
-        case SDLK_UP:
-        case SDLK_DOWN: {
-            if (shift || !on_line) return false;
-            // (Only the lines that start with what was typed before the first Up.)
-            if (u.hist >= u.history.size()) u.prefix = u.input;
-            if (k.key == SDLK_UP) {
-                size_t i = u.hist;
-                while (i > 0 && !u.history[i - 1].starts_with(u.prefix)) --i;
-                if (i == 0) return true;  // (none earlier: the line stays)
-                u.hist = i - 1;
-                u.input = u.history[u.hist];
-            } else {
-                size_t i = u.hist + 1;
-                while (i < u.history.size() && !u.history[i].starts_with(u.prefix)) ++i;
-                u.hist = std::min(i, u.history.size());
-                u.input = u.hist < u.history.size() ? u.history[u.hist] : u.prefix;
-            }
-            u.cur = u.input.size();
+    if (!matlabui_) return false;
+    ConsoleTab& con = matlabui_->con;
+    switch (con.key(k, workspace_.config().modal)) {
+        case ConsoleTab::Key::kNotMine: return false;
+        case ConsoleTab::Key::kDone:
+        case ConsoleTab::Key::kTab: break;
+        case ConsoleTab::Key::kEnter: console_enter(con.take()); break;
+        case ConsoleTab::Key::kInterrupt: interrupt(); break;
+        case ConsoleTab::Key::kLink:
+            if (const std::string link = con.at_link().link; link.ends_with(".png")) docs_.open_file(link.c_str());
             break;
-        }
-        case SDLK_LEFT:
-        case SDLK_RIGHT:
-        case SDLK_HOME:
-        case SDLK_END:
-            if (shift || !on_line) return false;
-            u.cur = k.key == SDLK_HOME ? 0 : k.key == SDLK_END ? u.input.size() : k.key == SDLK_LEFT ? (alt ? word(u.cur) : back(u.cur)) : on(u.cur);
-            break;
-        case SDLK_BACKSPACE: {
-            const size_t from = alt ? word(u.cur) : back(u.cur);
-            u.input.erase(from, u.cur - from);
-            u.cur = from;
-            u.hist = u.history.size();
-            break;
-        }
-        case SDLK_DELETE:
-            u.input.erase(u.cur, on(u.cur) - u.cur);
-            u.hist = u.history.size();
-            break;
-        case SDLK_TAB: return true;
-        case SDLK_PAGEUP:
-        case SDLK_PAGEDOWN: return false;
-        default: return !alt || kPrimaryMod == SDL_KMOD_GUI;
     }
-    console_line();
     return true;
 }
 
-bool MatlabFeature::console_text(const char* text) {
-    if (!docs_.front_doc() || !console_doc(*docs_.front_doc())) return false;
-    MatlabUi& u = *matlabui_;
-    const std::string_view t = text;
-    if (workspace_.config().modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !input_.vim_idle()) return false;
-        u.typing = true;
-        if (t == "I") u.cur = 0;
-        if (t == "A") u.cur = u.input.size();
-        console_line();
-        return true;
-    }
-    std::string s(t);
-    for (char& c : s)
-        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
-    u.input.insert(u.cur, s);
-    u.cur += s.size();
-    u.hist = u.history.size();
-    console_line();
-    return true;
-}
+bool MatlabFeature::console_text(const char* text) { return matlabui_ && matlabui_->con.text(text, workspace_.config().modal); }
 
 // "Run the lines in MATLAB": those selected, or the cursor's line (the
 // cursor then to the next), in the command window, as one command.
@@ -436,8 +259,8 @@ std::string MatlabFeature::console_dump() const {
     if (!matlabui_) return "no command window";
     const MatlabUi& u = *matlabui_;
     std::string out = u.debugging ? "K>>" : ">>";
-    for (const MatlabUi::Said& s : u.lines) out += " | " + std::string(s.style == 2 ? "!" : s.style == 4 ? "~" : "") + s.text;
-    return out + " | > " + u.input;
+    for (const ConsoleTab::Line& s : u.con.lines) out += " | " + std::string(s.style == 2 ? "!" : s.style == 4 ? "~" : "") + s.text;
+    return out + " | > " + u.con.typed();
 }
 
 // It has stopped in its debugger (K>>): where, asked, said, and the file shown at the line.
@@ -458,7 +281,7 @@ void MatlabFeature::stopped() {
             Pane* const keep = input_.keys_split();
             main_pane();
             docs_.go_to(file, static_cast<u32>(std::max<i64>(1, f["line"].integer())), 0);
-            if (m.doc && layout_.tab_split(m.doc) == keep) input_.keys_back(keep);  // (the keyboard back on the command window, where it was)
+            if (m.con.doc && layout_.tab_split(m.con.doc) == keep) input_.keys_back(keep);  // (the keyboard back on the command window, where it was)
         }
     });
 }
@@ -466,8 +289,7 @@ void MatlabFeature::stopped() {
 // Where blit's MATLAB opens what it shows (a file the debugger stopped in,
 // the workspace): beside the command window, not in its split.
 void MatlabFeature::main_pane() {
-    MatlabUi& u = ui();
-    input_.keys_to_main(u.doc && docs_.front_doc() && console_doc(*docs_.front_doc()));
+    input_.keys_to_main(docs_.front_doc() && console_doc(*docs_.front_doc()));
 }
 
 // ---------------------------------------------------------------- the workspace
@@ -742,7 +564,7 @@ void MatlabFeature::restart() {
     const bool had = u.job != 0;
     stop();
     u.failed = 0;
-    if (u.doc) console_said(std::string(matlab_runner().name()) + (had ? " ended: another starts" : " starts"), 4);
+    if (u.con.doc) console_said(std::string(matlab_runner().name()) + (had ? " ended: another starts" : " starts"), 4);
     eval("", {});  // (started at once)
 }
 

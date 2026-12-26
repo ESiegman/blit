@@ -58,7 +58,6 @@ private:
     bool start(size_t which);
     bool may_start(size_t which);  // (the session that would end, where it holds something, asked about)
     void tab();
-    void show_line();
     void run_input();
     std::map<std::string, i64> reports(const std::string& dir);
     void reports_taken(const std::string& cmd, const std::string& output);

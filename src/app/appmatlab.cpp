@@ -37,6 +37,7 @@
 #include "appmatlab.hpp"
 #include "build.hpp"
 #include "builds.hpp"
+#include "consoletab.hpp"
 #include "doc.hpp"
 #include "fnv.hpp"
 #include "fsio.hpp"
@@ -327,7 +328,7 @@ void MatlabFeature::MatlabUi::Far::run(std::shared_ptr<Shared> box) {
     if (!stop.stop_requested()) ended({});
 }
 
-MatlabFeature::MatlabUi::MatlabUi() = default;
+MatlabFeature::MatlabUi::MatlabUi(std::unique_ptr<ConsoleTab> tab) : console(std::move(tab)), con(*console) {}
 
 MatlabFeature::MatlabUi::~MatlabUi() {
     if (!dir.empty() && host.empty()) std::remove((dir + "/ready").c_str());  // (it goes on its own: Jobs ends it too, and its input closes)
@@ -346,7 +347,7 @@ void MatlabFeature::MatlabUi::far_end() {
 }
 
 MatlabFeature::MatlabUi& MatlabFeature::ui() {
-    if (!matlabui_) matlabui_ = std::make_shared<MatlabUi>();
+    if (!matlabui_) matlabui_ = std::make_shared<MatlabUi>(std::make_unique<ConsoleTab>(docs_, panels_, status_, layout_, input_, ConsoleTab::Recall::kPrefix));
     return *matlabui_;
 }
 
@@ -757,10 +758,10 @@ void MatlabFeature::tick() {
             }
         }
         if (m.ready && m.ready_ns == now) {
-            for (MatlabUi::Said& l : m.lines)
+            for (ConsoleTab::Line& l : m.con.lines)
                 if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
                     l.text.resize(l.text.size() - MatlabUi::kStartingNote.size());
-                    m.filled = 0;
+                    m.con.lines_changed();
                     break;
                 }
             console_state();
@@ -784,10 +785,10 @@ void MatlabFeature::tick() {
                 m.ready_ns = now;
                 status_.redraw();
                 // (The command window's first line no longer says it is starting.)
-                for (MatlabUi::Said& l : m.lines)
+                for (ConsoleTab::Line& l : m.con.lines)
                     if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
                         l.text.resize(l.text.size() - MatlabUi::kStartingNote.size());
-                        m.filled = 0;
+                        m.con.lines_changed();
                         break;
                     }
                 console_state();

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "matfile.hpp"
@@ -79,6 +80,11 @@ void values() {
     check("a duration's digits", mat_duration_text(1.2345678, "hh:mm:ss.SSSSSS"), "00:00:00.001235");
     check("to the nanosecond", mat_duration_text(3723000.5, "hh:mm:ss.SSSSSSSSS"), "01:02:03.000500000");
     check("rounded up into the minute", mat_duration_text(59999.96, "mm:ss.SSSS") + " " + mat_duration_text(59999.96, "mm:ss.S") + " " + mat_duration_text(-59999.96, "mm:ss"), "01:00.0000 01:00.0 -01:00");
+    std::string all;  // (a v7.3 file's too: they are read by the same code)
+    for (const auto& [ms, format] : std::vector<std::pair<double, const char*>>{{1234.5, "hh:mm:ss.SSSS"}, {1234.5678, "mm:ss.SSSSSS"}, {59999.96, "hh:mm:ss.S"}, {-1500, "hh:mm:ss.SSS"},
+                                                                                {5415000, "hh:mm:ss"}, {5415000, "hh:mm"}, {90061000, "dd:hh:mm:ss"}})
+        all += mat_duration_text(ms, format) + " ";
+    check("in each format", all, "00:00:01.2345 00:01.234568 00:01:00.0 -00:00:01.500 01:30:15 01:30 01:01:01:01 ");
     check("three, and hours alone", mat_duration_text(1234, "hh:mm:ss.SSS") + " " + mat_duration_text(90 * 60000 - 1, "hh:mm"), "00:00:01.234 01:30");
 
     std::string degrees;

@@ -32,6 +32,7 @@
 
 #include "amdtools.hpp"
 #include "apptcl.hpp"
+#include "consoletab.hpp"
 #include "doc.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -55,7 +56,7 @@ namespace {
 
 constexpr std::string_view kPrompt = "% ";
 constexpr const char* kSessionEnded = "the session has ended";
-constexpr size_t kMostLines = 20000, kMostHistory = 500;
+constexpr size_t kMostHistory = 500;
 
 // The tools a session can be of: its name, the program, and its words.
 struct TclTool {
@@ -96,23 +97,10 @@ bool is_report(std::string_view cmd, std::string_view output) {
 }  // namespace
 
 struct TclFeature::TclUi {
-    struct Said {
-        std::string text;
-        u8 style = 0;        // 0 plain, 2 an error, 3 the prompt's, 4 quieter (the program's own)
-        std::string object;  // a design object's name (Enter goes to it), and its kind ("cells")
-        std::string kind;
-    };
+    explicit TclUi(ConsoleTab&& c) : con(std::move(c)) {}
     std::unique_ptr<TclSession> session;
     std::string tool, program, dir;
-    u64 doc = 0;
-    std::vector<Said> lines;
-    size_t filled = 0;  // how many of them its tab has (0: all of it is to be made again)
-    std::string input;
-    size_t at = 0;
-    std::vector<std::string> history;
-    size_t hist = 0;
-    std::string draft;
-    bool typing = true;
+    ConsoleTab con;  // (a design object's line: its name the link, what it is ("cells") the kind)
     struct Asked {
         std::string cmd;
         std::function<void(const TclEvent&)> quiet;  // (blit's own question: its answer to this, not the tab)
@@ -154,7 +142,7 @@ struct TclFeature::TclUi {
 // sent to the one chosen, once it has started; with none chosen, or one that
 // does not start, to none.
 void TclFeature::open(const std::string& lines) {
-    if (!tclui_) tclui_ = std::make_shared<TclUi>();
+    if (!tclui_) tclui_ = std::make_shared<TclUi>(ConsoleTab(docs_, panels_, status_, layout_, input_, ConsoleTab::Recall::kAll));
     const TclUi& u = *tclui_;
     const bool running = u.session && !u.session->ended();
     const std::string root = workspace_.build_root();
@@ -214,7 +202,7 @@ bool TclFeature::may_start(size_t which) {
 // False, and said why, where it does not start.
 bool TclFeature::start(size_t which) {
     const TclTool& t = kTclTools[which];
-    if (!tclui_) tclui_ = std::make_shared<TclUi>();
+    if (!tclui_) tclui_ = std::make_shared<TclUi>(ConsoleTab(docs_, panels_, status_, layout_, input_, ConsoleTab::Recall::kAll));
     TclUi& u = *tclui_;
     const std::string root = workspace_.build_root();
     if (u.session && (u.tool != t.name || u.dir != root || u.session->ended())) {
@@ -238,7 +226,7 @@ bool TclFeature::start(size_t which) {
         // (The folder here as it is shown elsewhere: "~" for the home folder.)
         std::string where = there.empty() ? root : there;
         if (there.empty()) where = tilde_path(where);
-        u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + where, 4, {}, {}});
+        u.con.put(t.name + std::string(" on ") + machine_name(host) + ", in " + where, 4);
     }
     tab();
     return true;
@@ -247,32 +235,15 @@ bool TclFeature::start(size_t which) {
 // Its tab: in the terminals' split (made, or brought back), unless moved elsewhere.
 void TclFeature::tab() {
     TclUi& u = *tclui_;
-    layout_.dock_tab(&u.doc, "Tcl: " + u.tool);
-    u.typing = true;
+    u.con.open("Tcl: " + u.tool);
     fill(true);
     status_.redraw();
 }
 
-// The tab's text made to say its lines, then the line typed on: what is new
-// put after the lines it has (u.filled), or, with none, all of it.
+// The tab's text made to say its lines, then the line typed on.
 void TclFeature::fill(bool to_input) {
     if (!tclui_) return;
     TclUi& u = *tclui_;
-    if (u.lines.size() > kMostLines + kMostLines / 4) {  // (now and then, as all of it is made again)
-        u.lines.erase(u.lines.begin(), u.lines.end() - kMostLines);
-        u.filled = 0;
-    }
-    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
-    if (!d) return;
-    const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    auto add = [&](std::string_view s, u8 st) {
-        off.push_back(static_cast<u32>(text.size()));
-        style.push_back(st);
-        text += s;
-    };
     // (While a command runs: for how long, in the prompt's place.)
     u.prompt = std::string(kPrompt);
     u.clock_shown = -1;
@@ -281,41 +252,7 @@ void TclFeature::fill(bool to_input) {
         u.clock_shown = static_cast<i64>(s);
         u.prompt = (u.stopped && u.stopped == u.running() ? "stopping " : "running ") + std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60) + "  ";
     }
-    auto from = [&](size_t first) {
-        for (size_t i = first; i < u.lines.size(); ++i) {
-            add(u.lines[i].text, u.lines[i].style);
-            add("\n", 0);
-        }
-        add(u.prompt, 3);
-        add(u.input, 0);
-    };
-    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    const i64 line = to_input || on_line ? static_cast<i64>(u.lines.size()) : -1;
-    const size_t had = std::exchange(u.filled, u.lines.size());
-    if (had && had <= u.lines.size()) {
-        from(had);
-        if (panels_.view_tail(d->id, had, text, off, style, line, u.prompt.size() + u.at)) return;
-        text.clear(), off.clear(), style.clear();
-    }
-    from(0);
-    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, u.prompt.size() + u.at);
-}
-
-// The line typed on, again, alone.
-void TclFeature::show_line() {
-    TclUi& u = *tclui_;
-    Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
-    if (!d) return;
-    Editor& ed = d->ed;
-    if (ed.buf.line_count() != u.lines.size() + 1) return fill(true);
-    const u64 start = ed.buf.line_start(ed.buf.line_count() - 1) + u.prompt.size();
-    if (start > ed.buf.size()) return fill(true);
-    ed.replace(start, ed.buf.size(), u.input);
-    ed.mark_saved();
-    if (d->marks) d->marks->end = ed.buf.size();
-    ed.move_to(start + u.at, false);
-    layout_.tab_cursor_shown(d->id);
-    status_.redraw();
+    u.con.fill(u.prompt, to_input);
 }
 
 // A command to the session; its answer goes in the tab (or, quiet, to `quiet` alone).
@@ -335,14 +272,9 @@ u64 TclFeature::send(const std::string& cmd, std::function<void(const TclEvent&)
 // The lines typed, sent.
 void TclFeature::run_input() {
     TclUi& u = *tclui_;
-    const std::string line = u.input;
-    u.input.clear();
-    u.at = 0;
-    u.draft.clear();
+    const std::string line = u.con.take();
     if (line.find_first_not_of(" \t") == std::string::npos) return fill(true);
-    if (u.history.empty() || u.history.back() != line) u.history.push_back(line);
-    if (u.history.size() > kMostHistory) u.history.erase(u.history.begin());
-    u.hist = u.history.size();
+    u.con.sent(line, kMostHistory);
     command(line);
 }
 
@@ -350,8 +282,8 @@ void TclFeature::command(const std::string& cmd) {
     TclUi& u = *tclui_;
     std::string first = cmd.substr(0, cmd.find('\n'));
     if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
-    u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
-    if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
+    u.con.put(std::string(kPrompt) + first, 3);
+    if (!u.session || u.session->ended()) u.con.put("The session has ended: open the Tcl console again", 2);
     else {
         // (The reports there were looked at before it is sent: a quick one wrote
         // its report before a look after. Not while another typed before it is
@@ -382,7 +314,7 @@ void TclFeature::reports_taken(const std::string& cmd, const std::string& output
     bool timed = false;
     if (std::vector<TimingPath> paths = timing_paths(output); !paths.empty()) {
         hdl_tools_.timing_show(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir);
-        u.lines.push_back({"(its paths in the Timing tab)", 4, {}, {}});
+        u.con.put("(its paths in the Timing tab)", 4);
         timed = true;
     }
     if (u.dir.empty() || is_remote(u.dir)) return;
@@ -398,10 +330,10 @@ void TclFeature::reports_taken(const std::string& cmd, const std::string& output
             if (std::vector<TimingPath> paths = timing_paths(text); !paths.empty()) {
                 hdl_tools_.timing_show(std::move(paths), rel, u.dir);
                 timed = true;
-                u.lines.push_back({"wrote " + rel + " (its paths in the Timing tab)", 4, f, "file"});
+                u.con.put("wrote " + rel + " (its paths in the Timing tab)", 4, f, "file");
                 continue;
             }
-        u.lines.push_back({"wrote " + rel, 4, f, "file"});
+        u.con.put("wrote " + rel, 4, f, "file");
     }
 }
 
@@ -435,14 +367,14 @@ void TclFeature::sync() {
                 std::fputc('\n', w->second.log);
                 std::fflush(w->second.log);
             } else if (const auto a = u.asked.find(e.id); a != u.asked.end() && !a->second.quiet) {
-                u.lines.push_back({std::move(e.text), 0, {}, {}});
+                u.con.put(std::move(e.text), 0);
                 ++a->second.shown;
                 changed = true;
             }
             continue;
         }
         if (e.kind == TclEvent::kText) {
-            u.lines.push_back({std::move(e.text), 4, {}, {}});
+            u.con.put(std::move(e.text), 4);
             changed = true;
             continue;
         }
@@ -452,7 +384,7 @@ void TclFeature::sync() {
             std::string host, there;
             split_remote(u.dir, &host, &there);
             if (why.ends_with(" is not installed")) why = not_installed(u.program, host);
-            u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
+            u.con.put("The session has ended" + (why.empty() ? std::string() : ": " + why), 2);
             changed = true;
             session_gone();
             continue;
@@ -466,30 +398,23 @@ void TclFeature::sync() {
             continue;
         }
         changed = true;
-        auto put = [&](std::string_view text, u8 style) {
-            for (size_t at = 0; at <= text.size();) {
-                const size_t nl = std::min(text.find('\n', at), text.size());
-                u.lines.push_back({std::string(text.substr(at, nl - at)), style, {}, {}});
-                at = nl + 1;
-            }
-        };
         // (its output, less the lines shown as they came)
         std::string_view output = e.output;
         for (size_t k = 0; k < a.shown && !output.empty(); ++k) {
             const size_t nl = output.find('\n');
             output = nl == std::string_view::npos ? std::string_view() : output.substr(nl + 1);
         }
-        if (!output.empty()) put(output, 0);
+        if (!output.empty()) u.con.put_text(output, 0);
         if (!e.ok) {
-            put(e.result, 2);
+            u.con.put_text(e.result, 2);
             continue;
         }
         if (const std::string kind = objects_of(a.cmd); !kind.empty() && !e.result.empty()) {
             const std::vector<std::string> objects = tcl_list(e.result);
-            for (const std::string& o : objects) u.lines.push_back({o, 0, o, kind});
-            u.lines.push_back({std::to_string(objects.size()) + " " + kind.substr(0, kind.size() - (objects.size() == 1 ? 1 : 0)), 4, {}, {}});
+            for (const std::string& o : objects) u.con.put(o, 0, o, kind);
+            u.con.put(std::to_string(objects.size()) + " " + kind.substr(0, kind.size() - (objects.size() == 1 ? 1 : 0)), 4);
         } else if (!e.result.empty()) {
-            put(e.result, 0);
+            u.con.put_text(e.result, 0);
         }
         // (timing: its paths in the Timing tab; the reports it wrote, named)
         if (!a.quiet) reports_taken(a.cmd, e.output);
@@ -501,8 +426,8 @@ void TclFeature::sync() {
             const std::string file = dir + "/" + name.substr(0, std::min(name.find(' '), name.size())) + "-" + std::to_string(++u.reports) + ".rpt";
             if (fs_mkdirs(dir, &err) && fs_write(file, e.output, &err)) {
                 // (in a split of the text's, not the console's: the console keeps the keyboard)
-                layout_.open_file_aside(file, u.doc);
-                u.lines.push_back({"(opened as a report)", 4, {}, {}});
+                layout_.open_file_aside(file, u.con.doc);
+                u.con.put("(opened as a report)", 4);
             }
         }
     }
@@ -542,7 +467,7 @@ void TclFeature::complete() {
         });
         return;
     }
-    const std::string typed = u.input.substr(0, u.at);
+    const std::string typed(u.con.before_cursor());
     const size_t word = typed.find_last_of(" \t[;") == std::string::npos ? 0 : typed.find_last_of(" \t[;") + 1;
     const std::string part = typed.substr(word);
     if (part.empty()) return;
@@ -550,12 +475,7 @@ void TclFeature::complete() {
     for (const std::string& c : u.commands)
         if (c.starts_with(part)) all.push_back(c);
     if (all.empty()) return;
-    auto take = [this, word](const std::string& s) {
-        TclUi& v = *tclui_;
-        v.input = v.input.substr(0, word) + s + v.input.substr(v.at);
-        v.at = word + s.size();
-        show_line();
-    };
+    auto take = [this, word](const std::string& w) { tclui_->con.replace(word, w); };
     if (all.size() == 1) return take(all[0] + " ");
     std::string common = all[0];
     for (const std::string& c : all)
@@ -566,120 +486,28 @@ void TclFeature::complete() {
     });
 }
 
-bool TclFeature::is_tab(const Doc& d) const { return tclui_ && tclui_->doc && d.id == tclui_->doc; }
+bool TclFeature::is_tab(const Doc& d) const { return tclui_ && tclui_->con.is(d); }
 
 // Keys in the console: on the line typed on, they edit it; Enter on an
-// object's line goes to it. The editor's shortcuts and Esc stay the
-// editor's; with Vim's keys, Esc leaves the line until i or a comes back.
+// object's line goes to it.
 bool TclFeature::key(const SDL_KeyboardEvent& k) {
-    if (!docs_.front_doc() || !is_tab(*docs_.front_doc())) return false;
-    TclUi& u = *tclui_;
-    const Editor& ed = docs_.front_doc()->ed;
-    const bool primary = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
-    if ((k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24)) return false;
-    if (k.key == SDLK_ESCAPE) {
-        if (workspace_.config().modal) u.typing = false;
-        return false;
-    }
-    const u64 line = ed.buf.line_of(ed.cursor());
-    const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
-    // Ctrl+C: what runs interrupted (a selection is copied, as anywhere).
-    if (ctrl && !alt && !shift && k.key == SDLK_C && !ed.has_selection()) {
-        interrupt();
-        return true;
-    }
-    if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (sent as one command)
-        std::string text = input_.clip_get();
-        u.typing = true;
-        u.input.insert(u.at, text);
-        u.at += text.size();
-        show_line();
-        return true;
-    }
-    if (primary || ctrl) return false;
-    const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
-    if (enter && !on_line && line < u.lines.size() && !u.lines[line].object.empty()) {
-        object_go(u.lines[line].object, u.lines[line].kind);
-        return true;
-    }
-    if (workspace_.config().modal && !u.typing) {
-        if (!enter) return false;
-        u.typing = true;
-        show_line();
-        return true;
-    }
-    auto back = [&](size_t at) {
-        while (at > 0 && (static_cast<u8>(u.input[--at]) & 0xC0) == 0x80) {
-        }
-        return at;
-    };
-    auto on = [&](size_t at) {
-        if (at < u.input.size()) ++at;
-        while (at < u.input.size() && (static_cast<u8>(u.input[at]) & 0xC0) == 0x80) ++at;
-        return at;
-    };
-    auto word = [&](size_t at) {
-        while (at > 0 && u.input[at - 1] == ' ') --at;
-        while (at > 0 && u.input[at - 1] != ' ') --at;
-        return at;
-    };
-    switch (k.key) {
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER: run_input(); return true;
-        case SDLK_UP:
-        case SDLK_DOWN:
-            if (shift || !on_line) return false;
-            if (k.key == SDLK_UP && u.hist > 0) {
-                if (u.hist >= u.history.size()) u.draft = u.input;
-                u.input = u.history[--u.hist];
-            } else if (k.key == SDLK_DOWN && u.hist < u.history.size()) {
-                u.input = ++u.hist < u.history.size() ? u.history[u.hist] : u.draft;
-            }
-            u.at = u.input.size();
-            break;
-        case SDLK_LEFT:
-        case SDLK_RIGHT:
-        case SDLK_HOME:
-        case SDLK_END:
-            if (shift || !on_line) return false;
-            u.at = k.key == SDLK_HOME ? 0 : k.key == SDLK_END ? u.input.size() : k.key == SDLK_LEFT ? (alt ? word(u.at) : back(u.at)) : on(u.at);
-            break;
-        case SDLK_BACKSPACE: {
-            const size_t from = alt ? word(u.at) : back(u.at);
-            u.input.erase(from, u.at - from);
-            u.at = from;
+    if (!tclui_) return false;
+    switch (tclui_->con.key(k, workspace_.config().modal)) {
+        case ConsoleTab::Key::kNotMine: return false;
+        case ConsoleTab::Key::kDone: break;
+        case ConsoleTab::Key::kEnter: run_input(); break;
+        case ConsoleTab::Key::kTab: complete(); break;
+        case ConsoleTab::Key::kInterrupt: interrupt(); break;
+        case ConsoleTab::Key::kLink: {
+            const ConsoleTab::Line at = tclui_->con.at_link();
+            object_go(at.link, at.kind);
             break;
         }
-        case SDLK_DELETE: u.input.erase(u.at, on(u.at) - u.at); break;
-        case SDLK_TAB: complete(); return true;
-        case SDLK_PAGEUP:
-        case SDLK_PAGEDOWN: return false;
-        default: return !alt || kPrimaryMod == SDL_KMOD_GUI;
     }
-    show_line();
     return true;
 }
 
-bool TclFeature::text(const char* text) {
-    if (!docs_.front_doc() || !is_tab(*docs_.front_doc())) return false;
-    TclUi& u = *tclui_;
-    const std::string_view t = text;
-    if (workspace_.config().modal && !u.typing) {
-        if (!(t == "i" || t == "a" || t == "A" || t == "I") || !input_.vim_idle()) return false;
-        u.typing = true;
-        if (t == "I") u.at = 0;
-        if (t == "A") u.at = u.input.size();
-        show_line();
-        return true;
-    }
-    std::string s(t);
-    for (char& c : s)
-        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
-    u.input.insert(u.at, s);
-    u.at += s.size();
-    show_line();
-    return true;
-}
+bool TclFeature::text(const char* text) { return tclui_ && tclui_->con.text(text, workspace_.config().modal); }
 
 // "Send the lines to the Tcl console": those selected, or the cursor's line (the cursor then to the next), as one command.
 void TclFeature::send_lines() {
@@ -735,7 +563,7 @@ void TclFeature::interrupt_told(u64 id, bool takes) {
         return;
     }
     if (!u.session->interrupt(id)) return status_.notify("Could not interrupt " + u.tool, 1);
-    if (std::exchange(u.stopped, id) != id) u.lines.push_back({"(interrupted: waiting for " + u.tool + " to stop the command)", 4, {}, {}});
+    if (std::exchange(u.stopped, id) != id) u.con.put("(interrupted: waiting for " + u.tool + " to stop the command)", 4);
     fill(false);
 }
 
@@ -744,7 +572,7 @@ void TclFeature::end() {
     tclui_->session->stop();
     tclui_->session.reset();
     session_gone();
-    tclui_->lines.push_back({"Ended", 4, {}, {}});
+    tclui_->con.put("Ended", 4);
     fill(false);
 }
 
@@ -902,7 +730,7 @@ void TclFeature::warm_take() {
         const std::string cmd = "set ::blit_wd [pwd]; catch {close_design -quiet}; catch {close_project -quiet}; cd " + tcl_quote(w[0]) + "; set ::argv [" + args +
                                 "]; set ::argc [llength $::argv]; set ::argv0 " + tcl_quote(w[1]) + "; puts " + tcl_quote("source " + w[1]) +
                                 "; set ::blit_rc [catch {uplevel #0 [list source " + tcl_quote(w[1]) + "]} ::blit_m]; cd $::blit_wd; if {$::blit_rc} {error $::blit_m}";
-        u.lines.push_back({"(a task's build: source " + w[1] + " in " + w[0] + ", its output in the task's tab)", 4, {}, {}});
+        u.con.put("(a task's build: source " + w[1] + " in " + w[0] + ", its output in the task's tab)", 4);
         const u64 id = send(cmd, [this](const TclEvent& e) {
             if (!tclui_) return;
             const auto it = tclui_->warm.find(e.id);
@@ -917,7 +745,7 @@ void TclFeature::warm_take() {
             std::fclose(wb.log);
             std::string err;
             (void)fs_write(wb.base + ".done", e.ok ? "0\n" : "1\n", &err);  // (a marker for the log's reader)
-            tclui_->lines.push_back({e.ok ? "(the build ended)" : "(the build failed)", static_cast<u8>(e.ok ? 4 : 2), {}, {}});
+            tclui_->con.put(e.ok ? "(the build ended)" : "(the build failed)", static_cast<u8>(e.ok ? 4 : 2));
             fill(false);
         });
         if (!id) {
@@ -938,7 +766,7 @@ bool TclFeature::busy() const { return tclui_ && !tclui_->asked.empty(); }
 
 // Till the running command's time on show is a second on (-1: none runs).
 int TclFeature::wait_ms() const {
-    if (!tclui_ || !tclui_->doc) return -1;
+    if (!tclui_ || !tclui_->con.doc) return -1;
     const u64 since = tclui_->running_since();
     if (!since) return tclui_->clock_shown >= 0 ? 0 : -1;  // (it has ended: the prompt back)
     const u64 ran = now_ns() - since;
@@ -949,8 +777,8 @@ int TclFeature::wait_ms() const {
 std::string TclFeature::dump() const {
     if (!tclui_) return "no session";
     std::string out = tclui_->tool + (tclui_->session && !tclui_->session->ended() ? " running" : " ended");
-    for (const TclUi::Said& s : tclui_->lines) out += " | " + std::string(s.style == 2 ? "!" : s.object.empty() ? "" : "@") + s.text;
-    return out + " | " + (tclui_->running_since() ? tclui_->prompt : std::string("> ")) + tclui_->input;  // (while a command runs: for how long)
+    for (const ConsoleTab::Line& s : tclui_->con.lines) out += " | " + std::string(s.style == 2 ? "!" : s.link.empty() ? "" : "@") + s.text;
+    return out + " | " + (tclui_->running_since() ? tclui_->prompt : std::string("> ")) + tclui_->con.typed();  // (while a command runs: for how long)
 }
 
 }  // namespace blit

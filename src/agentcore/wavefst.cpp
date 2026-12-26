@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <bit>
 #include <cerrno>
-#include <charconv>
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
@@ -76,25 +75,6 @@ u64 be64(const u8* p) {
     u64 v = 0;
     for (int i = 0; i < 8; ++i) v = v << 8 | p[i];
     return v;
-}
-
-bool parse_i32(std::string_view s, i32* out) {
-    if (s.empty()) return false;
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
-    return r.ec == std::errc() && r.ptr == s.data() + s.size();
-}
-
-// "[7:0]" or "[3]".
-bool parse_range(std::string_view s, i32* msb, i32* lsb) {
-    if (s.size() < 3 || s.front() != '[' || s.back() != ']') return false;
-    s = s.substr(1, s.size() - 2);
-    const size_t colon = s.find(':');
-    if (colon == std::string_view::npos) {
-        if (!parse_i32(s, msb)) return false;
-        *lsb = *msb;
-        return true;
-    }
-    return parse_i32(s.substr(0, colon), msb) && parse_i32(s.substr(colon + 1), lsb);
 }
 
 // Calls f, which calls into libfst, so that one of libfst's checks that
@@ -428,8 +408,7 @@ struct Fst {
                 if (ok && bits.find_first_not_of("01") == std::string_view::npos) {
                     for (const char c : bits) v = v << 1 | static_cast<u64>(c == '1');
                 } else if (ok) {
-                    const auto r = std::from_chars(bits.data(), bits.data() + bits.size(), v);
-                    ok = r.ec == std::errc() && r.ptr == bits.data() + bits.size();
+                    ok = dump_number(bits, &v);
                 }
                 if (ok && !lit.empty()) values.emplace_back(v, std::string(lit));
             }
@@ -464,7 +443,7 @@ struct Fst {
         if (v.name.ends_with(']')) {
             const size_t open = v.name.rfind('[');
             if (open != std::string::npos && open > 0 && (v.name[open - 1] == ' ' || v.name.find(':', open) != std::string::npos) &&
-                parse_range(std::string_view(v.name).substr(open), &v.msb, &v.lsb)) {
+                dump_range(std::string_view(v.name).substr(open), &v.msb, &v.lsb)) {
                 v.ranged = true;
                 v.name.resize(open);
                 while (v.name.ends_with(' ')) v.name.pop_back();

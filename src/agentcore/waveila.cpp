@@ -20,6 +20,7 @@
 // that name in quotes, whatever the radix row says, and one with none in
 // that radix.)
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 #include <string>
 
@@ -43,32 +44,17 @@ std::string_view radix_name(DumpRadix r) {
     return k == std::end(kRadixes) ? std::string_view("NONE") : k->first;
 }
 
-bool parse_u64(std::string_view s, u64* out) {
-    if (s.empty() || s.size() > 19) return false;
-    u64 n = 0;
-    for (const char c : s) {
-        if (c < '0' || c > '9') return false;
-        n = n * 10 + static_cast<u64>(c - '0');
-    }
-    *out = n;
-    return true;
-}
-
 // "count[7:0]" as its name, msb and lsb; "wrap" as itself.
 void split_range(std::string_view s, WaveVar* v) {
     v->name = std::string(s);
     const size_t open = s.rfind('[');
-    if (open == std::string_view::npos || open == 0 || !s.ends_with(']')) return;
-    const std::string_view in = s.substr(open + 1, s.size() - open - 2);
-    const size_t colon = in.find(':');
-    u64 msb = 0, lsb = 0;
-    if (colon == std::string_view::npos ? !parse_u64(in, &msb) : !parse_u64(in.substr(0, colon), &msb) || !parse_u64(in.substr(colon + 1), &lsb)) return;
-    if (colon == std::string_view::npos) lsb = msb;
-    if (msb > kMaxWidth || lsb > kMaxWidth) return;
+    i32 msb = 0, lsb = 0;
+    if (open == std::string_view::npos || open == 0 || !dump_range(s.substr(open), &msb, &lsb)) return;
+    if (std::min(msb, lsb) < 0 || std::max(msb, lsb) > static_cast<i32>(kMaxWidth)) return;
     v->name.resize(open);
     v->ranged = true;
-    v->msb = static_cast<i32>(msb), v->lsb = static_cast<i32>(lsb);
-    v->width = static_cast<u32>(msb > lsb ? msb - lsb : lsb - msb) + 1;
+    v->msb = msb, v->lsb = lsb;
+    v->width = static_cast<u32>(std::abs(msb - lsb)) + 1;
 }
 
 // A value in its radix into `width` bits (words of 64, the lowest first);
@@ -360,7 +346,7 @@ void IlaCsvReader::sample(std::string_view) {
     if (fields_.size() != cols_.size())
         return stop(at + std::to_string(fields_.size()) + " values, where the first line names " + std::to_string(cols_.size()) + " columns");
     u64 t = 0;
-    if (!parse_u64(fields_[static_cast<size_t>(in_buffer_)], &t)) return stop(at + "not a sample's number: " + std::string(fields_[static_cast<size_t>(in_buffer_)].substr(0, 20)));
+    if (!dump_number(fields_[static_cast<size_t>(in_buffer_)], &t)) return stop(at + "not a sample's number: " + std::string(fields_[static_cast<size_t>(in_buffer_)].substr(0, 20)));
     if (have_ && t <= last_) return stop(at + "sample " + std::to_string(t) + " after sample " + std::to_string(last_));
     for (size_t i = 0; i < cols_.size(); ++i) {
         Column& c = cols_[i];

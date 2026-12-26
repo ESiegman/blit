@@ -383,10 +383,10 @@ bool engine_script(const std::string& host, const std::string& cwd, const std::s
 }
 
 bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, const std::stop_token& stop, std::string* out, std::string* err,
-                    int* code, std::string* why) {
+                    int* code, std::string* why, size_t most) {
     EngineSpec spec;
     spec.host = host, spec.argv = std::move(argv), spec.input = input, spec.timeout_ms = timeout_ms;
-    EngineSaid said = engine_say(std::move(spec), stop);
+    EngineSaid said = engine_say(std::move(spec), stop, {.most = most});
     if (out) *out = std::move(said.out);
     if (err) *err = std::move(said.err);
     if (code) *code = said.exit.code;

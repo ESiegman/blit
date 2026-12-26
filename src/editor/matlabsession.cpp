@@ -420,7 +420,8 @@ namespace blit {
 
 namespace {
 
-// (Ends blit_session.m, and a run's blit_figures.m.)
+// What drawing a figure takes, a run's and the kept MATLAB's alike. (Ends
+// blit_session.m, and a run's blit_figures.m.)
 constexpr const char* kPicture = R"M(% The figure as a PNG, w by h of the tab's pixels: print, which lays it out
 % at that size; but a figure with a 3-D view or transforms (the Robotics
 % Toolbox's show(robot), view(2) over a 3-D scene) as it is rendered
@@ -453,6 +454,42 @@ if rendered
     end
 end
 print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));
+end
+
+% What a figure is called: its name, else its whole title (sgtitle's, a
+% tiled layout's), else its first axes' title, else its number.
+function called = figure_title(f)
+called = f.Name;
+if ~isempty(called)
+    return
+end
+of = {};
+try
+    whole = [findall(f, 'Type', 'subplottext'); findall(f, 'Type', 'tiledlayout')];
+    for i = 1:numel(whole)
+        of{end + 1} = whole(i); %#ok<AGROW>
+    end
+catch
+end
+ax = findobj(f, 'Type', 'axes');
+if ~isempty(ax)
+    of{end + 1} = ax(end);  % (the first made: findobj lists the newest first)
+end
+for i = 1:numel(of)
+    if isprop(of{i}, 'String')
+        said = of{i}.String;
+    else
+        said = of{i}.Title.String;
+    end
+    if iscell(said)
+        said = strjoin(said, ' ');
+    end
+    called = strtrim(char(said));
+    if ~isempty(called)
+        return
+    end
+end
+called = sprintf('Figure %d', max([0 double(f.Number)]));  % (an app's has none)
 end
 )M";
 
@@ -1784,18 +1821,7 @@ try
 catch
 end
 write_text(fullfile(folder, [name '.data']), data);
-called = f.Name;
-if isempty(called) && ~isempty(ax)
-    t = ax(1).Title.String;
-    if iscell(t)
-        t = strjoin(t, ' ');
-    end
-    called = strtrim(char(t));
-end
-if isempty(called)
-    called = sprintf('Figure %d', double(f.Number));
-end
-write_text(fullfile(folder, [name '.title']), called);
+write_text(fullfile(folder, [name '.title']), figure_title(f));
 png = fullfile(folder, [name '.png']);
 movefile(tmp, png);
 end

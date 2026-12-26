@@ -200,11 +200,7 @@ void DeviceUpdateFeature::typed(const std::string& text) {
 void DeviceUpdateFeature::scan() {
     if (!status_.hardware_armed("talk to a device")) return;
     BleHelperAt at;
-    bool missing = false;
-    if (const std::string why = ble_helper(&at, &missing); !why.empty()) {
-        if (missing) missing_note("blit-ble:python", "");
-        return status_.notify(why, 1);
-    }
+    if (const std::string why = ble_helper(&at); !why.empty()) return status_.notify(why, 1);
     ++asked_;
     status_.notify(kScanning);
     tasks_.host_run({}, {at.python, "-u", at.script, "scan", "5"}, at.dir, [this](int code, const std::string& out, const std::string& err) {
@@ -274,11 +270,7 @@ void DeviceUpdateFeature::serial(const SerialPortId& id, const SerialConfig& con
 void DeviceUpdateFeature::ble(const std::string& addr, const std::string& name) {
     if (!status_.hardware_armed("talk to a device")) return;
     BleHelperAt at;
-    bool missing = false;
-    if (const std::string why = ble_helper(&at, &missing); !why.empty()) {
-        if (missing) missing_note("blit-ble:python", "");
-        return status_.notify(why, 1);
-    }
+    if (const std::string why = ble_helper(&at); !why.empty()) return status_.notify(why, 1);
     begin(name.empty() ? addr : name, "Bluetooth, " + addr);
     Ui& u = *ui_;
     u.session = std::make_unique<SmpSession>("BLE");
