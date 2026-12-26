@@ -338,7 +338,7 @@ def test_mcuboot(t):
     t.check("and the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header." in " / ".join(out), True)
     # The slots: a header in each, the secondary's trailer with the magic and image_ok unset.
     magic = bytes([0x77, 0xC2, 0x95, 0xF3, 0x60, 0xD2, 0xEF, 0x7F, 0x35, 0x52, 0x50, 0x0F, 0x2C, 0xB6, 0x79, 0x80])
-    pieces = {"0x10000": mcuboot_image()[:32], "0x6ffd0": b"\xff" * 48, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcffd0": b"\xff" * 32 + magic}
+    pieces = {"0x10000": mcuboot_image()[:32], "0x6ff60": b"\xff" * 160, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcff60": b"\xff" * 144 + magic}
     for addr, data in pieces.items():
         with open(t.path("flash-" + addr), "wb") as f:
             f.write(data)

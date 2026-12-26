@@ -87,6 +87,17 @@ def test_interface_size(t):
         s = drive.Layout(run(t, "lua:blit.opt.look.ui_scale = %s;frame;layoutdump" % ui)).splits[0]
         return s.bar[1] - s.bar[0]
     t.check("the tab bar as high as its \"+\" at 2 (%d points)" % bar(2), bar(2) >= 44, True)
+    # (What is around the words grows with them: the first tab's distance from the split's edge.)
+    def edge(ui):
+        l = [l for l in run(t, "lua:blit.opt.look.ui_scale = %s;frame;layoutdump" % ui) if "split " in l][0]
+        return int(re.search(r"tabs .*?@(-?\d+)-", l).group(1)) - int(re.search(r"split (\d+),", l).group(1))
+    t.check("the space at the bars' ends twice as wide at 2 (%d / %d)" % (edge(1), edge(2)), edge(1) > 0 and edge(2) == 2 * edge(1), True)
+    # (A list's rows are the text's: its words grow until they fill one.)
+    def words(ui):
+        said = last(t, "lua:blit.opt.look.ui_scale = %s;key:cmd+shift+P;frame;studiodump" % ui)
+        return tuple(int(n) for n in re.search(r" \| words (\d+) in (\d+)", said).groups())
+    (small, _), (big, row) = words(1), words(2)
+    t.check("a list's words no higher than their rows at 2 (%d, %d in %d)" % (small, big, row), small <= big <= row, True)
     crumbs = lambda ui: int(last(t, "lua:blit.opt.look.ui_scale = %s;frame;focusdump" % ui).split()[-1])
     one, two = crumbs(1), crumbs(2)
     t.check("the path bar as high as its words at 2 (%d / %d)" % (one, two), two > one, True)

@@ -230,6 +230,18 @@ def test_the_minimap(t):
     t.check("the minimap's box over line 500 of a wrapped file", "ok" if re.fullmatch(r"49[0-9]-5[01][0-9]", got) else got, "ok")
 
 
+def test_the_minimap_of_two_places(t):
+    # A long file in two splits, far apart in it: the tiles of the minimap
+    # drawn for one are there still when the other's are, not made again each frame.
+    setup(t)
+    minimap_files(t)
+    t.write("work/far.cpp", "".join("int line_%d = %d;\n" % (i, i) for i in range(60000)))
+    tiles = lambda script: [int(n) for n in re.findall(r"tiles (\d+)", " ".join(t.once("workdir:%s;frame;%s;frame;settle;frame;minimapdump" % (t.path("work"), script), t.path("work/far.cpp"), size="3600x900", env={"BLIT_INIT": t.path("flat.lua")})[-2:]))]
+    one, end = tiles("frame"), tiles("vim:G")
+    both = tiles("key:cmd+\\;open:%s;frame;vim:G" % t.path("work/far.cpp"))
+    t.check("the first place's tile; gone to the other, both; and with a split at each, both", (one, end, both), ([1], [2], [2, 2]))
+
+
 def mmshot(t, config, name, file, script):
     t.once("workdir:%s;frame;frame;%s;frame;frame;settle;frame;shotnow:%s" % (t.path("work"), script, t.path(name + ".bmp")), t.path("work", file), size=MAPSIZE, env={"BLIT_INIT": t.path(config + ".lua")})
 

@@ -18,6 +18,8 @@ namespace {
 constexpr u32 kImageMagic = 0x96f3b83d;
 constexpr u16 kTlvInfo = 0x6907, kTlvProtInfo = 0x6908;
 const u8 kTrailerMagic[16] = {0x77, 0xc2, 0x95, 0xf3, 0x60, 0xd2, 0xef, 0x7f, 0x35, 0x52, 0x50, 0x0f, 0x2c, 0xb6, 0x79, 0x80};
+// (Where BOOT_MAX_ALIGN is above 8: that, in two bytes, then these.)
+const u8 kTrailerMagicTail[14] = {0x2d, 0xe1, 0x5d, 0x29, 0x41, 0x0b, 0x8d, 0x77, 0x67, 0x9c, 0x11, 0x0f, 0x1f, 0x8a};
 
 u16 le16(std::string_view b, size_t at) { return static_cast<u16>(static_cast<u8>(b[at]) | static_cast<u8>(b[at + 1]) << 8); }
 u32 le32(std::string_view b, size_t at) { return le16(b, at) | static_cast<u32>(le16(b, at + 2)) << 16; }
@@ -151,15 +153,26 @@ std::string mcuboot_flags(u32 flags) {
     return out.empty() ? "none" : out;
 }
 
-McubootTrailer mcuboot_trailer(std::string_view tail) {
+McubootTrailer mcuboot_trailer(std::string_view tail, u32 align) {
     McubootTrailer t;
-    if (tail.size() < kMcubootTrailerTail) return t;
-    const size_t end = tail.size();
-    t.magic = std::memcmp(tail.data() + end - 16, kTrailerMagic, 16) == 0;
-    t.magic_erased = tail.substr(end - 16).find_first_not_of('\xFF') == std::string_view::npos;
-    t.image_ok = static_cast<u8>(tail[end - 16 - 8]);
-    t.copy_done = static_cast<u8>(tail[end - 16 - 16]);
-    t.swap_info = static_cast<u8>(tail[end - 16 - 24]);
+    if (tail.size() < 16) return t;
+    const size_t end = tail.size(), magic = end - 16;
+    t.align = std::clamp(align, 8u, kMcubootMostAlign);
+    t.magic_erased = tail.substr(magic).find_first_not_of('\xFF') == std::string_view::npos;
+    if (std::memcmp(tail.data() + magic, kTrailerMagic, 16) == 0) {
+        t.magic = true, t.align = 8;
+    } else if (std::memcmp(tail.data() + magic + 2, kTrailerMagicTail, sizeof kTrailerMagicTail) == 0) {
+        const u32 said = le16(tail, magic);
+        if (said != 16 && said != 32) return t;  // (an alignment blit does not know)
+        t.magic = true, t.align = said;
+    }
+    if (tail.size() < mcuboot_trailer_size(t.align)) return t.magic = false, t;
+    // (Each field where a write starts, counted from the slot's start, which
+    // is where one starts too: image_ok's the last that ends before the magic.)
+    const size_t ok = t.align > 16 ? 2 * size_t{t.align} : 16 + size_t{t.align};
+    t.image_ok = static_cast<u8>(tail[end - ok]);
+    t.copy_done = static_cast<u8>(tail[end - ok - t.align]);
+    t.swap_info = static_cast<u8>(tail[end - ok - 2 * size_t{t.align}]);
     return t;
 }
 

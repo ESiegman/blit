@@ -155,6 +155,7 @@ struct StudioFeature::Studio {
     UiChrome ink{};
     float shadow_bg[4] = {};
     std::vector<std::vector<u32>> cells;  // (ui_cells: the chrome popups' cells, their words taken out)
+    int words_h = 0, row_h = 0;  // the words of the boxes last drawn and the rows they are in, in pixels (0: no box)
     std::vector<u32> page[kMaxViews];     // (ui_view_layout: each view's cells)
 };
 
@@ -347,7 +348,11 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
     UiPaint& ui = s.ui;
     Font& font = frame_.font();
     const int cw = font.cell_w(), ch = font.cell_h();
-    const float size = std::clamp(font.px() / std::max(frame_.text_scale(), 0.5f) * 0.94f, 10.0f, 16.0f);
+    // (In points of the interface's own size. The rows are the text's, as
+    // high as it is: a larger interface's words grow as far as they fit in one.)
+    const float usual = std::clamp(font.px() / std::max(frame_.text_scale(), 0.5f) * 0.94f, 10.0f, 16.0f), point = static_cast<float>(frame_.pt(100)) / 100;
+    const float larger = point / std::max(frame_.text_scale(), 0.5f), size = larger > 1 ? std::min(usual, std::max(usual / larger, static_cast<float>(ch) / (1.2f * point))) : usual;
+    s.words_h = 0;
     size_t used = 0;
     constexpr u32 kHalf = 0xFFFFFFFFu;  // (the right half of a wide character)
     struct Run {
@@ -366,6 +371,7 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
         Popup& p = fd.popups[i];
         if (!p.ui || !p.cells || !p.cols || !p.rows || p.opacity <= 0) continue;
         if (used == s.cells.size()) s.cells.emplace_back();
+        s.words_h = static_cast<int>(std::lround(1.2f * size * point)), s.row_h = ch;
         std::vector<u32>& out = s.cells[used++];
         out.assign(p.cells, p.cells + static_cast<size_t>(p.cols) * p.rows);
         const float* inks = p.palette ? p.palette : &fd.theme.palette[0][0];
@@ -378,6 +384,7 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
             if (at >= code) return 0;
             const u32 ink = (cell >> kCellInkShift) & 31;
             if (p.code_inks >> ink & 1) return 0;
+            if (font.colour_mark(cell & (Font::kPict - 1))) return 0;  // (an emoji's picture)
             const u32 sc = font.slot_char(cell);
             if (sc & Font::kRightHalf) return kHalf;
             const u32 cp = sc & 0x1FFFFF;
@@ -1305,6 +1312,7 @@ std::string StudioFeature::studio_dump() {
         if (sp.hit == kHBuild) right = sp.x0;
     }
     if (left >= 0 && right >= 0) out += " | room " + std::to_string(std::lround((right - left) / frame_.density()));
+    if (s.words_h) out += " | words " + std::to_string(s.words_h) + " in " + std::to_string(s.row_h);
     if (s.menu) {
         out += " | menu " + std::to_string(s.menu) + ":";
         for (const Studio::Spot& sp : s.spots)

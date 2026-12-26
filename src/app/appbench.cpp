@@ -2360,7 +2360,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "bookmarks %s\n", bookmarks().dump().c_str());
         } else if (verb == "drawerdump") {  // the drawer: its tool, its tab, whether it has the keyboard and is inside the splits
             std::fprintf(stderr, "%s\n", drawer_dump().c_str());
-        } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
+        } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split, and the split's line it is under
             for (const u64 until = now_ns() + 10'000'000'000ull; peek_pending_ && now_ns() < until;) {
                 lsp().sync_lsp();
                 SDL_Delay(2);
@@ -2433,6 +2433,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (sv().started()) sv().regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", system_log().dump().c_str());
+        } else if (verb == "logfills") {  // how many times that tab's lines have been made from what is kept
+            std::fprintf(stderr, "%llu\n", static_cast<unsigned long long>(system_log().fills()));
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
             const bool gone = arg.starts_with('!');
             const std::string want = gone ? arg.substr(1) : arg;
@@ -2588,8 +2590,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             pdfs().wait();
         } else if (verb == "docsearchdump") {  // "Search the documentation": how long its first answers to what was typed took to be found, and listed
             std::fprintf(stderr, "%s\n", doc_search().dump().c_str());
-        } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !doc_library().busy() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
+        } else if (verb == "librarywait") {  // the document library's folders read into its index, and what is typed in its search looked for (60 s at most)
+            if (!settle_until([&] { return !doc_library().busy() && !doc_library().searching() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD

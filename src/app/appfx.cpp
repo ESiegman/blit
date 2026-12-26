@@ -50,22 +50,23 @@ Look App::look() const {
     Look l;
     // (The frame's own: corners of 3pt at most, as UiPaint's.)
     const float r = std::min(cfg_.look_rounding, studio_on() ? 3.0f : 1e9f) * scale_;
+    const float ui = cfg_.ui_scale;  // (the interface's, not the text's: what is lit in that keeps its corners)
     const float cw = font_ ? static_cast<float>(font_->cell_w()) : 16, ch = font_ ? static_cast<float>(font_->cell_h()) : 31;
     // Spacing in points (look.hpp), here in pixels.
-    l.edge = static_cast<int>(std::lround(kLookEdgePt * scale_));
-    l.inset = static_cast<int>(std::lround(kLookInsetPt * scale_));
-    l.gap = static_cast<int>(std::lround(kLookGapPt * scale_));
+    l.edge = static_cast<int>(std::lround(kLookEdgePt * scale_ * ui));
+    l.inset = static_cast<int>(std::lround(kLookInsetPt * scale_ * ui));
+    l.gap = static_cast<int>(std::lround(kLookGapPt * scale_ * ui));
     l.pad_y = static_cast<int>(ch) / 4;
     l.hair = std::max(1, static_cast<int>(std::lround(scale_)));
     // A lit row's bar is rounded by the setting, and a box round it by that
     // and the inset: the two curves keep the same centre.
-    l.pill = std::max(0.0f, std::min(std::round(r), std::floor(ch / 2) - 1));
+    l.pill = std::max(0.0f, std::min(std::round(r * ui), std::floor(ch / 2) - 1));
     l.box = l.pill > 0 ? l.pill + static_cast<float>(l.inset) : 0.0f;
     // (What is selected in the text is rounded cell by cell: no more than half a cell.)
     l.sel = std::min(std::round(r * 0.55f), std::floor(std::min(cw, ch) / 2) - 1);
     l.match = std::min(std::round(r * 0.4f), std::floor(std::min(cw, ch) / 2) - 1);
     l.cursor = std::round(r * 0.25f);
-    l.shadow = cfg_.look_shadows ? std::round((studio_on() ? 8 : 22) * scale_) : 0;  // (the frame's: tight)
+    l.shadow = cfg_.look_shadows ? std::round((studio_on() ? 8 : 22) * scale_ * ui) : 0;  // (the frame's: tight)
     return l;
 }
 

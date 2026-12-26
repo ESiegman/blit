@@ -53,6 +53,7 @@ namespace blit {
 namespace {
 
 constexpr size_t kKept = 20000;
+constexpr u64 kFillNs = 100'000'000;  // (a tab's lines are not made again sooner than this for what comes)
 
 // Levels, from the most to the least serious (logread.hpp's).
 enum Level : u8 { kFault = kLogFault, kError = kLogError, kWarning = kLogWarning, kNotice = kLogNotice, kInfo = kLogInfo, kDebug = kLogDebug };
@@ -60,6 +61,36 @@ const char* level_name(u8 l) { return log_level_name(l); }
 // v cycles through these: the least serious level shown.
 constexpr u8 kShown[] = {kDebug, kInfo, kWarning, kError};
 const char* shown_name(u8 l) { return l == kDebug ? "all" : l == kInfo ? "info and above" : l == kWarning ? "warnings and errors" : "errors"; }
+
+// A log file followed by plain sh, here or on any machine: its last lines,
+// said first where they start, then what is added to it. (Not by tail -F,
+// which on a Mac goes to the end of a file that was cut short, past what is
+// new in it, and nowhere says that the lines start over.) A file put in its
+// place, or cut short and written again (logrotate's create and
+// copytruncate): what was added to the one before is read to its end, then
+// its second argument said (words of that run's own, which no log has), and
+// it is read from its start. Ends with who started it.
+std::string follow_script() {
+    const std::string kept = std::to_string(kKept);
+    return "f=$1; [ -r \"$f\" ] || { echo \"blit-no-log cannot read $f\" >&2; exit 1; }\n"
+           "exec 3<\"$f\"\n"
+           "n=$(wc -l <\"$f\"); s=1; [ \"$n\" -gt " + kept + " ] && s=$((n - " + kept + " + 1))\n"
+           "echo \"blit-log-from $s\"\n"
+           "id=$(ls -diL \"$f\" 2>/dev/null); was=$(wc -c <\"$f\")\n"
+           "cat <&3 | tail -n +\"$s\"\n"  // (cat, for it surely reads on where the last ended: some tails open the file again)
+           "while kill -0 $PPID 2>/dev/null; do\n"
+           "  sleep 0.5 2>/dev/null || sleep 1\n"
+           "  if now=$(ls -diL \"$f\" 2>/dev/null) && [ -r \"$f\" ]; then\n"
+           "    size=$(wc -c <\"$f\")\n"
+           "    if [ \"$now\" != \"$id\" ] || [ \"$size\" -lt \"$was\" ] 2>/dev/null; then\n"
+           "      cat <&3; exec 3<\"$f\"; id=$now\n"
+           "      echo \"$2\"\n"
+           "    fi\n"
+           "    was=$size\n"
+           "  fi\n"
+           "  cat <&3 || exit\n"
+           "done\n";
+}
 
 }  // namespace
 
@@ -73,9 +104,14 @@ struct LogTab {
     bool paused = false;
     bool ended = false;
     std::string why;  // (why it ended)
-    std::vector<size_t> shown;  // (each line's entry, as last drawn: its index in kept, from the first line after the heading)
+    std::vector<u64> shown;  // (each line's entry, as last drawn, from the first line after the heading: the how-manieth that came, for the first kept go while it stays drawn)
     u64 drawn_seen = ~0ull;  // (what was drawn: the entries, and whether it had ended)
     bool drawn_ended = false;
+    u64 drawn_ns = 0;
+    u64 fills = 0;  // (the tests': how many times its lines were made)
+    bool stale() const { return drawn_seen != seen || drawn_ended != ended; }
+    u64 gone() const { return seen - kept.size(); }  // how many came before the first kept
+    const LogEntry* entry(u64 nth) const { return nth >= gone() && nth < seen ? &kept[nth - gone()] : nullptr; }
     std::shared_ptr<Engine> engine;
     // A log file with lines that are JSON objects:
     size_t json = 0;         // how many are kept
@@ -116,7 +152,7 @@ struct LogFeature::LogUi {
 // a line an entry, in a tab of its own as the system log's: its level read
 // from the line (ERROR, WARN, UVM_ERROR, error:), shown in its colour; a
 // time it starts with in its own column, dimmed; its line number kept. It is
-// followed as it grows (tail -F). v, f and F as in the system log's tab;
+// followed as it grows. v, f and F as in the system log's tab;
 // Enter goes to the line in the file.
 void LogFeature::file_open() {
     if (!docs_.front_doc() || docs_.front_doc()->ed.path.empty() || !docs_.front_doc()->title.empty()) return status_.notify("No file to read as a log: a file's tab in front", 1);
@@ -136,12 +172,8 @@ void LogFeature::file_open() {
     const u64 doc = d->id;
     EngineSpec es;
     es.host = host;
-    // (Its last 20,000 lines, numbered from where they start, then what is
-    // added to it; a file that is written again from its start, read again.)
-    es.argv = {"/bin/sh", "-c",
-               "f=\"$1\"; [ -r \"$f\" ] || { echo \"blit-no-log cannot read $f\" >&2; exit 1; }; n=$(wc -l < \"$f\"); s=1; [ \"$n\" -gt " + std::to_string(kKept) +
-                   " ] && s=$((n - " + std::to_string(kKept - 1) + ")); echo \"blit-log-from $s\"; exec tail -n +\"$s\" -F \"$f\" 2>/dev/null",
-               "sh", there};
+    const std::string from_start = "blit-log-from-start " + hex_u64(now_ns());
+    es.argv = {"/bin/sh", "-c", follow_script(), "sh", there, from_start};
     auto take = [ui, doc](std::vector<LogEntry> entries, bool ended, std::string why) {
         std::lock_guard lock(ui->mu);
         ui->put(doc, std::move(entries), ended, std::move(why));
@@ -160,7 +192,7 @@ void LogFeature::file_open() {
     auto r = std::make_shared<Read>();
     t->engine = Engine::run(
         std::move(es),
-        [take, r](std::string_view line, Engine::Stream s) {
+        [take, r, from_start](std::string_view line, Engine::Stream s) {
             std::lock_guard lock(r->mu);
             if (s == Engine::kErr) {
                 if (r->err.size() < 2000) r->err.append(line).push_back('\n');
@@ -170,7 +202,11 @@ void LogFeature::file_open() {
                 r->next = std::max<u64>(1, std::strtoull(std::string(line.substr(14)).c_str(), nullptr, 10));
                 return;
             }
-            LogEntry e;
+            const bool over = line.ends_with(from_start);
+            if (over) line.remove_suffix(from_start.size());
+            const auto start_over = [&] { r->next = 1, r->level = kInfo; };
+            if (over && line.empty()) return start_over();
+            LogEntry e;  // (over, and not empty: the last line of the file before, which had no end)
             e.line = r->next ? r->next++ : 0;
             std::string_view rest = line;
             e.time = log_line_time(&rest);
@@ -186,6 +222,7 @@ void LogFeature::file_open() {
             e.level = static_cast<u8>(r->level);
             if (!json) e.message = std::string(rest);
             take({std::move(e)}, false, {});
+            if (over) start_over();
         },
         [take, r](const EngineExit& x) {
             std::string e;
@@ -295,23 +332,36 @@ void LogFeature::done() {
         if (c.ended) t.ended = true, t.why = c.why;
         if (!std::ranges::contains(touched, c.doc)) touched.push_back(c.doc);
     }
-    // (drawn again only where it is on show)
-    for (const u64 id : touched)
-        if (panels_.on_show(id))
-            if (Doc* d = docs_.find_doc(id); d && d->log) fill(*d);
+    // (drawn by shown(), with the next frame, only where it is on show)
+    if (std::ranges::any_of(touched, [&](u64 id) { return panels_.on_show(id); })) status_.redraw();
 }
 
-// What came while a tab was not on show is drawn once it is, not only with
-// the next entry.
+// What came for a tab on show, and what came while it was not, is drawn: at
+// once, but for a log that is written fast not sooner than kFillNs after the
+// last time (each time makes the text of all that is kept again).
 void LogFeature::shown() {
     if (!ui_) return;
     for (Doc* d : docs_.open_docs())
-        if (d->log && (d->log->drawn_seen != d->log->seen || d->log->drawn_ended != d->log->ended) && panels_.on_show(d->id)) fill(*d);
+        if (d->log && d->log->stale() && now_ns() - d->log->drawn_ns >= kFillNs && panels_.on_show(d->id)) fill(*d);
+}
+
+int LogFeature::wait_ms() const {
+    if (!ui_) return -1;
+    int wait = -1;
+    for (const Doc* d : docs_.open_docs()) {
+        if (!d->log || !d->log->stale() || !panels_.on_show(d->id)) continue;
+        const u64 now = now_ns(), due = d->log->drawn_ns + kFillNs;
+        const int ms = due <= now ? 0 : static_cast<int>((due - now) / 1'000'000 + 1);
+        if (wait < 0 || ms < wait) wait = ms;
+    }
+    return wait;
 }
 
 // The tab's lines made again from what is kept and shown.
 void LogFeature::fill(Doc& d) {
     LogTab& t = *d.log;
+    t.drawn_seen = t.seen, t.drawn_ended = t.ended, t.drawn_ns = now_ns();
+    ++t.fills;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -361,7 +411,7 @@ void LogFeature::fill(Doc& d) {
             off.push_back(static_cast<u32>(text.size()));
             style.push_back(e.level <= kWarning ? 3 : e.level == kDebug ? 4 : 0);
             text += msg + "\n";
-            t.shown.push_back(i);
+            t.shown.push_back(t.gone() + i);
             continue;
         }
         std::string proc = e.process + (e.pid ? "[" + std::to_string(e.pid) + "]" : std::string());
@@ -382,11 +432,10 @@ void LogFeature::fill(Doc& d) {
         off.push_back(static_cast<u32>(text.size()));
         style.push_back(e.level <= kError ? 3 : e.level == kDebug ? 4 : 0);
         text += msg + "\n";
-        t.shown.push_back(i);
+        t.shown.push_back(t.gone() + i);
     }
     // (following: the cursor on the last line; paused, where it was)
     const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size());
-    t.drawn_seen = t.seen, t.drawn_ended = t.ended;
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
 }
 
@@ -406,7 +455,7 @@ void LogFeature::fill_table(Doc& d, std::string head) {
         const LogEntry& e = t.kept[i];
         if (e.line == t.zero && t.zero) zero = &e;
         if (e.level > t.least || !log_filter_takes(t.fields, e)) continue;
-        rows.push_back(&e), t.shown.push_back(i);
+        rows.push_back(&e), t.shown.push_back(t.gone() + i);
     }
     if (rows.size() < t.kept.size()) head += "  \xC2\xB7 " + std::to_string(rows.size()) + " shown";
     if (zero) head += "  \xC2\xB7 times from line " + std::to_string(t.zero);
@@ -418,19 +467,17 @@ void LogFeature::fill_table(Doc& d, std::string head) {
     table.off.insert(table.off.begin(), 0);
     table.style.insert(table.style.begin(), t.ended && !t.why.empty() ? 3 : 4);
     t.first = 2;
-    t.drawn_seen = t.seen, t.drawn_ended = t.ended;
     const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size() + t.first - 1);
     panels_.view_fill(d.id, head + table.text, std::move(table.off), std::move(table.style), to, 0);
     d.style_bits[5] = kInkDiagnostic << kCellInkShift;
 }
 
-// The entry the cursor is on (null: it is on the heading).
+// The entry the cursor is on (null: it is on the heading, or the entry is no longer kept).
 const LogEntry* LogFeature::entry_here(const Doc& d) const {
     const LogTab& t = *d.log;
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
     if (line < t.first || line - t.first >= t.shown.size()) return nullptr;
-    const size_t i = t.shown[line - t.first];
-    return i < t.kept.size() ? &t.kept[i] : nullptr;
+    return t.entry(t.shown[line - t.first]);
 }
 
 // t, c and o in a structured log.
@@ -536,10 +583,11 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
 std::string LogFeature::dump() {
     Doc* d = docs_.front_doc();
     if (!d || !d->log) return "no system log tab";
+    if (d->log->stale()) fill(*d);  // (as it is a moment later)
     const LogTab& t = *d->log;
     std::string out = std::to_string(t.kept.size()) + " kept";
-    for (const size_t i : t.shown) {
-        const LogEntry& e = t.kept[i];
+    for (const u64 nth : t.shown) {
+        const LogEntry& e = *t.entry(nth);
         if (!t.source.empty()) {  // (a log file's: line, level, time, text)
             out += " | " + std::to_string(e.line) + " " + level_name(e.level) + (e.time.empty() ? "" : " " + e.time) + " " + e.message;
             for (const LogField& f : e.fields)
@@ -550,6 +598,11 @@ std::string LogFeature::dump() {
     }
     if (t.ended) out += " | ended" + (t.why.empty() ? std::string() : ": " + t.why);
     return out;
+}
+
+u64 LogFeature::fills() const {
+    const Doc* d = docs_.front_doc();
+    return d && d->log ? d->log->fills : 0;
 }
 
 // (The tests: until the tab in front has kept `n` entries, or ended; 10 s at most.)
