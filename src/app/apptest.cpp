@@ -1242,20 +1242,12 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (pick.empty())
         for (size_t i = 0; i < u.tests.size(); ++i)
             if (u.tests[i].runner != TestCase::kHardware) pick.push_back(i);
-    std::string env;
-    if (const BuildTask* c = build_.run_config(); c && !c->env.empty()) {
-        env = "env";
-        for (const std::string& e : c->env) env += " " + sh_word(e);
-        env += " ";
-    }
-    if (trial && !trial->env.empty()) {
-        if (env.empty()) env = "env ";
-        for (const std::string& e : trial->env) env += sh_word(e) + " ";
-    }
-    if (replay && !replay->given.env.empty()) {
-        if (env.empty()) env = "env ";
-        for (const std::string& e : replay->given.env) env += sh_word(e) + " ";
-    }
+    std::vector<std::string> given;  // (the run configuration's variables, then the trial's or the replayed run's)
+    if (const BuildTask* c = build_.run_config()) given = c->env;
+    if (trial) given.insert(given.end(), trial->env.begin(), trial->env.end());
+    if (replay) given.insert(given.end(), replay->given.env.begin(), replay->given.env.end());
+    std::string env = given.empty() ? "" : "env ";
+    for (const std::string& e : given) env += sh_word(e) + " ";
     u.replay = replay;
     u.replay_was = replay && pick.size() == 1 ? std::optional(u.tests[pick[0]]) : std::nullopt;
     u.run_lines.clear();
@@ -1377,7 +1369,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
                     }
                 if (every) ids.clear();
             }
-            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t) + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
+            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t, given) + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
             for (const std::string& a : framework_args(t.framework, ids, on_host(report("framework:" + t.command[0])))) line += " " + sh_word(a);
             for (const std::string& a : trial ? trial->program : std::vector<std::string>{}) line += " " + sh_word(a);
             parts.push_back(line + ")");
@@ -2038,6 +2030,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     u.tests.push_back(std::move(add));
                 }
             }
+            if (!suite) best_first(u.tests, o, &found);
             for (const size_t ti : found)
                 if (TestCase& t = u.tests[ti]; report_is(t, of) && (t.adapter || outcome_is(o, t))) {  // (two build folders have tests of the same name)
                     // (Failed, then passed with nothing saved since: flaky.)
@@ -2976,7 +2969,7 @@ void TestsFeature::junit_pick() {
     status_.ask_file("Read test results from a JUnit report", {}, [this](const std::string& typed) {
         if (typed.empty()) return;
         const std::string root = workspace_.build_root();
-        junit_read(typed[0] == '/' || is_remote(typed) || root.empty() ? typed : root + "/" + typed, true);
+        junit_read(typed_path(root, typed), true);
     });
 }
 

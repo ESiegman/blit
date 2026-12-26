@@ -27,7 +27,8 @@ std::string vcpkg_usage(const std::string& root, const std::string& port);
 std::string vcpkg_baseline(const std::string& root);
 
 // ROCm, where a project made in `where` is to be built: its folder as that
-// machine has it, or "" (ROCM_PATH, /opt/rocm, the newest /opt/rocm-*).
+// machine has it, or "" (ROCM_PATH, /opt/rocm, the newest /opt/rocm-*
+// or /opt/rocm/core-*).
 std::string rocm_root(const std::string& where);
 // The packages it has for CMake (lib/cmake/*), and how one is used (its
 // imported targets, read from its targets file).

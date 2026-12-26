@@ -55,6 +55,9 @@ std::string remote_prefix(std::string_view host);
 // svd): one that is not whole is from the project's folder, and a whole one
 // in a project on another machine is a path there.
 std::string path_in(const std::string& root, const std::string& path);
+// A path typed into a box: a whole one as it is (here, or "ssh://HOST/..."),
+// else from the folder.
+std::string typed_path(const std::string& root, const std::string& typed);
 // A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
 // the host ssh is given, and the port ("" for ssh's own), ssh -p's.
 void host_port(const std::string& written, std::string* host, std::string* port);

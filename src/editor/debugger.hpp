@@ -155,6 +155,7 @@ public:
         virtual void run_config_take() {}  // (given again, where it names the file in front: debug_take)
         virtual bool run_config_trusted() = 0;  // (another tool's: only in a trusted folder; asked)
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
+        virtual std::string build_program_seen() { return build_program(); }  // (the same for what is drawn: never waited for)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
         virtual std::string boards_root() = 0;  // the folder on the machine the boards are plugged into (BuildAccess has it)

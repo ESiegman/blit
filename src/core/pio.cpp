@@ -244,24 +244,37 @@ std::vector<PioProgram> pio_header_programs(std::string_view text, const std::st
 
 // A .pio file (pioasm's parser.yy, as far as lines go): `.program NAME`
 // starts a program; in it, a line holds an instruction unless it is blank,
-// a comment (`;` or `//`, and `/* */` on one line), a directive (`.`), or
+// a comment (`;` or `//` to its end, `/* */` over any lines), a directive (`.`), or
 // a label alone (`name:`, `public name:`); `% target {` to `%}` is code.
 std::vector<std::pair<std::string, std::vector<i64>>> pio_source_lines(std::string_view text) {
     std::vector<std::pair<std::string, std::vector<i64>>> out;
-    bool code = false;
+    bool code = false, comment = false;
     each_line(text, [&](std::string_view raw, i64 n) {
         std::string_view l = trim(raw);
         if (code) {
             if (l.starts_with("%}")) code = false;
             return;
         }
+        std::string kept;  // (the line, a space for each comment)
+        for (size_t i = 0; i < l.size();) {
+            if (comment) {
+                const size_t end = l.find("*/", i);
+                if (end == std::string_view::npos) break;
+                comment = false, i = end + 2;
+                kept += ' ';
+            } else if (l[i] == ';' || l.substr(i, 2) == "//") {
+                break;
+            } else if (l.substr(i, 2) == "/*") {
+                comment = true, i += 2;
+            } else {
+                kept += l[i++];
+            }
+        }
+        l = trim(kept);
         if (l.starts_with("%")) {
             code = true;
             return;
         }
-        for (const std::string_view c : {std::string_view(";"), std::string_view("//")})
-            if (const size_t at = l.find(c); at != std::string_view::npos) l = trim(l.substr(0, at));
-        if (const size_t open = l.find("/*"); open != std::string_view::npos) l = trim(l.substr(0, open));
         if (l.empty()) return;
         if (l.starts_with(".program")) {
             const std::string_view name = trim(l.substr(8));

@@ -1009,6 +1009,22 @@ def test_run_configurations_there(t):
         there.end()
 
 
+def test_vscode_files_there(t):
+    # .vscode's variables are the folder's machine's, its own files' paths there.
+    there = There(t)
+    r, w, T = there.r, there.work, there.home
+    t.write(w + "/vs/.vscode/tasks.json", '{ "tasks": [ { "label": "say", "type": "shell", "command": "echo ${userHome} ${env:HOME} [${env:BLIT_NOT_SET}]" }, { "label": "odd", "type": "shell", "command": "echo ${env:A-B}" } ] }\n')
+    t.write(w + "/vs/.vscode/launch.json", '{ "configurations": [ { "name": "Board", "type": "cortex-debug", "request": "launch", "servertype": "external", "gdbTarget": "localhost:3333", "executable": "${workspaceFolder}/app.elf", "svdFile": "${workspaceFolder}/chip.svd" } ] }\n')
+    try:
+        got = lines_of(there, "remotewait;frame;buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.system == 'VS Code' then print(x.name .. ' | ' .. x.cmd .. ' | ' .. x.program) end end;buildrun:odd;frame", r + "/vs")
+        got = [l[len("blit: "):] for l in got if l.startswith("blit: ")]
+        t.check("the home and the variables there", [l for l in got if l.startswith("say")], ["say | echo %s %s [] | " % (T, T)])
+        t.check("a variable no shell has: said on its row", [l for l in got if "it uses" in l], ["it uses ${env:A-B}, which the folder's machine did not say"])
+        t.check("its program, there", [l for l in got if l.startswith("Board")], ["Board | %s/vs/app.elf | %s/vs/app.elf" % (w, r)])
+    finally:
+        there.end()
+
+
 PYTEST = """#!/bin/sh
 for a in "$@"; do
     case $a in

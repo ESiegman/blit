@@ -177,6 +177,10 @@ int main() {
           "        TX 3/4  RX 0/4  clock \xC3\xB7 15.5  wrap 8..11  autopush 32  autopull 24|"
           "        since last cleared (FDEBUG):  pulled from an empty TX FIFO|"
           "  SM1  off      pc  0  jmp 0|  SM2  off      pc  0  jmp 0|  SM3  off      pc  0  jmp 0|");
+    std::string at;
+    for (const auto& [name, where] : pio_source_lines(".program c\n/* one */ nop\nset x, 1 /* two\n nop\n*/ nop\n/* a */ out x, 1 /* b */\nnop ; /* not one\nnop // nor /* this\n/* */\nnop\n"))
+        for (const i64 n : where) at += name + ":" + std::to_string(n) + " ";
+    check("comments taken out, over lines too", at, "c:1 c:2 c:4 c:5 c:6 c:7 c:9 ");
     check("short reads refused", pio_block_take(head.substr(0, 8), irq, pads, sms, &b) ? "yes" : "no", "no");
     check("RP2350's three blocks", std::to_string(pio_bases("RP2350A").size()) + " " + std::to_string(pio_bases("rp2040").size()) + " " + std::to_string(pio_bases("stm32h743").size()), "3 2 0");
 

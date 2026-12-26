@@ -398,10 +398,31 @@ jobs:
           path: coverage
           retention-days: 30
 
+  # The ccache entries tonight's saves have replaced, deleted: in a job of its
+  # own, as actions/cache saves only once its job is done (and only when that
+  # went well: else the last night's is kept).
+  caches:
+    needs: [sanitize-build, threads]
+    if: ${{ !cancelled() && (needs.sanitize-build.result == 'success' || needs.threads.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Older ccache entries out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASAN: ${{ needs.sanitize-build.result }}
+          TSAN: ${{ needs.threads.result }}
+        run: |
+          if [ "$ASAN" = success ]; then .github/ci/ccache-prune.sh ccache-linux-asan- "$GITHUB_SHA"; fi
+          if [ "$TSAN" = success ]; then .github/ci/ccache-prune.sh ccache-linux-tsan- "$GITHUB_SHA"; fi
+
   # A scheduled night that ended red: an issue that says so (one stays open,
   # labelled nightly, and each red night after adds to it), so it is seen.
   report:
-    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto, soak]
+    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto, soak, coverage]
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:

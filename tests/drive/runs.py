@@ -158,6 +158,16 @@ def test_recent_runs_and_what_changed(t):
     t.check("the builds' numbers kept", "build time: Build app" in md or "warnings: Build app" in md or "the same at both" in md, True)
 
 
+def test_a_run_whose_tab_was_closed(t):
+    # Closed while it runs: kept as a run stopped, as Stop's is.
+    setup(t)
+    P = t.path("cl")
+    t.write("cl/.blit/tasks.json", '{ "tasks": [ { "label": "Slow", "command": "echo begun; sleep 30" } ] }\n')
+    f = t.write("cl/a.txt", "a\n")
+    out = t.once("workdir:%s;frame;buildsettle;buildrun:Slow;buildtextwait:begun;frame;key:cmd+alt+Down;command:Close the tab;frame;runswait;runsdump" % P, f)
+    t.check("in Recent Runs", [l for l in out if l.startswith("runs: ")], ["runs: run Slow stopped"])
+
+
 BENCH_INIT = INIT + "blit.opt.bench.warmup = 1\nblit.opt.bench.runs = 6\nblit.opt.bench.seconds = 0\n"
 
 

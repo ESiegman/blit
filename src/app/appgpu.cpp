@@ -343,7 +343,7 @@ void GpuDumpFeature::report() {
         const RocmInstall* const used = rocm_in_use(installs, rocm_path);
         std::string text, rocm;
         if (used) rocm = (used->version.empty() ? std::string("of a version it does not say") : used->version) + "  \xC2\xB7 " + used->path;
-        else rocm = rocm_path.empty() ? std::string("not found (no $ROCM_PATH, no /opt/rocm, no /opt/rocm-*)") : "not found in $ROCM_PATH, " + rocm_path;
+        else rocm = rocm_path.empty() ? std::string("not found (no $ROCM_PATH, no /opt/rocm, no /opt/rocm-* or /opt/rocm/core-*)") : "not found in $ROCM_PATH, " + rocm_path;
         std::vector<u32> off;
         std::vector<u8> style;
         auto put = [&](const std::string& l, u8 st) {

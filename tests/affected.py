@@ -43,7 +43,7 @@ DRIVE_COMMON = {os.path.join(DRIVE, n) for n in ("drive.py", "run.py", "fakechip
 # (suites whose name is not the name of the files that make what they test)
 ALIASES = {"vim": "modal", "vimfeature": "modal", "snippet": "modal", "chrome": "splits", "tabs": "splits"}
 # (what a test reads that its command line does not name)
-READS = {"docs": ("README.md", "docs", "init.example.lua"), "generate": ("docs/generate.py",), "manualpages": ("docs", "init.example.lua", "src/app/commanddocs.txt")}
+READS = {"docs": ("README.md", "docs", "init.example.lua"), "generate": ("docs/generate.py",), "passrate": (".github/ci/passrate.py",), "manualpages": ("docs", "init.example.lua", "src/app/commanddocs.txt")}
 
 
 def run(cmd, **kw):

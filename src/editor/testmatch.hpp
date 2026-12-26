@@ -29,6 +29,10 @@ private:
     std::unordered_multimap<std::string, size_t> by_;
 };
 
+// The tests an outcome may be, put in order: the one it fits best first
+// (pytest's by its whole class, before one of a folder whose end is the same).
+void best_first(const std::vector<TestCase>& tests, const TestOutcome& o, std::vector<size_t>* which);
+
 // The tests an outcome of a report from elsewhere is (a CI run's, a JUnit
 // file's): the one of its name, in each build folder that has it; where the
 // report's own path says which folder (it is in it, or in one of its name),

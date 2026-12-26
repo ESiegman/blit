@@ -1238,6 +1238,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     if (e) t.env.insert(t.env.end(), e->env.begin(), e->env.end());
     // What the Run button runs: the program, in its folder, with what it is given.
     (void)root;
+    if (t.program.empty() && t.cmd.empty()) return;  // (one that names none, listed with why: there is nothing to run)
     std::string cmd;
     if (!t.env.empty()) {
         cmd = "env";

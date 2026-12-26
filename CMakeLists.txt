@@ -2210,6 +2210,8 @@ if(BLIT_DEV)
   # The manual against the source: links, the command menu's keys, settings,
   # command-line options and pictures (tests/docs_check.py; nothing is run).
   add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
+  # The pass rates workflow's issues (.github/ci/passrate.py), gh stood in for (tests/passrate_test.py).
+  add_test(NAME passrate COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/passrate_test.py)
   # The script that writes the manual's reference pages, on a made-up blit.
   add_test(NAME generate COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/generate_test.py)
   if(NOT WIN32)
