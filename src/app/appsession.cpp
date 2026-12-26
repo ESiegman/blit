@@ -216,7 +216,7 @@ struct App::Session {
     };
     std::string folder;
     bool panel = false, panel_open = false;
-    std::string panel_tab, build;
+    std::string panel_tab, build, problems;
     int panel_cols = 0;
     std::vector<std::string> debug;  // the breakpoints and the expressions watched, a line each
     std::map<std::string, std::string> langs;  // the language chosen for a file (from the status bar), by its path
@@ -250,6 +250,7 @@ struct App::Session {
             const std::vector<std::string_view> f = fields(l, 4);
             if (f[0] == "folder" && f.size() == 2) folder = f[1];
             if (f[0] == "panel" && f.size() == 4) panel = true, panel_open = f[1] == "1", panel_tab = f[2], panel_cols = static_cast<int>(number(f[3]));
+            if (f[0] == "problems" && l.size() > 9) problems = l.substr(9);  // (what the Problems tab hides: ProblemFilter reads it)
             if (f[0] == "build" && l.size() > 6) build = l.substr(6);  // (the task's key, which has a tab in it)
             if (f[0] == "break" || f[0] == "breakoff" || f[0] == "function" || f[0] == "watch" || f[0] == "valfmt" || f[0] == "exception" || f[0] == "console") debug.emplace_back(l);  // (appdebug.cpp reads them)
             if (f[0] == "lang" && f.size() >= 3) langs[std::string(fields(l, 3)[2])] = f[1];  // lang, the language, the path (last: it may have tabs)
@@ -575,6 +576,7 @@ bool App::project_open(const std::string& path) {
     // this one's, matched by the file's name, and a folder with no session
     // kept the last folder's.)
     debug().session_take({});
+    problems_keep({});  // (what its Problems tab hides, too)
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     // Its Vim state (registers, marks, history, jumps), if it has one: before
@@ -675,6 +677,7 @@ std::string App::session_text() {
     for (const std::string& more : panel_extras())
         if (more.find('\n') == std::string::npos) out += "root\t" + more + "\n";
     if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
+    if (const std::string hides = problems_kept(); !hides.empty()) out += "problems\t" + hides + "\n";
     out += ref_text();  // (what is pinned in the reference slot)
     out += dbg().debug_session_text();
     out += python().session_text(u.folder);
@@ -1430,6 +1433,7 @@ void App::session_apply(Session& st) {
     if (!layout_applying_ && !st.roots.empty() && !opt_.notes) panel_extras_set(st.roots);  // (the folder's others, beside it; the Notes window's: NotesFeature::folders_check)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) builds().build_choose(st.build);
+        problems_keep(st.problems);
         debug().session_take(st.debug);
         python().session_take(st.python);
         pins_ = std::move(st.pins);

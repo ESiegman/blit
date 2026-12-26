@@ -100,9 +100,11 @@ public:
     // folders it reads: true then says only that the name will do, and what
     // came of it is a Change, taken in by poll() (the tree shows it then).
     bool create(Node* folder, const std::string& name, bool as_folder, std::string* err);
-    bool rename(Node* node, const std::string& new_name, std::string* err);
+    // (*far: it was not done, as the new place is on another disk, which takes
+    // a copy, on a thread: move_across, carry.hpp.)
+    bool rename(Node* node, const std::string& new_name, std::string* err, bool* far = nullptr);
     // Into another folder, under its own name (a folder on this machine).
-    bool move(Node* node, Node* folder, std::string* err);
+    bool move(Node* node, Node* folder, std::string* err, bool* far = nullptr);
     // Moves to the system's Trash where there is one (macOS, Linux), else
     // deletes (files and empty folders only).
     // *into: where in the Trash it went (on this machine; another's: its Change).
@@ -125,7 +127,7 @@ public:
     bool busy() const;
 
 private:
-    bool rename_to(Node* node, const std::string& rel, std::string* err);  // (a rename with a path in it: a move)
+    bool rename_to(Node* node, const std::string& rel, std::string* err, bool* far);  // (a rename with a path in it: a move)
     struct Reader;
     struct Op;
     void request(Node* folder);

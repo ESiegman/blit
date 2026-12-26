@@ -89,6 +89,17 @@ struct MemDisk : TxDisk {
         }
         return *why = "not there", false;
     }
+    bool copy(const std::string& from, const std::string& to, std::string* why) override {
+        if (from == fail_copy) return *why = "the disk is full", false;
+        if (files.contains(from)) return files[to] = files[from], true;
+        if (!dirs.contains(from)) return *why = "not there", false;
+        std::map<std::string, std::string> more;
+        for (const auto& [f, t] : files)
+            if (f.starts_with(from + "/")) more[to + f.substr(from.size())] = t;
+        dirs.insert(to), files.merge(more);
+        return true;
+    }
+    std::string fail_copy;  // (copying this fails)
     bool make_dir(const std::string& p, std::string*) override { return dirs.insert(p), true; }
     bool remove(const std::string& p, std::string* why) override {
         if (files.erase(p)) return true;
@@ -153,6 +164,29 @@ static void test_do_undo_redo() {
     check("every step, in order (the moved file changed where it went)", d.dump(), after);
     check("undone: as it was", filetx_run(tx, TxWay::kUndo, d, &why) ? d.dump() : joined(why), was);
     check("redone: as it was left", filetx_run(tx, TxWay::kRedo, d, &why) ? d.dump() : joined(why), after);
+}
+
+static void test_copies() {
+    MemDisk d = start();
+    d.bin = true;
+    const std::string was = d.dump();
+    FileTx tx{"the copy", 0, {}};
+    tx.steps.push_back({FileStep::kCopy, "/p/a.txt", "/p/a (2).txt", {}, {}});
+    tx.steps.push_back({FileStep::kCopy, "/p/src", "/p/src (2)", {}, {}});
+    std::vector<std::string> why;
+    check("copied", filetx_run(tx, TxWay::kDo, d, &why) ? d.dump() : joined(why),
+          "/p/ /p/src/ /p/src (2)/ /p/a (2).txt=alpha /p/a.txt=alpha /p/b.txt=beta /p/old.txt=remove me /p/src (2)/c.txt=gamma /p/src/c.txt=gamma ");
+    check("undone: the copies in the Trash", filetx_run(tx, TxWay::kUndo, d, &why) ? std::to_string(d.kind("/p/a (2).txt")) + std::to_string(d.kind("/p/src (2)")) + std::to_string(d.trashed.size()) : joined(why), "002");
+    check("the originals as they were", d.files["/p/a.txt"] + " " + d.files["/p/src/c.txt"], "alpha gamma");
+    d.files["/p/a.txt"] = "alpha, changed since";
+    check("redone: copied again, as it is now", filetx_run(tx, TxWay::kRedo, d, &why) ? d.files["/p/a (2).txt"] : joined(why), "alpha, changed since");
+    check("not over what is there", !filetx_run(tx, TxWay::kRedo, d, &why) ? joined(why) : "done", "a.txt (\"a (2).txt\" is there already); src (\"src (2)\" is there already)");
+    d = start();
+    d.fail_copy = "/p/src";
+    why.clear();
+    check("one that fails: the other taken back", filetx_run(tx, TxWay::kDo, d, &why) ? "done" : joined(why) + " | " + d.dump(), "src (the disk is full) | " + was);
+    FileTx read;
+    check("kept as bytes, and read", filetx_decode(filetx_encode(tx), &read) && read.steps.size() == 2 && read.steps[1].kind == FileStep::kCopy ? read.steps[1].to : "no", "/p/src (2)");
 }
 
 static void test_all_or_none() {
@@ -426,6 +460,7 @@ static void test_only_the_case() {
 
 int main() {
     test_do_undo_redo();
+    test_copies();
     test_all_or_none();
     test_trash_last();
     test_trash_taken_back();

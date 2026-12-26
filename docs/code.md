@@ -150,7 +150,7 @@ made); on a Mac, every folder under it.
   is none, blit says so once, since clangd then guesses the file's flags.
 - **Every file's problems.** The Problems tab of the
   [side panel](#side-panel) lists every file's, and F8 / Shift+F8 go
-  through them. What the server relates to a problem (its
+  through them, less what its [filter](#side-panel) hides. What the server relates to a problem (its
   `relatedInformation`: clangd's notes, such as the candidate a call did
   not match or where a template was instantiated) shows under it there,
   as a build problem's notes do, and under its message in the hover. A
@@ -1893,8 +1893,8 @@ Drag the panel's edge to change its width.
 **Files** is a tree of the working directory. Folders come first, each kind
 of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
-or close it. A right click offers New file, New folder, Rename, Move to
-Trash, Copy the path, Copy the path in the project (of every row chosen,
+or close it. A right click offers New file, New folder, Rename, Duplicate,
+Move to Trash, Copy the path, Copy the path in the project (of every row chosen,
 a line each), Make it the project folder, Go to the parent folder, Choose a
 folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
 macOS; on Linux the file manager's own way of showing a file in its
@@ -1902,6 +1902,19 @@ folder, else the folder opened), each with its key. "Reveal in the file
 manager" (`\ fr`) in the command search does it for the file in front.
 A new name is typed right in the tree: Enter keeps it, Esc gives up. One
 with a path (`../lib/shape.hpp`) moves the file there.
+
+**Duplicate** (Cmd+D, Ctrl+D on Linux, with the tree in front; `\ f:d` for
+the file in front, whose copy opens) copies a file, or a folder and all in
+it, beside itself under a free name: `a (2).txt`. A row dragged onto a
+folder with Option held (Alt or Ctrl on Linux) is copied into it, under its
+own name where that is free there. Links are copied as links, and each file
+keeps its rights and its time. A file with unsaved changes is copied as it
+was last saved, and the message says so. "Undo the last change to files"
+puts the copy in the Trash.
+
+A move or a rename to a folder on another disk copies everything there and
+then deletes the original, without holding up blit. If a part cannot be
+copied, or changes meanwhile, everything stays where it was.
 
 The working directory starts as the project the open file belongs to: the
 nearest folder above it under version control, else the nearest one with a
@@ -1925,7 +1938,7 @@ there); a folder on another machine
 is written by blit's agent there. When files of the archive are in that
 folder already, it asks first: keep yours and extract the rest, or replace
 them. Nothing in it that would land outside
-that folder (`../`) is written. New, Rename, Trash and dragging leave what
+that folder (`../`) is written. New, Rename, Duplicate, Trash and dragging leave what
 is inside an archive alone.
 
 The tree marks what changed: Git's letter at the right of each file it
@@ -1943,7 +1956,7 @@ While a name is being typed, `j`, `k` and `g` are letters of it.
 
 Cmd+click (Ctrl+click on Linux) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
-go. Move to Trash and dragging act on all of them.
+go. Duplicate, Move to Trash and dragging act on all of them.
 
 The tree keeps up with the disk by itself: what another program, a build or
 git makes, removes or renames in the working folder shows at once (FSEvents
@@ -2020,6 +2033,27 @@ and files, while there are any,
 else the language servers', from the cursor on and across files (opening
 the next one if it is not open); the tab picks the one gone to and the
 bottom line says which of how many it is.
+
+Cmd+C (Ctrl+C on Linux) copies the problem picked, or the note, as
+`path:line:col: message`, the path from the project folder. `\xy` does so
+from the text, for the problem on the cursor's line.
+
+A right click on a problem (or Shift+F10) also has what to leave out:
+
+- by severity: errors only, or errors and warnings (`\xV` goes through the
+  three);
+- every file's but the one in front (`\xF`);
+- a rule: "Hide unused-includes" hides every problem with that code (a
+  linter's rule, a language server's error number, a compiler's
+  `-Wunused-variable`). `\xH` hides the rule of the one picked, or of the one
+  on the cursor's line.
+
+While something is left out, the tab's first row says how many are hidden
+and by what; a click on it opens the menu, where each rule hidden can be
+shown again. `\xU` shows everything again. F8, Shift+F8 and "Open the
+problems as a tab" pass over what is hidden. The underlines in the text and
+the counts in the status bar stay whole. The filter is kept with the
+folder's session.
 
 Icons come from the font when it is a [Nerd Font](https://www.nerdfonts.com);
 with any other font blit draws a small set of its own.

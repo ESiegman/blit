@@ -832,7 +832,7 @@ bool App::splits_mouse_up(const SDL_MouseButtonEvent& b) {
         panel_activate(path);
         return true;
     }
-    if (d.kind == kDragFile && d.moving && panel_drop(d.path, b.x, b.y)) {  // (let go over the tree: moved into a folder)
+    if (d.kind == kDragFile && d.moving && panel_drop(d.path, b.x, b.y)) {  // (let go over the tree: moved or copied into a folder)
         d.kind = kDragNone;
         d.moving = d.away = false;
         d.over = 0;

@@ -278,6 +278,11 @@ struct App::StartUi {
     std::vector<Recent> recent;  // the latest first (all that are kept; those still there are shown)
     std::vector<Recent> notes;   // and the last few notes the Notes window had open, in notes_folders
     NoteFolders notes_folders;
+    void notes_read(std::vector<Recent> list) {
+        notes.clear();
+        for (Recent& r : list)
+            if (notes.size() < 3 && !r.dir && note_file(r.path) && !notes_folders.place(r.path).empty() && still_there(r)) notes.push_back(std::move(r));
+    }
     // The lit rows as last put in the cells.
     size_t lit_sel = ~size_t{0};
     int lit_hover = -2;
@@ -546,11 +551,36 @@ void App::start_init() {
     s.on = cfg_.start_screen && !opt_.file && !opt_.info;
     if (s.on) {  // (the notes opened lately in the Notes window, of the folders it opens now)
         s.notes_folders = notes().folders();
-        for (Recent& r : recent_read(recent_of_notes(recent_file(opt_, win_ != nullptr))))
-            if (s.notes.size() < 3 && !r.dir && note_file(r.path) && !s.notes_folders.place(r.path).empty() && still_there(r)) s.notes.push_back(std::move(r));
+        s.notes_read(recent_read(recent_of_notes(recent_file(opt_, win_ != nullptr))));
     }
     s.doc = pane_->doc->id;
     if (s.on) session_tabs({}, true);  // (the folders' tab counts, read while the window started)
+}
+
+// A list of what was opened lately, as it is on disk.
+static bool recent_write(const std::string& file, const std::vector<Recent>& list, std::string* err) {
+    std::string out;
+    for (const Recent& r : list) out += std::string(r.dir ? "d\t" : "f\t") + r.path + "\n";
+    return fs_write(file, out, err);  // (beside it, then in its place)
+}
+
+// Delete on one of those opened lately: off its list (it stays on disk),
+// the one after it chosen, or before it at the list's end.
+void App::recent_drop(size_t item) {
+    StartUi& s = *start_;
+    const StartUi::Item it = s.items[item];
+    const bool note = it.act == kNote;
+    const std::string mine = recent_file(opt_, win_ != nullptr), file = note ? recent_of_notes(mine) : mine;
+    std::vector<Recent> list = file.empty() ? s.recent : recent_read(file);  // (another blit may have added to it)
+    std::erase_if(list, [&](const Recent& r) { return r.path == it.recent.path; });
+    if (std::string err; !file.empty() && !recent_write(file, list, &err)) return notify("Cannot write the list of what was opened lately: " + err, 2);
+    if (note) s.notes_read(std::move(list));
+    else s.recent = std::move(list);
+    auto like = [&](size_t i) { return i < s.items.size() && s.items[i].act == it.act; };
+    if (!like(item + 1)) s.sel = like(item - 1) ? item - 1 : 0;
+    s.key = 0;  // (shown afresh)
+    dirty_ = true;
+    notify("Took " + base_name(it.recent.path) + " off the list (it is still on disk)");
 }
 
 void App::recent_add(const std::string& path, bool dir) {
@@ -564,12 +594,10 @@ void App::recent_add(const std::string& path, bool dir) {
     std::erase_if(s.recent, [&](const Recent& r) { return r.path == full; });
     s.recent.insert(s.recent.begin(), {dir, full});
     if (s.recent.size() > 30) s.recent.resize(30);
-    std::string out;
-    for (const Recent& r : s.recent) out += std::string(r.dir ? "d\t" : "f\t") + r.path + "\n";
     const size_t slash = file.find_last_of('/');
     if (slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
     std::string err;
-    (void)fs_write(file, out, &err);  // (beside it, then in its place)
+    (void)recent_write(file, s.recent, &err);
     for (Recent& r : s.recent) r.there = -1;  // (the list has changed: each is asked about again when next wanted)
     s.key = 0;  // (shown afresh)
 }
@@ -776,6 +804,10 @@ bool App::start_key(const SDL_KeyboardEvent& k) {
             dirty_ = true;
             break;
         }
+        case SDLK_BACKSPACE:
+        case SDLK_DELETE:  // (off the list of what was opened lately)
+            if (s.sel < s.items.size() && (s.items[s.sel].act == kRecent || s.items[s.sel].act == kNote)) recent_drop(s.sel);
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER: start_do(s.sel); break;
         default: break;  // (a letter's text comes next: start_text())
@@ -1057,9 +1089,9 @@ void App::start_layout(FrameDesc& fd) {
             ++r;
         }
         if (hint) {  // the keys, as many as there is room for
-            static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"1-9", "a recent one"}, {"Ctrl+Tab", "new project"}};
+            static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"1-9", "a recent one"}, {"Delete", "off the list"}, {"Ctrl+Tab", "new project"}};
             std::vector<Hint> some(std::begin(hints), std::end(hints));
-            if (!recent_room) some.erase(some.begin() + 2);
+            if (!recent_room) some.erase(some.begin() + 2, some.begin() + 4);
             put_hints(s.box, font, rows - 2, s.left, fit_hints(some, s.width, font));
         }
     }
@@ -1388,8 +1420,9 @@ void App::start_studio(FrameDesc& fd) {
     {
         // (Written as the rest of blit writes keys here: the Mac's symbols
         // there, words elsewhere; the recent ones' numbers only with some.)
+        const bool listed = s.sel < s.items.size() && (s.items[s.sel].act == kRecent || s.items[s.sel].act == kNote);  // (one of those opened lately is chosen: what else can be done with it)
         const std::string keys = key_symbols("Enter", *font_) + "  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      " +
-                                 (recents ? std::string("1\xE2\x80\x93") + std::to_string(std::min<size_t>(9, recents)) + "  Recent      " : std::string()) +
+                                 (listed ? key_symbols("Delete", *font_) + "  Off the list      " : recents ? std::string("1\xE2\x80\x93") + std::to_string(std::min<size_t>(9, recents)) + "  Recent      " : std::string()) +
                                  key_symbols("Ctrl+Tab", *font_) + "  New project      Esc  Empty file" +
                                  (command_keys_now("Open the manual").empty() ? std::string() : "      " + command_keys_now("Open the manual") + "  The manual");
         ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.muted);

@@ -2939,20 +2939,28 @@ void Builds::build_go(size_t i) {
 
 // F8 (Shift+F8, back): the next of the build's problems, round the ends,
 // and which of how many it is on the bottom line.
-bool Builds::build_step(int by) {
+bool Builds::build_step(int by, const std::function<bool(size_t)>& shown) {
     State& u = *s_;
     const i64 n = static_cast<i64>(u.problems.size());
-    if (!n) return false;
-    i64 at = u.at < 0 ? (by < 0 ? n - 1 : 0) : ((u.at + by) % n + n) % n;
+    std::vector<i64> list;  // (those there are to step through)
+    for (i64 k = 0; k < n; ++k)
+        if (!shown || shown(static_cast<size_t>(k))) list.push_back(k);
+    if (list.empty()) return false;
+    i64 at = by < 0 ? list.back() : list.front();  // (round the ends)
+    if (u.at >= 0 && by > 0) {
+        if (const auto it = std::ranges::upper_bound(list, u.at); it != list.end()) at = *it;
+    } else if (u.at >= 0) {
+        if (const auto it = std::ranges::lower_bound(list, u.at); it != list.begin()) at = *(it - 1);
+    }
     if (u.at < 0 && by > 0)  // (the first F8: the first error, where a warning was said before it)
-        for (i64 k = 0; k < n; ++k)
+        for (const i64 k : list)
             if (u.problems[static_cast<size_t>(k)].severity == 1) {
                 at = k;
                 break;
             }
     build_go(static_cast<size_t>(at));
     const std::string& m = u.problems[static_cast<size_t>(at)].message;
-    host_.notify("Problem " + std::to_string(at + 1) + " of " + std::to_string(n) + ": " + m.substr(0, m.find('\n')));
+    host_.notify("Problem " + std::to_string(std::ranges::lower_bound(list, at) - list.begin() + 1) + " of " + std::to_string(list.size()) + ": " + m.substr(0, m.find('\n')));
     return true;
 }
 
