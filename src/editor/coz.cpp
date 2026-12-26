@@ -8,6 +8,7 @@
 
 #include "amount.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -93,15 +94,6 @@ double impact_of(const std::vector<CozCurve>& curves) {
         }
     }
     return best;
-}
-
-std::string esc(std::string_view s) {
-    std::string o;
-    for (const char c : s) {
-        if (c == '\\' || c == '*' || c == '_' || c == '[' || c == ']' || c == '|' || c == '<' || c == '>' || c == '`') o += '\\';
-        o += c;
-    }
-    return o;
 }
 
 std::string pct(double v, bool sign = true) {
@@ -214,7 +206,7 @@ CozProfile coz_read(std::string_view text, int min_points) {
 }
 
 std::string coz_report(const CozProfile& p, const std::string& title, const std::string& dir) {
-    std::string md = "# " + esc(title) + "\n\n";
+    std::string md = "# " + md_escape(title) + "\n\n";
     if (!p.error.empty()) return md + "Nothing to show: " + p.error + ".\n";
     auto place = [&](const std::string& where) {
         const size_t colon = where.rfind(':');
@@ -223,12 +215,12 @@ std::string coz_report(const CozProfile& p, const std::string& title, const std:
         std::string shown = file;
         if (!dir.empty() && file.starts_with(dir + "/")) shown = file.substr(dir.size() + 1);
         if (!file.empty() && file[0] != '/' && !dir.empty()) file = dir + "/" + file;
-        return "[" + esc(shown + (line.empty() ? "" : ":" + line)) + "](" + file + (line.empty() ? "" : "#L" + line) + ")";
+        return md_line_link(md_escape(shown + (line.empty() ? "" : ":" + line)), file, std::strtoul(line.c_str(), nullptr, 10));
     };
     md += "Causal profile: how much faster the program goes if a line is made faster (Coz slows everything else down instead, so it can measure that). " +
           std::to_string(p.lines.size()) + (p.lines.size() == 1 ? " line" : " lines") + " measured in " + std::to_string(p.experiments) +
           (p.experiments == 1 ? " experiment" : " experiments") + ", against " + std::to_string(p.points.size()) + (p.points.size() == 1 ? " progress point" : " progress points") + " (";
-    for (size_t k = 0; k < p.points.size(); ++k) md += (k ? ", " : "") + esc(p.points[k]);
+    for (size_t k = 0; k < p.points.size(); ++k) md += (k ? ", " : "") + md_escape(p.points[k]);
     md += ")";
     if (p.runtime_s > 0) md += "; the program ran " + time_text(p.runtime_s * 1e9);
     md += ".";
@@ -256,7 +248,7 @@ std::string coz_report(const CozProfile& p, const std::string& title, const std:
                 const double t = std::clamp((m.progress - lo) / (hi - lo), 0.0, 1.0);
                 spark += level_block(1 + static_cast<int>(std::lround(t * 7)));
             }
-            md += "- " + esc(c.point) + (c.latency ? " (latency)" : "") + ": " + spark + "  ";
+            md += "- " + md_escape(c.point) + (c.latency ? " (latency)" : "") + ": " + spark + "  ";
             for (size_t j = 0; j < c.m.size(); ++j) md += (j ? ", " : "") + pct(c.m[j].speedup, false) + " \xE2\x86\x92 " + pct(c.m[j].progress);
             md += "\n";
         }

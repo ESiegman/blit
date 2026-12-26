@@ -19,7 +19,6 @@
 #include "doc.hpp"
 #include "paths.hpp"
 #include "strutil.hpp"
-#include "netlog.hpp"
 #include "build.hpp"
 #include "diagram.hpp"
 #include "frame.hpp"
@@ -30,6 +29,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -362,12 +362,10 @@ void IocFeature::paint() {
             }
         }
         strip.h = std::max(1.0f, static_cast<float>(turned.size()) * row_h);
-        RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-        diagram_paint(dr, scale, font, &img);
+        RasterImage img = diagram_raster(dr, scale, font);
         std::vector<u8>& px = img.pixels();
         if (!turned.empty()) {
-            RasterImage s(std::max(1, static_cast<int>(std::ceil(strip.w * scale))), std::max(1, static_cast<int>(std::ceil(strip.h * scale))));
-            diagram_paint(strip, scale, font, &s);
+            const RasterImage s = diagram_raster(strip, scale, font);
             const std::vector<u8>& sp = s.pixels();
             const int rh = static_cast<int>(std::lround(row_h * scale)), sw = s.w();
             for (size_t i = 0; i < turned.size(); ++i) {
@@ -390,12 +388,7 @@ void IocFeature::paint() {
                 }
             }
         }
-        const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
-        for (size_t i = 0; i + 3 < px.size(); i += 4) {
-            const float a = px[i + 3] / 255.f;
-            for (int c = 0; c < 3; ++c) px[i + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[i + static_cast<size_t>(c)] + bg[c] * (1 - a)));
-            px[i + 3] = 255;
-        }
+        diagram_opaque(img, pal);
         return [this, gen, px = std::move(px), w = img.w(), h = img.h()] { painted(gen, px, w, h); };
     });
 }
@@ -440,15 +433,8 @@ void IocFeature::fetch() {
     fill(-1);
     ++ui.busy;
     tasks_.job([this, url, dir, name](std::stop_token stop) -> std::function<void()> {
-        std::string why, out, failed;
-        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
-        const std::string to = dir + "/" + name + ".xml";
-        net_log("CubeMX pin data", url);
-        if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000, stop)) {
-            while (!out.empty() && out.back() == '\n') out.pop_back();
-            failed = url + ": " + (out.empty() ? std::string("curl failed") : out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1));
-            ::remove((to + ".part").c_str());
-        }
+        std::string why, failed;
+        if (!web_get({.what = "CubeMX pin data", .url = url, .seconds = 120, .protocols = "=https,file"}, dir + "/" + name + ".xml", &why, stop)) failed = url + ": " + why;
         return [this, failed] {
             IocUi& u = *iocui_;
             --u.busy;

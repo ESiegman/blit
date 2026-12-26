@@ -145,7 +145,7 @@ def test_a_value_in_its_own_view(t):
         P = a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::22:17;key:Return;"
         out = t.once(P + "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
         t.check(a + "said", [l for l in out if l.startswith("blit: r:")], ["blit: r: 3 rows"])
-        t.check(a + "its rows, from its head", [l.strip() for l in out if l.strip().startswith("| ") and "---" not in l], ["| # | value |", "| 0 | 30 |", "| 1 | 40 |", "| 2 | 10 |"])
+        t.check(a + "its rows, from its head", [l.strip() for l in out if l.strip().startswith("| ") and "---" not in l], ["| \\# | value |", "| 0 | 30 |", "| 1 | 40 |", "| 2 | 10 |"])
         out = t.once(a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::19:48;key:Return;"
                      "command:Show the value at the cursor in its own view;messagewait:a: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
         t.check(a + "said", [l for l in out if l.startswith("blit: a:")], ["blit: a: no view given its type (node), shown as a tree"])

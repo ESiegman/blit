@@ -5,6 +5,7 @@
 #include <set>
 #include <tuple>
 
+#include "mdtext.hpp"
 #include "notemd.hpp"
 #include "notesdb.hpp"
 #include "notetasks.hpp"
@@ -167,15 +168,6 @@ struct Reader {
         c->id_from = c->id_to = to;
     }
 };
-
-std::string plain(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\`*_{}[]<>#|$~=!@^").contains(c)) out += '\\';
-        out += c;
-    }
-    return out;
-}
 
 std::string counted(u64 n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); }
 
@@ -348,8 +340,8 @@ CardDay card_day(const std::vector<NoteCardIn>& cards, const CardHistory& histor
 }
 
 std::string card_page(const CardPage& p) {
-    std::string out = "**" + plain(p.note) + "**";
-    if (!p.card->heading.empty() && p.card->heading != p.note) out += " \xE2\x80\xBA " + plain(p.card->heading);
+    std::string out = "**" + md_escape(p.note) + "**";
+    if (!p.card->heading.empty() && p.card->heading != p.note) out += " \xE2\x80\xBA " + md_escape(p.card->heading);
     out += " \xC2\xB7 " + std::to_string(p.due) + " due" + (p.fresh ? ", " + std::to_string(p.fresh) + " new" : "") + "\n\n---\n\n" + p.card->question + "\n\n---\n\n";
     if (!p.shown) return out + "`Space` shows the answer\n";
     out += p.card->answer + "\n\n---\n\n";

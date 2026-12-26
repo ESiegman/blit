@@ -1,6 +1,6 @@
 #include "grammars.hpp"
-#include "netlog.hpp"
 #include "owngrammars.hpp"
+#include "webget.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -407,13 +407,14 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
     }
 
     const std::string url = "https://github.com/" + g.repo + "/archive/" + g.rev + ".tar.gz";
-    tell("fetching " + url);
-    net_log("grammar", url);
-    out.clear();
-    if (const int rc = run({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", work + "/src.tar.gz", url}, &out); rc != 0) {
-        *err = rc == -2 ? out : "could not fetch " + url + (out.empty() ? "" : ": " + tail(out));
+    // (Without curl nothing can be fetched: what it was matters only otherwise.)
+    const auto get = [&](const char* what, const std::string& from, int seconds, const std::string& to) {
+        tell("fetching " + from);
+        if (web_get({.what = what, .url = from, .seconds = seconds, .retry = true}, to, err)) return true;
+        if (!err->starts_with("curl is not installed")) *err = "could not fetch " + from + ": " + *err;
         return false;
-    }
+    };
+    if (!get("grammar", url, 300, work + "/src.tar.gz")) return false;
     out.clear();
     if (const int rc = run({"tar", "-xzf", work + "/src.tar.gz", "-C", work + "/src", "--strip-components=1"}, &out); rc != 0) {
         *err = rc == -2 ? out : "could not unpack the source: " + tail(out);
@@ -438,13 +439,7 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
             return false;
         }
         const std::string from = "https://raw.githubusercontent.com/" + what.substr(0, at) + "/" + what.substr(at + 1, colon - at - 1) + "/" + what.substr(colon + 1);
-        tell("fetching " + from);
-        net_log("grammar's highlights", from);
-        out.clear();
-        if (const int rc = run({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "120", "-o", work + "/highlights.scm", from}, &out); rc != 0) {
-            *err = rc == -2 ? out : "could not fetch " + from + (out.empty() ? "" : ": " + tail(out));
-            return false;
-        }
+        if (!get("grammar's highlights", from, 120, work + "/highlights.scm")) return false;
         return read_file(work + "/highlights.scm", text);
     };
     if (!g.queries.empty()) {  // or from elsewhere, for a grammar that keeps none of its own

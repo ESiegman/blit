@@ -18,6 +18,7 @@
 #include "diagrampage.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
+#include "mdtext.hpp"
 #include "remote.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
@@ -177,7 +178,7 @@ void ArchFeature::coupling_show() {
             constexpr u32 kMostRows = 400;  // (of each table: a full one leaves the other its own)
             for (const ArchPair& p : pairs) {
                 const bool link = linked.contains({p.a, p.b});
-                const std::string row = "| [" + arch_md(p.a) + "](" + top + "/" + p.a + ") | [" + arch_md(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
+                const std::string row = "| " + md_file_link(p.a, top + "/" + p.a, 0) + " | " + md_file_link(p.b, top + "/" + p.b, 0) + " | " + std::to_string(p.together) +
                                         " | " + std::to_string(p.of_a) + " | " + std::to_string(p.of_b) + " |\n";
                 if (u32& n = link ? ns : nh; n < kMostRows) (link ? seen : hidden) += row, ++n;
                 if (nh >= kMostRows && ns >= kMostRows) break;
@@ -214,7 +215,7 @@ void ArchFeature::dsm_show() {
         md += "\n";
         u32 above = 0;
         for (size_t r = 0; r < n; ++r) {
-            md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + arch_md(m.names[r]) + "** \xE2\x86\xBB" : arch_md(m.names[r])) + " |";
+            md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + md_escape(m.names[r]) + "** \xE2\x86\xBB" : md_escape(m.names[r])) + " |";
             for (size_t c = 0; c < n; ++c) {
                 if (r == c) md += " \xE2\x96\xA0 |";
                 else if (m.cells[r][c]) {
@@ -290,14 +291,14 @@ void ArchFeature::reflexion_draw(const std::string& root, const std::string& ske
         page.nodes.push_back({0, b, b + ": may depend on " + (allowed.empty() ? std::string("nothing") : allowed) + (not_allowed.empty() ? "" : "; not in the sketch: " + not_allowed), {}, 0, -1});
     }
     std::string& md = page.details;
-    md = "# The architecture, checked\n\nThe sketch in [" + leaf_of(sketch_path) + "](" + sketch_path + ") against the code.\n\n";
+    md = "# The architecture, checked\n\nThe sketch in " + md_file_link(leaf_of(sketch_path), sketch_path, 0) + " against the code.\n\n";
     md += std::to_string(r.convergent.size()) + " as sketched, " + std::to_string(r.divergent.size()) + " not in the sketch, " + std::to_string(r.absent.size()) + " never used.\n\n";
     if (!r.divergent.empty()) {
         md += "## Not in the sketch\n\n";
         for (const auto& [e, ds] : r.divergent) {
             const std::string key = e.first + ">" + e.second;
             u.edges[key] = ds;
-            md += "- **" + arch_md(e.first) + " \xE2\x86\x92 " + arch_md(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
+            md += "- **" + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
             for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(root, ds[k].from, ds[k].line);
             md += ds.size() > 3 ? ", \xE2\x80\xA6)\n" : ")\n";
             for (const ArchDep& d : ds) {
@@ -312,12 +313,12 @@ void ArchFeature::reflexion_draw(const std::string& root, const std::string& ske
     }
     if (!r.absent.empty()) {
         md += "## Never used\n\n";
-        for (const auto& e : r.absent) md += "- " + arch_md(e.first) + " \xE2\x86\x92 " + arch_md(e.second) + "\n";
+        for (const auto& e : r.absent) md += "- " + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "\n";
         md += "\n";
     }
     if (!r.unmapped.empty()) {
         md += "## In no part\n\nNo glob of the map matches these:\n\n";
-        for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + arch_md(r.unmapped[k]) + "\n";
+        for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + md_escape(r.unmapped[k]) + "\n";
     }
     if (!u.arch_problems) u.arch_problems = layout_.new_id();
     build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
@@ -422,7 +423,7 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
                      "| file | lines | commits |\n|---|---|---|\n";
     for (size_t k = 0; k < hots.size() && k < 40; ++k) {
         if (!hots[k].commits) break;
-        md += "| [" + arch_md(hots[k].path) + "](" + root + "/" + hots[k].path + ") | " + std::to_string(hots[k].lines) + " | " + std::to_string(hots[k].commits) + " |\n";
+        md += "| " + md_file_link(hots[k].path, root + "/" + hots[k].path, 0) + " | " + std::to_string(hots[k].lines) + " | " + std::to_string(hots[k].commits) + " |\n";
     }
     report("hotspots", md);
     // The map: a picture tab after the report, painted on a worker.
@@ -474,17 +475,9 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
             if (name.size() < 3) continue;
             dr.text(name, b.x + 4, b.y + top + (n.kind == SizeNode::kObject ? b.h / 2 + fs * 0.35f : fs * 1.15f), fs, pal.of(kMdText), font, 0, n.kind != SizeNode::kObject);
         }
-        const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
-        RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-        diagram_paint(dr, scale, font, &img);
+        RasterImage img = diagram_raster(dr, diagram_scale(dr, density), font, &pal);
         auto px = std::make_shared<std::vector<u8>>(std::move(img.pixels()));
         const int w = img.w(), h = img.h();
-        const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
-        for (size_t i = 0; i + 3 < px->size(); i += 4) {
-            const float a = (*px)[i + 3] / 255.f;
-            for (int c = 0; c < 3; ++c) (*px)[i + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, (*px)[i + static_cast<size_t>(c)] + bg[c] * (1 - a)));
-            (*px)[i + 3] = 255;
-        }
         return [this, px, w, h, pic, gen] {
             ArchUi& a = ui();
             Doc* d = docs_.find_doc(pic);

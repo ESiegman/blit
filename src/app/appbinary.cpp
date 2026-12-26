@@ -14,6 +14,7 @@
 #include "bininspect.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
+#include "luma.hpp"
 #include "table.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
@@ -724,9 +725,8 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
         const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw, y0 = v.y - static_cast<int>(v.origin[1]);
         const int w = v.x + v.w - x0 - cw;
         if (w < 12 * cw) continue;
-        const float lum = 0.2126f * theme.bg[0] + 0.7152f * theme.bg[1] + 0.0722f * theme.bg[2];
         const float pt = std::clamp(f.px() / std::max(scale, 0.5f) * 0.82f, 9.0f, 14.0f);
-        const Painter p{ui, theme, scale, pt, static_cast<int>(std::lround(pt * scale * 1.5f)), std::max(1, static_cast<int>(std::lround(scale))), lum < 0.5f};
+        const Painter p{ui, theme, scale, pt, static_cast<int>(std::lround(pt * scale * 1.5f)), std::max(1, static_cast<int>(std::lround(scale))), is_dark(theme.bg)};
         ui.after(fd.popup_count);
         ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
         if (!page.strip.blocks.empty())

@@ -7,6 +7,7 @@
 #include <set>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "pydeps.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -183,15 +184,6 @@ bool one_tag_fits(std::string_view python, std::string_view abi, std::string_vie
         }
     }
     return platform == "any" || system_fits(platform_of(platform), own_platform(py), why);
-}
-
-std::string escaped(std::string_view s) {
-    std::string t;
-    for (const char c : s) {
-        if (std::string_view("\\`*_[]<>|#").contains(c)) t += '\\';
-        t += c;
-    }
-    return t;
 }
 
 // The folder a path is in, and its last part.
@@ -523,10 +515,10 @@ std::string pyenv_markdown(const PyEnvReport& r, const std::string& root, const 
             if (!headed) md += "## " + std::string(title) + "\n\n", headed = true;
             // (What names itself first is not named twice.)
             const bool named = f.message.starts_with(f.name + " ");
-            md += "- **" + escaped(f.name) + (named ? "**" + escaped(std::string_view(f.message).substr(f.name.size())) : "**: " + escaped(f.message)) + ".";
-            if (!f.path.empty()) md += " [" + escaped(shown(f.path, root)) + "](<" + prefix + f.path + "#L" + std::to_string(f.line) + ">)";
+            md += "- **" + md_escape(f.name) + (named ? "**" + md_escape(std::string_view(f.message).substr(f.name.size())) : "**: " + md_escape(f.message)) + ".";
+            if (!f.path.empty()) md += " " + md_line_link(md_escape(shown(f.path, root)), prefix + f.path, f.line);
             md += "\n";
-            if (!f.fix.empty()) md += f.advice ? "  To put it right: " + escaped(f.fix) + ".\n" : "\n  ```sh\n  " + f.fix + "\n  ```\n";
+            if (!f.fix.empty()) md += f.advice ? "  To put it right: " + md_escape(f.fix) + ".\n" : "\n  ```sh\n  " + f.fix + "\n  ```\n";
         }
         if (headed) md += "\n";
     }
@@ -546,7 +538,6 @@ CPUS = {7: "i386", 0x01000007: "x86_64", 0x0100000C: "arm64"}
 COFF = {0x14C: "x86", 0x8664: "AMD64", 0xAA64: "ARM64"}
 SKIP = {"node_modules", "__pycache__", "site-packages", "dist-packages", "build", "dist"}
 
-
 def text(path, most=1 << 20):
     try:
         with open(path, "rb") as f:
@@ -554,26 +545,21 @@ def text(path, most=1 << 20):
     except OSError:
         return ""
 
-
 def listing(path):
     try:
         return sorted(os.listdir(path))
     except OSError:
         return []
 
-
 def real(path):
     return os.path.normcase(os.path.realpath(path))
-
 
 def under(path, top):
     return path == top or path.startswith(top.rstrip(os.sep) + os.sep)
 
-
 def canon(path):  # a path as the project's folder names it, else without links: two names of one place are one
     p, top = os.path.realpath(path), os.path.realpath(root)
     return os.path.normpath(os.path.join(root, os.path.relpath(p, top))) if under(p, top) else p
-
 
 def built_for(path):  # what a library or a program was compiled for: ["ELF x86_64"], a universal one's each
     try:
@@ -597,12 +583,10 @@ def built_for(path):  # what a library or a program was compiled for: ["ELF x86_
         pass
     return []
 
-
 SUFFIXES = machinery.EXTENSION_SUFFIXES
 own = built_for(os.path.realpath(sys.executable))
 if len(own) > 1:  # (a universal Python runs as this machine's)
     own = [a for a in own if a.split(" ", 1)[1] == platform.machine()] or own
-
 
 def module_of(name):  # the module a file in a folder on the path is, "" for none
     for s in SUFFIXES + [".py", ".pyc"]:
@@ -610,7 +594,6 @@ def module_of(name):  # the module a file in a folder on the path is, "" for non
             name = name[:-len(s)]
             return name if name.isidentifier() else ""
     return ""
-
 
 def modules_in(folder):
     out = {}
@@ -622,7 +605,6 @@ def modules_in(folder):
         elif module_of(n) and module_of(n) not in out:
             out[module_of(n)] = n
     return out
-
 
 def stated_name(folder):  # the name the project in a folder gives itself
     for name, tables in (("pyproject.toml", ("[project]", "[tool.poetry]")), ("setup.cfg", ("[metadata]",))):
@@ -636,12 +618,10 @@ def stated_name(folder):  # the name the project in a folder gives itself
     m = re.search(r"\bname\s*=\s*[\"']([\w.-]+)", text(os.path.join(folder, "setup.py")))
     return m.group(1) if m else ""
 
-
 def file_url(url):
     if not url.startswith("file://"):
         return ""
     return os.path.normpath(url2pathname(urlparse(url).path))
-
 
 # This Python.
 cfg = {}
@@ -798,10 +778,8 @@ for at, dirs, files in os.walk(root):
 if front and under(front, root) and front not in folders and any(f.endswith(".py") for f in listing(front)) and not os.path.exists(os.path.join(front, "__init__.py")):
     folders.append(front)
 
-
 def place(kind, folder, names):
     out["places"].append({"kind": kind, "dir": folder, "names": [[n, f, tops.get((folder, n), "")] for n, f in sorted(names.items())]})
-
 
 for f in folders:
     place("project", f, modules_in(f))

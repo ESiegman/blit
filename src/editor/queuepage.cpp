@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "diagramsay.hpp"
+#include "mdtext.hpp"
 #include "queuemeasure.hpp"
 #include "queuemodel.hpp"
 
@@ -22,16 +23,6 @@ std::string percent(double part) {
     if (p > 0 && p < 0.1) return "<0.1%";
     std::snprintf(b, sizeof b, p < 10 && p != std::floor(p) ? "%.1f%%" : "%.0f%%", p);
     return b;
-}
-
-// A table's cell.
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '\\' || c == '*' || c == '`' || c == '[') out += '\\';
-        out += c == '\n' ? ' ' : c;
-    }
-    return out;
 }
 
 std::string shown_name(const QueueNode& q) { return q.label.empty() ? q.name : q.label; }
@@ -221,7 +212,7 @@ DiagramPage queue_page(const std::string& name, const QueueModel& m, const Queue
     part.source = chart(m, a, run, "", &part.lines);
     part.about = queue_said_in_words(m, a);
 
-    auto link = [&](const QueueNode& q) { return path.empty() ? cell(q.name) : "[" + cell(q.name) + "](" + path + "#L" + std::to_string(q.line) + ")"; };
+    auto link = [&](const QueueNode& q) { return path.empty() ? md_escape(q.name) : md_line_link(md_escape(q.name), path, q.line); };
     std::string& d = p.details;
     d = "## The whole\n\n| All of it | |\n|---|---|\n";
     d += "| Gets through | " + queue_rate(a.through, m.cycle) + " |\n";
@@ -267,7 +258,7 @@ DiagramPage queue_page(const std::string& name, const QueueModel& m, const Queue
 
     if (run) {
         part.about += "\n";
-        d += "\n## Beside " + cell(run->name) + "\n\n";
+        d += "\n## Beside " + md_escape(run->name) + "\n\n";
         if (!run->why.empty()) {
             part.about += "Not beside " + run->name + ": " + run->why;
             d += run->why + "\n";
@@ -281,15 +272,15 @@ DiagramPage queue_page(const std::string& name, const QueueModel& m, const Queue
             const QueueMeasuredNode& r = run->nodes[k];
             if (!r.found()) {
                 if (!q.source || !q.in.empty()) missing += (missing.empty() ? "" : "; ") + q.name + ": " + r.why;
-                if (!q.source || !q.in.empty()) d += "| " + link(q) + " | " + cell(r.why) + " | | | | |\n";
+                if (!q.source || !q.in.empty()) d += "| " + link(q) + " | " + md_escape(r.why) + " | | | | |\n";
                 continue;
             }
             for (const Compared& c : compared(m, q, a.nodes[k], r)) {
-                d += "| " + link(q) + " | " + c.what + " | " + c.model + " | " + c.run + " | " + (c.off != 0 || c.model == c.run ? off_words(c.off) : "") + " | " + cell(r.what) + " |\n";
+                d += "| " + link(q) + " | " + c.what + " | " + c.model + " | " + c.run + " | " + (c.off != 0 || c.model == c.run ? off_words(c.off) : "") + " | " + md_escape(r.what) + " |\n";
                 if (const double far = std::abs(std::log(std::max(1 + c.off, 1e-6))); far > furthest && !c.follows)
                     furthest = far, most = shown_name(q) + ", " + c.what + ": " + c.run + " in the run, " + c.model + " in the model.";
             }
-            if (r.p99 >= 0) d += "| " + link(q) + " | half within, 99 of 100 within | | " + queue_time(r.p50) + ", " + queue_time(r.p99) + " | | " + cell(r.what) + " |\n";
+            if (r.p99 >= 0) d += "| " + link(q) + " | half within, 99 of 100 within | | " + queue_time(r.p50) + ", " + queue_time(r.p99) + " | | " + md_escape(r.what) + " |\n";
         }
         part.about += "Beside " + run->name + (most.empty() ? ": nothing in it to compare" : furthest < std::log(1.1) ? ": rates and times all within 10% of it" : ": furthest apart is " + most);
         if (!missing.empty()) part.about += "\nNot found in it: " + missing;

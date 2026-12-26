@@ -13,23 +13,16 @@
 #include "hdlblocks.hpp"
 #include "hdlgen.hpp"
 #include "hdlindex.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
 namespace {
-std::string md_esc(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`') out += '\\';
-        out += c;
-    }
-    return out;
-}
 std::string place_link(const HdlPlace& p, const std::string& root) {
     const std::string full = p.file.starts_with("/") || root.empty() ? p.file : root + "/" + p.file;  // (a source the tools name from the root: its link a whole path)
     std::string shown = full;
     if (!root.empty() && shown.starts_with(root + "/")) shown = shown.substr(root.size() + 1);
-    return "[" + md_esc(shown) + ":" + std::to_string(p.line) + "](" + full + "#L" + std::to_string(p.line) + ")";
+    return md_file_link(shown, full, p.line);
 }
 }  // namespace
 
@@ -65,7 +58,7 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
     page.title = "Block diagram: " + module;
     page.heading = "Block diagram: " + module;
     std::string& md = page.details;
-    md = "# Block diagram: " + md_esc(module) + "\n\n";
+    md = "# Block diagram: " + md_escape(module) + "\n\n";
     // The module, then each module a level down that has instances of its
     // own, a diagram each (Enter on a box goes into its module's).
     std::vector<HdlBlocks> parts;
@@ -94,7 +87,7 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
         }
         page.diagrams.push_back(std::move(dp));
         page.nodes.push_back({pi, "P", pb.module + "'s own ports", {}, 0, -1});
-        if (pi) md += "\n# " + md_esc(pb.module) + "\n\n";
+        if (pi) md += "\n# " + md_escape(pb.module) + "\n\n";
         md += "## Instances\n\n";
         for (size_t k = 1; k < pb.boxes.size(); ++k) {
             const HdlBox& x = pb.boxes[k];
@@ -103,7 +96,7 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
             const auto down = part_of.find(x.module);
             const HdlPlace at = original(x.at);
             page.nodes.push_back({pi, "B" + std::to_string(k), said, at.file, at.line, down == part_of.end() ? -1 : static_cast<int>(down->second)});
-            md += "- **" + md_esc(x.name) + "**: " + md_esc(x.module) + (x.clock.empty() ? "" : ", clock " + md_esc(x.clock)) + (x.reset.empty() ? "" : ", reset " + md_esc(x.reset)) + ". " +
+            md += "- **" + md_escape(x.name) + "**: " + md_escape(x.module) + (x.clock.empty() ? "" : ", clock " + md_escape(x.clock)) + (x.reset.empty() ? "" : ", reset " + md_escape(x.reset)) + ". " +
                   place_link(at, root) + (x.has_module ? "" : " (its module isn't in the sources)") + "\n";
         }
         md += "\n## Connections\n\n";
@@ -113,8 +106,8 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
             std::string nets;
             for (size_t k = 0; k < e.nets.size() && k < 8; ++k) nets += (k ? ", " : "") + e.nets[k];
             if (e.nets.size() > 8) nets += ", \xE2\x80\xA6";
-            md += "- " + md_esc(from) + " \xE2\x86\x92 " + md_esc(to) + ": **" + md_esc(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_esc(e.protocol) + ")") + ", " +
-                  (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(original(e.at), root) + "\n";
+            md += "- " + md_escape(from) + " \xE2\x86\x92 " + md_escape(to) + ": **" + md_escape(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_escape(e.protocol) + ")") + ", " +
+                  (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_escape(nets) + ". " + place_link(original(e.at), root) + "\n";
         }
     }
     panels_.open_diagram(std::move(page));

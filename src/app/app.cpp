@@ -210,6 +210,7 @@
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "projenv.hpp"
 #include "appspack.hpp"
@@ -299,7 +300,7 @@ Theme make_theme(const ThemeColors& c) {
     const Rgb& pb = c.popup;
     std::ranges::copy(std::array<float, 4>{pb.r + (c.foreground.r - pb.r) * 0.09f, pb.g + (c.foreground.g - pb.g) * 0.09f, pb.b + (c.foreground.b - pb.b) * 0.09f, 1}, t.hover);
     // A shadow has to be darker to show on a dark background than on a light one.
-    t.shadow = 0.299f * c.background.r + 0.587f * c.background.g + 0.114f * c.background.b < 0.5f ? 0.6f : 0.24f;
+    t.shadow = is_dark(c.background.r, c.background.g, c.background.b) ? 0.6f : 0.24f;
     // Lines added and changed since the last commit are in the theme's
     // colours for diffs where it has them.
     auto same = [](const Rgb& a, const Rgb& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
@@ -845,8 +846,7 @@ void App::pick_theme() {
     // on a dark ground a little heavier, as the system draws it), as much as
     // font.contrast says.
     {
-        const float lum = tc.foreground.r * 0.3f + tc.foreground.g * 0.59f + tc.foreground.b * 0.11f;
-        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (lum > 0.5f ? 0.78f : 0.92f));
+        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (is_dark(tc.foreground.r, tc.foreground.g, tc.foreground.b) ? 0.92f : 0.78f));
         if (font_) font_->set_gamma(text_gamma_);
         for (const ZoomFont& z : zoom_fonts_) z.font->set_gamma(text_gamma_);
         for (const std::unique_ptr<AppWindow>& w : windows_)

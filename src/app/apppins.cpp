@@ -29,7 +29,6 @@
 #include "grid.hpp"
 #include "builds.hpp"
 #include "lsp.hpp"
-#include "netlog.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "constraints.hpp"
@@ -40,8 +39,10 @@
 #include "project.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "taskrunner.hpp"
 #include "tclsession.hpp"
 #include "vim.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -240,31 +241,28 @@ void PinsFeature::fetch(const std::string& part) {
     pinsui_->fetching = part;
     const char* own = std::getenv("BLIT_PRJXRAY_URL");
     const std::string base = own && *own ? own : "https://raw.githubusercontent.com/f4pga/prjxray-db/master";
-    std::string script = "for u in";
-    for (const std::string& p : paths) script += " " + sh_word(base + "/" + p);
-    script += "; do curl -fsSL --proto =https,file --max-time 30 -A blit \"$u\" && exit 0; done; exit 1";
-    net_log("FPGA pin database", base + "/" + paths.front());
-    std::string err;
-    (void)fs_mkdirs(cache_dir() + "/parts", &err);  // (what is made in it says if this failed)
-    scripts_.script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {
-        if (!pinsui_) return;
-        pinsui_->fetching.clear();
-        const size_t n = code == 0 ? pins_package_csv(out).size() : 0;
-        std::string why;
-        if (n == 0) {
-            std::string last = errs;  // (curl's last word: the last speed grade's)
-            while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
-            last.erase(0, last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
-            status_.notify("Could not fetch " + part + "'s pins from prjxray-db" + (last.empty() ? std::string() : ": " + last), 1);
-        } else if (!fs_write(cache_dir() + "/parts/" + part + ".csv", out, &why)) {
-            status_.notify(why, 1);
-        } else {
-            status_.notify(part + ": " + std::to_string(n) + " pins, from prjxray-db");
-        }
-        if (panels_.tab_open(pinsui_->doc)) {
-            read_all();
-            fill(-1);
-        }
+    std::vector<std::string> urls;
+    for (const std::string& p : paths) urls.push_back(base + "/" + p);
+    tasks_.job([this, part, urls](std::stop_token stop) -> std::function<void()> {
+        std::string csv, why;
+        size_t n = 0;
+        for (const std::string& u : urls)  // (another speed grade's where the part's own is not there)
+            if (web_text({.what = "FPGA pin database", .url = u, .protocols = "=https,file"}, &csv, &why, stop) || stop.stop_requested()) break;
+        if (!csv.empty() && (n = pins_package_csv(csv).size()) == 0) why = "what it sent is no table of pins";
+        const std::string dir = cache_dir() + "/parts";
+        std::string failed;
+        if (n && (!fs_mkdirs(dir, &failed) || !fs_write(dir + "/" + part + ".csv", csv, &failed))) n = 0;
+        else if (!n) failed = "Could not fetch " + part + "'s pins from prjxray-db" + (why.empty() ? "" : ": " + why);
+        return [this, part, n, failed] {
+            if (!pinsui_) return;
+            pinsui_->fetching.clear();
+            if (!n) status_.notify(failed, 1);
+            else status_.notify(part + ": " + std::to_string(n) + " pins, from prjxray-db");
+            if (panels_.tab_open(pinsui_->doc)) {
+                read_all();
+                fill(-1);
+            }
+        };
     });
 }
 

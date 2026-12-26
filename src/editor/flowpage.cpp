@@ -1,4 +1,5 @@
 #include "flowpage.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <map>
@@ -23,18 +24,9 @@ std::string flow_label(std::string_view s) {
     return out;
 }
 
-std::string flow_cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("|*_[]<`\\").find(c) != std::string_view::npos) out += '\\';
-        out += c == '\n' || c == '\r' ? ' ' : c;
-    }
-    return out;
-}
-
 std::string flow_link(const std::string& shown, const std::string& file, u32 line) {
-    if (file.empty()) return flow_cell(shown);
-    return "[" + flow_cell(shown) + (line ? ":" + std::to_string(line) : "") + "](" + file + (line ? "#L" + std::to_string(line) : "") + ")";
+    if (file.empty()) return md_escape(shown);
+    return md_file_link(shown, file, line);
 }
 
 std::string flow_count(size_t n, std::string_view one, std::string_view many) { return std::to_string(n) + " " + std::string(n == 1 ? one : many); }

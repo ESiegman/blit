@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "amount.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -126,12 +127,6 @@ std::string hexbytes(std::string_view b, size_t most) {
         out += h;
     }
     if (b.size() > most) out += "\xE2\x80\xA6";
-    return out;
-}
-
-std::string md_cell(std::string s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
     return out;
 }
 
@@ -255,14 +250,14 @@ std::string esp_parts_markdown(const std::string& title, const std::vector<EspPa
     for (const EspPart& p : parts) used += p.size, bad += !p.problem.empty();
     md += std::to_string(parts.size()) + " partitions, " + size_text(used, 2) + (flash ? " of a " + size_text(flash) + " flash" : std::string()) +
           (bad ? ", " + std::to_string(bad) + (bad == 1 ? " with a problem" : " with problems") : std::string()) + ".\n\n";
-    for (const std::string& e : errors) md += "- **Not read:** " + md_cell(e) + "\n";
+    for (const std::string& e : errors) md += "- **Not read:** " + md_escape(e) + "\n";
     if (!errors.empty()) md += "\n";
     md += "| Name | Type | Subtype | Offset | End | Size | Flags | Problem |\n|---|---|---|---|---|---|---|---|\n";
     for (const EspPart& p : parts) {
         std::string flags = p.encrypted ? "encrypted" : "";
         if (p.readonly) flags += flags.empty() ? "readonly" : ", readonly";
-        md += "| " + md_cell(p.name) + " | " + p.type + " | " + p.subtype + " | " + hex_u64(p.offset) + " | " + hex_u64(static_cast<u64>(p.offset) + p.size) + " | " + size_text(p.size) +
-              " | " + flags + " | " + md_cell(p.problem) + " |\n";
+        md += "| " + md_escape(p.name) + " | " + p.type + " | " + p.subtype + " | " + hex_u64(p.offset) + " | " + hex_u64(static_cast<u64>(p.offset) + p.size) + " | " + size_text(p.size) +
+              " | " + flags + " | " + md_escape(p.problem) + " |\n";
     }
     return md;
 }
@@ -378,12 +373,12 @@ NvsImage nvs_read(std::string_view b) {
 
 std::string nvs_markdown(const std::string& title, const NvsImage& nvs) {
     std::string md = "# " + title + "\n\n";
-    if (!nvs.problem.empty()) md += "**" + md_cell(nvs.problem) + "**\n\n";
+    if (!nvs.problem.empty()) md += "**" + md_escape(nvs.problem) + "**\n\n";
     md += std::to_string(nvs.entries.size()) + " keys; " + std::to_string(nvs.pages) + " pages (" + std::to_string(nvs.active) + " active, " + std::to_string(nvs.full) +
           " full, " + std::to_string(nvs.empty) + " empty); " + std::to_string(nvs.used_entries) + " entries in use, " + std::to_string(nvs.erased_entries) + " erased.\n\n";
     md += "| Namespace | Key | Type | Value |\n|---|---|---|---|\n";
     for (const NvsEntry& e : nvs.entries)
-        md += "| " + md_cell(e.ns) + " | " + md_cell(e.key) + " | " + e.type + " | " + md_cell(e.value) + (e.type == "blob" ? " (" + std::to_string(e.size) + " bytes)" : std::string()) + " |\n";
+        md += "| " + md_escape(e.ns) + " | " + md_escape(e.key) + " | " + e.type + " | " + md_escape(e.value) + (e.type == "blob" ? " (" + std::to_string(e.size) + " bytes)" : std::string()) + " |\n";
     return md;
 }
 

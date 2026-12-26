@@ -79,7 +79,7 @@ static void waits() {
     const std::string md = pyrun_waits_markdown(kWaits, "app.py", "ssh://box");
     has("the report says how much of the time the interpreter lock took", md, "**Its threads waited 1 s for the interpreter lock**, 38% of the time they had Python to run.");
     has("each thread a row, its name not the table's marks", md, "| worker\\|1 | 500 ms (25%) | \xE2\x80\x93 | 1.4 s (70%) | 100 ms (5%) | \xE2\x80\x93 |");
-    has("where the interpreter lock was waited for, a link with the machine's name", md, "- 1 s in `work` [my app.py:7](ssh://box/t/my%20app.py#L7)");
+    has("where the interpreter lock was waited for, a link with the machine's name", md, "- 1 s in `work` [my app.py:7](<ssh://box/t/my app.py#L7>)");
     has("another lock's wait: where the program is, not in threading.py", md, "- 1.4 s in `guarded` [my app.py:14]");
     has("who held the interpreter lock", md, "- 75%: `crunch` [my app.py:30]");
     has("a module that does not say it runs without the lock", md, "- `old_ext`\n");

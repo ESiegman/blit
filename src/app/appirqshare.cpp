@@ -7,6 +7,7 @@
 #include "archmodel.hpp"
 #include "fsio.hpp"
 #include "irqshare.hpp"
+#include "mdtext.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -28,7 +29,7 @@ void IrqShareFeature::show() {
             status_.unnotify("Reading the firmware's sources\xE2\x80\xA6");
             if (!report->files) return status_.notify("No C or C++ files in the project", 1);
             const std::string md = irq_share_markdown(*report, [&](const std::string& path, u32 line) {
-                return "[" + path + ":" + std::to_string(line) + "](" + r + "/" + path + "#L" + std::to_string(line) + ")";
+                return md_file_link(path, r + "/" + path, line);
             });
             const std::string dir = project_state(r, "firmware");
             std::string err;

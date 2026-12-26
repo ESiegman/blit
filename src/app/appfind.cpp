@@ -38,6 +38,7 @@
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appworkset.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
@@ -318,16 +319,6 @@ struct FindPreview {
 };
 
 namespace {
-
-// How far apart two colours are to the eye: WCAG's contrast ratio, 1 to 21.
-float contrast(const float* a, const float* b) {
-    auto lum = [](const float* c) {
-        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-        return 0.2126f * lin(c[0]) + 0.7152f * lin(c[1]) + 0.0722f * lin(c[2]);
-    };
-    const float x = lum(a), y = lum(b);
-    return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
-}
 
 // What Go to file is asked, apart: a name, and a line (and a column) to go
 // to in the file chosen ("render.cpp:120", "render.cpp:120:5"; ":120" is
@@ -3153,7 +3144,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         float* lit = f.palette[kInkChosenMuted];
         for (int step = 0; step <= 8; ++step) {
             for (int k = 0; k < 3; ++k) lit[k] = theme_.palette[kInkMuted][k] + (theme_.fg[k] - theme_.palette[kInkMuted][k]) * static_cast<float>(step) / 8;
-            if (contrast(lit, theme_.sel) >= 4.5f) break;
+            if (contrast_ratio(lit, theme_.sel) >= 4.5f) break;
         }
         lit[3] = 1;
         for (u32 k = 0; k < kSwatchInks; ++k) std::copy(f.swatch_rgb[k], f.swatch_rgb[k] + 4, f.palette[kInkSwatch + k]);
@@ -3843,7 +3834,7 @@ std::string App::find_inks_dump() {
             const float* c = f.palette[ink];
             char text[32];
             std::snprintf(text, sizeof text, "#%02x%02x%02x %.2f", static_cast<int>(c[0] * 255 + 0.5f), static_cast<int>(c[1] * 255 + 0.5f), static_cast<int>(c[2] * 255 + 0.5f),
-                          static_cast<double>(contrast(c, lit ? theme_.sel : theme_.popup_bg)));
+                          static_cast<double>(contrast_ratio(c, lit ? theme_.sel : theme_.popup_bg)));
             (lit ? chosen : muted) = text;
             break;
         }

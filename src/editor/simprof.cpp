@@ -1,5 +1,6 @@
 // (simprof.hpp)
 #include "simprof.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -165,7 +166,7 @@ std::string simprof_markdown(const SimProf& p, const std::map<std::string, std::
             std::string where = r.what;
             if (const auto it = files.find(r.module); it != files.end() && r.line) {
                 const std::string rel = it->second.starts_with(root + "/") ? it->second.substr(root.size() + 1) : it->second;
-                where = r.module + " ([" + rel + ":" + std::to_string(r.line) + "](" + it->second + "#L" + std::to_string(r.line) + "))";
+                where = r.module + " (" + md_file_link(rel, it->second, r.line) + ")";
             }
             md += "| " + pct(r.percent) + " | " + std::to_string(r.calls) + " | " + where + " |\n";
         }

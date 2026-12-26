@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
     const std::string md = cxx_modules_markdown(units, "/p");
     check("the page", md,
           "# C++ modules\n\n2 modules.\n\n## math\n\n- interface: [src/math.cppm](/p/src/math.cppm)\n- partition :ops: [src/math-ops.cppm](/p/src/math-ops.cppm)\n"
-          "- implementation unit: [src/math_impl.cpp](/p/src/math_impl.cpp)\n\nImported by: [src/text.cppm:4](/p/src/text.cppm#L4), [src/main.cpp:2](/p/src/main.cpp#L2).\n\n"
+          "- implementation unit: [src/math\\_impl.cpp](/p/src/math_impl.cpp)\n\nImported by: [src/text.cppm:4](/p/src/text.cppm#L4), [src/main.cpp:2](/p/src/main.cpp#L2).\n\n"
           "## text\n\n- interface: [src/text.cppm](/p/src/text.cppm)\n\nImported by: [src/main.cpp:1](/p/src/main.cpp#L1).\n");
     std::vector<CxxUnit> loop = {cxx_module_unit("export module a;\nimport b;\n"), cxx_module_unit("export module b;\nimport a;\nimport c.d;\nimport std;\n")};
     loop[0].path = "/p/a.cppm", loop[1].path = "/p/b.cppm";

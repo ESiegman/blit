@@ -2897,21 +2897,6 @@ std::vector<MdRow> md_table(const std::vector<std::vector<std::string>>& cells, 
     return rows;
 }
 
-std::string md_escape(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (const char c : text) {
-        // (Not \( and, at a line's start, \[: those begin math. A "(" means something only after a "]", which is escaped.)
-        if (c == '[' && out.empty()) {
-            out += "&#91;";
-            continue;
-        }
-        if (std::ispunct(static_cast<unsigned char>(c)) && c != '(') out += '\\';
-        out += c == '\n' || c == '\t' || c == '\r' ? ' ' : c;
-    }
-    return out;
-}
-
 std::string md_math_text(std::string_view tex, u8 glyphs) {
     std::string out;
     tex_into(tex, glyphs, 0, out);

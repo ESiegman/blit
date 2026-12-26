@@ -6,6 +6,7 @@
 #include <numeric>
 #include <set>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -37,15 +38,6 @@ std::string number(double v) {
     if (const size_t dot = s.find('.'); dot == std::string::npos)
         for (size_t at = s.size(); at > 3; at -= 3) s.insert(at - 3, ",");
     return s;
-}
-
-std::string cell_text(std::string s) {  // (in a table of Markdown)
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '<' || c == '[' || c == ']' || c == '\\' || c == '`') out += '\\';
-        out += c;
-    }
-    return out;
 }
 
 const char* short_title(DataLayout::Kind k) {  // (a column's: half a window holds five)
@@ -265,16 +257,11 @@ std::string layout_offer(const LayoutStruct& s, const std::vector<DataLayout>& a
 
 std::string layout_page(const LayoutStruct& s, const std::vector<DataLayout>& all, const std::vector<LayoutLoop>& loops, const LayoutPage& page) {
     const auto short_path = [&](const std::string& p) { return !page.root.empty() && p.starts_with(page.root + "/") ? p.substr(page.root.size() + 1) : p.substr(p.rfind('/') + 1); };
-    const auto link = [](const std::string& p, u32 line) {
-        std::string to;
-        for (const char c : p) to += c == ' ' ? "%20" : c == '(' ? "%28" : c == ')' ? "%29" : c == '%' ? "%25" : std::string(1, c);
-        return to + "#L" + std::to_string(line);
-    };
     const auto bytes = [](u64 n) { return std::to_string(n) + (n == 1 ? " byte" : " bytes"); };
     u64 room = s.size - std::min(s.size, s.start);
     for (const LayoutField& f : s.fields) room -= std::min(room, f.size);
-    std::string out = "# Data layout: " + cell_text(s.name) + "\n\n";
-    out += "[" + cell_text(short_path(page.path)) + ":" + std::to_string(page.at) + "](" + link(page.path, page.at) + "): " + bytes(s.size) + ", " + bytes(room) + " of them padding.\n\n";
+    std::string out = "# Data layout: " + md_escape(s.name) + "\n\n";
+    out += md_file_link(short_path(page.path), page.path, page.at) + ": " + bytes(s.size) + ", " + bytes(room) + " of them padding.\n\n";
     if (loops.empty()) {
         out += "No loop that goes through an array of it was found in the project's C and C++ files, so only the sizes can be compared.\n\n";
     } else {
@@ -299,7 +286,7 @@ std::string layout_page(const LayoutStruct& s, const std::vector<DataLayout>& al
             for (const double x : n) out += x <= least + 0.05 ? " **" + number(x) + "** |" : " " + number(x) + " |";
             out += "\n";
         };
-        const auto called = [&](const LayoutLoop& l) { return "[" + cell_text(l.function.empty() ? short_path(l.path) : l.function + "()") + ":" + std::to_string(l.line) + "](" + link(l.path, l.line) + ")"; };
+        const auto called = [&](const LayoutLoop& l) { return md_file_link(l.function.empty() ? short_path(l.path) : l.function + "()", l.path, l.line); };
         for (const LayoutLoop& l : loops) row(called(l), l, page.line);
         std::vector<u32> sizes{page.line};
         for (const u32 n : {64u, 128u})
@@ -311,7 +298,7 @@ std::string layout_page(const LayoutStruct& s, const std::vector<DataLayout>& al
             std::ranges::set_difference(l.used, l.written, std::back_inserter(reads));
             std::string uses = l.used.size() == s.fields.size() && s.fields.size() > 4 ? "uses all of it" : reads.empty() ? "" : "reads " + named(s, reads);
             if (!l.written.empty() && uses != "uses all of it") uses += (uses.empty() ? "" : "; ") + std::string("writes ") + named(s, l.written);
-            out += "- " + called(l) + " in " + cell_text(short_path(l.path)) + " goes through " + cell_text(l.over) + (l.in_order ? l.step > 1 ? ", one element in " + std::to_string(l.step) : "" : " in no order") + ": " + cell_text(uses) + "\n";
+            out += "- " + called(l) + " in " + md_escape(short_path(l.path)) + " goes through " + md_escape(l.over) + (l.in_order ? l.step > 1 ? ", one element in " + std::to_string(l.step) : "" : " in no order") + ": " + md_escape(uses) + "\n";
         }
         out += "\n";
     }
@@ -324,7 +311,7 @@ std::string layout_page(const LayoutStruct& s, const std::vector<DataLayout>& al
         out += "**" + std::string(layout_title(d.kind)) + "**: " + bytes(d.bytes()) + " an element";
         if (d.groups.size() > 1) out += ", in " + std::to_string(d.groups.size()) + " arrays";
         for (const auto& [kind, said] : page.about)
-            if (kind == d.kind) out += ". " + cell_text(said);
+            if (kind == d.kind) out += ". " + md_escape(said);
         out += "\n\n";
         if (d.kind == DataLayout::kArrays) continue;
         out += "```\n";
@@ -335,7 +322,7 @@ std::string layout_page(const LayoutStruct& s, const std::vector<DataLayout>& al
     out += "This is a count from the code, not a measurement. It holds for arrays larger than the caches, takes every loop to go through as many elements as the others, and leaves out what the processor fetches ahead by itself.\n";
     if (!page.notes.empty()) {
         out += "\n## Not counted, or to look at\n\n";
-        for (const std::string& n : page.notes) out += "- " + cell_text(n) + "\n";
+        for (const std::string& n : page.notes) out += "- " + md_escape(n) + "\n";
     }
     return out;
 }

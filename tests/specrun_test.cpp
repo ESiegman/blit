@@ -550,18 +550,18 @@ clerks.log: as far as the specification can do the same   (what changed; a: ever
     style missed fill:#400,stroke:#f00,stroke-width:2.5px
 )x");
         check("each step at its line of the log", page.nodes.at(2).file + ":" + std::to_string(page.nodes[2].line) + ", " + page.nodes.back().id + " " + std::to_string(page.nodes.back().line), "/p/runs/clerks-altered.log:4, missed 5");
-        check("and as a table", page.details, R"(# clerks\-altered\.log
+        check("and as a table", page.details, R"(# clerks-altered.log
 
-does not fit at line 5\, after 2 steps that do
+does not fit at line 5, after 2 steps that do
 
 | State | Step | Recorded | seen | balance | step |
 |---:|---|---|---|---|---|
-| 1 | it starts | clerks\-altered\.log\:1\, 2026\-12\-24T09\:00\:00\.100Z | \{ann → 0\, bob → 0\} | 100 | \{ann → look\, bob → look\} |
-| 2 | Look(\"ann\"\) | clerks\-altered\.log\:2\, 2026\-12\-24T09\:00\:01\.250Z | **\{ann → 100\, bob → 0\}** | 100 | **\{ann → take\, bob → look\}** |
-| 3 | Take(\"ann\"\) | clerks\-altered\.log\:4\, 2026\-12\-24T09\:00\:02\.000Z | \{ann → 100\, bob → 0\} | **20** | **\{ann → done\, bob → look\}** |
-| 4 | Look(\"bob\"\) | clerks\-altered\.log\:5\, 2026\-12\-24T09\:00\:03\.500Z | **\{ann → 100\, bob → 20\}** | 20 | **\{ann → done\, bob → take\}** |
+| 1 | it starts | clerks-altered.log:1, 2026-12-24T09:00:00.100Z | {ann → 0, bob → 0} | 100 | {ann → look, bob → look} |
+| 2 | Look("ann") | clerks-altered.log:2, 2026-12-24T09:00:01.250Z | **{ann → 100, bob → 0}** | 100 | **{ann → take, bob → look}** |
+| 3 | Take("ann") | clerks-altered.log:4, 2026-12-24T09:00:02.000Z | {ann → 100, bob → 0} | **20** | **{ann → done, bob → look}** |
+| 4 | Look("bob") | clerks-altered.log:5, 2026-12-24T09:00:03.500Z | **{ann → 100, bob → 20}** | 20 | **{ann → done, bob → take}** |
 
-clerks\-altered\.log\:5\, 2026\-12\-24T09\:00\:03\.500Z\: seen\[\"bob\"\] \= 100 does not hold after it.
+clerks-altered.log:5, 2026-12-24T09:00:03.500Z: seen\["bob"\] = 100 does not hold after it.
 )");
         check("the problem of a wave at its rule", listed(spec_problems(played("tlc-wave-altered").report)), "fifo.steps.toml:15: fifo-altered.vcd does not fit at 75 ns, after 5 steps that do: out = 20 does not hold after it");
     }

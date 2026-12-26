@@ -9,6 +9,7 @@
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
 #include "hdltokens.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -623,12 +624,12 @@ DiagramPage src_graph_page(const SrcPlan& plan, const SrcGraph& g, const std::st
     md = "# " + page.heading + "\n\n" + about + ".\n\n";
     if (!g.problems.empty()) {
         md += "## To look at\n\n| Where | What |\n|---|---|\n";
-        for (const SrcProblem& p : g.problems) md += "| " + flow_link(under(p.file, root), p.file, p.line) + " | " + flow_cell(p.message) + " |\n";
+        for (const SrcProblem& p : g.problems) md += "| " + flow_link(under(p.file, root), p.file, p.line) + " | " + md_escape(p.message) + " |\n";
         md += "\n";
     }
     if (!plan.not_told.empty()) {
         md += "## Lines blit could not work out\n\n| Line | Command |\n|---|---|\n";
-        for (const auto& [line, text] : plan.not_told) md += "| " + flow_link(plan.name, plan.script, line) + " | " + flow_cell(flow_cut(text, 100)) + " |\n";
+        for (const auto& [line, text] : plan.not_told) md += "| " + flow_link(plan.name, plan.script, line) + " | " + md_escape(flow_cut(text, 100)) + " |\n";
         md += "\n";
     }
     auto included = [&](const SrcFile& f) {
@@ -643,7 +644,7 @@ DiagramPage src_graph_page(const SrcPlan& plan, const SrcGraph& g, const std::st
             std::string by;
             for (const SrcRead& r : f.read)
                 if (!r.from.empty()) by += (by.empty() ? "" : ", ") + leaf(r.from) + ":" + std::to_string(r.line) + (r.maybe ? " (perhaps)" : "");
-            md += "| " + (f.order && !plan.name.empty() ? std::to_string(f.order) : std::string("-")) + " | " + (f.there ? flow_link(under(f.path, root), f.path, 0) : flow_cell(under(f.path, root)) + " (not there)") + " | " + flow_cell(by) + " | " + flow_cell(included(f)) + " | " + flow_cell(some(f.declares, 6)) + " |\n";
+            md += "| " + (f.order && !plan.name.empty() ? std::to_string(f.order) : std::string("-")) + " | " + (f.there ? flow_link(under(f.path, root), f.path, 0) : md_escape(under(f.path, root)) + " (not there)") + " | " + md_escape(by) + " | " + md_escape(included(f)) + " | " + md_escape(some(f.declares, 6)) + " |\n";
         }
     md += "\n";
     if (headers) {
@@ -654,7 +655,7 @@ DiagramPage src_graph_page(const SrcPlan& plan, const SrcGraph& g, const std::st
             std::vector<std::string> by;
             for (const SrcEdge& e : g.edges)
                 if (e.kind == SrcEdge::kIncludes && static_cast<size_t>(e.to) == i) by.push_back(leaf(g.files[static_cast<size_t>(e.from)].path) + ":" + std::to_string(e.line));
-            md += "| " + flow_link(under(f.path, root), f.path, 0) + " | " + flow_cell(some(by, 6)) + " | " + flow_cell(included(f)) + " |\n";
+            md += "| " + flow_link(under(f.path, root), f.path, 0) + " | " + md_escape(some(by, 6)) + " | " + md_escape(included(f)) + " |\n";
         }
         md += "\n";
     }
@@ -671,7 +672,7 @@ DiagramPage src_graph_page(const SrcPlan& plan, const SrcGraph& g, const std::st
                     where = file.empty() ? "the configuration" : flow_link(under(file, root), file, a.line);
                     value = a.value;
                 }
-                md += "| " + (k ? "" : flow_cell(m.name)) + " | " + where + " | " + flow_cell(flow_cut(value, 60)) + " | " + (k ? "" : flow_cell(some(in, 6))) + " |\n";
+                md += "| " + (k ? "" : md_escape(m.name)) + " | " + where + " | " + md_escape(flow_cut(value, 60)) + " | " + (k ? "" : md_escape(some(in, 6))) + " |\n";
             }
         }
         md += "\n";
@@ -679,13 +680,13 @@ DiagramPage src_graph_page(const SrcPlan& plan, const SrcGraph& g, const std::st
     if (constraints) {
         md += "## Constraint files\n\n";
         for (const SrcFile& f : g.files)
-            if (f.kind == SrcFile::kConstraint) md += "- " + (f.there ? flow_link(under(f.path, root), f.path, 0) : flow_cell(under(f.path, root)) + " (not there)") + "\n";
+            if (f.kind == SrcFile::kConstraint) md += "- " + (f.there ? flow_link(under(f.path, root), f.path, 0) : md_escape(under(f.path, root)) + " (not there)") + "\n";
         md += "\n";
     }
     if (!plan.incdirs.empty() || !plan.libdirs.empty()) {
         md += "## Folders\n\n";
-        for (const std::string& d : plan.incdirs) md += "- " + flow_cell(under(d, root)) + ", looked in for includes\n";
-        for (const std::string& d : plan.libdirs) md += "- " + flow_cell(under(d, root)) + ", looked in for modules (its files are not on the graph)\n";
+        for (const std::string& d : plan.incdirs) md += "- " + md_escape(under(d, root)) + ", looked in for includes\n";
+        for (const std::string& d : plan.libdirs) md += "- " + md_escape(under(d, root)) + ", looked in for modules (its files are not on the graph)\n";
     }
     return page;
 }

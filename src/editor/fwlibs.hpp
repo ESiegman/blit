@@ -34,7 +34,8 @@ std::string header_not_found(std::string_view code, std::string_view message);
 // add-dependency` (main/idf_component.yml). system is the build system's
 // name, as the Build tab has it ("PlatformIO", "Arduino", "ESP-IDF").
 std::string fw_lib_install(std::string_view system, const FwLib& lib);
-// The search's command (ESP-IDF's: the registry's API through curl).
+// The search's command; "" for ESP-IDF, whose registry is asked at an address.
 std::string fw_lib_search(std::string_view system, std::string_view query);
+std::string idf_search_url(std::string_view query);
 
 }  // namespace blit

@@ -60,9 +60,9 @@ int main() {
     check("in a line", has(said, "1.6 MB landed: 64% on node 0, 36% on node 1") || has(said, "1.6 MB landed: 64% node 0, 36% node 1"), said);
     const std::string md = mem_place_markdown(m, "app");
     check("the page: the machine's nodes in order", has(md, "| 0 | 0-7 | 1 GB | 10 21 | 1 MB |\n| 1 | 8-15 | 1 GB | 21 10 | 576 KB |"), md);
-    check("the page: by the line", has(md, "| `load(int)` [load\\.cpp:12](/p/load.cpp#L12) | 2 | 2 MB | 67% node 0, 33% node 1 | 33% | 25% |"), md);
-    check("the page: the moves", has(md, "| 0.7 s | `load(int)` [load\\.cpp:12](/p/load.cpp#L12) | 0 | 1 | 512 KB |") && has(md, "`kernel.numa_balancing` is on"), md);
-    check("the page: the largest blocks", has(md, "| 1 MB | `load(int)` [load\\.cpp:12](/p/load.cpp#L12) | 0 | node 0 | 62% node 0, 38% node 1 |"), md);
+    check("the page: by the line", has(md, "| `load(int)` [load.cpp:12](/p/load.cpp#L12) | 2 | 2 MB | 67% node 0, 33% node 1 | 33% | 25% |"), md);
+    check("the page: the moves", has(md, "| 0.7 s | `load(int)` [load.cpp:12](/p/load.cpp#L12) | 0 | 1 | 512 KB |") && has(md, "`kernel.numa_balancing` is on"), md);
+    check("the page: the largest blocks", has(md, "| 1 MB | `load(int)` [load.cpp:12](/p/load.cpp#L12) | 0 | node 0 | 62% node 0, 38% node 1 |"), md);
 
     const MemPlaces one = mem_places("blit: node 0 1048576 0-3 ; 10\nblit: balancing \nblit: status 0\nblit-alloc 1\nrate 1\ntotal 5000 1\ns 5000 5000 1 20\nplace 4096 20 10 0\nn 0 0 2 0 0 0:2\n", names);
     check("a machine of one node", has(mem_place_said(one), "(the machine has only that one)") && has(mem_place_markdown(one, "app"), "No page was seen on another node"), mem_place_said(one));

@@ -9,18 +9,10 @@
 namespace blit {
 
 Picture drawing_picture(const Drawing& d, const PictureStyle& s) {
-    const float scale = std::min({std::max(1.0f, s.density), 4096 / std::max(1.0f, d.w), 4096 / std::max(1.0f, d.h)});
-    RasterImage img(std::max(1, static_cast<int>(std::ceil(d.w * scale))), std::max(1, static_cast<int>(std::ceil(d.h * scale))));
-    diagram_paint(d, scale, *s.font, &img);
+    RasterImage img = diagram_raster(d, diagram_scale(d, std::max(1.0f, s.density)), *s.font, &s.palette);
     Picture out;
     out.w = img.w(), out.h = img.h();
     out.rgba = std::move(img.pixels());
-    const float bg[3] = {s.palette.bg[0] * 255, s.palette.bg[1] * 255, s.palette.bg[2] * 255};
-    for (size_t i = 0; i + 3 < out.rgba.size(); i += 4) {
-        const float a = static_cast<float>(out.rgba[i + 3]) / 255.f;
-        for (size_t c = 0; c < 3; ++c) out.rgba[i + c] = static_cast<u8>(std::min(255.f, static_cast<float>(out.rgba[i + c]) + bg[c] * (1 - a)));
-        out.rgba[i + 3] = 255;
-    }
     return out;
 }
 

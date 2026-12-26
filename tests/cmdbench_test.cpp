@@ -166,7 +166,7 @@ int main() {
     other.bench.commands.push_back({"wild", kWild, -1, -1});
     other.bench.shell = 0.03;
     const std::string more = cmdbench_report(other, {});
-    check("the page: a | in a command does not end its cell", has(more, "| fast \\| tee x | 100 ms |"));
+    check("the page: a | in a command does not end its cell", has(more, "| `fast \\| tee x` | 100 ms |"));
     check("the page: noisy, marked", has(more, "%, **noisy** |"));
     check("the page: and explained", has(more, "A noisy command's runs differ by more than 10%"));
     check("the page: sh's own start", has(more, "is so short that starting sh (30.0 ms)"));

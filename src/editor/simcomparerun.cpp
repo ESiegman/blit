@@ -17,6 +17,7 @@
 #include "addrsrc.hpp"
 #include "boarddebug.hpp"
 #include "boardsim.hpp"
+#include "boardsvd.hpp"
 #include "chipdesc.hpp"
 #include "corereg.hpp"
 #include "dtfind.hpp"
@@ -115,10 +116,7 @@ bool open_chip(const CompareAsk& ask, const std::shared_ptr<Svd>& svd, std::stri
     const CompareConfig& c = ask.config;
     const std::string at = path_in(ask.root, !c.svd.empty() ? c.svd : !ask.board.svd.empty() ? ask.board.svd : ask.svd);
     if (!at.empty()) {
-        std::string text;
-        if (!fs_read(at, &text, 128u << 20)) return *why = at + " cannot be read", false;
-        if (!svd_read(text, svd.get(), why)) return *why = at + ": " + *why, false;
-        if (!ask.board.svd_no_read.empty()) svd_mark_reads_change(svd.get(), ask.board.svd_no_read);
+        if (!board_svd_read(at, ask.board.svd_no_read, svd.get(), why)) return false;
     }
     // (Registers of no SVD: "MODE@0x40020000", "GPIO.MODE@0x40020000".)
     for (const std::string& r : c.registers) {

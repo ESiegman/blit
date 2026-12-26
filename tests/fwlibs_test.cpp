@@ -64,7 +64,7 @@ int main() {
     check("install: ESP-IDF", fw_lib_install("ESP-IDF", {"espressif/led_strip", "2.5.3", ""}), "idf.py add-dependency 'espressif/led_strip^2.5.3'");
     check("search: PlatformIO", fw_lib_search("PlatformIO", "json"), "pio pkg search 'type:library json'");
     check("search: Arduino, a quote", fw_lib_search("Arduino", "it's"), "arduino-cli lib search 'it'\\''s' --format json");
-    check("search: ESP-IDF", fw_lib_search("ESP-IDF", "led strip"), "curl -fsSL --max-time 30 'https://components.espressif.com/api/components?q=led%20strip&per_page=50'");
+    check("search: ESP-IDF", idf_search_url("led strip"), "https://components.espressif.com/api/components?q=led%20strip&per_page=50");
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

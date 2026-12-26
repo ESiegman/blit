@@ -51,7 +51,6 @@
 #include "doc.hpp"
 #include "grammars.hpp"
 #include "lsp.hpp"
-#include "netlog.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "paths.hpp"
@@ -62,6 +61,7 @@
 #include "trust.hpp"
 #include "uri.hpp"
 #include "wake.hpp"
+#include "webget.hpp"
 
 extern char** environ;
 
@@ -443,15 +443,8 @@ void PythonFeature::PyUi::fetch(const Job& j, const std::stop_token& stop) {
     auto have_wheel = [&] {
         if (fs_kind(wheel) == 1) return true;
         tell();
-        if (!fs_mkdirs(base, &why)) return why = "cannot make " + base + ": " + why, false;
-        const std::string part = wheel + tag;
-        net_log("debugpy", url);
-        if (run_here({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", part, url}, {}, &out, 330000, stop, true) != 0) {
-            ::unlink(part.c_str());
-            return why = "could not fetch " + url + (out.empty() ? std::string() : ": " + last_line(out)), false;
-        }
-        if (std::rename(part.c_str(), wheel.c_str()) != 0) return why = "cannot write " + wheel, ::unlink(part.c_str()), false;
-        return true;
+        if (web_get({.what = "debugpy", .url = url, .seconds = 300, .retry = true}, wheel, &why, stop)) return true;
+        return why = "could not fetch " + url + ": " + why, false;
     };
     if (!remote) {
         at = base + "/" + kDebugpyVersion;

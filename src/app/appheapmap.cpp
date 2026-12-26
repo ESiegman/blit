@@ -36,6 +36,7 @@
 #include "heapmap.hpp"
 #include "heaptarget.hpp"
 #include "livewatch.hpp"
+#include "luma.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -55,8 +56,6 @@ constexpr u8 kAccentStyle = 3, kMutedStyle = 4, kFaultStyle = 5;
 constexpr u64 kSecond = 1'000'000'000;
 
 bool alive(long pid) { return pid > 0 && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM); }
-
-float lightness(const float c[4]) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; }
 
 // What a picture is asked to be of, and one drawn.
 struct Want {
@@ -892,7 +891,7 @@ void HeapMapFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const
             const auto y_of = [&](i64 r) { return v.y - static_cast<int>(v.origin[1]) + static_cast<int>(r) * ch; };
             const float pt = std::clamp(f.px() / std::max(scale, 0.5f) * 0.82f, 9.0f, 14.0f);
             const float *const fg = theme.fg, *const muted = theme.palette[kInkMuted];
-            const bool dark = lightness(theme.bg) < 0.5f;
+            const bool dark = is_dark(theme.bg);
             ui.after(fd.popup_count);
             ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
             // The list's colours, beside each.

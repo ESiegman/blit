@@ -1,5 +1,6 @@
 #include "cython.hpp"
 #include "entities.hpp"
+#include "mdtext.hpp"
 #include "shell.hpp"
 
 #include <algorithm>
@@ -79,10 +80,8 @@ std::string cython_markdown(const std::vector<CythonLine>& lines, const std::str
         md += "| Line | Score | Code |\n|---:|---:|---|\n";
         for (size_t i = 0; i < scored.size() && i < 60; ++i) {
             std::string code = scored[i]->code;
-            for (char& c : code)
-                if (c == '|') c = '/';
             while (!code.empty() && code.front() == ' ') code.erase(code.begin());
-            md += "| [" + std::to_string(scored[i]->line) + "](" + path + "#L" + std::to_string(scored[i]->line) + ") | " + std::to_string(scored[i]->score) + " | `" + code + "` |\n";
+            md += "| " + md_line_link(std::to_string(scored[i]->line), path, scored[i]->line) + " | " + std::to_string(scored[i]->score) + " | " + md_code_cell(code) + " |\n";
         }
         if (scored.size() > 60) md += "\nAnd " + std::to_string(scored.size() - 60) + " more, in the Problems tab.\n";
     }

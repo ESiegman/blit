@@ -4,6 +4,7 @@
 #include <cstring>
 #include <random>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "uri.hpp"
 
@@ -237,14 +238,8 @@ std::optional<TextChange> code_note_edit(std::string_view text, const CodeStyle&
 // ---------------------------------------------------------------- the note's side
 
 std::string code_note_entry(std::string_view path, u64 line, std::string_view id, std::string_view text) {
-    std::string name;
-    for (const char c : path.substr(path.find_last_of('/') + 1)) {
-        if (std::strchr("[]\\*_`<", c)) name += '\\';
-        name += c;
-    }
-    std::string to = percent_escaped(path, "#<>") + "#L" + std::to_string(line + 1) + "&note=" + std::string(id);
-    if (to.find_first_of(" ()\\") != std::string::npos) to = "<" + to + ">";
-    return "[" + name + "](" + to + ")\n\n" + std::string(text) + "\n";
+    const std::string to = md_path(path) + "#L" + std::to_string(line + 1) + "&note=" + std::string(id);
+    return md_link(md_escape(path_base(path), false), to) + "\n\n" + std::string(text) + "\n";
 }
 
 bool code_note_place(std::string_view target, std::string_view heading, CodeNotePlace* out) {

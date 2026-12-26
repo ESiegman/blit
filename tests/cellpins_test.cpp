@@ -85,7 +85,7 @@ int main() {
     page.file = "my_plots.py", page.pin = &was, page.when = "today, 7:14 PM", page.cell = &cell, page.now = &now;
     page.picture = [](const std::string& name, bool pinned) { return (pinned ? "/p/" : "/n/") + name; };
     has("the same", cell_pin_page(page), "**The same** as pinned today, 7:14 PM.");
-    has("its file", cell_pin_page(page), "# Cell 1 of my\\_plots\\.py\n");
+    has("its file", cell_pin_page(page), "# Cell 1 of my\\_plots.py\n");
     now[0] = text("one\ntwo\nthree\nfour\nfive\nsix\nseven\nate\nnine");
     now[1] = picture("b.png");
     has("the lines", cell_pin_page(page), "```diff\n@@ line 5 @@\n five\n six\n seven\n-eight\n+ate\n nine\n```");

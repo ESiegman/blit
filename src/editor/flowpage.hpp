@@ -36,7 +36,6 @@ size_t flow_page(DiagramPage* page, const std::string& name, const std::vector<F
 
 // Words as a box's label, or as a table's cell, may hold them; cut to so many letters.
 std::string flow_label(std::string_view s);
-std::string flow_cell(std::string_view s);
 std::string flow_cut(std::string_view s, size_t most);
 // "[top.v:12](/p/top.v#L12)": a table's link to a place.
 std::string flow_link(const std::string& shown, const std::string& file, u32 line);

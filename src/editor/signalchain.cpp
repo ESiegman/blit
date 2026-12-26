@@ -8,6 +8,7 @@
 
 #include "flowpage.hpp"
 #include "fwpins.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -352,9 +353,9 @@ DiagramPage chain_page(const SignalChain& c, const std::string& board, const std
     static constexpr const char* kKinds[] = {"Signal", "Pin", "Net", "Through", "Connector"};
     std::vector<FlowBox> boxes;
     std::vector<FlowLine> lines;
-    page.details = "# " + flow_cell(c.name) + " on " + flow_cell(board) + "\n\n";
+    page.details = "# " + md_escape(c.name) + " on " + md_escape(board) + "\n\n";
     if (!c.notes.empty()) {
-        for (const std::string& n : c.notes) page.details += "- " + flow_cell(n) + "\n";
+        for (const std::string& n : c.notes) page.details += "- " + md_escape(n) + "\n";
         page.details += "\n";
     }
     page.details += "| Step | | |\n|---|---|---|\n";
@@ -364,12 +365,12 @@ DiagramPage chain_page(const SignalChain& c, const std::string& board, const std
         x.name = s.name, x.what = flow_cut(s.what, 40);
         x.node.about = std::string(kKinds[s.kind]) + " " + s.name + (s.what.empty() ? "" : ": " + s.what);
         x.node.file = s.file, x.node.line = s.line;
-        std::string where = flow_cell(s.what);
+        std::string where = md_escape(s.what);
         if (!s.file.empty()) {
             const std::string shown = s.file.starts_with(root + "/") ? s.file.substr(root.size() + 1) : s.file;
             where += (where.empty() ? "" : ", ") + flow_link(shown, s.file, s.line);
         }
-        page.details += std::string("| ") + kKinds[s.kind] + " | " + flow_cell(s.name) + " | " + where + " |\n";
+        page.details += std::string("| ") + kKinds[s.kind] + " | " + md_escape(s.name) + " | " + where + " |\n";
         boxes.push_back(std::move(x));
     }
     for (const ChainLink& l : c.links) lines.push_back({l.from, l.to, l.label, false, false});
