@@ -28,4 +28,8 @@ std::string symbol_scoped_name(std::string_view whole);
 // "step.cold" (GCC's clones) are each "step".
 std::string symbol_last_name(std::string_view whole);
 
+// Whether a function's name has every word of what is typed in it, in any
+// case: as the profiler gave it, or as the list shows it.
+bool symbol_name_has(std::string_view whole, std::string_view typed);
+
 }  // namespace blit
