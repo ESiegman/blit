@@ -194,12 +194,15 @@ jobs:
       # (A tar keeps what the artifact would lose: programs' execute bits,
       # the app's links. Not the object files: nothing runs them.)
       # (On the Mac's own runner the jobs after run on the same machine: the
-      # build is handed over on its disk, not sent to GitHub and back.)
+      # build is handed over on its disk, not sent to GitHub and back. Of the
+      # runs before, only the last two are kept, one that waits for its tests
+      # or is to be run again: they are 6 GB each, and were 240 GB once.)
       - name: Pack
         run: |
           out=blit-build.tar
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            mkdir -p "$HOME/handoff" && find "$HOME/handoff" -name '*.tar' -mtime +1 -delete
+            mkdir -p "$HOME/handoff"
+            (cd "$HOME/handoff" && ls -t | grep '\.tar$' | tail -n +3 | xargs rm -f)
             out=$HOME/handoff/blit-build-$GITHUB_RUN_ID.tar
           fi
           tar -cf "$out" --exclude '*.o' build-debug -C "$HOME" .local/share/blit
@@ -479,7 +482,8 @@ jobs:
         run: |
           out=blit-build-linux.tar
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            mkdir -p "$HOME/handoff" && find "$HOME/handoff" -name '*.tar' -mtime +1 -delete
+            mkdir -p "$HOME/handoff"
+            (cd "$HOME/handoff" && ls -t | grep '\.tar$' | tail -n +3 | xargs rm -f)
             out=$HOME/handoff/blit-build-linux-$GITHUB_RUN_ID.tar
           fi
           tar -cf "$out" --exclude '*.o' build-debug .ci-home
