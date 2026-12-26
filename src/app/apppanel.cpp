@@ -87,14 +87,14 @@ constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree with
 
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Duplicate", "Move to Trash", "Copy the path", "Copy the path in the project", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder",
-                             "Reveal in the file manager", "Browse the files inside"};
+                             "Reveal in the file manager", "Open with the system's app", "Browse the files inside"};
 // (The tree's own keys, while it has the keyboard: panel_key. New file's is its command's.)
 struct MenuKey {
     const char* text = "";
     Chord chord{};
 };
-const MenuKey kMenuKeys[] = {{}, {"Cmd+Shift+N", {SDLK_N, kP | kS}}, {"F2", {SDLK_F2, 0}}, {"Cmd+D", {SDLK_D, kP}}, kCtrlShared ? MenuKey{"Delete", {SDLK_DELETE, 0}} : MenuKey{"Cmd+Backspace", {SDLK_BACKSPACE, kP}}, {}, {}, {}, {"Cmd+Up", {SDLK_UP, kP}}, {}, {"Cmd+R", {SDLK_R, kP}}, {}, {}, {}, {}};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuDuplicate, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
+const MenuKey kMenuKeys[] = {{}, {"Cmd+Shift+N", {SDLK_N, kP | kS}}, {"F2", {SDLK_F2, 0}}, {"Cmd+D", {SDLK_D, kP}}, kCtrlShared ? MenuKey{"Delete", {SDLK_DELETE, 0}} : MenuKey{"Cmd+Backspace", {SDLK_BACKSPACE, kP}}, {}, {}, {}, {"Cmd+Up", {SDLK_UP, kP}}, {}, {"Cmd+R", {SDLK_R, kP}}, {}, {}, {}, {}, {}};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuDuplicate, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuOpenOut, kMenuInside, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -1945,6 +1945,7 @@ void App::panel_menu_do(u32 item) {
             }
             break;
         case kMenuReveal: reveal_in_file_manager(target); break;
+        case kMenuOpenOut: open_with_system(target); break;
         case kMenuInside: browse_tree(fw_address(full_path(target))); break;
         case kMenuParent:
             if (const std::string up = parent_of(s.tree.root()); !up.empty()) panel_set_workdir(up);  // (at the top there is none)
@@ -2800,6 +2801,7 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     for (u32 i = 0; i < kMenuCount; ++i) {
         if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuDuplicate || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
         if (i == kMenuDuplicate && (!node || node->archive == 2 || node == s.tree.find(s.tree.root()) || s.tree.is_extra(node))) continue;  // (a whole project is not copied beside itself)
+        if (i == kMenuOpenOut && (read || !node || node->dir || is_remote(target))) continue;  // (a file here)
         if (i == kMenuInside && !(node && !node->dir && (is_archive_name(target) || (is_remote(target) && !tree_here(target)) || binary().opens(target)))) continue;  // (elsewhere it is not read to know)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], menu_key(i), [this, i] { panel_menu_do(i); }});
     }

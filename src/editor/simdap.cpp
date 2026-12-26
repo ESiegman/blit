@@ -47,6 +47,7 @@
 #include "hdlexpr.hpp"
 #include "json.hpp"
 #include "process.hpp"
+#include "remote.hpp"
 #include "rpc.hpp"
 #include "shell.hpp"
 #include "simbuild.hpp"
@@ -110,7 +111,10 @@ private:
 
     bool launch(const json::Value& args, std::string* why);
     bool build(std::string* why);
+    enum class Making : u8 { kNo, kPrepare, kStopped, kPlain };
+    void prepare();
     void compile(bool plain);
+    void make(Making what, const std::string& cmd);
     void compiled(int status);
     void begin();
     void place(Break* b, const std::string& path) const;
@@ -149,7 +153,7 @@ private:
     SimDebugBuild built_;
     std::unique_ptr<SimDriver> sim_;
     Process compiling_, dumping_;
-    enum class Making : u8 { kNo, kStopped, kPlain } making_ = Making::kNo;
+    Making making_ = Making::kNo;
     std::string first_log_;  // what the first compile said, should the design not be at fault
     bool dirty_waves_ = false, held_ = false, over_ = false, begun_ = false;
     bool pausing_ = false;
@@ -225,14 +229,24 @@ bool Adapter::build(std::string* why) {
     return true;
 }
 
-void Adapter::compile(bool plain) {
-    making_ = plain ? Making::kPlain : Making::kStopped;
+// What the configuration has come before a run (its firmware built, its
+// memories' files made), then the compile.
+void Adapter::prepare() {
+    const std::string cmd = sim_prepare_command(ask_.config, program_path());
+    if (cmd.empty()) return compile(false);
+    make(Making::kPrepare, cmd);
+}
+
+void Adapter::compile(bool plain) { make(plain ? Making::kPlain : Making::kStopped, plain ? built_.plain : built_.compile); }
+
+void Adapter::make(Making what, const std::string& cmd) {
+    making_ = what;
     log_.clear();
     ProcessSpec spec;
-    spec.argv = {"/bin/sh", "-c", plain ? built_.plain : built_.compile};
+    spec.argv = {"/bin/sh", "-c", cmd};
     spec.out = Stdio::kPipe, spec.err = Stdio::kOut, spec.group = true;
     if (std::string err; !process_start(spec, &compiling_, &err)) {
-        output("blit: cannot run the compiler: " + err + "\n", "stderr");
+        output((what == Making::kPrepare ? "blit: cannot run what comes before the simulation: " : "blit: cannot run the compiler: ") + err + "\n", "stderr");
         end(1);
     }
 }
@@ -243,6 +257,12 @@ void Adapter::compile(bool plain) {
 // and fewer of them put in the sources the messages name.
 void Adapter::compiled(int status) {
     const Making was = std::exchange(making_, Making::kNo);
+    if (was == Making::kPrepare) {
+        output(log_);
+        if (status == 0) return compile(false);
+        output("blit: what comes before the simulation failed (\"prepare\" and \"images\" in .blit/sim.json)\n", "stderr");
+        return end(status > 0 ? status : 1);
+    }
     if (was == Making::kPlain) {
         if (status != 0) {
             output(log_);
@@ -809,7 +829,7 @@ void Adapter::request(const json::Value& req) {
         respond(req, true, "{\"breakpoints\":[]}");
     } else if (cmd == "configurationDone") {
         respond(req, true);
-        compile(false);
+        prepare();
     } else if (cmd == "threads") {
         std::string body;
         size_t n = 0;

@@ -180,6 +180,20 @@ static void configs() {
     v.tool = "vcs";
     v.bin = "/opt/vcs bin";
     check("its own bin", sim_run_command(v, "", "/b", SimRun{}), "(PATH='/opt/vcs bin':\"$PATH\"; export PATH; /b/simv)");
+    {
+        SimConfigs soc, back;
+        std::string why2;
+        const std::string text = R"({"configs": [{"name": "soc", "simulator": "icarus", "prepare": "make -C fw # quick", "images": [
+            {"elf": "fw/fw.elf", "to": "sim/fw.hex"}, {"elf": "a b.elf", "to": "rom.hex", "width": 64, "base": "0x80000000", "words": 512}, {"elf": "x", "to": "y", "base": 4096}]}]})";
+        check("what comes before a run, read", sim_configs_read(text, &soc, &why2) ? sim_prepare_command(soc.configs[0], "/opt/my blit") : why2,
+              "sh -c 'make -C fw # quick' && '/opt/my blit' --memory-image fw/fw.elf sim/fw.hex --width 32 && "
+              "'/opt/my blit' --memory-image 'a b.elf' rom.hex --width 64 --base 0x80000000 --words 512 && '/opt/my blit' --memory-image x y --width 32 --base 4096");
+        check("and written back", sim_configs_read(sim_configs_text(soc), &back, &why2) ? sim_prepare_command(back.configs[0], "/opt/my blit") : why2, sim_prepare_command(soc.configs[0], "/opt/my blit"));
+        check("none", sim_prepare_command(SimConfig{}, "blit"), "");
+        check("before a compile, and before nothing to compile", sim_prepared("a", "b || c") + " / " + sim_prepared("a", "") + " / " + sim_prepared("", "b"), "a && { b || c; } / a / b");
+        check("an image with no file named", sim_configs_read(R"({"configs": [{"name": "s", "simulator": "vcs", "images": [{"elf": "a"}]}]})", &soc, &why2) ? "read" : why2,
+              "s: each of its \"images\" is { \"elf\": the program, \"to\": the file the design reads }");
+    }
     check("submitted", sim_submit("bsub -I -J {name} {cmd}", "a b", "j1", "/l"), "bsub -I -J j1 sh -c 'a b'");
     check("submitted, no {cmd}", sim_submit("srun", "x", "j", "/l"), "srun sh -c x");
 }

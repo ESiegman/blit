@@ -1030,7 +1030,7 @@ def test_context_menus(t):
     t.check(
         "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
         run(t, "command:Show or hide the side panel;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
-        "menu tree: >New file | New folder | Rename | Duplicate | Move to Trash | Copy the path | Copy the path in the project | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | - | Show its size ; size a.txt false",
+        "menu tree: >New file | New folder | Rename | Duplicate | Move to Trash | Copy the path | Copy the path in the project | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | Open with the system's app | - | Show its size ; size a.txt false",
     )
     fresh(t)
     demo(t, "blit.menu.context('editor', 'x', { label = 'X', run = function() end })\n")

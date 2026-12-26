@@ -165,6 +165,9 @@ struct SvFeature::SvUi {
         std::map<std::string, std::string> flats;      // (each configuration's flat list)
         std::map<std::string, int> compile;            // (each configuration's compile: -1 going, 0 done, 1 failed)
         std::map<std::string, std::string> compile_error;
+        std::vector<std::string> to_prepare;           // configurations whose step before the compile has not run yet
+        std::map<std::string, std::string> prepared;   // (each such step run: why it failed, "" it did not)
+        std::set<std::string> unprepared;              // (those not compiled for that)
         std::vector<std::shared_ptr<Engine>> compilers;
         std::map<size_t, std::shared_ptr<Engine>> engines;  // (each job going, by its index)
         std::map<size_t, u64> began;

@@ -83,6 +83,10 @@ struct MemProgram {
 bool mem_from_elf(const Elf& elf, u32 bits, size_t count, std::optional<u64> base, MemProgram* out, std::string* why);
 // That base, for a memory of `size` bytes.
 std::optional<u64> mem_base(const Elf& elf, u64 size);
+// The whole of a program, for a memory whose size is not known: as many
+// words as it takes from `base` (else from where a block RAM that holds it
+// would start). False, and why: it loads bytes too far apart for one file.
+bool mem_whole_elf(const Elf& elf, u32 bits, std::optional<u64> base, MemProgram* out, std::string* why);
 
 // The words as rows: a heading and the columns' names, then a row a word
 // (its number in the file, its address in bytes from `base`, the word, its

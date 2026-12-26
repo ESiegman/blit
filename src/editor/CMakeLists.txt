@@ -406,6 +406,7 @@ target_sources(blit PRIVATE
   logtable.cpp
   matrixedit.cpp
   mdtable.cpp
+  memimage.cpp
   memplace.cpp
   memsnap.cpp
   memtext.cpp

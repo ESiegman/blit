@@ -724,6 +724,7 @@ Open the routed checkpoint in the Tcl console -- Opens the finished design in Vi
 Open the settings screen's overrides (overrides.conf) -- Opens the file where the settings screen keeps what you change.
 Open the terminal's lines as text -- Opens all the terminal's lines as a file of text.
 Open today's note -- Opens the daily note for today, and makes it the first time.
+Open with the system's app -- Opens the file with the program the system has for its kind.
 Open workspace… -- Opens a workspace: its folders, settings and arrangement.
 Organize imports -- Sorts the file's imports and removes the unused ones, as its language server does.
 Outdent the list item -- Moves the list item and what is under it one level out.
