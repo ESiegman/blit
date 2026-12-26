@@ -268,7 +268,12 @@ std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_vi
 // --cobertura, JaCoCo's and others' converters): each <class>'s filename
 // (from its first <source>, else `dir`) and its <line>s' hits.
 std::vector<std::pair<std::string, FileCoverage>> parse_cobertura(std::string_view text, const std::string& dir);
-// A coverage file of whichever of those kinds it is (kind: which, or empty: none).
+// Those kinds, told from a file's text (kNone: it is none of them), and a
+// file of one read: a new kind is a value here and a line in each of the two.
+enum class CoverageKind : u8 { kNone, kLcov, kGcovJson, kGcovText, kCoveragePy, kCobertura };
+CoverageKind coverage_kind(std::string_view text);
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage(CoverageKind kind, std::string_view text, const std::string& dir);
+// A coverage file of whichever of them it is (kind: which, in words, or empty: none).
 std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind);
 
 // Where tests are defined in a source file: each line (from 0) and the name

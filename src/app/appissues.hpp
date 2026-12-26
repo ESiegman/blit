@@ -2,7 +2,8 @@
 // The repository's GitHub issues, listed, opened, commented on, closed and
 // opened again through gh (appissues.cpp): a feature of its own, through the
 // parts of AppCore it takes.
-#include <map>
+#include <memory>
+#include <string>
 
 #include "bufferaccess.hpp"
 #include "forgeaccess.hpp"
@@ -15,8 +16,7 @@ namespace blit {
 
 class IssuesFeature {
 public:
-    IssuesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ForgeAccess& forge, LspAccess& code)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), forge_(forge), code_(code) {}
+    IssuesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ForgeAccess& forge, LspAccess& code);
     void list(bool closed = false);
     void open_number();  // "Git: Open an issue by number…"
     void tell(const std::string& what);
@@ -25,15 +25,12 @@ public:
 private:
     bool served();
     void tab(i64 n);
-    i64 here();
-    BufferAccess& docs_;
+    bool failed(int code, const std::string& out, const std::string& err);  // (said, if it did)
     PanelHost& panels_;
     Status& status_;
     Workspace& workspace_;
     ForgeAccess& forge_;
-    LspAccess& code_;
-    std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
-    std::map<i64, std::string> urls_;  // (and its page)
+    std::shared_ptr<class ForgeTabs> tabs_;
 };
 
 }  // namespace blit

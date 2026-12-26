@@ -486,6 +486,19 @@ void python(Look& c) {
     if (tests) c.add("Test", py + " -m pytest", runs.empty() && !(first_script && !venv.empty()));
     if (project) c.add("Install (editable)", py + " -m pip install -e .", runs.empty() && !tests);
     if (c.file("requirements.txt")) c.add("Install requirements", py + " -m pip install -r requirements.txt", runs.empty() && !tests && !project);
+    // An environment of its own, with what the project needs, where it has
+    // none and no other tool makes one. (A command any shell takes, fish
+    // too. One without pip, a Debian's Python without python3-venv, is taken
+    // away again: the next try starts afresh.)
+    const bool others = pyproject.find("[tool.poetry") != std::string::npos || pyproject.find("[tool.pdm") != std::string::npos || pyproject.find("[tool.hatch.envs") != std::string::npos ||
+                        c.file("Pipfile") || c.file("pixi.toml") || c.file("environment.yml") || c.file("environment.yaml");
+    if (venv.empty() && !others) {
+        const bool builds = c.file("setup.py") || pyproject.find("[build-system]") != std::string::npos || pyproject.find("[project]") != std::string::npos;
+        std::string cmd = py + " -m venv .venv || sh -c 'test -x .venv/bin/pip || rm -rf .venv; exit 1'";
+        if (c.file("requirements.txt")) cmd += " && .venv/bin/python -m pip install -r requirements.txt";
+        else if (builds) cmd += " && .venv/bin/python -m pip install -e .";
+        c.add("Create .venv", cmd);
+    }
     // (Till the project's Python is known: conda's, Poetry's, pixi's or the one chosen is put in as it is run.)
     for (BuildTask& t : c.out)
         if (t.system == c.system && t.cmd.starts_with(t.cmd.starts_with(env) ? env + py + " " : py + " ")) t.python = py;

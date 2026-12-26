@@ -217,7 +217,6 @@ struct Doc {
     std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
     std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)
     std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)
-    i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     bool mlx = false;  // a MATLAB live script's or app's: the text of what its file holds, not its bytes (mlxedit.hpp, mlapp.hpp)

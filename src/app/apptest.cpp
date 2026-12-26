@@ -80,6 +80,7 @@
 #include "termtabs.hpp"
 #include "trust.hpp"
 #include "textbox.hpp"
+#include "unittests.hpp"
 #include "wavetabs.hpp"
 #include "waveview.hpp"
 
@@ -403,6 +404,7 @@ void outcome_put(const TestOutcome& o, TestCase* t) {
 struct TestsFeature::Found {
     std::string root, python;
     std::vector<TestCase> tests;
+    bool unittest = false;   // (pytest's are unittest's: unittests.hpp)
     std::string note, missing;
     ProgramSources sources;
     std::vector<TestHardware::File> hardware;
@@ -415,6 +417,9 @@ struct TestsFeature::TestUi {
     std::string root;  // the folder they were found in
     ProgramSources sources;
     std::string python;  // and its Python, as found then (apppython.cpp: pytest's are run with it)
+    bool unittest = false;  // (it has no pytest: those tests are unittest's, listed and run by blit's module, unittests.hpp)
+    // How that Python runs them, up to the options.
+    std::string pytest() const { return unittest ? python + " -m blit_unittest" : python_module(python, "pytest"); }
     bool looked = false, looking = false;
     std::string note;  // what finding them said, when there are none
     std::string missing;  // and when there are some: a runner not installed ("ctest is not installed on lab"), whose tests are not among them
@@ -499,7 +504,7 @@ struct TestsFeature::TestUi {
     struct CovReport {
         std::string path, dir;
         bool python = false;
-        char kind = 'j';  // what it is: 'j' gcov's JSON, 'p' coverage.py's, 'l' lcov (llvm-cov's), 't' gcov's text (LLVM's gcov), 'c' Cobertura's (a runner's: MATLAB's)
+        CoverageKind kind = CoverageKind::kGcovJson;  // (lcov: llvm-cov's; gcov's text: LLVM's gcov; Cobertura's: a runner's, MATLAB's)
     };
     std::vector<CovReport> cov_reports;
     // The run's reports as parsed on the worker that read them (each JUnit
@@ -793,7 +798,17 @@ void TestsFeature::find(bool built) {
             if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: tests in %s by %s\n", root.c_str(), f.python.c_str());
             std::string out;
             fs_run(root, exports + python_module(f.python, "pytest") + " --collect-only -q 2>&1", &out, 60000);
-            for (TestCase& t : parse_pytest_collect(out)) f.tests.push_back(std::move(t));
+            std::vector<TestCase> listed = parse_pytest_collect(out);
+            if (listed.empty() && pytest_missing(out)) {  // (unittest's own, which need nothing but Python)
+                std::string own;
+                std::vector<std::string> wrong;
+                fs_run(root, exports + f.python + " -c " + sh_word(kUnittestModule) + " --list 2>/dev/null", &own, 60000, stop);
+                listed = parse_unittest_list(own, &wrong);
+                f.unittest = !listed.empty();
+                if (f.unittest && !wrong.empty())
+                    f.missing = "Not listed: " + wrong.front() + (wrong.size() > 1 ? " (and " + std::to_string(wrong.size() - 1) + " more)" : std::string());
+            }
+            std::ranges::move(listed, std::back_inserter(f.tests));
             while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
             said = out.substr(out.find_last_of('\n') + 1);  // (npos + 1: all of it)
         }
@@ -1063,6 +1078,7 @@ void TestsFeature::taken(Found* f) {
     u.tests = std::move(f->tests);
     u.root = f->root;
     u.python = std::move(f->python);
+    u.unittest = f->unittest;
     u.note = std::move(f->note);
     u.missing = std::move(f->missing);
     u.sources = std::move(f->sources);
@@ -1166,7 +1182,8 @@ void TestsFeature::hardware_changed() {
 // blit's pytest plugins in a folder there.
 bool TestsFeature::plugins_write(const std::string& dir) {
     std::string err;
-    return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err) && fs_write(dir + "/blit_fixtures.py", kFixturePytest, &err) && fs_write(dir + "/blit_replay.py", kReplayPytest, &err);
+    return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err) && fs_write(dir + "/blit_fixtures.py", kFixturePytest, &err) && fs_write(dir + "/blit_replay.py", kReplayPytest, &err) &&
+           fs_write(dir + "/blit_unittest.py", kUnittestModule, &err);
 }
 
 // A run asked for before, now that it can start: its tests as they are
@@ -1385,8 +1402,8 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
                     objects += (objects.empty() ? " " : " -object ") + here(u.tests[i].command[0]);
             const std::string lcov = report(), text = report();
             u.reports.pop_back(), u.reports.pop_back();
-            u.cov_reports.push_back({lcov, d, false, 'l'});
-            u.cov_reports.push_back({text, d, false, 't'});
+            u.cov_reports.push_back({lcov, d, false, CoverageKind::kLcov});
+            u.cov_reports.push_back({text, d, false, CoverageKind::kGcovText});
             const std::string tool = "$(command -v llvm-%s || xcrun -f llvm-%s 2>/dev/null || echo llvm-%s)";
             auto named = [&](const char* t) {
                 std::string x = tool;
@@ -1401,7 +1418,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (!gcov.empty()) {
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, d, false, 'j'});
+            u.cov_reports.push_back({out, d, false, CoverageKind::kGcovJson});
             // (Arch's gcc15 has g++-15 but its gcov only in GCC's own folder, which -print-prog-name knows.)
             const std::string run = compiler.empty() ? sh_word(gcov) : "\"$(command -v " + sh_word(gcov) + " || " + sh_word(compiler) + " -print-prog-name=gcov)\"";
             // (LLVM's gcov, Apple's, has no JSON: which it is, kept beside the report to say so.)
@@ -1432,15 +1449,16 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             return;
         }
         if (!u.plugins.contains(dir)) u.plugins[dir] = write();
+        if (u.unittest && !u.plugins[dir]) return status_.notify("The tests were not run: blit's module that runs them could not be written in " + dir, 1);
         if (u.plugins[dir]) live = "PYTHONPATH=" + here(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
     }
     u.caches.reset();
     // (python.pytest_args: the user's own, after blit's, before the ids.)
-    std::string plugin = (live.empty() ? std::string() : " -p blit_pytest -p blit_fixtures -p blit_replay") + (workspace_.config().python_pytest_args.empty() ? std::string() : " " + workspace_.config().python_pytest_args);
+    std::string plugin = u.unittest ? std::string() : (live.empty() ? std::string() : " -p blit_pytest -p blit_fixtures -p blit_replay") + (workspace_.config().python_pytest_args.empty() ? std::string() : " " + workspace_.config().python_pytest_args);
     for (const std::string& a : trial ? trial->pytest : std::vector<std::string>{}) plugin += " " + sh_word(a);
     for (const std::string& a : replay ? replay->given.pytest : std::vector<std::string>{}) plugin += " " + sh_word(a);
     u.fixture_file.clear();
-    if (!live.empty() && !trial && !replay) {
+    if (!live.empty() && !trial && !replay && !u.unittest) {
         u.fixture_file = tmp + "/blit-fixtures-" + std::to_string(::getpid()) + "-" + std::to_string(++u.runs) + ".json";
         live = "BLIT_FIXTURES=" + here(u.fixture_file) + " " + live;
     }
@@ -1460,13 +1478,13 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (!ids.empty()) {
         if (coverage) {  // (through coverage.py, which writes what ran as JSON after)
             const std::string cov = python_module(u.python, "coverage");
-            parts.push_back(env + live + cov + " run -m pytest -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
+            parts.push_back(env + live + cov + (u.unittest ? " run -m blit_unittest" : " run -m pytest -q" + plugin) + " --junitxml=" + here(report()) + (all ? "" : ids));
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, u.root, true, 'p'});
+            u.cov_reports.push_back({out, u.root, true, CoverageKind::kCoveragePy});
             helper(env + cov + " json -q -o " + here(out));  // (in the run configuration's environment too)
         } else {
-            parts.push_back(env + live + python_module(u.python, "pytest") + " -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
+            parts.push_back(env + live + u.pytest() + " -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
         }
     }
     // A runner's: each folder's in one command, those chosen (or all, when all of its are).
@@ -1504,7 +1522,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (coverage && !r->cover.empty()) {
             cobertura = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({cobertura, d, false, 'c'});
+            u.cov_reports.push_back({cobertura, d, false, CoverageKind::kCobertura});
             helper("rm -f " + here(cobertura));
         }
         const std::string runner = r->adapter ? r->adapter->run(cases, chosen.empty(), on_host(out)) : test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
@@ -1549,7 +1567,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             if (!coverage) return;
             const std::string lcov = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({lcov, d, false, 'l'});
+            u.cov_reports.push_back({lcov, d, false, CoverageKind::kLcov});
             helper("{ mv " + here(cov) + "/lcov.info " + here(lcov) + " 2>/dev/null; rm -rf " + here(cov) + "; }");
         };
         // (All of them: no file named, so that a new one is run too.)
@@ -1776,10 +1794,10 @@ void TestsFeature::golden_review(const std::vector<size_t>& which) {
         if (t.runner == TestCase::kFormal || t.runner == TestCase::kOutput || t.runner == TestCase::kHardware || (t.adapter && t.adapter->suite)) continue;
         failed.push_back(t.id);
         if (t.runner == TestCase::kPytest && files.find(" " + sh_word(t.group)) == std::string::npos && files.size() < 4000) files += " " + sh_word(t.group);
-        pytest = pytest || t.runner == TestCase::kPytest;
+        pytest = pytest || (t.runner == TestCase::kPytest && !u.unittest);  // (unittest has no option for it)
     }
     const std::string exports = project_env_exports(project_env(u.root).vars);
-    const std::string help = pytest ? exports + python_module(u.python, "pytest") + " --help" + files + " 2>/dev/null" : std::string();
+    const std::string help = pytest ? exports + u.pytest() + " --help" + files + " 2>/dev/null" : std::string();
     if (!failed.empty()) status_.notify("Looking for how these tests write their expected files\xE2\x80\xA6");
     golden_->look(u.root, help, !failed.empty(), [this, failed](GoldenTrial t) {
         TestUi& v = *testui_;
@@ -1853,7 +1871,7 @@ void TestsFeature::ended(u64 doc) {
     for (const auto& [r, of] : u.reports) paths.push_back({r, 512u << 20, std::ranges::find(u.keep, r) == u.keep.end()});
     for (const TestUi::CovReport& r : u.cov_reports) paths.push_back({r.path, 256u << 20});
     for (const TestUi::CovReport& r : u.cov_reports)  // (beside gcov's: which gcov it was, if LLVM's, which cannot be read)
-        if (r.kind == 'j') paths.push_back({r.path + ".llvm", 4096});
+        if (r.kind == CoverageKind::kGcovJson) paths.push_back({r.path + ".llvm", 4096});
     if (!u.fixture_file.empty()) paths.push_back({u.fixture_file, 64u << 20});
     if (!u.hypo_file.empty()) paths.push_back({u.hypo_file, 256u << 20, false});  // (last: Hypothesis's, kept)
     // (A program that says how to replay its failing cases once, as it ends:
@@ -1866,7 +1884,7 @@ void TestsFeature::ended(u64 doc) {
     // (Read and parsed on a worker, a coverage report of hundreds of MB
     // with them: the window waits for none of it. What is parsed there is
     // taken in by test_take_run, on the main thread.)
-    std::vector<std::pair<char, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
+    std::vector<std::pair<CoverageKind, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
     for (const TestUi::CovReport& r : u.cov_reports) covs.emplace_back(r.kind, on_host(r.dir));
     const size_t nreports = u.reports.size();
     std::vector<bool> own;  // (which of them are a language's own runner's, in its own form)
@@ -1885,13 +1903,8 @@ void TestsFeature::ended(u64 doc) {
             parsed->junit.push_back(own[i] ? std::vector<TestOutcome>{} : readers[i] ? readers[i]->report(texts[i]) : parse_junit(texts[i]));
         }
         for (size_t i = 0; i < covs.size() && nreports + i < texts.size(); ++i) {
-            const std::string& text = texts[nreports + i];
             const auto& [kind, dir] = covs[i];
-            parsed->coverage.push_back(text.empty() ? std::vector<std::pair<std::string, FileCoverage>>{}
-                                       : kind == 'p' ? parse_coverage_py(text, dir) : kind == 'l' ? parse_lcov(text, dir)
-                                       : kind == 'c' ? parse_cobertura(text, dir)
-                                       : kind == 't' ? parse_gcov_text(text, dir)
-                                                     : parse_gcov_json(text, dir));
+            parsed->coverage.push_back(parse_coverage(kind, texts[nreports + i], dir));
         }
         if (observed && !texts.empty()) {  // (the last)
             parsed->hypo = parse_hypothesis_observed(texts.back(), since);
@@ -1978,7 +1991,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     std::string uncollected;  // (the first module pytest could not collect, and why: the run stopped there)
     u32 more = 0;
     size_t k = 0;
-    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind));
+    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, CoverageKind::kGcovJson, &TestUi::CovReport::kind));
     const std::shared_ptr<TestUi::Parsed> parsed = std::exchange(u.parsed, nullptr);
     OutcomeNames by_name(u.tests);
     std::vector<BuildProblem> js_problems;
@@ -2061,7 +2074,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
             }
             std::string file = o.name;  // ("tests.test_a": tests/test_a.py)
             std::ranges::replace(file, '.', '/');
-            uncollected = "pytest could not collect " + file + ".py" + (o.message.empty() ? std::string() : ": " + o.message);
+            uncollected = std::string(u.unittest ? "unittest could not import " : "pytest could not collect ") + file + ".py" + (o.message.empty() ? std::string() : ": " + o.message);
         }
         // (A suite's asked for and not said a word of: its script runs none
         // of them in this build, another target's.)
@@ -2141,21 +2154,16 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         size_t hit = 0, all = 0;
         std::string llvm;  // (a gcov that is LLVM's, which cannot be read: its version)
         const bool python = std::ranges::all_of(u.cov_reports, &TestUi::CovReport::python);  // (coverage.py's alone: what to ask of the Python)
-        const bool cobertura = std::ranges::all_of(u.cov_reports, [](const TestUi::CovReport& r) { return r.kind == 'c'; });  // (a runner's alone: MATLAB's)
+        const bool cobertura = std::ranges::all_of(u.cov_reports, [](const TestUi::CovReport& r) { return r.kind == CoverageKind::kCobertura; });  // (a runner's alone: MATLAB's)
         for (size_t ci = 0; ci < u.cov_reports.size(); ++ci) {
             const TestUi::CovReport& r = u.cov_reports[ci];
             const std::string& text = texts[k++];
             if (!text.empty())
-                for (auto& [whole, c] : parsed && ci < parsed->coverage.size() ? std::move(parsed->coverage[ci])
-                                        : r.kind == 'p'                       ? parse_coverage_py(text, on_host(r.dir))
-                                        : r.kind == 'l'                       ? parse_lcov(text, on_host(r.dir))
-                                        : r.kind == 'c'                       ? parse_cobertura(text, on_host(r.dir))
-                                        : r.kind == 't'                       ? parse_gcov_text(text, on_host(r.dir))
-                                                                              : parse_gcov_json(text, on_host(r.dir))) {
+                for (auto& [whole, c] : parsed && ci < parsed->coverage.size() ? std::move(parsed->coverage[ci]) : parse_coverage(r.kind, text, on_host(r.dir))) {
                     std::string path = remote && whole.starts_with('/') ? remote_path(host, whole) : whole;  // (another machine's: its paths there)
                     // (MATLAB's: its source as the system resolves it, a Mac's /tmp as /private/tmp; and
                     // its test files too, which it counts as code none of whose lines ran.)
-                    if (r.kind == 'c') {
+                    if (r.kind == CoverageKind::kCobertura) {
                         if (!path.starts_with(u.root + "/") && path.starts_with("/private" + u.root + "/")) path.erase(0, 8);
                         const std::string base = path.substr(path.rfind('/') + 1);
                         if (base.starts_with("test") || base.ends_with("Test.m") || base.ends_with("_test.m")) continue;
@@ -2167,7 +2175,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         }
         for (const auto& [path, c] : u.coverage) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
         for (const TestUi::CovReport& r : u.cov_reports)
-            if (r.kind == 'j')
+            if (r.kind == CoverageKind::kGcovJson)
                 if (const std::string& v = texts[k++]; !v.empty()) llvm = v;
         u.cov_reports.clear();
         std::ranges::sort(u.cov_files);
@@ -2343,7 +2351,7 @@ void TestsFeature::stress(bool in_tab) {
     StressOf of;
     for (const size_t i : which) of.tests.push_back(u.tests[i]);
     of.root = u.root;
-    of.pytest = python_module(u.python, "pytest");
+    of.pytest = u.pytest();
     const TestCase& t = of.tests[0];
     of.framework = t.framework;
     // (CTest's fixtures: set up once before all of them, cleared up after.)
@@ -3240,6 +3248,7 @@ void TestsFeature::debug(size_t i, const TestSeed* seed) {
     TestUi& u = *testui_;
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
+    if (t.runner == TestCase::kPytest && u.unittest) return debug_unittest(i, seed);
     if (t.runner == TestCase::kPytest && seed) {
         std::vector<std::string> args = {"-p", "blit_seed"}, env = seed->env;
         const char* const path = is_remote(u.root) ? nullptr : std::getenv("PYTHONPATH");
@@ -3255,6 +3264,26 @@ void TestsFeature::debug(size_t i, const TestSeed* seed) {
     if (t.runner == TestCase::kHardware) return status_.notify("A hardware test cannot be debugged: t:log says a value as it runs, and Debug runs the board's program");
     if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Vitest's, Jest's and a test program's own tests can be debugged");
     debug_program(t, seed);
+}
+
+// unittest's, where there is no pytest: blit's module run under debugpy in
+// its place, from the folder it is written in first.
+void TestsFeature::debug_unittest(size_t i, const TestSeed* seed) {
+    TestUi& u = *testui_;
+    const std::string tmp = test_tmp(u.root);
+    if (tmp.empty()) return status_.notify("Nowhere to write blit's module that runs the test (not connected?)", 1);
+    const std::string dir = tmp + "/blit-pytest-" + std::to_string(::getpid());
+    const char* const path = is_remote(u.root) ? nullptr : std::getenv("PYTHONPATH");
+    std::vector<std::string> env = seed ? seed->env : std::vector<std::string>();
+    env.push_back("PYTHONPATH=" + on_host(dir) + (path && *path ? ":" + std::string(path) : std::string()));
+    tasks_.job_at(is_remote(u.root), [this, dir, env, root = u.root, id = u.tests[i].id](std::stop_token) -> std::function<void()> {
+        const bool ok = plugins_write(dir);
+        return [this, dir, env, root, id, ok] {
+            testui_->plugins[dir] = ok;
+            if (!ok) return status_.notify("Cannot write blit's module that runs the test in " + dir, 1);
+            debug_.debug_pytest(root, id, {}, env, "blit_unittest");
+        };
+    });
 }
 
 void TestsFeature::debug_program(const TestCase& t, const TestSeed* seed) {
@@ -3412,7 +3441,7 @@ void TestsFeature::debug_these(const std::vector<size_t>& which) {
     if (which.size() > 1) {
         // (A parametrised pytest test: all its cases, as running it runs them.)
         if (const std::string& id = u.tests[which[0]].id; u.tests[which[0]].runner == TestCase::kPytest && id.ends_with(']'))
-            return debug_.debug_pytest(u.root, id.substr(0, id.find('[', id.find("::"))));
+            return u.unittest ? debug(which[0]) : debug_.debug_pytest(u.root, id.substr(0, id.find('[', id.find("::"))));
         // (A C++ test's parameters and types: its program run with all of them.)
         std::vector<const TestCase*> cases;
         for (const size_t i : which)
@@ -3541,7 +3570,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
         if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner) {
-            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal && formal_tool(t.cwd) ? " (" + std::string(formal_tool(t.cwd)->program) + ")" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
+            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? (u.unittest ? " (unittest)" : " (pytest)") : t.runner == TestCase::kFormal && formal_tool(t.cwd) ? " (" + std::string(formal_tool(t.cwd)->program) + ")" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
             open.clear();
             heads.assign(1, u.rows.size() - 1);
             closed = t.adapter && t.adapter->suite && u.shut.contains(u.rows.back().group);
@@ -4301,6 +4330,7 @@ void TestsFeature::property_replay(bool debugged, bool in_tab) {
         if (at == u.tests.end()) return status_.notify(name + " is no longer among the tests");
         if (c.token.empty() && c.seed.empty())
             return status_.notify(c.written ? "This case is in the test's file: every run of " + name + " tries it first" : name + "'s output does not say how to replay this case: run the test again from the Tests tab", c.written ? 0 : 1);
+        if (at->runner == TestCase::kPytest && u.unittest) return status_.notify("Replaying a case takes pytest, which " + name + "'s Python does not have", 1);
         const size_t which = static_cast<size_t>(at - u.tests.begin());
         PropReplay given = (c.library ? c.library : &prop_libraries()[0])->replay(c);
         if (!debugged) return run({which}, false, {}, std::make_shared<const PropReplaying>(PropReplaying{id, message, std::move(c), std::move(given)}));
@@ -4338,9 +4368,9 @@ void TestsFeature::fixtures_show() {
     if (dir.empty()) return status_.notify("Nowhere to write the list of fixtures (not connected?)", 1);
     dir += "/blit-fixtures-" + std::to_string(::getpid());
     std::string collect;
-    if (std::ranges::any_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kPytest; }))
+    if (!u.unittest && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kPytest; }))
         collect = project_env_exports(project_env(u.root).vars) + "BLIT_FIXTURES=" + sh_word(on_host(dir + "/fixtures.json")) + " PYTHONPATH=" + sh_word(on_host(dir)) + "\"${PYTHONPATH:+:$PYTHONPATH}\" " +
-                  python_module(u.python, "pytest") + " --collect-only -q -p blit_fixtures >/dev/null 2>&1";
+                  u.pytest() + " --collect-only -q -p blit_fixtures >/dev/null 2>&1";
     props_->fixtures_show(u.root, u.tests, collect, dir);
 }
 
@@ -4465,7 +4495,8 @@ void TestsFeature::reduce() {
                 break;
             }
     std::string cmd, text;
-    if (t && t->runner == TestCase::kPytest) cmd = python_module(u.python, "pytest") + " -x -q -p no:cacheprovider " + sh_word(t->id);
+    if (t && t->runner == TestCase::kPytest && u.unittest) cmd = u.python + " -m unittest " + sh_word(pytest_junit_name(t->id));
+    else if (t && t->runner == TestCase::kPytest) cmd = u.pytest() + " -x -q -p no:cacheprovider " + sh_word(t->id);
     else if (t && t->runner == TestCase::kCTest) cmd = "cmake --build " + sh_word(t->dir) + " && ctest --test-dir " + sh_word(t->dir) + " --output-on-failure -R " + sh_word("^" + exactly(t->id) + "$");
     if (t) {
         text = t->message.substr(0, t->message.find('\n'));

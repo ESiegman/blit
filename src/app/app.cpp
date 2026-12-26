@@ -3927,9 +3927,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (!find_open_ && note_live().move_key(k)) return;  // Option+Up and Down in a note's list: the item (appnotelive.cpp)
-    // (Shift+F10 in the file tree is its menu, not the debugger's step back.)
-    const bool tree_menu = k.key == SDLK_F10 && (k.mod & SDL_KMOD_SHIFT) && panel_has_keyboard() && panel_tab() == 0;
-    if (const JumpFrom from = jump_from(); !find_open_ && !tree_menu && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
+    if (const JumpFrom from = jump_from(); !find_open_ && !panel_owns_key(k) && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }

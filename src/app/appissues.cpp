@@ -6,22 +6,14 @@
 #include <algorithm>
 
 #include "appissues.hpp"
-#include "doc.hpp"
-#include "docsaccess.hpp"
 #include "forgeread.hpp"
+#include "forgetab.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string first_line(std::string_view s) {
-    std::string out(s.substr(0, s.find('\n')));
-    std::erase(out, '\r');
-    return out;
-}
-
 
 // Its labels' names, joined ("bug, ui").
 std::string labels_of(const json::Value v) {
@@ -31,6 +23,15 @@ std::string labels_of(const json::Value v) {
 }
 
 }  // namespace
+
+IssuesFeature::IssuesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ForgeAccess& forge, LspAccess& code)
+    : panels_(panels), status_(status), workspace_(workspace), forge_(forge), tabs_(std::make_shared<ForgeTabs>(docs, panels, code, "Issue")) {}
+
+// Why gh did not do it, said: whether it did not.
+bool IssuesFeature::failed(int code, const std::string& out, const std::string& err) {
+    if (code != 0) status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    return code != 0;
+}
 
 // Whether origin's server has the issues blit shows: GitHub's alone (where
 // origin does not say, gh does). Said where it has not.
@@ -49,7 +50,7 @@ void IssuesFeature::list(bool closed) {
     std::vector<std::string> args = {"issue", "list", "--limit", "50", "--search", "sort:updated-desc", "--json", "number,title,author,labels,comments,updatedAt"};
     if (closed) args.insert(args.begin() + 2, {"--state", "closed"}), args.back() += ",stateReason";
     forge_.pr_run(std::move(args), [this, closed](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        if (failed(code, out, err)) return;
         std::vector<std::string> rows;
         std::vector<i64> numbers;
         for (const IssueRow& i : issues_read(out)) {
@@ -83,27 +84,11 @@ void IssuesFeature::open_number() {
 // An issue's tab, made (or made again) from what gh says of it.
 void IssuesFeature::tab(i64 n) {
     forge_.pr_run({"issue", "view", std::to_string(n), "--json", "number,title,body,author,state,stateReason,labels,assignees,milestone,comments,createdAt,url"},
-           [this, n](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+           [this, n, root = workspace_.git_root()](int code, const std::string& out, const std::string& err) {
+               if (failed(code, out, err)) return;
                json::Doc doc;
                if (!doc.parse(out)) return status_.notify("gh's answer could not be read", 1);
                const json::Value v = doc.root();
-               std::string text;
-               auto put = [&](std::string_view line) {
-                   text += line;
-                   text += '\n';
-               };
-               auto put_block = [&](std::string_view body) {
-                   for (size_t at = 0; at <= body.size();) {
-                       const size_t nl = std::min(body.find('\n', at), body.size());
-                       std::string l(body.substr(at, nl - at));
-                       std::erase(l, '\r');
-                       put(l);
-                       at = nl + 1;
-                   }
-               };
-               put("# #" + std::to_string(n) + " " + std::string(v["title"].str()));
-               put("");
                std::string state(v["state"].str());
                std::transform(state.begin(), state.end(), state.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                if (const std::string why(v["stateReason"].str()); state == "closed" && why == "NOT_PLANNED") state = "closed, not planned";
@@ -113,62 +98,32 @@ void IssuesFeature::tab(i64 n) {
                for (const json::Value a : v["assignees"]) who += (who.empty() ? "" : ", ") + std::string(a["login"].str());
                if (!who.empty()) said += " \xC2\xB7 for " + who;
                if (v["milestone"].exists() && !v["milestone"]["title"].str().empty()) said += " \xC2\xB7 " + std::string(v["milestone"]["title"].str());
-               put(said);
                const std::string url(v["url"].str());
-               urls_[n] = url;
-               if (!url.empty()) put(url);
-               put("");
-               put("## Description");
-               put("");
-               const std::string body(v["body"].str());
-               if (body.find_first_not_of(" \n\r") == std::string::npos) put("(none)");
-               else put_block(docs_markdown(body));
-               put("");
-               put("## Conversation");
-               for (const json::Value c : v["comments"]) {
-                   put("");
-                   put("### " + std::string(c["author"]["login"].str()) + " \xC2\xB7 " + std::string(c["createdAt"].str()).substr(0, 10));
-                   put("");
-                   put_block(docs_markdown(c["body"].str()));
-               }
-               if (v["comments"].size() == 0) put(""), put("(none)");
-               while (text.ends_with('\n')) text.pop_back();
-               u64& id = issue_tabs_[n];
-               Doc* d = panels_.view_open(&id, ("Issue #" + std::to_string(n)).c_str());
-               d->issue = n;
-               d->measurer = {};
-               d->ed.open_bytes({}, text);
-               d->ed.mark_saved();
-               d->wrap_choice = 1;
-               code_.set_language(*d, "markdown");
+               std::vector<PrView::Said> all;
+               for (const json::Value c : v["comments"]) all.push_back({std::string(c["author"]["login"].str()), std::string(c["createdAt"].str()), std::string(c["body"].str())});
+               ForgeText text;
+               text.title(n, v["title"].str(), said, url);
+               text.description(v["body"].str());
+               text.conversation(all);
+               tabs_->open(root, n, std::move(text.text), url);
                status_.redraw();
            });
 }
 
-// The issue whose tab is in front (else the last one opened): 0 if none.
-i64 IssuesFeature::here() {
-    if (docs_.front_doc() && docs_.front_doc()->issue) return docs_.front_doc()->issue;
-    for (auto it = issue_tabs_.rbegin(); it != issue_tabs_.rend(); ++it)
-        if (panels_.tab_open(it->second)) return it->first;
-    return 0;
-}
-
 // What is told to it from its tab: a comment, closed, opened again (each asked first).
 void IssuesFeature::tell(const std::string& what) {
-    const i64 n = here();
+    const i64 n = tabs_->here(workspace_.git_root());
     if (!n) return status_.notify("No issue open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
     if (what == "browse") {
-        if (const std::string& url = urls_[n]; !url.empty()) return panels_.open_link_outside(url);
+        if (const std::string url = tabs_->url(workspace_.git_root(), n); !url.empty()) return panels_.open_link_outside(url);
         return status_.notify("No address known for issue " + tag, 1);
     }
     auto again = [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        tab(n);
+        if (!failed(code, out, err)) tab(n);
     };
     if (what == "comment") {
-        status_.ask("Comment on issue " + tag, {}, [this, n, tag, again](const std::string& text) {
-            if (text.empty() || !status_.confirm("Post this comment on issue " + tag + " on GitHub?\n\n" + text, "Post")) return;
+        forge_comment(status_, "issue " + tag, "GitHub", [this, n, again](const std::string& text) {
             forge_.pr_run({"issue", "comment", std::to_string(n), "--body", text}, again);
         });
     } else if (what == "close") {
@@ -192,8 +147,8 @@ void IssuesFeature::create() {
         status_.ask("Its description", {}, [this, title](const std::string& body) {
             if (!status_.confirm("Make an issue on GitHub: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
             forge_.pr_run({"issue", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-                const std::string url = first_line(out);
+                if (failed(code, out, err)) return;
+                const std::string url = gitui::first_line(out);
                 const size_t slash = url.rfind('/');
                 const i64 made = slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1);
                 status_.notify("Made issue " + (made ? "#" + std::to_string(made) : url));

@@ -142,6 +142,7 @@ add_executable(blit
   appgit.cpp
   appgitea.cpp
   forgeserver.cpp
+  forgetab.cpp
   appgithub.cpp
   appgithunk.cpp
   appgitlab.cpp

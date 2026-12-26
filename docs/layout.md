@@ -30,6 +30,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
 - `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
+- `sockets.cpp, sockets.hpp`: Sockets as every one of blit's is made
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
@@ -155,6 +156,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `package.cpp, package.hpp`: The package this blit came in, if a package manager (apt, dnf, pacman, Flatpak) put it in place rather than the installer or a person
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
+- `problemfilter.cpp, problemfilter.hpp`: What the Problems tab and F8 leave out
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...
 - `profilematch.cpp, profilematch.hpp`: Which theme and font profiles apply (overrides.hpp's SettingsProfile)
 - `remarks.cpp, remarks.hpp`: Optimisation remarks
@@ -1118,6 +1120,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
 - `units.cpp, units.hpp`: Units and what they measure
+- `unittests.cpp, unittests.hpp`: Python's unittest tests where pytest is not installed (apptest.cpp)
 - `updatekeep.cpp, updatekeep.hpp`: What the updater (src/app/appupdate.cpp) knows without a window
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
 - `usbpower.cpp, usbpower.hpp`: A USB port's power switched, for a board (or anything) plugged into it
@@ -1305,7 +1308,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
 - `appfwimage.cpp, appfwimage.hpp`: Firmware on a board: its flash read back and compared with its image
-- `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
+- `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp), a firmware project's from its registry, a CMake one's from vcpkg
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp, appgit.hpp`: Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it and runs its actions), the marks in the line numbers for lines changed since the last...
@@ -1583,6 +1586,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `docsaccess.hpp`: DocsAccess: documentation
 - `forgeaccess.hpp`: ForgeAccess: the forge the repository's origin is on
 - `forgeserver.cpp, forgeserver.hpp`: ForgeServer: a server that has the repository's pull requests and CI runs, asked for what apppr.cpp and appci.cpp show and told what they tell it
+- `forgetab.cpp, forgetab.hpp`: The tab of something on the server origin is on, a pull request or an issue
 - `frameaccess.hpp`: FrameAccess: the frame as a feature draws in it
 - `gitaccess.hpp`: GitAccess: git as a feature sees it
 - `hdlaccess.hpp`: HdlAccess: the HDL tools as a feature sees them

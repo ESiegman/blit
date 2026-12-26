@@ -465,6 +465,30 @@ def test_problems_for_the_whole_project(t):
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
 
 
+def test_problems_filtered_and_copied(t):
+    # What the Problems tab leaves out, F8 too, and a problem copied.
+    setup(t)
+    P = fresh(t)
+    b = t.blit(P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+    b("workdir:%s;buildsettle;frame;open:%s/b.py;open:%s/c.cpp;lspsettle;problemswait:file b.py;problemswait:file c.cpp;open:%s/a.cpp;key:cmd+shift+m;frame" % (P, P, P, P))
+    shown = lambda script: b.last(script + ";frame;problemsdump").split(" | ", 1)[1]
+    clip = lambda script: b.last(script + ";frame;lua:print((blit.clipboard_history()[1]:gsub('\\n', '/')))").removeprefix("blit: ").split(" ")
+    front = lambda script: re.search(r"[^ [\]]+(?=\*)", b.last(script + ";frame;dump")).group(0)
+    copy = "key:%s+C" % ("cmd" if t.mac else "ctrl")
+    t.check("copied: its place, and all it says", " ".join(clip("key:Home;key:Down;" + copy)).split(" found")[0], "a.cpp:1:20:")
+    t.check("errors and warnings: the hints hidden, the one picked still", shown("command:Show fewer kinds of problems"), "file 3 | filter: errors and warnings, hides 4 | file a.cpp | >E 1 found ERROR | W 3 found WARN | file c.cpp | W 1 found WARN")
+    t.check("its rule too", shown("command:Hide the problem's rule"), "file 2 | filter: errors and warnings, F1 hidden, hides 5 | file a.cpp | >W 3 found WARN | file c.cpp | W 1 found WARN")
+    t.check("F8 goes on past them", (front("key:Escape;key:F8;key:F8"), front("key:F8")), ("c.cpp", "a.cpp"))
+    t.check("only the file in front's", shown("command:Show only this file's problems, or every file's"), "file 1 | filter: errors and warnings, this file, F1 hidden, hides 6 | file a.cpp | >W 3 found WARN")
+    t.check("another in front: its own", shown("open:%s/c.cpp" % P), "file 1 | filter: errors and warnings, this file, F1 hidden, hides 6 | file c.cpp | >W 1 found WARN")
+    t.check("with none left: the rows say so, and F8", (shown("open:%s/b.py" % P), any("4 hidden" in l or "7 hidden" in l for l in b("key:F8;frame"))), ("file 0 | filter: errors and warnings, this file, F1 hidden, hides 7", True))
+    t.check("all again", shown("command:Show every problem again").count("filter"), 0)
+    menu = b.last("open:%s/a.cpp;key:cmd+shift+m;key:Home;key:Down;key:shift+F10;frame;contextdump" % P)
+    t.check("the menu", menu, "menu problems: >Copy the message | Hide F1 | - | Show errors only | Show errors and warnings | Show this file's only")
+    t.check("a rule hidden, and shown again from it", ("F1 hidden" in shown("contextpick:Hide F1"), "filter" in shown("key:shift+F10;frame;contextpick:Show F1 again")), (True, False))
+    t.check("from the text: the one on the cursor's line", clip("key:Escape;key:%s;key:Down;key:Down;command:Copy the problem's message" % ("cmd+Up" if t.mac else "ctrl+Home"))[0], "a.cpp:3:1:")
+
+
 def test_problems_from_a_file_with_none(t):
     # F8 in a file with no problems goes on from its place among the files:
     # into the one after it, or with Shift the one before.
@@ -1049,6 +1073,23 @@ def test_an_import_not_resolved(t):
     t.write("proj/imp.py", "import os\nimport nosuchmod.sub\n")
     out = t.once("workdir:%s;buildsettle;frame;lspsettle;diagwait;key:Down;key:alt+Return;lspwait;finddump" % P, P + "/imp.py", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
     t.check("the package offered among the actions", [l for l in out if l.startswith("pick")][-1:], ["pick [] 4 : >Add the import's package to the project (nosuchmod) Make it capitals Add a comment above Not now (it never is)"])
+
+
+def test_a_header_not_found(t):
+    # A header clangd did not find, in a CMake project: "Add a library for it"
+    # among the actions, first, which looks among vcpkg's ports by its folder.
+    setup(t)
+    P = fresh(t)
+    t.write("proj/CMakeLists.txt", "project(p CXX)\n")
+    t.write("proj/inc.cpp", "int a;\n#include <nosuchlib/core.h>\n")
+    t.write("vcpkg/scripts/buildsystems/vcpkg.cmake", "")
+    t.write("vcpkg/versions/baseline.json", '{"default": {"nosuchlib": {"baseline": "1.0"}, "zlib": {"baseline": "1.3.1"}}}\n')
+    t.write("vcpkg/ports/nosuchlib/vcpkg.json", '{"name": "nosuchlib", "description": "Found"}\n')
+    t.write("vcpkg/ports/zlib/vcpkg.json", '{"name": "zlib", "description": "Compression"}\n')
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;diagwait;key:Down;key:alt+Return;lspwait;finddump;key:Return;settle;frame;finddump" % P, P + "/inc.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua"), "VCPKG_ROOT": t.path("vcpkg")})
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("the library offered among the actions", picks[:1], ["pick [] 3 : >Add a library for nosuchlib/core.h to the project… Add a comment above Not now (it never is)"])
+    t.check("and looked for", picks[1:], ["pick [nosuchlib] 1 : >nosuchlib  1.0  \u2014 Found"])
 
 
 LONG = "int y = 0; call(alpha, beta, gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(1, 2, 3);"

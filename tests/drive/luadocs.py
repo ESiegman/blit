@@ -327,9 +327,10 @@ def test_providers_that_come_and_go(t):
     t.check("a load that fails: its tab says why", ("could not be loaded" in got and "cannot reach it" in got, "lua://none/a could not be loaded: no such page" in got), (True, True))
     fresh(t, 'blit.opt.script.timeout_ms = 200 blit.doc.provide("never", function(c) while true do end end)\n')
     b = t.blit(t.path("work", "a.txt"), size="1000x600", cwd=t.path("work"))
-    t0 = time.monotonic()
-    b("frame;text::e lua://never/a;key:Return;frame;step:16;frame;key:cmd+shift+[;frame")
-    t.check("a load that never ends holds nothing up", time.monotonic() - t0 < 0.4, True)
+    # (The main thread's CPU time: on the clock it is also what else the
+    # machine runs. Held up, it is all the 200 ms that the load may run for.)
+    was, now = [float(l.split()[1]) for l in b("frame;cputime;text::e lua://never/a;key:Return;frame;step:16;frame;key:cmd+shift+[;frame;cputime") if l.startswith("cputime ")]
+    t.check("a load that never ends holds nothing up", "at once" if now - was < 200 else "%.0f ms" % (now - was), "at once")
     got = keep(t, b("wait:1500;frame;scriptdocs"))
     t.check("and is stopped", ("script.timeout_ms" in got, "waiting" in got), (True, True))
     b.close()

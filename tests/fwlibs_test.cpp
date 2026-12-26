@@ -6,6 +6,7 @@
 #include <string>
 
 #include "fwlibs.hpp"
+#include "vcpkgstate.hpp"
 
 using namespace blit;
 
@@ -55,6 +56,25 @@ int main() {
     check("#include <...>", include_wanted("  #include <ArduinoJson.h>"), "ArduinoJson");
     check("#include \"...\" with a folder", include_wanted("# include \"driver/led_strip.h\" // x"), "led_strip");
     check("not an include", include_wanted("int x;"), "");
+    check("a C++ library's, by its folder", include_wanted("#include <fmt/core.h>", true), "fmt");
+    check("one in no folder", include_wanted("#include <zlib.h>", true), "zlib");
+    check("one up from here", include_wanted("#include \"../inc/a.h\"", true), "a");
+
+    // vcpkg.json with a port more: the rest of it as it was.
+    std::string why;
+    const std::string sha(40, 'a');
+    check("vcpkg.json made", vcpkg_with_port("", "My App", sha, "fmt", &why), "{\n  \"name\": \"my-app\",\n  \"version-string\": \"0.1.0\",\n  \"builtin-baseline\": \"" + sha + "\",\n  \"dependencies\": [\n    \"fmt\"\n  ]\n}\n");
+    check("one more, a line each", vcpkg_with_port("{\n\t\"dependencies\": [\n\t\t\"fmt\",\n\t\t{ \"name\": \"zlib\", \"features\": [\"x\"] }\n\t],\n\t\"overrides\": []\n}\n", "a", sha, "sdl3", &why),
+          "{\n\t\"dependencies\": [\n\t\t\"fmt\",\n\t\t{ \"name\": \"zlib\", \"features\": [\"x\"] },\n\t\t\"sdl3\"\n\t],\n\t\"overrides\": []\n}\n");
+    check("on one line", vcpkg_with_port(R"({"name": "dependencies", "dependencies": ["fmt"]})", "a", sha, "zlib", &why), R"({"name": "dependencies", "dependencies": ["fmt", "zlib"]})");
+    check("an empty list", vcpkg_with_port("{\n  \"dependencies\": []\n}", "a", sha, "zlib", &why), "{\n  \"dependencies\": [\n    \"zlib\"\n  ]\n}");
+    check("no list yet; a feature's own passed over", vcpkg_with_port("{\n  \"features\": {\"t\": {\"dependencies\": [\"gtest\"]}}\n}\n", "a", sha, "zlib", &why),
+          "{\n  \"features\": {\"t\": {\"dependencies\": [\"gtest\"]}},\n  \"dependencies\": [\n    \"zlib\"\n  ]\n}\n");
+    check("nothing in it", vcpkg_with_port("{}", "a", sha, "zlib", &why), "{\n  \"dependencies\": [\n    \"zlib\"\n  ]\n}");
+    check("nothing said against those", why, "");
+    check("there already", vcpkg_with_port(R"({"dependencies": [{"name": "zlib"}]})", "a", sha, "zlib", &why) + why, "vcpkg.json asks for zlib already");
+    check("not JSON", vcpkg_with_port("{ oops", "a", sha, "zlib", &why) + why, "vcpkg.json is not JSON blit can read");
+    check("not a list", vcpkg_with_port(R"({"dependencies": "fmt"})", "a", sha, "zlib", &why) + why, "vcpkg.json's dependencies are not a list");
     check("clangd's file not found", header_not_found("pp_file_not_found", "'Adafruit_BME280.h' file not found"), "Adafruit_BME280.h");
     check("gcc's", header_not_found("", "fatal error: Wire.h: No such file or directory"), "");
     check("another problem", header_not_found("undeclared_var_use", "use of undeclared identifier 'x'"), "");

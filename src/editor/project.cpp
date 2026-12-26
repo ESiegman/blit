@@ -13,6 +13,7 @@
 #include "hls.hpp"
 #include "strutil.hpp"
 #include "amdtools.hpp"
+#include "vcpkgstate.hpp"
 
 namespace blit {
 
@@ -265,17 +266,6 @@ std::string say(bool println, const std::string& fmt, const std::vector<std::str
     }
     put(fmt.substr(at), true);
     return s + " << '\\n';\n";
-}
-
-// vcpkg's name for a project: lower case letters and digits, in words joined by -.
-std::string vcpkg_name(const std::string& name) {
-    std::string out;
-    for (const char c : name) {
-        if (std::isalnum(static_cast<unsigned char>(c))) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        else if (!out.empty() && out.back() != '-') out += '-';
-    }
-    while (!out.empty() && out.back() == '-') out.pop_back();
-    return out.empty() ? "project" : out;
 }
 
 const std::vector<std::string> kWarnings = {"Standard", "Strict", "Off"};

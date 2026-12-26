@@ -204,6 +204,64 @@ std::string vcpkg_triplet_for(std::string_view tc, std::string* why) {
     return arch + "-" + os;
 }
 
+std::string vcpkg_name(std::string_view name) {
+    std::string out;
+    for (const char c : name) {
+        if (std::isalnum(static_cast<unsigned char>(c))) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        else if (!out.empty() && out.back() != '-') out += '-';
+    }
+    while (!out.empty() && out.back() == '-') out.pop_back();
+    return out.empty() ? "project" : out;
+}
+
+std::string vcpkg_with_port(std::string_view manifest, const std::string& name, const std::string& baseline, const std::string& port, std::string* why) {
+    std::string mine;
+    json::quote(mine, port);
+    if (trim(manifest).empty())
+        return "{\n  \"name\": \"" + vcpkg_name(name) + "\",\n  \"version-string\": \"0.1.0\",\n" + (baseline.empty() ? std::string() : "  \"builtin-baseline\": \"" + baseline + "\",\n") +
+               "  \"dependencies\": [\n    " + mine + "\n  ]\n}\n";
+    json::Doc doc;
+    if (!doc.parse(std::string(manifest)) || !doc.root().is_object()) return *why = "vcpkg.json is not JSON blit can read", std::string();
+    const json::Value deps = doc.root()["dependencies"];
+    for (const json::Value d : deps)
+        if ((d.is_string() ? d.str() : d["name"].str()) == port) return *why = "vcpkg.json asks for " + port + " already", std::string();
+    // Where they are in its text: the list's [ and ], and the whole's }.
+    size_t open = std::string::npos, close = std::string::npos, last = std::string::npos;
+    std::string_view key;
+    int depth = 0;
+    for (size_t i = 0; i < manifest.size(); ++i) {
+        const char c = manifest[i];
+        if (c == '"') {
+            const size_t from = i + 1;
+            for (++i; i < manifest.size() && manifest[i] != '"'; ++i) i += manifest[i] == '\\';
+            if (depth == 1) key = manifest.substr(from, std::min(i, manifest.size()) - from);  // (a value after it is no list)
+        } else if (c == '{' || c == '[') {
+            if (++depth == 2 && c == '[' && key == "dependencies") open = i;
+        } else if (c == '}' || c == ']') {
+            if (--depth == 1 && open != std::string::npos && close == std::string::npos) close = i;
+            if (!depth) last = i;
+        }
+    }
+    std::string out(manifest);
+    const auto end_before = [&](size_t at) { return manifest.find_last_not_of(" \t\r\n", at - 1); };
+    if (close != std::string::npos) {
+        const size_t end = end_before(close);
+        if (end == open) return out.replace(open, close + 1 - open, "[\n    " + mine + "\n  ]");
+        if (manifest.substr(end, close - end).find('\n') == std::string_view::npos) return out.insert(end + 1, ", " + mine);
+        // (One a line: under the last, as far in.)
+        const size_t line = manifest.rfind('\n', end) + 1;
+        return out.insert(end + 1, ",\n" + std::string(manifest.substr(line, manifest.find_first_not_of(" \t", line) - line)) + mine);
+    }
+    const auto has = [&] {
+        for (const json::Value m : doc.root())
+            if (m.key() == "dependencies") return true;
+        return false;
+    };
+    if (last == std::string::npos || has()) return *why = "vcpkg.json's dependencies are not a list", std::string();
+    const size_t end = end_before(last);
+    return out.replace(end + 1, last - end - 1, std::string(manifest[end] == '{' ? "" : ",") + "\n  \"dependencies\": [\n    " + mine + "\n  ]\n");
+}
+
 std::string vcpkg_chain_preset(std::string_view user_presets, const std::string& preset, const std::string& toolchain, const std::string& triplet, std::string* why) {
     // The new preset, as JSON.
     std::string mine = "{\"name\":";

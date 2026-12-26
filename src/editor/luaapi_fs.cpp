@@ -29,7 +29,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         const std::string path(str_at(L, 1));
         std::string why;
         const RemoteUntil held(until(L));
-        const std::vector<DirEntry> all = list_dir(path, &why);
+        const std::vector<FsEntry> all = blit::fs_list(path, FsLinks::kWorking, &why);
         if (!why.empty()) {
             lua_pushnil(L);
             lua_pushstring(L, ("cannot read " + path + ": " + why).c_str());
@@ -210,10 +210,10 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.fs.exists: a path is wanted");
         const RemoteUntil held(until(L));
         std::string why;
-        const char* k = kind_of(std::string(str_at(L, 1)), &why);
-        if (k) lua_pushstring(L, k);
+        const int kind = fs_kind(std::string(str_at(L, 1)), &why);
+        if (kind) lua_pushstring(L, kind == 2 ? "dir" : "file");
         else lua_pushnil(L);
-        if (k || why.empty()) return 1;
+        if (kind || why.empty()) return 1;
         lua_pushstring(L, why.c_str());
         return 2;
     }

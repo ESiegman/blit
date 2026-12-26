@@ -26,6 +26,7 @@ workflow has the long one. The standard library only, and Python 3.9.
 
 import argparse
 import csv
+import ctypes
 import os
 import random
 import re
@@ -60,9 +61,9 @@ class Measure:
 # jumps, words drawn as pictures and SQLite's pages, takes some hundred rounds
 # to get there and comes to about 3 MB; over the hours of a long run a leak
 # passes that at 0.5 KB a round. own: the allocator keeps pages it may want
-# again and its arenas fill unevenly, so only growth well over that is told;
-# it is there for memory that is not malloc's, such as mappings and the GPU
-# driver's. frame: a busy machine draws one up to twice as slowly, its caches
+# again (few: held_only) and its arenas fill unevenly, so only growth well over
+# that is told; it is there for memory that is not malloc's, such as mappings
+# and the GPU driver's. frame: a busy machine draws one up to twice as slowly, its caches
 # shared, so half as much again and half a millisecond at least.)
 MEASURES = [
     Measure("heap", "memory allocated", "MB", MB, 4 * MB),
@@ -160,6 +161,22 @@ class Broken(Exception):
     """A round that did not do what it should have."""
 
 
+def held_only():
+    """The environment of a blit whose own memory is what it holds. On Linux
+    two things add to it that blit asks nothing for, by some 20 MB over a run
+    and only in some runs. glibc gives a thread's freed memory back once there
+    is enough of it, and what is enough rises to twice the largest block freed
+    so far, up to 64 MB: it is given back from 128 KB on instead. And where
+    pages of 2 MB are always on (/sys/kernel/mm/transparent_hugepage/enabled;
+    Arch's default), the kernel makes one of a stretch of small ones when it
+    likes, with all that was set aside there and never touched: not for this
+    process and those it starts."""
+    if sys.platform != "linux":
+        return {}
+    ctypes.CDLL(None).prctl(41, *map(ctypes.c_ulong, (1, 0, 0, 0)))  # (PR_SET_THP_DISABLE)
+    return {"MALLOC_TRIM_THRESHOLD_": "131072"}
+
+
 class Soak:
     """A blit at work on a project of its own (in the test t's folder)."""
 
@@ -177,7 +194,7 @@ class Soak:
         t.write("project/README.md", "A project worked on for hours.\n")
         t.write("project/Makefile", MAKE)
         t.init(INIT % os.path.join(os.path.dirname(t.binary), "blit_fakelsp"))
-        self.blit = t.blit(self.dir + "/README.md", cwd=self.dir, env={"BLIT_TERM_SHELL": "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh"), "BLIT_SNAPSHOT_MS": "250"})  # (its unsaved text written as it works, not an hour later as in the other suites)
+        self.blit = t.blit(self.dir + "/README.md", cwd=self.dir, env={"BLIT_TERM_SHELL": "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh"), "BLIT_SNAPSHOT_MS": "250", **held_only()})  # (its unsaved text written as it works, not an hour later as in the other suites)
         self.start = time.time()
         self("workdir:%s;frame;settle" % self.dir)
 

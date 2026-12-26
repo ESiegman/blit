@@ -188,7 +188,7 @@ bool App::script_ensure() {
     // Where modules are found: lua/ beside init.lua, then each plugin's lua/.
     std::string paths = s.config_dir + "/lua/?.lua;" + s.config_dir + "/lua/?/init.lua;";
     const std::string plugdir = plugins_dir(s.data_dir);
-    for (const DirEntry& e : list_dir(plugdir))
+    for (const FsEntry& e : fs_list(plugdir, FsLinks::kWorking))
         if (e.dir) paths += plugdir + "/" + e.name + "/lua/?.lua;" + plugdir + "/" + e.name + "/lua/?/init.lua;";
     lua_getglobal(L, "package");
     lua_getfield(L, -1, "path");
@@ -292,7 +292,7 @@ bool App::script_has_command(std::string_view name) const {
 
 // Each .lua file in a folder, run now (in order of name).
 void App::script_run_dir(const std::string& dir) {
-    for (const DirEntry& e : list_dir(dir))
+    for (const FsEntry& e : fs_list(dir, FsLinks::kWorking))
         if (!e.dir && e.name.ends_with(".lua")) script_file(dir + "/" + e.name);
 }
 
@@ -307,7 +307,7 @@ void App::plugin_load(const std::string& name) {
 void App::script_plugins() {
     if (!script_ || !script_->L) return;
     script_run_dir(script_->config_dir + "/plugin");
-    for (const DirEntry& e : list_dir(plugins_dir(script_->data_dir)))
+    for (const FsEntry& e : fs_list(plugins_dir(script_->data_dir), FsLinks::kWorking))
         if (e.dir) plugin_load(e.name);
 }
 
@@ -343,7 +343,7 @@ struct Locked {
 // it say: its commits are there still, so it is never written over.)
 bool lock_read(const std::string& path, std::map<std::string, Locked>* out, std::string* why) {
     out->clear();
-    if (!kind_of(path)) return true;
+    if (!fs_kind(path)) return true;
     std::string text;
     json::Doc doc;
     if (!fs_read(path, &text)) return *why = "Cannot read " + path, false;
@@ -414,7 +414,7 @@ void App::plug_install() {
     int wanted = 0;
     for (const ScriptUi::Plugin& p : script_->declared) {
         const std::string dir = plugdir + "/" + p.name;
-        if (kind_of(dir)) continue;
+        if (fs_kind(dir)) continue;
         ++wanted;
         std::string at = p.rev;
         if (auto it = locked.find(p.name); at.empty() && it != locked.end() && (it->second.url.empty() || it->second.url == p.url)) at = it->second.commit;
@@ -449,10 +449,10 @@ void App::plug_update(const std::string& only) {
     if (std::string why; !lock_read(plug_lock_path(), &locked, &why)) return notify("No plugin updated: " + why, kError);
     const std::string plugdir = plugins_dir(script_->data_dir);
     bool any = false;
-    for (const DirEntry& e : list_dir(plugdir)) {
+    for (const FsEntry& e : fs_list(plugdir, FsLinks::kWorking)) {
         if (!only.empty() && e.name != only) continue;
         const std::string dir = plugdir + "/" + e.name;
-        if (!e.dir || !kind_of(dir + "/.git")) continue;
+        if (!e.dir || !fs_kind(dir + "/.git")) continue;
         any = true;
         const std::string name = e.name;
         const auto declared = std::ranges::find(script_->declared, name, &ScriptUi::Plugin::name);
@@ -476,7 +476,7 @@ void App::plug_update(const std::string& only) {
     }
     if (any) return;
     if (only.empty()) return notify("No plugins to update");
-    if (kind_of(plugdir + "/" + only)) return notify(only + " is not updated: its folder is not a git repository", kWarn);
+    if (fs_kind(plugdir + "/" + only)) return notify(only + " is not updated: its folder is not a git repository", kWarn);
     if (std::ranges::contains(script_->declared, only, &ScriptUi::Plugin::name)) return notify(only + " is not installed: :PlugInstall fetches it", kWarn);
     notify("No plugin " + only, kError);
 }
@@ -494,10 +494,10 @@ void App::plug_clean() {
     const std::string plugdir = plugins_dir(script_->data_dir);
     std::vector<std::string> gone;
     std::string list;
-    for (const DirEntry& e : list_dir(plugdir)) {
+    for (const FsEntry& e : fs_list(plugdir, FsLinks::kWorking)) {
         if (!e.dir || e.name.starts_with(".") || std::ranges::contains(script_->declared, e.name, &ScriptUi::Plugin::name)) continue;
         gone.push_back(e.name);
-        list += "\n" + e.name + (kind_of(plugdir + "/" + e.name + "/.git") ? "" : " (not from git: put there by hand)");
+        list += "\n" + e.name + (fs_kind(plugdir + "/" + e.name + "/.git") ? "" : " (not from git: put there by hand)");
     }
     if (gone.empty()) return notify("Every plugin there is named with blit.plug()");
     const std::string many = gone.size() == 1 ? "1 plugin" : std::to_string(gone.size()) + " plugins";
@@ -565,7 +565,7 @@ void App::plug_restore() {
     int missing = 0;
     for (const auto& [name, l] : locked) {
         const std::string dir = plugdir + "/" + name;
-        if (!kind_of(dir + "/.git")) {
+        if (!fs_kind(dir + "/.git")) {
             ++missing;
             continue;
         }
@@ -600,9 +600,9 @@ void App::plug_list() {
     for (const ScriptUi::Plugin& p : s.declared) {
         seen.push_back(p.name);
         const auto l = locked.find(p.name);
-        f.lines.push_back(std::string(kind_of(plugdir + "/" + p.name) ? "  " : "- ") + p.name + "  " + p.url + (l != locked.end() ? "  locked at " + short_commit(l->second.commit) : ""));
+        f.lines.push_back(std::string(fs_kind(plugdir + "/" + p.name) ? "  " : "- ") + p.name + "  " + p.url + (l != locked.end() ? "  locked at " + short_commit(l->second.commit) : ""));
     }
-    for (const DirEntry& e : list_dir(plugdir))
+    for (const FsEntry& e : fs_list(plugdir, FsLinks::kWorking))
         if (e.dir && std::find(seen.begin(), seen.end(), e.name) == seen.end()) f.lines.push_back("  " + e.name + "  (not named: :PlugClean removes it)");
     if (f.lines.empty()) f.lines.push_back("No plugins (blit.plug() names them; they go in " + plugdir + ")");
     f.title = "Plugins (- not installed: :PlugInstall)";
@@ -733,9 +733,9 @@ std::string App::script_file_named(const std::string& chunk) const {
     if (!script_ || chunk.size() < 2 || chunk[0] != '@') return {};
     if (const auto it = script_->chunk_files.find(chunk); it != script_->chunk_files.end()) return it->second;
     const std::string path = chunk.substr(1);
-    if (path[0] == '/') return kind_of(path) ? path : std::string();
+    if (path[0] == '/') return fs_kind(path) ? path : std::string();
     for (const std::string& dir : {script_->config_dir, script_->data_dir})
-        if (kind_of(dir + "/" + path)) return dir + "/" + path;
+        if (fs_kind(dir + "/" + path)) return dir + "/" + path;
     return {};
 }
 
@@ -1165,7 +1165,7 @@ void App::script_start() {
     const std::string plugins = plugins_dir(grammar_dir());
     const std::string system = system_init_path();  // (the system's layer, under the user's: config.hpp)
     overrides_load();  // (data, not a script: read whether or not there is any Lua to run)
-    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) {
+    if (!fs_kind(init_path) && !fs_kind(dir + "/plugin") && fs_list(plugins, FsLinks::kWorking).empty() && system.empty()) {
         profiles_check(false);
         if (!all_settings().empty()) cfg_ = make_config(all_settings());
         remote().settings();  // (overrides.conf's, as below)
@@ -1178,7 +1178,7 @@ void App::script_start() {
     s.starting = true;
     s.init_stamp = file_stamp(s.init_path);
     s.init_failed = !system.empty() && system != s.init_path && !script_file(system);
-    if (kind_of(s.init_path) && !script_file(s.init_path)) s.init_failed = true;
+    if (fs_kind(s.init_path) && !script_file(s.init_path)) s.init_failed = true;
     script_plugins();
     s.starting = false;
     profiles_check(false);  // (init.lua's blit.profile and overrides.conf's: which apply)
@@ -1248,8 +1248,7 @@ void App::project_script(const std::string& dir) {
     auto file_at = [&](const char* name) {
         if (dir.empty() || is_remote(dir)) return std::string();
         const std::string f = dir + "/.blit/" + name;
-        const char* kind = kind_of(f);
-        return kind && std::string_view(kind) == "file" ? f : std::string();
+        return fs_kind(f) == 1 ? f : std::string();
     };
     const std::string shared = file_at("init.lua"), local = file_at("local.lua");
     const std::string key = !shared.empty() ? shared : local;  // (what project_lua_ knows the folder's files by)
@@ -2286,7 +2285,7 @@ void App::script_user_event(const std::string& pattern, const std::string& name)
 void App::script_focus(bool gained) {
     if (gained) overrides_check();  // (overrides.conf changed in another program: read again)
     if (!script_ || !script_->L) {
-        if (gained && kind_of(init_path_)) script_restart();  // (an init.lua made since blit started)
+        if (gained && fs_kind(init_path_)) script_restart();  // (an init.lua made since blit started)
         return;
     }
     if (gained && script_->L && file_stamp(script_->init_path) != script_->init_stamp) {

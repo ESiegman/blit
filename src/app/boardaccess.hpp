@@ -116,8 +116,9 @@ public:
     virtual std::vector<std::string> ldscript_hover(u64 off) = 0;
     virtual bool ldscript_definition() = 0;
     virtual bool ldscript_outline() = 0;
-    virtual void fw_lib_add(const std::string& name) = 0;
-    virtual bool fw_system_task(BuildTask* build, BuildTask* compile_db) = 0;
+    // "Add a library to the project…" for a header not found; whether the project's system has libraries to add.
+    virtual void lib_add(const std::string& header) = 0;
+    virtual bool lib_add_here() = 0;
 
     // The board flashed, a flash under way; RTT's streams and session; the
     // CMSIS packs looked for.

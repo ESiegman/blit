@@ -1,11 +1,12 @@
 #pragma once
 // The Recent Runs feed (appruns.cpp): every build, flash, simulation,
-// benchmark and test run from blit, kept in the project's state.db with its
-// commit (runfeed.hpp), listed newest first in the side panel's Runs tab;
-// an entry opens its output (its tab while it is open, else the output
-// kept); "What changed since the last commit" sets the commit checked out
-// against the one recorded before it (or one chosen): its numbers and the
-// tasks whose outcome changed.
+// benchmark and test run from blit, kept in the project's state.db (on this
+// machine, wherever the project is) with its commit (runfeed.hpp), listed
+// newest first in the side panel's Runs tab; an entry opens its output (its
+// tab while it is open, else the output kept) or is run again; "What changed
+// since the last commit" sets the commit checked out against the one
+// recorded before it (or one chosen): its numbers and the tasks whose
+// outcome changed.
 #include <map>
 #include <memory>
 #include <string>
@@ -39,6 +40,8 @@ public:
     void refresh();
     // Its i-th row's run opened: its tab, else its output as kept.
     void open(size_t i);
+    // The same command run again, in its folder (Shift+R).
+    void again(size_t i);
     // "What changed": the commit checked out against `base` (empty: the one recorded before it).
     void digest(const std::string& base = {});
     // "What changed since a commit…": the commits kept, to choose from.

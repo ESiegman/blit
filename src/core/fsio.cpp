@@ -175,22 +175,33 @@ bool is_same_file(const std::string& a, const std::string& b) {
     return ::stat(x.c_str(), &s) == 0 && ::stat(y.c_str(), &t) == 0 && s.st_dev == t.st_dev && s.st_ino == t.st_ino;
 }
 
-std::vector<FsEntry> fs_list(const std::string& dir) {
+std::vector<FsEntry> fs_list(const std::string& dir, FsLinks links, std::string* why) {
     std::vector<FsEntry> out;
     if (is_remote(dir)) {
         std::string there;
         std::vector<RemoteEntry> list;
-        if (const std::shared_ptr<Remote> r = remote_for(dir, &there); r && r->list(there, &list))
+        if (const std::shared_ptr<Remote> r = remote_for(dir, &there); r && r->list(there, &list)) {
             for (RemoteEntry& e : list) out.push_back({std::move(e.name), e.dir});
+        } else if (why) {
+            why->clear();
+            const int kind = fs_kind(dir, why);
+            if (why->empty()) *why = kind == 0 ? "there is no such folder" : kind == 2 ? "the folder could not be read" : "it is not a folder";
+        }
     } else if (DIR* d = ::opendir(dir.c_str())) {
         while (const dirent* e = ::readdir(d)) {
             const char* name = e->d_name;
             if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
             bool is_dir = e->d_type == DT_DIR;
-            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) is_dir = fs_kind(dir + "/" + name) == 2;
+            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
+                const int kind = fs_kind(dir + "/" + name);
+                if (kind == 0 && links == FsLinks::kWorking) continue;
+                is_dir = kind == 2;
+            }
             out.push_back({name, is_dir});
         }
         ::closedir(d);
+    } else if (why) {
+        *why = errno == ENOENT ? "there is no such folder" : errno == ENOTDIR ? "it is not a folder" : errno_text(errno);
     }
     std::sort(out.begin(), out.end(), [](const FsEntry& a, const FsEntry& b) { return a.name < b.name; });
     return out;
@@ -222,16 +233,22 @@ void fs_drop_old(const std::string& dir, i64 seconds) {
     }
 }
 
-int fs_kind(const std::string& path) {
+int fs_kind(const std::string& path, std::string* why) {
     if (is_remote(path)) {
         std::string there;
         RemoteStat rs;
         const std::shared_ptr<Remote> r = remote_for(path, &there);
-        if (!r || !r->stat(there, &rs)) return 0;
+        if (!r || !r->stat(there, &rs)) {
+            if (why) *why = remote_error(path);
+            return 0;
+        }
         return rs.kind == 2 ? 2 : rs.kind == 0 ? 0 : 1;
     }
     struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return 0;
+    if (::stat(path.c_str(), &st) != 0) {
+        if (why && errno != ENOENT && errno != ENOTDIR) *why = errno_text(errno);
+        return 0;
+    }
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 

@@ -26,6 +26,7 @@
 #include "embcheck.hpp"
 #include "json.hpp"
 #include "process.hpp"
+#include "sockets.hpp"
 #include "textbox.hpp"
 #include "threadstart.hpp"
 
@@ -315,31 +316,18 @@ struct CallBroker::Shared {
         listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (listener < 0 || ::bind(listener, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 || ::listen(listener, 4) != 0)
             return *why = std::string("no socket for the logic: ") + std::strerror(errno), false;
-        own(listener);
+        socket_own(listener);
+        fd_nonblocking(listener);
         std::FILE* f = std::fopen((spec.folder + "/link").c_str(), "w");
         if (!f) return *why = "cannot write " + spec.folder + "/link: " + std::strerror(errno), false;
         const bool ok = std::fputs(path.c_str(), f) >= 0;
         if (std::fclose(f) != 0 || !ok) return *why = "cannot write " + spec.folder + "/link", false;
         return true;
     }
-    static void own(int fd) {
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-#ifdef SO_NOSIGPIPE
-        const int on = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-#endif
-    }
-
     // The whole of it read or written, however long the logic takes (it may be stopped in a debugger).
     bool whole(char* p, size_t n, bool writing) {
-#ifdef MSG_NOSIGNAL
-        constexpr int kFlags = MSG_NOSIGNAL;
-#else
-        constexpr int kFlags = 0;
-#endif
         while (n) {
-            const ssize_t k = writing ? ::send(client, p, n, kFlags) : ::recv(client, p, n, 0);
+            const ssize_t k = writing ? ::send(client, p, n, kSendFlags) : ::recv(client, p, n, 0);
             if (k > 0) {
                 p += k, n -= static_cast<size_t>(k);
                 continue;
@@ -588,8 +576,7 @@ struct CallBroker::Shared {
                 while (::read(wake[0], b, sizeof b) > 0) {}
             }
             if (f[1].revents) {
-                if (const int fd = ::accept(listener, nullptr, nullptr); fd >= 0) {
-                    own(fd);
+                if (const int fd = net_accept(listener); fd >= 0) {
                     end_client();  // (the latest program is the one that has the board)
                     client = fd;
                     continue;
@@ -611,8 +598,8 @@ CallBroker::CallBroker(CallsSpec spec) : s_(std::make_shared<Shared>()) {
         return;
     }
     if (pipe_cloexec(s_->wake)) {
-        ::fcntl(s_->wake[0], F_SETFL, ::fcntl(s_->wake[0], F_GETFL) | O_NONBLOCK);
-        ::fcntl(s_->wake[1], F_SETFL, ::fcntl(s_->wake[1], F_GETFL) | O_NONBLOCK);
+        fd_nonblocking(s_->wake[0]);
+        fd_nonblocking(s_->wake[1]);
     }
     s_->newest = s_->spec.layer.number();
     s_->take_layer(std::move(s_->spec.layer));

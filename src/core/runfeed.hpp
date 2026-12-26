@@ -87,9 +87,18 @@ std::string feed_commit_before(const std::vector<std::string>& commits, const st
 // if dir is in it, else dir itself (its state.db is the one kept in).
 std::string feed_root(const std::string& dir, const std::string* folder);
 
-// Numbers kept at the commit checked out in `root` (a worker's call: the
-// project's state.db written; nothing kept on another machine).
+// Numbers kept at the commit checked out in `root` (a worker's call, one
+// that may wait for another machine where `root` is on one: its HEAD is
+// read there, and this machine's state.db of the project is written).
 void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m);
+
+// The command of a run kept, to be run again now. What it names in the
+// folder a blit had for its own temporary files (`tmp`'s neighbour, gone
+// since that blit quit: private_tmp) is named in this one's, `tmp`; tests'
+// commands name the folder of blit's pytest modules there, or in blit's
+// folder on another machine: *plugins is that one, to be written again
+// ("" none).
+std::string feed_command_again(std::string cmd, const std::string& tmp, std::string* plugins);
 
 // "What changed" from `base` to `commit`.
 struct FeedDelta {

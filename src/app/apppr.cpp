@@ -14,10 +14,10 @@
 
 #include "apppr.hpp"
 #include "doc.hpp"
-#include "docsaccess.hpp"
 #include "encoding.hpp"
 #include "frame.hpp"
 #include "forgeserver.hpp"
+#include "forgetab.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -46,16 +46,10 @@ struct PrUi {
     std::vector<GridNote> merged[kMaxViews];
 };
 
-namespace {
-
-std::string first_line(std::string_view s) {
-    const size_t nl = s.find('\n');
-    std::string out(s.substr(0, nl));
-    std::erase(out, '\r');
-    return out;
-}
-
-}  // namespace
+PrFeature::PrFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, ForgeAccess& forge, LspAccess& code,
+                     ScriptAccess& scripts, FrameAccess& frame, InputAccess& input, SessionAccess& session)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), forge_(forge), scripts_(scripts),
+      frame_(frame), input_(input), session_(session), tabs_(std::make_shared<ForgeTabs>(docs, panels, code, "PR")) {}
 
 ForgeServer& PrFeature::server() { return forge_.forge_server(); }
 
@@ -167,7 +161,7 @@ void PrFeature::comments(i64 n, bool show) {
         for (const size_t i : order) {
             const PrComment& c = u.comments[i];
             listed.push_back(c);
-            rows.push_back((c.reply_to ? "    " : "") + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)") + "  " + c.author + ": " + first_line(c.body));
+            rows.push_back((c.reply_to ? "    " : "") + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)") + "  " + c.author + ": " + gitui::first_line(c.body));
         }
         status_.choose("Comments on #" + std::to_string(n), std::move(rows), [this, n, listed = std::move(listed)](int k) {
             if (k >= 0 && static_cast<size_t>(k) < listed.size()) comment_menu(n, listed[static_cast<size_t>(k)]);
@@ -180,7 +174,7 @@ void PrFeature::comments(i64 n, bool show) {
 // one's comments have been asked for since.
 void PrFeature::comment_menu(i64 n, const PrComment& c) {
     const i64 line = c.taken_out ? 0 : c.line;
-    status_.choose(c.author + ": " + first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, n, c, line](int k) {
+    status_.choose(c.author + ": " + gitui::first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, n, c, line](int k) {
         if (k == 0) {
             input_.remember_place();
             if (!docs_.open_file((workspace_.git_root() + "/" + c.path).c_str())) return;
@@ -250,7 +244,7 @@ void PrFeature::marks(FrameDesc& fd, Font& font) {
                 if (std::ranges::any_of(v.notes, [&](const GridNote& x) { return x.line == line; })) continue;
                 size_t answers = 0;
                 for (const PrComment& a : u.comments) answers += a.reply_to == c.id;
-                std::string said = "\xE2\x97\x86 " + c.author + ": " + first_line(c.body);  // ◆
+                std::string said = "\xE2\x97\x86 " + c.author + ": " + gitui::first_line(c.body);  // ◆
                 if (answers) said += "  (+" + std::to_string(answers) + ")";
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said), 100), 1);
@@ -294,7 +288,7 @@ namespace blit {
 struct PrTab {
     i64 number = 0;
     std::string root;  // (its repository)
-    std::string base, head, url;
+    std::string base, head;
     struct Row {
         enum : u8 { kNone, kFile, kCheck, kComment, kPage } kind = kNone;
         std::string path;  // a file's
@@ -322,8 +316,7 @@ const char* check_mark(CheckState s) {
 // Its page's address, as its tab or the last list has it ("": in neither).
 std::string PrFeature::url_of(i64 n) {
     const std::string root = workspace_.git_root();
-    if (const auto it = tabs_.find(n); it != tabs_.end())
-        if (const Doc* d = docs_.find_doc(it->second); d && d->prtab && d->prtab->root == root) return d->prtab->url;
+    if (std::string url = tabs_->url(root, n); !url.empty()) return url;
     if (!pr_ || pr_->listed != root) return {};
     const auto it = std::ranges::find(pr_->open, n, &PrInfo::number);
     return it == pr_->open.end() ? std::string() : it->url;
@@ -365,41 +358,22 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     auto tab = std::make_shared<PrTab>();
     tab->number = n;
     tab->root = workspace_.git_root();
-    tab->base = v.base, tab->url = v.url;
+    tab->base = v.base;
     tab->head = v.head;
-    std::string text;
+    ForgeText text;
     auto put = [&](const std::string& line, PrTab::Row row = {}) {
-        text += line + "\n";
-        tab->rows.push_back(std::move(row));
+        text.put(line);
+        tab->rows.resize(text.lines);  // (those before it are nothing to go to)
+        tab->rows.back() = std::move(row);
     };
-    auto put_block = [&](std::string_view body) {
-        for (size_t at = 0; at <= body.size();) {
-            const size_t nl = std::min(body.find('\n', at), body.size());
-            std::string l(body.substr(at, nl - at));
-            std::erase(l, '\r');
-            put(l);
-            at = nl + 1;
-        }
-    };
-    put("# #" + std::to_string(n) + " " + v.title);
-    put("");
     std::string said = v.author + " \xC2\xB7 " + tab->head + " \xE2\x86\x92 " + tab->base + " \xC2\xB7 " + v.state;
     if (!v.decision.empty()) said += " \xC2\xB7 " + v.decision;
     said += " \xC2\xB7 +" + std::to_string(v.additions) + " \xE2\x88\x92" + std::to_string(v.deletions);
     if (!v.merges.empty()) said += " \xC2\xB7 " + v.merges;
-    put(said);
-    if (!v.url.empty()) {
-        PrTab::Row row;
-        row.kind = PrTab::Row::kPage;
-        put(v.url, row);
-    }
-    put("");
-    put("## Description");
-    put("");
-    if (v.body.find_first_not_of(" \n\r") == std::string::npos) put("(none)");
-    else put_block(docs_markdown(v.body));
-    put("");
-    put("## Checks");
+    text.title(n, v.title, said, v.url);
+    if (!v.url.empty()) tab->rows.resize(text.lines), tab->rows.back().kind = PrTab::Row::kPage;
+    text.description(v.body);
+    text.section("Checks");
     put("");
     for (const PrCheck& c : v.checks) {
         PrTab::Row row;  // (its run opens in a CI run's tab)
@@ -407,8 +381,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
         put(std::string(check_mark(c.state)) + " " + c.name, row);
     }
     if (v.checks.empty()) put("(none)");
-    put("");
-    put("## Files");
+    text.section("Files");
     put("");
     for (const PrView::File& f : v.files) {
         PrTab::Row row;
@@ -416,17 +389,8 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
         row.path = f.path;
         put(row.path + "  +" + std::to_string(f.additions) + " \xE2\x88\x92" + std::to_string(f.deletions), row);
     }
-    put("");
-    put("## Conversation");
-    for (const PrView::Said& c : v.conversation) {
-        put("");
-        put("### " + c.author + " \xC2\xB7 " + c.when.substr(0, 10));
-        put("");
-        put_block(docs_markdown(c.body));
-    }
-    if (v.conversation.empty()) put(""), put("(none)");
-    put("");
-    put("## Review threads");
+    text.conversation(v.conversation);
+    text.section("Review threads");
     const PrUi& u = *pr_;
     bool any = false;
     for (const PrComment& c : u.comments) {
@@ -452,8 +416,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     }
     if (!any) put(""), put("(none)");
     if (const auto mine = u.pending.find({tab->root, n}); mine != u.pending.end()) {
-        put("");
-        put("## Pending review");
+        text.section("Pending review");
         put("");
         for (const PrComment& p : mine->second) {
             PrTab::Row row;
@@ -462,15 +425,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
             put(p.path + ":" + std::to_string(p.line) + "  " + p.body, row);
         }
     }
-    while (text.ends_with('\n')) text.pop_back();
-    u64& id = tabs_[n];
-    Doc* d = panels_.view_open(&id, ("PR #" + std::to_string(n)).c_str());
-    d->prtab = tab;
-    d->measurer = {};
-    d->ed.open_bytes({}, text);
-    d->ed.mark_saved();
-    d->wrap_choice = 1;
-    code_.set_language(*d, "markdown");
+    tabs_->open(tab->root, n, std::move(text.text), v.url).prtab = tab;
     // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
     const std::string root = workspace_.git_root();
     if (!root.empty() && is_remote(root))  // (there: by blit's git, which runs where the repository is)
@@ -490,7 +445,7 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
     if (line >= t.rows.size()) return true;
     const PrTab::Row& r = t.rows[line];
     switch (r.kind) {
-        case PrTab::Row::kPage: panels_.open_link_outside(t.url); break;
+        case PrTab::Row::kPage: panels_.open_link_outside(tabs_->url(t.root, t.number)); break;
         case PrTab::Row::kCheck: forge_.ci_show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
@@ -511,7 +466,7 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
 // none, or it is of another repository than the one worked in.
 i64 PrFeature::here() {
     const std::string root = workspace_.git_root();
-    if (docs_.front_doc() && docs_.front_doc()->prtab) return docs_.front_doc()->prtab->root == root ? docs_.front_doc()->prtab->number : 0;
+    if (const ForgeTabs::Key* front = tabs_->front()) return front->first == root ? front->second : 0;
     return pr_ && pr_->root == root ? pr_->number : 0;
 }
 
@@ -525,10 +480,7 @@ void PrFeature::tell(const std::string& what) {
         if (!failed(f)) tab(n);
     };
     if (what == "comment") {
-        status_.ask("Comment on " + tag, {}, [this, n, tag, again](const std::string& text) {
-            if (text.empty() || !status_.confirm("Post this comment on " + tag + " on " + server().name() + "?\n\n" + text, "Post")) return;
-            server().pr_comment(n, text, again);
-        });
+        forge_comment(status_, tag, server().name(), [this, n, again](const std::string& text) { server().pr_comment(n, text, again); });
     } else if (what == "merge") {
         status_.choose("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
             if (k < 0 || k > 2) return;
@@ -576,7 +528,7 @@ void PrFeature::pending_add() {
         pending.push_back(std::move(c));
         status_.notify(std::to_string(pending.size()) + (pending.size() == 1 ? " comment" : " comments") + " in the pending review of " + tag +
                        (static_cast<u64>(line->there) == line->here ? "" : " (its line " + std::to_string(line->there + 1) + ")"));
-        if (tabs_.contains(n) && workspace_.git_root() == root) tab(n);
+        if (tabs_->has(root, n) && workspace_.git_root() == root) tab(n);
     };
     std::vector<Piece> pieces;
     d.ed.buf.snapshot(&pieces);

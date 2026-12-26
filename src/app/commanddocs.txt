@@ -16,7 +16,7 @@ Add a conditional breakpoint… -- Puts a breakpoint on the cursor's line that s
 Add a folder beside the project… -- Opens another folder in the same window, beside the project's.
 Add a folder of notes… -- Opens another folder beside your notes, under a name that links to its notes use.
 Add a folder to MATLAB's path… -- Adds a folder to the running MATLAB's path.
-Add a library to the project… -- Finds a library in the registry of the project's build system and adds it.
+Add a library to the project… -- Finds a library in the registry of the project's build system, or among vcpkg's ports for a CMake project, and adds it.
 Add a logpoint… -- Prints a message each time the cursor's line is reached, without stopping.
 Add a region to the memory map… -- Asks for a region's name, start and size and adds it to the memory map.
 Add a section to the memory map… -- Asks for a section and the region it goes in and adds it to the memory map.
@@ -193,6 +193,7 @@ Copy the join string -- Copies the string that guests use to join the shared ses
 Copy the lines down -- Copies the selected lines, or the cursor's line, below themselves.
 Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
 Copy the picture -- Copies the picture in front to the clipboard as a PNG.
+Copy the problem's message -- Copies the place and the message of the problem picked, or of the one on the cursor's line.
 Copy this comment to a note… -- Puts the comment's text in a note you pick, and a link to it under the comment.
 Count cycles between stops (DWT), or stop counting -- Counts the processor cycles from one stop of the debugger to the next, or ends that.
 Count the Profile tab's program by a group of CPU counters (LIKWID, perf)… -- Runs the program with the counters you pick: memory bandwidth, branches and so on.
@@ -238,6 +239,7 @@ Draw the specification's counterexample -- Draws the steps that break the specif
 Draw the worst timing path from the vendor's netlist -- Draws the cells and wires of the slowest path.
 Dump a batch job's GPU waves -- Has a Slurm job's programs write their GPU waves to their log, and opens it.
 Dump the GPU's waves -- Has a running GPU program write all its waves to a dump, and opens it.
+Duplicate the file -- Copies the file in front, or what is chosen in Files, beside itself under a free name.
 Edit a macro… -- Opens a recorded macro's keys as text, to change and save them.
 Edit how the simulator and the board are compared -- Opens .blit/simcompare.json: the two sides, the points, the registers and what is left out.
 Edit the co-simulations -- Opens `.blit/cosim.json`, where the co-simulations are described.
@@ -511,6 +513,7 @@ Go to the type definition -- Goes to where the type of what is at the cursor is 
 Go to why the ASIC flow failed -- Opens the source line, setting, timing paths or report behind the last chip flow's failure.
 Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
+Hide the problem's rule -- Leaves problems of the same rule out of Problems and F8.
 Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
 Hold the other threads while stepping (on or off) -- Has steps run only the thread on show, with the others held.
 Import a Jupyter notebook as a note… -- Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order.
@@ -1025,12 +1028,15 @@ Show blit's own state -- Shows what blit is using: memory, processes, open files
 Show completions -- Lists what can complete the word at the cursor.
 Show each cell's time and memory -- Lists the notebook's or the note's cells with the time and memory each took, and the run before.
 Show every packet -- Takes the filter off the packet list.
+Show every problem again -- Takes away every limit on what Problems shows.
+Show fewer kinds of problems -- Shows errors and warnings in Problems, then errors alone, then every kind.
 Show live values beside the MATLAB code -- Runs the script or function as typing pauses, and shows what each line set.
 Show memory as a picture… -- Shows the memory an expression points at as a picture of the size you give.
 Show memory as a table… -- Shows the memory an expression points at as a table of rows and columns.
 Show memory as bytes or words… -- Shows memory as bytes, or as words of 2, 4 or 8 bytes.
 Show memory at… -- Shows the memory at an address, or where an expression points.
 Show notes as a table… -- Lists notes, tasks or headings with their properties in columns, to sort, filter, group and change there.
+Show only this file's problems, or every file's -- Limits Problems and F8 to the file in front, or not.
 Show or hide coverage -- Marks the lines the tests ran, or takes the marks away.
 Show or hide inline performance labels -- Shows beside each line how much time it took in the profile, or hides it.
 Show or hide the Inspector -- Shows the Inspector, for values, pictures and arrays, or hides it.

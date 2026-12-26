@@ -350,6 +350,7 @@ struct Builds::State {
     struct Run : Held {
         u64 doc = 0;
         std::string key, name, kind, cmd;
+        std::string line;  // (what its terminal ran, where that is not cmd: BuildRunOver)
         std::string dir;  // (where it ran)
         bool lasting = false, running = true, stopped = false;
         int status = -1;
@@ -1366,6 +1367,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         r.dir = dir;
         // (A task that runs a simulator is a simulation, said or not: simrun.hpp.)
         if (task) r.key = task_key(*task), r.kind = task->kind.empty() && !sim_tool(cmd).empty() ? "simulation" : task->kind, r.cmd = cmd;
+        else r.line = cmd;
         if (task && task->service) {
             r.service = true;
             r.ready = !task->ready.any();
@@ -2091,7 +2093,7 @@ void Builds::run_clean(int index, const std::string& chosen) {
         const u64 doc = build_command(s_->root, clean_command(r), run.name, run.problems, &run);
         if (!doc) return;
         s_->last_key = task_key(run);
-        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->cmd = r.task;
+        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->line = std::exchange(x->cmd, r.task);
     });
 }
 
@@ -2471,6 +2473,7 @@ void Builds::run_kept(u64 doc, double took) {
     const State::Run* const r = s_->run_of(doc);
     if (!r) return;
     Host::RunOver o{doc, r->name, r->kind, r->cmd, r->dir, {}, r->status, r->stopped, r->errors, r->warnings, took, r->started_at};
+    o.line = r->line;
     if (TermLines lines; host_.term_lines(doc, &lines)) o.log = std::move(lines.text);
     host_.run_over(o);
 }
@@ -2939,20 +2942,28 @@ void Builds::build_go(size_t i) {
 
 // F8 (Shift+F8, back): the next of the build's problems, round the ends,
 // and which of how many it is on the bottom line.
-bool Builds::build_step(int by) {
+bool Builds::build_step(int by, const std::function<bool(size_t)>& shown) {
     State& u = *s_;
     const i64 n = static_cast<i64>(u.problems.size());
-    if (!n) return false;
-    i64 at = u.at < 0 ? (by < 0 ? n - 1 : 0) : ((u.at + by) % n + n) % n;
+    std::vector<i64> list;  // (those there are to step through)
+    for (i64 k = 0; k < n; ++k)
+        if (!shown || shown(static_cast<size_t>(k))) list.push_back(k);
+    if (list.empty()) return false;
+    i64 at = by < 0 ? list.back() : list.front();  // (round the ends)
+    if (u.at >= 0 && by > 0) {
+        if (const auto it = std::ranges::upper_bound(list, u.at); it != list.end()) at = *it;
+    } else if (u.at >= 0) {
+        if (const auto it = std::ranges::lower_bound(list, u.at); it != list.begin()) at = *(it - 1);
+    }
     if (u.at < 0 && by > 0)  // (the first F8: the first error, where a warning was said before it)
-        for (i64 k = 0; k < n; ++k)
+        for (const i64 k : list)
             if (u.problems[static_cast<size_t>(k)].severity == 1) {
                 at = k;
                 break;
             }
     build_go(static_cast<size_t>(at));
     const std::string& m = u.problems[static_cast<size_t>(at)].message;
-    host_.notify("Problem " + std::to_string(at + 1) + " of " + std::to_string(n) + ": " + m.substr(0, m.find('\n')));
+    host_.notify("Problem " + std::to_string(std::ranges::lower_bound(list, at) - list.begin() + 1) + " of " + std::to_string(list.size()) + ": " + m.substr(0, m.find('\n')));
     return true;
 }
 

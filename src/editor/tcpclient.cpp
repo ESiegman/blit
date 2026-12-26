@@ -8,16 +8,13 @@
 #include <mutex>
 #include <thread>
 
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include "fsio.hpp"  // (errno_text)
 #include "process.hpp"
+#include "sockets.hpp"
 #include "threadstart.hpp"
 #include "tlsline.hpp"
 
@@ -26,11 +23,6 @@ namespace blit {
 namespace {
 // How much may have come and not been taken before the reading waits.
 constexpr size_t kMostUnread = 1u << 20;
-#if defined(MSG_NOSIGNAL)
-constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-constexpr int kSendFlags = 0;  // (macOS: SO_NOSIGPIPE on the socket)
-#endif
 }  // namespace
 
 struct TcpClient::Shared {
@@ -91,7 +83,7 @@ TcpClient::TcpClient(std::string host, int port, int timeout_ms, std::function<v
         s_->closed("no pipe could be made: " + errno_text(errno));
         return;
     }
-    for (const int fd : s_->wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    for (const int fd : s_->wake) fd_nonblocking(fd);
     // (On its own: a name's lookup cannot be called off, and nobody waits for it.)
     thread_start([s = s_] { run(s); }).detach();
 }
@@ -137,57 +129,6 @@ bool TcpClient::news() {
     return std::exchange(s_->fresh, false);
 }
 
-namespace {
-
-// A socket connected, or -1 and why ("": it was let go of). `wait`: Shared::wait.
-template <class Wait>
-int connect_to(const std::string& host, int port, int timeout_ms, bool datagrams, Wait wait, std::string* why) {
-    const u64 until = now_ns() + static_cast<u64>(timeout_ms) * 1'000'000;
-    addrinfo hints{}, *found = nullptr;
-    hints.ai_family = AF_UNSPEC, hints.ai_socktype = datagrams ? SOCK_DGRAM : SOCK_STREAM;
-    if (const int r = ::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found); r != 0) return *why = host + ": " + ::gai_strerror(r), -1;
-    int fd = -1;
-    std::string last = "no address";
-    short got = 0;
-    for (const addrinfo* p = found; p && fd < 0; p = p->ai_next) {
-        fd = ::socket(p->ai_family, p->ai_socktype, p->ai_protocol);  // (no SOCK_CLOEXEC on macOS: set after)
-        if (fd < 0) {
-            last = errno_text(errno);
-            continue;
-        }
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-        const int one = 1;
-        if (!datagrams) ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);  // (a short request goes at once)
-#if defined(SO_NOSIGPIPE)
-        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-        int err = ::connect(fd, p->ai_addr, p->ai_addrlen) == 0 ? 0 : errno;
-        if (err == EINPROGRESS) {
-            got = 0;
-            for (u64 now = now_ns(); !got && now < until; now = now_ns())
-                if (!wait(fd, POLLOUT, static_cast<int>((until - now) / 1'000'000 + 1), &got)) {
-                    ::close(fd);
-                    ::freeaddrinfo(found);
-                    return why->clear(), -1;
-                }
-            socklen_t len = sizeof err;
-            if (!got) err = ETIMEDOUT;
-            else if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0) err = errno;
-        }
-        if (err) {
-            last = err == ETIMEDOUT ? std::string("timed out") : errno_text(err);
-            ::close(fd);
-            fd = -1;
-        }
-    }
-    ::freeaddrinfo(found);
-    if (fd < 0) *why = last;
-    return fd;
-}
-
-}  // namespace
-
 void TcpClient::run(const std::shared_ptr<Shared>& s) {
     const bool grams = s->kind == kUdp;
     std::unique_ptr<TlsLine> tls;
@@ -197,8 +138,10 @@ void TcpClient::run(const std::shared_ptr<Shared>& s) {
         tls = TlsLine::open(s->host, s->port, s->timeout_ms, &why);
         if (tls) fd = tls->fd();
     } else {
-        fd = connect_to(s->host, s->port, s->timeout_ms, grams, [&](int f, short events, int ms, short* got) { return s->wait(f, events, ms, got); }, &why);
-        if (fd < 0 && why.empty()) return;
+        NetFail fail;
+        fd = net_connect(s->host, s->port, s->timeout_ms, [&](int f, short events, int ms, short* got) { return s->wait(f, events, ms, got); }, &fail, grams);
+        if (fail.called_off) return;  // (it was let go of)
+        why = !fail.lookup.empty() ? s->host + ": " + fail.lookup : fail.err == ETIMEDOUT ? std::string("timed out") : errno_text(fail.err);
     }
     if (fd < 0) return s->closed(why);
     {
