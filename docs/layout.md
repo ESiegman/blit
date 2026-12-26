@@ -167,6 +167,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `termkeep.cpp, termkeep.hpp`: Terminals that outlive blit
 - `textchange.hpp`: Changes to a text as plain data
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
+- `threadstart.cpp, threadstart.hpp`: Threads started so that one that runs out of stack still leaves a crash report
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
 - `treehost.cpp, treehost.hpp`: Trees that are no folder on any disk, browsed as another machine's are
 - `undo.cpp`: The undo tree (editor.hpp)

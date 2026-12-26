@@ -1,4 +1,5 @@
 #include "threads.hpp"
+#include "threadstart.hpp"
 
 #include <memory>
 #include <cstdlib>
@@ -19,7 +20,7 @@ unsigned cores() {
 
 void on_threads(unsigned count, function_ref<void()> work) {
     std::vector<std::jthread> helpers;
-    for (unsigned t = 1; t < count; ++t) helpers.emplace_back([&] { work(); });
+    for (unsigned t = 1; t < count; ++t) helpers.push_back(jthread_start([&] { work(); }));
     work();
 }
 
@@ -40,6 +41,7 @@ void DeepThread::join() {
 DeepThread::DeepThread(size_t stack_bytes, std::function<void()> work) {
     auto run = [](void* p) -> void* {
         std::unique_ptr<std::function<void()>> w(static_cast<std::function<void()>*>(p));
+        crash_stack();
         (*w)();
         return nullptr;
     };

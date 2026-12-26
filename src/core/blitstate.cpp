@@ -18,10 +18,10 @@ namespace blit {
 namespace {
 
 // The undo files kept before (path, a line; the hash of its text, a line;
-// then the history) moved in, the oldest first, and taken away.
-bool undo_move_in(StateDb& db, const std::string& dir, std::string* why) {
+// then the history) moved in, the oldest first, and named in *done.
+using MovedIn = std::vector<std::string>;
+bool undo_move_in(StateDb& db, const std::string& dir, MovedIn* done, std::string* why) {
     if (dir.empty() || fs_kind(dir) != 2) return true;
-    std::vector<std::string> done;
     for (const FsEntry& f : fs_list(dir)) {
         if (f.dir || !f.name.ends_with(".undo")) continue;
         const std::string file = dir + "/" + f.name;
@@ -34,14 +34,12 @@ bool undo_move_in(StateDb& db, const std::string& dir, std::string* why) {
                      {StateValue(kept.substr(0, a)), StateValue(kept.substr(a + 1, b - a - 1)), StateValue::blob(std::string_view(kept).substr(b + 1)), StateValue(static_cast<i64>(st.st_mtime))},
                      why))
             return false;
-        done.push_back(file);
+        done->push_back(file);
     }
-    for (const std::string& file : done) std::remove(file.c_str());
-    ::rmdir(dir.c_str());  // (only if nothing else is in it)
     return true;
 }
 
-bool runs_move_in(StateDb& db, const std::string& file, std::string* why) {
+bool runs_move_in(StateDb& db, const std::string& file, MovedIn* done, std::string* why) {
     std::string text;
     if (file.empty() || fs_kind(file) != 1 || !fs_read(file, &text, 64u << 20)) return true;
     size_t at = 0;
@@ -51,13 +49,13 @@ bool runs_move_in(StateDb& db, const std::string& file, std::string* why) {
         if (end > at && !db.exec("INSERT INTO runs(line) VALUES (?)", {StateValue(std::string_view(text).substr(at, end - at))}, why)) return false;
         at = end + 1;
     }
-    std::remove(file.c_str());
+    done->push_back(file);
     return true;
 }
 
 // The commands run lately from the command search, kept before as a file of
 // names, the latest first: each counted once, from the search.
-bool commands_move_in(StateDb& db, const std::string& file, std::string* why) {
+bool commands_move_in(StateDb& db, const std::string& file, MovedIn* done, std::string* why) {
     std::string text;
     struct stat st;
     if (file.empty() || fs_kind(file) != 1 || ::stat(file.c_str(), &st) != 0 || !fs_read(file, &text, 1u << 20)) return true;
@@ -70,8 +68,25 @@ bool commands_move_in(StateDb& db, const std::string& file, std::string* why) {
         --when;
         at = end + 1;
     }
-    std::remove(file.c_str());
+    done->push_back(file);
     return true;
+}
+
+// A step that moves what files held into the tables (`in` names those it
+// took): they are taken away once the step is kept, and their folder with
+// them if nothing else is in it.
+StateMigration moving_in(int version, std::string sql, std::function<bool(StateDb&, MovedIn*, std::string*)> in, const std::string& folder = {}) {
+    auto done = std::make_shared<MovedIn>();
+    return {version, std::move(sql),
+            [done, in = std::move(in)](StateDb& db, std::string* why) {
+                done->clear();
+                return in(db, done.get(), why);
+            },
+            [done, folder] {
+                for (const std::string& file : *done) std::remove(file.c_str());
+                done->clear();
+                if (!folder.empty()) ::rmdir(folder.c_str());
+            }};
 }
 
 std::mutex g_mu;
@@ -86,20 +101,20 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
     StateSchema s;
     s.name = "blit's state";
     s.keep_before = true;
-    s.migrations.push_back({1,
+    s.migrations.push_back(moving_in(1,
                             "CREATE TABLE undo(path TEXT PRIMARY KEY, hash TEXT NOT NULL, history BLOB NOT NULL, written INTEGER NOT NULL);"
                             "CREATE INDEX undo_written ON undo(written);",
-                            [old_undo_dir](StateDb& db, std::string* why) { return undo_move_in(db, old_undo_dir, why); }});
+                            [old_undo_dir](StateDb& db, MovedIn* done, std::string* why) { return undo_move_in(db, old_undo_dir, done, why); }, old_undo_dir));
     s.migrations.push_back({2,
                             "CREATE TABLE file_tx(id INTEGER PRIMARY KEY, made INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0, what TEXT NOT NULL, tx BLOB NOT NULL);",
                             {}});
     // (How often each command is run, commanduse.hpp; the answers given to blit's questions, askhistory.hpp.)
-    s.migrations.push_back({3,
+    s.migrations.push_back(moving_in(3,
                             "CREATE TABLE command_use(title TEXT PRIMARY KEY, runs INTEGER NOT NULL, by_key INTEGER NOT NULL, by_search INTEGER NOT NULL,"
                             " last INTEGER NOT NULL, picked INTEGER NOT NULL);"
                             "CREATE TABLE ask_history(id INTEGER PRIMARY KEY, prompt TEXT NOT NULL, command TEXT NOT NULL, answer TEXT NOT NULL, at INTEGER NOT NULL);"
                             "CREATE INDEX ask_history_prompt ON ask_history(prompt, command);",
-                            [old_commands](StateDb& db, std::string* why) { return commands_move_in(db, old_commands, why); }});
+                            [old_commands](StateDb& db, MovedIn* done, std::string* why) { return commands_move_in(db, old_commands, done, why); }));
     // (Lines kept by the user with a note, bookmarks.hpp: never dropped for room.)
     s.migrations.push_back({4,
                             "CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, path TEXT NOT NULL, line INTEGER NOT NULL, note TEXT NOT NULL, text TEXT NOT NULL,"
@@ -138,8 +153,8 @@ StateSchema project_state_schema(const std::string& old_runs) {
     StateSchema s;
     s.name = "the project's state";
     s.keep_before = true;
-    s.migrations.push_back({1, "CREATE TABLE runs(id INTEGER PRIMARY KEY, line TEXT NOT NULL);",
-                            [old_runs](StateDb& db, std::string* why) { return runs_move_in(db, old_runs, why); }});
+    s.migrations.push_back(moving_in(1, "CREATE TABLE runs(id INTEGER PRIMARY KEY, line TEXT NOT NULL);",
+                                     [old_runs](StateDb& db, MovedIn* done, std::string* why) { return runs_move_in(db, old_runs, done, why); }));
     // (The Recent Runs feed and the numbers kept at each commit: runfeed.hpp.)
     s.migrations.push_back({2,
                             "CREATE TABLE feed(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, cmd TEXT NOT NULL, dir TEXT NOT NULL,"

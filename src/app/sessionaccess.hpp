@@ -71,6 +71,9 @@ public:
     // A state file written on the session's writer (beside itself, then in its
     // place).
     virtual void state_write(std::string file, std::string text) = 0;
+    // One that another blit may write too: read again and written there, one
+    // blit at a time, `with` making what to write of what it has.
+    virtual void state_merge(std::string file, std::function<std::string(std::string_view)> with) = 0;
     // `f` run on that writer in its turn: for what is kept in blit's state (blitstate.hpp).
     virtual void state_run(std::function<void()> f) = 0;
 

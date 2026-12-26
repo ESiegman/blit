@@ -8,6 +8,8 @@ apart from the text's.
 import re
 import subprocess
 
+import drive
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 
@@ -81,5 +83,12 @@ def test_interface_size(t):
     big = last(t, "lua:blit.opt.look.ui_scale = 1.5;lua:blit.notify('hello there');frame;toastboxes")
     h = lambda s: int(re.search(r"box \d+,\d+ \d+x(\d+)", s).group(1)) if re.search(r"box \d+,\d+ \d+x(\d+)", s) else 0
     t.check("look.ui_scale 1.5: the messages half as big again (%s / %s)" % (small, big), 1.35 <= h(big) / max(1, h(small)) <= 1.65, True)
+    def bar(ui):
+        s = drive.Layout(run(t, "lua:blit.opt.look.ui_scale = %s;frame;layoutdump" % ui)).splits[0]
+        return s.bar[1] - s.bar[0]
+    t.check("the tab bar as high as its \"+\" at 2 (%d points)" % bar(2), bar(2) >= 44, True)
+    crumbs = lambda ui: int(last(t, "lua:blit.opt.look.ui_scale = %s;frame;focusdump" % ui).split()[-1])
+    one, two = crumbs(1), crumbs(2)
+    t.check("the path bar as high as its words at 2 (%d / %d)" % (one, two), two > one, True)
     t.check("Make the interface bigger: said, and kept for the run", any("The interface at 110%" in l for l in run(t, "command:Make the interface bigger;frame")), True)
     t.check("the setting checked", any("look.ui_scale should be" in l for l in run(t, "lua:blit.opt.look.ui_scale = 9;frame")), True)

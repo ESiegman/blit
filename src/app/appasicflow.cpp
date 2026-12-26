@@ -22,6 +22,7 @@
 #include "look.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
+#include "threadstart.hpp"
 #include "timingpaths.hpp"
 #include "wake.hpp"
 
@@ -84,7 +85,7 @@ struct AsicFlowFeature::Ui {
     std::jthread worker;  // (last: it stops first)
 
     Ui() {
-        worker = std::jthread([this](std::stop_token st) {
+        worker = jthread_start([this](std::stop_token st) {
             for (;;) {
                 Ask a;
                 {

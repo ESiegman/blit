@@ -147,6 +147,8 @@ std::vector<FileListWord> filelist_words(std::string_view text, const std::funct
         }
         w.end_col = col;
         w.text = expand(raw, env);
+        // (A name with nothing in it: its switch would take the next word for its value, or the list's folder.)
+        if (w.text != raw && (w.text.empty() || w.text == "-I" || (w.text.size() == 8 && starts_ci(w.text, "+incdir+")) || w.text == "-D" || w.text == "-F" || w.text == "-f" || w.text == "-y" || w.text == "-v")) w.unset = raw;
         out.push_back(std::move(w));
     }
     return out;
@@ -188,6 +190,7 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
             fl.reads.push_back({kind, p, list, w.line, w.col, is});
             if (!is) problem(w, std::string("no such ") + (dir ? "folder" : "file") + ": " + p);
         };
+        auto nothing = [&](const FileListWord& w) { problem(w, "nothing is in " + w.unset + " (a variable that is not set?)"); };
         auto define = [&](const std::string& d, const FileListWord& w) {
             fl.defines.push_back(d);
             fl.reads.push_back({FileListRead::kDefine, d, list, w.line, w.col, true});
@@ -197,12 +200,18 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
                 problem(words[k], words[k].text + " without its value");
                 return nullptr;
             }
-            return &words[++k];
+            if (words[++k].unset.empty()) return &words[k];
+            nothing(words[k]);
+            return nullptr;
         };
         for (size_t k = 0; k < words.size(); ++k) {
             const FileListWord& w = words[k];
             const std::string& t = w.text;
-            if (t == "-f" || t == "-F" || t == "-c" || t == "-file") {
+            if (!w.unset.empty()) {
+                nothing(w);
+            } else if (t.empty()) {
+                problem(w, "an empty name");
+            } else if (t == "-f" || t == "-F" || t == "-c" || t == "-file") {
                 const FileListWord* v = value(k);
                 if (!v) continue;
                 const std::string sub = absolute(v->text, t == "-F" ? folder_of(list) : base, io.env);

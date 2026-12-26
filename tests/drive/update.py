@@ -411,6 +411,20 @@ def test_at_the_start(t):
     t.check("not answered: asked again at the next start", cat(t, "apps/blit.AppImage"), "new 99.0.0")
 
 
+def test_scripts_started_again_meanwhile(t):
+    # The scripts run again from the start while the update is fetched: it
+    # goes on, and another check can be asked for after it.
+    setup(t)
+    release(t, "99.0.0")
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit.AppImage")
+    t.write("apps/blit.AppImage", "old\n")
+    t.write("bin/curl", "#!/bin/sh\nsleep 1\nexec %s \"$@\"\n" % shutil.which("curl"), 0o755)
+    slow = {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
+    got = run(t, "command:Check for updates;wait:200;lua:blit.cmd('Reload');frame", env=slow)
+    t.check("put in place all the same", cat(t, "apps/blit.AppImage"), "new 99.0.0")
+    t.check("and said", "99.0.0" in got, True)
+
+
 def test_installed_some_other_way(t):
     # Installed some other way: only told.
     setup(t)

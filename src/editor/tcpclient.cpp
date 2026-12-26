@@ -18,6 +18,7 @@
 
 #include "fsio.hpp"  // (errno_text)
 #include "process.hpp"
+#include "threadstart.hpp"
 #include "tlsline.hpp"
 
 namespace blit {
@@ -92,7 +93,7 @@ TcpClient::TcpClient(std::string host, int port, int timeout_ms, std::function<v
     }
     for (const int fd : s_->wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     // (On its own: a name's lookup cannot be called off, and nobody waits for it.)
-    std::thread([s = s_] { run(s); }).detach();
+    thread_start([s = s_] { run(s); }).detach();
 }
 
 TcpClient::~TcpClient() {

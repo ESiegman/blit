@@ -22,6 +22,7 @@
 #include "matlab.hpp"
 #include "qos.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -474,7 +475,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
     const auto names0 = std::make_shared<const std::vector<std::string>>(b->names);
 
     if (!b->whole_done) {
-        std::thread([b, sources, lang, first_dir, names0, collect_names] {
+        thread_start([b, sources, lang, first_dir, names0, collect_names] {
             std::vector<QuerySet> done;
             std::vector<std::string> names = *names0;
             u32 first_err = 0;
@@ -505,7 +506,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
         for (u32 k = 0; k < nparts; ++k) {
             const size_t p0 = starts.size() * k / nparts, p1 = starts.size() * (k + 1) / nparts;
             const size_t from = starts[p0], to = p1 < starts.size() ? starts[p1] : sources->front().size();
-            std::thread([b, sources, built, left, ok, names0, k, from, to, p0, p1] {
+            thread_start([b, sources, built, left, ok, names0, k, from, to, p0, p1] {
                 u32 err_off = 0;
                 QuerySet& qs = (*built)[k];
                 const std::string_view src(sources->front().data() + from, to - from);

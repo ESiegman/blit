@@ -15,6 +15,7 @@
 
 #include "qos.hpp"
 #include "table.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
@@ -173,7 +174,7 @@ struct RemoteFiles::Impl {
 
 RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
     Impl* u = impl_.get();
-    u->worker = std::jthread([u](std::stop_token stop) {
+    u->worker = jthread_start([u](std::stop_token stop) {
         thread_soon(Soon::kWaitedFor);
         for (;;) {
             Impl::Job j;
@@ -229,7 +230,7 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
         }
     });
     // Saves, in the order they were asked for.
-    u->saver = std::jthread([u](std::stop_token stop) {
+    u->saver = jthread_start([u](std::stop_token stop) {
         thread_soon(Soon::kWaitedFor);
         // The time of this thread's last write of each file: a second save
         // asked for before the first was written knows the time from before
@@ -282,7 +283,7 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
     });
     // Folders listed for the box that opens files: only the last one asked
     // for matters (what is typed moves on).
-    u->lister = std::jthread([u](std::stop_token stop) {
+    u->lister = jthread_start([u](std::stop_token stop) {
         thread_soon(Soon::kWaitedFor);
         for (;;) {
             Impl::Listing l;
@@ -307,7 +308,7 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
         }
     });
     // Errands, in the order they were asked for.
-    u->errander = std::jthread([u](std::stop_token stop) {
+    u->errander = jthread_start([u](std::stop_token stop) {
         thread_soon(Soon::kWaitedFor);
         for (;;) {
             RemoteErrand e;

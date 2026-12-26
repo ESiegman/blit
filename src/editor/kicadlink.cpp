@@ -19,6 +19,7 @@
 
 #include "loopback.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -624,7 +625,7 @@ KicadLink::KicadLink(KicadLinkOptions o, std::function<void()> told) : impl_(std
     impl_->o = std::move(o), impl_->told = std::move(told);
     if (pipe_cloexec(impl_->wake))
         for (const int fd : impl_->wake) ::fcntl(fd, F_SETFL, O_NONBLOCK);
-    impl_->thread = std::jthread([i = impl_.get()](const std::stop_token& stop) { i->run(stop); });
+    impl_->thread = jthread_start([i = impl_.get()](const std::stop_token& stop) { i->run(stop); });
 }
 
 KicadLink::~KicadLink() {

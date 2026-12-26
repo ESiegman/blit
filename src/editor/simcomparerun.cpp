@@ -30,6 +30,7 @@
 #include "regsource.hpp"
 #include "sha256.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -660,7 +661,7 @@ CompareRan compare_run(const CompareAsk& ask, const std::atomic<bool>* stop, con
     {
         std::vector<std::jthread> sides;
         for (const int i : {0, 1})
-            sides.emplace_back([&, i] {
+            sides.push_back(jthread_start([&, i] {
                 Side s;
                 s.spec = i ? ask.config.board : ask.config.simulator, s.board = i == 1;
                 ok[i] = record(p, &s, i ? &out.b : &out.a, &other[i], &why[i]);
@@ -671,7 +672,7 @@ CompareRan compare_run(const CompareAsk& ask, const std::atomic<bool>* stop, con
                     p.end = true;
                 }
                 --left;
-            });
+            }));
         while (left) {
             if (stop && *stop) p.end = true;
             std::this_thread::sleep_for(std::chrono::milliseconds(20));

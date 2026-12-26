@@ -17,6 +17,7 @@
 #include "picture.h"
 #include "picturestore.hpp"
 #include "render.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -54,7 +55,7 @@ bool inspect_read(const std::string& path, TextureData* out, std::string* why) {
 // values, and each channel's range (for one channel shown alone).
 std::shared_ptr<Inspect::Read> Inspect::start_read(const std::string& path) {
     auto read = std::make_shared<Read>();
-    std::thread([r = read, path] {
+    thread_start([r = read, path] {
         if (inspect_read(path, &r->t, &r->why)) {
             r->ok = true;
             const int n = r->t.channels;
@@ -182,7 +183,7 @@ bool Inspect::sync() {
 // the largest, how many pixels differ in any channel.
 void Inspect::diff() {
     diff_ = std::make_shared<Diff>();
-    std::thread([d = diff_, a = a_.data, b = b_.data, na = name_a_, nb = name_b_] {
+    thread_start([d = diff_, a = a_.data, b = b_.data, na = name_a_, nb = name_b_] {
         if (a->w != b->w || a->h != b->h || a->channels != b->channels) {
             auto size = [](const TextureData& t) { return std::to_string(t.w) + " × " + std::to_string(t.h) + " × " + std::to_string(t.channels); };
             d->why = na + " is " + size(*a) + " and " + nb + " " + size(*b) + ": not compared";
@@ -575,7 +576,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         const u64 t0 = now_ns();
         if (threads > 1) {
             std::vector<std::thread> pool;
-            for (size_t i = 1; i < threads; ++i) pool.emplace_back(work, i, threads);
+            for (size_t i = 1; i < threads; ++i) pool.push_back(thread_start(work, i, threads));
             work(0, threads);
             for (std::thread& th : pool) th.join();
         } else {

@@ -94,6 +94,7 @@ public:
     int lsp_wait_ms() const;
     void lsp_tick();
     void lsp_mouse(float x, float y);
+    void lsp_mouse_away(float x, float y);  // it has left the text, for there (a tab bar, a panel; -1, -1: the window)
     void goto_definition();
     void go_back();
     void lsp_typed(std::string_view text);

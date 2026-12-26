@@ -13,6 +13,7 @@
 #include "fsio.hpp"
 #include "paths.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -180,7 +181,7 @@ std::unique_ptr<BleHelper> BleHelper::connect(const BleHelperAt& at, const std::
     h->s_ = std::make_shared<Shared>();
     h->s_->pid = p.pid, h->s_->notify = std::move(notify);
     h->to_ = p.in;
-    h->reader_ = std::thread([s = h->s_, fd = p.out] {
+    h->reader_ = thread_start([s = h->s_, fd = p.out] {
         std::string buf;
         char chunk[4096];
         for (;;) {

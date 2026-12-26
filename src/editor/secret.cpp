@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "process.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -145,7 +146,7 @@ bool secret_get_soon(const std::string& key, std::string* value, std::string* wh
         std::shared_ptr<Look>& at = all.by_key[key];
         if (!at) {
             at = std::make_shared<Look>();
-            std::thread([key, look = at] {
+            thread_start([key, look = at] {
                 std::string got, whynot;
                 const bool found = secret_get(key, &got, &whynot);
                 {

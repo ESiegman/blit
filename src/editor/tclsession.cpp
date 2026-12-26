@@ -10,6 +10,7 @@
 
 #include "childlink.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -203,7 +204,7 @@ bool TclSession::start(const std::vector<std::string>& argv, const std::string& 
         if (std::string why; !l->child.start(spec, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
     }
     Link* raw = l.get();
-    l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    l->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
     link_->send(tcl_hello());
     return true;
@@ -300,7 +301,7 @@ void TclSession::stop() {
     if (!link_) return;
     std::shared_ptr<Link> l = std::move(link_);
     l->stopping = true;
-    std::thread([l] { l->end(); }).detach();
+    thread_start([l] { l->end(); }).detach();
 }
 
 }  // namespace blit

@@ -22,6 +22,7 @@
 #include "grid.hpp"
 #include "spell.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -46,7 +47,7 @@ struct SpellWork {
     std::jthread thread;  // (last: it ends before what it uses goes)
 
     SpellWork() {
-        thread = std::jthread([this] {
+        thread = jthread_start([this] {
             ready = spell_ready() ? 1 : 0;
             wake();
             for (;;) {
