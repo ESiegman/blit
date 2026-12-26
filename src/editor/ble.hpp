@@ -4,7 +4,7 @@
 // services and characteristics, their values as they are read and as they
 // notify, writes done and errors. Read here, apart from the tab that shows
 // it, so that what a device names itself and sends cannot do more than be
-// shown (fuzz/ble.cpp).
+// shown, each on a line (fuzz/ble.cpp).
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,7 +60,8 @@ struct BleLogLine {
 // `device`: its commands as calls, the helper's answers as replies, the
 // values it notifies as async messages, connecting, losing the device and
 // errors as notes. Characteristics are named as the device describes them,
-// else by the first 8 of their UUID.
-std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device);
+// else by the first 8 of their UUID: as `link` has them (the log is only the
+// last of the exchange, and may begin after they were said).
+std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device, const BleLink& link);
 
 }  // namespace blit

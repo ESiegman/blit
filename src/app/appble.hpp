@@ -3,6 +3,8 @@
 // parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <memory>
+
 #include "bufferaccess.hpp"
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
@@ -11,11 +13,13 @@
 
 namespace blit {
 
+class BleEnding;  // (bleending.hpp)
 struct BleHelperAt;
 
 class BleFeature {
 public:
     BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices);
+    ~BleFeature();
     void scan();
     void done();
     bool busy() const;
@@ -35,6 +39,7 @@ private:
     Status& status_;
     DeviceAccess& devices_;
     std::shared_ptr<BleUi> ui_;
+    std::unique_ptr<BleEnding> ending_;  // the device before, on its way
 };
 
 }  // namespace blit

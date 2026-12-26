@@ -61,6 +61,11 @@ struct RttElf {
 };
 RttElf rtt_elf(const Elf& elf);
 
+// Whether an RTT channel carries defmt's frames, by the board's rtt.defmt
+// ("on", "off", else what the ELF says): the one named "defmt", or an
+// unnamed channel 0 (a tool that names none, defmt-rtt built without a name).
+bool rtt_defmt(std::string_view mode, const RttElf& elf, int channel, std::string_view name);
+
 // A tab a board's tool serves: what it is, where blit reaches it.
 struct StreamPlan {
     std::string kind;   // "rtt", "semihosting", "swo"

@@ -126,7 +126,7 @@ DeviceId scpi_device(const ScpiAddress& a) {
     if (a.kind == ScpiAddress::kSerial) {
         d.ports.push_back(a.path);
     } else if (a.kind == ScpiAddress::kSocket) {
-        d.address = a.host + ":" + std::to_string(a.port);
+        d.address = scpi_host_port(a);
     } else if (a.kind == ScpiAddress::kDevice) {
         // (/sys/class/usbmisc/usbtmc0/device: the interface; the device is above it.)
         const std::string at = "/sys/class/usbmisc/" + leaf(a.path) + "/device/../";

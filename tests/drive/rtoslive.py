@@ -93,7 +93,9 @@ def test_freertos(t):
     t.check("the shares of the CPU", near(shares(b[0]), {"blink": 60.0, "uart": 30.0, "logger": 0.0, "IDLE": 10.0}, 3), {"blink": 60.0, "uart": 30.0, "logger": 0.0, "IDLE": 10.0})
     busy = re.search(r"CPU (\d+)% busy", b[0])
     t.check("the CPU's", "about 90" if busy and 87 <= int(busy.group(1)) <= 93 else b[0].split("|")[0], "about 90")
-    t.check("stacks and what they wait on", [p in b[0] for p in ("least 176 B of 256 B", "logger", "lock    mutex, held by blink", "heap_4: 632 B free of 1024 B")], [True] * 4)
+    # (Which task runs as it is read differs; only the least its stack ever had left is known of that one.)
+    t.check("stacks", [re.search(r"blink .* least 176 B (free )?of 256 B", b[0]) is not None, [r for r in b[0].split("|") if " running," in r and " B free, least" in r]], [True, []])
+    t.check("what they wait on", [p in b[0] for p in ("logger", "lock    mutex, held by blink", "heap_4: 632 B free of 1024 B")], [True] * 3)
     t.check("paused: read at the stop", got[4][0].split(" \u00b7 ")[0], "FreeRTOS at the last stop")
     t.check("the session over: as it was", got[5][0].split(" \u00b7 ")[0], "FreeRTOS at the last stop")
 

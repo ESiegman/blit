@@ -738,6 +738,32 @@ def test_not_installed(t):
 # ---------------------------------------------------------------- a board on another machine
 
 
+def test_asked_twice_and_stopped(t):
+    # What is made ready before RTT starts (its ELF read, on a worker; on
+    # another machine, fetched) is one for each board: asked for again
+    # meanwhile, one server is started; stopped meanwhile, none.
+    s = Suite(t)
+    try:
+        firmware(s)
+        there = t.path("there")
+        os.makedirs(there)
+        os.makedirs(t.path("run"), mode=0o700)
+        for f in (".profile", ".zprofile", ".bash_profile"):
+            t.write("there/" + f, 'PATH="%s:$PATH"\n' % s.b)
+        far = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "BLIT_AGENT_RUN": t.path("run"), "BLIT_AGENT_IDLE": "4"}
+        board(s, STLINK + ', "debug": "openocd", "rtt": { "port": %d }' % (BASE + 10))
+        for where, begin, env in (("here", "", {}), ("on another machine", "folder:ssh://box%s;remotewait;frame;boarddump;" % s.p, far)):
+            drive.wait_for(lambda: not any(listening(BASE + q) for q in (10, 11)), seconds=30)
+            s.run(begin + "command:Open the board's RTT;command:Open the board's RTT;rttwait:driver fw done;rttwait:RTT 1: defmt: open;settle", path=s.path, env=env)
+            t.check(where + ", asked for twice: OpenOCD started once", len(s.logged("^openocd").split(" ~ ")), 1)
+            got = s.run(begin + "command:Open the board's RTT;command:Stop the board's RTT server;settle;frame;rttdump", path=s.path, env=env, lines=20)
+            t.check(where + ", stopped while it was made ready: said, and nothing started", ("RTT server stopped" in got, got.split(" ~ ")[-1], s.logged("^openocd")), (True, "no rtt tab", ""))
+            got = s.run(begin + "command:Attach to the running board;command:Stop debugging;settle;frame;debugdump", path=s.path, env=env, lines=20)
+            t.check(where + ", its debug session too", ("The board's debug session is not started" in got, s.logged("^openocd")), (True, ""))
+    finally:
+        s.end()
+
+
 def test_board_on_another_machine(t):
     # The project on another machine (tests/fake-ssh.sh standing in for ssh:
     # the "other machine" is this one, in a home of its own): the tool runs

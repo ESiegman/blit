@@ -2,6 +2,7 @@
 // files from ngspice 45.2 on rc.cir and ac.cir), the transient one as a
 // VCD, the page: the operating point's values, the AC sweep's -3 dB point
 // (1 kOhm, 1 nF: 159.2 kHz), a transient's ranges.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -78,6 +79,33 @@ int main(int argc, char** argv) {
     check("a low-pass's -3 dB", has(row("v(low)"), "| 1 kHz |") || has(row("v(low)"), "| 1000 Hz |") ? "yes" : row("v(low)"), "yes");
     check("a high-pass's", has(row("v(high)"), "| -60.00 dB | 1 kHz |") || has(row("v(high)"), "| -60.00 dB | 1000 Hz |") ? "yes" : row("v(high)"), "yes");
     check("a band-pass's, both", has(row("v(band)"), "618") && has(row("v(band)"), " to 1.6") ? "yes" : row("v(band)"), "yes");
+
+    // A run that was stopped: a point half written, a number cut short, or
+    // the header still without its number of points.
+    const std::string whole = slurp(dir + "/rc.raw");
+    const auto cut = [&](const std::string& raw) {
+        const std::vector<SpicePlot> p = spice_raw(raw);
+        if (p.size() != 1) return std::to_string(p.size()) + " plots";
+        size_t least = p[0].vars.size();
+        for (const std::vector<double>& point : p[0].re) least = std::min(least, point.size());
+        const std::string page = spice_markdown(p, "rc.cir");  // (it must stand every one of them)
+        return std::to_string(p[0].re.size()) + " of " + std::to_string(p[0].said) + (least < p[0].vars.size() ? ", short" : "") + (p[0].cut ? ", cut" : "") + (has(page, "Cut off") ? ", said" : "") + (spice_vcd(p[0]).empty() ? ", no VCD" : "");
+    };
+    check("whole", cut(whole), "12 of 12");
+    check("cut in a point", cut(whole.substr(0, whole.rfind("\n\t2.468"))), "11 of 12, cut, said");
+    check("cut in a number", cut(whole.substr(0, whole.size() - 6)), "11 of 12, cut, said");
+    std::string endless = whole;
+    const size_t points = endless.find("No. Points: ");
+    endless.replace(points, endless.find('\n', points) - points, "No. Points: 0       ");
+    check("stopped before its header was written again", cut(endless), "12 of 0, cut, said");
+    check("cut before its points", cut(whole.substr(0, whole.find("Values:"))), "0 of 12, cut, said, no VCD");
+    std::string worst;
+    for (size_t n = 0; n < whole.size(); ++n)
+        if (const std::string c = cut(whole.substr(0, n)); has(c, "short") || (has(c, " of ") && !has(c, "cut, said"))) worst = std::to_string(n) + ": " + c;
+    check("cut anywhere", worst, "");
+    // Another plot after one that was cut (its last point half there).
+    const std::vector<SpicePlot> after = spice_raw(whole.substr(0, whole.rfind("\n\t2.468") + 1) + slurp(dir + "/ac.raw"));
+    check("the plots after a cut one", std::to_string(after.size()) + " " + (after.size() == 3 ? std::to_string(after[0].re.size()) + " " + std::to_string(after[1].re.size()) + " " + after[2].name : ""), "3 11 16 Operating Point");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("spice: all passed\n");

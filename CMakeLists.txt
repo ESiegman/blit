@@ -776,6 +776,12 @@ if(BLIT_DEV)
   add_executable(blit_pump_test tests/pump_test.cpp)
   target_link_libraries(blit_pump_test PRIVATE blit_agentcore)
   add_test(NAME pump COMMAND blit_pump_test)
+  # A serial port whose new speed is refused keeps the one it had (tests/serialspeed_test.cpp).
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(blit_serialspeed_test tests/serialspeed_test.cpp)
+    target_link_libraries(blit_serialspeed_test PRIVATE blit_agentcore)
+    add_test(NAME serialspeed COMMAND blit_serialspeed_test)
+  endif()
 
   # Where a repository is cloned from and to, from what was typed (tests/gitclone_test.cpp).
   add_executable(blit_gitclone_test tests/gitclone_test.cpp src/editor/gitclone.cpp)
@@ -1766,6 +1772,10 @@ if(BLIT_DEV)
   add_executable(blit_boardtools_test tests/boardtools_test.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
   target_link_libraries(blit_boardtools_test PRIVATE blit_core)
   add_test(NAME boardtools COMMAND blit_boardtools_test)
+  # Which of a board's RTT channels carry defmt (tests/rttplan_test.cpp).
+  add_executable(blit_rttplan_test tests/rttplan_test.cpp src/editor/rtt.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_rttplan_test PRIVATE blit_core)
+  add_test(NAME rttplan COMMAND blit_rttplan_test)
   add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
   target_link_libraries(blit_hwtests_test PRIVATE blit_lsp blit_core)
   add_test(NAME hwtestfiles COMMAND blit_hwtests_test)

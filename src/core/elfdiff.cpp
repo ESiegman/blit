@@ -69,12 +69,20 @@ std::map<std::string, Sect> sections_of(const Elf& e) {
 }
 
 [[gnu::format(printf, 2, 3)]] void line(std::string* out, const char* fmt, ...) {
-    char buf[1024];
-    va_list ap;
+    // (Twice: once for its length. A symbol's name has none: a C++ template's
+    // is often over a thousand bytes, and the sizes come after it.)
+    va_list ap, again;
     va_start(ap, fmt);
-    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_copy(again, ap);
+    const int n = std::vsnprintf(nullptr, 0, fmt, ap);
     va_end(ap);
-    *out += buf;
+    if (n > 0) {
+        const size_t at = out->size();
+        out->resize(at + static_cast<size_t>(n) + 1);  // (its zero too, then the line's end in its place)
+        std::vsnprintf(out->data() + at, static_cast<size_t>(n) + 1, fmt, again);
+        out->pop_back();
+    }
+    va_end(again);
     *out += '\n';
 }
 

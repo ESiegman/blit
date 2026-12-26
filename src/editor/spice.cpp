@@ -3,9 +3,11 @@
 #include "strutil.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace blit {
 
@@ -34,74 +36,120 @@ bool spice_path(std::string_view p) {
     return false;
 }
 
+namespace {
+
+// A text's lines, one by one (a raw file has a line a value: a list of them
+// all would be as big as the file again).
+struct Lines {
+    std::string_view text;
+    size_t at = 0;
+    // The next line, trimmed; false at the end. `whole`: its newline is there.
+    bool next(std::string_view* line, bool* whole = nullptr) {
+        if (at >= text.size()) return false;
+        const size_t nl = text.find('\n', at), end = std::min(nl, text.size());
+        *line = trim(text.substr(at, end - at));
+        if (whole) *whole = nl != std::string_view::npos;
+        at = nl == std::string_view::npos ? text.size() : nl + 1;
+        return true;
+    }
+};
+
+// "1.25e+00", "1.0e+03,-2.5e-01" (a complex one).
+bool value_of(std::string_view v, double* re, double* im) {
+    char b[96];
+    if (v.empty() || v.size() >= sizeof b) return false;
+    std::memcpy(b, v.data(), v.size());
+    b[v.size()] = 0;
+    char* end = b;
+    *re = std::strtod(b, &end), *im = 0;
+    if (end == b) return false;
+    if (*end != ',') return *end == 0;
+    const char* const from = end + 1;
+    *im = std::strtod(from, &end);
+    return end != from && *end == 0;
+}
+
+// Each point: its number, then a value a line (the first on its number's
+// line). A run that was stopped, or a file cut off, ends anywhere: a point
+// that is not whole is left out, and what is no point is left to be read.
+void read_points(Lines& lines, SpicePlot* p) {
+    const size_t vars = p->vars.size();
+    std::vector<double> re, im;
+    while (vars && (!p->said || p->re.size() < p->said)) {
+        const size_t from = lines.at;
+        re.clear(), im.clear();
+        std::string_view l;
+        bool whole = false;
+        while (re.size() < vars && lines.next(&l, &whole) && whole) {
+            if (re.empty()) {
+                const size_t sep = std::min(l.find_first_of(" \t"), l.size());
+                size_t number = 0;
+                const auto [end, ec] = std::from_chars(l.data(), l.data() + sep, number);
+                if (ec != std::errc() || end != l.data() + sep || number != p->re.size()) break;
+                l = trim(l.substr(sep));
+            }
+            double r = 0, i = 0;
+            if (!value_of(l, &r, &i)) break;
+            re.push_back(r), im.push_back(i);
+        }
+        if (re.size() < vars) {
+            lines.at = from;
+            break;
+        }
+        p->re.push_back(re);
+        if (p->complex) p->im.push_back(im);
+    }
+    p->cut = p->re.size() != p->said;
+}
+
+}  // namespace
+
 std::vector<SpicePlot> spice_raw(std::string_view text) {
     std::vector<SpicePlot> out;
-    std::vector<std::string_view> lines;
-    for (size_t at = 0; at <= text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        lines.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
+    Lines lines{text};
     std::string title;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        const std::string_view l = trim(lines[i]);
+    for (std::string_view l; lines.next(&l);) {
         if (l.starts_with("Title:")) title = std::string(trim(l.substr(6)));
         if (!l.starts_with("Plotname:")) continue;
         SpicePlot p;
         p.title = title, p.name = std::string(trim(l.substr(9)));
-        size_t nvars = 0, npoints = 0;
-        for (++i; i < lines.size(); ++i) {
-            const std::string_view h = trim(lines[i]);
+        size_t nvars = 0;
+        bool values = false;
+        const auto count = [](std::string_view n) { return static_cast<size_t>(std::strtoul(std::string(trim(n)).c_str(), nullptr, 10)); };
+        std::string_view h;
+        for (size_t before = lines.at; !values && lines.next(&h); before = lines.at) {
             if (h.starts_with("Flags:")) p.complex = h.find("complex") != std::string_view::npos;
-            else if (h.starts_with("No. Variables:")) nvars = std::strtoul(std::string(trim(h.substr(14))).c_str(), nullptr, 10);
-            else if (h.starts_with("No. Points:")) npoints = std::strtoul(std::string(trim(h.substr(11))).c_str(), nullptr, 10);
+            else if (h.starts_with("No. Variables:")) nvars = count(h.substr(14));
+            else if (h.starts_with("No. Points:")) p.said = count(h.substr(11));
             else if (h.starts_with("Variables:")) {
-                for (size_t k = 0; k < nvars && i + 1 < lines.size(); ++k) {
-                    const std::string_view v = trim(lines[++i]);
+                std::string_view v;
+                for (size_t k = 0; k < nvars && lines.next(&v); ++k) {
                     // "0	time	time" (and "grid=3" after, at times)
-                    std::vector<std::string> w;
-                    size_t s = 0;
-                    while (s < v.size()) {
-                        while (s < v.size() && (v[s] == ' ' || v[s] == '\t')) ++s;
-                        const size_t e = std::min(v.find_first_of(" \t", s), v.size());
-                        if (e > s) w.emplace_back(v.substr(s, e - s));
-                        s = e;
-                    }
+                    const std::vector<std::string_view> w = str_words(v);
                     if (w.size() >= 3) p.vars.emplace_back(w[1], w[2]);
                 }
             } else if (h.starts_with("Values:")) {
-                // Each point: its number, then a value a line (the first on its number's line).
-                std::vector<double> re, im;
-                auto take = [&](std::string_view v) {
-                    v = trim(v);
-                    const size_t comma = v.find(',');
-                    re.push_back(std::strtod(std::string(v.substr(0, comma)).c_str(), nullptr));
-                    im.push_back(comma == std::string_view::npos ? 0 : std::strtod(std::string(v.substr(comma + 1)).c_str(), nullptr));
-                };
-                for (size_t pt = 0; pt < npoints && i + 1 < lines.size(); ++pt) {
-                    re.clear(), im.clear();
-                    std::string_view first = trim(lines[++i]);
-                    const size_t sep = first.find_first_of(" \t");
-                    if (sep == std::string_view::npos) break;
-                    take(first.substr(sep));
-                    while (re.size() < p.vars.size() && i + 1 < lines.size()) take(lines[++i]);
-                    p.re.push_back(re);
-                    if (p.complex) p.im.push_back(im);
-                }
-                break;
+                values = true;
+                read_points(lines, &p);
             } else if (h.starts_with("Plotname:")) {
-                --i;
+                lines.at = before;
                 break;
             }
         }
+        if (!values) p.cut = true;
         out.push_back(std::move(p));
     }
     return out;
 }
 
+std::string spice_cut_words(const SpicePlot& p) {
+    if (!p.cut) return {};
+    if (!p.said) return std::to_string(p.re.size()) + " points were written before the run ended";
+    return std::to_string(p.re.size()) + " of " + std::to_string(p.said) + " points";
+}
+
 std::string spice_vcd(const SpicePlot& p) {
-    if (p.vars.empty() || p.vars[0].second != "time" || p.complex) return {};
+    if (p.vars.empty() || p.vars[0].second != "time" || p.complex || p.re.empty()) return {};
     std::string v = "$comment " + p.title + ", " + p.name + " (ngspice) $end\n$timescale 1fs $end\n";
     auto id = [](size_t k) {
         std::string s;
@@ -153,6 +201,7 @@ std::string spice_markdown(const std::vector<SpicePlot>& plots, const std::strin
     if (!plots.front().title.empty()) md += plots.front().title + "\n";
     for (const SpicePlot& p : plots) {
         md += "\n## " + p.name + "\n\n";
+        if (p.cut) md += "**Cut off:** " + spice_cut_words(p) + ".\n\n";
         if (p.re.empty()) {
             md += "No points.\n";
             continue;

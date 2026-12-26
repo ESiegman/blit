@@ -184,6 +184,13 @@ int main() {
         std::swap(s1[0].bytes, s1.back().bytes), std::swap(s2[0].bytes, s2.back().bytes);
         out = lines(make_elf(s1, y1), make_elf(s2, y1));
         check("sections of one name, in the table", has(out, "  .text                                      68          72  +4\n"), out);
+        // A name longer than any buffer (a template's): whole, its sizes after it.
+        const std::string endless(3000, 't');
+        std::vector<Sym> n1 = y1, n2 = y1;
+        n1[3].name = n2[3].name = endless, n2[3].size = 12;
+        diff(make_elf(secs, n1), make_elf(secs, n2), &out);
+        const size_t name_at = out.find(endless);
+        check("a name of 3000 bytes keeps its sizes", name_at != std::string::npos && out.substr(name_at, out.find('\n', name_at) - name_at).find("8 -> 12") != std::string::npos, out);
         const std::string deep(40, 'd');
         y2[3].name = deep;
         out = lines(a, make_elf(secs, y2));

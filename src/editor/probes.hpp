@@ -110,6 +110,10 @@ std::string probe_location(const Board& b, const std::vector<UsbDevice>& devices
 // b->probe_location, for OpenOCD (openocd_adapter) and dfu-util; an
 // ST-LINK V2's serial number as it is now into b->probe, for probe-rs.
 void probe_locate(Board* b, const std::string& root);
+// Whether that looks at the devices at all: another probe is known by its
+// own serial number. (On another machine the listing is waited for: a
+// worker's, probe_located in deviceaccess.hpp.)
+bool probe_moves(const Board& b);
 
 
 // The configuration named `config` in a .blit/run.json's text with its

@@ -13,6 +13,8 @@
 #include <utility>
 
 #include "devicedesk.hpp"
+#include "probes.hpp"
+#include "remote.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 
@@ -41,6 +43,20 @@ inline void device_run(DeviceAccess& access, TaskRunner& tasks, Status& status, 
             desk.give_back(loan, st == 0 || after == DeviceAfter::kAsWas ? after : DeviceAfter::kUnknown);
             if (ended) ended(st);
         });
+    });
+}
+
+// A board with its probe where it is plugged in now (probe_locate,
+// probes.hpp), then `go`: at once here, where listing the USB devices takes
+// no time; on another machine, which the listing waits for, on a worker.
+inline void probe_located(TaskRunner& tasks, Board board, const std::string& root, std::function<void(const Board&)> go) {
+    if (!is_remote(root) || !probe_moves(board)) {
+        probe_locate(&board, root);
+        return go(board);
+    }
+    tasks.job([board = std::move(board), root, go = std::move(go)](std::stop_token) mutable -> std::function<void()> {
+        probe_locate(&board, root);
+        return [board = std::move(board), go = std::move(go)] { go(board); };
     });
 }
 

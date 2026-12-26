@@ -60,17 +60,37 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
     ppk = PPK2_API(port, timeout=1, write_timeout=1, exclusive=True)
     ppk.get_modifiers()
-    if a.mode == "source":
-        ppk.use_source_meter()
-        ppk.set_source_voltage(a.mv)
-        ppk.toggle_DUT_power("ON")
-    else:
-        ppk.use_ampere_meter()
-        ppk.set_source_voltage(a.mv)  # (the board's own voltage: what the PPK2's calibration takes)
+    # (Whatever goes wrong from here on, a file that cannot be written or the
+    # PPK2 itself: it stops measuring, and powering the board.)
+    n = [0]  # samples so far
+    say = sys.stderr if a.out == "-" else sys.stdout
+    try:
+        if a.mode == "source":
+            ppk.use_source_meter()
+            ppk.set_source_voltage(a.mv)
+            ppk.toggle_DUT_power("ON")
+        else:
+            ppk.use_ampere_meter()
+            ppk.set_source_voltage(a.mv)  # (the board's own voltage: what the PPK2's calibration takes)
+        record(ppk, a, port, stop, say, n)
+    finally:
+        try:
+            ppk.stop_measuring()
+        except Exception as e:
+            print("the PPK2 was not told to stop: %s" % e, file=sys.stderr, flush=True)
+        if a.mode == "source":
+            try:
+                ppk.toggle_DUT_power("OFF")
+            except Exception as e:
+                print("the PPK2 may still power the board: %s" % e, file=sys.stderr, flush=True)
+    print("stopped after %.1f s" % (n[0] / (KHZ * 1000.0)), file=say, flush=True)
+    return 0
+
+
+def record(ppk, a, port, stop, say, taken):
     per = max(1, KHZ * 1000 // max(1, a.rate))  # samples a bin
     us_per = 1000 // KHZ  # us a sample
     out = sys.stdout if a.out == "-" else open(a.out, "w")
-    say = sys.stderr if a.out == "-" else sys.stdout
     ppk.start_measuring()
     # (When its first sample was by the wall clock: blit's time bus lines the
     # recording up with the serial and RTT logs by it, timebus.hpp.)
@@ -82,7 +102,7 @@ def main():
     out.write("$upscope $end\n$enddefinitions $end\n")
     out.flush()
     print("recording %s, %s at %d mV" % (port, "source meter" if a.mode == "source" else "ampere meter", a.mv), file=say, flush=True)
-    n = 0  # samples so far
+    n = 0
     acc, lo, hi, count = 0.0, None, None, 0
     bits_was = None
     started = time.monotonic()
@@ -115,6 +135,7 @@ def main():
                     lines.append("r%r b" % lo)
                     lines.append("r%r c" % hi)
                     acc, lo, hi, count = 0.0, None, None, 0
+            taken[0] = n
             if lines:
                 out.write("\n".join(lines) + "\n")
                 out.flush()
@@ -123,16 +144,8 @@ def main():
                 told = now
                 print("%.1f s" % (n / (KHZ * 1000.0)), file=say, flush=True)
     finally:
-        try:
-            ppk.stop_measuring()
-            if a.mode == "source":
-                ppk.toggle_DUT_power("OFF")
-        except Exception:
-            pass
         if out is not sys.stdout:
             out.close()
-    print("stopped after %.1f s" % (n / (KHZ * 1000.0)), file=say, flush=True)
-    return 0
 
 
 if __name__ == "__main__":

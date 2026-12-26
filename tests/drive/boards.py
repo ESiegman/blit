@@ -388,7 +388,7 @@ def test_rtos(t):
             "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
             "|Tasks"
             "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
-            "|  blink   running, priority 2 \u00b7 stack 216 B free, least 176 B of 256 B"
+            "|  blink   running, priority 2 \u00b7 stack least 176 B free of 256 B"
             "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
             "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
             "|Queues, semaphores and mutexes"

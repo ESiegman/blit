@@ -60,6 +60,7 @@ struct RtosLayout {
     std::map<std::string, RtosField, std::less<>> symbols;
     std::vector<RtosObject> objects;
     u32 ptr = 4;
+    std::string arch;  // the processor, as gdb names it ("armv7e-m", "riscv:rv32", "xtensa"; "" not said)
     // gdb's answer to rtos_layout_command; false if it holds no layout lines.
     bool read(std::string_view text);
     const RtosField* field(std::string_view type, std::string_view name) const;
@@ -148,6 +149,7 @@ struct RtosView {
     std::string why;     // (no kernel found: why)
     std::vector<RtosTask> tasks;
     std::vector<RtosQueue> queues;
+    std::string where_why;  // (why no task has its `at`)
     bool registry = false;  // (the queue registry is in this build)
     i64 tick = -1, scheduler = -1;
     std::vector<u64> current;  // (the running task on each core: 0 none)
@@ -225,12 +227,21 @@ private:
 // switch. Names as gdb's ("r4", "sp", "pc"); false when the bytes do not
 // hold such a frame.
 bool cortex_m_saved(std::string_view bytes, u64 top, std::vector<std::pair<std::string, u64>>* regs);
+// The same of FreeRTOS's port to whichever processor the layout names:
+// Cortex-M, RISC-V (FreeRTOS's own port, 32 and 64 bits, and ESP-IDF's) or
+// ESP-IDF's Xtensa ("pc", "a0", "a1" alone: pc 0 where a0 is a return
+// address to begin at). `bytes`: rtos_saved_bytes read from `top`.
+u32 rtos_saved_bytes(const RtosLayout& layout);
+bool rtos_saved(const RtosLayout& layout, std::string_view bytes, u64 top, std::vector<std::pair<std::string, u64>>* regs);
+// Why no task's place can be read of this kernel on this processor ("" it can).
+std::string rtos_where_why(const RtosLayout& layout, std::string_view kernel);
 // The gdb command (one line: Python) that unwinds each of those tasks
 // (tcb, its registers): the core's registers set to the task's, its frames
 // read (those in a function the debug information knows, up to the first
-// that is not), then the core's put back, whatever happens. Each a line,
-// "W TCB DEPTH FUNCTION FILE:LINE"; nothing on a core that is not an Arm.
-std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks);
+// that is not), then the core's put back, whatever happens. On an Xtensa
+// no register is set: the frames are followed through the stack. Each a
+// line, "W TCB DEPTH", the function and FILE:LINE, tabs between the three.
+std::string rtos_where_command(const RtosLayout& layout, const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks);
 // Its answer: each task's frames in a line, by its TCB.
 std::map<u64, std::string> rtos_where_read(std::string_view out);
 
