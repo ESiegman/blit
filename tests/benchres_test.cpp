@@ -3,8 +3,12 @@
 // suite writes, and two runs compared where one lacks what the other has.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 #include "benchres.hpp"
 
@@ -54,6 +58,26 @@ static const std::string kRan = R"("iterations": 10, "real_time": 100.0, "cpu_ti
 static const std::string kError = R"("error_occurred": true, "error_message": "no input", "iterations": 0, "real_time": 0.0, "cpu_time": 0.0, "time_unit": "ns")";
 static const std::string kSkipped = R"("skipped": true, "skip_message": "no GPU", "iterations": 0, "real_time": 0.0, "cpu_time": 0.0, "time_unit": "ns")";
 
+// What git bisect is told (BASE against what the command writes): its exit status.
+static std::string bisected(const std::string& base, const std::string& now) {
+    const char* const tmp = std::getenv("TMPDIR");
+    const std::string at = std::string(tmp ? tmp : "/tmp") + "/benchres-" + std::to_string(::getpid());
+    const std::string files[4] = {at + "-base.json", at + "-new.json", at + "-results.json", "cp"};
+    std::ofstream(files[0]) << base;
+    std::ofstream(files[1]) << now;
+    std::string words[7] = {"blit", "--bisect-bench", files[0], files[2], files[3], files[1], files[2]};
+    char* argv[7];
+    for (size_t i = 0; i < 7; ++i) argv[i] = words[i].data();
+    const int status = bench_bisect(7, argv);
+    for (size_t i = 0; i < 3; ++i) std::remove(files[i].c_str());
+    return std::to_string(status);
+}
+
+static void bisects() {
+    check("the same benchmark, as fast: good", bisected(google(one("BM_a", kRan)), google(one("BM_a", kRan))), "0");
+    check("no benchmark in both (renamed): skipped, not good", bisected(google(one("BM_a", kRan)), google(one("BM_b", kRan))), "125");
+}
+
 static void googles() {
     check("one that failed", flat(google(one("BM_a", kRan) + "," + one("BM_b", kError))), "BM_a 100 ns (1 failed: BM_b)");
     check("one skipped", flat(google(one("BM_a", kRan) + "," + one("BM_c", kSkipped))), "BM_a 100 ns");
@@ -82,6 +106,7 @@ static void own() {
 
 int main() {
     googles();
+    bisects();
     own();
     if (!failed) std::puts("benchres_test: ok");
     return failed ? 1 : 0;

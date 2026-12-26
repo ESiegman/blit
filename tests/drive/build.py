@@ -1437,6 +1437,21 @@ def test_trust_before_the_build_first(t):
     t.check("the build before the tests: the folder's trust asked first", "nothing asked\n" in got and "Trust %s?" % P in got and "It runs:\n\necho built-by-it" in got, True)
 
 
+def test_vcpkgs_toolchain_and_a_folder_with_a_space(t):
+    # vcpkg's toolchain goes after the build folder's name, not into it.
+    setup(t)
+    R = t.path("vq")
+    t.write("vq/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(x NONE)\n")
+    t.write("vq/vcpkg.json", '{"name": "vq"}\n')
+    t.write("vq/build it/CMakeCache.txt", "")
+    t.write("vq/build it/Makefile", "")
+    t.write("bin/cmake", '#!/bin/sh\nprintf "[%s]" "$@" >>"' + t.path("cmake.txt") + '"\n', 0o755)
+    run(t, R, "buildrun:Configure (build it);buildwait", env={"PATH": t.path("bin") + ":" + os.environ["PATH"], "VCPKG_ROOT": "/vcpkg"})
+    with open(t.path("cmake.txt")) as f:
+        got = f.read()
+    t.check("the folder whole, the toolchain after it", "[-S][.][-B][build it][-DCMAKE_TOOLCHAIN_FILE=/vcpkg/scripts/buildsystems/vcpkg.cmake]" in got or got, True)
+
+
 def test_vcpkg_state_and_chain_loading(t):
     # vcpkg's state: what vcpkg.json asks for beside what each build folder
     # has installed, by triplet; a cross preset's toolchain chain-loaded by

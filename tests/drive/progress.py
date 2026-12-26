@@ -772,7 +772,7 @@ def test_the_tasks_row_as_the_build_tab_fits_it(t):
 def test_output_that_is_no_engines(t):
     # Output that is no engine's leaves the button and the row as they were.
     setup(t)
-    plain = t.write("plain.txt", "Erasing the old build folder\nDone\nWriting at the end: 50%\nOK\n")
+    plain = t.write("plain.txt", "Erasing the old build folder\nDone\nWriting at the end: 50%\nWrote 4096 bytes to a.bin\nverified 12 bytes in 1s\nOK\n")
     t.write("bin/plain", '#!/bin/sh\ncat "%s"\n' % plain, 0o755)
     t.check(
         "lines that are no engine's",

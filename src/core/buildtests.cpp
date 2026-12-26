@@ -202,7 +202,7 @@ void BuildScan::tests_counted(u32 passed, u32 failed, u32 skipped) {
 
 void BuildScan::test_result(std::string_view framework, std::string_view name, u8 result, std::string_view message) {
     if (name.empty() || results_.size() >= 10000) return;
-    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600)), {}, 0, 0});
+    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600)), {}, 0, 0, {}, ctest_dir_});
 }
 
 // A failure's place: what its framework says under it is read to the
@@ -329,6 +329,11 @@ bool BuildScan::test_line(std::string_view text) {
             }
             break;
         case 'T':
+            if (text.starts_with("Test project /")) {  // CTest's first line
+                ctest_dir_ = std::string(trim(text.substr(13)));
+                return true;
+            }
+            if (text.starts_with("Total Test time (real) = ")) ctest_dir_.clear();  // (and its last)
             if (text.starts_with("TEST CASE:  ")) {  // doctest's, under its place
                 test_case("doctest", trim(text.substr(11)));
                 return true;

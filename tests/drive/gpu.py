@@ -185,7 +185,8 @@ def test_a_run_with_the_debug_agent(t):
             '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
     t.write("proj/hang", HANG, mode=0o755)
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm", "ROCM_PATH": "%s/rocm" } },\n' % p +
-            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" } ] }\n')
+            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" }, { "name": "own", "program": "own", "env": { "ROCM_DEBUG_AGENT_OPTIONS": "--all --output=%s/mine.txt" } } ] }\n' % p)
+    t.write("proj/own", "#!/bin/sh\necho here\nexec sleep 60\n", mode=0o755)
     env = {"HSA_TOOLS_LIB": None}  # (ROCM_PATH the environment's: a login shell's profile may set its own, as Arch's ROCm does)
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:3", env=env)
@@ -203,6 +204,9 @@ def test_a_run_with_the_debug_agent(t):
     # process's maps say the agent is loaded: Linux's /proc.)
     got = t.once(choose + ";command:Dump the GPU's waves;settle;frame", env=env)
     t.check("not running: said", [l for l in got if l.startswith("blit: ")][-1:], ["blit: The program is not running: Run it first, in ROCm's environment"])
+    got = t.once(choose + ";key:Return;frame;buildrun:own;key:cmd+alt+Down;termwait:here;key:cmd+alt+Up;command:Dump the GPU's waves;settle;frame", env=env)
+    t.check("a run with its own agent's options, not the preset's: what is needed said", [l for l in got if l.startswith("blit: ")][-1:],
+            ['blit: A running program\'s waves are dumped only under the Build tab\'s environment "capture": "rocm": this run has a ROCM_DEBUG_AGENT_OPTIONS of its own'])
     if t.mac:
         return t.skip("Dump the GPU's waves: /proc is Linux's")
     got = t.once(choose + ";buildrun:hang;key:cmd+alt+Down;termwait:hanging;key:cmd+alt+Up;command:Dump the GPU's waves;problemswait:MEMORY_VIOLATION;problemsdump", env=env)

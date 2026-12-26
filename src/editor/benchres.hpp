@@ -55,9 +55,9 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
 // have benchmark results decide (appgit.cpp's "Bisect run…"). RESULTS is
 // taken away, COMMAND run, and what it wrote compared with BASE: 1 (bad)
 // where any benchmark is slower beyond the noise, 0 (good) where none is,
-// 125 (skip) where the command failed or wrote nothing readable, or where a
-// benchmark of the base's failed and none is slower. Said on
-// the standard output, for git's.
+// 125 (skip) where the command failed or wrote nothing readable, where a
+// benchmark of the base's failed and none is slower, or where no benchmark
+// is in both. Said on the standard output, for git's.
 int bench_bisect(int argc, char** argv);
 
 // The Mann-Whitney U test's two-sided p for two samples (normal approximation, ties corrected).

@@ -687,6 +687,17 @@ void finish(FileCoverage& c) {
 
 }  // namespace
 
+void merge_coverage(FileCoverage* into, FileCoverage&& more) {
+    if (into->hit.empty() && into->missed.empty()) return *into = std::move(more), void();
+    std::set<u32> hit(into->hit.begin(), into->hit.end()), missed(into->missed.begin(), into->missed.end());
+    hit.insert(more.hit.begin(), more.hit.end());
+    for (const u32 n : more.missed) missed.insert(n);
+    std::erase_if(missed, [&](u32 n) { return hit.contains(n); });
+    into->hit.assign(hit.begin(), hit.end());
+    into->missed.assign(missed.begin(), missed.end());
+    finish(*into);
+}
+
 std::vector<std::pair<std::string, FileCoverage>> parse_gcov_json(std::string_view text, const std::string& dir) {
     std::vector<std::pair<std::string, FileCoverage>> out;
     auto file_of = [&](const std::string& path) -> FileCoverage& {

@@ -78,6 +78,14 @@ struct Look {
     }
 };
 
+// Where the word that starts at `at` in a command of sh_word's ends: a
+// quoted one whole, its spaces too.
+size_t word_end(std::string_view cmd, size_t at) {
+    for (bool quoted = false; at < cmd.size() && (quoted || cmd[at] != ' '); ++at)
+        if (cmd[at] == '\'') quoted = !quoted;
+    return at;
+}
+
 // ---------------------------------------------------------------- CMake
 
 // A preset kind's lists, both files' (either file's presets may name, and
@@ -247,9 +255,7 @@ void cmake(Look& c) {
     if (c.file("vcpkg.json"))
         for (BuildTask& t : c.out)
             if (t.system == "CMake" && t.cmd.find("cmake -S . -B ") != std::string::npos && t.cmd.find("CMAKE_TOOLCHAIN_FILE") == std::string::npos) {
-                const size_t at = t.cmd.find("cmake -S . -B ") + 14;
-                const size_t end = std::min(t.cmd.find(' ', at), t.cmd.size());
-                t.cmd.insert(end, " ${VCPKG_ROOT:+\"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake\"}");
+                t.cmd.insert(word_end(t.cmd, t.cmd.find("cmake -S . -B ") + 14), " ${VCPKG_ROOT:+\"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake\"}");
             }
     // Conan's dependencies: installed (for the build type chosen, as the
     // Build button's menu has it), its toolchain and presets beside the
@@ -479,6 +485,9 @@ void python(Look& c) {
     if (tests) c.add("Test", py + " -m pytest", runs.empty() && !(first_script && !venv.empty()));
     if (project) c.add("Install (editable)", py + " -m pip install -e .", runs.empty() && !tests);
     if (c.file("requirements.txt")) c.add("Install requirements", py + " -m pip install -r requirements.txt", runs.empty() && !tests && !project);
+    // (Till the project's Python is known: conda's, Poetry's, pixi's or the one chosen is put in as it is run.)
+    for (BuildTask& t : c.out)
+        if (t.system == c.system && t.cmd.starts_with(t.cmd.starts_with(env) ? env + py + " " : py + " ")) t.python = py;
 }
 
 
@@ -592,6 +601,7 @@ void loose(Look& c) {
     if (!any) return;
     c.add("Run the file", "${file}", c.out.empty());
     c.out.back().choices = std::move(files);
+    c.out.back().python = a.python.empty() ? "python3" : a.python;  // (a .py file's)
 }
 
 struct System {
@@ -1276,10 +1286,26 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     }
 }
 
-std::string gpu_dump_of(std::string_view cmd) {
+std::string with_python(const std::string& cmd, const std::string& was, const std::string& now) {
+    for (size_t at = 0; at < cmd.size();) {
+        const size_t end = word_end(cmd, at);
+        const std::string_view word = std::string_view(cmd).substr(at, end - at);
+        if (word == was) return cmd.substr(0, at) + now + cmd.substr(end);
+        if (word.find('=') == std::string_view::npos) break;  // (past the variables: another program)
+        at = end + 1;
+    }
+    return cmd;
+}
+
+std::string gpu_dump_of(std::string_view cmd, bool* preset) {
+    if (preset) *preset = false;
     const std::vector<std::string> words = sh_words(cmd);
+    // (The preset's: its script says --output itself, over one's own.)
+    if (const auto at = std::ranges::find(words, kGpuDumpWord); at != words.end() && at + 1 != words.end()) {
+        if (preset) *preset = true;
+        return at[1];
+    }
     for (size_t i = 0; i < words.size(); ++i) {
-        if (words[i] == kGpuDumpWord && i + 1 < words.size()) return words[i + 1];
         // (Or one's own: ROCM_DEBUG_AGENT_OPTIONS's --output=FILE, from where it runs.)
         if (words[i].starts_with("ROCM_DEBUG_AGENT_OPTIONS=")) {
             const std::vector<std::string> opts = command_words(std::string_view(words[i]).substr(25));
@@ -1295,10 +1321,8 @@ std::string build_from_nothing(const std::string& root, const BuildTask& t) {
     const auto after = [&](std::string_view what) -> std::string {
         const size_t at = t.cmd.find(what);
         if (at == std::string::npos) return {};
-        size_t e = at + what.size();
-        for (bool quoted = false; e < t.cmd.size() && (quoted || t.cmd[e] != ' '); ++e)
-            if (t.cmd[e] == '\'') quoted = !quoted;
-        return t.cmd.substr(at + what.size(), e - at - what.size());
+        const size_t from = at + what.size();
+        return t.cmd.substr(from, word_end(t.cmd, from) - from);
     };
     if (t.config) return t.cmd;
     if (t.system == "CMake") {

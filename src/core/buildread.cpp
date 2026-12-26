@@ -222,8 +222,8 @@ void read_gcc(const json::Value root, const Where& w, std::vector<BuildProblem>*
     }
 }
 
-// The JSON values one after another in text, each starting a line (what
-// is between them is left out).
+// The JSON values one after another in text, each starting a line (views
+// of it: what is between them is the caller's to find).
 std::vector<std::string_view> json_values(std::string_view text) {
     std::vector<std::string_view> out;
     for (size_t i = 0; i < text.size();) {
@@ -324,6 +324,7 @@ bool read_problems(std::string_view text, const std::string& path, const std::fu
         if (!gunzip(text, &unpacked, 2ull << 30, kind)) return false;
         text = unpacked;
     }
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);  // (a byte order mark, as Windows' tools write)
     const Where w = where_of(path);
     // macOS's crash report.
     if (path.ends_with(".ips") && read_ips(text, exists, out)) {
@@ -356,22 +357,38 @@ bool read_problems(std::string_view text, const std::string& path, const std::fu
     // compiled, one after another, make's lines between them).
     json::Doc doc;
     const bool whole = (c == '{' || c == '[') && doc.parse(std::string(text));
-    bool any = false;
-    auto take = [&](const json::Value root) {
+    const auto take = [&](const json::Value root) {
         if (root.is_object() && root["runs"].is_array()) {
             read_sarif(root, w, exists, out);
             *kind = "SARIF";
-            any = true;
-        } else if (root.is_array() && (root.at(0)["kind"].is_string() || (whole && root.size() == 0))) {
-            read_gcc(root, w, out);
-            *kind = "GCC's JSON";
+            return true;
+        }
+        if (!root.is_array() || !(root.at(0)["kind"].is_string() || (whole && root.size() == 0))) return false;
+        read_gcc(root, w, out);
+        *kind = "GCC's JSON";
+        return true;
+    };
+    bool any = whole && take(doc.root());
+    if (!whole) {
+        // (The log around them read as text: a linker says its errors in no JSON.)
+        std::string rest;
+        size_t from = 0;
+        for (const std::string_view d : json_values(text)) {
+            if (!doc.parse(std::string(d)) || !take(doc.root())) continue;
+            const size_t at = static_cast<size_t>(d.data() - text.data());
+            rest += text.substr(from, at - from);
+            from = at + d.size();
             any = true;
         }
-    };
-    if (whole) take(doc.root());
-    else
-        for (const std::string_view d : json_values(text))
-            if (doc.parse(std::string(d))) take(doc.root());
+        if (any) {
+            rest += text.substr(from);
+            BuildScan scan(w.prefix + w.dir, exists);
+            scan.feed(rest);
+            scan.finish();
+            for (BuildProblem& p : scan.found())
+                if (out->size() < BuildScan::kMaxProblems) out->push_back(std::move(p));
+        }
+    }
     if (any) return true;
     if (whole) return *kind = "neither SARIF nor GCC's JSON diagnostics", false;
     // A log: as a build's output, from the file's folder.
