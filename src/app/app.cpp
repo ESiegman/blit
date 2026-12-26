@@ -778,7 +778,7 @@ void App::apply_present_mode() {
 #endif
     }
     if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(mode = Renderer::kVsync);
-    pacer_.queued(mode == Renderer::kVsync);
+    pacer_.queued(mode == Renderer::kVsync && !(pace_try() & 64));
 }
 
 // The font the settings ask for, at a given display scale. --font and --size

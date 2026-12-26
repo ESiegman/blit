@@ -660,6 +660,7 @@ struct Bench {
                 auto ms = [&](u64 t) { return (static_cast<double>(t) - static_cast<double>(v[0].turn)) * 1e-6; };
                 u64 before = 0;
                 bool bad = false;
+                std::vector<size_t> missed_later;
                 for (size_t f = 0; f < v.size(); ++f) {
                     const u64 at = shown_at(v[f].frame);
                     if (at == 1) continue;
@@ -672,8 +673,15 @@ struct Bench {
                         if (!f) late_first.add(static_cast<double>(at - v[f].begun) * 1e-6);
                     }
                     if (lost > 0) (f < 12 ? at_start : later) += lost;
+                    if (lost > 0 && f >= 12) missed_later.push_back(f);
                     if (lost) drops += " " + std::to_string(n) + ":" + std::to_string(f) + (lost < 0 ? "r" : "x" + std::to_string(lost)), bad = bad || f < 12;
                 }
+                for (const size_t m : missed_later)
+                    for (size_t f = m - 4; f <= m && missed_later.size() < 4; ++f) {
+                        const u64 at = shown_at(v[f].frame);
+                        std::fprintf(stderr, "TRY  later %zu:%zu turn %.2f begun %.2f got %.2f drawn %.2f noted %.2f shown %.2f\n", n, f, ms(v[f].turn), ms(v[f].begun), ms(v[f].got), ms(v[f].drawn), ms(v[f].noted),
+                                     at > 1 ? ms(at) : at ? -1.0 : 0.0);
+                    }
                 if (!bad && n != 1) continue;
                 std::fprintf(stderr, "TRY scroll %zu\n", n);
                 for (size_t f = 0; f < v.size() && f < 13; ++f) {
