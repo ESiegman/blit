@@ -383,8 +383,8 @@ std::vector<CiLogLine> gitea_log_read(std::string_view log) {
 }
 
 std::string gitea_path_map(std::string_view in, const GiteaSite& site, const std::string& root) {
-    const std::string box = "/workspace/" + site.owner + "/" + site.repo + "/";
-    static constexpr std::string_view kCache = "/.cache/act/", kHost = "/hostexecutor/";
+    const std::string box = "/workspace/" + site.owner + "/" + site.repo;
+    static constexpr std::string_view kCache = "/.cache/act/", kHost = "/hostexecutor";
     std::string out;
     out.reserve(in.size());
     // (The next of each, looked for again only once it is passed: the text may be a whole report.)
@@ -411,7 +411,7 @@ std::string gitea_path_map(std::string_view in, const GiteaSite& site, const std
             while (from > at && of_path(in[from - 1])) --from;
         }
         out += in.substr(at, from - at);
-        out += root + "/";
+        out += path_name_ends(in, to) ? root : std::string(in.substr(from, to - from));  // (or another folder's, whose name begins as this one's)
         at = to;
     }
     return out;

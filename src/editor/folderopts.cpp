@@ -12,8 +12,7 @@ namespace blit {
 
 namespace {
 
-using script::str_at;
-using script::toml_of;
+using namespace script;
 
 constexpr size_t kMemoryLimit = 8u << 20;  // (bytes the script's Lua may hold)
 constexpr int kHookEvery = 1000;           // (instructions between two looks at the count)
@@ -63,62 +62,10 @@ std::string where_set(lua_State* L) {
     return reader(L).from;
 }
 
-// A setting set, as luaapi.cpp's opt_put: a table of fields (not a list)
-// sets each by its name under this one. Only lsp.* is kept. (-1: what is
-// wrong in *why, raised by the caller once nothing of C++'s is left to
-// unwind.)
-int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, std::string* why, int depth = 0) {
-    if (depth > 16 || !lua_checkstack(L, 8)) return *why = key + ": settings are nested too deeply", -1;
-    value = lua_absindex(L, value);
-    if (lua_istable(L, value)) {
-        const bool list = lua_rawgeti(L, value, 1) != LUA_TNIL;
-        lua_pop(L, 1);
-        lua_pushnil(L);
-        const bool any = lua_next(L, value);
-        if (any) lua_pop(L, 2);
-        if (!list && any) {
-            lua_pushnil(L);
-            while (lua_next(L, value)) {
-                lua_pushvalue(L, -2);
-                const std::string sub = key + "." + std::string(str_at(L, -1));
-                lua_pop(L, 1);
-                if (opt_put(L, sub, -1, where, why, depth + 1) < 0) return -1;
-                lua_pop(L, 1);
-            }
-            return 0;
-        }
-    }
-    std::string text;
-    if (!toml_of(L, value, &text)) return *why = key + ": a setting is true or false, a number, a string or a list of strings", -1;
-    Reader& r = reader(L);
-    lua_rawgeti(L, LUA_REGISTRYINDEX, r.values);
-    lua_pushlstring(L, key.data(), key.size());
-    lua_pushvalue(L, value);
-    lua_rawset(L, -3);
-    lua_pop(L, 1);
-    if (key.starts_with("lsp.")) r.out.push_back({key, std::move(text), where});
-    return 0;
-}
+int opt_newindex(lua_State* L);
 
-bool opt_is_key(std::string_view key) {
-    for (const char* k : config_keys())
-        if (key == k) return true;
-    return false;
-}
-
-void push_section(lua_State* L, const std::string& prefix);
-
-// The setting's whole name: the section's (the upvalue), a dot, the field's.
-std::string opt_name(lua_State* L, int field) {
-    const std::string_view prefix = str_at(L, lua_upvalueindex(1));
-    lua_pushvalue(L, field);
-    std::string name = (prefix.empty() ? std::string() : std::string(prefix) + ".") + std::string(str_at(L, -1));
-    lua_pop(L, 1);
-    return name;
-}
-
-// blit.opt.NAME read: what this script set it to; else nil for a setting,
-// and a section's table for anything else (lsp.servers.NAME and the like).
+// blit.opt.NAME read: what this script set it to; else nil for a setting
+// (its value is not known here), and a section's table where names go on.
 int opt_index(lua_State* L) {
     if (lua_type(L, 2) != LUA_TSTRING && lua_type(L, 2) != LUA_TNUMBER) return 0;
     const std::string key = opt_name(L, 2);
@@ -126,32 +73,32 @@ int opt_index(lua_State* L) {
     lua_pushlstring(L, key.data(), key.size());
     if (lua_rawget(L, -2) != LUA_TNIL) return 1;
     lua_pop(L, 2);
-    if (opt_is_key(key)) lua_pushnil(L);
-    else push_section(L, key);
+    if (!opt_is_key(key) && opt_is_section(key)) opt_section(L, key, opt_index, opt_newindex);
+    else lua_pushnil(L);
     return 1;
 }
 
+// Each setting set is kept to be read back, and those of lsp.* are what is read.
 int opt_newindex(lua_State* L) {
-    if (lua_type(L, 2) != LUA_TSTRING) return luaL_error(L, "blit.opt: a setting's name is a string");
+    if (!is_str(L, 2)) return luaL_error(L, "blit.opt: a setting's name is a string");
     char said[512] = "";
     {
         std::string why;
-        if (opt_put(L, opt_name(L, 2), 3, where_set(L), &why) < 0) std::snprintf(said, sizeof said, "%s", why.c_str());
+        const std::string where = where_set(L);
+        const bool ok = opt_each(L, opt_name(L, 2), 3, &why, [&](const std::string& key, int value, const std::string& text) {
+            Reader& r = reader(L);
+            lua_rawgeti(L, LUA_REGISTRYINDEX, r.values);
+            lua_pushlstring(L, key.data(), key.size());
+            lua_pushvalue(L, value);
+            lua_rawset(L, -3);
+            lua_pop(L, 1);
+            if (key.starts_with("lsp.")) r.out.push_back({key, text, where});
+            return true;
+        });
+        if (!ok) std::snprintf(said, sizeof said, "%s", why.c_str());
     }
     if (*said) return luaL_error(L, "%s", said);
     return 0;
-}
-
-void push_section(lua_State* L, const std::string& prefix) {
-    lua_newtable(L);
-    lua_createtable(L, 0, 2);
-    lua_pushlstring(L, prefix.data(), prefix.size());
-    lua_pushcclosure(L, opt_index, 1);
-    lua_setfield(L, -2, "__index");
-    lua_pushlstring(L, prefix.data(), prefix.size());
-    lua_pushcclosure(L, opt_newindex, 1);
-    lua_setfield(L, -2, "__newindex");
-    lua_setmetatable(L, -2);
 }
 
 // The stub every other blit.* is: indexed, itself; set, nothing; called, nil.
@@ -198,7 +145,7 @@ std::vector<ConfigSetting> folder_lsp_settings(std::string_view lua_text, const 
         lua_setmetatable(S, -3);  // (stub's metatable; it is on top)
         // blit: opt, and the stub's metatable for the rest.
         lua_newtable(S);
-        push_section(S, "");
+        opt_section(S, "", opt_index, opt_newindex);
         lua_setfield(S, -2, "opt");
         lua_pushvalue(S, -2);
         lua_setmetatable(S, -2);

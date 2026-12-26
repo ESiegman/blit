@@ -17,23 +17,12 @@
 #include <unistd.h>
 
 #include "remote.hpp"
+#include "sockets.hpp"
 #include "threadstart.hpp"
 
 namespace blit {
 
 namespace {
-
-void cloexec(int fd) { ::fcntl(fd, F_SETFD, FD_CLOEXEC); }
-
-// A write to an asker that has gone must not end blit with SIGPIPE.
-void no_sigpipe(int fd) {
-#if defined(SO_NOSIGPIPE)
-    int one = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#else
-    (void)fd;
-#endif
-}
 
 bool address(const std::string& path, sockaddr_un* a) {
     std::memset(a, 0, sizeof *a);
@@ -52,8 +41,7 @@ int connect_to(const std::string& path) {
     if (!address(path, &a)) return -1;
     const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
-    cloexec(fd);
-    no_sigpipe(fd);
+    socket_own(fd);
     if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 || !same_user(fd)) {
         ::close(fd);
         return -1;
@@ -313,7 +301,7 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::stri
     if (!address(path_, &a)) return false;
     fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd_ < 0) return false;
-    cloexec(fd_);
+    socket_own(fd_);
     const mode_t was = ::umask(077);  // (the user's own: nobody else may hand files over)
     bool bound = ::bind(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0;
     if (!bound && errno == EADDRINUSE) {
@@ -343,8 +331,7 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::stri
             if (!(p[0].revents & POLLIN)) continue;
             const int c = ::accept(fd_, nullptr, nullptr);
             if (c < 0) continue;
-            cloexec(c);
-            no_sigpipe(c);
+            socket_own(c);
             // (Another account's ask, through a socket it should not reach: not taken.)
             if (!same_user(c)) {
                 answer(c, "no\n");

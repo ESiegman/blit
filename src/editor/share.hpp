@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "wakepipe.hpp"
 
 namespace blit {
 
@@ -171,11 +172,10 @@ public:
 
 private:
     void run(std::stop_token stop);
-    void poke();
     void fail(const std::string& why);
 
     int fd_ = -1;
-    int wake_r_ = -1, wake_w_ = -1;
+    WakePipe poll_wake_;
     std::function<void()> wake_;
     mutable std::mutex mu_;
     std::string in_;                // (the thread's) bytes not yet a whole line
@@ -233,7 +233,7 @@ private:
     Options o_;
     std::function<void()> wake_;
     int fd_ = -1;
-    int wake_r_ = -1, wake_w_ = -1;
+    WakePipe poll_wake_;
     u16 port_ = 0;
     std::atomic<int> bad_{0};
     std::atomic<bool> refused_{false};

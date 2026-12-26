@@ -1,12 +1,7 @@
 #include "loopback.hpp"
-#include "process.hpp"
+#include "sockets.hpp"
 #include "threadstart.hpp"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -19,23 +14,6 @@
 namespace blit {
 
 namespace {
-
-void nonblocking(int fd) {
-    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-}
-
-void no_sigpipe([[maybe_unused]] int fd) {
-#ifdef SO_NOSIGPIPE
-    int one = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-}
-
-#ifdef MSG_NOSIGNAL
-constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-constexpr int kSendFlags = 0;
-#endif
 
 // A write that never raises SIGPIPE (a socket's send; a pipe's write, which
 // the process ignores SIGPIPE for already: main.cpp).
@@ -63,77 +41,16 @@ void close_conn(LoopbackConn& c) {
 std::string LoopbackEnd::text() const { return (host.find(':') != std::string::npos ? "[" + host + "]" : host) + ":" + std::to_string(port); }
 
 LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms, std::stop_token stop) {
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_NUMERICSERV;
-    addrinfo* found = nullptr;
-    const std::string service = std::to_string(end.port);
-    if (const int r = ::getaddrinfo(end.host.c_str(), service.c_str(), &hints, &found); r != 0) {
-        *why = std::string("cannot find ") + end.host + ": " + ::gai_strerror(r);
-        return {};
-    }
+    NetFail fail;
     LoopbackConn out;
-    for (addrinfo* a = found; a && out.in < 0 && !stop.stop_requested(); a = a->ai_next) {
-        const int fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) {
-            *why = error_text(errno);
-            continue;
-        }
-        nonblocking(fd);
-        no_sigpipe(fd);
-        int r = ::connect(fd, a->ai_addr, a->ai_addrlen);
-        if (r != 0 && errno == EINPROGRESS) {
-            pollfd p{fd, POLLOUT, 0};
-            for (int waited = 0; (r = ::poll(&p, 1, std::min(100, ms - waited))) == 0 && (waited += 100) < ms && !stop.stop_requested();) {}
-            if (r == 0) {
-                errno = ETIMEDOUT;
-                r = -1;
-            } else if (r > 0) {
-                int err = 0;
-                socklen_t len = sizeof err;
-                ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
-                errno = err;
-                r = err ? -1 : 0;
-            }
-        }
-        if (r != 0) {
-            *why = error_text(errno);
-            ::close(fd);
-            continue;
-        }
-        int one = 1;
-        ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-        out.in = fd;
-    }
-    ::freeaddrinfo(found);
+    out.in = net_connect(end.host, end.port, ms, net_wait([&] { return stop.stop_requested(); }), &fail);
     if (out.in >= 0) why->clear();
+    else if (!fail.lookup.empty()) *why = "cannot find " + end.host + ": " + fail.lookup;
+    else if (fail.err) *why = error_text(fail.err);
     return out;
 }
 
-int loopback_listen(u16 port, u16* bound, std::string* why) {
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) {
-        *why = std::strerror(errno);
-        return -1;
-    }
-    nonblocking(fd);
-    int one = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 || ::listen(fd, 4) != 0) {
-        *why = errno == EADDRINUSE ? "port " + std::to_string(port) + " is in use" : std::string(std::strerror(errno));
-        ::close(fd);
-        return -1;
-    }
-    socklen_t len = sizeof a;
-    ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len);
-    if (bound) *bound = ntohs(a.sin_port);
-    return fd;
-}
+int loopback_listen(u16 port, u16* bound, std::string* why) { return net_listen(port, false, bound, why); }
 
 u16 loopback_free_port() {
     u16 port = 0;
@@ -149,29 +66,15 @@ u16 loopback_free_port() {
 Loopback::Loopback(Options o, Events e) : o_(std::move(o)), e_(std::move(e)) {
     if (!o_.dial) o_.dial = [](const LoopbackEnd& end, std::string* why, std::stop_token stop) { return loopback_dial_tcp(end, why, 1000, std::move(stop)); };
     if (o_.mode == Mode::kConnect) port_ = o_.end.port;
-    int p[2];
-    if (pipe_cloexec(p)) {
-        wake_r_ = p[0], wake_w_ = p[1];
-        nonblocking(wake_r_);
-        nonblocking(wake_w_);
-    }
     thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 Loopback::~Loopback() {
     thread_.request_stop();
-    poke();
+    wake_.poke();
     if (thread_.joinable()) thread_.join();
     close_conn(conn_);
     if (listen_fd_ >= 0) ::close(listen_fd_);
-    if (wake_r_ >= 0) ::close(wake_r_);
-    if (wake_w_ >= 0) ::close(wake_w_);
-}
-
-void Loopback::poke() {
-    if (wake_w_ < 0) return;
-    const char c = 1;
-    [[maybe_unused]] const ssize_t k = ::write(wake_w_, &c, 1);
 }
 
 std::string Loopback::why() const {
@@ -181,7 +84,7 @@ std::string Loopback::why() const {
 
 void Loopback::retry_now() {
     again_ = true;
-    poke();
+    wake_.poke();
 }
 
 bool Loopback::send(std::string_view bytes) {
@@ -202,7 +105,7 @@ bool Loopback::send(std::string_view bytes) {
     }
     if (!bytes.empty()) {
         pending_.append(bytes);
-        poke();
+        wake_.poke();
     }
     return true;
 }
@@ -235,10 +138,9 @@ void Loopback::run(std::stop_token stop) {
     std::string said;  // (the reason last told while down: told again only when it changes)
     u64 down_since = now_ns();
     auto wait = [&](int ms) {  // (until a retry is due, it is asked for, or the link stops)
-        pollfd w{wake_r_, POLLIN, 0};
+        pollfd w{wake_.fd(), POLLIN, 0};
         ::poll(&w, 1, ms);
-        while (::read(wake_r_, buf, sizeof buf) > 0) {
-        }
+        wake_.drain();
     };
     // A link gone: tried again after a wait, and not at once. One the other
     // end closed as soon as it opened, again and again (a tool that takes the
@@ -282,16 +184,12 @@ void Loopback::run(std::stop_token stop) {
                     port_ = bound;
                     down("waiting for a connection on " + std::to_string(bound));
                 }
-                pollfd p[2] = {{listen_fd_, POLLIN, 0}, {wake_r_, POLLIN, 0}};
+                pollfd p[2] = {{listen_fd_, POLLIN, 0}, {wake_.fd(), POLLIN, 0}};
                 ::poll(p, 2, 1000);
                 if (p[1].revents) wait(0);
                 if (!(p[0].revents & POLLIN)) continue;
-                const int fd = ::accept(listen_fd_, nullptr, nullptr);
+                const int fd = net_accept(listen_fd_);
                 if (fd < 0) continue;
-                nonblocking(fd);
-                no_sigpipe(fd);
-                int one = 1;
-                ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
                 c.in = fd;
             } else {
                 again_ = false;
@@ -301,8 +199,8 @@ void Loopback::run(std::stop_token stop) {
                     if (!again_) wait(retry);
                     continue;
                 }
-                nonblocking(c.in);
-                if (c.out >= 0) nonblocking(c.out);
+                fd_nonblocking(c.in);
+                if (c.out >= 0) fd_nonblocking(c.out);
             }
             {
                 std::lock_guard lock(mu_);
@@ -326,7 +224,7 @@ void Loopback::run(std::stop_token stop) {
             in = conn_.in;
             out = conn_.out >= 0 ? conn_.out : conn_.in;
         }
-        pollfd p[4] = {{in, POLLIN, 0}, {wake_r_, POLLIN, 0}, {out != in ? out : -1, 0, 0}, {listen_fd_, POLLIN, 0}};
+        pollfd p[4] = {{in, POLLIN, 0}, {wake_.fd(), POLLIN, 0}, {out != in ? out : -1, 0, 0}, {listen_fd_, POLLIN, 0}};
         if (backed) (out != in ? p[2] : p[0]).events |= POLLOUT;
         const int r = ::poll(p, 4, 1000);
         if (r < 0 && errno != EINTR) {
