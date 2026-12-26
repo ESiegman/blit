@@ -50,12 +50,6 @@ struct DebugSignal {
 // why an attach failed: " (WORDS)", or "" when it said none.
 std::string server_said(std::string_view errors);
 
-// A C++ name as shown (its own kept for the debugger): libc++'s and
-// libstdc++'s inline namespaces, ABI tags and default allocators left out,
-// "std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"
-// as "std::vector<geo::Point>::operator[]".
-std::string display_name(std::string_view name);
-
 // Why an expression could not be evaluated, in a line: a debugger's
 // "error:" line, without where in the expression it was ("<user
 // expression 1>:1:1: use of undeclared identifier 'x'" is the last part).

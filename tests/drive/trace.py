@@ -436,7 +436,7 @@ def test_rocprof_csv_ranks(t):
     t.check("the tab named for the file opened", got[0], "Trace: 4100_kernel_trace.csv")
     t.check("the heading: two processes", "2 processes" in got[1] and "rocprofv3 CSV" in got[1], True)
     labels = [label(l) for l in got[5:] if label(l)]
-    for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "GPU 2 queue 1", "GPU 3 queue 1"):
+    for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "▾ GPU 2", "▾ GPU 3", "Queue 1"):
         t.check("a track: " + want, any(l.startswith(want[:16]) for l in labels), True)
     t.check("the collectives first", labels[0].startswith("▾ RCCL collectiv"), True)
     got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;settle;frame;diagramwait;diagramtab")

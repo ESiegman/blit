@@ -760,6 +760,31 @@ def omniprobe_json(src):
     ], indent=2)
 
 
+FAKE_OMNIPROBE = r"""#!/bin/sh
+# omniprobe -i -a MemoryAnalysis -t json -o FILE -- PROGRAM...
+while [ "$1" != "--" ]; do [ "$1" = -o ] && { shift; o=$1; }; shift; done
+shift; "$@" || exit 3
+cat "$(dirname "$0")/out.json" > "$o"
+"""
+
+
+def test_a_program_run_under_omniprobe(t):
+    # "Check the GPU kernels' memory accesses (Omniprobe)…", with a stand-in
+    # for Omniprobe: its report read as the run ends; none written said.
+    t.init(INIT)
+    P = t.path("proj")
+    t.write("proj/mem.hip", "// three kernels\n")
+    t.write("fakebin/omniprobe", FAKE_OMNIPROBE, mode=0o755)
+    t.write("fakebin/out.json", omniprobe_json(P + "/mem.hip"))
+    env = {"PATH": t.path("fakebin") + os.pathsep + t.env["PATH"]}
+    run = "workdir:%s;panel;frame;command:Check the GPU kernels' memory accesses (Omniprobe)…;key:ctrl+U;text:%s;key:Return;buildwait;messagewait:%s;settle;problemsdump"
+    out = t.once(run % (P, "/usr/bin/env true", "Omniprobe: 3"), size="1600x900", env=env)
+    t.check("read as it ends", "blit: Omniprobe: 3 dispatches checked; 1 access not coalesced, 2 LDS accesses with bank conflicts" in out or out, True)
+    t.check("in the Problems tab", "W 11:23 strided: this read is not coalesced" in out[-1] or out[-1], True)
+    out = t.once(run % (P, "/usr/bin/env false", "Omniprobe wrote"), size="1600x900", env=env)
+    t.check("no report", "blit: Omniprobe wrote no report (the run failed: see its output)" in out or out, True)
+
+
 def test_omniprobe_memory_accesses(t):
     # "Open an Omniprobe report…": Omniprobe's JSON (as an MI300X wrote it)
     # read; the strided read and the LDS accesses as warnings at their lines

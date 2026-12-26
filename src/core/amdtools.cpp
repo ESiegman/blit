@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "common.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -72,6 +73,11 @@ std::string rocm_newest(const std::vector<std::string>& dirs) {
 std::string rocm_newest_command(std::string_view leaf) {
     const std::string l(leaf);
     return "ls -d /opt/rocm-*" + l + " /opt/rocm/core-*" + l + " 2>/dev/null | sort -t- -k2 -V | tail -n 1";
+}
+
+std::string rocm_copy_name(std::string_view name) {
+    constexpr std::string_view kCopy = "MEMORY_COPY_";
+    return name.starts_with(kCopy) ? str_sentence(name.substr(kCopy.size())) : std::string(name);
 }
 
 }  // namespace blit

@@ -63,6 +63,9 @@ std::vector<std::string> str_owned(const std::vector<std::string_view>& parts);
 // s with A-Z made a-z (ASCII only: other bytes are left as they are).
 std::string str_lower(std::string_view s);
 std::string str_upper(std::string_view s);
+// A name's words as a sentence begins: "HOST_TO_DEVICE" and "Host-to-Device"
+// are "Host to device".
+std::string str_sentence(std::string_view name);
 // Whether the whole of s is what `pattern` says, * for any characters and ?
 // for one (any_case: a letter is the same in either case). For names; a
 // path's patterns, where a * stops at a slash: Finder::glob.

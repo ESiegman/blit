@@ -568,6 +568,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
 - `gpusample.cpp, gpusample.hpp`: The GPUs' figures, for the status bar's GPU word and the Machine tab's GPU section, whoever made them.
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
+- `gputimeline.hpp`: A GPU's kernels and copies put on a trace's timeline, one way whichever of rocprofv3's formats they are read from (its database, tracerocpd.cpp; its CSV file...
 - `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
 - `graphfold.cpp, graphfold.hpp`: A graph of any size as a page of flowcharts that can each be read
@@ -1588,6 +1589,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `taskrunner.hpp`: TaskRunner: work done apart from the frame.
 - `termaccess.hpp`: TermAccess: the terminals
 - `testaccess.hpp`: TestAccess: the tests
+- `toolreport.cpp, toolreport.hpp`: A tool that measures a program by running it (Coz, Omniprobe)
 - `viewaccess.hpp`: ViewAccess: views of data a feature opens
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
 - `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.

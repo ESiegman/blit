@@ -320,6 +320,7 @@ add_executable(blit
   appsecboot.cpp
   appsecrets.cpp
   secretlook.cpp
+  toolreport.cpp
   appserial.cpp
   appsession.cpp
   appsettings.cpp

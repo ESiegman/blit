@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "amdtools.hpp"
 #include "amount.hpp"
 #include "fsio.hpp"
 #include "importtime.hpp"
@@ -1144,12 +1145,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     if (auto cs = ask(db, "SELECT name, start, \"end\" FROM memory_copies ORDER BY start", stop, &ignore)) {
         for (u64 r = 0; r < cs->rows(); ++r) {
             if ((r & 0xfff) == 0 && stopped(stop, why)) return false;
-            std::string name = cs->cell(r, 0);
-            if (name.starts_with("MEMORY_COPY_")) {  // ("MEMORY_COPY_HOST_TO_DEVICE": "Host to device")
-                name = name.substr(12);
-                for (char& c : name) c = c == '_' ? ' ' : static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-                if (!name.empty()) name[0] = static_cast<char>(name[0] - 'a' + 'A');
-            }
+            const std::string name = rocm_copy_name(cs->cell(r, 0));
             const double start = number(cs->cell(r, 1)), end = number(cs->cell(r, 2));
             if (!std::isfinite(start) || !std::isfinite(end) || end < start) continue;
             frames[0] = {name, runtime, {}, 0};
