@@ -225,11 +225,14 @@ def test_search_and_k(t):
     # that is its section (not the register map, nor the datasheet that
     # names it), the name found there; RCC->AHB1ENR: RCC_AHB1ENR's.
     d = setup(t)
-    out = t.once("librarywait;command:Search the document library…;text:apb1 clock;frame;finddump;key:Return;frame;pdfwait;frame;pdfdump")
+    out = t.once("librarywait;command:Search the document library…;text:apb1 clock;librarywait;frame;finddump;key:Return;frame;pdfwait;frame;pdfdump")
     rows = [l for l in out if l.startswith("pick ") or l.startswith("rows ") or "p. " in l]
     t.check("its rows: the pages found", any("RM0090_rev19 p. 4" in l for l in out), True)
     pdfs = [l for l in out if l.startswith("RM0090_rev19.pdf: ")]
     t.check("chosen: that page, its longest word found there", re.sub(r", zoom.*?, find (\S+): .*?(\*p\d+)@.*", r", find \1 \2", pdfs[-1]) if pdfs else out, 'RM0090_rev19.pdf: ready, 4 pages, page 4, find "clock" *p4')
+    out = t.once("librarywait;command:Search the document library…;librarywait;frame;finddump;text:usart2;key:BackSpace;text:2;librarywait;frame;finddump;key:ctrl+U;librarywait;frame;finddump")
+    dumps = [l for l in out if l.startswith("pick ")]
+    t.check("nothing typed: its documents; the rows are the last question's, however fast it was typed", [("DS8626   2 pages" in l, "RM0090_rev19 p. 4" in l) for l in dumps], [(True, False), (False, True), (True, False)])
     src = t.write("main.c", "void on(void) {\n    RCC->AHB1ENR |= 1;\n    x = RCC_APB1ENR;\n    y = NOT_IN_IT;\n}\n")
     out = t.once("librarywait;vim:2G12|K;frame;pdfwait;frame;pdfdump;librarydump:name:AHB1ENR", src)
     pdfs = [l for l in out if l.startswith("RM0090_rev19.pdf: ")]

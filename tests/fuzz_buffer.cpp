@@ -10124,6 +10124,16 @@ void instance_test() {
               "instance: the ask arrives whole (spaces and colons in a name, a line, a column, another machine's file)");
     }
     check(instance_hand_over({}) == 0 && arrived(2), "instance: no files: the running one comes to the front");
+    {  // (much text, full of what the ask's end begins with: read in time only if its end is not looked for through all of it at every read)
+        InstanceAsk big;
+        big.has_text = true;
+        while (big.text.size() < (20u << 20)) big.text += "\nen\nend \nend\n";
+        check(instance_hand_over(big) == 0 && arrived(3), "instance: an ask with 20 MB of text is taken");
+        std::lock_guard lock(mu);
+        check(got[2].text == big.text, "instance: its text arrives whole");
+        got.pop_back();
+        --n;
+    }
     InstanceAsk w;
     w.wait = true;
     w.files = {{"/tmp/c", 0, 0}};

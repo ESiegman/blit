@@ -354,7 +354,8 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::stri
             std::string in;
             char buf[65536];
             const u64 until = now_ns() + 10'000'000'000ull;
-            while (in.size() < (64u << 20) && in.find("\nend\n") == std::string::npos) {
+            constexpr std::string_view kEnd = "\nend\n";
+            for (bool ended = false; !ended && in.size() < (64u << 20);) {
                 const u64 t = now_ns();
                 if (t >= until) break;
                 pollfd q{c, POLLIN, 0};
@@ -362,7 +363,10 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::stri
                 const ssize_t n = ::read(c, buf, sizeof buf);
                 if (n < 0 && errno == EINTR) continue;
                 if (n <= 0) break;
+                // (Its end looked for in what is new, and the few bytes before it: not through all of it at every read.)
+                const size_t from = in.size() - std::min(in.size(), kEnd.size() - 1);
                 in.append(buf, static_cast<size_t>(n));
+                ended = in.find(kEnd, from) != std::string::npos;
             }
             InstanceAsk ask;
             if (!decode(in, &ask)) {

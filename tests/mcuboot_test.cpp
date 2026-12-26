@@ -13,9 +13,9 @@ using namespace blit;
 
 static int failed = 0;
 
-static void check(const char* what, const std::string& got, const std::string& want) {
+static void check(const std::string& what, const std::string& got, const std::string& want) {
     if (got == want) return;
-    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what.c_str(), want.c_str(), got.c_str());
     ++failed;
 }
 
@@ -86,6 +86,30 @@ int main() {
     check("a permanent one", mcuboot_swap_type(none, mcuboot_trailer(trailer(true, 0x01, 0xFF))), "perm");
     check("on test, not confirmed", mcuboot_swap_type(mcuboot_trailer(trailer(true, 0xFF, 0x01)), none), "revert");
     check("confirmed", mcuboot_swap_type(mcuboot_trailer(trailer(true, 0x01, 0x01)), none), "none");
+    // A bootloader that writes 16 or 32 bytes at a time: said in its magic,
+    // each field that much further from the end.
+    for (const u32 align : {16u, 32u}) {
+        const std::string a = " (" + std::to_string(align) + ")";
+        const std::string both(size_t{align} * 6, '\xFF');
+        const size_t end = both.size(), ok = align == 16 ? 32 : 64;
+        const auto slot = [&](u8 image_ok, u8 copy_done, u8 swap_info) {
+            std::string t = both;
+            t[end - 16] = static_cast<char>(align), t[end - 15] = 0;
+            std::memcpy(&t[end - 14], "\x2d\xe1\x5d\x29\x41\x0b\x8d\x77\x67\x9c\x11\x0f\x1f\x8a", 14);
+            t[end - ok] = static_cast<char>(image_ok), t[end - ok - align] = static_cast<char>(copy_done), t[end - ok - size_t{2} * align] = static_cast<char>(swap_info);
+            return t;
+        };
+        const McubootTrailer t = mcuboot_trailer(slot(0x01, 0x02, 0x03));
+        check("its magic" + a, std::to_string(t.magic) + " " + std::to_string(t.align), "1 " + std::to_string(align));
+        check("its fields" + a, std::to_string(t.image_ok) + " " + std::to_string(t.copy_done) + " " + std::to_string(t.swap_info), "1 2 3");
+        check("a test upgrade" + a, mcuboot_swap_type(none, mcuboot_trailer(slot(0xFF, 0xFF, 0xFF))), "test");
+        check("on test, not confirmed" + a, mcuboot_swap_type(mcuboot_trailer(slot(0xFF, 0x01, 0xFF)), none), "revert");
+        // (No magic there: by the build's alignment, where that is known.)
+        std::string bare = slot(0x01, 0x01, 0xFF);
+        std::fill(bare.end() - 16, bare.end(), '\xFF');
+        check("the build's alignment" + a, std::to_string(mcuboot_trailer(bare, align).image_ok) + " " + std::to_string(mcuboot_trailer(bare).image_ok), "1 255");
+    }
+    check("an alignment it does not know: no good magic", mcuboot_trailer(std::string(200, '\xFF') + std::string("\x40\x00\x2d\xe1\x5d\x29\x41\x0b\x8d\x77\x67\x9c\x11\x0f\x1f\x8a", 16)).magic ? "good" : "no", "no");
     // imgtool's layout from a Zephyr build, and from NCS's partition manager.
     {
         const McubootLayout z = mcuboot_layout("flash0: flash@0 {\n\twrite-block-size = < 0x4 >;\n\tslot0_partition: partition@c000 {\n\t\tlabel = \"image-0\";\n\t\treg = < 0xc000 0x76000 >;\n\t};\n",

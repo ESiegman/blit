@@ -20,9 +20,11 @@ public:
     void open();
     void file_open();  // "Read the file as a log"
     void done();
-    void shown();  // (each frame: one come on show is drawn as it is now)
+    void shown();  // (each frame: what came for one on show is drawn, some times a second at most)
+    int wait_ms() const;  // (until what has come is drawn; -1: nothing waits)
     bool key(const SDL_KeyboardEvent& k);
     std::string dump();
+    u64 fills() const;  // (the tests': how many times the tab in front has had its lines made)
     void wait(u64 n);
 
 private:

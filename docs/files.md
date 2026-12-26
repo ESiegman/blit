@@ -1771,7 +1771,9 @@ another machine, as the system log's tab shows that log: its last 20,000
 lines, then each line that is added to it. A line's level is read from its
 words (`ERROR`, `[W]`, `UVM_WARNING`, `error:`) and the time it starts with
 is a column. `v`, `f`, `F` and Space work as in the system log, and Enter
-goes to the line in the file.
+goes to the line in the file. A file that is cut short and written again, or
+replaced by another (as logrotate does), is read from its start: its lines
+follow, numbered from 1.
 
 A file with lines that are JSON objects (JSON Lines, NDJSON) is shown as a
 table. The time, level and message are found under the names common loggers

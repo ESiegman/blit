@@ -223,7 +223,12 @@ std::string App::workspace_set(const std::string& key, const ConfigValue* v) {
 
 void App::workspace_save_ask() {
     find_choose(kFindInput, "Save the workspace as", workspace_name_, [this](const std::string& name) {
-        if (!name.empty()) workspace_save(name);
+        if (name.empty()) return;
+        // (Another workspace of that name is asked about first; the one worked in is only kept again.)
+        if (name != workspace_name_ && std::ranges::contains(workspace_names(), name) &&
+            !confirm("A workspace \"" + name + "\" is there already. Write over its folders and its settings with those of now?", "Overwrite", "Cancel", false))
+            return;
+        workspace_save(name);
     });
 }
 
@@ -332,7 +337,11 @@ bool App::perspective_delete(const std::string& name) {
 
 void App::perspective_save_ask() {
     find_choose(kFindInput, "Save the perspective as", perspective_, [this](const std::string& name) {
-        if (!name.empty()) perspective_save(name);
+        if (name.empty()) return;
+        if (name != perspective_ && std::ranges::contains(perspective_names(), name) &&
+            !confirm("A perspective \"" + name + "\" is there already. Write over it with the layout of now?", "Overwrite", "Cancel", false))
+            return;
+        perspective_save(name);
     });
 }
 
