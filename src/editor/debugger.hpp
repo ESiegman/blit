@@ -169,9 +169,9 @@ public:
         virtual void probe_choose() = 0;
         virtual void probe_match(const Board& board, std::function<void(const Board*)> go) = 0;  // (null: none for it)
         virtual std::function<std::vector<std::string>()> dump_elfs() { return [] { return std::vector<std::string>{}; }; }  // (the ELFs a board's dump may be of, likeliest first: asked on a worker)
-        virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
+        virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
-        virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
+        virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) = 0;
         virtual std::string py_adapter(const std::string& dir, std::string* python) = 0;
         virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
         virtual std::string py_debugpy_why(const std::string& remote) = 0;
@@ -269,8 +269,11 @@ public:
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach, bool under_reset = false);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
     void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
-    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset = false);
-    void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);  // (of `c`, whichever is chosen now)
+    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset = false, bool whole = false);
+    // (Of `c`, whichever is chosen now. `whole`: its ELF read now if it was
+    // not yet: the tests'.)
+    void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool whole = false);
+    void debug_board_look(BuildTask c, std::function<void(const BuildTask&)> go);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     // How a board's session begins: attached to as it is, or reset and run
     // to main; and one ended for a flash or a Board action, begun again
@@ -279,6 +282,8 @@ public:
         bool attach = false;
         bool again = false;
         bool go_on = false;
+        u64 ask = 0;  // (debug_board_begin's: which session asked for, State::board_ask)
+        std::string replay = {};  // (a QEMU recording's folder: it steps back)
     };
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
     void debug_board_open(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
@@ -663,6 +668,7 @@ public:
     // them; the session as `state` says ("answers", "stopped", else ended),
     // and what was asked of its debugger answered.)
     bool debug_board_waiting() const;
+    bool debug_board_readying() const;  // (what its session needs is read or fetched on a worker)
     bool debug_settled(const std::string& state) const;
     bool debug_answered() const;
 

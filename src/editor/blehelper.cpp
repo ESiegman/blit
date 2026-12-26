@@ -217,21 +217,21 @@ std::unique_ptr<BleHelper> BleHelper::connect(const BleHelperAt& at, const std::
     return h;
 }
 
-BleHelper::~BleHelper() {
+BleHelper::~BleHelper() { end(); }
+
+void BleHelper::end() {
     if (to_ >= 0) {
         (void)!::write(to_, "quit\n", 5);
         ::close(to_);
+        to_ = -1;
     }
-    const auto gone = [this] {
+    if (!reader_.joinable()) return;
+    for (const int sig : {SIGTERM, SIGKILL}) {
+        for (int i = 0; i < 20 && !ended(); ++i) ::usleep(50000);
         std::lock_guard l(s_->mu);
-        return s_->ended;
-    };
-    for (int i = 0; i < 20 && !gone(); ++i) ::usleep(50000);
-    {
-        std::lock_guard l(s_->mu);
-        if (s_->pid > 0) ::kill(s_->pid, SIGTERM);
+        if (s_->pid > 0) ::kill(s_->pid, sig);
     }
-    if (reader_.joinable()) reader_.join();
+    reader_.join();
 }
 
 bool BleHelper::send(const std::string& line) {

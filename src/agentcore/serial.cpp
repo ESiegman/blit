@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,7 @@
 namespace blit {
 
 #if defined(__linux__)
+u32 serial_linux_speed_now(int fd);
 bool serial_linux_speed(int fd, u32 baud);  // (serial_linux.cpp: termios2, whose header cannot be had with termios.h)
 #endif
 
@@ -197,12 +199,47 @@ void serial_close(int fd) {
     ::close(fd);
 }
 
-bool serial_configure(int fd, const SerialConfig& c, std::string* err) {
-    termios t{};
-    if (::tcgetattr(fd, &t) != 0) {
-        *err = std::string("Not a serial port: ") + std::strerror(errno);
-        return false;
-    }
+namespace {
+
+const Speed* named_speed(u32 baud) {
+    for (const Speed& s : kSpeeds)
+        if (s.baud == baud) return &s;
+    return nullptr;
+}
+
+// A speed termios has no name for, set the system's own way.
+bool other_speed(int fd, u32 baud, std::string* err) {
+#if defined(__APPLE__)
+    speed_t s = baud;
+    const bool set = ::ioctl(fd, IOSSIOSPEED, &s) == 0;
+#elif defined(__linux__)
+    const bool set = serial_linux_speed(fd, baud);
+#else
+    const bool set = false;
+    (void)fd;
+    errno = ENOTSUP;
+#endif
+    if (!set) *err = "Cannot set the speed " + std::to_string(baud) + ": " + std::strerror(errno);
+    return set;
+}
+
+// The speed a port has now, where termios has no name for it (0: it has).
+u32 other_speed_now(int fd, const termios& t) {
+#if defined(__APPLE__)
+    (void)fd;
+    const speed_t s = ::cfgetospeed(&t);
+    return named_speed(static_cast<u32>(s)) ? 0 : static_cast<u32>(s);
+#elif defined(__linux__)
+    (void)t;
+    return serial_linux_speed_now(fd);
+#else
+    (void)fd, (void)t;
+    return 0;
+#endif
+}
+
+// As serial_configure, from the settings `t` it has.
+bool configure_from(int fd, termios t, const SerialConfig& c, std::string* err) {
     ::cfmakeraw(&t);
     t.c_cflag |= CLOCAL | CREAD;
     t.c_cflag &= ~static_cast<tcflag_t>(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
@@ -216,33 +253,32 @@ bool serial_configure(int fd, const SerialConfig& c, std::string* err) {
     // come): VMIN 0 would make an empty read look like the port's end.
     t.c_cc[VMIN] = 1;
     t.c_cc[VTIME] = 0;
-    const Speed* known = nullptr;
-    for (const Speed& s : kSpeeds)
-        if (s.baud == c.baud) known = &s;
+    const Speed* const known = named_speed(c.baud);
     ::cfsetispeed(&t, known ? known->code : B9600);
     ::cfsetospeed(&t, known ? known->code : B9600);
     if (::tcsetattr(fd, TCSANOW, &t) != 0) {
         *err = "Cannot set " + serial_text(c) + ": " + std::strerror(errno);
         return false;
     }
-    if (!known) {  // (a speed termios has no name for: the system's own way)
-#if defined(__APPLE__)
-        speed_t s = c.baud;
-        if (::ioctl(fd, IOSSIOSPEED, &s) != 0) {
-            *err = "Cannot set the speed " + std::to_string(c.baud) + ": " + std::strerror(errno);
-            return false;
-        }
-#elif defined(__linux__)
-        if (!serial_linux_speed(fd, c.baud)) {
-            *err = "Cannot set the speed " + std::to_string(c.baud) + ": " + std::strerror(errno);
-            return false;
-        }
-#else
-        *err = "No speed " + std::to_string(c.baud) + " here";
+    return known || other_speed(fd, c.baud, err);
+}
+
+}  // namespace
+
+bool serial_configure(int fd, const SerialConfig& c, std::string* err) {
+    termios was{};
+    if (::tcgetattr(fd, &was) != 0) {
+        *err = std::string("Not a serial port: ") + std::strerror(errno);
         return false;
-#endif
     }
-    return true;
+    const u32 speed = other_speed_now(fd, was);
+    if (configure_from(fd, was, c, err)) return true;
+    // (The framing is set before a speed of that kind, at 9600 baud: refused,
+    // the port would be left at neither what it was nor what was asked for.)
+    std::string no;
+    if (speed) ::cfsetispeed(&was, B9600), ::cfsetospeed(&was, B9600);
+    if (::tcsetattr(fd, TCSANOW, &was) == 0 && speed) (void)other_speed(fd, speed, &no);
+    return false;
 }
 
 bool serial_set_lines(int fd, int dtr, int rts, std::string* err) {
@@ -282,6 +318,18 @@ SerialPortId serial_identify(const std::string& path) {
                 return id;
             }
     return id;
+}
+
+bool serial_learn(SerialPortId* id) {
+    if (id->path.empty() || !id->serial.empty()) return true;
+    struct stat st;
+    if (::stat(id->path.c_str(), &st) != 0) return false;
+    const SerialPortId found = serial_identify(id->path);
+    id->serial = found.serial;
+    id->vid = found.vid, id->pid = found.pid;
+    id->iface = found.iface;
+    if (id->name.empty()) id->name = found.name;
+    return true;
 }
 
 std::string serial_locate(const SerialPortId& id, std::string* why) {

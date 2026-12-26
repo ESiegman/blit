@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -160,9 +161,13 @@ protected:
     // The stream went, at ns, for `why` (one dim line says so, rewritten as
     // what is waited for changes); `waiting` what the tab waits for.
     void gap_begin(const std::string& why, u64 ns, const std::string& waiting);
+    // Gone while it is gone already (let go of for a flash, or its host lost
+    // with it): the same gap, for that reason now.
     // And it is back: the gap's line says how long it was (true), or
     // there was no gap open and only the waiting line goes (false).
     bool gap_end(u64 ns);
+    // (One gap at a time, always the last event: what is noted while it is
+    // open, or comes late, goes before it.)
     bool gap_open() const { return !events_.empty() && events_.back().kind == kGap && !events_.back().back; }
     // The last event's line, a gap's, with what is waited for ("" when the
     // last is no gap).
@@ -240,6 +245,15 @@ private:
     std::string scratch_;
     // The status line on the tab's last row while the stream is down: the
     // row it starts on, counted as the Term counts lines (~0: none).
+    // The open gap and the waiting line taken away while something is drawn
+    // before them, and put back after it.
+    struct Aside {
+        std::optional<Event> gap;
+        std::string line;
+    };
+    Aside set_aside();
+    void put_back(Aside a);
+    std::string status_text_;  // (the waiting line's, while there is one)
     u64 status_row_ = ~0ull;
 
     FILE* log_ = nullptr;

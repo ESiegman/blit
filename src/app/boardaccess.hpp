@@ -130,9 +130,9 @@ public:
     // say, on the main thread, the last that they are over; and stopped.
     virtual void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) = 0;
     virtual void hw_tests_stop() = 0;
-    virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
+    virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) = 0;  // (read_now: its ELF read if it was not yet: the tests')
     virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
-    virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
+    virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) = 0;
     virtual void packs_find() = 0;
 };
 

@@ -1551,6 +1551,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appworkspaces.cpp`: Workspaces and their perspectives.
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
+- `bleending.hpp`: A BLE device let go of
 - `boardaccess.hpp`: BoardAccess: the board as the embedded tools see it
 - `bufferaccess.hpp`: BufferAccess: the documents open in tabs (doc.hpp) and the file in front.
 - `buildaccess.hpp`: BuildAccess: the build as a feature sees it.

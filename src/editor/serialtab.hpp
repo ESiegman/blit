@@ -119,6 +119,7 @@ private:
         int dtr = -1, rts = -1;
         std::string say;  // said once done ("" nothing)
         bool quiet = false;  // (DTR and RTS as they were, set again: only a failure is said)
+        SerialConfig cfg = {};  // (kConfig: what was sent to the port's pump)
     };
     enum : u8 { kLines, kConfig, kBreak };
 
@@ -133,6 +134,7 @@ private:
     std::string device_;  // where it is open, or was
     std::string shown_;   // what the title calls it: the device's name ("ttyACM0" for a by-id link)
     SerialConfig cfg_;
+    SerialConfig set_;  // (what the port has: cfg_, but while a change is under way)
     int dtr_ = 1, rts_ = 1;
     bool lines_set_ = false;  // (changed from what opening gives: set again when it opens again)
     enum : u8 { kOpening, kOpen, kGone, kReleased } state_ = kOpening;

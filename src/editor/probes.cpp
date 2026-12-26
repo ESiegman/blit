@@ -644,9 +644,13 @@ std::string probe_location(const Board& b, const std::vector<UsbDevice>& devices
     return out;
 }
 
+bool probe_moves(const Board& b) {
+    const ProbeSerial serial = probe_serial(b);
+    return serial == ProbeSerial::kBinary || serial == ProbeSerial::kChanges;
+}
+
 void probe_locate(Board* b, const std::string& root) {
-    const ProbeSerial serial = probe_serial(*b);
-    if (serial != ProbeSerial::kBinary && serial != ProbeSerial::kChanges) return;
+    if (!probe_moves(*b)) return;
     std::vector<UsbDevice> devices;
     std::string why;
     if (!usb_list_at(root, &devices, &why)) return;
@@ -655,7 +659,7 @@ void probe_locate(Board* b, const std::string& root) {
     b->probe_location = probe_location(*b, devices);
     // (An ST-LINK V2 found other than by its serial number: probe-rs is
     // given the one it has now, as probe-rs reads it.)
-    if (serial == ProbeSerial::kBinary) b->probe = stlink_serial(d->serial);
+    if (probe_serial(*b) == ProbeSerial::kBinary) b->probe = stlink_serial(d->serial);
 }
 
 bool usb_list_at(const std::string& root, std::vector<UsbDevice>* out, std::string* why) {

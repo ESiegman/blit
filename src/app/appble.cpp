@@ -14,6 +14,7 @@
 
 #include "appble.hpp"
 #include "ble.hpp"
+#include "bleending.hpp"
 #include "blehelper.hpp"
 #include "missing.hpp"
 #include "wake.hpp"
@@ -36,24 +37,26 @@ struct BleFeature::BleUi {
 };
 
 // The device connected to is held as an update of it would (appdeviceupdate.cpp): one or the other has it.
+BleFeature::~BleFeature() = default;
+
 BleFeature::BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), devices_(devices) {
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), devices_(devices), ending_(std::make_unique<BleEnding>(tasks)) {
     devices_.devices().holder({
         .name = "ble",
         .claims =
             [this] {
-                std::vector<DeviceClaim> out;
+                std::vector<DeviceClaim> out = ending_->claims();
                 if (ui_ && ui_->helper && !ui_->helper->ended()) out.push_back(claim(ui_->addr, ui_->name));
                 return out;
             },
         .let_go =
             [this](const DeviceClaim&, std::function<void(std::string)> gone) {
                 if (ui_ && ui_->helper) {
-                    ui_->helper.reset();
+                    ending_->end(std::move(ui_->helper), claim(ui_->addr, ui_->name));
                     ui_->link.state = "let go of: something else has it";
                     fill();
                 }
-                gone({});
+                ending_->when_free([gone = std::move(gone)] { gone({}); });
             },
         .take_back =
             [this](const DeviceClaim&, const DeviceLeft&) {
@@ -109,17 +112,21 @@ void BleFeature::connect(const std::string& addr, const std::string& name) {
         return;
     }
     u64 tab = ui_ ? ui_->tab : 0;
-    ui_.reset();  // (one device at a time: the last one let go)
+    if (ui_) ending_->end(std::move(ui_->helper), claim(ui_->addr, ui_->name));  // (one device at a time: the last one let go)
     auto u = std::make_shared<BleUi>();
     u->addr = addr, u->name = name, u->tab = tab;
     ui_ = u;
-    devices_.devices().take(claim(addr, name), [this, u, at](const std::string& no) {
+    ending_->when_free([this, u, at] {
         if (ui_ != u) return;
-        std::string why = no;
-        if (no.empty()) u->helper = BleHelper::connect(at, u->addr, [] { post_wake(Wake::kBle); }, &why);
-        if (u->helper) return;
-        u->link.state = why;
-        status_.notify("BLE: not connected: " + why, 1);
+        devices_.devices().take(claim(u->addr, u->name), [this, u, at](const std::string& no) {
+            if (ui_ != u) return;
+            std::string why = no;
+            if (no.empty()) u->helper = BleHelper::connect(at, u->addr, [] { post_wake(Wake::kBle); }, &why);
+            if (u->helper) return;
+            u->link.state = why;
+            status_.notify("BLE: not connected: " + why, 1);
+            fill();
+        });
     });
     panels_.view_open(&u->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
     fill();
@@ -166,6 +173,7 @@ void BleFeature::done() {
     if (!u.helper) return;
     const auto [got, ended, code] = u.helper->take();
     if (!panels_.tab_open(u.tab)) {  // (its tab closed: the device let go)
+        ending_->end(std::move(u.helper), claim(u.addr, u.name));
         ui_.reset();
         return;
     }
@@ -189,6 +197,7 @@ void BleFeature::done() {
 }
 
 bool BleFeature::busy() const {
+    if (ending_->any()) return true;
     if (!ui_ || !ui_->helper) return false;
     return ui_->helper->waiting() || (!ui_->helper->ended() && (ui_->asked > 0 || ui_->link.state.starts_with("Connecting")));
 }
@@ -207,7 +216,7 @@ void BleFeature::sequence() {
     const std::string device = u.name.empty() ? u.addr : u.name;
     panels_.open_diagram(seq_page("BLE: sequence",
                                "BLE: " + device + " as a sequence diagram",
-                               seq_mermaid({"blit", device}, ble_sequence({u.log.begin(), u.log.end()}, device))));
+                               seq_mermaid({"blit", device}, ble_sequence({u.log.begin(), u.log.end()}, device, u.link))));
 }
 
 bool BleFeature::key(const SDL_KeyboardEvent& k) {

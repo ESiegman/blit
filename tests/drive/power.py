@@ -222,6 +222,15 @@ def test_source_meter(t):
         b.close()
 
 
+def test_source_meter_that_fails(t):
+    # The PPK2 powers the board, and then neither starts to measure nor
+    # stops: the power is turned off all the same.
+    setup(t)
+    t.env["FAKE_PPK2_FAILS"] = "start stop"
+    t.once("workdir:%s;frame;command:Record the board's current with a PPK2…;findwait;key:ctrl+u;text:source 1800;key:Return;frame;messagewait:PPK2 stopped;frame;settle" % t.path("proj"))
+    t.check("the power off", asked(t)[4:], ["DUT power ON", "start", "stop", "DUT power OFF"])
+
+
 def test_no_ppk2(t):
     setup(t)
     t.env["FAKE_PPK2_NONE"] = "1"

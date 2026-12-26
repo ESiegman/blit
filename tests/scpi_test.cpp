@@ -175,6 +175,17 @@ int main() {
     check("a host", addr("192.168.1.50"), "socket 192.168.1.50 5025");
     check("a host and port", addr(" scope.lab:5555 "), "socket scope.lab 5555");
     check("VISA's socket", addr("TCPIP0::10.0.0.7::5025::SOCKET"), "socket 10.0.0.7 5025");
+    check("IPv6", addr("::1") + ", " + addr("fe80::1:2%en0") + ", " + addr("[fe80::1]"), "socket ::1 5025, socket fe80::1:2%en0 5025, socket fe80::1 5025");
+    check("IPv6 and a port", addr("[fe80::1%en0]:5555"), "socket fe80::1%en0 5555");
+    check("IPv6, VISA's socket", addr("TCPIP0::[fe80::1]::5025::SOCKET") + ", " + addr("TCPIP::::1::5555::SOCKET"), "socket fe80::1 5025, socket ::1 5555");
+    check("IPv6, VISA's INSTR", addr("TCPIP::[fe80::1]::INSTR"), "visa TCPIP::[fe80::1]::INSTR");
+    check("no IPv6", addr("[fe80:zz]:5025").substr(0, 21) + ", " + addr("a:b:1").substr(0, 21), "none: not an address:, none: not an address:");
+    check("a port that is none", addr("TCPIP0::10.0.0.7::scope::SOCKET").substr(0, 21), "none: not an address:");
+    ScpiAddress shown;
+    shown.host = "::1";
+    check("shown with its port", scpi_host_port(shown), "[::1]:5025");
+    shown.host = "scope.lab";
+    check("a name shown with its port", scpi_host_port(shown), "scope.lab:5025");
     check("VISA's INSTR", addr("TCPIP::10.0.0.7::INSTR"), "visa TCPIP::10.0.0.7::INSTR");
     check("USB through VISA", addr("USB0::0x1AB1::0x04CE::DS1ZA1::INSTR"), "visa USB0::0x1AB1::0x04CE::DS1ZA1::INSTR");
     check("USBTMC", addr("/dev/usbtmc0"), "device /dev/usbtmc0");

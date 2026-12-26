@@ -210,16 +210,13 @@ int SerialTab::open_wait(std::stop_token stop) {
             std::lock_guard lock(mu_);
             known = identified_;
         }
-        if (!known) {  // (the first time: the USB device it is on, to find it again by)
-            const SerialPortId found = serial_identify(id_.path);
-            std::lock_guard lock(mu_);
-            if (id_.serial.empty() && !found.serial.empty()) {
-                id_.serial = found.serial;
-                id_.vid = found.vid, id_.pid = found.pid;
-                id_.iface = found.iface;
-                if (id_.name.empty()) id_.name = found.name;
+        if (!known) {  // (the first time it is there: the USB device it is on, to find it again by)
+            SerialPortId found = this->id();
+            if (serial_learn(&found)) {
+                std::lock_guard lock(mu_);
+                id_ = std::move(found);
+                identified_ = true;
             }
-            identified_ = true;
         }
         SerialPortId id;
         SerialConfig cfg;
@@ -304,6 +301,10 @@ void SerialTab::run_ops(int fd) {
                 cfg = cfg_;
             }
             ok = serial_configure(fd, cfg, &err);
+            if (!ok) {  // (the port is as it was: the tab says so, and it opens so again)
+                std::lock_guard lock(mu_);
+                if (cfg_ == cfg) cfg_ = set_;
+            }
         } else if (op.kind == kBreak) {
             ok = serial_break(fd, &err);
         } else {
@@ -327,6 +328,7 @@ void SerialTab::done_at(const Op& op, bool ok, const std::string& err, const Ser
         if (op.rts >= 0) a += std::string(a.empty() ? "" : " ") + "rts " + (op.rts ? "on" : "off");
         asked_.push_back(a + (ok ? "" : " (failed)"));
     }
+    if (op.kind == kConfig && ok) set_ = cfg;
     if (!ok) {
         const char* what = op.kind == kConfig ? "Cannot set " : op.kind == kBreak ? "Cannot send a break on " : "Cannot set DTR and RTS on ";
         news_.push_back({what + (op.kind == kConfig ? serial_text(cfg) + " on " : std::string()) + shown_ + ": " + err, 1});
@@ -338,6 +340,7 @@ void SerialTab::done_at(const Op& op, bool ok, const std::string& err, const Ser
 void SerialTab::opened_at(const std::string& path) {
     if (!lines_set_) dtr_ = rts_ = 1;
     device_ = path;
+    set_ = cfg_;
     shown_ = port_name(path);
     if (state_ == kGone || state_ == kReleased) gap_end(wall_ns());
     else status_end({});
@@ -430,7 +433,7 @@ std::string SerialTab::far_ops() {
         Op& op = ops_.front();
         const u32 n = op.quiet ? 0 : next_op_++;
         const u32 after = op.due > now ? static_cast<u32>((op.due - now) / 1'000'000ull) : 0;
-        if (op.kind == kConfig) out += pump_config(n, after, cfg_);
+        if (op.kind == kConfig) op.cfg = cfg_, out += pump_config(n, after, cfg_);
         else if (op.kind == kBreak) out += pump_break(n, after);
         else out += pump_lines(n, after, op.dtr, op.rts);
         sent_.insert_or_assign(n, std::move(op));
@@ -445,7 +448,8 @@ void SerialTab::far_done(u32 n, bool ok, const std::string& err) {
         if (it == sent_.end()) return;
         const Op op = std::move(it->second);
         sent_.erase(it);
-        done_at(op, ok, err, cfg_);
+        done_at(op, ok, err, op.cfg);
+        if (op.kind == kConfig && !ok && cfg_ == op.cfg) cfg_ = set_;  // (as here: the port there is as it was)
     }
     if (told) told();
 }

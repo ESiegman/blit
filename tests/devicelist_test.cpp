@@ -146,6 +146,7 @@ int main() {
     const DeviceId visa = scpi_device(scpi_address("USB0::0x1AB1::0x04CE::DS1ZA1::INSTR", &why));
     check("a VISA resource", visa.usb + " " + visa.serial, "1ab1:04ce DS1ZA1");
     check("a socket", scpi_device(scpi_address("192.168.1.50", &why)).address, "192.168.1.50:5025");
+    check("a socket, IPv6", scpi_device(scpi_address("fe80::1%en0", &why)).address, "[fe80::1%en0]:5025");
     check("a serial port", scpi_device(scpi_address("/dev/ttyUSB0@9600", &why)).ports.at(0), "/dev/ttyUSB0");
 
     // The cable Vivado's hardware target is, by its serial number: Digilent's

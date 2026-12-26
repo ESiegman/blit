@@ -1,7 +1,9 @@
 """A stand-in for IRNAS's ppk2-api (power.py's): a PPK2 that is not there,
 with the same calls blit's helper makes. Its current is 1000 uA, and 5000
 uA for the first 10 ms of every 100 ms, while D0 is high; what it is asked
-is written to FAKE_PPK2_LOG. FAKE_PPK2_NONE: no PPK2 is plugged in."""
+is written to FAKE_PPK2_LOG. FAKE_PPK2_NONE: no PPK2 is plugged in.
+FAKE_PPK2_FAILS: "start", "stop" or both: that call fails, as with the PPK2
+pulled out."""
 
 import os
 import time
@@ -12,6 +14,8 @@ def _log(words):
     if p:
         with open(p, "a") as f:
             f.write(words + "\n")
+    if words in os.environ.get("FAKE_PPK2_FAILS", "").split():
+        raise OSError(5, "Input/output error (%s)" % words)
 
 
 class PPK2_API:

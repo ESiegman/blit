@@ -50,6 +50,9 @@ public:
     std::vector<u32> entries() const;
     // A function's callees, the deepest first.
     std::vector<u32> callees(u32 f) const;
+    // Why no bound can be given to a function's depth, by what it calls (at
+    // most three): "recursion in f", "a frame of no bound in g". None: it has one.
+    std::vector<std::string> unbounded(u32 from) const;
     bool has_calls() const { return edges_ > 0; }
     std::string flag_words(u8 flags) const;  // "recursive, through a pointer"
 

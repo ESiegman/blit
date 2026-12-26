@@ -54,6 +54,26 @@ int main() {
     StackGraph g;
     check("a.ci", g.add_ci(kA, "/b") ? "ok" : "no", "ok");
     g.add_ci(kB, "/b");
+    // Why a function's depth has no bound: what it reaches alone, not a
+    // recursion somewhere else in the program.
+    {
+        StackGraph w;
+        w.add_ci(kA, "/b"), w.add_ci(kB, "/b");
+        w.add_ci("graph: { title: \"c.c\"\nnode: { title: \"ping\" label: \"ping\\nc.c:1:5\\n8 bytes (static)\" }\nnode: { title: \"pong\" label: \"pong\\nc.c:2:5\\n8 bytes (static)\" }\n"
+                 "node: { title: \"game\" label: \"game\\nc.c:3:5\\n8 bytes (static)\" }\nedge: { sourcename: \"ping\" targetname: \"pong\" }\n"
+                 "edge: { sourcename: \"pong\" targetname: \"ping\" }\nedge: { sourcename: \"game\" targetname: \"ping\" }\n}\n", "/b");
+        w.solve();
+        const auto why = [&](std::string_view name) {
+            std::string out;
+            for (u32 i = 0; i < w.fns().size(); ++i)
+                if (w.fns()[i].name == name)
+                    for (const std::string& s : w.unbounded(i)) out += (out.empty() ? "" : ", ") + s;
+            return out;
+        };
+        check("unbounded: what main reaches", why("main"), "recursion in rec, a frame of no bound in dyn");
+        check("unbounded: not what another entry does", why("ISR_Handler"), "");
+        check("unbounded: two that call each other", why("game"), "recursion");
+    }
     check("not a call graph", g.add_ci("hello", "/b") ? "ok" : "no", "no");
     g.solve();
     std::string got;

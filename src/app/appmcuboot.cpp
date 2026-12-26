@@ -195,10 +195,8 @@ void FwImageFeature::mcuboot_slots() {
 
 // The four pieces (each slot's header, and its trailer's end) read, then shown.
 void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
-    struct Span {
-        u64 addr, len;
-    };
-    const std::vector<Span> pieces = {{a, 32}, {a + size - kMcubootTrailerTail, kMcubootTrailerTail}, {b, 32}, {b + size - kMcubootTrailerTail, kMcubootTrailerTail}};
+    // (Each its address and its length.)
+    const std::vector<std::pair<u64, u64>> pieces = {{a, 32}, {a + size - kMcubootTrailerTail, kMcubootTrailerTail}, {b, 32}, {b + size - kMcubootTrailerTail, kMcubootTrailerTail}};
     auto show = [this, a, b, size](std::vector<std::string> got) {
         if (got.size() != 4) return;
         const McubootImage pi = mcuboot_image(got[0], false), si = mcuboot_image(got[2], false);
@@ -220,7 +218,7 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         auto next = std::make_shared<std::function<void(size_t)>>();
         *next = [this, pieces, got, show, self = std::weak_ptr<std::function<void(size_t)>>(next)](size_t i) {
             if (i >= pieces.size()) return show(*got);
-            debug_.read_memory(pieces[i].addr, pieces[i].len, [this, i, got, more = self.lock(), at = pieces[i].addr](std::string bytes, u64) {
+            debug_.read_memory(pieces[i].first, pieces[i].second, [this, i, got, more = self.lock(), at = pieces[i].first](std::string bytes, u64) {
                 if (bytes.empty()) return status_.notify("The board's memory at " + hex_u64(at) + " could not be read", 1);
                 got->push_back(std::move(bytes));
                 if (more) (*more)(i + 1);
@@ -231,8 +229,11 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
     }
     const BuildTask* c = build_.board_config();
     if (!c) return status_.notify("Reading the slots needs a run configuration with a board (or the board stopped in a session)", 1);
-    Board bd = c->board;
-    probe_locate(&bd, workspace_.build_root());
+    probe_located(tasks_, c->board, workspace_.build_root(), [this, pieces, show](const Board& bd) { mcuboot_slots_dump(bd, pieces, show); });
+}
+
+// The slots' ends read from the board's flash, by its tool, then `show`.
+void FwImageFeature::mcuboot_slots_dump(const Board& bd, const std::vector<std::pair<u64, u64>>& pieces, const std::function<void(std::vector<std::string>)>& show) {
     std::string chip = bd.chip;
     for (char& ch : chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(chip, '-');
@@ -246,13 +247,13 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi";
         for (size_t i = 0; i < pieces.size(); ++i)
             cmd += (i ? " && " : "; ") + std::string("\"$E\" --chip ") + sh_word(chip) + (bd.port.empty() ? std::string() : " -p " + sh_word(bd.port)) + " read_flash " +
-                   hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len) + " " + sh_word(files[i]);
+                   hex_u64(pieces[i].first) + " " + std::to_string(pieces[i].second) + " " + sh_word(files[i]);
     } else {
         const std::string board = openocd_line(bd);
         if (board.empty())
             return status_.notify("Reading the slots needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
         cmd = "openocd -c 'gdb_port disabled' -c 'tcl_port disabled' -c 'telnet_port disabled'" + board + " -c init";
-        for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len));
+        for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex_u64(pieces[i].first) + " " + std::to_string(pieces[i].second));
         cmd += " -c shutdown";
     }
     for (const std::string& f : files) ::unlink(f.c_str());

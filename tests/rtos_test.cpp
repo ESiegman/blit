@@ -285,7 +285,7 @@ int main() {
     for (const RtosTask& k : v.tasks) got += k.name + ": " + rtos_task_words(k) + " | ";
     check("the tasks",
           got,
-          "blink: running, priority 4 (inherited; its own 2) \xC2\xB7 stack 412 B free, least 312 B of 512 B | "
+          "blink: running, priority 4 (inherited; its own 2) \xC2\xB7 stack least 312 B free of 512 B | "
           "worker: blocked, priority 4, waiting for taking lock \xC2\xB7 stack 448 B free, least 384 B of 512 B | "
           "uart: blocked, priority 3, waiting for receiving from rx \xC2\xB7 stack 464 B free, least 416 B of 512 B | "
           "notified: blocked, priority 1, waiting for a notification \xC2\xB7 stack 488 B free, least 464 B of 512 B | "
@@ -522,8 +522,66 @@ int main() {
         check("cm4f", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0xFFFFFFFD, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0x01000000}), 0x20000100, &regs) ? said() : "no",
               "r4=4 lr=134218241 pc=134218496 sp=536871236 ");
         check("not a frame (no Thumb bit)", cortex_m_saved(le({4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 0x08000201, 0x08000300, 0}), 0x20000100, &regs) ? "yes" : "no", "no");
-        const std::map<u64, std::string> at = rtos_where_read("W 536870912 0 xQueueReceive /fw/queue.c:1572\nW 536870912 1 rx_task /fw/main.c:88\nnoise\n");
+        const std::map<u64, std::string> at = rtos_where_read("W 536870912 0\txQueueReceive\t/fw/queue.c:1572\nW 536870912 1\trx_task\t/fw/main.c:88\nnoise\n"
+                                                              "W 7 0\tMotor::wait(int, char*)\t/my work/motor task.cpp:12\nW 7 1\tstart\t?\?:0\n");
         check("where", at.contains(536870912) ? at.at(536870912) : "none", "xQueueReceive (queue.c:1572) \xE2\x86\x90 rx_task (main.c:88)");
+        check("where: names and paths with spaces", at.contains(7) ? at.at(7) : "none", "Motor::wait(int, char*) (motor task.cpp:12) \xE2\x86\x90 start");
+    }
+
+    // The other processors' ports: which is the layout's to say.
+    {
+        auto le = [](std::vector<u64> w, int size) {
+            std::string b;
+            for (const u64 word : w)
+                for (int k = 0; k < size; ++k) b += static_cast<char>((word >> (8 * k)) & 0xFF);
+            return b;
+        };
+        auto counted = [](u64 pc, size_t regs, std::vector<u64> rest) {  // (a frame whose registers are 101, 102, ...)
+            std::vector<u64> w{pc};
+            for (size_t i = 0; i < regs; ++i) w.push_back(101 + i);
+            w.insert(w.end(), rest.begin(), rest.end());
+            w.resize(37, 0xEEEEEEEE);  // (the stack past it)
+            return w;
+        };
+        auto saved = [&](const std::string& layout, const std::string& bytes) {
+            RtosLayout lay;
+            lay.read(layout);
+            std::vector<std::pair<std::string, u64>> regs;
+            if (!rtos_saved(lay, bytes, 0x1000, &regs)) return std::string("no");
+            std::string out;
+            for (const auto& [reg, val] : regs)
+                if (reg == "ra" || reg == "s0" || reg == "a5" || reg == "t6" || reg == "pc" || reg == "sp" || reg == "a0" || reg == "a1") out += reg + "=" + std::to_string(val) + " ";
+            return out;
+        };
+        const std::string rv32 = "P 4\nA riscv:rv32\n", rv64 = "P 8\nA riscv:rv64\n";
+        check("RISC-V", saved(rv32, le(counted(0x80000100, 28, {0, 0x1880}), 4)), "ra=101 s0=105 a0=107 a1=108 a5=112 t6=128 pc=2147483904 sp=4220 ");
+        check("RISC-V, 64 bits", saved(rv64, le(counted(0x80000100, 28, {0, 0xA00001880}), 8)), "ra=101 s0=105 a0=107 a1=108 a5=112 t6=128 pc=2147483904 sp=4344 ");
+        check("RISC-V, before the critical nesting was saved", saved(rv32, le(counted(0x80000100, 28, {0x1880}), 4)), "ra=101 s0=105 a0=107 a1=108 a5=112 t6=128 pc=2147483904 sp=4216 ");
+        check("RV32E", saved(rv32, le(counted(0x80000100, 12, {0, 0x1880}), 4)), "ra=101 s0=105 a0=107 a1=108 a5=112 pc=2147483904 sp=4156 ");
+        std::vector<u64> pulp = counted(0x80000100, 5, {0});
+        const std::vector<u64> block = counted(9, 28, {1, 0x1880});
+        pulp.resize(6), pulp.insert(pulp.end(), block.begin(), block.end());
+        check("RISC-V, a chip's own registers under it", saved(rv32, le(pulp, 4)), "ra=101 s0=105 a0=107 a1=108 a5=112 t6=128 pc=2147483904 sp=4244 ");
+        check("RISC-V: not a frame", saved(rv32, le(std::vector<u64>(37, 0x80000100), 4)), "no");
+        std::string idf = rv32 + "Z rvframe 148\n";
+        static constexpr const char* kIdf[] = {"mepc", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6"};
+        for (size_t i = 0; i < std::size(kIdf); ++i) idf += "T rvframe " + std::string(kIdf[i]) + " " + std::to_string(4 * i) + " 4\n";
+        check("ESP-IDF's RISC-V", saved(idf, le(counted(0x42000100, 31, {}), 4)), "ra=101 s0=108 a0=110 a1=111 a5=115 t6=131 pc=1107296512 sp=4224 ");
+        const std::string xt = "P 4\nA xtensa\n";
+        check("Xtensa, by an interrupt", saved(xt, le({0x40080000, 0x400D1234, 0x60020, 0x800D2000, 0x3FFB1000, 5, 6, 7}, 4)), "pc=1074598452 a0=2148343808 a1=1073418240 ");
+        check("Xtensa, by its own yield", saved(xt, le({0, 0x800D2000, 0x60020, 0, 5, 6, 7, 8}, 4)), "pc=0 a0=2148343808 a1=4096 ");
+        check("another processor", saved("P 4\nA mips\n", le(std::vector<u64>(40, 1), 4)), "no");
+        auto why = [](const std::string& layout, const char* kernel) {
+            RtosLayout lay;
+            lay.read(layout);
+            return rtos_where_why(lay, kernel);
+        };
+        check("why: none needed", why(rv32, "FreeRTOS") + why(xt, "FreeRTOS") + why("P 4\nA armv7e-m\n", "FreeRTOS"), "");
+        check("why: the processor", why("P 4\nA mips\n", "FreeRTOS"),
+              "The tasks' places in the code are not shown: what FreeRTOS saves of a task is known for Cortex-M, RISC-V and ESP-IDF's Xtensa, not for mips");
+        check("why: the kernel", why(rv32, "Zephyr"), "The threads' places in the code are not shown: those are read for FreeRTOS's tasks alone");
+        RtosLayout lay;
+        check("a processor's name, and its port's frame, are no kernel", lay.read("P 4\nA xtensa\nZ xtframe 128\nT xtframe exit 0 4\n") ? "yes" : "no", "no");
     }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("rtos: all passed\n");

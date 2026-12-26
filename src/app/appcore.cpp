@@ -2379,9 +2379,9 @@ struct App::Lent final : AppCore {
     bool flash_busy() override { return app.flashing().busy(); }
     void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) override { app.hw_scripts().tests_run(std::move(runs), std::move(heard)); }
     void hw_tests_stop() override { app.hw_scripts().tests_stop(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) override { return app.rtt().streams(c, elf, preset, false, read_now); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, ask, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }

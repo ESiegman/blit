@@ -13,6 +13,7 @@
 namespace blit {
 
 class CanReplay;
+struct CanNetwork;
 
 class CanFeature {
 public:
@@ -36,16 +37,17 @@ public:
 
 private:
     struct CanUi;
-    void dbc_then(std::function<void()> fn);
-    void read_then(const std::string& path, u64 most, std::function<void(bool read, const std::string& text)> fn);
-    void dbc_use(const std::string& root, std::vector<std::string> found, std::function<void()> fn);
-    void use_network(const std::string& name, struct CanNetwork network, const std::function<void()>& fn);
+    struct CanFrames;
+    void dbc_then(std::function<void(CanNetwork)> fn);
+    void read_then(const std::string& path, u64 most, std::function<void(std::shared_ptr<std::string> text)> fn);
+    void dbc_use(const std::string& root, std::vector<std::string> found, std::function<void(CanNetwork)> fn);
+    std::shared_ptr<CanFrames> fresh(const std::string& source, CanNetwork network);
+    bool watched();  // said that the bus must be let go first
+    void count_log(const std::string& path, const std::shared_ptr<std::string>& text, CanNetwork network);
+    bool shown();
     std::string say(const struct CanFrame& f) const;  // through the database
-    void count(struct CanFrame f, std::string* vcd);
-    bool begin(const std::string& source);
-    void feed(std::string_view text);
     void fill(bool front = false);
-    void start(const std::string& iface);
+    void start(const std::string& iface, CanNetwork network);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
