@@ -182,6 +182,8 @@ struct FlashPlan {
 std::string bootsel_touch(const Board& b, const std::string& picotool);
 // The options that name the board to dfu-util, as its flash has them.
 std::string dfu_util_device(const Board& b);
+// A flash address as every tool takes one: a number (0x10000, 65536, picotool's 10000000 in hex).
+bool flash_address_ok(std::string_view address);
 FlashPlan flash_plan(const Board& b, const std::string& tool, const std::string& program, const FlashImage& image, FlashMode mode);
 
 // Whether the chip still holds what blit last flashed into it, read back
@@ -249,5 +251,7 @@ std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& 
 // port plugged in here that an ESP32 (of the chip, any when "") could be
 // on, else "" (with none or several; espefuse 5 then says it needs -p).
 std::string esp_port_here(std::string_view chip, const std::string& port);
+// The same among devices already listed (another machine's).
+std::string esp_port_among(std::string_view chip, const std::vector<UsbDevice>& devices);
 
 }  // namespace blit

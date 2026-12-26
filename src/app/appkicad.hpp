@@ -15,6 +15,12 @@ namespace blit {
 
 struct KicadDesign;
 
+// The schematic's drawing (an SVG file, where one was asked for and made),
+// and what a page says of how the design was read when kicad-cli did not do it all.
+struct KicadDrawn {
+    std::string svg, why;
+};
+
 class KicadFeature {
 public:
     KicadFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
@@ -25,7 +31,7 @@ public:
     // The project's root schematic (asked for where there are more; said where
     // there is none); a schematic's parts and nets, drawn too where `svg` says.
     void root(std::function<void(const std::string&)> then);
-    void design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
+    void design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, const KicadDrawn&)> then);
 
 private:
     BufferAccess& docs_;

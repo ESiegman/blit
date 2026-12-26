@@ -223,12 +223,7 @@ void IocFeature::fill(i64 at) {
         std::vector<const McuPin*> order;
         for (const McuPin& m : ui.mcu.pins) order.push_back(&m);
         // (In their places: numbers in order, balls by row then column.)
-        auto key = [](const std::string& pos) {
-            size_t n = 0;
-            while (n < pos.size() && std::isalpha(static_cast<unsigned char>(pos[n]))) ++n;
-            return std::pair(pos.substr(0, n).size() * 100 + (n ? static_cast<size_t>(pos[0]) : 0), std::atoi(pos.c_str() + n));
-        };
-        std::ranges::stable_sort(order, [&](const McuPin* a, const McuPin* b) { return key(a->position) < key(b->position); });
+        std::ranges::stable_sort(order, [](const McuPin* a, const McuPin* b) { return pin_before(a->position, b->position); });
         for (const McuPin* m : order) {
             const auto it = by_name.find(m->name);
             row(m->position, m->name, m, it == by_name.end() ? nullptr : it->second);

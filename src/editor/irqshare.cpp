@@ -144,6 +144,12 @@ struct Function {
     std::vector<Call> calls;
 };
 
+// A function given to what starts a thread or an interrupt, in a file.
+struct Registered {
+    std::string name, path, why;
+    IrqEntry::Kind kind = IrqEntry::kTask;
+};
+
 const std::set<std::string, std::less<>> kNotNames = {"if", "while", "for", "switch", "return", "sizeof", "do", "else", "case", "goto", "defined", "__attribute__", "alignof", "_Alignof", "typeof", "__typeof__", "decltype", "static_assert", "_Static_assert", "asm", "__asm__", "__asm"};
 const std::set<std::string, std::less<>> kTypeWords = {"int", "char", "short", "long", "unsigned", "signed", "float", "double", "bool", "_Bool", "void", "auto", "struct", "union", "enum", "const", "volatile", "static", "register"};
 // CMSIS's names for volatile (core_cm*.h).
@@ -286,8 +292,7 @@ void read_file(const IrqFile& f, std::vector<Function>* fns, std::vector<IrqGlob
 
 // A function's body: its accesses of the globals, its calls, and where
 // interrupts were off or a mutex held (by the calls that do so, in order).
-void read_body(Function* fn, const std::vector<Tok>& b, const std::set<std::string>& params, const std::set<std::string, std::less<>>& globals, std::vector<std::pair<std::string, std::pair<int, IrqEntry::Kind>>>* registered,
-               std::vector<std::pair<std::string, std::string>>* registered_at) {
+void read_body(Function* fn, const std::vector<Tok>& b, const std::set<std::string>& params, const std::set<std::string, std::less<>>& globals, std::vector<Registered>* registered) {
     int off = 0, locked = 0;
     std::set<std::string> locals = params;
     for (size_t i = 0; i < b.size(); ++i) {
@@ -317,8 +322,7 @@ void read_body(Function* fn, const std::vector<Tok>& b, const std::set<std::stri
                     else if (b[k].s == ")" || b[k].s == "]" || b[k].s == "}") --depth;
                     else if (depth == 0 && b[k].s == ",") ++arg;
                     else if (depth == 0 && arg == static_cast<int>(r->argument) && b[k].ident && b[k].s != "void") {  // ((the first name: a cast's type is before it, rarely))
-                        registered->push_back({b[k].s, {static_cast<int>(t.line), r->kind == ThreadStart::kInterrupt ? IrqEntry::kIsr : IrqEntry::kTask}});
-                        registered_at->push_back({b[k].s, std::string(r->name) + " at " + fn->path + ":" + std::to_string(t.line)});
+                        registered->push_back({b[k].s, fn->path, std::string(r->name) + " at " + fn->path + ":" + std::to_string(t.line), r->kind == ThreadStart::kInterrupt ? IrqEntry::kIsr : IrqEntry::kTask});
                         break;
                     }
                 }
@@ -374,16 +378,20 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
     for (const Function& fn : fns) by_name.erase(fn.name);
     std::set<std::string, std::less<>> names;
     for (const auto& [n, g] : by_name) names.insert(n);
-    std::vector<std::pair<std::string, std::pair<int, IrqEntry::Kind>>> registered;
-    std::vector<std::pair<std::string, std::string>> registered_at;
-    for (size_t k = 0; k < fns.size(); ++k) read_body(&fns[k], bodies[k], params[k], names, &registered, &registered_at);
-    std::map<std::string, size_t> fn_at;
-    std::map<std::string, std::vector<size_t>> fns_of;  // (every function of a name: each class has its own)
-    for (size_t k = 0; k < fns.size(); ++k) fn_at.try_emplace(fns[k].name, k), fns_of[fns[k].name].push_back(k);
+    std::vector<Registered> registered;
+    for (size_t k = 0; k < fns.size(); ++k) read_body(&fns[k], bodies[k], params[k], names, &registered);
+    std::map<std::string, std::vector<size_t>> fns_of;  // (every function of a name: each class has its own, and each file its static ones)
+    for (size_t k = 0; k < fns.size(); ++k) fns_of[fns[k].name].push_back(k);
+    // Of several, the one in the file that names it (a static function's is its own), else the first.
+    auto nearest = [&](const std::vector<size_t>& of, const std::string& path) {
+        const auto own = std::ranges::find_if(of, [&](size_t k) { return fns[k].path == path; });
+        return own == of.end() ? of.front() : *own;
+    };
     // The functions a call may be of. x.f(): f of any class, as x's is not
     // known (never a plain function f: it would be a pointer's). C::f(): C's.
     // f(): of the caller's class, else a plain function. The last two, not
-    // found so (a base class's, a namespace's): the first of that name.
+    // found so (a base class's, a namespace's): any of that name. Of several,
+    // the nearest.
     auto callees = [&](const Function& from, const Call& c) {
         std::vector<size_t> out;
         const auto of_name = fns_of.find(c.callee);
@@ -393,30 +401,45 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
                 if (!fns[k].of.empty()) out.push_back(k);
             return out;
         }
-        for (const std::string& of : {c.of.empty() ? from.of : c.of, std::string()})
+        for (const std::string& of : {c.of.empty() ? from.of : c.of, std::string()}) {
             for (const size_t k : of_name->second)
-                if (fns[k].of == of) return std::vector<size_t>{k};
-        return std::vector<size_t>{of_name->second.front()};
+                if (fns[k].of == of) out.push_back(k);
+            if (!out.empty()) return std::vector<size_t>{nearest(out, from.path)};
+        }
+        return std::vector<size_t>{nearest(of_name->second, from.path)};
     };
     // The entry points.
+    std::vector<size_t> entry_fn;  // (r.entries' functions)
     std::set<std::string> taken;
-    auto add_entry = [&](const std::string& name, IrqEntry::Kind kind, const std::string& why) {
-        const auto f = fn_at.find(name);
-        if (f == fn_at.end() || !taken.insert(name).second) return;
-        r.entries.push_back({name, kind, why, fns[f->second].path, fns[f->second].line});
+    auto add_entry = [&](size_t k, IrqEntry::Kind kind, const std::string& why) {
+        taken.insert(fns[k].name);
+        r.entries.push_back({fns[k].name, kind, why, fns[k].path, fns[k].line});
+        entry_fn.push_back(k);
     };
-    for (const char* m : {"main", "app_main", "setup", "loop"}) add_entry(m, IrqEntry::kMain, std::string(m) == "app_main" ? "ESP-IDF's main task" : std::string(m) == "main" ? "the program's start" : "Arduino's");
-    for (const auto& [name, why] : registered_at) {
-        const auto it = std::ranges::find_if(registered, [&](const auto& x) { return x.first == name; });
-        add_entry(name, it->second.second, why);
-    }
+    // (By its name alone: once, where it is first.)
+    auto add_named = [&](const std::string& name, IrqEntry::Kind kind, const std::string& why) {
+        if (const auto f = fns_of.find(name); f != fns_of.end() && !taken.contains(name)) add_entry(f->second.front(), kind, why);
+    };
+    for (const char* m : {"main", "app_main", "setup", "loop"}) add_named(m, IrqEntry::kMain, std::string(m) == "app_main" ? "ESP-IDF's main task" : std::string(m) == "main" ? "the program's start" : "Arduino's");
+    // (Registered: the one its file means, so that two files' static tasks of one name are two.)
+    for (const Registered& x : registered)
+        if (const auto f = fns_of.find(x.name); f != fns_of.end())
+            if (const size_t k = nearest(f->second, x.path); std::ranges::find(entry_fn, k) == entry_fn.end()) add_entry(k, x.kind, x.why);
     for (const Function& fn : fns) {
         const bool hal = fn.name.starts_with("HAL_");
-        if (interrupt_name(fn.name) && !hal) add_entry(fn.name, IrqEntry::kIsr, "an interrupt handler's name");
-        else if (fn.interrupt_attr) add_entry(fn.name, IrqEntry::kIsr, "marked as an interrupt");
-        else if (interrupt_name(fn.name)) add_entry(fn.name, IrqEntry::kIsr, "a HAL callback, called from an interrupt");
+        if (interrupt_name(fn.name) && !hal) add_named(fn.name, IrqEntry::kIsr, "an interrupt handler's name");
+        else if (fn.interrupt_attr) add_named(fn.name, IrqEntry::kIsr, "marked as an interrupt");
+        else if (interrupt_name(fn.name)) add_named(fn.name, IrqEntry::kIsr, "a HAL callback, called from an interrupt");
     }
-    std::ranges::stable_sort(r.entries, [](const IrqEntry& a, const IrqEntry& b) { return a.kind > b.kind; });  // (main, tasks, then interrupts)
+    {  // (main, tasks, then interrupts)
+        std::vector<size_t> order(r.entries.size());
+        for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::ranges::stable_sort(order, std::ranges::greater{}, [&](size_t k) { return r.entries[k].kind; });
+        std::vector<IrqEntry> entries;
+        std::vector<size_t> of;
+        for (const size_t k : order) entries.push_back(std::move(r.entries[k])), of.push_back(entry_fn[k]);
+        r.entries = std::move(entries), entry_fn = std::move(of);
+    }
     // Each entry point's reach: its functions, whether interrupts were off or a mutex held on the way in.
     std::vector<std::map<std::string, IrqUse>> use(r.entries.size());
     for (size_t e = 0; e < r.entries.size(); ++e) {
@@ -426,7 +449,7 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
             bool off, locked;
             std::string via;
         };
-        std::vector<Step> todo = {{fn_at[r.entries[e].name], false, false, r.entries[e].name}};
+        std::vector<Step> todo = {{entry_fn[e], false, false, r.entries[e].name}};
         while (!todo.empty()) {
             const Step s = std::move(todo.back());
             todo.pop_back();

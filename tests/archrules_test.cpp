@@ -398,6 +398,47 @@ static void searched() {
     std::filesystem::remove_all(dir, bad);
 }
 
+// What the other languages, MATLAB and documents say, read past what a scan could trip on.
+static void said_in_files() {
+    check("MATLAB: a % in a string is no comment, one after it is",
+          deps_of({file("a.m", "fprintf('%d', helper(3));\nx = \"50%\"; y = other(x');\ns = 'it''s %'; third(1); % fourth(1)\n"), file("fourth.m", "function fourth(x)\nend\n"), file("helper.m", "function y = helper(x)\nend\n"),
+                   file("other.m", "function y = other(x)\nend\n"), file("third.m", "function third(x)\nend\n")}),
+          "a.m:1>helper.m a.m:2>other.m a.m:3>third.m");
+    check("Python: no blank before the names' (", deps_of({file("a.py", "from pkg import(b, c)\n"), file("pkg/__init__.py", ""), file("pkg/b.py", ""), file("pkg/c.py", "")}), "a.py:1>pkg/__init__.py a.py:1>pkg/b.py a.py:1>pkg/c.py");
+    // (A long run of blanks, and a quote that is never closed.)
+    const std::string blanks(1u << 20, ' ');
+    std::vector<ArchFile> files = {file("p/A.kt", ""), file("p/B.kt", "package p\nclass B\n"), file("w/a.js", ""), file("w/b.js", "")};
+    files[0].text = "package p\n" + blanks + "\n  import p.B\n" + blanks;
+    files[2].text = "import x from './b.js';\nimport '" + blanks;
+    check("a huge blank run", deps_of(files), "p/A.kt:3>p/B.kt w/a.js:1>w/b.js");
+    std::string stale;
+    for (const ArchStale& s : arch_stale_refs("`~/.espressif/eim_idf.json` `/etc/hosts.txt` `/opt/x.py` `src/gone.c` `gone.py`\n", "/nowhere", "/nowhere", {})) stale += s.ref + " ";
+    check("a document's files: the project's alone", stale, "src/gone.c gone.py ");
+}
+
+// Links to folders: one back up the tree is not gone round, one to a folder
+// beside it not read twice, one out of the tree read once.
+static void linked() {
+    std::string dir = std::filesystem::temp_directory_path().string() + "/blit-archlink-XXXXXX", err;
+    if (!::mkdtemp(dir.data())) return check("a folder for the test", false);
+    const std::string p = dir + "/p";
+    for (const char* f : {"/p/src/a.py", "/p/src/deep/b.py", "/p/.real/c.py", "/out/d.py", "/out/e/f.py"}) {
+        std::filesystem::create_directories((dir + f).substr(0, (dir + f).rfind('/')));
+        check("written", fs_write(dir + f, "x = 1\n", &err));
+    }
+    std::filesystem::create_directory_symlink("../..", p + "/src/deep/up");
+    std::filesystem::create_directory_symlink("src", p + "/again");
+    std::filesystem::create_directory_symlink(".real", p + "/hidden");
+    std::filesystem::create_directory_symlink("../out", p + "/other");
+    std::filesystem::create_directory_symlink("../out/e", p + "/part");
+    std::filesystem::create_directory_symlink("..", dir + "/out/back");
+    std::string got;
+    for (const ArchFile& f : arch_python_files(p, {})) got += f.path + " ";
+    std::error_code bad;
+    std::filesystem::remove_all(dir, bad);
+    check("each file once", got, "hidden/c.py other/d.py other/e/f.py src/a.py src/deep/b.py ");
+}
+
 // The Python files alone: the others do not use up how many are read.
 static void python_alone() {
     std::string dir = std::filesystem::temp_directory_path().string() + "/blit-archpy-XXXXXX", err;
@@ -424,6 +465,8 @@ int main(int argc, char** argv) {
     live();
     searched();
     python_alone();
+    said_in_files();
+    linked();
     if (argc > 1) own(argv[1]);
     if (!failed) std::printf("the architecture's rules: ok\n");
     return failed ? 1 : 0;

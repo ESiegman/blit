@@ -2682,7 +2682,7 @@ struct App::Features {
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
     ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
-    UsbDescFeature usb_desc{core, core, core};
+    UsbDescFeature usb_desc{core, core, core, core};
     SecretsFeature secrets{core, core, core, core, core};
     ConfigSyncFeature config_sync{core, core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};

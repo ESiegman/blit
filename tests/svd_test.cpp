@@ -139,6 +139,13 @@ int main() {
         const std::string none = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><name>R</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
         check("no reset value said anywhere", svd_read(none, &n, &why) && n.reg("P", "R") ? svd_reset_words(*n.reg("P", "R"), number) : why, "");
     }
+    {  // (Letters to the last char there is: the range ends.)
+        const std::string xml = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><dim>2</dim><dimIncrement>4</dimIncrement><dimIndex>A-\x7f</dimIndex><name>R%s</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
+        Svd s;
+        std::string why;
+        check("a letter range to the last char", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        check("its first two", std::string(s.reg("P", "RA") ? "RA " : "") + (s.reg("P", "RB") ? "RB" : ""), "RA RB");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("svd: all passed\n");
     return failed ? 1 : 0;

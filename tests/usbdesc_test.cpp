@@ -99,6 +99,13 @@ int main() {
         check("2.01", v.summary.substr(0, 8), "USB 2.01");
         check("release 1.01", v.tree.find("release 1.01,") != std::string::npos ? "yes" : v.tree.substr(0, 200), "yes");
     }
+    // Two configurations, the second CDC alone: one function, no association needed, whatever the first holds.
+    {
+        std::string body = b({9, 4, 0, 0, 1, 2, 2, 0, 0}) + b({5, 0x24, 0x06, 0, 1}) + b({7, 5, 0x81, 3, 8, 0, 16}) + b({9, 4, 1, 0, 2, 0x0A, 0, 0, 0}) + b({7, 5, 0x02, 2, 64, 0, 0}) + b({7, 5, 0x82, 2, 64, 0, 0});
+        const std::string cdc = b({9, 2, 9 + static_cast<int>(body.size()), 0, 2, 2, 0, 0x80, 50}) + body;
+        d.configs = {config(), cdc}, d.device = device(), d.device[17] = 2;
+        check("a plain CDC configuration after a composite one", problems(usb_desc_check(d)), "none");
+    }
     if (!failed) std::printf("usbdesc: all passed\n");
     return failed ? 1 : 0;
 }

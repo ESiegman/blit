@@ -182,6 +182,7 @@ void ProbesFeature::choose(std::function<void()> after) {
     ProbeUi& u = *probeui_;
     if (u.busy) {
         if (u.matching) u.choose_next = std::move(after), u.choosing_next = true;  // (the picker's place, once the probes are listed)
+        else if (after) u.after = std::move(after);  // (the picker is on its way, or its choice being written: done after that)
         return;
     }
     u.after = std::move(after);
@@ -278,11 +279,13 @@ void ProbesFeature::found(const ProbesFound& f) {
         std::ranges::stable_partition(probes, [](const ProbeRow& r) { return r.role != ProbeRole::kFpga; });
     std::vector<std::string> items;
     for (const ProbeRow& r : probes) items.push_back(r.text);
+    std::function<void()> after = std::exchange(u.after, {});  // (a picker still open is dropped by this one, with what that was for)
     status_.choose("Probe", std::move(items), [this, rows = std::move(probes), root = f.root](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(root, rows[static_cast<size_t>(i)]);
         else probeui_->after = {};
     });
     status_.choose_dropped([this] { probeui_->after = {}; });
+    u.after = std::move(after);
 }
 
 void ProbesFeature::take(const std::string& root, const ProbeRow& row) {

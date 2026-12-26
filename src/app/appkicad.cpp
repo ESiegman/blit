@@ -53,22 +53,32 @@ void KicadFeature::root(std::function<void(const std::string&)> then) {
 }
 
 // The design: kicad-cli's netlist where it runs, else read here. svg: drawn too, into the folder.
-void KicadFeature::design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then) {
+void KicadFeature::design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, const KicadDrawn&)> then) {
     const std::string dir = cache_dir() + "/kicad/" + std::to_string(std::hash<std::string>{}(sch));
     std::string why;
     const std::string net = dir + "/netlist.net";
     if (!fs_mkdirs(dir, &why) || !fs_write(net, "", &why)) return status_.notify("Cannot write " + net + ": " + why, 1);
+    // (The drawing apart from the netlist, which is good without it: it fails
+    // by leaving no file. One of a run before is not this one's.)
+    const std::string drawing = dir + "/" + stem_of(sch) + ".svg";
     std::string cmd = std::string(kFindCli) + "\"$K\" sch export netlist -o " + sh_word(net) + " " + sh_word(sch);
-    if (svg) cmd += " && \"$K\" sch export svg -o " + sh_word(dir) + " " + sh_word(sch);
+    if (svg) cmd = "rm -f " + sh_word(drawing) + "; " + cmd + " && { \"$K\" sch export svg -o " + sh_word(dir) + " " + sh_word(sch) + "; true; }";
     const std::string name = sch.substr(sch.rfind('/') + 1);
     status_.notify("Reading " + name + "\xE2\x80\xA6");
     ++busy_;
-    tasks_.host_run({}, {"sh", "-c", cmd}, parent_of(sch), [this, sch, net, dir, name, then](int code, const std::string&, const std::string& errs) {
+    tasks_.host_run({}, {"sh", "-c", cmd}, parent_of(sch), [this, sch, svg, net, drawing, name, then](int code, const std::string&, const std::string& errs) {
         status_.unnotify("Reading " + name + "\xE2\x80\xA6");
         --busy_;
+        const std::string said = errs.substr(0, errs.find('\n'));
+        KicadDrawn drawn;
         std::string text;
-        if (code == 0 && fs_read(net, &text, 64u << 20) && !text.empty()) return then(kicad_netlist(text), true, dir);
-        if (code != 127 && !errs.empty()) status_.notify("kicad-cli: " + errs.substr(0, errs.find('\n')) + " (reading the schematic here instead)", 1);
+        if (code == 0 && fs_read(net, &text, 64u << 20) && !text.empty()) {
+            if (svg && fs_kind(drawing) == 1) drawn.svg = drawing;
+            else if (svg) drawn.why = "Not drawn: kicad-cli could not export the schematic as SVG" + (said.empty() ? "." : ": " + said);
+            return then(kicad_netlist(text), drawn);
+        }
+        drawn.why = code == 127 ? "Read from the schematic's files: kicad-cli, which draws it, was not found." : "Read from the schematic's files: kicad-cli could not read it" + (said.empty() ? "." : ": " + said);
+        if (code != 127 && !said.empty()) status_.notify("kicad-cli: " + said + " (reading the schematic here instead)", 1);
         std::string root;
         if (!fs_read(sch, &root, 64u << 20)) return status_.notify("Cannot read " + sch, 1);
         const std::string folder = parent_of(sch);
@@ -77,19 +87,18 @@ void KicadFeature::design(const std::string& sch, bool svg, std::function<void(c
                  fs_read(f.starts_with("/") ? f : folder + "/" + f, &t, 64u << 20);
                  return t;
              }),
-             false, std::string());
+             drawn);
     });
 }
 
 void KicadFeature::show() {
     root([this](const std::string& sch) {
-        design(sch, true, [this, sch](const KicadDesign& d, bool cli, const std::string& svg_dir) {
+        design(sch, true, [this, sch](const KicadDesign& d, const KicadDrawn& drawn) {
             const std::string name = sch.substr(sch.rfind('/') + 1);
             std::string md = kicad_design_markdown(d, name);
-            if (!cli) md.insert(md.find("\n\n") + 2, "Read from the schematic's files: kicad-cli, which draws it, was not found.\n\n");
+            if (!drawn.why.empty()) md.insert(md.find("\n\n") + 2, drawn.why + "\n\n");
             // The drawing as a picture, the page in front of it.
-            const std::string svg = svg_dir + "/" + stem_of(sch) + ".svg";
-            if (cli && fs_kind(svg) == 1) panels_.open_picture(svg);
+            if (!drawn.svg.empty()) panels_.open_picture(drawn.svg);
             panels_.open_page("KiCad: " + name, md);
         });
     });
@@ -102,7 +111,7 @@ void KicadFeature::check() {
         for (const std::string& f : files_under(root, {".ioc"}, 4, 40)) iocs.push_back(f);
         if (iocs.empty()) return status_.notify("No CubeMX project (.ioc) in the folder to check " + sch.substr(sch.rfind('/') + 1) + " against", 1);
         auto go = [this, sch](const std::string& ioc_path) {
-            design(sch, false, [this, sch, ioc_path](const KicadDesign& d, bool, const std::string&) {
+            design(sch, false, [this, sch, ioc_path](const KicadDesign& d, const KicadDrawn&) {
                 std::string text, why;
                 Ioc ioc;
                 if (!fs_read(ioc_path, &text, 16u << 20) || !ioc.read(text, &why)) return status_.notify("Cannot read " + ioc_path + (why.empty() ? "" : ": " + why), 1);
