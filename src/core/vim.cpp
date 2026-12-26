@@ -931,9 +931,6 @@ size_t Vim::match_in(std::string_view hay, const Pattern& p, size_t from, RegexM
     return static_cast<size_t>(got.start);
 }
 
-// The text is looked at where it lies, a piece of the document at a time;
-// only a match that runs from one piece into the next is copied out to be
-// compared.
 u64 Vim::each_match(const Buffer& buf, const Pattern& p, u64 lo, u64 hi, const std::function<bool(u64)>& hit) {
     if (p.bad()) return kNone;
     if (p.re) {  // (each place a match starts, one after another)
@@ -945,9 +942,6 @@ u64 Vim::each_match(const Buffer& buf, const Pattern& p, u64 lo, u64 hi, const s
         return kNone;
     }
     const u64 size = buf.size(), len = p.text.size();
-    if (len == 0 || size < len) return kNone;
-    hi = std::min(hi, size - len + 1);
-    if (lo >= hi) return kNone;
     // Whether the match at `i` in `c`, which starts at `cs`, is a whole word.
     auto whole = [&](std::string_view c, u64 cs, size_t i) {
         // (The characters beside it, of up to 4 bytes, may run into the pieces beside this one.)
@@ -960,29 +954,7 @@ u64 Vim::each_match(const Buffer& buf, const Pattern& p, u64 lo, u64 hi, const s
         if (i + len + 4 <= c.size() || cs + c.size() == size) return !word_starts(c, i + len);
         return !word_starts(buf.text(end, std::min<u64>(size - end, 4)), 0);
     };
-    std::string seam;
-    u64 cs = lo;
-    for (Buffer::Reader r = buf.reader(lo); cs < hi && !r.at_end();) {
-        const std::string_view c = r.chunk();
-        const u64 ce = cs + c.size();
-        if (c.size() >= len) {
-            const size_t stop = static_cast<size_t>(std::min(hi, ce - len + 1) - cs);
-            for (size_t i = find_text(c, p.text, p.ignore_case, 0, stop); i != std::string_view::npos; i = find_text(c, p.text, p.ignore_case, i + 1, stop))
-                if ((!p.word || whole(c, cs, i)) && hit(cs + i)) return cs + i;
-        }
-        // The matches that start in this piece and end in a later one.
-        const u64 s0 = std::max(cs, ce + 1 >= len ? ce + 1 - len : 0), s1 = std::min(hi, ce);
-        if (len > 1 && s0 < s1) {
-            seam.resize(std::min(size - s0, s1 - s0 + len - 1));
-            buf.read(s0, seam.data(), seam.size());
-            const size_t stop = static_cast<size_t>(s1 - s0);
-            for (size_t i = find_text(seam, p.text, p.ignore_case, 0, stop); i != std::string_view::npos; i = find_text(seam, p.text, p.ignore_case, i + 1, stop))
-                if ((!p.word || whole(seam, s0, i)) && hit(s0 + i)) return s0 + i;
-        }
-        cs = ce;
-        r.advance(static_cast<u32>(c.size()));
-    }
-    return kNone;
+    return find_in_pieces(buf, p.text, p.ignore_case, lo, hi, [&](std::string_view c, u64 cs, size_t i) { return (!p.word || whole(c, cs, i)) && hit(cs + i); });
 }
 
 namespace {

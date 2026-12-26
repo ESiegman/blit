@@ -44,10 +44,33 @@ struct FilesUndo {
     std::shared_ptr<i64> row;  // (its row in blit's state, once written there)
     bool empty() const { return tx.empty() && open.empty(); }
 };
-// An open tab about to be changed as part of one (its undo state, and its
-// text when small); and once it has been (saved: saved after, too).
-FilesUndo::Open files_open_before(Doc& d);
-void files_open_after(FilesUndo::Open& o, Doc& d, bool saved = false);
+
+// A change to make to many files, all or none (files_apply): what whoever
+// makes it has worked out, the files not open as steps and the open ones by
+// what is done in their tabs; and, once made, what came of it.
+struct FilesChange {
+    FileTx tx;             // (tx.what: as FilesUndo's)
+    bool written = false;  // its steps are done already (on a worker)
+    struct Tab {
+        u64 doc = 0;
+        std::function<u64(Doc&)> change;  // makes the change there, and says how many places it changed
+    };
+    std::vector<Tab> tabs;
+    std::vector<std::string> failed;  // the files that cannot be changed, and why: one, and none is
+    bool save = true;  // the open files saved after, but for those with changes of their own
+    // Kept for "Undo the last change to files", also when it changed one
+    // open file and nothing else (false: not then, its own undo is enough).
+    bool keep = true;
+    std::string moved_from, moved_to;  // the move it belongs to, if one: undone with it, as one
+    std::function<void(const FileTx&)> wrote;  // told once the steps are done
+
+    u64 places = 0, files = 0;  // how much was changed (what the steps change: counted by who made them)
+    std::string unsaved;        // the open files not saved, in words to add to what is said ("" none)
+    std::string why;            // not made: "as 2 files cannot be changed: a.c (read only) and b.c (vendored)"
+
+    // An open file as one of them: how it is changed, or, where it may not be, why not (`name`: what it is called there).
+    void tab(const Doc& d, const std::string& name, std::function<u64(Doc&)> change);
+};
 
 class SessionAccess {
 public:
@@ -168,12 +191,10 @@ public:
     // own, of the copies' kind (stopped and joined as blit goes); files
     // renamed on disk (each from, to) whose tabs go by their new names,
     // watched by them; the tab a file a workspace edit changes is open in
-    // (null: none); tabs saved by their numbers (`clean`) and what is said of
-    // those not saved for changes of their own (`dirty`: "" for none).
+    // (null: none).
     virtual void copy_thread(std::function<void(std::stop_token)> work) = 0;
     virtual void files_renamed(const std::vector<std::pair<std::string, std::string>>& moved) = 0;
     virtual Doc* edit_doc(const std::string& path) = 0;
-    virtual std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) = 0;
 
     // What is working in the background (each its words, and whether it can be
     // stopped from here).
@@ -202,11 +223,12 @@ public:
     // Changes to many files (FilesUndo): what it does to files on disk done,
     // all or none (*failed: those that could not be, and why; their open
     // tabs read again, moved files' tabs following them); the whole change
-    // kept for "Undo the last change to files" (joined to the last one, when
-    // that moved `from` to `to`: undone as one); file names said ("a, b and c").
+    // kept for "Undo the last change to files"; both of those and the open
+    // files changed too, saved and kept (false: none was, c.why); file names
+    // said ("a, b and c").
     virtual bool files_do(FileTx& tx, std::vector<std::string>* failed) = 0;
     virtual void files_undo_keep(FilesUndo undo) = 0;
-    virtual void files_undo_join(FilesUndo undo, const std::string& from, const std::string& to) = 0;
+    virtual bool files_apply(FilesChange& c) = 0;
     virtual std::string files_said(const std::vector<std::string>& names) = 0;
 
     // Messages starting so taken away; a folder trusted; blit's messages kept.

@@ -1714,12 +1714,14 @@ void LspFeature::action_make(LspAction act) {
 // has those done before it put back. *said: how much changed, in words, and
 // (saved after, as `how` asks) which open files were not saved.
 bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how) {
-    size_t edits = 0, files = 0;
-    std::vector<std::string> failed;
-    FileTx tx{how.what, 0, {}};
+    FilesChange change;
+    change.save = how.save, change.keep = how.keep;
+    change.moved_from = how.moved_from, change.moved_to = how.moved_to;
+    FileTx& tx = change.tx;
+    tx.what = how.what;
+    std::vector<std::string>& failed = change.failed;
     std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
     std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
-    std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
     auto real = [&](std::string p) {
         for (auto it = from.find(p); it != from.end(); it = from.find(p)) p = it->second;
         return p;
@@ -1784,8 +1786,26 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (k == e.files.size()) break;
         const LspFileEdit& f = e.files[k];
         if (Doc* d = lsp_edit_doc(real(f.path))) {
-            if (d->read_only || d->loading) failed.push_back(std::string(path_base(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
-            else tabs.emplace_back(d, &f);
+            change.tab(*d, std::string(path_base(f.path)), [&f, utf16 = e.utf16](Doc& to) -> u64 {
+                Editor& ed = to.ed;
+                std::vector<Change> c;
+                for (const LspTextEdit& t : f.edits) {
+                    const u64 a0 = Lsp::offset_at(ed.buf, t.l0, t.c0, utf16), a1 = Lsp::offset_at(ed.buf, t.l1, t.c1, utf16);
+                    if (a1 >= a0) c.push_back({a0, a1, t.text});
+                }
+                if (c.empty()) return 0;
+                sort_changes(c);
+                u64 cur = ed.cursor();
+                ed.begin_group();
+                for (const Change& x : c) {
+                    ed.replace(x.start, x.end, x.text);
+                    if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
+                    else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
+                }
+                ed.end_group();
+                ed.move_to(std::min(cur, ed.buf.size()), false);
+                return c.size();
+            });
             continue;
         }
         std::string text;
@@ -1802,59 +1822,20 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (same != tx.steps.end()) same->after = out;
         else tx.steps.push_back({FileStep::kText, f.path, {}, encoding_before(std::move(text), in), out});
         texts[f.path] = std::move(out);
-        edits += c.size();
-        ++files;
+        change.places += c.size();
+        ++change.files;
     }
-    if (failed.empty()) session_.files_do(tx, &failed);
-    if (!failed.empty()) {
-        *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + session_.files_said(failed);
+    if (!session_.files_apply(change)) {
+        *said = "nothing changed, " + change.why;
         if (!e.unsupported.empty()) *said += "; not done either: " + e.unsupported;
         return false;
     }
-    FilesUndo undo{std::move(tx), {}, {}};
-    std::vector<u64> clean, dirty;  // (the open files changed: saved after, if asked, unless they had changes of their own)
-    for (const auto& [d, f] : tabs) {
-        if (!docs_.find_doc(d->id)) continue;
-        std::vector<Change> c;
-        for (const LspTextEdit& t : f->edits) {
-            const u64 a0 = Lsp::offset_at(d->ed.buf, t.l0, t.c0, e.utf16), a1 = Lsp::offset_at(d->ed.buf, t.l1, t.c1, e.utf16);
-            if (a1 >= a0) c.push_back({a0, a1, t.text});
-        }
-        if (c.empty()) continue;
-        sort_changes(c);
-        Editor& ed = d->ed;
-        const bool save = how.save && !ed.modified();
-        if (how.save) (save ? clean : dirty).push_back(d->id);
-        FilesUndo::Open o = files_open_before(*d);
-        u64 cur = ed.cursor();
-        ed.begin_group();
-        for (const Change& x : c) {
-            ed.replace(x.start, x.end, x.text);
-            if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
-            else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
-        }
-        ed.end_group();
-        ed.move_to(std::min(cur, ed.buf.size()), false);
-        files_open_after(o, *d, save);
-        undo.open.push_back(std::move(o));
-        edits += c.size();
-        ++files;
-    }
-    const std::string unsaved = how.save ? session_.save_changed(clean, dirty) : std::string();
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
-    // (One open file changed and nothing else: its own undo is enough.)
-    if (how.keep || !undo.tx.empty() || undo.open.size() > 1) {
-        if (how.moved_from.empty()) session_.files_undo_keep(std::move(undo));
-        else session_.files_undo_join(std::move(undo), how.moved_from, how.moved_to);
-    }
-    frame_.splits_relaid();
     if (workspace_.config().modal) docs_.vim_attach();
     input_.find_stale();
-    status_.redraw();
+    const u64 edits = change.places, files = change.files;
     *said = (files || e.ops.empty() ? std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files") + ops_said(e.ops) : ops_said(e.ops).substr(2));  // ("1 file made", a workspace edit of files alone)
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
-    *said += unsaved;
+    *said += change.unsaved;
     return true;
 }
 

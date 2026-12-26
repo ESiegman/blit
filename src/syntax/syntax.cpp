@@ -16,6 +16,7 @@
 #include <numeric>
 #include <unordered_map>
 
+#include "commonregex.hpp"
 #include "config.hpp"
 #include "grammars.hpp"
 #include "match.hpp"
