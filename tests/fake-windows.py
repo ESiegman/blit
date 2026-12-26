@@ -19,7 +19,7 @@ import threading
 ROOT = os.path.realpath(os.environ["BLIT_FAKE_WINDOWS"])
 HOME = "/Users/me"
 CACHE = HOME + "/AppData/Local/blit"
-SPAWN, REPLY = 13, 100
+SPAWN, WHICH, REPLY = 13, 16, 100
 C, HERE = b"/C:/", ROOT.encode() + b"/"
 
 
@@ -101,6 +101,9 @@ def main():
         if op == SPAWN and b"--apart" in b:  # (the Windows agent's alone: a script does it here)
             mine, script = agent.encode(), (ROOT + "/bin/apart").encode()
             b = b.replace(struct.pack("<I", len(mine)) + mine, struct.pack("<I", len(script)) + script, 1)
+        if op == WHICH and b"/" not in b[4:]:  # (the scripts alone are that machine's: this one may have a real pwsh)
+            path = ROOT.encode() + b"/bin/" + b[4:]
+            b = struct.pack("<I", len(path)) + path
         return b
 
     first = [True]

@@ -2020,6 +2020,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "memory: own %.1f MB, resident %.1f MB, peak %.1f MB, %zu tabs\n", static_cast<double>(own_memory_bytes()) / (1 << 20), static_cast<double>(resident_bytes()) / (1 << 20), static_cast<double>(peak_resident_bytes()) / (1 << 20), docs);
         } else if (verb == "usage") {  // usage[:FRAMES], the memory, open files, threads and a frame's CPU time (the median of FRAMES, 15) now, for a soak test (tests/drive/soaking.py)
             std::fprintf(stderr, "%s\n", soak_usage([this] { frame(); }, arg.empty() ? 15 : std::atoi(arg.c_str())).c_str());
+        } else if (verb == "cputime") {  // the CPU time of the main thread so far, in ms (and nothing else: the scripts get no turn after it)
+            std::fprintf(stderr, "cputime %.3f\n", thread_cpu_us() / 1000);
+            continue;
         } else if (verb == "plant") {  // plant:heap|files|threads|frames N, a leak of that many more (appsoak.hpp), for a soak test to find
             if (!soak_plant(arg)) std::fprintf(stderr, "plant: not %s\n", arg.c_str());
         } else if (verb == "perfdump") {  // the performance HUD: on or not, its box, its lines; the last commands kept, oldest first
