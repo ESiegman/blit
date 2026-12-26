@@ -249,17 +249,28 @@ ending() {
         round=$((round + 1))
     done
 }
-sweep() { ending "$mark-" $(cat "$d/busy.pids" "$d"/[0-9]*/pid 2>/dev/null); }
+# All the runs ended. A run just starting has yet to write its pid down, and
+# on a Mac ps shows no environment of the system's own programs: it sees by
+# "over" (or run.sh gone) that it is to end itself, so none is missed.
+over() { [ -f "$d/over" ] || [ ! -f "$d/run.sh" ]; }
+sweep() { { echo >"$d/over"; } 2>/dev/null; ending "$mark-" $(cat "$d/busy.pids" "$d"/[0-9]*/pid 2>/dev/null); }
 )SH";
 
 // One run: its folder made, the command in it, how it ended said to run.sh.
 constexpr std::string_view kOne = R"SH(
 i=$1 s=$2
 r=$d/$i
+! over || exit
 mkdir -p "$r/tmp"
 apart env BLIT_STRESS="$mark-$i." BLIT_RUN_DIR="$r" TMPDIR="$r/tmp" TMP="$r/tmp" TEMP="$r/tmp" TEST_TMPDIR="$r/tmp" @SEEDS@ sh "$d/cmd.sh" </dev/null >"$r/out" 2>&1 3>&-
 p=$!
 echo $p >"$r/pid"
+if over; then
+    ending "$mark-$i." $p
+    rm -rf "$r"
+    rmdir "$d" 2>/dev/null
+    exit
+fi
 wait $p
 code=$?
 [ $how = plain ] || kill -KILL -- -$p 2>/dev/null
@@ -283,6 +294,7 @@ done
 
 constexpr std::string_view kRun = R"SH(
 cd "$d" || exit 1
+rm -f over
 if [ $per_core = 1 ]; then
     at=$((at * $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)))
 fi

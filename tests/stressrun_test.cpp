@@ -303,6 +303,31 @@ static void test_nothing_left() {
     const StressPlan k = stopped("killed", SIGKILL);
     check("killed: what was left is ended by its watch", fs::exists(k.dir + "/sweep.sh"));
 
+    // Killed while runs are starting (a busy machine: a run's folder is there,
+    // its command not yet): what the sweep could not see ends itself.
+    StressPlan late = plan("late", litter(tag) + "wait");
+    late.ask.runs = 100, late.ask.busy = 0;
+    write(late);
+    std::string one = read(late.dir + "/one.sh");
+    const std::string made = "mkdir -p \"$r/tmp\"\n";
+    const size_t at = one.find(made);
+    check("late: a run's folder is made", at != std::string::npos);
+    one.insert(at + made.size(), "sleep 4\necho >>'" + top + "/began'\n");
+    std::ofstream(late.dir + "/one.sh") << one;
+    ProcessSpec slow;
+    slow.argv = {shell, late.dir + "/run.sh"};
+    slow.out = Stdio::kNull;
+    slow.session = true;
+    Process l;
+    check("late: started", process_start(slow, &l));
+    for (int i = 0; i < 100 && !fs::exists(late.dir + "/4/tmp"); ++i) ::usleep(100'000);
+    ::kill(l.pid, SIGKILL);  // (it alone: the runs starting are in its group where there is setsid)
+    process_wait(l.pid, 20'000);
+    for (int i = 0; i < 100 && read(top + "/began").size() < 4; ++i) ::usleep(100'000);
+    check("late: the runs were starting", read(top + "/began"), "\n\n\n\n");
+    ::usleep(500'000);
+    check("late: nothing is left", gone("sleep " + tag, 5));
+
     // Killed together with its watch (a CI job cancelled): no busy process is left spinning.
     StressPlan q = plan("cancelled", "sleep 1");
     q.ask.runs = 100, q.ask.busy = 2;
