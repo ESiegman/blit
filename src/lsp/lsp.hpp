@@ -476,6 +476,7 @@ public:
         std::string why;          // what was said of it ("clangd stopped (Segmentation fault)")
         bool crashed = false;     // stopped by itself once up (else: would not start)
         bool held = false;        // (crashed) too often: not started again until restart()
+        bool by_hand = false;     // (held) not for its crashes: hold_server()
         u64 retry_ns = 0;         // (crashed) not started again before this
         bool due = false;         // (crashed) retry_ns has passed and tick() has said so
         std::vector<u64> at;      // (crashed) when it stopped, the last kRestartWindowNs' times
@@ -492,6 +493,10 @@ public:
     std::string restart(u64 key);
     // The same for a server by its name as shown and its project.
     bool restart_server(const std::string& shown, const std::string& root);
+    // A server by its name as shown and its project, stopped (or, if it is in
+    // its pause after a crash, left so) and held back, as one that crashed too
+    // often is, until it is restarted. False: there is no such one.
+    bool hold_server(const std::string& shown, const std::string& root);
     // Servers that stopped by themselves since the last call: each as it
     // now is (held, or to be started again).
     std::vector<Down> take_crashes();
@@ -888,6 +893,8 @@ private:
     void settle() const;
     void server_crashed(Server* s, const std::string& why);
     Down* down_at(const std::string& name, const std::string& remote, const std::string& root);
+    void park_documents(Server* s, Down* d);  // (its documents, for the server that goes)
+    void reopen_beside(const std::string& shown, const std::string& root);  // (files it is beside, let go of to be opened on it again)
     std::string root_for(const LspServer& server, const std::string& dir) const;
     void cancel_held(u32* latest);
     u32 ask_with(Server* s, const char* method, const std::string& params, u8 kind, u32* latest);

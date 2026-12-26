@@ -446,7 +446,8 @@ grammars), each with `plugin/*.lua` to run and `lua/` to require from.
 `blit.plug("owner/name")` (GitHub), `blit.plug("https://…")` or
 `blit.plug({ "owner/name", rev = "v1.2" })` names one; `:PlugInstall`
 clones the ones that are not there with git (in the background) and runs
-them, `:PlugUpdate` pulls them all, `:PlugList` shows them. Each one's
+them, `:PlugUpdate` pulls them all (`:PlugUpdate NAME` that one alone),
+`:PlugList` shows them. Each one's
 commit is kept in `plugins.lock` beside init.lua (JSON, a line each: keep
 it in git with init.lua): `:PlugInstall` writes it, and on another machine
 fetches each plugin at the commit it has (a `rev` given wins), not
@@ -456,7 +457,13 @@ plugin whose `rev` is a tag or a commit where it is; `:PlugRestore`
 puts every plugin back at the commit locked (after an update that broke
 something, or a lock file changed in git). A `plugins.lock` that is not
 JSON (a merge's marks left in it) is never written over: each of them says so
-and does nothing until it is put right. `:PlugLoad
+and does nothing until it is put right.
+
+Every folder there is loaded, whether or not init.lua still names it.
+`:PlugClean` takes out those that no `blit.plug()` names: it lists them, says
+which did not come from git, and once you say yes moves them to the Trash
+and takes them out of `plugins.lock`. It does nothing when init.lua stopped
+at an error, since what it would have named is then not known. `:PlugLoad
 NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from
 anywhere (a plugin being written, kept in its own repository). Plugins are
 trusted as init.lua is: they can do anything Lua and blit can.
@@ -538,6 +545,27 @@ milliseconds (30000); `follow` (false: a redirect is given as it is);
 `max_bytes`, the largest body taken (32 MB unless said, 48 MB at most). Only `http://`
 and `https://` addresses are asked. What is sent is never on a command
 line, where other users could read it.
+
+### JSON and the clipboard
+
+`blit.json.encode(value)` gives a value as JSON on one line, and
+`blit.json.decode(text)` the value of a JSON text; each gives nil and why when
+it cannot. Whole numbers keep every digit of 64 bits.
+
+```lua
+local all, why = blit.json.decode(blit.fs.read("targets.json") or "[]")
+if not all then return blit.notify(why) end
+all[#all + 1] = { name = "nucleo", probe = blit.json.null }
+blit.clipboard.set(blit.json.encode(all))
+```
+
+Lua cannot tell an empty list from an empty object, nor keep a nil in a
+table. An empty table is written `{}`, unless `decode` made it from a list or
+`blit.json.array(t)` marked it as one. `blit.json.null` is written `null`, and
+`blit.json.decode(text, true)` puts it where the text has one.
+
+`blit.clipboard.set(text)` copies a text as you would (it is in the clipboard
+history too), and `blit.clipboard.get()` gives what is on the clipboard.
 
 ### TCP connections
 

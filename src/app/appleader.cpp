@@ -519,6 +519,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cHt", "match this side\xE2\x80\xA6", "Match this signature to the other side's\xE2\x80\xA6");
     cmd("cHc", "create what is missing\xE2\x80\xA6", "Create the missing declaration or definition\xE2\x80\xA6");
     cmd("cHl", "list what does not match\xE2\x80\xA6", "List the signatures that do not match\xE2\x80\xA6");
+    cmd("cHg", "getters and setters\xE2\x80\xA6", "Generate getters and setters\xE2\x80\xA6");
     group("cN", "changes shown first");
     cmd("cNm", "make those ticked", "Preview: make the changes ticked");
     cmd("cNt", "tick / untick", "Preview: tick the change, or untick it");
@@ -1531,6 +1532,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xj", "stop a job\xE2\x80\xA6", "Stop a background job\xE2\x80\xA6");
     cmd("xN", "network log", "Show the network log");
     cmd("xl", "language servers", "Show the language servers");
+    cmd("xS", "stop a server\xE2\x80\xA6", "Stop or start a language server\xE2\x80\xA6");
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xT", "toolchains and PATH", "Show the toolchains and PATH");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");

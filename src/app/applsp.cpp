@@ -293,6 +293,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     if (const Lsp::Down* down = lsp.down_of(d.id)) {
         if (!down->crashed) return why + down->shown + " would not start (Restart this file's language server tries it again)";
         if (!down->held) return down->shown + " stopped and is starting again";
+        if (down->by_hand) return why + down->why + " (Restart this file's language server starts it)";
         return why + down->shown + " stopped too often (Restart this file's language server)";
     }
     if (d.ed.path.empty()) return why + "it has no name yet";
@@ -5777,16 +5778,58 @@ void LspFeature::lsp_restart_server(const std::string& shown, const std::string&
     if (any && say) status_.notify(shown + " started again");
 }
 
+// "Stop or start a language server": each running one to stop, the front
+// file's first, and each that stopped to start again.
+void LspFeature::lsp_stop_choose() {
+    if (!workspace_.config().lsp) return status_.notify("Language servers are off (lsp.enabled in Settings)");
+    struct Row {
+        std::string shown, root;
+        bool stop = true;
+    };
+    std::vector<Row> rows;
+    for (const Lsp::ServerRow& r : lsp_->server_rows()) rows.push_back({r.shown, r.root});
+    const Doc* const front = docs_.front_doc();
+    if (const std::string* mine = lsp_->server_of(front->id)) {
+        const std::string path = is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path);
+        std::ranges::stable_partition(rows, [&](const Row& r) { return r.shown == *mine && path.starts_with(r.root + "/"); });
+    }
+    for (const Lsp::Down& d : lsp_->downs())
+        if (!d.crashed || d.held || !d.due) rows.push_back({d.shown, d.root, d.crashed && !d.held});  // (one in its pause: not to come back)
+    if (rows.empty()) return status_.notify("No language server is running");
+    std::vector<std::string> names, roots;
+    for (const Row& r : rows) {
+        names.push_back((r.stop ? "Stop " : "Start ") + r.shown + " (" + std::string(path_base(r.root)) + ")");
+        roots.push_back(is_remote(r.root) ? r.root : tilde_path(r.root));
+    }
+    status_.choose("Stop or start a language server", std::move(names), [this, rows](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= rows.size()) return;
+        const Row& r = rows[static_cast<size_t>(i)];
+        r.stop ? lsp_stop_server(r.shown, r.root) : lsp_restart_server(r.shown, r.root);
+    });
+    status_.find_notes(std::move(roots));
+}
+
+void LspFeature::lsp_stop_server(const std::string& shown, const std::string& root) {
+    stop_lsp(true);
+    const bool any = lsp_->hold_server(shown, root);
+    start_lsp();
+    if (!any) return status_.notify(shown + " is not running");
+    status_.notify_act(shown + " stopped for " + std::string(path_base(root)) + ", until you start it again", 0, "Start", [this, shown, root] { lsp_restart_server(shown, root); });
+}
+
 // A click on the status bar's "clangd (stopped)": start it again, its log,
 // or every server's state.
 void LspFeature::lsp_down_choose() {
     const Lsp::Down* d = lsp_->down_of(docs_.front_doc()->id);
     if (!d) return code_.servers_show();
-    const std::string name = d->name, shown = d->shown;
-    status_.choose(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
+    const std::string name = d->name, shown = d->shown, root = d->root;
+    std::vector<std::string> rows = {(d->by_hand ? "Start " : "Restart ") + shown, "Show " + shown + "'s log", "Show the language servers"};
+    if (d->crashed && !d->held) rows.push_back("Stop " + shown + " (it is about to start again)");
+    status_.choose(d->why.empty() ? shown : d->why, std::move(rows), [this, name, shown, root](int i) {
         if (i == 0) lsp_restart_one();
         else if (i == 1) lsp_log_of(name);
         else if (i == 2) code_.servers_show();
+        else if (i == 3) lsp_stop_server(shown, root);
     });
 }
 

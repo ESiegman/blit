@@ -1202,6 +1202,8 @@ std::vector<SigToken> sig_tokens(std::string_view text, SigRange in) {
     return std::move(lex.toks);
 }
 
+bool sig_keyword(std::string_view word) { return one_of(word, kNotNames); }
+
 std::string sig_line(std::string_view text, const Signature& s) {
     std::string out;
     u64 last = 0;
