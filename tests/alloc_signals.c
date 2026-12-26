@@ -87,8 +87,12 @@ int main(int argc, char** argv) {
         return allocate(NULL) != NULL;
     }
     if (argc > 1 && !strcmp(argv[1], "fork")) {
+        // (Not beside AddressSanitizer, whose own locks a child of fork can be left waiting for: it lets go
+        // of its allocator's there, but not of its quarantine's or of the one its backtrace() allocates with.)
+#if !defined(__SANITIZE_ADDRESS__)
         pthread_t t;
         if (pthread_create(&t, NULL, allocate, NULL)) return 1;
+#endif
         for (int i = 0; i < kForks; ++i) {
             const pid_t pid = fork();
             if (pid < 0) return perror("fork"), 1;
@@ -100,8 +104,10 @@ int main(int argc, char** argv) {
             if (!ended(pid, &status)) fprintf(stderr, "fork %d: the child hung\n", i), _exit(1);
             if (status) return fprintf(stderr, "fork %d: the child ended with %x\n", i, (unsigned)status), 1;
         }
+#if !defined(__SANITIZE_ADDRESS__)
         atomic_store(&g_stop, 1);
         pthread_join(t, NULL);
+#endif
         return 0;
     }
 
