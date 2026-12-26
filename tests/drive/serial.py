@@ -195,6 +195,14 @@ def test_what_comes_and_goes(t):
         t.write("proj/image.bin", b"firmware\r\n\x01\x02")
         run(t, dev, o + ";command:Send a file to the serial port…;text:image.bin;key:Return")
         t.check("Send a file: its bytes, raw", dev.heard("f i r m w a r e \\r \\n 001 002"), "f i r m w a r e \\r \\n 001 002")
+        t.write("proj/cmds.txt", "led on\nver\n\nbye\n")
+        lines = o + ";open:%s;frame;" % t.path("proj/cmds.txt")
+        send_lines = "command:Send the lines to the serial port;"
+        run(t, dev, lines + send_lines + send_lines)
+        t.check("Send the lines: the cursor's, then the next, each with Return's ending", dev.heard("l e d o n \\r v e r \\r"), "l e d o n \\r v e r \\r")
+        said = run(t, dev, lines + "text:ggVG;" + send_lines + "toastdump", init=t.write("init-crlf.lua", INIT + 'blit.opt.serial.line_end = "crlf"\n'))
+        t.check("the selection: every line of it", dev.heard("l e d o n \\r \\n v e r \\r \\n \\r \\n b y e \\r \\n"), "l e d o n \\r \\n v e r \\r \\n \\r \\n b y e \\r \\n")
+        t.check("and said", "Sent 4 lines to ttyACM9" in said or said, True)
         # A port slower than the file: what is typed goes before the rest of
         # it, whole and in place, and the rest can be given up.
         size = 300000

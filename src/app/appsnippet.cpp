@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
+#include <random>
 
 #include "applsp.hpp"
 #include "config.hpp"
@@ -61,6 +63,11 @@ struct SnippetsFeature::Run {
 namespace {
 
 std::string base_of(const std::string& path) { return std::string(path_base(path)); }
+
+u64 random_bits() {
+    std::random_device random;
+    return static_cast<u64>(random()) << 32 | random();
+}
 
 }  // namespace
 
@@ -143,6 +150,19 @@ Snippet SnippetsFeature::read(std::string_view body, u64 from, u64 to, const std
         else if (name == "CURRENT_MINUTE") *value = two(t.tm_min);
         else if (name == "CURRENT_SECOND") *value = two(t.tm_sec);
         else if (name == "LINE_COMMENT") *value = input_.comment_left();
+        else if (name == "BLOCK_COMMENT_START" || name == "BLOCK_COMMENT_END") {
+            std::string open, close;
+            if (!input_.comment_block(&open, &close)) return false;
+            *value = name == "BLOCK_COMMENT_START" ? open : close;
+        } else if (name == "UUID") *value = uuid_text(random_bits(), random_bits());
+        else if (name == "RANDOM") *value = std::format("{:06}", random_bits() % 1'000'000);
+        else if (name == "RANDOM_HEX") *value = std::format("{:06x}", random_bits() & 0xFFFFFF);
+        else if (name == "WORKSPACE_NAME" || name == "WORKSPACE_FOLDER") {
+            std::string root = layout_.panel_root_dir();
+            if (root.empty()) root = workspace_.build_root();
+            if (root.empty()) return false;
+            *value = name == "WORKSPACE_NAME" ? base_of(root) : root;
+        }
         else return false;
         return true;
     };

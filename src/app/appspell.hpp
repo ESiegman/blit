@@ -25,9 +25,11 @@ public:
     int wait_ms() const;
     bool fix();
     std::string not_checked();  // why nothing checks spelling here ("": it is checked, or not known yet)
+    std::string missing();      // the languages asked for that have no dictionary here ("": none, or not known yet)
     std::string dump();
 
 private:
+    void work_now();  // the worker started if not yet, and told the languages if they have changed
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

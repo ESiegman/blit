@@ -75,6 +75,7 @@ add_library(blit_core STATIC
   stackdepth.cpp
   streamplot.cpp
   structedit.cpp
+  tabnames.cpp
   threads.cpp
   threadstart.cpp
   treehost.cpp

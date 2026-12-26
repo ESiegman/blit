@@ -1854,6 +1854,16 @@ if(BLIT_DEV)
   add_executable(blit_matobjects_test tests/matobjects_test.cpp src/editor/matfile.cpp)
   target_link_libraries(blit_matobjects_test PRIVATE blit_core ZLIB::ZLIB)
   add_test(NAME matobjects COMMAND blit_matobjects_test)
+  # A tab named and completed on Vim's command line (tests/tabnames_test.cpp).
+  add_executable(blit_tabnames_test tests/tabnames_test.cpp)
+  target_link_libraries(blit_tabnames_test PRIVATE blit_core)
+  add_test(NAME tabnames COMMAND blit_tabnames_test)
+  # Spelling's languages and Hunspell's dictionaries (tests/spell_test.cpp); on a Mac the system checks.
+  if(NOT APPLE)
+    add_executable(blit_spell_test tests/spell_test.cpp src/editor/spell.cpp)
+    target_link_libraries(blit_spell_test PRIVATE blit_core blit_hunspell)
+    add_test(NAME spell COMMAND blit_spell_test)
+  endif()
   # An animated PNG's frames put together (tests/apng_test.cpp); on a Mac the system does that.
   if(NOT APPLE)
     add_executable(blit_apng_test tests/apng_test.cpp)

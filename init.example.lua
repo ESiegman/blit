@@ -282,7 +282,8 @@
 -- blit.opt.editor.large_file_mb = 8           -- larger files open with no language server and no soft wrap (0: none by size)
 -- blit.opt.editor.long_line = 10000           -- and files with a line longer than this many bytes (0: none by lines)
 -- blit.opt.editor.local_history = true        -- each file's text kept at its saves and while it is typed in
--- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in English
+-- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in the languages below
+-- blit.opt.editor.spell_language = "en"       -- the languages they may be in, a comma between two: "de", "pt_BR", "en,de" (Vim's spelllang)
 -- blit.opt.editor.start_screen = true         -- started with no file: what to do first, and what was opened lately
 -- blit.opt.editor.autosave = "off"            -- files saved by themselves: "focus" (when you leave their tab or blit), "pause" (once you stop typing), "off"
 -- blit.opt.editor.autosave_ms = 1000          -- how long after the last change "pause" saves, in milliseconds

@@ -106,6 +106,7 @@ static void rows_drawn_again() {
 int main() {
     note_in_a_gap();
     rows_drawn_again();
+    check("a text's line ends as Return is sent", stream_lines("a\nb\r\nc\rd\r\n", "\r"), "a\rb\rc\rd\r");
     std::mutex mu;
     Term term(80, 24);
     Tab tab(SerialReturn{}, mu, term);

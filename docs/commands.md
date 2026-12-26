@@ -1638,6 +1638,7 @@ are show.
 | Show the serial port's bytes as hex, or as text | `\hix` |  |  | Switches the serial tab between text and hex. |
 | Log the serial port to a file… | `\hil` |  |  | Writes what the serial port sends to a file, each line with its time. |
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
+| Send the lines to the serial port | `\his` |  |  | Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |
 | Stop sending the file to the serial port | `\hiF` |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Turn the port's DTR on or off | `\hid` |  |  | Switches the serial port's DTR line. |

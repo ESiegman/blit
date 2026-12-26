@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <map>
 
 namespace blit {
@@ -162,7 +163,20 @@ Snippet parse_once(std::string_view body, const SnippetVars& vars, const std::ma
 }  // namespace
 
 Snippet parse_snippet(std::string_view body, const SnippetVars& vars) {
-    Snippet s = parse_once(body, vars, nullptr);
+    // (Each variable asked for once, however often the body is read: a
+    // $UUID in a stop is then the same one in each of its places.)
+    std::vector<std::pair<bool, std::string>> values;
+    size_t at = 0;
+    const SnippetVars once = [&](std::string_view name, std::string* value) {
+        if (at == values.size()) {
+            std::string got;
+            const bool known = vars && vars(name, &got);
+            values.emplace_back(known, std::move(got));
+        }
+        *value = values[at].second;
+        return values[at++].first;
+    };
+    Snippet s = parse_once(body, once, nullptr);
     // A stop in more than one place shows its placeholder in each, as
     // TextMate's and the language servers' snippets have it: "if (!${2})"
     // after "${2:rst_n}" reads "if (!rst_n)". (Read again, with each such
@@ -175,7 +189,9 @@ Snippet parse_snippet(std::string_view body, const SnippetVars& vars) {
                     mirrored[st.index] = s.text.substr(sp.start, sp.end - sp.start);
                     break;
                 }
-    return mirrored.empty() ? s : parse_once(body, vars, &mirrored);
+    if (mirrored.empty()) return s;
+    at = 0;
+    return parse_once(body, once, &mirrored);
 }
 
 void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) {
@@ -206,6 +222,12 @@ void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) 
             sp.start = a;
         }
     s.text = std::move(text);
+}
+
+std::string uuid_text(u64 high, u64 low) {
+    high = (high & ~0xF000ull) | 0x4000;             // (its version, 4)
+    low = (low & ~(3ull << 62)) | 1ull << 63;        // (and its variant)
+    return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", high >> 32, high >> 16 & 0xFFFF, high & 0xFFFF, low >> 48, low & 0xFFFFFFFFFFFFull);
 }
 
 void crlf_snippet(Snippet& s) {
