@@ -807,6 +807,11 @@ handed to `wl-copy` (Wayland), `xclip` or `xsel` (X11) as blit quits, so it
 is still there to paste afterwards; with none of those installed it goes
 with blit, as with any X11 program that owns the clipboard when it ends.
 
+**Paste as Markdown** (`\Em`) pastes what a browser, a mail program or Google
+Docs copied with its formatting written as Markdown: headings, lists, links,
+tables, quotes, bold and code. Where nothing but plain text was copied, it is
+pasted as it is, and blit says so.
+
 An operator followed by a key that is not a motion is cancelled, as in Vim
 (`d!` waits for a motion; `dq` does nothing).
 
@@ -2194,7 +2199,11 @@ key, `"off"` never.
   all.
 - The terminals open when blit quits come back with the folder's session,
   as shells in the folders they were in (a folder gone: the project's), in
-  the split along the bottom.
+  the split along the bottom, each with the name you gave it.
+- A terminal's tab shows what its program calls itself (its title).
+  **Rename the terminal…** (`\tN`, and in the tab's right-click menu) gives
+  it a name of your own, which stays whatever its program says. An empty name
+  shows the program's again.
 
 ### Prompts, links and notifications
 

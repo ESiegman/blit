@@ -681,6 +681,10 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
                 items.push_back({"Rename\xE2\x80\xA6", command_keys("Rename the file\xE2\x80\xA6"), [this] { file_rename(); }});
                 items.push_back({"Duplicate", command_keys("Duplicate the file"), [this] { file_duplicate(); }});
             }
+            if (pane_->docs[i]->term) {
+                items.push_back({});
+                items.push_back({"Rename the terminal\xE2\x80\xA6", command_keys("Rename the terminal\xE2\x80\xA6"), [this] { term_rename(); }});
+            }
             items.push_back({});
             items.push_back({"Close the tab", command_keys("Close the tab"), [this, doc] {
                                  Pane* where = nullptr;

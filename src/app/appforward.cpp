@@ -5,7 +5,9 @@
 // same port number when no port here is named and that one is free, else
 // on one the system gives. "Stop reaching a port on another machine…"
 // lists them and stops the one chosen; each lasts until then, or until
-// blit quits. What goes wrong with a connection made to one (nothing
+// blit quits, and is reached again when the folder's session comes back.
+// s in the Ports tab gives one a name (remote.ports.NAME, written into
+// overrides.conf), which the box then offers. What goes wrong with a connection made to one (nothing
 // listens at the port there) is said on the bottom line as it happens.
 #include <SDL3/SDL.h>
 
@@ -15,11 +17,13 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
 
 #include "appforward.hpp"
+#include "config.hpp"
 #include "doc.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
@@ -34,6 +38,7 @@ namespace blit {
 struct ForwardFeature::ForwardUi {
     std::vector<std::shared_ptr<Forward>> open;
     std::vector<std::shared_ptr<Reverse>> back;  // -R: ports there reaching ones here
+    std::map<const void*, std::string> folder;   // the session folder each was reached in, by its address
     // The picker: what each row does (a port typed or listed, or a named
     // one), and the ports listening there, as the worker found them.
     struct Row {
@@ -84,6 +89,13 @@ void let_go(std::jthread& t) {
 }
 
 constexpr int kPortsEveryS = 5;  // (the project's machine's listening ports looked at that often)
+
+ConfigValue setting_text(const std::string& s) {
+    ConfigValue v;
+    v.kind = ConfigValue::kText;
+    v.text = s;
+    return v;
+}
 
 std::string trimmed(std::string t) { return std::string(str_trim(t, " ")); }
 
@@ -154,45 +166,95 @@ void ForwardFeature::forward_rows() {
     status_.find_set_items(std::move(items));
 }
 
-void ForwardFeature::forward_open(const std::string& host, const std::string& typed_in) {
+void ForwardFeature::forward_open(const std::string& host, const std::string& typed) {
+    const Reached r = reach(host, typed, session_.session_folder(), false);
+    if (!r.said.empty()) status_.notify(r.said, r.ok ? 0 : 1);
+    if (r.ok && forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();
+}
+
+// `any_port`: where the port named here is taken, one the system gives.
+ForwardFeature::Reached ForwardFeature::reach(const std::string& host, const std::string& typed_in, const std::string& folder, bool any_port) {
     std::string typed = typed_in;
     const bool reverse = forward_spec_reverse(&typed);
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     if (reverse) {
         u16 there = 0;
         std::string target;
-        if (!forward_spec_remote(typed, &there, &target)) return status_.notify("Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)", 1);
+        if (!forward_spec_remote(typed, &there, &target)) return {"Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)"};
         for (const std::shared_ptr<Reverse>& r : forwardui_->back)
-            if (r->host() == host && r->there() == there && there && r->target() == target) return status_.notify("localhost:" + std::to_string(there) + " on " + hop_label(host) + " reaches " + r->target() + " here already");
+            if (r->host() == host && r->there() == there && there && r->target() == target) return {"localhost:" + std::to_string(there) + " on " + hop_label(host) + " reaches " + r->target() + " here already", true};
         std::shared_ptr<Reverse> r = Reverse::open(host, there, target, [] { wake(); });
+        forwardui_->folder[r.get()] = folder;
         forwardui_->back.push_back(r);
-        return;  // (said once it listens there: forward_sync)
+        return {{}, true};  // (said once it listens there: forward_sync)
     }
     std::string target;
     u16 local = 0;
-    if (!forward_spec_local(typed, &target, &local)) return status_.notify("Not a port: " + typed_in + " (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)", 1);
+    if (!forward_spec_local(typed, &target, &local)) return {"Not a port: " + typed_in + " (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)"};
     for (const std::shared_ptr<Forward>& f : forwardui_->open)
         if (f->host() == host && f->target() == target && (!local || f->port() == local))
-            return status_.notify(f->address() + " here reaches " + target + " on " + hop_label(host) + " already");
+            return {f->address() + " here reaches " + target + " on " + hop_label(host) + " already", true};
     std::string err;
     std::shared_ptr<Forward> f;
     std::string busy;
-    if (local) {
-        f = Forward::open(host, target, local, &err);
-    } else {
-        // (The same number here as there, when it is free.)
-        const u16 same = static_cast<u16>(std::atoi(target.c_str() + target.rfind(':') + 1));
-        f = Forward::open(host, target, same, &err);
-        if (!f) {
-            busy = " (" + err + ")";
-            f = Forward::open(host, target, 0, &err);
-        }
+    // (The same number here as there, when none is named and it is free.)
+    f = Forward::open(host, target, local ? local : static_cast<u16>(std::atoi(target.c_str() + target.rfind(':') + 1)), &err);
+    if (!f && (!local || any_port)) {
+        busy = " (" + err + ")";
+        f = Forward::open(host, target, 0, &err);
     }
-    if (!f) return status_.notify("Cannot reach " + target + " on " + hop_label(host) + ": " + err, 1);
+    if (!f) return {"Cannot reach " + target + " on " + hop_label(host) + ": " + err};
     f->told = [] { wake(); };
+    forwardui_->folder[f.get()] = folder;
     forwardui_->open.push_back(f);
-    status_.notify(f->address() + " here reaches " + target + " on " + hop_label(host) + busy);
+    return {f->address() + " here reaches " + target + " on " + hop_label(host) + busy, true};
+}
+
+std::vector<std::pair<std::string, std::string>> ForwardFeature::reached(const std::string& folder) const {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (!forwardui_) return out;
+    const ForwardUi& u = *forwardui_;
+    const auto here = [&](const void* of) {
+        const auto it = u.folder.find(of);
+        return it != u.folder.end() && it->second == folder;
+    };
+    for (const std::shared_ptr<Forward>& f : u.open)
+        if (here(f.get())) out.emplace_back(f->host(), std::to_string(f->port()) + ":" + f->target());
+    for (const std::shared_ptr<Reverse>& r : u.back)
+        if (here(r.get())) out.emplace_back(r->host(), "-R " + std::to_string(r->there()) + ":" + r->target());
+    return out;
+}
+
+void ForwardFeature::reach_again(const std::string& folder, const std::vector<std::pair<std::string, std::string>>& ports) {
+    const size_t had = forwardui_ ? forwardui_->open.size() : 0;
+    std::string last;
+    for (const auto& [host, spec] : ports) {
+        const Reached r = reach(host, spec, folder, true);
+        if (!r.ok) status_.notify(r.said, 1);
+        else if (!r.said.empty()) last = r.said;
+    }
+    const size_t now = forwardui_ ? forwardui_->open.size() - had : 0;
+    if (now == 0) return;  // (none, those reached already, or ones there: each of these said as it listens)
+    status_.notify(now == 1 ? last : std::to_string(now) + " ports on other machines are reached again (\"Show the ports\")");
     if (forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();
+}
+
+// A port reached given a name, which "Reach a port…" then offers.
+void ForwardFeature::preset_save(const std::string& host, const std::string& spec) {
+    status_.ask("Name to keep " + spec + " on " + hop_label(host) + " under", {}, [this, host, spec](const std::string& typed) {
+        const std::string name = trimmed(typed);
+        if (name.empty()) return;
+        // (A key of overrides.conf's, and of init.lua's blit.opt.remote.ports.)
+        if (!std::ranges::all_of(name, [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; })) return status_.notify("A port's name is of letters, digits, - and _", 1);
+        const std::map<std::string, PortPreset>& named = workspace_.config().remote_ports;
+        if (const auto it = named.find(name); it != named.end() && !(it->second == PortPreset{host, spec}) &&
+                                              !status_.confirm(name + " is " + it->second.forward + (it->second.host.empty() ? "" : " on " + hop_label(it->second.host)) + " now. Put " + spec + " on " + hop_label(host) + " in its place?", "Replace"))
+            return;
+        session_.setting_write("remote.ports." + name + ".host", setting_text(host));
+        session_.setting_write("remote.ports." + name + ".forward", setting_text(spec));
+        const auto now = workspace_.config().remote_ports.find(name);
+        if (now != workspace_.config().remote_ports.end() && now->second == PortPreset{host, spec}) status_.notify("Saved as " + name + " in overrides.conf: \"Reach a port on the project's machine\xE2\x80\xA6\" offers it");
+    });
 }
 
 void ForwardFeature::forward_stop_pick() {
@@ -388,7 +450,7 @@ void ForwardFeature::ports_watch() {
 // from there to here) and of those listening on the project's machine,
 // kept as they are. Enter on one reached opens it in the browser, on one
 // listening there reaches it; Delete stops reaching one; a reaches another
-// (as "Reach a port…").
+// (as "Reach a port…"); s keeps one under a name.
 void ForwardFeature::ports_open() {
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     panels_.view_open(&forwardui_->tab, "Ports");
@@ -437,7 +499,8 @@ void ForwardFeature::ports_fill() {
         }
     }
     line("", 0, {});
-    line("Enter: open in the browser, or reach it   Delete: stop   a: reach another", 4, {});
+    line("Enter: open in the browser, or reach it   Delete: stop", 4, {});
+    line("a: reach another   s: save under a name", 4, {});
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
@@ -465,6 +528,14 @@ bool ForwardFeature::ports_key(const SDL_KeyboardEvent& k) {
                 std::erase(u.back, r);
             }
             ports_fill();
+            return true;
+        case SDLK_S:
+            if (k.mod & SDL_KMOD_SHIFT) return false;
+            if (l.kind == 1 && l.index < u.open.size()) preset_save(u.open[l.index]->host(), forward_spec_text(false, u.open[l.index]->port(), u.open[l.index]->target()));
+            else if (l.kind == 2 && l.index < u.back.size()) preset_save(u.back[l.index]->host(), forward_spec_text(true, u.back[l.index]->there(), u.back[l.index]->target()));
+            else if (l.kind == 3) preset_save(u.watch_host, std::to_string(l.port));
+            else status_.notify("Put the cursor on a port to save it under a name");
+            panels_.key_taken();
             return true;
         case SDLK_A:
             if (k.mod & SDL_KMOD_SHIFT) return false;

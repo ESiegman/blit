@@ -30,11 +30,13 @@
 #include "appterm.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "htmldoc.hpp"
 #include "paste.hpp"
 #include "paths.hpp"
 #include "picturelink.hpp"
 #include "process.hpp"
 #include "termtabs.hpp"
+#include "utf16.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 
@@ -77,6 +79,7 @@ void App::clip_put(const std::string& text) {
     clip_pieces_.clear();
     clip_whole_ = false;
     if (!win_) {
+        clip_own_html_.clear();
         clip_own_ = text;
         return;
     }
@@ -89,6 +92,39 @@ std::string App::clip_get() {
     std::string s = t ? t : "";
     SDL_free(t);
     return s;
+}
+
+std::string App::clip_html() {
+    if (!win_) return clip_own_html_;
+    if (!SDL_HasClipboardData("text/html")) return {};
+    size_t n = 0;
+    void* const data = SDL_GetClipboardData("text/html", &n);
+    std::string s(static_cast<const char*>(data ? data : ""), data ? n : 0);
+    SDL_free(data);
+    (void)utf16_to_utf8(&s);  // (some programs on X11 give it as UTF-16, with a mark that says so)
+    while (s.ends_with('\0')) s.pop_back();
+    return s;
+}
+
+// "Paste as Markdown": what a browser copied, its headings, lists, links,
+// tables and code written as Markdown; text copied with no HTML beside it
+// goes in as it is.
+void App::paste_markdown() {
+    Doc& d = *pane_->doc;
+    if (d.read_only || d.drawn_over()) return notify("The tab in front is not one to type in");
+    const std::string html = clip_html();
+    std::string text = html.empty() ? std::string() : html_copied(html);
+    if (text.empty()) {
+        text = clip_get();
+        if (text.empty()) return notify("Nothing to paste: no text was copied");
+        notify("What was copied has no formatting: pasted as it is");
+    }
+    if (cfg_.modal) vim_attach();
+    const ClipEntry as_it_is{text, false};
+    paste_text(d, text, &as_it_is);
+    if (cfg_.modal) vim_->adopt_selection(d.ed);
+    scroll_to_cursor();
+    dirty_ = true;
 }
 
 std::string App::clip_picture() {
@@ -111,7 +147,7 @@ std::string App::clip_picture() {
 void App::clip_put_picture(std::string png) {
     if (!win_) {
         clip_own_picture_ = std::move(png);
-        clip_own_.clear(), clip_own_file_.clear();
+        clip_own_.clear(), clip_own_html_.clear(), clip_own_file_.clear();
         return;
     }
     const auto held = std::make_shared<const std::string>(std::move(png));
@@ -380,6 +416,7 @@ void App::paste_fit(const Doc& d, std::string* text, u64 at, bool fit) {
 
 BLIT_COMMANDS(Clipboard, 430) {
     cmds.own("Show the clipboard history", {}, [this] { clip_history_show(); });
+    cmds.own("Paste as Markdown", {}, [this] { paste_markdown(); }).needs |= kNeedText;
     cmds.own("Paste the copy before, in its place", {key(SDLK_Y, kA)}, [this] { (void)paste_other(-1); }).needs |= kNeedText;
     cmds.own("Paste the copy after, in its place", {key(SDLK_Y, kA | kS)}, [this] { (void)paste_other(1); }).needs |= kNeedText;
 }

@@ -41,6 +41,12 @@ int main() {
         };
         check("html: a < of the text is no tag", body("<p>A std::vector&lt;int&gt; of &lt;stdio.h&gt;</p>") == "A std::vector\\<int> of \\<stdio.h>");
         check("html: a list's paragraphs, escaped once", body("<ul><li><p><b>Bold</b> and <code>a_b</code> and a_b</p></li><li>x<p>y</p></li></ul>") == "- **Bold** and `a_b` and a\\_b\n- x y");
+        // (What a browser put on the clipboard, for "Paste as Markdown".)
+        check("html: a copied piece as Markdown", html_copied("<meta charset='utf-8'><h2>Head</h2><p>Some <b>bold</b> <a href=\"https://e.invalid/x\">link</a></p><ul><li>one</li><li>two</li></ul>") ==
+                                                      "## Head\n\nSome **bold** [link](https://e.invalid/x)\n\n- one\n- two");
+        check("html: a copied header, footer and nav are what was selected", html_copied("<header><h1>T</h1></header><nav><p>a</p></nav><footer><p>b</p></footer>") == "# T\n\na\n\nb");
+        check("html: Google Docs' <b> around everything is not bold", html_copied("<b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p>plain</p></b>") == "plain");
+        check("html: a copied script and style left out", html_copied("<style>p{}</style><script>x()</script><p>t</p>") == "t");
         const auto title = [](const std::string& html) { return html_read(html, "https://e.invalid/").title; };
         check("html: a title as it is, no Markdown", title("<title> std::unique_ptr\n  * a\\b </title>") == "std::unique_ptr * a\\b" &&
               title("<body><h2><code>std::vector</code>&lt;T&gt;<br>push_back<a class='headerlink'>#</a></h2><p>x</p></body>") == "std::vector<T> push_back");

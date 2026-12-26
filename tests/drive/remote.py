@@ -1584,6 +1584,18 @@ def test_a_port_here_reached_from_there(t):
         said[0] = re.sub(r"pick \[\] \d+ : (.*? on box).*", r"pick [] N : \1", said[0])  # (those listening on this machine after them)
         t.check("the box: named ports first, then those listening there; one chosen reached", said,
               ['pick [] N : >lab   8888 on other web   -R THERE:HERE on box', 'pick [web] 1 : >web   -R THERE:HERE on box', 'blit: localhost:THERE on box reaches localhost:HERE here', 'localhost:THERE on box -> localhost:HERE listening'])
+        # Kept with the folder's session: the ports reached when blit quit are reached again.
+        local = free()
+        run(there, "remotewait;forward:%s:localhost:%s;forward:-R %s:%s;forwardwait;frame;quit" % (local, here_port, there_port, here_port), r)
+        got = ports(run(there, "remotewait;forwardwait;forwarddump", r)).replace(local, "LOCAL")
+        t.check("reached again with the session, each way", got.split(" ;; ")[-1],
+                "localhost:LOCAL localhost:HERE on box 0 | localhost:THERE on box -> localhost:HERE listening")
+        # s in the Ports tab: a name in overrides.conf, which the box offers.
+        got = ports(run(there, "remotewait;forward:%s:localhost:%s;command:Show the ports;frame;docdump:40" % (local, here_port), r)).replace(local, "LOCAL")
+        t.check("the Ports tab says what s does", "s: save under a name" in got, True)
+        run(there, "remotewait;forward:%s:localhost:%s;command:Show the ports;frame;key:Down;key:s;text:my-web;key:Return;settle" % (local, here_port), r)
+        t.check("saved under the name", sorted(l for l in read(t.path("overrides.conf")).replace(local, "LOCAL").replace(here_port, "HERE").splitlines() if "remote.ports" in l),
+                ['remote.ports.my-web.forward = "LOCAL:localhost:HERE"', 'remote.ports.my-web.host = "box"'])
     finally:
         server.kill()
         server.wait()
@@ -1945,7 +1957,7 @@ def test_the_ports_tab(t):
     t.write("quiet/ss", "#!/bin/sh\nexit 0\n", mode=0o755)
     try:
         got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r, env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
-        t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
+        t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-9:-2]],
                 ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
         # One of three stopped from the picker: the tab's rows are the two left,
         # and Delete on a row stops that one.

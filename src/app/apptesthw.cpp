@@ -10,6 +10,7 @@
 #include "build.hpp"
 #include "buildaccess.hpp"
 #include "doc.hpp"
+#include "escapes.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
@@ -190,7 +191,7 @@ void TestHardware::took(const std::string& id, TestCase::Result result, const Hw
         ++failed_;
         const std::string why = n.text + (n.measure.name.empty() ? std::string() : ": " + hw_measure_text(n.measure));
         t->message = one_line(why);
-        t->failure_output = why + (r.log.empty() ? "" : "\n\n" + r.log);
+        t->failure_output = why + (r.log.empty() ? "" : "\n\n" + without_escapes(r.log));
         t->fail_path = n.file.empty() ? t->source : n.file;
         t->fail_line = n.line;
         BuildProblem b;

@@ -53,6 +53,11 @@ def dump(b, want=""):
     return b.last("sharewait:%s;sharedump" % want if want else "sharedump")
 
 
+def dump_after(b, join):
+    """What joining with a string that is not taken ends in."""
+    return b.last("sharejoin:%s;sharewait:ended;sharedump" % join)
+
+
 def synced(h, *guests):
     """Every guest's edits taken by the host, and every guest at the host's
     version of a.txt."""
@@ -252,6 +257,40 @@ def test_the_token(t):
     t.check("five wrong tokens: the host listens no more", dump(h, "not listening"), "host ada (not listening) | peers: | files: a.txt v0 | here: a.txt:0 top 0")
     g2 = t.blit()
     t.check("not even the right token is taken now", [l for l in g2("sharejoin:%s" % join) if "Cannot join" in l], ["blit: Cannot join %s: connection refused" % join[:join.rfind("#")]])
+
+
+def test_a_guest_who_reads_only(t):
+    work = setup(t)
+    h, join = host(t, work)
+    g = guest(t, join)
+    h("shareguest:read:bob")
+    t.check("the guest is told, and its copy is read only", "a.txt v0 (read only)" in dump(g, "(read only)"), True)
+    g("text:X;save;settle")
+    t.check("what it types and saves changes nothing", (text(g), text(h), open(t.path("work/a.txt")).read()), ("one|two|three| (read only)", "one|two|three|", TEXT))
+    h("text:H")
+    t.check("it still sees the host's edits", g.one("sharetextwait:a.txt|Hone"), "")
+    t.check("the host sees who reads only", "bob (read only)" in dump(h), True)
+    h("shareguest:edit:bob")
+    g("sharewait:!(read only);key:End;text:!;sharewait")
+    synced(h, g)
+    t.check("let edit again: its edit reaches the host", (text(h), text(g)), ("Hone!|two|three|",) * 2)
+
+
+def test_a_guest_removed(t):
+    work = setup(t)
+    h, join = host(t, work)
+    g, c = guest(t, join), guest(t, join, "cy")
+    h("shareguest:remove:bob")
+    t.check("the guest is told why", dump(g, "ended"), "ended: ada removed you from the session")
+    t.check("the other one stays", ("cy" in dump(h), "bob" in dump(h)), (True, False))
+    c("text:C")
+    synced(h, c)
+    t.check("and still edits", text(h), "Cone|two|three|")
+    again = t.blit(env={"BLIT_SHARE_NAME": "bob"})
+    t.check("the join string it had is refused", "wrong token" in dump_after(again, join), True)
+    now = h.one("sharejoinstr")
+    t.check("a new one at the same address", (now != join, now.split("#")[0]), (True, join.split("#")[0]))
+    t.check("which works", text(guest(t, now, "dee")), "Cone|two|three|")
 
 
 def test_a_unix_socket(t):

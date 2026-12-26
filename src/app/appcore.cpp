@@ -1312,6 +1312,8 @@ struct App::Lent final : AppCore {
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
     void state_merge(std::string file, std::function<std::string(std::string_view)> with) override { app.state_merge(std::move(file), std::move(with)); }
     void state_run(std::function<void()> f) override { app.state_run(std::move(f)); }
+    void setting_write(const std::string& key, const ConfigValue& v) override { app.settings_write(key, &v); }
+    std::string session_folder() override { return app.session_folder(); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
     std::shared_ptr<const HwGate> hardware_gate() override { return app.hw_gate_; }
@@ -2540,7 +2542,7 @@ struct App::Features {
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
     NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core, core};
-    ForwardFeature forwards{core, core, core, core, core};
+    ForwardFeature forwards{core, core, core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};

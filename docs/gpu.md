@@ -316,7 +316,8 @@ the instructions that changed are marked:
   options given).
 - "Compare two kernels of the ISA…": two of its kernels chosen, the
   second against the first (a template's two instances, or a kernel and
-  its rewrite).
+  its rewrite). The second may be a kernel of any other ISA tab that is
+  open: those are listed after this tab's own, each with its tab's name.
 - **d** in the tab: against the next architecture's.
 
 ### The occupancy calculator

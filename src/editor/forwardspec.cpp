@@ -148,6 +148,13 @@ bool forward_spec_reverse(std::string* t) {
     return false;
 }
 
+std::string forward_spec_text(bool reverse, u16 port, const std::string& target) {
+    const std::string own = std::to_string(port), host = "localhost:";
+    const bool here = target.starts_with(host);
+    if (here && target.substr(host.size()) == own) return reverse ? "-R " + own : own;
+    return (reverse ? "-R " : "") + own + ":" + (reverse && here ? target.substr(host.size()) : target);
+}
+
 bool forward_spec_parses(std::string t) {
     std::string target;
     u16 n;

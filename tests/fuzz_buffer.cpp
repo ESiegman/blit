@@ -6592,6 +6592,17 @@ tests/test_b.py:1: in &lt;module&gt;
 E   ModuleNotFoundError: No module named 'nosuch'</error></testcase></testsuite>)");
     check(cf.size() == 1 && cf[0].result == TestCase::kFailed && cf[0].classname.empty() && cf[0].name == "tests.test_b" && cf[0].message == "ModuleNotFoundError: No module named 'nosuch'",
           "pytest's report of a module it could not collect: why, as its last E line says");
+    // (Colour in what a test printed or failed with: an XML report cannot hold an ESC, so each program writes it its own way.)
+    const auto failed_with = [](const std::string& text) {
+        const std::vector<TestOutcome> t = parse_junit("<testsuite><testcase name=\"t\"><failure message=\"" + text + "\">" + text + "</failure></testcase></testsuite>");
+        return t.empty() ? std::string("none") : t[0].message + "|" + t[0].failure_text;
+    };
+    for (const char* esc : {"#x1B", "&#x1b;", "&#27;", "[NON-XML-CHAR-0x1B]", "\x1b"}) {
+        const std::string e = esc;
+        const std::string got = failed_with(e + "[1m" + e + "[31mE   assert 1 == 2" + e + "[0m");
+        check(got.starts_with("E   assert 1 == 2|") && got.find("31m") == std::string::npos && got.find("0m") == std::string::npos, "no colour codes in a failed test's text");
+    }
+    check(failed_with("issue #x1B here").starts_with("issue #x1B here|"), "a #x1B that starts no sequence stays");
     TestOutcome o;
     o.name = "test_y";
     o.classname = "tests.test_a.TestK";

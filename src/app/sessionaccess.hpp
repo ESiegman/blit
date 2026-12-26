@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "config.hpp"
 #include "filetx.hpp"
 
 namespace blit {
@@ -99,6 +100,11 @@ public:
     virtual void state_merge(std::string file, std::function<std::string(std::string_view)> with) = 0;
     // `f` run on that writer in its turn: for what is kept in blit's state (blitstate.hpp).
     virtual void state_run(std::function<void()> f) = 0;
+    // A setting written into overrides.conf, as the settings screen writes it,
+    // and in effect at once (what is wrong with it said). The folder the
+    // window's session is of ("": none is open).
+    virtual void setting_write(const std::string& key, const ConfigValue& v) = 0;
+    virtual std::string session_folder() = 0;
 
     // A dialog box saying `what` (level: 0 information, 1 a warning, 2 an
     // error; a scripted run writes it to stderr instead).

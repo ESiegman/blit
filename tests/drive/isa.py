@@ -248,6 +248,15 @@ def test_isa_compared(t):
     t.check("d: against the next architecture's, in a tab of its own", "ISA: kernels.hip gfx90a against gfx942" in got[-1], True)
     got = once(t, script + ";key:cmd+alt+Right;command:Compare two kernels of the ISA…;key:Return;key:Down;key:Return;docdump:2")
     t.check("two kernels: the second's code against the first's", got[-4] if got[-4].startswith("ISA:") else got[-3], "ISA: _Z5saxpyifPKfPf against _Z4slowPfi")
+    # (Another file's kernels, in an ISA tab of their own, listed after this one's.)
+    shutil.copy(t.path("kernels.hip"), t.path("other.hip"))
+    with open(t.path("build/compile_commands.json")) as h:
+        one = h.read().strip().strip("[]")
+    t.write("build/compile_commands.json", "[%s,%s]" % (one, one.replace("kernels.", "other.")))
+    both = "open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Left;open:%s;command:Show the assembly beside the file;settle;key:cmd+alt+Right;" % (t.path("other.hip"), t.path("kernels.hip"))
+    got = once(t, "workdir:%s;%scommand:Compare two kernels of the ISA…;key:Return;finddump;text:slow other;key:Return;docdump:2" % (t.dir, both))
+    t.check("another ISA tab's kernels are offered too", [n for n in ("other.hip", "_Z4slowPfi") if n not in [l for l in got if l.startswith("pick")][-1]], [])
+    t.check("and one of them compared with this tab's", [l for l in got if l.startswith("ISA: ") and " against " in l][:1], ["ISA: _Z5saxpyifPKfPf against _Z4slowPfi of other.hip (gfx90a)"])
 
 
 def test_occupancy_and_the_architectures(t):

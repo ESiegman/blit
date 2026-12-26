@@ -148,6 +148,9 @@ struct Doc {
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
+    // A terminal given a name ("Rename the terminal…"): `title` is that name,
+    // and this what its program calls it meanwhile ("": none was given).
+    std::string title_own;
     // The file it shows, when blit had it made for this tab and nothing else
     // (a value's table, an array's picture): removed with the tab.
     std::string made_file;
