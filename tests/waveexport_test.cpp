@@ -35,6 +35,28 @@ static void row(WaveExport& e, const char* var, WaveFormat f = {}, const char* c
     e.rows.push_back({name, name, e.wave->vars[static_cast<size_t>(at)].lane, f, 0, 0});
 }
 
+static std::string table(const WaveExport& e, u64 most = 1000) {
+    std::string out, why, clock;
+    return wave_export_table(e, most, {}, &out, &clock, &why) ? "[" + clock + "]\n" + out : "no: " + why;
+}
+
+// A value of a bus this wide, all of whose bits are given (the highest word first), as fixed point.
+static std::string fixed(const char* q, u32 width, std::vector<u64> words) {
+    std::ranges::reverse(words);
+    WaveFormat f;
+    if (!WaveFormat::parse_q(q, width, &f)) return "not one";
+    f.radix = WaveRadix::kFixed;
+    Lane lane(LaneKind::kBits, width);
+    lane.add_bits(0, words.data(), nullptr);
+    std::string s;
+    wave_value(lane, 0, f, &s);
+    double d = 0;
+    if (!wave_plottable(lane) || !wave_number(lane, 0, f, &d)) return "no number";
+    char b[40];
+    std::snprintf(b, sizeof b, " %.10g", d);
+    return s + b;
+}
+
 static std::string csv(const WaveExport& e, u64 most = 1000) {
     std::string out, why;
     return wave_export_csv(e, most, {}, &out, &why) ? out : "no: " + why;
@@ -78,6 +100,37 @@ int main() {
     WaveExport s = dump("100us", "#0\n0c\n#2\n1c\n");
     row(s, "clk", {}, "a \"b\", c");
     check("a name quoted, a unit of many zeros", csv(s), "time (us),\"a \"\"b\"\", c\"\n0,0\n200,1\n");
+
+    // The table: a line for each rise of the clock, the rows as they are halfway to the next.
+    e.from = 0, e.to = 12;
+    std::string tabs = csv(e);
+    std::ranges::replace(tabs, ',', '\t');
+    check("a table: one rise is no clock, so a line a change", table(e), "[]\n" + tabs);
+    const std::string ticks = "#0\n0c\nb00000001 b\nr0.5 r\nsIDLE s\n#5\n1c\nb00000010 b\n#8\n1e\n#10\n0c\n#15\n1c\nb00000011 b\nsA\\x09\"B s\n#20\n0c\n#26\n1c\nbx b\n#30\n0c\n1e\n";
+    WaveExport k = dump("1ns", ticks);
+    row(k, "bus"), row(k, "clk"), row(k, "ping");
+    check("a line a rise, the last one too", table(k), "[tb.clk]\ntime (ns)\ttb.bus (hex)\ttb.ping\n5\t02\t1\n15\t03\t\n26\txx\t1\n");
+    k.from = 15;
+    check("a stretch from a rise: that one too", table(k), "[tb.clk]\ntime (ns)\ttb.bus (hex)\ttb.ping\n15\t03\t\n26\txx\t1\n");
+    k.from = 0;
+    check("too many rises", table(k, 2), "no: more than 2 rises of its clock: choose a shorter stretch (v)");
+    k.rows.clear(), row(k, "clk");
+    check("the clock alone: its changes", table(k), "[]\ntime (ns)\ttb.clk\n0\t0\n5\t1\n10\t0\n15\t1\n20\t0\n26\t1\n30\t0\n");
+    row(k, "bus", bit, "tb.bus[0]"), k.rows.erase(k.rows.begin()), row(k, "clk");
+    check("a bit that goes to 1 once is not the clock", table(k).substr(0, 8), "[tb.clk]");
+
+    // Fixed point of any width.
+    check("16 bits", fixed("Q8.8", 16, {0xff80}), "-0.5 -0.5");
+    check("64 bits, all after the point", fixed("UQ0.64", 64, {u64{1} << 63}), "0.5 0.5");
+    check("96 bits", fixed("Q32.64", 96, {3, u64{1} << 62}), "3.25 3.25");
+    check("96 bits, less than 0", fixed("Q32.64", 96, {0xffffffff, u64{3} << 62}), "-0.25 -0.25");
+    check("the least of 80", fixed("Q16.64", 80, {0x8000, 0}), "-32768 -32768");
+    check("unsigned", fixed("UQ80.0", 80, {0xffff, ~u64{0}}), "1208925819614629174706175 1.20892582e+24");
+    check("a point in the second word", fixed("Q28.100", 128, {u64{5} << 35, 0}), "2.5 2.5");
+    check("more decimals than are written", fixed("Q28.100", 128, {u64{5} << 35, 1}), "2.500000000000 2.5");
+    check("all of 128 after the point", fixed("UQ0.128", 128, {u64{0xc0} << 56, 0}), "0.75 0.75");
+    check("more after the point than a format holds", fixed("Q44.256", 300, {0, 0, 0, 0, 0}), "not one");
+    check("a sum that goes round", fixed("Q18446744073709551615.81", 80, {0, 0}), "not one");
 
     // The drawing: the names, the values that have the room, a band where changes are too close.
     DiagramFont font;

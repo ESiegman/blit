@@ -98,7 +98,7 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     const auto lane_of = [&](i64 v) -> const Lane& { return w.lanes[w.vars[static_cast<size_t>(v)].lane]; };
     const auto taker = [&](i64 v, const std::string& format, Taker* t) {
         t->lane = &lane_of(v);
-        if (!wave_plottable(*t->lane)) return *why = w.path(static_cast<u32>(v)) + " has no numbers (a real, or a bus of 64 bits or fewer, is wanted)", false;
+        if (!wave_plottable(*t->lane)) return *why = w.path(static_cast<u32>(v)) + " has no numbers (a real or a bus is wanted)", false;
         return t->lane->kind() == LaneKind::kReal || wave_format_named(format.empty() ? "signed" : format, t->lane->width(), &t->f, why);
     };
     const std::string format = l.get("format"), in_format = l.get("in_format").empty() ? format : l.get("in_format");
@@ -278,9 +278,16 @@ bool wave_model_numbers(std::string_view text, std::string_view file, const Wave
             double x = 0;
             if (hex) {
                 if (tok[0] == '@') continue;  // ($readmemh's address)
-                const u64 raw = std::strtoull(tok.c_str(), &end, 16);
+                std::vector<u64> raw(width / 64 + 1, 0);  // (its lowest bits, as many as the signal has)
+                const char* c = tok.c_str() + (tok.starts_with("0x") || tok.starts_with("0X") ? 2 : 0);
+                const char* past = c;
+                for (; std::isxdigit(static_cast<unsigned char>(*past)); ++past) {
+                    for (size_t k = raw.size(); k-- > 0;) raw[k] = raw[k] << 4 | (k ? raw[k - 1] >> 60 : 0);
+                    raw[0] |= static_cast<u64>(*past <= '9' ? *past - '0' : (*past | 0x20) - 'a' + 10);
+                }
                 Lane one(LaneKind::kBits, width);
-                one.add_bits(0, &raw, nullptr);
+                one.add_bits(0, raw.data(), nullptr);
+                end = const_cast<char*>(past == c ? tok.c_str() : past);
                 if (!*end && !wave_number(one, 0, f, &x)) x = kUnknown;
             } else {
                 x = std::strtod(tok.c_str(), &end);

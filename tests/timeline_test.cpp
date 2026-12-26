@@ -1860,6 +1860,23 @@ int run_analog(u64 seeds) {
             }
         }
     }
+    // (A bus of 65 to 128 bits: the nearest double to its whole value, small ones too.)
+    std::mt19937_64 rng(seeds);
+    for (int k = 0; k < 20000; ++k) {
+        const u32 width = 65 + static_cast<u32>(rng() % 64), keep = 1 + static_cast<u32>(rng() % width);
+        const bool sign = rng() & 1, minus = rng() & 1;
+        const u8 frac = static_cast<u8>(rng() % (width + 1));
+        using Wide = unsigned __int128;
+        const Wide mask = width == 128 ? ~Wide{0} : (Wide{1} << width) - 1;
+        Wide v = (static_cast<Wide>(rng()) << 64 | (rng() % 3 ? rng() : rng() % 2)) & (keep == 128 ? ~Wide{0} : (Wide{1} << keep) - 1);
+        if (minus) v = -v & mask;
+        const u64 raw[2] = {static_cast<u64>(v), static_cast<u64>(v >> 64)};
+        Lane wide(LaneKind::kBits, width);
+        wide.add_bits(0, raw, nullptr);
+        const bool neg = sign && v >> (width - 1) & 1;
+        const double want = std::ldexp(neg ? -static_cast<double>(-v & mask) : static_cast<double>(v), -static_cast<int>(frac));
+        if (double d = 0; (!wave_number(wide, 0, sign, frac, &d) || d != want) && ++bad < 10) std::printf("a bus of %u bits: %.17g, not %.17g\n", width, d, want);
+    }
     // (Its numbers: 1, -2, the greatest half, an infinity and a NaN, which are none.)
     Lane half(LaneKind::kBits, 16);
     std::string said;

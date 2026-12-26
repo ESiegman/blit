@@ -116,13 +116,6 @@ std::string figure(double v) {
     return b;
 }
 
-std::string tsv_cell(const std::string& s) {
-    if (s.find_first_of("\t\n\"") == std::string::npos) return s;
-    std::string q = "\"";
-    for (const char c : s) q += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return q + "\"";
-}
-
 // (The tests' dumps: a line break and a tab written out.)
 std::string one_line(const std::string& s) {
     std::string out;
@@ -1500,7 +1493,7 @@ struct TableTabs::Impl {
                 out += "|";
                 for (const std::string& s : cells) out += " " + md_cell(s) + " |";
             } else {
-                for (size_t i = 0; i < cells.size(); ++i) out += (i ? "\t" : "") + tsv_cell(cells[i]);
+                for (size_t i = 0; i < cells.size(); ++i) out += (i ? "\t" : "") + tsv_field(cells[i]);
             }
             out += "\n";
         };
@@ -1588,7 +1581,7 @@ struct TableTabs::Impl {
                     if (c < hidden.size() && hidden[c]) continue;
                     if (!first) out += tabs ? '\t' : ',';
                     first = false;
-                    out += tabs ? tsv_cell(cell_of(c)) : csv_field(cell_of(c));
+                    out += tabs ? tsv_field(cell_of(c)) : csv_field(cell_of(c));
                 }
                 out += '\n';
             };

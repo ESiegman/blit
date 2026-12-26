@@ -137,6 +137,8 @@ static void python() {
     check("a model's samples", wave_python_input(m), "{\"kind\":\"model\",\"signals\":[]}\n[1.0,-2.0,null]\n");
     m.whole = true;
     check("whole ones", wave_python_input(m), "{\"kind\":\"model\",\"signals\":[]}\n[1,-2,null]\n");
+    m.inputs = {{0x1p200}};
+    check("one with every digit", wave_python_input(m), "{\"kind\":\"model\",\"signals\":[]}\n[1606938044258990275541962092341162602522202993782792835301376]\n");
     got = {};
     ok = wave_python_output("{\"samples\": [0.5, null, -1]}\n", m, &got);
     check("a model's answer", std::to_string(ok) + " " + std::to_string(got.samples.size()) + (std::isnan(got.samples.at(1)) ? " gap" : ""), "1 3 gap");
@@ -195,10 +197,10 @@ static void models() {
     sgn.radix = WaveRadix::kSigned;
     check("the same numbers", std::string(wave_same_numbers(q, q) ? "1" : "0") + (wave_same_numbers(q, plain) ? "1" : "0") + (wave_same_numbers(sgn, plain) ? "1" : "0"), "100");
 
-    const auto numbers = [&](const std::string& text, const std::string& file, const WaveFormat& f) {
+    const auto numbers = [&](const std::string& text, const std::string& file, const WaveFormat& f, u32 width = 8) {
         std::vector<double> got;
         std::string why, s;
-        if (!wave_model_numbers(text, file, f, 8, &got, &why)) return "no: " + why;
+        if (!wave_model_numbers(text, file, f, width, &got, &why)) return "no: " + why;
         for (const double x : got) {
             char b[40];
             std::snprintf(b, sizeof b, "%g ", x);
@@ -209,6 +211,10 @@ static void models() {
     check("a csv", numbers("time,y\n# one\n0.5,-1e-1\n\n2 % two\n", "out/y.csv", q), "0.5 -0.1 2 ");
     check("a word in it", numbers("1\ntwo\n", "out/y.txt", q), "no: y.txt:2: \"two\" is no number");
     check("a memory file", numbers("@0 40 // half\nff\n", "Y.HEX", q), "0.5 -0.0078125 ");
+    WaveFormat deep = q;
+    deep.frac = 80;
+    check("one of a bus of 96 bits", numbers("0x000180000000000000000000 FFFF80000000000000000000\n", "y.mem", deep, 96), "1.5 -0.5 ");
+    check("no hex in it", numbers("0x\n", "y.mem", deep, 96), "no: y.mem:1: \"0x\" is no number");
     check("empty", numbers("\n", "y.txt", q), "no: no numbers in y.txt");
     check("MATLAB's statement", wave_model_statement("/a/it's/fir.m", 2, "/t/in", "/t/out"),
           "addpath('/a/it''s'); blit_file = fopen('/t/in'); blit_in = fscanf(blit_file, '%f', [2 Inf])'; fclose(blit_file); blit_out = double(fir(blit_in(:, 1), blit_in(:, 2))); blit_file = fopen('/t/out', 'w'); fprintf(blit_file, '%.17g\\n', real(blit_out)); fclose(blit_file);");

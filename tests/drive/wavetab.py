@@ -234,8 +234,48 @@ def test_saving_what_is_on_show(t):
     t.check("a capture's own CSV: refused", any("That is the dump itself" in l for l in got), True)
 
 
+def test_copy_as_a_table(t):
+    # "Copy the waves as a table": tabs between, a line for each rise of the
+    # clock among the rows; with no clock, a line for each change.
+    W = setup(t)
+    t.write("work/clocked.vcd", CLOCKED)
+
+    def copied(to, first, said):
+        t.write("work/" + to, "")
+        got = run(t, "1600x900", "frame;wavewait;%scommand:Copy the waves as a table;settle;frame;toastdump;open:%s;frame;settle;command:Paste;frame;save;settle" % (first, W + "/" + to), W + "/clocked.vcd")
+        t.check("a table: said", any(said in l for l in got), True)
+        with open(W + "/" + to) as f:
+            return f.read().rstrip("\n").split("\n")
+
+    t.check(
+        "a table: a line a rise of the clock, its values once it has risen",
+        copied("rises.txt", "", "Copied 2 signals as a table: 5 lines, one a rise of top.clk"),
+        ["time (ns)\ttop.cnt[3:0] (hex)\ttop.go", "5\t0\t0", "15\t1\t1", "25\t2\t1", "35\t3\t0", "45\t4\t0"],
+    )
+    # (The clock's row removed: dd.)
+    lines = copied("changes.txt", "key:d;key:d;frame;wavewait;", "as a table: 6 lines, one a change")
+    t.check("no clock: a line a change", lines[1:4], ["0\tx\t0", "5\t0\t0", "15\t1\t1"])
+
+
+def test_wide_numbers(t):
+    # A bus wider than 64 bits in fixed point, and drawn as a plot: small
+    # values, whose highest 64 bits are 0, as well as large ones.
+    W = setup(t)
+    values = [0, 1 << 62, 3 << 63, -(1 << 62), -(5 << 64)]
+    t.write(
+        "work/acc.vcd",
+        "$timescale 1ns $end\n$scope module top $end\n$var reg 96 ! acc [95:0] $end\n$upscope $end\n$enddefinitions $end\n"
+        + "".join("#%d\nb%s !\n" % (10 * i, format(v % (1 << 96), "b")) for i, v in enumerate(values))
+        + "#50\n",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;command:Waves: the row in fixed point\u2026;text:Q32.64;key:Return;key:a;key:n;frame;wavewait;wavedump", W + "/acc.vcd")
+    t.check("96 bits in fixed point, plotted", row(lines, "top.acc"), ">top.acc[95:0] = 0.25 fixed, a plot 4 rows tall from -5 to 1.5")
+    lines = run(t, "1600x900", "frame;wavewait;frame;wavewait;wavedump", W + "/acc.vcd", keep=True)
+    t.check("kept in the view", row(lines, "top.acc"), ">top.acc[95:0] = 0.25 fixed, a plot 4 rows tall from -5 to 1.5")
+
+
 def test_plots(t):
-    # a: a real, or a bus of 64 bits or fewer, drawn as a plot four rows tall
+    # a: a real, or a bus, drawn as a plot four rows tall
     # (its scale its lowest and highest), and back; a bit is not one; kept
     # in the view.
     W = setup(t)

@@ -118,26 +118,32 @@ std::string shortest(T v) {
     return std::string(buf, r.ptr);
 }
 
-// A fixed-point number: v (the n-bit value, sign-extended if it is signed)
-// over 2^frac, in as many decimals as it has (at most 12), exactly but for
-// those it would need past them.
-std::string fixed_text(u64 raw, u32 n, u32 frac, bool sign) {
-    bool neg = false;
-    u64 mag = raw;
-    if (sign && n > 0 && ((raw >> (n - 1)) & 1)) {
-        neg = true;
-        mag = (n == 64 ? u64{0} : u64{1} << n) - raw;  // (2^n - raw, in n bits)
-    }
-    const u64 whole = frac >= 64 ? 0 : mag >> frac;
-    u64 part = frac == 0 ? 0 : frac >= 64 ? mag : mag & ((u64{1} << frac) - 1);
-    std::string out = (neg ? "-" : "") + std::to_string(whole);
-    if (part) {
-        out += '.';
-        for (int d = 0; d < 12 && part; ++d) {
-            const unsigned __int128 t = static_cast<unsigned __int128>(part) * 10;
-            out += static_cast<char>('0' + static_cast<int>(t >> frac));
-            part = static_cast<u64>(t & ((static_cast<unsigned __int128>(1) << frac) - 1));
+// A fixed-point number of n bits over 2^frac (frac at most n), in as many
+// decimals as it has (at most 12), exactly but for those it would need past
+// them.
+std::string fixed_text(std::vector<u64> mag, u32 n, u32 frac, bool sign) {
+    const bool neg = sign && n > 0 && ((mag[(n - 1) / 64] >> ((n - 1) % 64)) & 1);
+    if (neg) negate(mag, n);
+    const u32 word = frac / 64, bit = frac % 64;
+    std::vector<u64> whole(mag.size(), 0);
+    for (size_t k = word; k < mag.size(); ++k) whole[k - word] = mag[k] >> bit | (bit && k + 1 < mag.size() ? mag[k + 1] << (64 - bit) : 0);
+    std::string out = (neg ? "-" : "") + decimal(whole, n);
+    // The bits after the point, ten times them the next digit.
+    std::vector<u64> part(mag.begin(), mag.begin() + std::min<ptrdiff_t>(word + 1, std::ssize(mag)));
+    part.resize(word + 2, 0);  // (room for a digit)
+    part[word] &= bit ? (u64{1} << bit) - 1 : 0;
+    const auto left = [&] { return std::ranges::any_of(part, [](u64 w) { return w != 0; }); };
+    if (!left()) return out;
+    out += '.';
+    for (int d = 0; d < 12 && left(); ++d) {
+        u64 carry = 0;
+        for (u64& w : part) {
+            const unsigned __int128 t = static_cast<unsigned __int128>(w) * 10 + carry;
+            w = static_cast<u64>(t), carry = static_cast<u64>(t >> 64);
         }
+        const u64 digit = part[word] >> bit | (bit ? part[word + 1] << (64 - bit) : 0);
+        out += static_cast<char>('0' + static_cast<int>(digit));
+        part[word] &= bit ? (u64{1} << bit) - 1 : 0, part[word + 1] = 0;
     }
     return out;
 }
@@ -226,7 +232,7 @@ bool WaveFormat::parse_q(std::string_view s, u32 width, WaveFormat* f) {
     if (dot == std::string_view::npos) return false;
     u64 m = 0, n = 0;
     if (!parse_u64(s.substr(0, dot), &m) || !parse_u64(s.substr(dot + 1), &n)) return false;
-    if (m + n != width || n > 63 || width > 64) return false;
+    if (m > width || n > width || m + n != width || n > kWaveMostFrac) return false;
     f->frac = static_cast<u8>(n);
     f->sign = sign;
     return true;
@@ -323,11 +329,8 @@ void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out) 
                 }
             break;
         case WaveRadix::kFixed:
-            if (width <= 64) {
-                *out = fixed_text(low, width, std::min<u32>(f.frac, width), f.sign);
-                return;
-            }
-            break;
+            *out = fixed_text(std::move(b.val), width, std::min<u32>(f.frac, width), f.sign);
+            return;
         case WaveRadix::kFloat:
             if (width == 64) return void(*out = shortest(std::bit_cast<double>(low)));
             if (width == 32) return void(*out = shortest(std::bit_cast<float>(static_cast<u32>(low))));
@@ -339,7 +342,7 @@ void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out) 
 }
 
 bool wave_plottable(const Lane& lane) {
-    return lane.kind() == LaneKind::kReal || (lane.kind() == LaneKind::kBits && lane.width() > 1 && lane.width() <= 64);
+    return lane.kind() == LaneKind::kReal || (lane.kind() == LaneKind::kBits && lane.width() > 1);
 }
 
 bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out) {
@@ -348,17 +351,11 @@ bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out) {
         *out = lane.real(i);
         return std::isfinite(*out);
     }
-    if (lane.kind() != LaneKind::kBits || lane.width() > 64) return false;
-    const u32 width = lane.width();
-    if (lane.xz(i, 0, width)) return false;
-    const u64 low = lane.bits(i, 0, width);
-    const bool top = width > 0 && (low >> (width - 1) & 1);
-    const i64 sv = width == 64 || !top ? static_cast<i64>(low) : static_cast<i64>(low | (~u64{0} << width));
     switch (f.radix) {
-        case WaveRadix::kSigned: *out = static_cast<double>(sv); return true;
-        case WaveRadix::kFixed: *out = std::ldexp(f.sign ? static_cast<double>(sv) : static_cast<double>(low), -static_cast<int>(std::min<u32>(f.frac, width))); return true;
+        case WaveRadix::kSigned: return wave_number(lane, i, true, 0, out);
+        case WaveRadix::kFixed: return wave_number(lane, i, f.sign, static_cast<u8>(std::min<u32>(f.frac, lane.width())), out);
         case WaveRadix::kFloat: return wave_float(lane, i, out);
-        default: *out = static_cast<double>(low); return true;
+        default: return wave_number(lane, i, false, 0, out);
     }
 }
 
