@@ -12,6 +12,7 @@
 // that is done, or until it is stopped; the kernel ending, it fails, said.
 // Letting go of the table waits for nothing.
 #include <functional>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,12 @@ private:
     bool ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) override;
 
     Kernel::Ask ask_;
+    // The orders asked for are numbered: the last asked for, and the one shown
+    // (0: the frame's own). The kernel still makes one given up on, once it
+    // can; its rows are not this table's.
+    u64 asked_ = 0;
+    std::atomic<u64> order_ = 0;
+    std::string of() const;  // ("of" and "order", of what is asked)
     u64 grid_ = 0;
 };
 

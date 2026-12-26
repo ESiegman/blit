@@ -67,7 +67,8 @@ For a Python file, the status bar names it, "Python 3.12 (.venv)" (with
 what chose it: `.venv`, `venv`, `uv`, `conda NAME`, `pinned`, `chosen`,
 `pixi`, `poetry`, `hatch`, or nothing for the PATH's), or, where what would run it is not installed,
 that (`python3 is not installed on this Mac`, `uv is not installed on
-lab` for a uv project); a click on it, or "Choose the project's
+lab` for a uv project; `The Python chosen is gone: ~/old/bin/python` for
+one that was chosen, or set in the settings, and is no longer there); a click on it, or "Choose the project's
 Python…", lists the Pythons there are: the project's venvs (any folder
 in it with a `pyvenv.cfg`, pixi's environments in `.pixi/envs`), Poetry's
 and Hatch's for a project of theirs, uv's for a uv project and those uv has
@@ -551,7 +552,8 @@ dict of columns (any other dict: a key and a value a row), a list of
 rows (dicts, a column each key; or lists) or of values. The Python
 console and a program paused in the debugger show a value the same way.
 Its tab is named by the expression and its rows; up to a million rows
-are written (to a CSV in the temporary folder of the kernel's machine;
+are written (to a CSV in the temporary folder of the kernel's machine,
+removed when the tab is closed or blit quits;
 100,000 from a Jupyter kernel, whose messages they come in), more said
 with a "+". A value that is no table is said, with its kind.
 

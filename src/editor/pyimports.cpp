@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 
 namespace blit {
 
@@ -134,6 +135,149 @@ size_t dotted(const std::string& s, size_t at, std::string* name) {
     return at;
 }
 
+// Where in a text's code (CodeOnly's) a name is a function's parameter and
+// not what the module calls so: in the def's or lambda's list, but for its
+// defaults and annotations, and in its body.
+class Params {
+public:
+    Params(const std::string& code, std::string_view name) : s_(code), name_(name), deep_(code.size() + 1, 0), hidden_(code.size() + 1, false) {
+        int d = 0;
+        for (size_t i = 0; i < s_.size(); ++i) {
+            if (closes(s_[i]) && d > 0) --d;
+            deep_[i] = d;
+            if (opens(s_[i])) ++d;
+        }
+        deep_[s_.size()] = d;
+        for (size_t k = 0; k < s_.size();) {
+            const size_t e = word(k);
+            if (e == k) {
+                ++k;
+                continue;
+            }
+            const std::string_view w = std::string_view(s_).substr(k, e - k);
+            if (w == "def") def(k, e);
+            else if (w == "lambda") lambda(e);
+            k = e;
+        }
+    }
+    bool hidden(size_t at) const { return hidden_[at]; }
+    bool in_brackets(size_t at) const { return deep_[at] > 0; }
+
+private:
+    static bool opens(char c) { return c == '(' || c == '[' || c == '{'; }
+    static bool closes(char c) { return c == ')' || c == ']' || c == '}'; }
+    size_t word(size_t k) const {
+        while (k < s_.size() && ident(s_[k])) ++k;
+        return k;
+    }
+    void hide(size_t from, size_t to) { std::fill(hidden_.begin() + static_cast<std::ptrdiff_t>(from), hidden_.begin() + static_cast<std::ptrdiff_t>(std::min(to, s_.size())), true); }
+
+    // A list of parameters from `k`, each at the depth `d`, to what ends it
+    // (its end given): whether the name is one, that place hidden.
+    bool list(size_t k, int d, char end, size_t* at) {
+        bool has = false, first = true;
+        int lambdas = 0;  // (in a default: its own : ends nothing)
+        for (; k < s_.size(); ++k) {
+            const char c = s_[k];
+            if (deep_[k] < d || (deep_[k] == d && c == end && !lambdas)) break;
+            if (deep_[k] > d) continue;
+            if (c == ':' && lambdas) --lambdas;
+            else if (c == ',' && !lambdas) first = true;
+            else if (ident(c)) {
+                const size_t e = word(k);
+                const std::string_view w = std::string_view(s_).substr(k, e - k);
+                if (w == "lambda") ++lambdas;
+                else if (first && w == name_) has = true, hide(k, e);
+                first = false;
+                k = e - 1;
+            }
+        }
+        *at = k;
+        return has;
+    }
+
+    void def(size_t k, size_t e) {
+        const int d = deep_[k];
+        while (e < s_.size() && (deep_[e] > d || s_[e] != '(')) {
+            if (deep_[e] == d && s_[e] == '\n') return;  // (no list: not a function)
+            ++e;
+        }
+        size_t at = e;
+        if (e >= s_.size() || !list(e + 1, d + 1, '\0', &at)) return;
+        while (at < s_.size() && (deep_[at] > d || s_[at] != ':')) ++at;  // (past what it returns)
+        if (at < s_.size()) hide(at + 1, body(line_of(k), at + 1));
+    }
+
+    size_t line_of(size_t k) const { return k == 0 ? 0 : s_.rfind('\n', k - 1) + 1; }
+
+    // Where the body of the def on the line at `line` ends: its line's end,
+    // or the first line no further in than it.
+    size_t body(size_t line, size_t k) const {
+        const size_t in = s_.find_first_not_of(" \t", line) - line;
+        bool more = true;  // (nothing after the : yet)
+        while (k < s_.size()) {
+            const char c = s_[k];
+            if ((c == '"' || c == '\'') && s_.compare(k, 3, std::string(3, c)) == 0) {  // (its lines are not the code's)
+                const size_t end = s_.find(std::string(3, c), k + 3);
+                if (end == std::string::npos) return s_.size();
+                k = end + 3, more = false;
+                continue;
+            }
+            if (c != '\n' || deep_[k] > deep_[line] || (k > 0 && s_[k - 1] == '\\')) {
+                more &= c == ' ' || c == '\t' || c == '\r' || c == '\n';
+                ++k;
+                continue;
+            }
+            if (!more) return k;
+            const size_t next = s_.find_first_not_of(" \t\r\n", k);
+            if (next == std::string::npos) return s_.size();
+            break;
+        }
+        // (Line after line, those within brackets or a string part of the one they began on.)
+        for (bool start = true; k < s_.size();) {
+            const char c = s_[k];
+            if (start && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                if (k - line_of(k) <= in) return line_of(k);
+                start = false;
+            }
+            if ((c == '"' || c == '\'') && s_.compare(k, 3, std::string(3, c)) == 0) {
+                const size_t end = s_.find(std::string(3, c), k + 3);
+                if (end == std::string::npos) return s_.size();
+                k = end + 3;
+                continue;
+            }
+            if (c == '\n' && deep_[k] <= deep_[line] && (k == 0 || s_[k - 1] != '\\')) start = true;
+            ++k;
+        }
+        return s_.size();
+    }
+
+    void lambda(size_t e) {
+        const int d = deep_[e];
+        size_t at = e;
+        if (!list(e, d, ':', &at) || at >= s_.size() || s_[at] != ':') return;
+        size_t k = at + 1;
+        int lambdas = 0;
+        for (; k < s_.size() && deep_[k] >= d; ++k) {
+            const char c = s_[k];
+            if (deep_[k] > d) continue;
+            if (c == ',' || (c == '\n' && d == 0 && s_[k - 1] != '\\') || (c == ':' && !lambdas)) break;
+            if (c == ':') --lambdas;
+            if (ident(c)) {
+                const size_t w = word(k);
+                lambdas += std::string_view(s_).substr(k, w - k) == "lambda";
+                k = w - 1;
+            }
+        }
+        hide(at + 1, k);
+    }
+
+    const std::string& s_;
+    std::string_view name_;
+    std::vector<int> deep_;  // (how many brackets each place is in; a bracket itself, those around it)
+    std::vector<bool> hidden_;
+};
+
 // Whether a name that ends at `e` is given a value there ("x = 1", or "x=1" in a call).
 bool assigned(const std::string& s, size_t e) {
     while (e < s.size() && s[e] == ' ') ++e;
@@ -163,8 +307,10 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
     const std::string self_pkg = parent(self);
     const std::string only = CodeOnly(text).take();
     std::vector<std::string> code;
+    std::vector<size_t> starts;  // (where each line does in the text)
     for (size_t at = 0; at <= only.size();) {
         const size_t nl = std::min(only.find('\n', at), only.size());
+        starts.push_back(at);
         code.push_back(only.substr(at, nl - at));
         at = nl + 1;
     }
@@ -246,13 +392,20 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
             }
         }
     }
+    if (!whole && !bound) return out;
+    const std::string name = whole ? from.substr(0, from.find('.')) : from_leaf;
+    const Params params(only, name);
+    std::optional<Params> leaf_params;  // (both ways, of a module in a package: the leaf's own)
+    if (whole && bound && name != from_leaf) leaf_params.emplace(only, from_leaf);
+    // (Whether what is at k, ending at e, is another thing of that name: a parameter, or an argument given by it, "x=1" in a call.)
+    const auto other = [&](const Params& p, size_t line, size_t k, size_t e) { return p.hidden(starts[line] + k) || (p.in_brackets(starts[line] + k) && assigned(code[line], e)); };
     if (whole)  // its uses: "from." in the code (or `from` itself, not as "from=" in a call), not part of a longer name
         for (size_t i = 0; i < code.size(); ++i) {
             if (imports[i]) continue;
             const std::string& s = code[i];
             for (size_t k = s.find(from); k != std::string::npos; k = s.find(from, k + 1)) {
                 const size_t e = k + from.size();
-                if ((k == 0 || (!ident(s[k - 1]) && s[k - 1] != '.')) && (e >= s.size() || !ident(s[e])) && !assigned(s, e))
+                if ((k == 0 || (!ident(s[k - 1]) && s[k - 1] != '.')) && (e >= s.size() || !ident(s[e])) && !other(params, i, k, e))
                     out.push_back({static_cast<u32>(i), static_cast<u32>(k), static_cast<u32>(from.size()), to});
             }
         }
@@ -264,7 +417,7 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
                 while (k < s.size() && !ident(s[k])) ++k;
                 size_t e = k;
                 while (e < s.size() && ident(s[e])) ++e;
-                if (e - k == from_leaf.size() && s.compare(k, e - k, from_leaf) == 0 && (k == 0 || s[k - 1] != '.') && !assigned(s, e))
+                if (e - k == from_leaf.size() && s.compare(k, e - k, from_leaf) == 0 && (k == 0 || s[k - 1] != '.') && !other(leaf_params ? *leaf_params : params, i, k, e))
                     out.push_back({static_cast<u32>(i), static_cast<u32>(k), static_cast<u32>(from_leaf.size()), to_leaf});
                 k = e;
             }

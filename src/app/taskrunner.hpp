@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "common.hpp"
+#include "fsio.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -64,6 +66,14 @@ public:
         if (far) return remote_errand(std::move(work));
         job(std::move(work));
         return true;
+    }
+
+    // A file made for one tab (Doc::made_file) removed, wherever it is.
+    void forget_made(const std::string& path) {
+        (void)job_at(is_remote(path), [path](std::stop_token) -> std::function<void()> {
+            fs_forget_made(path);
+            return {};
+        });
     }
 
     // The main thread's queue, which a worker posts to.

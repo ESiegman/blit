@@ -35,7 +35,8 @@ bool pyasync_tree(std::string_view out, std::vector<PyAsyncNode>* nodes, std::st
             n.name = std::string(rest.substr(4));
         } else {
             // "main example.py:12": the function, then its file and line.
-            const size_t sp = rest.rfind(' ');
+            // (The function's name has no space; the file's may.)
+            const size_t sp = rest.find(' ');
             const std::string_view where = sp == std::string_view::npos ? std::string_view() : rest.substr(sp + 1);
             const size_t colon = where.rfind(':');
             if (colon != std::string_view::npos && colon + 1 < where.size()) {
@@ -49,6 +50,22 @@ bool pyasync_tree(std::string_view out, std::vector<PyAsyncNode>* nodes, std::st
         nodes->push_back(std::move(n));
     }
     return error->empty() || !nodes->empty();
+}
+
+bool pyasync_said(int code, std::string_view out, std::string_view err, std::vector<PyAsyncNode>* nodes, std::string* error, std::string* why) {
+    why->clear();
+    if (code == 0) return pyasync_tree(out, nodes, error), true;
+    // (A cycle is said as an error, with its lines; what else is there, a
+    // traceback say, is why there is no tree, and none of it is one.)
+    std::vector<PyAsyncNode> none;
+    pyasync_tree(std::string(out) + "\n" + std::string(err), &none, error);
+    nodes->clear();
+    if (error->find("cycle:") != std::string::npos) return true;
+    error->clear();
+    std::string_view last = err.find_first_not_of(" \r\n") == std::string_view::npos ? out : err;
+    while (!last.empty() && (last.back() == '\n' || last.back() == '\r' || last.back() == ' ')) last.remove_suffix(1);
+    *why = std::string(last.substr(last.find_last_of("\r\n") + 1));  // (npos + 1: all of it)
+    return false;
 }
 
 std::string pyasync_markdown(const std::vector<PyAsyncNode>& nodes, const std::string& error, long pid, const std::string& root) {
@@ -69,7 +86,8 @@ std::string pyasync_markdown(const std::vector<PyAsyncNode>& nodes, const std::s
         }
         std::string path = n.file;
         if (!path.empty() && path[0] != '/' && !root.empty()) path = root + "/" + path;
-        md += n.file.empty() ? "`" + n.name + "`\n" : "`" + n.name + "` [" + n.file + ":" + std::to_string(n.line) + "](" + path + "#L" + std::to_string(n.line) + ")\n";
+        const bool plain = path.find_first_of(" \t()") == std::string::npos;  // (a link would end at the first of them)
+        md += n.file.empty() ? "`" + n.name + "`\n" : "`" + n.name + "` [" + n.file + ":" + std::to_string(n.line) + "](" + (plain ? "" : "<") + path + "#L" + std::to_string(n.line) + (plain ? ")\n" : ">)\n");
     }
     return md;
 }

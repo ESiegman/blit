@@ -568,6 +568,10 @@ if(BLIT_DEV)
   add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteoutput_test PRIVATE blit_lexbor blit_core blit_microtex)
   add_test(NAME noteoutput COMMAND blit_noteoutput_test)
+  # A notebook's outputs read and drawn: a terminal's colours, HTML tables, an output or a widget in a line, a running cell's (tests/nboutput_test.cpp).
+  add_executable(blit_nboutput_test tests/nboutput_test.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_nboutput_test PRIVATE blit_lexbor blit_core blit_microtex)
+  add_test(NAME nboutput COMMAND blit_nboutput_test)
   # A Jupyter notebook as a note and back, every cell, output and their order kept (tests/notebooknote_test.cpp).
   add_executable(blit_notebooknote_test tests/notebooknote_test.cpp src/editor/notebooknote.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_notebooknote_test PRIVATE blit_lexbor blit_core blit_microtex)
@@ -1019,7 +1023,7 @@ if(BLIT_DEV)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
   # A kernel's table while the kernel is busy: nothing drawn or let go of waits for it (tests/kerneltable_test.cpp).
-  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp src/editor/blocktable.cpp)
+  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp src/editor/kerneldatapy.cpp src/editor/blocktable.cpp)
   target_link_libraries(blit_kerneltable_test PRIVATE blit_core)
   add_test(NAME kerneltable COMMAND blit_kerneltable_test)
   # What a table whose rows come a block at a time keeps, asks for and drops (tests/blocktable_test.cpp).

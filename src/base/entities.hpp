@@ -20,4 +20,12 @@ std::string entities_read(std::string_view text, std::string_view nbsp = "\xC2\x
 // entities.
 std::string entities_written(std::string_view text);
 
+// Whether the "<" at s[at] begins a tag, its end, a comment or a declaration,
+// as HTML has it: before anything but a letter, /, ! or ?, it is text ("1 < 2").
+inline bool html_tag_at(std::string_view s, size_t at) {
+    if (at + 1 >= s.size() || s[at] != '<') return false;
+    const char c = s[at + 1];
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '/' || c == '!' || c == '?';
+}
+
 }  // namespace blit

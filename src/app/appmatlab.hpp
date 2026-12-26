@@ -97,6 +97,7 @@ public:
     bool workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done);
     void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
 
+    void value(const std::string& name, const std::string& slice = {});  // (a variable, or an expression, opened as a table)
     bool console_doc(const Doc& d) const;  // its console: what is typed goes to its program
 
 private:
@@ -125,7 +126,6 @@ private:
     void main_pane();
     static void read_history(MatlabUi& u);
     void workspace_shown(const std::string& json);
-    void value(const std::string& name, const std::string& slice = {});
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

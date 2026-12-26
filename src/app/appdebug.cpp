@@ -458,8 +458,9 @@ void DebugFeature::array_picture() {
     ui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return;
+        if (!docs_.open_file(path)) return tasks_.forget_made(path);
         docs_.front_doc()->title = "Picture: " + expr;
+        docs_.front_doc()->made_file = path;
         status_.redraw();
     });
 }
@@ -471,9 +472,10 @@ void DebugFeature::value_table(const std::string& expr, bool plot) {
     ui_->dbg.debug_table(expr, [this, expr, plot](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return;
+        if (!docs_.open_file(path)) return tasks_.forget_made(path);
         Doc& d = *docs_.front_doc();
         d.title = "Value: " + expr;
+        d.made_file = path;
         // (Plotted: its first column of values, against its index, as p in the table would.)
         if (plot && d.table) TableTabs::plot_when_read(*d.table, -1, {1});
         status_.redraw();

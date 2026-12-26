@@ -1248,6 +1248,7 @@ struct App::Lent final : AppCore {
     bool plots_current(std::string* name, long* pid, std::string* path, std::string* title) override { return app.plots().current(name, pid, path, title); }
     void matlab_release_set(const std::string& release) override { app.cfg_.matlab_release = release; }
     void matlab_workspace() override { app.matlab().workspace(); }
+    void matlab_value(const std::string& expr) override { app.matlab().value(expr); }
     std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each) override { return app.matlab().eval(code, std::move(each)); }
     void matlab_interrupt() override { app.matlab().interrupt(); }
     void matlab_restart() override { app.matlab().restart(); }

@@ -785,11 +785,19 @@ def table(msg):
     g = grids.get(of)
     if g is None:
         raise LookupError("the frame is no longer kept (the kernel restarted?)")
+    # (Each order asked for has a number. One made after blit gave up waiting
+    # for it is not the one it shows: what it asks is of the order it names,
+    # so that one and the last it knew of are both kept.)
+    views = vars(g).setdefault("views", {0: None})
+    if op != "table_order" and msg.get("order") in views:
+        g.view = views[msg["order"]]
     if op == "table_rows":
         rows, numbers = g.rows(int(msg.get("start", 0)), int(msg.get("count", 256)))
         return {"rows": rows, "numbers": numbers}
     if op == "table_order":
         kept = g.order(msg.get("filters", []), int(msg.get("col", -1)), bool(msg.get("asc", True)), int(msg.get("keep", -1)))
+        was = msg.get("was", 0)
+        g.views = {was: views.get(was), msg.get("order", 0): g.view}
         return {"kept": kept, "rows": g.shown()}
     if op == "table_find":
         return {"found": g.find(int(msg.get("from", 0)), msg.get("needle", ""), int(msg.get("col", -1)), bool(msg.get("forward", True)))}

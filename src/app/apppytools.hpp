@@ -26,7 +26,7 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), python_(python),
           layout_(layout) {}
     void py_packages();
-    void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
+    void py_add_dependency(const std::string& module = {}, const std::string& dir = {});  // (none: the import at the cursor)
     void py_build_dist();
     void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
     void py_fixture_goto();

@@ -756,6 +756,11 @@ void App::session_save(SaveWhy why) {
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
         terms_stay();
         kept_kernels().stay();
+        const RemoteUntil soon(now_ns() + 2'000'000'000);  // (a machine that does not answer: its files are left there)
+        for (Doc* d : open_docs()) {
+            std::string there;  // (one not connected to is not waited for)
+            if (!d->made_file.empty() && (!is_remote(d->made_file) || remote_for(d->made_file, &there))) fs_forget_made(d->made_file);
+        }
     }
     terms_belong();
     if (u.dir.empty()) return;

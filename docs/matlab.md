@@ -318,7 +318,9 @@ again after each command or section. Enter on a variable opens it as a
 table of its own: a matrix's rows and columns; an array of more than two
 dimensions asks which slice first (`:,:,2`, as MATLAB indexes it); a
 struct's fields and a cell array's cells as a list, each opening in turn,
-Backspace going back up. `string`, `table`, `datetime` and other objects
+Backspace going back up. "Show the value at the cursor" (`\ n v`) in a
+script opens the variable under the cursor, or the expression chosen, the
+same way. `string`, `table`, `datetime` and other objects
 come as MATLAB's plain values of them (text, a struct of columns).
 
 ## The path

@@ -48,6 +48,7 @@
 #include <set>
 
 #include "apppython.hpp"
+#include "build.hpp"
 #include "doc.hpp"
 #include "grammars.hpp"
 #include "lsp.hpp"
@@ -98,7 +99,8 @@ print(int(d)))py";
 // kProbe, then the folders an interpreter was chosen for, each with it.
 // Says root=, from=, python=, console=, sig=, then the interpreter's
 // version=, exe= and debugpy=, and missing=: the program that would run it
-// where it is not on the PATH (python3; uv, for a uv project). `own` 0: the
+// where it is not on the PATH (python3; uv, for a uv project), or gone=1:
+// the one chosen or pinned is a file that is not there. `own` 0: the
 // folder is not trusted (trust.hpp), so none of its own is run, not its
 // .venv's, venv's or pixi's Python, nor uv, Poetry or Hatch there (which
 // build the project, or take plugins its pyproject.toml names): PATH's.
@@ -118,13 +120,15 @@ elif [ -x venv/bin/python ]; then py=$d/venv/bin/python from=venv
 elif { [ -e pixi.toml ] || grep -q '\[tool\.pixi' pyproject.toml 2>/dev/null; } && [ -x .pixi/envs/default/bin/python ]; then py=$d/.pixi/envs/default/bin/python from=pixi
 elif { [ -e poetry.lock ] || grep -q '\[tool\.poetry' pyproject.toml 2>/dev/null; } && e=$(poetry env info -p 2>/dev/null </dev/null) && [ -x "$e/bin/python" ]; then py=$e/bin/python from=poetry
 elif { [ -e hatch.toml ] || grep -q '\[tool\.hatch\.envs' pyproject.toml 2>/dev/null; } && e=$(hatch env find 2>/dev/null </dev/null | sed -n 1p) && [ -x "$e/bin/python" ]; then py=$e/bin/python from=hatch
-elif [ -e uv.lock ] || grep -q -e uv_build -e '\[tool\.uv' pyproject.toml 2>/dev/null; then py='uv run python' from=uv
+elif uv_project; then py='uv run python' from=uv
 elif [ -n "${CONDA_PREFIX:-}" ] && [ -x "$CONDA_PREFIX/bin/python" ]; then py=$CONDA_PREFIX/bin/python from="conda ${CONDA_DEFAULT_ENV:-${CONDA_PREFIX##*/}}"
 else py=python3 from=PATH; fi
 case $py in "~/"*) py=$HOME/${py#??} ;; /*) ;; */*) [ -x "$d/$py" ] && py=$d/$py ;; esac
 case $py in /*/bin/*) e=${py%/bin/*}; { [ "$from" = .venv ] || [ "$from" = venv ] || [ "$from" = poetry ] || [ "$from" = hatch ] || [ -e "$e/pyvenv.cfg" ] || [ -d "$e/conda-meta" ]; } && [ -x "$e/bin/ipython" ] && con=$e/bin/ipython ;; esac
 if [ "$from" = PATH ] && [ "$own" = 1 ]; then for e in .venv venv; do [ -x "$e/bin/ipython" ] && { con=$d/$e/bin/ipython; break; }; done; fi
-sig="$d|$from|$py"
+gone=
+case $from in chosen|pinned) w=${py%% *}; case $w in */*) [ -x "$py" ] || [ -x "$w" ] || gone=1 ;; esac ;; esac
+sig="$d|$from|$py${gone:+|gone}"
 case "
 $known" in *"
 $sig
@@ -137,7 +141,7 @@ info=$("$@" -c "$probe" 2>/dev/null </dev/null)
 miss=
 if [ "$from" = uv ]; then command -v uv >/dev/null 2>&1 || miss=uv
 elif [ -z "$info" ]; then case $1 in */*) ;; *) command -v "$1" >/dev/null 2>&1 || miss=$1 ;; esac; fi
-printf 'root=%s\nfrom=%s\npython=%s\nconsole=%s\nsig=%s\nmissing=%s\n' "$d" "$from" "$py" "$con" "$sig" "$miss"
+printf 'root=%s\nfrom=%s\npython=%s\nconsole=%s\nsig=%s\nmissing=%s\ngone=%s\n' "$d" "$from" "$py" "$con" "$sig" "$miss" "$gone"
 printf '%s\n' "$info" | sed -n -e '1s/^/version=/p' -e '2s/^/exe=/p' -e '3s/^/debugpy=/p'
 )sh";
 
@@ -162,7 +166,7 @@ for e in */ .*/; do
     case $e in .|..|'*'|'.*') continue ;; esac
     [ -f "$e/pyvenv.cfg" ] && say venv "$e" "$d/$e/bin/python"
 done
-if [ -e uv.lock ] || grep -q -e uv_build -e '\[tool\.uv' pyproject.toml 2>/dev/null; then
+if uv_project; then
     p=$(uv python find 2>/dev/null) && [ -n "$p" ] && v=$("$p" -c "$probe" 2>/dev/null </dev/null | sed -n 1p) && [ -n "$v" ] && printf 'uv\tuv\tuv run python\t%s\t-\n' "$v"
 fi
 # (pixi's environments in the project, Poetry's and Hatch's wherever they keep them.)
@@ -220,10 +224,12 @@ int run_here(const std::vector<std::string>& argv, const std::string& dir, std::
 }
 
 // A script run by sh in a folder (one on another machine, there), with
-// these as its $1, $2...; what it printed.
-bool run_in(const std::string& dir, const char* script, const std::vector<std::string>& args, std::string* out, int ms, const std::stop_token& stop) {
+// these as its $1, $2... and uv_project, which says whether the folder it is
+// in is a uv project; what it printed.
+bool run_in(const std::string& dir, const char* body, const std::vector<std::string>& args, std::string* out, int ms, const std::stop_token& stop) {
+    const std::string script = "uv_project() " + std::string(kUvProjectSh) + "\n" + body;
     if (is_remote(dir)) {  // (by sh there, not the login shell that runs it, which may be zsh: its own words and globs)
-        std::string command = "exec /bin/sh -c " + sh_word(std::string(script)) + " sh";
+        std::string command = "exec /bin/sh -c " + sh_word(script) + " sh";
         for (const std::string& a : args) command += a.empty() ? std::string(" ''") : " " + sh_word(a);
         return fs_run(dir, command, out, ms, stop);
     }
@@ -288,6 +294,7 @@ struct PythonFeature::PyUi {
     std::unordered_map<std::string, PyFound> found;      // each root's Python
     std::unordered_map<std::string, std::string> sigs;   // and what the script said of it (kFind's sig)
     std::set<std::string> asked;   // folders being looked at
+    std::map<std::string, Job> redo;  // and those to be looked at once more after that: what was changed since may not have been seen
     std::set<std::string> failed;  // folders that could not be (another machine not reached): python3 for now
     std::vector<std::string> news;  // folders looked at since the main thread last took them
     // The Pythons to choose from, once found: for which root.
@@ -308,6 +315,16 @@ struct PythonFeature::PyUi {
     void queue(Job j) {  // (mu held)
         (is_remote(j.dir) ? others : local).push_back(std::move(j));
         cv.notify_all();
+    }
+    // A folder looked at because of a change (mu held): one still in the
+    // queue sees it; one being looked at now is looked at again after.
+    void look(Job j) {
+        if (asked.insert(j.dir).second) return queue(std::move(j));
+        for (std::deque<Job>* q : {&local, &others})
+            for (Job& o : *q)
+                if (o.kind == Job::kFind && o.dir == j.dir) return o.top = j.top, o.full |= j.full, void();
+        Job& next = redo.try_emplace(j.dir, j).first->second;
+        next.top = j.top, next.full |= j.full;
     }
     bool busy() {  // (mu held)
         return !asked.empty() || listing || !fetching.empty() || !news.empty() || !fetched.empty() || !messages.empty() || listed.has_value();
@@ -357,6 +374,7 @@ void PythonFeature::PyUi::find(const Job& j, const std::stop_token& stop) {
     const std::string root = said(out, "root");
     std::lock_guard lock(mu);
     asked.erase(j.dir);
+    if (auto again = redo.extract(j.dir)) look(std::move(again.mapped()));
     tops[j.dir] = j.top;
     if (!ran || root.empty()) {
         failed.insert(j.dir);
@@ -382,6 +400,7 @@ void PythonFeature::PyUi::find(const Job& j, const std::stop_token& stop) {
     if (f.version.empty() || f.version.find_first_not_of("0123456789.+abrc") != std::string::npos) f.version.clear(), f.exe.clear();
     f.debugpy = said(out, "debugpy") == "1";
     if (const std::string miss = said(out, "missing"); !miss.empty()) f.missing = not_installed(miss, host_of(j.dir));
+    if (said(out, "gone") == "1") f.missing = (f.from == "pinned" ? "The Python in the settings is gone: " : "The Python chosen is gone: ") + (is_remote(j.dir) ? py : tilde_path(py));
     sigs[f.root] = said(out, "sig");
     const auto was = roots.find(j.dir);
     if (was != roots.end() && was->second == f.root && found.contains(f.root) && found[f.root] == f) return;  // (as it was)
@@ -651,7 +670,7 @@ void PythonFeature::sync() {
             else v.chosen[root] = all[static_cast<size_t>(i - 1)].path;
             // (Every folder that takes it looked at again.)
             for (const auto& [dir, r] : v.roots)
-                if (r == root && v.asked.insert(dir).second) v.queue({PyUi::Job::kFind, dir, top_of(dir), true});
+                if (r == root) v.look({PyUi::Job::kFind, dir, top_of(dir), true});
         }
         status_.redraw();
     }, nullptr);
@@ -667,8 +686,10 @@ void PythonFeature::heard(const std::string& dir) {
     for (const auto& [k, root] : u.roots) {
         const bool venv = under(dir, root + "/.venv") || under(dir, root + "/venv");
         if (!venv && dir != root && !(under(k, dir) && under(dir, root))) continue;
-        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, top_of(k), venv});
+        u.look({PyUi::Job::kFind, k, top_of(k), venv});
     }
+    for (const std::string& k : u.asked)  // (and one being looked at for the first time)
+        if (!u.roots.contains(k) && (under(dir, k) || under(k, dir))) u.look({PyUi::Job::kFind, k, top_of(k), true});
 }
 
 void PythonFeature::again(bool full) {
@@ -677,10 +698,11 @@ void PythonFeature::again(bool full) {
     std::lock_guard lock(u.mu);
     std::set<std::string> dirs(u.failed.begin(), u.failed.end());
     for (const auto& [k, root] : u.roots) dirs.insert(k);
+    dirs.insert(u.asked.begin(), u.asked.end());
     u.failed.clear();
     if (full) u.debugpy_why.clear();
     for (const std::string& k : dirs)
-        if (u.asked.insert(k).second) u.queue({PyUi::Job::kFind, k, top_of(k), full});
+        u.look({PyUi::Job::kFind, k, top_of(k), full});
 }
 
 void PythonFeature::pin() {
@@ -785,7 +807,7 @@ std::string PythonFeature::adapter(const std::string& dir, std::string* python) 
         *python = "py=$(cd " + sh_word(there_of(dir)) +
                   " 2>/dev/null && if [ -x .venv/bin/python ]; then echo \"$PWD/.venv/bin/python\"; "
                   "elif [ -x venv/bin/python ]; then echo \"$PWD/venv/bin/python\"; "
-                  "elif [ -e uv.lock ] || grep -q -e uv_build -e '\\[tool\\.uv' pyproject.toml 2>/dev/null; then echo uv; fi); "
+                  "elif " + std::string(kUvProjectSh) + "; then echo uv; fi); "
                   "if [ \"$py\" = uv ]; then exec uv run python -m debugpy.adapter; fi; "
                   "exec \"${py:-python3}\" -m debugpy.adapter";
         return *python;

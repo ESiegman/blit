@@ -160,7 +160,7 @@ void PyToolsFeature::py_packages_fill(u64 doc, const std::string& root, const st
 // (cv2: opencv-python), added the project's way: `uv add` in a uv
 // project, `poetry add`, `pixi add`, else pip into the project's Python;
 // in a terminal.
-void PyToolsFeature::py_add_dependency(const std::string& module_given) {
+void PyToolsFeature::py_add_dependency(const std::string& module_given, const std::string& dir_given) {
     std::string module = module_given;
     Editor& ed = docs_.front_doc()->ed;
     if (module.empty()) {
@@ -185,13 +185,13 @@ void PyToolsFeature::py_add_dependency(const std::string& module_given) {
     if (module.empty()) return status_.notify("No import on this line (import x, from x import y)");
     const std::string dist = distribution_of(module), w = sh_word(dist);
     if (dist.empty()) return status_.notify("Several packages share the name " + module.substr(0, module.find('.')) + ": blit does not know which one has " + module, 1);
-    const std::string dir = python_dir(workspace_.open_folder(), workspace_.default_workdir(), ed.path);
+    const std::string dir = dir_given.empty() ? python_dir(workspace_.open_folder(), workspace_.default_workdir(), ed.path) : dir_given;
     const std::optional<PyFound> py = python_.python_known(dir);
-    if (!py) {
-        python_.python_when(dir, [this, module] { py_add_dependency(module); });
+    if (!py) {  // (to that project, whatever is in front by then)
+        python_.python_when(dir, [this, module, dir] { py_add_dependency(module, dir); });
         return status_.notify("Looking for the project's Python\xE2\x80\xA6");
     }
-    const std::string cmd = "if [ -e uv.lock ] || grep -q '^\\[tool\\.uv' pyproject.toml 2>/dev/null; then uv add " + w +
+    const std::string cmd = "if " + std::string(kUvProjectSh) + "; then uv add " + w +
                             "; elif [ -e poetry.lock ] || grep -q '^\\[tool\\.poetry' pyproject.toml 2>/dev/null; then poetry add " + w +
                             "; elif [ -e pixi.toml ] || grep -q '^\\[tool\\.pixi' pyproject.toml 2>/dev/null; then pixi add --pypi " + w + "; else " + py->command +
                             " -m pip install " + w + "; fi";
@@ -214,7 +214,7 @@ void PyToolsFeature::py_build_dist() {
         return status_.notify("Looking for the project's Python\xE2\x80\xA6");
     }
     const std::string cmd = "if [ ! -e pyproject.toml ] && [ ! -e setup.py ]; then echo 'No pyproject.toml or setup.py here: nothing to build' >&2; exit 2; fi; "
-                            "if [ -e uv.lock ] && command -v uv >/dev/null 2>&1; then uv build; elif " + py->command + " -c 'import build' 2>/dev/null; then " + py->command +
+                            "if " + std::string(kUvProjectSh) + " && command -v uv >/dev/null 2>&1; then uv build; elif " + py->command + " -c 'import build' 2>/dev/null; then " + py->command +
                             " -m build; elif command -v uv >/dev/null 2>&1; then uv build; else echo 'Neither uv nor the build module is installed (pip install build)' >&2; exit 127; fi";
     tasks_.run_command(py->root, cmd, "Build the package", [this, root = py->root](int status) {
         if (status != 0) return;
@@ -324,7 +324,7 @@ void PyToolsFeature::py_fixture_goto() {
     u64 lo = ed.cursor(), hi = lo;
     auto word = [&](u64 at) {
         char c = 0;
-        return at < ed.buf.size() && ed.buf.read(at, &c, 1) == 1 && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+        return at < ed.buf.size() && ed.buf.read(at, &c, 1) == 1 && (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80);
     };
     while (lo > 0 && hi - lo < 200 && word(lo - 1)) --lo;
     while (hi - lo < 200 && word(hi)) ++hi;
@@ -408,12 +408,14 @@ void PyToolsFeature::nb_strip_filter() {
         "except Exception:\n"
         "    pass\n"
         "sys.stdout.write(text)\n";
-    const std::string cmd = "if command -v nbstripout >/dev/null 2>&1 && [ -z \"$BLIT_NO_NBSTRIPOUT\" ]; then nbstripout --install && echo nbstripout; exit; fi; "
+    // (The script's path as git's command has it: quoted for the shell that runs it, a % doubled, which git takes as %f's.)
+    const std::string cmd = "{ if command -v nbstripout >/dev/null 2>&1 && [ -z \"$BLIT_NO_NBSTRIPOUT\" ]; then nbstripout --install && echo nbstripout; exit; fi; "
                             "gd=$(git rev-parse --git-common-dir) && gd=$(cd \"$gd\" && pwd) || exit 1; "
                             "printf '%s' " + sh_word(kStrip) + " > \"$gd/blit-strip-outputs.py\" && "
-                            "git config filter.blit-strip-outputs.clean \"python3 '$gd/blit-strip-outputs.py'\" && "
+                            R"sh(at=$(printf '%s' "$gd/blit-strip-outputs.py" | sed -e "s/'/'\\\\''/g" -e 's/%/%%/g') && )sh"
+                            "git config filter.blit-strip-outputs.clean \"python3 '$at'\" && "
                             "git config filter.blit-strip-outputs.smudge cat && "
-                            "mkdir -p \"$gd/info\" && { grep -qx '\\*.ipynb filter=blit-strip-outputs' \"$gd/info/attributes\" 2>/dev/null || echo '*.ipynb filter=blit-strip-outputs' >> \"$gd/info/attributes\"; } && echo blit";
+                            "mkdir -p \"$gd/info\" && { grep -qx '\\*.ipynb filter=blit-strip-outputs' \"$gd/info/attributes\" 2>/dev/null || echo '*.ipynb filter=blit-strip-outputs' >> \"$gd/info/attributes\"; } && echo blit; } 2>&1";
     // (Run on a worker: a login shell, git, maybe nbstripout, up to 30 s.)
     tasks_.job([this, root, cmd](std::stop_token) -> std::function<void()> {
         std::string out;
@@ -456,11 +458,13 @@ void PyToolsFeature::valgrind_run() {
         tasks_.run_command(dir, cmd, "Valgrind", [this, dir, xml, remote, host](int status) {
             if (status == 127) return;
             if (status == TaskRunner::kClosed) return status_.notify("Valgrind's run was stopped: its terminal was closed", 1);
-            std::string text, why;
-            const std::string path = remote ? remote_path(host, xml) : xml;
-            if (!fs_read(path, &text, 64u << 20) && !fs_run(dir, "cat " + sh_word(xml), &text, 30000)) return status_.notify("Valgrind wrote no report", 1);
-            fs_run(dir, "rm -f " + sh_word(xml), &why, 5000);
-            valgrind_take(text, dir);
+            // (Read on a worker: up to 64 MB, over a connection perhaps.)
+            tasks_.job_at(remote, [this, dir, xml, path = remote ? remote_path(host, xml) : xml](std::stop_token) -> std::function<void()> {
+                std::string text, why;
+                if (!fs_read(path, &text, 64u << 20) && !fs_run(dir, "cat " + sh_word(xml), &text, 30000)) return [this] { status_.notify("Valgrind wrote no report", 1); };
+                fs_forget(path);
+                return [this, text = std::move(text), dir] { valgrind_take(text, dir); };
+            });
         });
     });
 }
@@ -566,6 +570,7 @@ void PyToolsFeature::git_hook_again() {
     if (t.hook_root.empty()) return status_.notify("No commit has been stopped by its pre-commit hook");
     std::string cmd = git_guard_sh(t.hook_root) + "git add -A --";
     for (const std::string& f : t.hook_files) cmd += " " + sh_word(git_pathspec(f));
+    cmd += " 2>&1";  // (what it says when it cannot)
     const std::string root = std::exchange(t.hook_root, {});
     if (t.hook_files.empty()) return repo_.git_commit();
     // (git add on a worker, through a login shell; the commit when it is done.)

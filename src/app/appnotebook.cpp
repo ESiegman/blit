@@ -268,13 +268,12 @@ constexpr size_t kPutMost = 64 << 10;
 // long stream's text only as far as the view shows it.
 void put_running(Doc& d, bool busy, bool cut = false) {
     NotebookTab& nb = *d.nb;
-    const std::string list = nb.outs.list(cut ? kPutMost : SIZE_MAX);
     nb.put_ns = now_ns();
     nb.put_due = false;
     remodel(d, [&](NotebookCell& c) {
         if (c.key != nb.running.key) return;
         c.source = nb.running.code;
-        notebook_set_outputs(&c, list, nb.count);
+        nb.outs.put(&c, nb.count, cut ? kPutMost : SIZE_MAX);
         c.busy = busy;
     });
     if (!nb.script) d.ed.mark_saved_at(~0ull);  // (never the saved state again, until it is saved; a script's outputs are not saved)
@@ -283,11 +282,21 @@ void put_running(Doc& d, bool busy, bool cut = false) {
 // The cells waiting their turn let go of (an error, an interrupt, the kernel gone).
 void drop_waiting(Doc& d) {
     NotebookTab& nb = *d.nb;
+    nb.reacting = false;  // (nor are the cells below what runs next taken for run already)
     if (nb.waiting.empty()) return;
     nb.waiting.clear();
     remodel(d, [&](NotebookCell& c) {
         if (c.key != nb.running.key) c.busy = false;
     });
+}
+
+// Its kernel stopped and let go of, with what was asked of it: that will not
+// come, and a picture waiting for a part of its array is told so.
+void end_kernel(NotebookTab& nb) {
+    if (nb.kernel) nb.kernel->stop();
+    nb.kernel.reset();
+    nb.values_due = 0;
+    for (auto& [id, done] : std::exchange(nb.parts, {})) done({}, "the kernel has stopped");
 }
 
 }  // namespace
@@ -1061,7 +1070,7 @@ std::string NotebookFeature::expr_at_cursor() {
     } else {
         const u64 at = ed.cursor(), line = ed.buf.line_of(at), start = ed.buf.line_start(line);
         const std::string text = ed.buf.text(start, ed.line_end(line) - start);
-        auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+        auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || static_cast<unsigned char>(c) >= 0x80; };  // (a letter of any alphabet, as Python's names have)
         size_t a = static_cast<size_t>(at - start), b = a;
         while (a > 0 && part(text[a - 1])) --a;
         while (b < text.size() && part(text[b])) ++b;
@@ -1074,6 +1083,11 @@ std::string NotebookFeature::expr_at_cursor() {
 
 void NotebookFeature::value_at_cursor(bool picture) {
     Doc& d = *docs_.front_doc();
+    if ((d.nb && d.nb->lang == "matlab") || (!d.nb && docs_.doc_language(d) == "matlab")) {  // (MATLAB's own: in its workspace)
+        if (picture) return status_.notify("Not for MATLAB: show the value as a table, or imagesc it", 1);
+        const std::string expr = expr_at_cursor();
+        return expr.empty() ? status_.notify("No name at the cursor", 1) : matlab_.matlab_value(expr);
+    }
     if (!d.nb) return status_.notify(picture ? "Not a notebook or a note, and no Python program paused in the debugger" : "Not a notebook or a note", 1);
     NotebookTab& nb = *d.nb;
     if (const std::string text = d.ed.buf.text(0, d.ed.buf.size()); text.find("%%sql") != std::string::npos) {  // (in a SQL cell: the rows it gave)
@@ -1275,10 +1289,11 @@ void NotebookFeature::value_shown(const KernelValues& from, const std::string& j
         r.step = static_cast<int>(v["step"].integer());
         const u64 of = static_cast<u64>(v["id"].integer());
         r.fetch = [of, fetch = from.fetch](int y0, int y1, int x0, int x1, int step, InspectRemote::Done done) { fetch(of, y0, y1, x0, x1, step, std::move(done)); };
-        if (!views_.picture_open_remote(path, std::move(r))) return;
+        if (!views_.picture_open_remote(path, std::move(r))) return tasks_.forget_made(path);
     } else if (!docs_.open_file(path.c_str())) {
-        return;
+        return tasks_.forget_made(path);
     }
+    docs_.front_doc()->made_file = path;
     if (v["picture"].boolean()) {  // (an array as a picture: its .npy in the inspector)
         std::string shape;
         for (const json::Value n : v["shape"]) shape += (shape.empty() ? "" : " × ") + std::to_string(n.integer());
@@ -1440,8 +1455,7 @@ void NotebookFeature::use_kernel(Doc& d, const std::string& jupyter, const std::
     nb.jupyter = jupyter;
     nb.jupyter_kernel = kernel;
     jupyter_keep(d);
-    if (nb.kernel) nb.kernel->stop();
-    nb.kernel.reset();
+    end_kernel(nb);
     if (nb.running.key) put_running(d, false);
     nb.running = {};
     drop_waiting(d);
@@ -1840,14 +1854,12 @@ void NotebookFeature::restart() {
         nb.count = -1;
         return;
     }
-    if (nb.kernel) nb.kernel->stop();
-    nb.kernel.reset();
+    end_kernel(nb);
     if (nb.running.key) put_running(*d, false);
     nb.running = {};
     drop_waiting(*d);
     nb.history.clear();  // (what the cells read and wrote: of the kernel that has gone)
     nb.wrote.clear();
-    nb.reacting = false;
     ++nb.gen;
     start(*d);
     status_.redraw();
@@ -1856,8 +1868,7 @@ void NotebookFeature::restart() {
 // A notebook's tab closed: its kernel ends.
 void NotebookFeature::forget(const Doc& d) {
     if (!d.nb || !d.nb->kernel) return;
-    d.nb->kernel->stop();  // (kept or not: it goes with its tab)
-    d.nb->kernel.reset();
+    end_kernel(*d.nb);  // (kept or not: it goes with its tab)
     d.nb->running = {};
     d.nb->waiting.clear();
 }

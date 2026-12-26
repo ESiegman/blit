@@ -124,7 +124,7 @@ std::string regex_matches_table(const PyReRun& r, std::string_view text, const s
     return md;
 }
 
-std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line) {
+std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line, bool cut) {
     std::string md = "# Regular expression\n\n`` " + std::string(pattern) + " `` (Python's re)\n\n";
     if (!r.error.empty()) {
         md += "It does not compile: **" + regex_escaped(r.error) + "**";
@@ -137,6 +137,7 @@ std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::stri
     const size_t n = r.matches.size();
     md += (n == 0 ? std::string("No match") : std::to_string(n) + (r.more ? "+" : "") + (n == 1 ? " match" : " matches")) + " in " + std::to_string(text.size()) + " bytes" +
           (path.empty() ? std::string() : " of " + path.substr(path.rfind('/') + 1)) + ".\n\n";
+    if (cut) md += "Only its first " + std::to_string(kRegexText >> 20) + " MB: what is after them was not tried.\n\n";
     if (n == 0) return md;
     return md + regex_matches_table(r, text, path, first_line);
 }
