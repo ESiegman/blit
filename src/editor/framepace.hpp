@@ -16,6 +16,8 @@
 // moving there are none. No clock is read here, and nothing waited for:
 // app.cpp does that, and tests/framepace_test.cpp plays the display.
 #include <array>
+#include <cstdlib>
+#include <vector>
 #include <string>
 
 #include "common.hpp"
@@ -24,6 +26,13 @@ namespace blit {
 
 // What is moving: nothing, a fade alone, or something on its way somewhere.
 enum class Motion : u8 { kNone, kFade, kMove };
+
+// (An experiment, not to stay: which of the fixes are on, and what was shown.)
+inline int pace_try() {
+    static const int bits = std::getenv("BLIT_PACE_TRY") ? std::atoi(std::getenv("BLIT_PACE_TRY")) : 0;
+    return bits;
+}
+inline std::vector<std::array<u64, 2>> pace_shown_log;
 
 class FramePacer {
 public:

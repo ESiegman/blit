@@ -359,8 +359,22 @@ int blit_mac_display_rates(void* window, unsigned long long* fastest_ns, unsigne
 - (void)tick:(CADisplayLink*)link;
 @end
 
+static double g_tick[8192][4];
+static int g_ticks = 0;
+int blit_mac_tick_log(int i, double out[4]) {
+    if (i >= g_ticks) return 0;
+    for (int k = 0; k < 4; ++k) out[k] = g_tick[i][k] * 1e3;
+    return 1;
+}
+
 @implementation BlitRefresh
 - (void)tick:(CADisplayLink*)link {
+    if (g_ticks < 8192) {
+        g_tick[g_ticks][0] = CACurrentMediaTime();
+        g_tick[g_ticks][1] = link.timestamp;
+        g_tick[g_ticks][2] = link.targetTimestamp;
+        g_tick[g_ticks++][3] = link.duration;
+    }
     at = link.timestamp;
     next = link.targetTimestamp;
 }
@@ -374,7 +388,9 @@ void blit_mac_display_run(void* window, double hz) {
     @autoreleasepool {
         NSWindow* w = (__bridge NSWindow*)window;
         if (g_refresh != nil) g_refresh->at = 0;
-        if (w == nil || !(hz > 0)) {
+        const char* bits = getenv("BLIT_PACE_TRY");
+        const BOOL early = bits != NULL && (atoi(bits) & 1);
+        if (w == nil || (!(hz > 0) && !early)) {
             g_link.paused = YES;
             return;
         }
@@ -384,6 +400,10 @@ void blit_mac_display_run(void* window, double hz) {
             g_link = [w displayLinkWithTarget:g_refresh selector:@selector(tick:)];
             [g_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
             g_link_window = w;
+        }
+        if (!(hz > 0)) {
+            g_link.paused = YES;
+            return;
         }
         const float rate = (float)hz;
         g_link.preferredFrameRateRange = CAFrameRateRangeMake(rate * 2 / 3, rate, rate);

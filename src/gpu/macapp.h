@@ -78,6 +78,7 @@ int blit_mac_display_rates(void* window, unsigned long long* fastest_ns, unsigne
 // display link runs: a display whose rate varies is kept at that one), or
 // no more of them (0: the link rests, and such a display slows down).
 void blit_mac_display_run(void* window, double hz);
+int blit_mac_tick_log(int i, double out[4]);  // (an experiment, not to stay)
 // The display's last refresh, on now_ns()'s clock, and the time from it to
 // the next, as the running link last told while events were read. False:
 // it has told nothing since it was started.

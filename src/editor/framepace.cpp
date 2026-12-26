@@ -67,7 +67,8 @@ u64 FramePacer::next_begin(u64 gap) const {
     if (link_ns_ && since(next, link_at_ns_) < static_cast<i64>(kLinkFreshNs)) {
         const i64 after = static_cast<i64>(link_ns_ / 8);
         const double off = static_cast<double>(since(next, link_at_ns_) - after) / static_cast<double>(link_ns_);
-        next = static_cast<u64>(static_cast<i64>(link_at_ns_) + after + std::llround(off) * static_cast<i64>(link_ns_));
+        const i64 n = pace_try() & 2 ? static_cast<i64>(std::floor(off + 0.25)) : std::llround(off);
+        next = static_cast<u64>(static_cast<i64>(link_at_ns_) + after + n * static_cast<i64>(link_ns_));
     }
     return next;
 }
@@ -83,7 +84,7 @@ u64 FramePacer::due(u64 now_ns, bool soon) const {
     // (Held back by the window system: once is enough. But it knows nothing
     // of a fade's fewer frames.)
     const u64 one = period_ns(), gap = soon ? one : gap_ns();
-    if (held_ && gap == one) return now_ns;
+    if (held_ && gap == one && !(link_ns_ && pace_try() & 4)) return now_ns;
     const u64 next = next_begin(gap), early = ahead(gap);
     return next > now_ns + early ? next - early : now_ns;
 }
@@ -133,6 +134,7 @@ void FramePacer::drawn(u64 frame) {
 }
 
 void FramePacer::shown(u64 frame, u64 at_ns) {
+    pace_shown_log.push_back({frame, at_ns});
     Drawn& d = drawn_[frame % drawn_.size()];
     if (d.frame != frame || frame <= last_shown_) return;
     if (!at_ns) {  // (counted with the next one that was)
