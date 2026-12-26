@@ -671,6 +671,12 @@ def test_git_run_there(t):
     try:
         find = "remotewait;panel;frame;gitwait;frame;key:cmd+shift+F;text:one;key:alt+S;findwait;finddump"
         t.check("Search in files, the changed ones, with none changed: no hits, not every file's", run(there, find, rr, init=there.git).split(" ;; ")[-1].rstrip(" :"), "text [one] {changed} 0 of 0")
+        # What the repository there leaves out for itself; and a file over 8 MB, counted there.
+        t.write("repo/.git/info/exclude", "/local/\n")
+        t.write("repo/local/x.txt", "one\n")
+        t.write("repo/capture.log", "one\n" * (9 << 18))
+        t.check("all of it: neither what info/exclude names nor a large file, which is said", run(there, "remotewait;panel;frame;gitwait;frame;key:cmd+shift+F;text:one;findwait;finddump", rr, init=there.git).split(" ;; ")[-1], "text [one] 1 of 1 : >notes.txt:1:1 (1 file over 8 MB not searched)")
+        os.remove(repo + "/capture.log")
         t.write("repo/notes.txt", "one\nTWO\nthree\nfour\n")
         t.check("one changed: its hits", run(there, find, rr, init=there.git).split(" ;; ")[-1], "text [one] {changed} 1 of 1 : >notes.txt:1:1")
         check(t, "git's view of a repository there", run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;frame;gitwait;frame;gitdump" % rr, rr, init=there.git), 'main | changes M:notes.txt | branches *main | commits 1 "first" | lines 2~ 4+')

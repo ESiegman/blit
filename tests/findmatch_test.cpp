@@ -173,15 +173,18 @@ int main() {
         f.set_options(o);
         f.index(dir);
         f.wait_idle();
-        const auto passed = [&] { return lines(f) + " + " + std::to_string(f.results()->too_big); };
+        const auto passed = [&] {
+            const std::string at = lines(f);  // (first: it waits)
+            return at + " + " + std::to_string(f.results()->too_big);
+        };
         f.find_text("fo");
-        same("passed over for their size, counted", passed(), "one.txt:1:1 two.txt:1:3 + 2");
+        same("passed over for their size, counted (.gitignore, gen.txt, wide.txt)", passed(), "one.txt:1:1 two.txt:1:3 + 3");
         f.find_text("foo");
-        same("the same when more is typed", passed(), "one.txt:1:1 two.txt:1:3 + 2");
+        same("the same when more is typed", passed(), "one.txt:1:1 two.txt:1:3 + 3");
         FindScope sc;
         sc.skip_generated = true;
         f.find_text("foo", {}, sc);
-        same("not one made by a tool, when those are left out", passed(), "one.txt:1:1 two.txt:1:3 + 1");
+        same("not one made by a tool, when those are left out", passed(), "one.txt:1:1 two.txt:1:3 + 2");
         sc = {};
         sc.include = {"one.txt"};
         f.find_text("foo", {}, sc);
@@ -203,6 +206,7 @@ int main() {
         same("info/exclude heeded", listed(dir), ".gitignore gen.txt notwide.txt one.txt wide.txt wideb.txt");
         write(".gitignore", "!cap.txt\n");
         same("a .gitignore decides over it", listed(dir), ".gitignore cap.txt gen.txt notwide.txt one.txt wide.txt wideb.txt x.tmp");
+        write(".gitignore", "*.o\n**.tmp\n");  // (as it was)
         std::remove((dir + "/inner/.git/info/exclude").c_str()), rmdir((dir + "/inner/.git/info").c_str()), rmdir((dir + "/inner/.git").c_str());
         write("inner/.git", "gitdir: ../.git/trees/t\n"), write(".git/trees/t/commondir", "../..\n");
         same("a linked working tree's", listed(inner), ".git in.txt");

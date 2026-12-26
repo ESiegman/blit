@@ -259,11 +259,12 @@ void FolderCompareFeature::fill(Doc& d, i64 at) {
     if (fc.running) line("comparing\xE2\x80\xA6", 4, -1);
     else if (!fc.why.empty()) line(fc.why, 0, -1);
     else if (fc.rows.empty()) line("The two folders are the same", 0, -1);
-    if (!fc.running && !fc.rows.empty())
+    if (!fc.running && !fc.rows.empty()) {
         line(std::to_string(n[0]) + " differ, " + std::to_string(n[1]) + " only in A, " + std::to_string(n[2]) + " only in B" +
-                 (n[3] ? ", " + std::to_string(n[3]) + " a file on one side and a folder on the other" : std::string()) +
-                 "  \xC2\xB7 Enter compares or opens, b copies to B, a to A, r again",
+                 (n[3] ? ", " + std::to_string(n[3]) + " a file on one side and a folder on the other" : std::string()),
              4, -1);
+        line("Enter compares or opens, b copies to B, a to A, r again", 4, -1);
+    }
     static const char* const kHead[] = {"Differ", "Only in A", "Only in B", "A file and a folder"};
     for (int k : {0, 1, 2, 3}) {
         if (!n[k]) continue;

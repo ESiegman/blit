@@ -356,6 +356,7 @@ std::string exclude_file(const std::string& top) {
     const auto said = [](const std::string& from, std::string_view path) {
         while (!path.empty() && std::isspace(static_cast<unsigned char>(path.back()))) path.remove_suffix(1);
         while (path.starts_with(' ')) path.remove_prefix(1);
+        if (path.size() > 2 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':' && path[2] == '/') return "/" + std::string(path);  // (on a Windows machine: its drive first)
         return path.starts_with('/') ? std::string(path) : from + "/" + std::string(path);
     };
     std::string dir = top + ".git", text;
