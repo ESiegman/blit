@@ -98,6 +98,8 @@ std::string recorded(const std::string& script, bool with_check, const std::stri
     spill(program, "#!/bin/sh\n" + script + "\n");
     ::chmod(program.c_str(), 0755);
     stand_in("cycles:P\n", slurp(given + "/perf-script.txt"));
+    spill(dir + "/paranoid", "2\n");  // (what perf may record is not this machine's to say: Ubuntu's own is 4, nothing)
+    ::setenv("BLIT_PERF_PARANOID", (dir + "/paranoid").c_str(), 1);
     ProfileRequest r;
     r.program = program;
     r.cwd = dir;
