@@ -4,6 +4,7 @@
 // of its own, through the parts of AppCore it takes.
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
+#include "coredumps.hpp"
 #include "debugaccess.hpp"
 #include "perfaccess.hpp"
 #include "status.hpp"
@@ -37,7 +38,7 @@ public:
 
 private:
     void tracy_capture(int seconds);
-    void crash_cores(bool listed, const std::string& out);  // (Linux: coredumpctl's list, read on a worker, to choose from)
+    void crash_cores(CoresKept kept, std::vector<CoreDump> cores);  // (Linux: coredumpctl's list, read on a worker, to choose from)
     BufferAccess& docs_;
     TaskRunner& tasks_;
     Status& status_;

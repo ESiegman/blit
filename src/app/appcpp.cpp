@@ -15,7 +15,6 @@
 #include "appcpp.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
-#include "coredumps.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "paths.hpp"
@@ -276,24 +275,21 @@ void CppDepthFeature::crash_pick() {
 #else
     // (coredumpctl asked on a worker: through a login shell, up to 10 s.)
     tasks_.job([this, dir = workspace_.default_workdir()](std::stop_token) -> std::function<void()> {
-        std::string out;
-        const bool ok = fs_run(dir, "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) && !out.empty();
-        return [this, ok, out = std::move(out)] { crash_cores(ok, out); };
+        std::vector<CoreDump> cores;
+        const CoresKept kept = cores_kept(dir, 0, &cores);
+        return [this, kept, cores = std::move(cores)] { crash_cores(kept, cores); };
     });
 #endif
 }
 
 #if !defined(__APPLE__)
-void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
-    if (!listed) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
-    using Core = CoreDump;
-    std::vector<Core> cores;
-    if (!coredumps_read(out, &cores)) return status_.notify("coredumpctl said what blit cannot read");
+void CppDepthFeature::crash_cores(CoresKept kept, std::vector<CoreDump> cores) {
+    if (kept == CoresKept::kNone) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+    if (kept == CoresKept::kUnread) return status_.notify("coredumpctl said what blit cannot read");
     if (cores.empty()) return status_.notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
-    std::ranges::sort(cores, [](const Core& a, const Core& b) { return a.time > b.time; });
     if (cores.size() > 200) cores.resize(200);
     std::vector<std::string> items;
-    for (const Core& c : cores) {
+    for (const CoreDump& c : cores) {
         const std::time_t t = static_cast<std::time_t>(c.time / 1000000);
         char when[32];
         std::tm local{};
@@ -303,7 +299,7 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     }
     status_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
         if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
-        const Core& c = cores[static_cast<size_t>(i)];
+        const CoreDump& c = cores[static_cast<size_t>(i)];
         debug_.debug_core_kept(workspace_.default_workdir(), c.exe, c.pid);
     });
 }
@@ -347,21 +343,15 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
                         status_.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [this, path] { build_.build_read(path); });
                     };
 #else
-            std::string out;
-            if (fs_run(dir, "coredumpctl list --no-pager --json=short -S @" + std::to_string(started_at) + " 2>/dev/null", &out, 10000) && !out.empty()) {
-                if (std::vector<CoreDump> cores; coredumps_read(out, &cores)) {
-                    i64 pid = 0;
-                    std::string exe;
-                    for (const CoreDump& c : cores)
-                        if (c.exe.substr(c.exe.find_last_of('/') + 1) == program) pid = c.pid, exe = c.exe;
-                    if (pid)
-                        return [this, program, how, pid, exe] {
-                            status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
-                                debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
-                            });
-                        };
-                }
-            }
+            std::vector<CoreDump> cores;
+            cores_kept(dir, started_at, &cores);
+            for (const CoreDump& c : cores)
+                if (base_name(c.exe) == program && c.pid)
+                    return [this, program, how, pid = c.pid, exe = c.exe] {
+                        status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
+                            debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
+                        });
+                    };
 #endif
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && (e.name == "core" || e.name.starts_with("core.")) && file_stamp(dir + "/" + e.name) >= started_at * 1'000'000'000 && core_file(e.name, file_head(dir + "/" + e.name)))

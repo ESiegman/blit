@@ -686,7 +686,7 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
     r->args = sh_join(command_words(u.args));  // (the words Record gives it, for sh)
     r->env = u.env;
     r->dir = u.cwd.empty() ? (remote ? std::string() : parent_of(r->program)) : u.cwd;
-    if (remote && !r->dir.starts_with("ssh://")) r->dir = "ssh://" + r->host + (r->dir.empty() ? parent_of(r->there) : r->dir);
+    if (remote && !is_remote(r->dir)) r->dir = remote_prefix(r->host) + (r->dir.empty() ? parent_of(r->there) : r->dir);
     return true;
 }
 
@@ -842,7 +842,7 @@ void ProfileFeature::cpu_topology() {
         const ProfView& v = *docs_.front_doc()->prof;
         prof = std::make_shared<Profile>(v.full ? *v.full : *v.orig);
     }
-    std::string dir = prof ? (prof->host.empty() ? std::string() : "ssh://" + prof->host + "/") : workspace_.default_workdir();
+    std::string dir = prof ? (prof->host.empty() ? std::string() : remote_prefix(prof->host) + "/") : workspace_.default_workdir();
     if (dir.empty()) dir = "/";
     std::string host, rest;
     const std::string where = split_remote(dir, &host, &rest) ? host : std::string("this machine");

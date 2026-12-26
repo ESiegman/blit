@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "armtools.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1783,7 +1784,7 @@ set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
-file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
+file(GLOB _arm_bins @BINS@)
 find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
 get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
 set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
@@ -1794,6 +1795,7 @@ set(_cpu "@CPU@")
 @FLAGS@set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
 )",
                   {{"HEAD", head},
+                   {"BINS", arm_gcc_cmake()},
                    {"ASM", assembler ? "set(CMAKE_ASM_COMPILER ${_arm_bin}/arm-none-eabi-gcc)\n" : ""},
                    {"CPU", cpu},
                    {"FLAGS", std::string(gc ? "set(CMAKE_C_FLAGS_INIT \"${_cpu} -ffunction-sections -fdata-sections\")\n"

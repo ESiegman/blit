@@ -62,6 +62,26 @@ int main() {
     check("no room", boxes(squarify(sizes, 0, 0, 0.5f, 100)), "");
     check("nothing", boxes(squarify(std::vector<double>{}, 0, 0, 10, 10)), "");
     check("one: the whole", boxes(squarify(std::vector<double>{7}, 1, 2, 30, 40)), "0:1.00,2.00 30.00x40.00|");
+    // Within each other: a tree of 0 (1 and 2), 1 (3 and 4), 2 (a leaf), each box's inside its own.
+    std::string nested;
+    SquareNest nest;
+    nest.pad = 2, nest.top = 10;
+    nest.sizes = [](u32 node, int) { return node == 0 ? std::vector<double>{3, 1} : std::vector<double>{1, 1}; };
+    nest.take = [&](u32 node, const SquareBox& s, int level) {
+        const u32 n = node == 0 ? static_cast<u32>(s.item) + 1 : static_cast<u32>(s.item) + 3;
+        char line[96];
+        std::snprintf(line, sizeof line, "%u of %u, level %d: %.0f,%.0f %.0fx%.0f|", n, node, level, s.x, s.y, s.w, s.h);
+        nested += line;
+        return n == 1 ? n : SquareNest::kLeaf;
+    };
+    const auto laid = [&](int depth, float w, float h) {
+        nested.clear(), nest.depth = depth;
+        squarify_nested(nest, 0, 0, 0, w, h);
+        return nested;
+    };
+    check("two levels: the second inside the first's box", laid(2, 200, 100), "1 of 0, level 1: 0,0 150x100|3 of 1, level 2: 2,10 73x88|4 of 1, level 2: 75,10 73x88|2 of 0, level 1: 150,0 50x100|");
+    check("one level", laid(1, 200, 100), "1 of 0, level 1: 0,0 150x100|2 of 0, level 1: 150,0 50x100|");
+    check("no room for what is in it", laid(2, 200, 20), "1 of 0, level 1: 0,0 150x20|2 of 0, level 1: 150,0 50x20|");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("squarify: all passed\n");
     return failed ? 1 : 0;

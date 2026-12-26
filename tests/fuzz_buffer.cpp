@@ -10414,6 +10414,17 @@ void elf_test(int seeds) {
             scan(n, &cut);
             if (cut != whole) fail("crash: fed in two pieces", n, 0);
         }
+        // A project on another machine, however it is reached: its paths are paths there.
+        for (const std::string machine : {"ssh://box", "docker://dev", "slurm://48211@login"}) {
+            CrashOptions o;
+            o.root = machine + "/blit-fixture";
+            o.elf = [&](std::string*) { return shared; };
+            CrashScan c(o);
+            std::vector<CrashScan::Insert> ins;
+            c.feed(text, &ins);
+            c.finish();
+            if (c.found().size() != 1 || c.found()[0].path != machine + "/blit-fixture/motor.c") fail("crash: another machine's", 0, 0);
+        }
         // Built again (or for the first time) between two dumps of one run:
         // the second is decoded with what is there now.
         bool built = false;

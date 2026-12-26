@@ -50,6 +50,21 @@ static void paths() {
     check("on another machine", path_in("ssh://box/home/me/p", "build/fw.elf"), "ssh://box/home/me/p/build/fw.elf");
     check("a whole one there", path_in("ssh://box/home/me/p", "/o/fw.elf"), "ssh://box/o/fw.elf");
     check("one that says where it is", path_in("ssh://box/home/me/p", "ssh://other/fw.elf"), "ssh://other/fw.elf");
+    const auto start = [](const char* path) {
+        std::string there;
+        const std::string machine = remote_start(path, &there);
+        return machine + " " + there;
+    };
+    check("here: no machine", start("/p/a.c"), " /p/a.c");
+    check("a machine's, as it is written", start("ssh://me@box:2222/p/a.c"), "ssh://me@box:2222 /p/a.c");
+    check("a machine alone: its root", start("ssh://box"), "ssh://box /");
+    check("a container's, a job's through its login", start("docker://dev/w/a.c") + " " + start("slurm://48211@login/w"), "docker://dev /w/a.c slurm://48211@login /w");
+    check("a commit's", start("git://abc@%2Fp/a.c"), "git://abc@%2Fp /a.c");
+    const auto typed = [](std::string_view s) { return std::string(remote_typed(s)); };
+    check("typed: a path is as it is", typed("/p/a.c") + " " + typed("~/x") + " " + typed(""), "/p/a.c ~/x ");
+    check("an address begins again", typed("/home/me/ssh://box/w") + " " + typed("ssh://box/w/docker://dev/x") + " " + typed("/p/k8s://ns+pod/w"), "ssh://box/w docker://dev/x k8s://ns+pod/w");
+    check("one of a commit's files", typed("/p/git://v1.2/src"), "git://v1.2/src");
+    check("no address of blit's", typed("/p/https://x/y"), "/p/https://x/y");
     BuildTask t;
     t.program = "/p/build/app";
     check("a task's ELF: its program", t.elf("/p"), "/p/build/app");

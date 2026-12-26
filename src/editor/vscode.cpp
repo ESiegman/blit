@@ -255,7 +255,7 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                 out.push_back(std::move(t));
                 continue;
             }
-            t.program = !module.empty() ? program : remote && !program.starts_with("ssh://") ? remote_prefix(host) + whole(v.root, program) : whole(root, program);
+            t.program = !module.empty() ? program : remote && !is_remote(program) ? remote_prefix(host) + whole(v.root, program) : whole(root, program);
             t.args = args_of(field(c, "args"), v);
             if (const std::string cwd = v.expand(field(c, "cwd").str()); !cwd.empty() && cwd != v.root)
                 t.cwd = cwd.starts_with(v.root + "/") ? cwd.substr(v.root.size() + 1) : cwd;

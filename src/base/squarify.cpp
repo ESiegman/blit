@@ -51,4 +51,12 @@ std::vector<SquareBox> squarify(std::span<const double> sizes, float x, float y,
     return out;
 }
 
+void squarify_nested(const SquareNest& nest, u32 node, float x, float y, float w, float h, int level) {
+    for (const SquareBox& b : squarify(nest.sizes(node, level), x, y, w, h)) {
+        const u32 in = nest.take(node, b, level);
+        if (in != SquareNest::kLeaf && level < nest.depth && b.w > 2 * nest.pad + nest.least_w && b.h > nest.top + nest.pad + nest.least_h)
+            squarify_nested(nest, in, b.x + nest.pad, b.y + nest.top, b.w - 2 * nest.pad, b.h - nest.top - nest.pad, level + 1);
+    }
+}
+
 }  // namespace blit

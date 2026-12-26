@@ -20,6 +20,7 @@
 #include "littests.hpp"
 #include "shell.hpp"
 #include "json.hpp"
+#include "linediff.hpp"
 
 namespace blit {
 
@@ -672,30 +673,13 @@ std::vector<std::string> value_lines(std::string_view v) {
 }
 
 std::vector<std::pair<char, std::string>> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    const auto hashes = [](const std::vector<std::string>& lines) {
+        std::vector<u64> out;
+        for (const std::string& l : lines) out.push_back(std::hash<std::string>{}(l));
+        return out;
+    };
     std::vector<std::pair<char, std::string>> out;
-    // (The longest common subsequence, by a table; past 2000 lines a side,
-    // the common start and end and the rest as removed and added.)
-    size_t pre = 0, post = 0;
-    while (pre < a.size() && pre < b.size() && a[pre] == b[pre]) ++pre;
-    while (post + pre < a.size() && post + pre < b.size() && a[a.size() - 1 - post] == b[b.size() - 1 - post]) ++post;
-    for (size_t i = 0; i < pre; ++i) out.emplace_back('=', a[i]);
-    const size_t n = a.size() - pre - post, m = b.size() - pre - post;
-    if (n > 2000 || m > 2000) {
-        for (size_t i = 0; i < n; ++i) out.emplace_back('-', a[pre + i]);
-        for (size_t j = 0; j < m; ++j) out.emplace_back('+', b[pre + j]);
-    } else {
-        std::vector<u32> t((n + 1) * (m + 1), 0);
-        for (size_t i = n; i-- > 0;)
-            for (size_t j = m; j-- > 0;)
-                t[i * (m + 1) + j] = a[pre + i] == b[pre + j] ? t[(i + 1) * (m + 1) + j + 1] + 1 : std::max(t[(i + 1) * (m + 1) + j], t[i * (m + 1) + j + 1]);
-        size_t i = 0, j = 0;
-        while (i < n || j < m) {
-            if (i < n && j < m && a[pre + i] == b[pre + j]) out.emplace_back('=', a[pre + i]), ++i, ++j;
-            else if (j < m && (i == n || t[i * (m + 1) + j + 1] >= t[(i + 1) * (m + 1) + j])) out.emplace_back('+', b[pre + j++]);
-            else out.emplace_back('-', a[pre + i++]);
-        }
-    }
-    for (size_t i = a.size() - post; i < a.size(); ++i) out.emplace_back('=', a[i]);
+    for (const LineMark& m : diff_marks(hashes(a), hashes(b))) out.emplace_back(m.mark, m.mark == '-' ? a[m.base] : b[m.now]);
     return out;
 }
 

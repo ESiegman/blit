@@ -2123,7 +2123,7 @@ def test_a_diff_by_syntax(t):
         "| `main` | 3 of 31 tokens changed | 19 |",
         "| `gone` | removed | 14 |",
     ])
-    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['+    printf("%d\\n", sum(square(2), twice(cube(3))));', '-    printf("%d\\n", sum(square(2), cube(3)));'])
+    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['-    printf("%d\\n", sum(square(2), cube(3)));', '+    printf("%d\\n", sum(square(2), twice(cube(3))));'])
 
 
 def test_a_diff_by_syntax_of_verilog(t):

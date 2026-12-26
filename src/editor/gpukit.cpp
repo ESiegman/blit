@@ -793,48 +793,12 @@ std::vector<std::string> gpu_visible_vars(const std::string& chosen) {
 
 // ---------------------------------------------------------------- building for an architecture
 
-namespace {
-
-void take_archs(std::string_view list, std::vector<std::string>* named) {
-    for (size_t at = 0; at <= list.size();) {
-        size_t comma = list.find(',', at);
-        if (comma == std::string_view::npos) comma = list.size();
-        const std::string a(trim(list.substr(at, comma - at)));
-        if (!a.empty() && std::find(named->begin(), named->end(), a) == named->end()) named->push_back(a);
-        at = comma + 1;
-    }
-}
-
-// The archs a command names (--offload-arch=, --cuda-gpu-arch=, --amdgpu-target=); with `strip`, those words taken out.
-std::vector<std::string> command_archs(std::vector<std::string>* argv, bool strip) {
-    std::vector<std::string> named, kept;
-    for (size_t i = 0; i < argv->size(); ++i) {
-        const std::string& w = (*argv)[i];
-        bool arch = false;
-        for (const std::string_view opt : {"--offload-arch", "--cuda-gpu-arch", "--amdgpu-target"}) {
-            if (w == opt && i + 1 < argv->size()) {
-                take_archs((*argv)[++i], &named);
-                arch = true;
-            } else if (w.starts_with(opt) && w.size() > opt.size() && w[opt.size()] == '=') {
-                take_archs(std::string_view(w).substr(opt.size() + 1), &named);
-                arch = true;
-            }
-        }
-        if (!arch) kept.push_back(w);
-    }
-    if (strip) *argv = std::move(kept);
-    return named;
-}
-
-}  // namespace
-
 std::vector<std::string> db_offload_archs(std::string_view db) {
     json::Doc doc;
     std::vector<std::string> out;
     if (!doc.parse(std::string(db)) || !doc.root().is_array()) return out;
     for (const json::Value c : doc.root()) {
-        std::vector<std::string> argv = db_entry_words(c);
-        for (const std::string& a : command_archs(&argv, false))
+        for (const std::string& a : hip_archs(db_entry_words(c)))
             if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
         if (out.size() > 32) break;
     }
@@ -849,16 +813,7 @@ std::string hip_db_with_pass(std::string_view db, const std::string& pass, const
     for (const json::Value c : doc.root()) {
         std::vector<std::string> argv = db_entry_words(c);
         const bool hip = !argv.empty() && (pass == "host" || pass == "device") && hip_command(argv, c["file"].str());
-        if (hip) {
-            std::erase_if(argv, [](const std::string& x) { return x == "--cuda-host-only" || x == "--cuda-device-only" || x == "--offload-host-only" || x == "--offload-device-only"; });
-            if (pass == "host") {
-                argv.insert(argv.begin() + 1, "--cuda-host-only");
-            } else {
-                const std::vector<std::string> named = command_archs(&argv, true);
-                const std::string a = !arch.empty() ? arch : !named.empty() ? named.front() : std::string("native");
-                argv.insert(argv.begin() + 1, {"--cuda-device-only", "--offload-arch=" + a});
-            }
-        }
+        if (hip) hip_one_pass(&argv, pass == "device", arch);
         w.begin_object();
         for (const json::Value m : c) {
             if (hip && (m.key() == "command" || m.key() == "arguments")) continue;

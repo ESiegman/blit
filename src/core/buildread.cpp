@@ -2,10 +2,10 @@
 
 #include <format>
 
-#include "hops.hpp"
 #include "inflate.hpp"
 #include "json.hpp"
 #include "remarks.hpp"
+#include "remote.hpp"
 #include "uri.hpp"
 
 namespace blit {
@@ -22,12 +22,8 @@ struct Where {
 
 Where where_of(const std::string& path) {
     Where w;
-    std::string p = path;
-    if (p.starts_with("ssh://") || hop_scheme(p)) {
-        const size_t slash = p.find('/', p.find("://") + 3);
-        w.prefix = p.substr(0, slash);
-        p = slash == std::string::npos ? "/" : p.substr(slash);
-    }
+    std::string p;
+    w.prefix = remote_start(path, &p);
     const size_t slash = p.rfind('/');
     w.dir = slash == std::string::npos ? "." : slash == 0 ? "/" : p.substr(0, slash);
     return w;

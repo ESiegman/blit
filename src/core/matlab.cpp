@@ -20,6 +20,14 @@ namespace blit {
 
 namespace {
 
+// Where MATLAB's installer puts a release: a folder of releases ("R2025b"),
+// or of a Mac's apps ("MATLAB_R2025b.app").
+struct Place {
+    std::string_view dir;
+    bool home, apps;  // under the home folder; a Mac's apps
+};
+constexpr Place kPlaces[] = {{"/Applications", false, true}, {"/Applications", true, true}, {"/usr/local/MATLAB", false, false}, {"/opt/MATLAB", false, false}, {"/MATLAB", true, false}, {"/.local/MATLAB", true, false}};
+
 constexpr std::string_view kMatlabLooked = "blit-looked";  // (what a look on another machine ends with)
 
 #if !defined(_WIN32)
@@ -117,14 +125,12 @@ std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const st
         for (const std::string& n : names) add(dir + "/" + n, false);
     };
 #if defined(__APPLE__)
-    each("/Applications", "MATLAB_", ".app");
-    if (!home.empty()) each(home + "/Applications", "MATLAB_", ".app");
+    constexpr bool kApps = true;
+#else
+    constexpr bool kApps = false;
 #endif
-    for (const char* dir : {"/usr/local/MATLAB", "/opt/MATLAB"}) each(dir, "", "");
-    if (!home.empty()) {
-        each(home + "/MATLAB", "", "");
-        each(home + "/.local/MATLAB", "", "");
-    }
+    for (const Place& p : kPlaces)
+        if ((kApps || !p.apps) && (!p.home || !home.empty())) each((p.home ? home : std::string()) + std::string(p.dir), p.apps ? "MATLAB_" : "", p.apps ? ".app" : "");
     // (Newest first, the PATH's first among the same release.)
     std::ranges::stable_sort(out, [](const MatlabInstall& a, const MatlabInstall& b) { return a.release != b.release ? a.release > b.release : a.on_path > b.on_path; });
 #else
@@ -176,6 +182,12 @@ std::string matlab_root() {
     return root;
 }
 
+std::string matlab_patterns() {
+    std::string out;
+    for (const Place& p : kPlaces) out += (out.empty() ? "" : " ") + std::string(p.home ? "\"$HOME\"" : "") + std::string(p.dir) + (p.apps ? "/MATLAB_*.app" : "/*") + "/bin/matlab";
+    return out;
+}
+
 std::string matlab_find_command(const std::string& pinned) {
     const std::string octave = "{ command -v octave || command -v octave-cli; }";
     std::string find;
@@ -183,8 +195,7 @@ std::string matlab_find_command(const std::string& pinned) {
         find = octave;
     } else {
         // (Each release's as "R2025b PATH", the newest first, whichever folder it is in.)
-        const std::string all = "{ command -v matlab; for m in /Applications/MATLAB_*.app/bin/matlab \"$HOME\"/Applications/MATLAB_*.app/bin/matlab"
-                                " /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab \"$HOME\"/MATLAB/*/bin/matlab \"$HOME\"/.local/MATLAB/*/bin/matlab;"
+        const std::string all = "{ command -v matlab; for m in " + matlab_patterns() + ";"
                                 " do [ ! -x \"$m\" ] || printf '%s\\n' \"$m\"; done | sed -n 's|^.*/\\(MATLAB_\\)\\{0,1\\}\\(R20[0-9][0-9][ab]\\)\\(\\.app\\)\\{0,1\\}/bin/matlab$|\\2 &|p' | sort -r | cut -d ' ' -f 2-; }";
         if (pinned.empty()) {
             find = all + "; " + octave;
