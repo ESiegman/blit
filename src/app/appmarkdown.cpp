@@ -28,7 +28,6 @@
 // went into them. Math is drawn the same way (mathdraw.hpp), a picture to
 // each formula, over the blanks the text has for it.
 #include <SDL3/SDL.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -299,7 +298,8 @@ void prune_pictures(const std::string& dir) {
 // A notebook's picture (an output's bytes) kept in blit's cache, named by
 // what is in it: its file ("" if it cannot be written). Written once, and
 // put in place whole (a reader never sees half of it, nor another blit's
-// half). (On the worker; the first time in a run, those long unused go.)
+// half; two workers may keep one picture at once). (On the worker; the
+// first time in a run, those long unused go.)
 }  // namespace
 
 std::string markdown_keep_picture(std::string_view bytes, std::string_view kind) {
@@ -319,12 +319,7 @@ std::string markdown_keep_picture(std::string_view bytes, std::string_view kind)
         return path;
     }
     std::string err;
-    const std::string part = path + ".part" + std::to_string(::getpid());
-    if (!fs_mkdirs(dir + "/pictures", &err) || !fs_write(part, bytes, &err) || std::rename(part.c_str(), path.c_str()) != 0) {
-        std::remove(part.c_str());
-        return {};
-    }
-    return path;
+    return fs_mkdirs(dir + "/pictures", &err) && fs_write(path, bytes, &err) ? path : std::string();
 }
 
 namespace {

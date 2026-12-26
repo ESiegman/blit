@@ -5,10 +5,8 @@
 
 #include <atomic>
 #include <algorithm>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -74,10 +72,7 @@ std::string helper_here(std::string* err) {
     if (dir.empty()) return *err = "no folder for blit's cache", std::string();
     const std::string path = dir + "/" + helper_name();
     if (fs_kind(path) == 1) return path;
-    const std::string part = path + ".part" + std::to_string(::getpid());
-    if (!fs_mkdirs(dir, err) || !fs_write(part, helper_text(), err)) return {};
-    if (std::rename(part.c_str(), path.c_str()) != 0) return *err = std::strerror(errno), std::string();
-    return path;
+    return fs_mkdirs(dir, err) && fs_write(path, helper_text(), err) ? path : std::string();  // (in place whole, also when two kernels start at once)
 }
 
 // The Python there when none is given, chosen as the project's would be
