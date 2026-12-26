@@ -1,5 +1,6 @@
 // (cxxmodules.hpp)
 #include "cxxmodules.hpp"
+#include "codetext.hpp"
 #include "mdtext.hpp"
 #include "strutil.hpp"
 
@@ -18,26 +19,6 @@ bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c
 
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-// The text with its comments blanked (lines kept).
-std::string uncommented(std::string_view t) {
-    std::string out(t);
-    for (size_t i = 0; i + 1 < out.size(); ++i) {
-        if (out[i] == '/' && out[i + 1] == '/') {
-            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
-        } else if (out[i] == '/' && out[i + 1] == '*') {
-            const size_t e = out.find("*/", i + 2);
-            const size_t end = e == std::string::npos ? out.size() : e + 2;
-            for (; i < end; ++i)
-                if (out[i] != '\n') out[i] = ' ';
-            --i;
-        } else if (out[i] == '"') {  // (a string: skipped whole)
-            for (++i; i < out.size() && out[i] != '"' && out[i] != '\n'; ++i)
-                if (out[i] == '\\') ++i;
-        }
-    }
-    return out;
-}
-
 std::string primary(std::string_view m) { return std::string(m.substr(0, m.find(':'))); }
 
 std::string rel(const std::string& p, const std::string& root) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; }
@@ -52,7 +33,7 @@ bool cxx_module_ext(std::string_view p) {
 
 CxxUnit cxx_module_unit(std::string_view text) {
     CxxUnit u;
-    const std::string t = uncommented(text);
+    const std::string t = code_uncommented(text, code_style("cpp"));
     u32 line = 0;
     for (size_t at = 0; at <= t.size();) {
         size_t nl = t.find('\n', at);

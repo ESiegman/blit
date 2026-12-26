@@ -325,6 +325,15 @@ std::string sim_run_command(const SimConfig& c, const std::string& flat, const s
     return with_bin(c, sim_run_line(c, flat, dir, run));
 }
 
+std::string sim_run_log(const std::string& dir) { return dir + "/last.log"; }
+
+std::string sim_logged_run(const SimConfig& c, const std::string& compile, const std::string& flat, const std::string& dir, const SimRun& run) {
+    const std::string status = sim_word(dir + "/last.status"), job = sim_word(run.job);
+    const std::string folder = run.job.empty() ? "mkdir -p " + sim_word(dir) : "rm -rf " + job + "; mkdir -p " + job;
+    const std::string body = (compile.empty() ? std::string() : "{ " + compile + "; } && ") + sim_run_command(c, flat, dir, run);
+    return folder + " && { " + body + "; echo $? > " + status + "; } 2>&1 | tee " + sim_word(sim_run_log(dir)) + "; exit $(cat " + status + ")";
+}
+
 std::string sim_run_line(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run) {
     const std::vector<std::string> plus = run_plusargs(c, run);
     if (!c.command.empty()) {

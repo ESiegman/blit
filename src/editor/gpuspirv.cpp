@@ -10,6 +10,7 @@
 #include <charconv>
 #include <span>
 
+#include "codetext.hpp"
 #include "gpucode.hpp"
 #include "ir.hpp"
 #include "strutil.hpp"
@@ -36,19 +37,6 @@ i64 number(std::string_view s, i64 none = 0) {
 bool word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
 
 // ---------------------------------------------------------------- the languages
-
-// A file with its comments blanked, for what is looked for in it.
-std::string without_comments(std::string_view s) {
-    std::string out(s);
-    for (size_t i = 0; i + 1 < out.size(); ++i) {
-        if (out[i] != '/' || (out[i + 1] != '/' && out[i + 1] != '*')) continue;
-        const bool line = out[i + 1] == '/';
-        const size_t end = std::min(out.find(line ? "\n" : "*/", i + 2), out.size());
-        std::fill(out.begin() + static_cast<std::ptrdiff_t>(i), out.begin() + static_cast<std::ptrdiff_t>(std::min(end + (line ? 0 : 2), out.size())), ' ');
-        i = end;
-    }
-    return out;
-}
 
 bool has_word(std::string_view s, std::string_view w) {
     for (size_t at = s.find(w); at != std::string_view::npos; at = s.find(w, at + 1))
@@ -235,7 +223,7 @@ GpuMake spirv_make(const GpuAsk& ask) {
     }
     const Language* lang = language_of(ask.file);
     if (!lang) lang = &languages().front();
-    const std::string text = without_comments(ask.text);
+    const std::string text = code_uncommented(ask.text, code_style("glsl"));
     const std::string_view own = spirv_command(ask.argv) ? path_base(ask.argv[0]) : std::string_view();
     // Each tool's words in turn, "$@" cut down to its own when it is the one.
     size_t at = 2;

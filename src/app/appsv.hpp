@@ -81,6 +81,8 @@ private:
     std::shared_ptr<class Engine> compile_ways(const struct SimConfig& c, const struct FileList& fl, const std::string& root, const std::string& flat,
                                                std::function<void(std::vector<std::string>)> then);
     void job_again(const struct RegressJob& j, i64 cell = -1);
+    void run_start(const std::string& root, const struct SimConfig& c, const std::string& compile, const std::string& flat, const struct SimRun& run, const std::string& name,
+                   std::function<void()> again);
     void matrix_open(const struct RegressRun& run, const std::string& from, bool live);
     void matrix_folder_read(const std::string& dir);
     void matrix_sync();

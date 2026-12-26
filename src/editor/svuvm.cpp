@@ -1,4 +1,5 @@
 #include "svuvm.hpp"
+#include "codetext.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -12,27 +13,6 @@ namespace blit {
 namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
-
-// The text with its comments blanked (newlines kept, so offsets and lines stay).
-std::string uncommented(std::string_view s) {
-    std::string out(s);
-    for (size_t i = 0; i < out.size(); ++i) {
-        if (out[i] == '"') {  // (a string: kept, to its end)
-            for (++i; i < out.size() && out[i] != '"' && out[i] != '\n'; ++i)
-                if (out[i] == '\\') ++i;
-            continue;
-        }
-        if (out.compare(i, 2, "//") == 0) {
-            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
-        } else if (out.compare(i, 2, "/*") == 0) {
-            out[i] = out[i + 1] = ' ';
-            for (i += 2; i < out.size() && out.compare(i, 2, "*/") != 0; ++i)
-                if (out[i] != '\n') out[i] = ' ';
-            if (i < out.size()) out[i] = out[i + 1] = ' ', ++i;
-        }
-    }
-    return out;
-}
 
 struct Lines {
     std::vector<size_t> starts;
@@ -288,7 +268,7 @@ std::string class_at(const std::vector<ClassSpan>& spans, const std::vector<Meth
 std::vector<SvClass> sv_classes(const std::vector<SvFile>& files) {
     std::vector<SvClass> out;
     for (const SvFile& f : files) {
-        const std::string s = uncommented(f.text);
+        const std::string s = code_uncommented(f.text, code_style("systemverilog"));
         const Lines lines(s);
         for (ClassSpan& sp : class_spans(f.path, s, lines)) out.push_back(std::move(sp.c));
     }
@@ -334,7 +314,7 @@ std::vector<SvClassRow> sv_class_tree(const std::vector<SvClass>& classes) {
 std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
     std::vector<UvmCall> out;
     for (const SvFile& f : files) {
-        const std::string s = uncommented(f.text);
+        const std::string s = code_uncommented(f.text, code_style("systemverilog"));
         const Lines lines(s);
         const std::vector<ClassSpan> spans = class_spans(f.path, s, lines);
         const std::vector<MethodBody> bodies = outside_bodies(s);
@@ -545,7 +525,7 @@ const std::set<std::string_view>& integral_types() {
 bool sv_rand_class(const std::vector<SvFile>& files, const std::string& file, u32 line, const std::string& name, SvRandClass* out) {
     for (const SvFile& f : files) {
         if (name.empty() && f.path != file) continue;
-        const std::string s = uncommented(f.text);
+        const std::string s = code_uncommented(f.text, code_style("systemverilog"));
         const Lines lines(s);
         const std::vector<ClassSpan> spans = class_spans(f.path, s, lines);
         const ClassSpan* hit = nullptr;
