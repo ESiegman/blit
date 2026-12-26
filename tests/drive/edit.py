@@ -425,7 +425,7 @@ def test_spelling(t):
         out = t.once("frame;spelldump;%s;%s;%s" % (language("de"), language("en,de"), language("en")), t.path("de.md"), size="1400x600", env=both)
         t.check("English, German, both, English again", out[-4:], ["Werte recieved", "prüffen Check the recieved text", "prüffen recieved", "Werte recieved"])
         out = t.once("frame;%s;settingsopen:editor.spell_language;frame;settingsdump" % language("en,nl"), t.path("de.md"), size="1400x600", env=both)
-        late = t.once("frame;settingsopen:editor.spell_language;lua:blit.opt.editor.spell_language = 'en,nl';frame;settle;wait:300;frame;settingsdump", t.path("de.md"), size="1400x600", env=both)
+        late = t.once("frame;settingsopen:editor.spell_language;lua:blit.opt.editor.spell_language = 'en,nl';frame;spelldump;frame;settingsdump", t.path("de.md"), size="1400x600", env=both)
         t.check("and once it is known, in Settings open already", 'there is no dictionary of "nl"' in re.sub(r"\s+", " ", " ".join(late)), True)
         t.check("a language with no dictionary: the setting's row says so", 'there is no dictionary of "nl" for Hunspell on this machine' in re.sub(r"\s+", " ", " ".join(out)), True)
         # Two folders with a dictionary: the first one's is used (the system's, before blit's own).
