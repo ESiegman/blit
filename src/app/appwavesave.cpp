@@ -1,4 +1,4 @@
-// "Save the waves as CSV or a picture…": appwavesave.hpp.
+// "Save the waves as CSV or a picture…" and "Copy the waves as a table": appwavesave.hpp.
 #include "appwavesave.hpp"
 
 #include <algorithm>
@@ -42,6 +42,25 @@ void WaveSaveFeature::save() {
                 status_.notify("Saved " + std::string(path_base(path)) + ": " + std::to_string(n) + (n == 1 ? " signal, " : " signals, ") + std::to_string(lines) + (lines == 1 ? " line" : " lines"), 0, path);
             };
         });
+    });
+}
+
+void WaveSaveFeature::copy_table() {
+    const Doc* const front = docs_.front_doc();
+    if (!front || !front->wave) return status_.notify("The tab in front shows no waves");
+    auto e = std::make_shared<WaveExport>();
+    if (std::string why; !WaveTabs::to_export(*front->wave, e.get(), &why)) return status_.notify(why, 1);
+    tasks_.job([this, e](std::stop_token stop) -> std::function<void()> {
+        constexpr u64 kMostLines = 100'000;
+        std::string text, clock, no;
+        if (!wave_export_table(*e, kMostLines, stop, &text, &clock, &no)) return [this, no] { status_.notify("Not copied: " + no, 1); };
+        const size_t n = e->signals() - (clock.empty() ? 0 : 1);
+        const auto lines = std::ranges::count(text, '\n') - 1;
+        return [this, text = std::move(text), clock, n, lines] {
+            input_.clip_put(text);
+            status_.notify("Copied " + std::to_string(n) + (n == 1 ? " signal" : " signals") + " as a table: " + std::to_string(lines) + (lines == 1 ? " line" : " lines") +
+                           (clock.empty() ? ", one a change" : ", one a rise of " + clock));
+        };
     });
 }
 

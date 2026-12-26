@@ -1,6 +1,6 @@
 #pragma once
 // What a wave tab has on show, taken out of it: its rows over a stretch of
-// time, as CSV (a line each time one of them changes) or as a drawing
+// time, as CSV (a line each time one of them changes), as a table to copy, or as a drawing
 // (diagram.hpp), which is saved as an SVG or a PNG. Knows no window:
 // wavetabs.cpp gives it the rows, appwave.cpp asks where they go.
 #include <memory>
@@ -38,6 +38,25 @@ struct WaveExport {
 // its row is ("x" before its first; an event 1 at its times). False, and
 // why, past `most` lines, or stopped.
 bool wave_export_csv(const WaveExport& e, u64 most, std::stop_token stop, std::string* out, std::string* why);
+
+// The same between tabs, to be pasted into a spreadsheet or a report. With a
+// clock among the rows (the first of one bit that rises twice), a line for
+// each of its rises instead: every other row as it is halfway to the next
+// rise, an event 1 where it came before that rise; the clock has no column,
+// and is named in `clock` ("" with none: a line a change).
+bool wave_export_table(const WaveExport& e, u64 most, std::stop_token stop, std::string* out, std::string* clock, std::string* why);
+
+// Where a lane of one bit (or the bit of a bus its format names) goes to 1, from a time on.
+class WaveRises {
+public:
+    WaveRises(const Lane& lane, const WaveFormat& f, u64 from) : bit_(f.bit > 0 ? static_cast<u32>(f.bit) : 0), i_(lane.count_before(from)), lane_(lane) {}
+    bool next(u64* t);  // false: no more
+
+private:
+    u32 bit_ = 0;
+    u64 i_ = 0;  // (the change looked at next)
+    const Lane& lane_;
+};
 
 // The rows as the tab draws them: the names, a ruler, bits as lines, buses
 // as boxes with their values, plots as curves. A stretch with more changes

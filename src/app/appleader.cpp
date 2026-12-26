@@ -1649,6 +1649,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Wp", "keep run to compare", "Waves: keep this run to compare");
     cmd("WP", "stop comparing", "Waves: stop comparing");
     cmd("WW", "save CSV / picture\xE2\x80\xA6", "Save the waves as CSV or a picture\xE2\x80\xA6");
+    cmd("WB", "copy as a table", "Copy the waves as a table");
     cmd("WC", "compare with tab\xE2\x80\xA6", "Waves: compare with another wave tab\xE2\x80\xA6");
     cmd("W]", "next difference", "Waves: next difference from the run kept");
     cmd("W[", "previous difference", "Waves: previous difference from the run kept");

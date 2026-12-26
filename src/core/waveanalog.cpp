@@ -7,6 +7,42 @@
 
 namespace blit {
 
+namespace {
+
+// A bus wider than 64 bits as the double nearest to it: the 64 bits from its
+// highest one down, a small value's as well as a large one's, and whether
+// anything is under them. False with x or z in it.
+bool wide_number(const Lane& lane, u64 i, bool sign, double* out) {
+    const u32 n = lane.width();
+    const bool neg = sign && lane.bits(i, n - 1, 1) != 0;
+    u64 lead = 0, under = 0, last = 0;  // (the highest word that is not 0, the one below it, the one before this)
+    u32 at = 0;
+    bool rest = false, below = false, carry = neg;  // (rest: a bit under those two; below: one under `last`)
+    for (u32 from = 0; from < n; from += 64) {
+        const u32 take = std::min(64u, n - from);
+        if (lane.xz(i, from, take) != 0) return false;
+        u64 w = lane.bits(i, from, take);
+        if (neg) {  // (its size: two's complement, a word at a time)
+            w = ~w + (carry ? 1 : 0), carry = carry && w == 0;
+            if (take < 64) w &= (u64{1} << take) - 1;
+        }
+        if (w) lead = w, under = last, rest = below, at = from;
+        below = below || last != 0, last = w;
+    }
+    if (const int up = lead ? std::countl_zero(lead) : 0; up > 0 && at > 0) {
+        lead = lead << up | under >> (64 - up);
+        rest = rest || under << up != 0;
+        at -= static_cast<u32>(up);
+    } else {
+        rest = rest || under != 0;
+    }
+    const double d = std::ldexp(static_cast<double>(rest ? lead | 1 : lead), static_cast<int>(at));  // (| 1: rounded as the whole of it would be)
+    *out = neg ? -d : d;
+    return true;
+}
+
+}  // namespace
+
 bool wave_number(const Lane& lane, u64 i, bool sign, u8 frac, double* out) {
     if (i >= lane.size()) return false;
     if (lane.kind() == LaneKind::kReal) {
@@ -14,25 +50,19 @@ bool wave_number(const Lane& lane, u64 i, bool sign, u8 frac, double* out) {
         return std::isfinite(*out);
     }
     if (lane.kind() != LaneKind::kBits) return false;
-    const u32 w = lane.width();
-    // (Wider than 64 bits: its top 64, scaled.)
-    const u32 from = w > 64 ? w - 64 : 0, n = std::min(w, 64u);
-    if (lane.xz(i, from, n) != 0) return false;
-    if (w > 64)
-        for (u32 at = 0; at < from; at += 64)
-            if (lane.xz(i, at, std::min(64u, from - at)) != 0) return false;
-    const u64 v = lane.bits(i, from, n);
+    const u32 n = lane.width();
     double d = 0;
-    if (sign && n > 0 && (v >> (n - 1)) & 1) {
-        const i64 s = n == 64 ? static_cast<i64>(v) : static_cast<i64>(v | (~0ull << n));
-        d = static_cast<double>(s);
+    if (n > 64) {
+        if (!wide_number(lane, i, sign, &d)) return false;
     } else {
-        d = static_cast<double>(v);
+        if (lane.xz(i, 0, n) != 0) return false;
+        const u64 v = lane.bits(i, 0, n);
+        if (sign && n > 0 && (v >> (n - 1)) & 1) d = static_cast<double>(static_cast<i64>(n == 64 ? v : v | (~0ull << n)));
+        else d = static_cast<double>(v);
     }
-    if (from) d = std::ldexp(d, static_cast<int>(from));
     if (frac) d = std::ldexp(d, -static_cast<int>(frac));
     *out = d;
-    return true;
+    return std::isfinite(d);  // (a bus of more than 1024 bits can hold more than a double does)
 }
 
 float half_to_float(u32 h) {

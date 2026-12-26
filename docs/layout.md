@@ -1565,7 +1565,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appvimfeature.cpp`: Modal editing in the window (appvim.hpp)
 - `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
-- `appwavesave.cpp, appwavesave.hpp`: "Save the waves as CSV or a picture…" (appwavesave.cpp)
+- `appwavesave.cpp, appwavesave.hpp`: "Save the waves as CSV or a picture…" and "Copy the waves as a table" (appwavesave.cpp)
 - `appwavescript.cpp, appwavescript.hpp`: What answers the wave tab's scripted rows (appwavescript.cpp)
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
