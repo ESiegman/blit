@@ -224,6 +224,17 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+bool fs_missing(const std::string& path) {
+    if (is_remote(path)) {
+        std::string there;
+        RemoteStat rs;
+        const std::shared_ptr<Remote> r = remote_for(path, &there);
+        return r && r->stat(there, &rs) && rs.kind == 0;
+    }
+    struct stat st;
+    return ::stat(path.c_str(), &st) != 0 && (errno == ENOENT || errno == ENOTDIR);
+}
+
 namespace {
 
 // Hidden folders that no build writes its program into: a repository's, a

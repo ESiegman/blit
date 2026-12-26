@@ -465,6 +465,46 @@ def test_hex_diff_in_git(t):
     t.check("a binary file's diff in git: as bytes", [l for l in got if " | at: " in l], ["2 changes, 1 and 6 bytes | at: @@ HEAD 0x000001f4 (1 byte)  now 0x000001f4 (1 byte)"])
 
 
+def test_hex_diff_in_git_of_a_deleted_file(t):
+    """A binary file, a notebook and a PDF gone from the disk: the change shown, all of it taken out."""
+    t.tool("git")
+    t.init(INIT.replace("git.enabled = false", "git.enabled = true"))
+    env = dict(t.env)
+    env.update({"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"})
+    repo = t.path("repo")
+    os.makedirs(repo, exist_ok=True)
+    files = {"fw.bin": blob(4096, 1), "n.ipynb": notebook([("code", "x = 1", None)])}
+    want = {"fw.bin": "1 change, 4096 and 0 bytes | at: @@ HEAD 0x00000000 (4096 bytes)  now (none) 0x00000000 (0 bytes)", "n.ipynb": "1 cells \u2192 0  \u00b7 0 changed, 0 added, 1 taken out"}
+    if t.mac or shutil.which("pdftotext", path=t.env.get("PATH")):
+        files["d.pdf"], want["d.pdf"] = pdf(["Hello one", "Hello two"]), "2 pages \u2192 0  \u00b7 0 changed, 0 added, 2 taken out"
+    for name, text in files.items():
+        t.write("repo/" + name, text)
+    for args in (["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", repo] + args, env=env, check=True, stdout=subprocess.DEVNULL)
+    for name in files:
+        p = t.path("repo/" + name)
+        b = t.blit(p, env=env)
+        b("frame;gitwait")
+        os.remove(p)
+        b("command:Git: Compare the file with;frame;text:HEAD;key:Return;hexdiffwait")
+        got = b.last("hexdiffdump")
+        t.check(name, got if name == "fw.bin" else got.split(" | at: ")[0], want[name])
+        b.close()
+
+
+def test_hex_diff_asked_again(t):
+    """Another file of the same name compared while the first is still being: the tab keeps the second's answer."""
+    t.init(INIT)
+    big = random.Random(1).randbytes(6 << 20)
+    pa = t.write("a.bin", big)
+    t.write("one/b.bin", random.Random(2).randbytes(6 << 20))
+    t.write("two/b.bin", big[:-1])
+    pick = "command:Compare the bytes with another file\u2026;frame;text:%s/b.bin;frame;key:Return;"
+    got = t.once(pick % "one" + "command:Go to the previous tab;" + pick % "two" + "hexdiffwait;hexdiffdump;settle;hexdiffdump", pa)
+    dumps = [l.split(" | at: ")[0] for l in got if " | at: " in l]
+    t.check("the second's, and still once the first is over", dumps or got[-3:], ["1 change, 1 and 0 bytes"] * 2)
+
+
 def notebook(cells):
     """A notebook's JSON: cells of (kind, source, output text or None)."""
     out = []

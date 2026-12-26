@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 
 #include "elf.hpp"
 #include "elfdiff.hpp"
 #include "fnv.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -17,6 +19,7 @@ constexpr u64 kPrime = kFnvPrime;  // (the rolling hash's base)
 constexpr u64 kMerge = 8;                 // (changes closer than this are one)
 constexpr u64 kShift = 64;                // (bytes changed, put in or taken out, tried first)
 constexpr u64 kConfirm = 32;              // (bytes after them that must be the same)
+constexpr u64 kSame = 64u << 10;          // (bytes looked at in one go while they are the same)
 constexpr u64 kRowsMost = 32;             // (rows of each side of a change shown)
 constexpr size_t kHunksMost = 2000;       // (changes laid out)
 constexpr size_t kSymbolsMost = 40;       // (symbols listed whose size changed)
@@ -40,7 +43,21 @@ std::string hex8(u64 v) {
     return b;
 }
 
+// A name in a column `width` characters wide: the rest left out, or blanks after it.
+std::string column(std::string_view s, size_t width) {
+    std::string out(utf8_head(s, width));
+    out.append(width - utf8_count(out), ' ');
+    return out;
+}
+
 std::string signed_text(i64 v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+
+// A row of a table of sizes: a name, what it was and what it is (-1: not there).
+std::string size_row(std::string_view name, i64 was, i64 now) {
+    char sizes[80];
+    std::snprintf(sizes, sizeof sizes, " %10s  %10s  ", was < 0 ? "(none)" : std::to_string(was).c_str(), now < 0 ? "(none)" : std::to_string(now).c_str());
+    return "  " + column(name, 34) + sizes + (was < 0 ? "new" : now < 0 ? "gone" : signed_text(now - was)) + "\n";
+}
 
 }  // namespace
 
@@ -50,18 +67,16 @@ std::vector<HexHunk> hex_diff(std::string_view a, std::string_view b, std::stop_
     // (blocks of 16 bytes, larger for a large file: no more than 16M of them)
     u64 k = 16;
     while (na / k > (16u << 20)) k *= 2;
-    std::vector<Anchor> anchors;
-    anchors.reserve(na / k + 1);
-    for (u64 i = 0; i + k <= na; i += k) {
-        if ((i & 0xfffff) == 0 && stop.stop_requested()) return {};
-        anchors.push_back({hash_of(a, i, k), i});
-    }
-    std::sort(anchors.begin(), anchors.end());
+    std::vector<Anchor> anchors;  // (made for the first change that needs them: a few bytes changed here and there need none)
     u64 top = 1;  // (kPrime to the power k - 1, for taking a byte out of the hash)
     for (u64 i = 1; i < k; ++i) top *= kPrime;
     u64 pa = 0, pb = 0;
     for (;;) {
         // (what is the same from here)
+        while (std::min(na - pa, nb - pb) >= kSame && std::memcmp(a.data() + pa, b.data() + pb, kSame) == 0) {
+            if (stop.stop_requested()) return {};
+            pa += kSame, pb += kSame;
+        }
         while (pa < na && pb < nb && a[pa] == b[pb]) ++pa, ++pb;
         if (pa == na && pb == nb) break;
         if (pa == na || pb == nb) {
@@ -95,6 +110,14 @@ std::vector<HexHunk> hex_diff(std::string_view a, std::string_view b, std::stop_
         // (the next place a block of the first is in the second, after
         // here in both: of several, the one nearest the line they were on)
         if (nb - pb >= k && na - pa >= k) {
+            if (anchors.empty()) {
+                anchors.reserve((na - pa) / k + 1);
+                for (u64 i = (pa + k - 1) / k * k; i + k <= na; i += k) {  // (those before here are of no use any more)
+                    if ((i & 0xfffff) == 0 && stop.stop_requested()) return {};
+                    anchors.push_back({hash_of(a, i, k), i});
+                }
+                std::sort(anchors.begin(), anchors.end());
+            }
             u64 h = hash_of(b, pb, k);
             for (u64 j = pb;; ++j) {
                 if ((j & 0xffff) == 0 && stop.stop_requested()) return {};
@@ -154,11 +177,12 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         t.style.push_back(s);
         now = s;
     };
+    u64 lines = 0;  // (put so far)
     auto put = [&](const std::string& s, u8 st) {
         style(st);
         t.text += s;
+        lines += static_cast<u64>(std::ranges::count(s, '\n'));
     };
-    auto line_count = [&] { return static_cast<u64>(std::count(t.text.begin(), t.text.end(), '\n')); };
     u64 differ_a = 0, differ_b = 0;
     for (const HexHunk& h : hunks) differ_a += h.an, differ_b += h.bn;
     put(name_a + " \xE2\x87\x84 " + name_b + "  \xC2\xB7 ", 4);
@@ -181,7 +205,7 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         const std::string ida = ea->build_id(), idb = eb->build_id();
         put("ELF " + ea->machine_name() + (ida.empty() && idb.empty() ? std::string() : ida == idb ? "  \xC2\xB7 the same build id" : "  \xC2\xB7 build id " + (ida.empty() ? std::string("none") : ida.substr(0, 12)) + " \xE2\x86\x92 " + (idb.empty() ? std::string("none") : idb.substr(0, 12))) + "\n", 4);
         put("\n", 0);
-        put("Sections                              " + name_a.substr(0, 10) + std::string(10 - std::min<size_t>(10, name_a.size()), ' ') + "  " + name_b.substr(0, 10) + std::string(10 - std::min<size_t>(10, name_b.size()), ' ') + "  change\n", 3);
+        put("Sections                              " + column(name_a, 10) + "  " + column(name_b, 10) + "  change\n", 3);
         std::map<std::string, std::pair<i64, i64>> secs;  // (by name: each file's size, -1 none)
         std::vector<std::string> order;
         for (const ElfSection& s : ea->sections())
@@ -201,10 +225,7 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
             const auto [sa, sb] = secs[n];
             if (sa == sb) continue;
             ++changed;
-            char row[160];
-            std::snprintf(row, sizeof row, "  %-34s %10s  %10s  %s\n", n.substr(0, 34).c_str(), sa < 0 ? "(none)" : std::to_string(sa).c_str(), sb < 0 ? "(none)" : std::to_string(sb).c_str(),
-                          sa < 0 ? "new" : sb < 0 ? "gone" : signed_text(sb - sa).c_str());
-            put(row, 0);
+            put(size_row(n, sa, sb), 0);
         }
         if (!changed) put("  each of the " + std::to_string(order.size()) + " sections the same size\n", 4);
         // (One made from another file with the same name is another symbol.)
@@ -228,15 +249,12 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         if (ch.empty()) put("  none of the " + std::to_string(syms_a.size()) + "\n", 4);
         for (size_t i = 0; i < ch.size() && i < kSymbolsMost; ++i) {
             const Change& c = ch[i];
-            char row[200];
             std::string n(c.name);
-            if (n.size() > 34) {  // (its file kept)
-                const size_t file = n.ends_with(')') ? std::min<size_t>(n.size() - std::min(n.rfind(" ("), n.size()), 20) : 0;
-                n = n.substr(0, 32 - file) + ".." + n.substr(n.size() - file);
+            if (utf8_count(n) > 34) {  // (its file kept)
+                const size_t file = n.ends_with(')') ? std::min<size_t>(utf8_count(std::string_view(n).substr(std::min(n.rfind(" ("), n.size()))), 20) : 0;
+                n = std::string(utf8_head(n, 32 - file)) + ".." + std::string(utf8_tail(n, file));
             }
-            std::snprintf(row, sizeof row, "  %-34s %10s  %10s  %s\n", n.c_str(), c.sa < 0 ? "(none)" : std::to_string(c.sa).c_str(), c.sb < 0 ? "(none)" : std::to_string(c.sb).c_str(),
-                          c.sa < 0 ? "new" : c.sb < 0 ? "gone" : signed_text(c.sb - c.sa).c_str());
-            put(row, 0);
+            put(size_row(n, c.sa, c.sb), 0);
         }
         if (ch.size() > kSymbolsMost) put("  and " + std::to_string(ch.size() - kSymbolsMost) + " more\n", 4);
         t.summary += " | sections changed " + std::to_string(changed) + " | symbols changed " + std::to_string(ch.size());
@@ -307,7 +325,7 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         ++laid;
         put("\n", 0);
         if (h.a > at_a) put("  \xE2\x8B\xAF " + std::to_string(h.a - at_a) + " bytes the same\n", 4);
-        t.hunk_lines.push_back(line_count());
+        t.hunk_lines.push_back(lines);
         put("@@ " + name_a + " 0x" + hex8(h.a) + " (" + std::to_string(h.an) + (h.an == 1 ? " byte" : " bytes") + ")  " + name_b + " 0x" + hex8(h.b) + " (" + std::to_string(h.bn) + (h.bn == 1 ? " byte" : " bytes") + ")" + where(h.a) + "\n", 3);
         rows('-', a, h.a, h.an, h.b, b);
         rows('+', b, h.b, h.bn, h.a, a);

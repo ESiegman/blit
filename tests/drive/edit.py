@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+from struct import pack
 
 import drive
 
@@ -754,6 +755,16 @@ def test_hex_view(t):
     t.check("the fields over the bytes, beside the rows, as typed over, and taken off", " / ".join(out[-3:]),
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0xff  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / "
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
+    # Laid far down a file, from the text column's character; a double with
+    # all it has; following a byte put in above it.
+    with open(t.path("far.bin"), "wb") as f:
+        f.write(bytes(16 * 200 + 4) + pack("<df", 3.141592653589793, 0.1) + bytes(20))
+    t.write("far.h", "struct far {\n    double pi;\n    float tenth;\n};\n")
+    out = not_told(t.once("frame;command:Open the file as hex;frame;vim:201G66|;command:Lay a C struct over the bytes\u2026;text:far packed;key:Return;cppwait;frame;hexoverlay;vim:100G11|i00 <Esc>;hexoverlay", t.path("far.bin"), size="1400x600", env={"BLIT_INIT": t.path("vim.lua")}))
+    fields = "201: 1@22-46* 2@47-58 1@65-73* 2@73-77 :: pi=3.141592653589793  tenth=0.1"
+    t.check("a struct from the text column's character, its numbers whole", out[-2] if len(out) > 1 else out, fields)
+    # (at the same offset still, so at the byte before: 00 18 2d 44 54 fb 21 09, 40 cd cc cc)
+    t.check("and as a byte is put in above it", out[-1] if out else "", "201: 1@19-43* 2@44-55 1@64-72* 2@72-76 :: pi=1.1153364239638998e-264  tenth=-107375104")
 
 
 def test_hex_find_bytes(t):
