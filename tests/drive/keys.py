@@ -80,6 +80,24 @@ def test_blit_keys(t):
     t.check("a key with no Ctrl, Alt or Cmd: said", "it is the text's" in " ".join(t.once("lua:blit.keys['Show Build'] = 'x'", t.path("work/notes.txt"))), True)
 
 
+def test_blit_keys_in_the_trees_menu(t):
+    # The file tree's menu names the keys as init.lua's blit.keys has them:
+    # New file's moved, and none beside one whose keys another command took.
+    setup(t)
+    b = t.blit(t.path("work/notes.txt"), cwd=t.path("work"))
+    b("key:cmd+shift+E;treewait;settle;frame")
+    row = next((m.group(1) for m in [re.search(r"notes\.txt@([0-9]+)", b.one("treedump"))] if m), None)
+    x = drive.Layout(b("frame;layoutdump")).panel[0] + 60
+    menu = "rclick:%d,%s;frame;contextdump:keys" % (x, row)
+    was = b.one(menu)
+    b("key:Escape;lua:blit.keys['New file'] = '<C-S-y>';lua:blit.keys['Show Build'] = '<F2>'")
+    now = b.one(menu)
+    item = lambda s, name: next((i.strip(" >") for i in s.split(": ", 1)[1].split(" | ") if i.strip(" >").startswith(name)), "none")
+    t.check("as they were", ("(" in item(was, "New file"), "(F2)" in item(was, "Rename")), (True, True))
+    t.check("New file's, moved", (item(now, "New file") != item(was, "New file"), "(" in item(now, "New file")), (True, True))
+    t.check("Rename's F2, another command's now", "(F2)" in item(now, "Rename"), False)
+
+
 def test_desktop_keys(t):
     # The desktop's chords (gsettings, IBus) that are a command's too: in Show the key conflicts.
     if t.mac:

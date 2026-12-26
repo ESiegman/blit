@@ -75,6 +75,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::string find_typed() override { return f.input_.find_typed_text(); }
     void find_set_typed(const std::string& text) override { f.input_.find_set_typed(text); }
     std::string chord_text(SDL_Keycode key, SDL_Keymod mod) override { return f.input_.chord_text(static_cast<u32>(key), static_cast<u16>(mod)); }
+    std::string command_chord(std::string_view title) override { return f.input_.command_chord(title); }
     std::string folder() override { return f.layout_.panel_root_dir(); }
     std::string build_root() override { return f.workspace_.build_root(); }
     std::string default_workdir() override { return f.workspace_.default_workdir(); }
@@ -252,6 +253,9 @@ void DebugFeature::create() {
     });
 }
 void DebugFeature::gone() { ui_.reset(); }
+void DebugFeature::doc_closed(const Doc& d) {
+    if (ui_) ui_->dbg.debug_file_closed(d.ed.path);
+}
 
 // A click in that cell sets a breakpoint on its line, or takes it away. A
 // test's mark there runs the test and a fold's opens it, as before (where
@@ -458,7 +462,7 @@ void DebugFeature::array_picture() {
     ui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return;
+        if (!docs_.open_file(path)) return ui_->dbg.debug_file_closed(path);
         docs_.front_doc()->title = "Picture: " + expr;
         status_.redraw();
     });
@@ -471,7 +475,7 @@ void DebugFeature::value_table(const std::string& expr, bool plot) {
     ui_->dbg.debug_table(expr, [this, expr, plot](const std::string& path, const std::string& why) {
         status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
         if (path.empty()) return status_.notify(expr + ": " + why, 1);
-        if (!docs_.open_file(path)) return;
+        if (!docs_.open_file(path)) return ui_->dbg.debug_file_closed(path);
         Doc& d = *docs_.front_doc();
         d.title = "Value: " + expr;
         // (Plotted: its first column of values, against its index, as p in the table would.)

@@ -62,6 +62,8 @@ struct lua_State;
 
 namespace blit {
 
+struct Chord;  // (appcommands.hpp)
+
 
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
@@ -2182,6 +2184,7 @@ private:
     bool command_key(const SDL_KeyboardEvent& k);
     bool debug_step_key(const SDL_KeyboardEvent& k) const;  // whether it is a key, now, of a command that steps a debug session (Commands::Command::steps)
     bool command_has_key(const SDL_KeyboardEvent& k) const;
+    bool command_key_moved(const Chord& k) const;
     std::vector<PaletteItem> palette_items(bool all = false);  // (all: those for a kind of tab not in front too)
     // The key that does a command now (its title whole, else the first that
     // starts so): the first of its keys that Vim would not take (the tests'

@@ -1795,6 +1795,10 @@ if(BLIT_DEV)
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)
   add_test(NAME debugtext COMMAND blit_debugtext_test)
+  # What is looked at before a debugger starts: a program's and a core's own words, whole or made up, and a folder's sources (tests/programlook_test.cpp).
+  add_executable(blit_programlook_test tests/programlook_test.cpp src/editor/programlook.cpp)
+  target_link_libraries(blit_programlook_test PRIVATE blit_core)
+  add_test(NAME programlook COMMAND blit_programlook_test)
   # JavaScript and TypeScript projects: Vitest's and Jest's tests and reports, their packages, Node's debugger (tests/jstests_test.cpp).
   add_executable(blit_jstests_test tests/jstests_test.cpp src/editor/jstests.cpp src/editor/jsproject.cpp src/editor/langdebug.cpp src/editor/tests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_jstests_test PRIVATE blit_core)

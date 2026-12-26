@@ -85,7 +85,12 @@ constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree with
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Copy the path", "Copy the path in the project", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder",
                              "Reveal in the file manager", "Browse the files inside"};
-const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "", "", "Cmd+Up", "", "Cmd+R", "", "", "", ""};
+// (The tree's own keys, while it has the keyboard: panel_key. New file's is its command's.)
+struct MenuKey {
+    const char* text = "";
+    Chord chord{};
+};
+const MenuKey kMenuKeys[] = {{}, {"Cmd+Shift+N", {SDLK_N, kP | kS}}, {"F2", {SDLK_F2, 0}}, kCtrlShared ? MenuKey{"Delete", {SDLK_DELETE, 0}} : MenuKey{"Cmd+Backspace", {SDLK_BACKSPACE, kP}}, {}, {}, {}, {"Cmd+Up", {SDLK_UP, kP}}, {}, {"Cmd+R", {SDLK_R, kP}}, {}, {}, {}, {}};
 enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
@@ -2593,10 +2598,16 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     std::vector<ContextItem> items;
     const FileTree::Node* node = s.tree.find(target);
     const bool read = tree_address(target);  // (in a commit or an image: only what looks at it)
+    // (As they are now: init.lua's blit.keys may have moved New file, or taken one of the tree's.)
+    auto menu_key = [this](u32 i) {
+        if (i == kMenuNewFile) return command_keys_now("New file");
+        const MenuKey& k = kMenuKeys[i];
+        return !font_ || !*k.text || command_key_moved(k.chord) ? std::string() : key_symbols(k.text, *font_);
+    };
     for (u32 i = 0; i < kMenuCount; ++i) {
         if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
         if (i == kMenuInside && !(node && !node->dir && (is_archive_name(target) || (is_remote(target) && !tree_here(target)) || binary().opens(target)))) continue;  // (elsewhere it is not read to know)
-        items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
+        items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], menu_key(i), [this, i] { panel_menu_do(i); }});
     }
     if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)
         items.push_back({"Open its arrays", {}, [this, target] { tables().arrays_open(target); }, {}, kFitHere, "the folder holds arrays"});

@@ -29,6 +29,14 @@ bool coredumps_read(std::string_view json, std::vector<CoreDump>* out);
 // core.cpp may be too), only what starts as a core does (ELF's or Mach-O's).
 bool core_file(std::string_view name, std::string_view head);
 
+// The cores the system left in a folder here (the Mac's /cores: core.PID),
+// the newest first, `most` of them at most.
+struct CoreFile {
+    std::string path;
+    i64 time = 0;  // (when it was written, in seconds since 1970)
+};
+std::vector<CoreFile> cores_in(const std::string& folder, size_t most);
+
 // The command (sh) that has coredumpctl write a process's core out into
 // `folder` ("": blit's cache folder on the machine it is run on), which
 // only the user can read, as the core: it holds the program's memory. What
@@ -39,12 +47,12 @@ std::string core_written(std::string_view said);
 
 // A core written out that way, here or on another machine
 // (ssh://host/path): removed once nothing holds it.
-struct WrittenCore {
+struct WrittenFile {
     std::string path;
-    explicit WrittenCore(std::string p) : path(std::move(p)) {}
-    ~WrittenCore();
-    WrittenCore(const WrittenCore&) = delete;
-    WrittenCore& operator=(const WrittenCore&) = delete;
+    explicit WrittenFile(std::string p) : path(std::move(p)) {}
+    ~WrittenFile();
+    WrittenFile(const WrittenFile&) = delete;
+    WrittenFile& operator=(const WrittenFile&) = delete;
 };
 
 }  // namespace blit

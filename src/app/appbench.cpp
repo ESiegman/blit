@@ -2178,7 +2178,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return stopped() >= want; }, 20'000)) std::fprintf(stderr, "debugstoppedwait: %zu stopped\n", stopped());
         } else if (verb == "debugdump") {
             std::fprintf(stderr, "%s\n", dbg().debug_dump().c_str());
-        } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame)
+        } else if (verb == "debugrows") {  // debugrows:HEADING:N, N rows of the Debug tab from that heading (after a frame); debugrows:controls:N, its controls and their keys
             frame();
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
@@ -3521,8 +3521,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", modal().float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
-        } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen)
-            std::fprintf(stderr, "%s\n", plugins().context_dump().c_str());
+        } else if (verb == "contextdump") {  // the right-click menu open: whose, its items ("-" a rule, ">" the one chosen); contextdump:keys, their keys too
+            std::fprintf(stderr, "%s\n", plugins().context_dump(arg == "keys").c_str());
         } else if (verb == "contextpick") {  // contextpick:LABEL, that item of the menu open run, as a click would
             if (!plugins().context_pick(arg)) std::fprintf(stderr, "no item %s\n", arg.c_str());
         } else if (verb == "signdump") {  // the plugins' signs beside the lines of the file in front: line (from 1) and its ink's number

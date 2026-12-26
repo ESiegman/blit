@@ -460,6 +460,7 @@ struct App::Lent final : AppCore {
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
     std::string chip_svd(const std::string& chip) override { return app.dbg().debug_pack_svd(chip); }
+    void chip_packs_changed() override { app.dbg().debug_packs_changed(); }
     std::vector<std::string> breakpoints_on() override { return app.dbg().debug_breaks_set(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
@@ -2582,7 +2583,7 @@ struct App::Features {
     DatagenFeature datagen{core, core};
     FilterFeature filters{core, core, core, core, core, core, core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
-    PacksFeature packs{core, core, core, core, core};
+    PacksFeature packs{core, core, core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};

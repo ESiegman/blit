@@ -68,6 +68,7 @@ public:
     // whether a board is debugged or not; and the breakpoints that are on, by
     // file and line ("/p/app.c:42") or function.
     virtual std::string chip_svd(const std::string& chip) = 0;
+    virtual void chip_packs_changed() = 0;  // (a pack has been fetched: a board debugged with no SVD of its chip has it)
     virtual std::vector<std::string> breakpoints_on() = 0;
 
     // The lines the last run with coverage ran in a file (null: none).

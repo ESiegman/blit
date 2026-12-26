@@ -1,5 +1,6 @@
 #include "coredumps.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <thread>
 
@@ -30,6 +31,17 @@ bool core_file(std::string_view name, std::string_view head) {
     return false;
 }
 
+std::vector<CoreFile> cores_in(const std::string& folder, size_t most) {
+    std::vector<CoreFile> all;
+    for (const FsEntry& e : fs_list(folder)) {
+        const std::string path = folder + "/" + e.name;
+        if (!e.dir && core_file(e.name, {})) all.push_back({path, file_stamp(path) / 1'000'000'000});
+    }
+    std::ranges::sort(all, [](const CoreFile& a, const CoreFile& b) { return a.time != b.time ? a.time > b.time : a.path > b.path; });
+    if (all.size() > most) all.resize(most);
+    return all;
+}
+
 std::string core_write_command(i64 pid, const std::string& folder) {
     const std::string id = std::to_string(pid);
     return "umask 077; d=" + (folder.empty() ? std::string("\"${XDG_CACHE_HOME:-$HOME/.cache}/blit/cores\"") : sh_quote(folder)) +
@@ -47,7 +59,7 @@ std::string core_written(std::string_view said) {
     return std::string(said.substr(from, said.find('\n', from) - from));
 }
 
-WrittenCore::~WrittenCore() {
+WrittenFile::~WrittenFile() {
     if (path.empty()) return;
     std::string host, there;
     if (!split_remote(path, &host, &there)) {
