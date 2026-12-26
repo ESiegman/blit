@@ -2016,6 +2016,8 @@ digits can be typed over, with every key of the editor and Vim (`r`, `R`,
 `.`); Cmd+S writes the bytes back, the file's text tab, if open, reading
 them again. When another program has changed the file since, saving asks first,
 as it does for a text tab. The text column is only to be read: a row's bytes are its hex.
+"Open with the system's app" (`\ f>`) opens the file, as it is on disk, with
+the program the system has for its kind.
 "Go to an offset in the hex view…" takes an offset as an expression
 (`0x1f40`, `512+16`). "Find bytes in the hex view…" (command menu
 `f` `/` `/`) looks for bytes in the file itself, so also across the ends

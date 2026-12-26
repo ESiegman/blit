@@ -298,7 +298,10 @@ void SvFeature::run_ask() {
 // (svtrigger.hpp), which takes its preprocessor first (the engine given
 // back); `then` is called here if there is nothing to wait for, and else on
 // the main thread later. None: the configuration has a command of its own.
-std::shared_ptr<Engine> SvFeature::compile_ways(const SimConfig& c, const FileList& fl, const std::string& root, const std::string& flat, std::function<void(std::vector<std::string>)> then) {
+// `prepare`: what is still to come before the compile, run before the
+// preprocessor too, as it may make what the sources include ("": nothing).
+std::shared_ptr<Engine> SvFeature::compile_ways(const SimConfig& c, const FileList& fl, const std::string& root, const std::string& flat, const std::string& prepare,
+                                                std::function<void(std::vector<std::string>)> then) {
     const std::string dir = build_dir(root, c.name);
     const std::string plain = sim_compile_command(c, fl, flat, dir);
     const std::vector<std::string> more = c.triggers ? sim_count_options(c.tool) : std::vector<std::string>();
@@ -316,7 +319,7 @@ std::shared_ptr<Engine> SvFeature::compile_ways(const SimConfig& c, const FileLi
     }
     EngineSpec es;
     es.cwd = root;
-    es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && " + first};
+    es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && " + sim_prepared(prepare, first)};
     return Engine::run(std::move(es), {}, [this, counted, fl, dir, plain, pp, with, list, then](const EngineExit& x) {
         const bool made = x.started && x.code == 0;
         tasks_.main_queue().post([this, counted, fl, dir, plain, pp, with, list, then, made] {
@@ -353,7 +356,7 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     bool built = false;
     if (u.reg && !u.reg->done && u.reg->root == *root)
         if (const auto it = u.reg->compile.find(c->name); it != u.reg->compile.end()) {
-            if (it->second != 0) return status_.notify(c->name + (it->second < 0 ? " is being compiled for the regression: run it again after that" : " did not compile"), 1);
+            if (it->second != 0) return status_.notify(c->name + (it->second < 0 ? " is being compiled for the regression: run it again after that" : u.reg->unprepared.contains(c->name) ? ": what comes before its compile failed" : " did not compile"), 1);
             built = true;
         }
     const std::string dir = build_dir(*root, c->name);
@@ -364,18 +367,19 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     run.job = dir + "/last", run.count = c->triggers;
     std::weak_ptr<SvUi::Checks> grid;
     if (cell >= 0) grid = u.checks;
-    auto go = [this, r = *root, conf = *c, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
+    const std::string prepare = built ? std::string() : sim_prepare_command(*c, program_path());
+    auto go = [this, r = *root, conf = *c, prepare, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
         SvUi& u2 = ui();
         u2.again_waits = false;
         u2.again = nullptr;
         std::string compile;
         for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; }";
-        run_start(r, conf, compile, flat, run, id, [this, j2] { job_again(j2); });
+        run_start(r, conf, sim_prepared(prepare, compile), flat, run, id, [this, j2] { job_again(j2); });
         u2.run_grid = grid, u2.run_cell = cell;
     };
     if (built) return go({});
     u.again_waits = true;
-    std::shared_ptr<Engine> e = compile_ways(*c, fl, *root, flat, go);
+    std::shared_ptr<Engine> e = compile_ways(*c, fl, *root, flat, prepare, go);
     if (e && u.again_waits) u.again = std::move(e);
 }
 
@@ -398,7 +402,7 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     SimRun run;
     run.test = test, run.seed = seed;
     const std::string name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
-    run_start(*root, *c, sim_compile_command(*c, fl, flat, dir), flat, run, name, [this, test, seed] { run_once(test, seed); });
+    run_start(*root, *c, sim_prepared(sim_prepare_command(*c, program_path()), sim_compile_command(*c, fl, flat, dir)), flat, run, name, [this, test, seed] { run_once(test, seed); });
 }
 
 // One run in the output terminal, compiled first (`compile`, "": built
@@ -446,7 +450,7 @@ void SvFeature::profile() {
     const std::string bin = dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top);
     const std::string d = shq(dir);
     // (gprof's samples written where blit reads them, whatever folder the run is in.)
-    const std::string cmd = "rm -rf " + d + " && mkdir -p " + d + " && " + compile + " && { GMON_OUT_PREFIX=" + shq(dir + "/gmon") + "; export GMON_OUT_PREFIX; " + go +
+    const std::string cmd = "rm -rf " + d + " && mkdir -p " + d + " && " + sim_prepared(sim_prepare_command(c, program_path()), compile) + " && { GMON_OUT_PREFIX=" + shq(dir + "/gmon") + "; export GMON_OUT_PREFIX; " + go +
                             "; }; s=$?; unset GMON_OUT_PREFIX; g=$(ls " + d + "/gmon.* 2>/dev/null | head -1); "
                             "if [ -n \"$g\" ]; then gprof -b " + shq(bin) + " \"$g\" > " + d + "/gprof.txt 2>/dev/null && verilator_profcfunc " + d + "/gprof.txt > " + d + "/profcfunc.txt; fi; "
                             "[ -f " + d + "/profile_exec.dat ] && verilator_gantt --no-vcd " + d + "/profile_exec.dat > " + d + "/gantt.txt 2>/dev/null; exit $s";
@@ -584,44 +588,12 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     for (const RegressJob& j : r->run.jobs) used.insert(j.config);
     for (const std::string& name2 : used) {
         const SimConfig& c = *sim_config_find(r->cfgs, name2);
-        const FileList fl = sim_config_list(c, *root, here_io());
-        r->flats[c.name] = write_flat(*root, c, fl);
-        const std::string dir = build_dir(*root, c.name);
+        r->flats[c.name] = write_flat(*root, c, sim_config_list(c, *root, here_io()));
         r->compile[c.name] = -1;
-        const std::weak_ptr<SvUi::Regress> weak = r;
-        std::shared_ptr<Engine> first = compile_ways(c, fl, *root, r->flats[c.name], [this, weak, cname = c.name, dir](const std::vector<std::string>& ways) {
-            const std::shared_ptr<SvUi::Regress> made = weak.lock();
-            if (!made || made->stopped) return;
-            if (ways.empty()) {
-                made->compile[cname] = 0;
-                return;
-            }
-            const std::string log = dir + "/compile.log";
-            std::string compile;
-            for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; } > " + shq(log) + " 2>&1";
-            EngineSpec es;
-            es.cwd = made->root;
-            es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && { " + compile + "; }"};
-            made->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-                // (its log read here, on the engine's own thread, all of it)
-                const int code = x.started ? x.code : -1;
-                LogVerdict v;
-                if (code != 0) v = judge_log(log, code < 0 ? 127 : code, [&] { return weak.expired(); });
-                tasks_.main_queue().post([this, weak, cname, v = std::move(v), code, err = x.error] {
-                    const std::shared_ptr<SvUi::Regress> rr = weak.lock();
-                    if (!rr || rr->stopped) return;
-                    if (code == 0) {
-                        rr->compile[cname] = 0;
-                    } else {
-                        rr->compile[cname] = 1;
-                        rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
-                    }
-                    regress_next();
-                });
-            }));
-        });
-        if (first) r->compilers.push_back(std::move(first));
+        if (sim_prepare_command(c, program_path()).empty()) regress_compile(c.name);
+        else r->to_prepare.push_back(c.name);
     }
+    regress_prepare();
     status_.notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
            (r->workers == 1 ? " worker" : " workers") + (r->submit.empty() ? std::string() : ", submitted with " + r->submit.substr(0, r->submit.find(' '))));
     Doc* d = show_tab("Regression: " + name, kSvRegress);
@@ -629,6 +601,94 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     d->sv->live = true;
     d->sv->kept.clear();
     regress_next();
+}
+
+// What comes before the configurations' compiles (sim.json's "prepare" and
+// "images"), one after another: two of them may build the same firmware. One
+// that another has too runs once. Each configuration is compiled as its own is done.
+void SvFeature::regress_prepare() {
+    const std::shared_ptr<SvUi::Regress> r = ui().reg;
+    while (r && !r->stopped && !r->to_prepare.empty()) {
+        const std::string cname = r->to_prepare.front();
+        r->to_prepare.erase(r->to_prepare.begin());
+        const std::string cmd = sim_prepare_command(*sim_config_find(r->cfgs, cname), program_path());
+        const std::string dir = build_dir(r->root, cname), log = dir + "/compile.log";
+        if (const auto it = r->prepared.find(cmd); it != r->prepared.end()) {
+            if (it->second.empty()) {
+                regress_compile(cname);
+            } else {
+                r->compile[cname] = 1, r->compile_error[cname] = it->second;
+                r->unprepared.insert(cname);
+                std::string err;
+                (void)fs_write(log, it->second + "\n", &err);  // (what its jobs' log is: the whole of it is the first one's)
+            }
+            continue;
+        }
+        EngineSpec es;
+        es.cwd = r->root;
+        es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && { " + cmd + "; } > " + shq(log) + " 2>&1"};
+        r->compilers.push_back(Engine::run(std::move(es), {}, [this, weak = std::weak_ptr(r), cname, cmd, log](const EngineExit& x) {
+            // (its log read here, on the engine's own thread)
+            const int code = x.started ? x.code : -1;
+            LogVerdict v;
+            if (code != 0) v = judge_log(log, code < 0 ? 127 : code, [&] { return weak.expired(); });
+            tasks_.main_queue().post([this, weak, cname, cmd, v = std::move(v), code, err = x.error] {
+                const std::shared_ptr<SvUi::Regress> rr = weak.lock();
+                if (!rr || rr->stopped) return;
+                rr->prepared[cmd] = code == 0 ? std::string() : !err.empty() ? err : v.error.empty() ? "it ended with status " + std::to_string(code) : v.error;
+                if (code == 0) {
+                    regress_compile(cname);
+                } else {
+                    rr->compile[cname] = 1, rr->compile_error[cname] = rr->prepared[cmd];
+                    rr->unprepared.insert(cname);
+                }
+                regress_prepare();
+                regress_next();
+            });
+        }));
+        return;
+    }
+}
+
+// A configuration compiled, once, before the regression's jobs that run in it.
+void SvFeature::regress_compile(const std::string& config) {
+    const std::shared_ptr<SvUi::Regress> r = ui().reg;
+    const SimConfig& c = *sim_config_find(r->cfgs, config);
+    const FileList fl = sim_config_list(c, r->root, here_io());
+    const std::string dir = build_dir(r->root, c.name);
+    const std::weak_ptr<SvUi::Regress> weak = r;
+    std::shared_ptr<Engine> first = compile_ways(c, fl, r->root, r->flats[c.name], {}, [this, weak, cname = c.name, dir](const std::vector<std::string>& ways) {
+        const std::shared_ptr<SvUi::Regress> made = weak.lock();
+        if (!made || made->stopped) return;
+        if (ways.empty()) {
+            made->compile[cname] = 0;
+            return;
+        }
+        const std::string log = dir + "/compile.log";
+        std::string compile;
+        for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; } > " + shq(log) + " 2>&1";
+        EngineSpec es;
+        es.cwd = made->root;
+        es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && { " + compile + "; }"};
+        made->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
+            // (its log read here, on the engine's own thread, all of it)
+            const int code = x.started ? x.code : -1;
+            LogVerdict v;
+            if (code != 0) v = judge_log(log, code < 0 ? 127 : code, [&] { return weak.expired(); });
+            tasks_.main_queue().post([this, weak, cname, v = std::move(v), code, err = x.error] {
+                const std::shared_ptr<SvUi::Regress> rr = weak.lock();
+                if (!rr || rr->stopped) return;
+                if (code == 0) {
+                    rr->compile[cname] = 0;
+                } else {
+                    rr->compile[cname] = 1;
+                    rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
+                }
+                regress_next();
+            });
+        }));
+    });
+    if (first) r->compilers.push_back(std::move(first));
 }
 
 // The jobs going on topped up to the workers, once their configurations are compiled; the end said.
@@ -643,7 +703,7 @@ void SvFeature::regress_next() {
         RegressJob& j = r.run.jobs[i];
         if (r.compile[j.config] == 1) {
             j.state = JobState::kFailed;
-            j.error = "the compile failed: " + r.compile_error[j.config];
+            j.error = (r.unprepared.contains(j.config) ? "what comes before the compile failed: " : "the compile failed: ") + r.compile_error[j.config];
             j.cause = regress_cause(r.compile_error[j.config]);
             j.log = build_dir(r.root, j.config) + "/compile.log";
             continue;

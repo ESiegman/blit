@@ -14,7 +14,7 @@ On this page:
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
-- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Custom instructions](#custom-instructions) · [Interrupt latency](#interrupt-latency) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
+- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) ([firmware built first](#firmware-built-before-a-run)) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Custom instructions](#custom-instructions) · [Interrupt latency](#interrupt-latency) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
 
@@ -1629,6 +1629,38 @@ section of the evaluation loop (the first thousand evaluations, so that
 the records cost little). It needs gprof and Verilator's own
 `verilator_profcfunc` and `verilator_gantt`. A configuration with a
 command of its own is not profiled. (Tested with Verilator 5.032.)
+
+#### Firmware built before a run
+
+For a processor in the design, a configuration builds its firmware and
+makes the file that the design's `$readmemh` reads:
+
+```json
+{ "name": "soc", "simulator": "verilator", "filelists": ["rtl.f"], "top": "soc_tb",
+  "prepare": "make -C fw",
+  "images": [ { "elf": "fw/build/fw.elf", "to": "sim/fw.hex", "width": 32, "base": "0x80000000", "words": 16384 } ] }
+```
+
+- `prepare`: a shell command, run in the project's folder.
+- `images`: the programs then made into memory files, a word a line. `elf`
+  is the program and `to` the file to write, both from the project's folder.
+  `width` is the bits of a word (32 if left out; whole bytes), in the
+  program's own byte order. `base` is the address that the memory's first
+  word has. `words` is how many words the memory has, and the rest of them
+  are 0. Without `base` and `words`, the file starts where a memory that
+  holds the program would, and is as long as the program needs. A program
+  that does not fit is refused, with its addresses.
+
+Both come before the design is compiled, for "Run the simulation…", a job
+run again, a profile, a run with checkpoints and the debugger. A regression
+runs them once for each configuration, one after another, before its jobs;
+two configurations with the same ones share them. If either fails, nothing
+is compiled or run, and its output says why. A file that comes out the same
+is not written again. `$readmemh` looks from the project's folder, except
+in Vivado's xsim, which runs in `.blit/sim/NAME`: give it a whole path.
+
+`blit --memory-image fw/build/fw.elf sim/fw.hex --width 32 --base 0x80000000 --words 16384`
+does the same in a terminal or a Makefile.
 
 ### Debug RTL line by line
 

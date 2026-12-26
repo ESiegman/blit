@@ -1900,6 +1900,11 @@ folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
 macOS; on Linux the file manager's own way of showing a file in its
 folder, else the folder opened), each with its key. "Reveal in the file
 manager" (`\ fr`) in the command search does it for the file in front.
+**Open with the system's app** (also `\ f>`, for the file in front) opens a
+file on this machine with the program the system has for its kind: a Word
+document, a spreadsheet, a video. blit offers it too when you type in a
+binary file. A file that is a program, or that starts or installs one, is
+asked about first.
 A new name is typed right in the tree: Enter keeps it, Esc gives up. One
 with a path (`../lib/shape.hpp`) moves the file there.
 

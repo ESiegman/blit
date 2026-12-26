@@ -23,9 +23,11 @@ program a real one would build, and that program writes the output the
 test chose for its arguments (a test's name and a seed each their own).
 """
 
+import json
 import os
 import re
 import shutil
+import struct
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -178,6 +180,74 @@ tests:
   - name: stress
     plusargs: [+BURST=4]
 """
+
+
+def firmware(t, v="", prepare="sh fw/build.sh"):
+    """Both configurations built with a firmware's file: its "build" (each noted in fw/built) copies the ELF of what fw/words says."""
+    configs(t, "v")
+    p = t.path("p/.blit/sim.json")
+    with open(p) as f:
+        c = json.load(f)
+    for one in c["configs"]:
+        one.update(prepare=prepare, images=[{"elf": "fw/fw.elf", "to": "sim/fw.hex", "words": 4}])
+    c["configs"][1].update(simulator="verilator", filelists=["rtl.f", "tb/tb.f"], top="tb", bin=t.path("bin"))
+    t.write("p/.blit/sim.json", json.dumps(c))
+    t.write("p/fw/build.sh", "echo built >>fw/built\necho 'fw: compiling'\ncp fw/new.elf fw/fw.elf\n")
+    t.write("fake/verilator.files", "%s .blit/sim/v/obj_dir/Vtb\n%s .blit/sim/rtl/obj_dir/Vtb\nsim/fw.hex seen.hex\n" % ((t.path("bin", "Vtb"),) * 2))
+    elf(t, [0x00A00513, 0x00000073])
+
+
+def elf(t, words):
+    code = b"".join(struct.pack("<I", w) for w in words)
+    with open(t.path("p/fw/new.elf"), "wb") as f:  # (a small RISC-V program's, loaded at 0x80000000)
+        f.write(struct.pack("<4sBBB9xHHIIIIIHHHHHH", b"\x7fELF", 1, 1, 1, 2, 243, 1, 0x80000000, 52, 0, 0, 52, 32, 1, 40, 0, 0) + struct.pack("<8I", 1, 84, 0x80000000, 0x80000000, len(code), len(code), 5, 4) + code)
+
+
+def text_of(t, path):
+    try:
+        with open(t.path(path)) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def test_firmware_made_before_a_run(t):
+    # sim.json's "prepare" and "images": the firmware built and made into the
+    # file $readmemh reads, before the design is compiled (the stand-in
+    # compiler keeps the file as it found it, in seen.hex).
+    setup(t)
+    design(t)
+    firmware(t)
+    t.write("fake/Vtb.out", sample(t, "ok", "- tb.sv:9: Verilog $finish\n") + "\n")
+    go = "command:Run the simulation…;frame;key:return;buildwait;frame"
+    run(t, go)
+    t.check("made, and there for the compile", text_of(t, "p/seen.hex"), "00a00513\n00000073\n00000000\n00000000\n")
+    log = text_of(t, "p/.blit/sim/v/last.log")
+    t.check("in the run's log, in order", re.findall(r"fw: compiling|sim/fw.hex: 4 words of 32 bits, from 0x80000000|finish", log), ["fw: compiling", "sim/fw.hex: 4 words of 32 bits, from 0x80000000", "finish"])
+    elf(t, [0x00100513])
+    run(t, go)
+    t.check("changed: made again", text_of(t, "p/seen.hex"), "00100513\n00000000\n00000000\n00000000\n")
+    t.write("p/fw/build.sh", "echo 'fw/main.c:3:1: error: expected ;'\nexit 2\n")
+    os.remove(t.path("p/seen.hex"))
+    run(t, go)
+    t.check("a build that fails: nothing compiled or run", (text_of(t, "p/seen.hex"), text_of(t, "p/.blit/sim/v/last.log"), text_of(t, "p/.blit/sim/v/last.status")), (None, "fw/main.c:3:1: error: expected ;\n", "2\n"))
+
+
+def test_firmware_made_once_for_a_regression(t):
+    setup(t)
+    design(t)
+    firmware(t)
+    regress_samples(t)
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [5, 6]\nconfigs: [v, rtl]\n")
+    go = "command:Run a regression…;frame;key:return;svwait;frame;svdump"
+    got = run(t, go)
+    t.check("all passed", "4 jobs: 4 passed, 0 failed" in got[-1] or got[-1], True)
+    t.check("built once, for both configurations", (text_of(t, "p/fw/built"), text_of(t, "p/seen.hex")), ("built\n", "00a00513\n00000073\n00000000\n00000000\n"))
+    os.remove(t.path("p/seen.hex"))
+    t.write("p/fw/build.sh", "echo built >>fw/built\necho 'Error: no compiler for the firmware'\nexit 2\n")
+    got = run(t, go)
+    t.check("one that fails: every job says why", (got[-1].count("what comes before the compile failed: Error: no compiler for the firmware"), "0 passed, 4 failed" in got[-1]), (4, True))
+    t.check("tried once, nothing compiled", (text_of(t, "p/fw/built"), text_of(t, "p/seen.hex")), ("built\nbuilt\n", None))
 
 
 def regress_samples(t):

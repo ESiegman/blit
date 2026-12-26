@@ -761,6 +761,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)
 - `mdtable.cpp`: The Markdown table at the cursor, edited by rows and columns (tableedit.hpp).
 - `memchart.cpp, memchart.hpp`: rocprof-compute's memory chart (report block 3), drawn from its layout
+- `memimage.cpp, memimage.hpp`: blit --memory-image ELF FILE
 - `memmap.cpp, memmap.hpp`: A chip's memory map as text (a .memmap file)
 - `memmapdraw.cpp`: A memory map drawn (memmap.hpp has the map, diagram.hpp the drawing)
 - `memmapld.cpp`: An existing GNU ld script read as a memory map (memmap.hpp)

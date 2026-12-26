@@ -103,7 +103,7 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """portrows probes flash boards boarddebug rtt svd boardsvd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
-        bram memtext rawdisasm custominsn custominsnsets insnheader insnuse
+        bram memimage memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
         embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",
     # A program, library, object file, archive, firmware image or linker map

@@ -4065,7 +4065,8 @@ bool App::vendor_refuse(Doc& d) {
         said_ns = now_ns();
         const std::string name = d.ed.path.substr(d.ed.path.rfind('/') + 1);
         if (d.vendored == "binary")
-            notify(name + " looks binary (it has NUL bytes): not changed here. \"Open the file as hex\" changes its bytes; \"Allow editing this vendored file\" lets you type in it as text", 1);
+            notify_act(name + " looks binary (it has NUL bytes): not changed here. \"Open the file as hex\" changes its bytes; \"Allow editing this vendored file\" lets you type in it as text", 1,
+                       "Open with the system's app", [this, path = d.ed.path] { open_with_system(path); });
         else
             notify(name + (d.vendored == "generated" ? " says it was generated" : " is vendored code (" + d.vendored + ")") +
                        ": not changed here. \"Allow editing this vendored file\" lets you change it", 1);

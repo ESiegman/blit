@@ -1761,7 +1761,7 @@ if(BLIT_DEV)
   add_test(NAME pcap COMMAND blit_pcap_test ${CMAKE_SOURCE_DIR}/tests/captures)
   # Memory files as words, a program's ELF as words, and the ELF they are
   # disassembled from (tests/memtext_test.cpp).
-  add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
+  add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memimage.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
   target_link_libraries(blit_memtext_test PRIVATE blit_core)
   add_test(NAME memtext COMMAND blit_memtext_test)
   # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).

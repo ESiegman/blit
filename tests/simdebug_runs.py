@@ -194,6 +194,21 @@ def refused(r):
     r.has("and it is said", d.said, "no stops in counter.sv: its simulator would not compile it with blit's stops in it")
 
 
+def prepared(r):
+    """What the configuration has come before a run is, before the design is compiled."""
+    r.dap.body("configurationDone")
+    r.eq("run to its end", r.dap.stop(), None)
+    r.has("said", r.dap.said, "firmware made")
+    r.eq("before the compile", os.path.exists(r.path("made")), True)
+
+
+def unprepared(r):
+    r.dap.body("configurationDone")
+    r.eq("ended", r.dap.stop(), None)
+    r.has("why", r.dap.said, "no compiler")
+    r.has("and said", r.dap.said, "what comes before the simulation failed")
+
+
 def broken(r):
     r.dap.body("configurationDone")
     r.eq("ended", r.dap.stop(), None)
@@ -232,6 +247,8 @@ def main():
             runs["icarus"] = (verilog, "icarus", SV, {})
             runs["endless"] = (endless, "icarus", SV, dict(change={"counter_tb.sv": ("$finish;", "")}))
             runs["refused"] = (refused, "icarus", SV, dict(env={"PATH": bins + ":" + path}))
+            runs["prepared"] = (prepared, "icarus", SV, dict(prepare="echo firmware made; touch made"))
+            runs["unprepared"] = (unprepared, "icarus", SV, dict(prepare="echo no compiler; exit 2"))
             runs["broken"] = (broken, "icarus", SV, dict(change={"counter.sv": ("state_t state;", "state_t state")}))
         if here["verilator"]:
             runs["verilator"] = (verilog, "verilator", SV, {})

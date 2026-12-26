@@ -400,6 +400,20 @@ bool mem_from_elf(const Elf& elf, u32 bits, size_t count, std::optional<u64> bas
     return true;
 }
 
+bool mem_whole_elf(const Elf& elf, u32 bits, std::optional<u64> base, MemProgram* out, std::string* why) {
+    const u64 bytes = std::max(1u, bits / 8);
+    u64 low = ~u64{0}, end = 0;
+    for (const auto& [at, data] : loads_of(elf)) low = std::min(low, at), end = std::max(end, at + data.size());
+    // (What is not there, or not in words of whole bytes, mem_from_elf says.)
+    if (!end) return mem_from_elf(elf, bits, 1, base, out, why);
+    if (!base && end - low <= kMemMostWords * bytes) base = mem_base(elf, end - low);
+    const u64 from = base.value_or(low);
+    const u64 count = end > from ? (end - from + bytes - 1) / bytes : 1;
+    if (count > kMemMostWords)
+        return *why = std::format("it loads bytes from 0x{:x} to 0x{:x}, too far apart for one memory: say where the memory starts and how many words it has", low, end - 1), false;
+    return mem_from_elf(elf, bits, static_cast<size_t>(count), from, out, why);
+}
+
 std::vector<std::pair<u64, std::string>> mem_runs(const MemText& m, u64 base, bool little) {
     std::vector<std::pair<u64, std::string>> out;
     const u64 each = m.bytes();

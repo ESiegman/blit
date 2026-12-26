@@ -188,6 +188,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
     cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
+    cmd("f>", "open with system's app", "Open with the system's app");
     group("f:", "path and name");
     cmd("f:p", "copy path", "Copy the file's path");
     cmd("f:r", "copy path in project", "Copy the file's path in the project");

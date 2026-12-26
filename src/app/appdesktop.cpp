@@ -56,6 +56,7 @@
 #include "gpu_pick.hpp"
 #include "git.hpp"
 #include "strutil.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "lsp.hpp"
@@ -68,6 +69,7 @@
 #include "termtabs.hpp"
 #include "threadstart.hpp"
 #include "toolchains.hpp"
+#include "treehost.hpp"
 #include "uri.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
@@ -664,6 +666,54 @@ void App::reveal_in_file_manager(const std::string& path) {
 #endif
 }
 
+namespace {
+
+// Whether opening a file runs it: a program (its rights and its first bytes
+// say so), or a kind of file that starts one or installs one.
+bool opens_as_program(const std::string& path) {
+    const std::string name = str_lower(base_name(path));
+    for (const std::string_view end : {".app", ".appimage", ".bat", ".cmd", ".com", ".command", ".deb", ".desktop", ".dmg", ".exe", ".flatpakref", ".jar", ".jnlp", ".lnk", ".mpkg", ".msi", ".pkg",
+                                       ".ps1", ".rpm", ".run", ".scpt", ".scr", ".terminal", ".tool", ".vbs", ".webloc", ".workflow"})
+        if (name.ends_with(end)) return true;
+    if (!is_program(path)) return false;
+    std::string head;
+    if (!fs_read(path, &head, 4)) return false;
+    return head.starts_with("#!") || head.starts_with("MZ") || head == "\x7f" "ELF" || head == "\xCA\xFE\xBA\xBE" || head == "\xCF\xFA\xED\xFE" || head == "\xCE\xFA\xED\xFE";
+}
+
+}  // namespace
+
+// "Open with the system's app": a document, a video or a picture that blit
+// has no view for, in the program the desktop opens its kind with (macOS's
+// open, elsewhere xdg-open), as it is on disk.
+void App::open_with_system(const std::string& path) {
+    if (path.empty()) return notify("The tab in front has no file to open with the system's app", 1);
+    if (tree_address(path)) return notify("That file is inside an image or a commit: save a copy on this machine first, and open that with the system's app", 1);
+    if (is_remote(path)) return notify("That is on another machine: save a copy on this machine first, and open that with the system's app", 1);
+    const std::string full = full_path(path), name(base_name(full));
+    if (!fs_kind(full)) return notify("No file " + full, 1);
+    if (opens_as_program(full) && !confirm("Open " + name + " with the system's app?\n\nIt is a program, or a file that starts one: opening it may run it.", "Open it", "Cancel", false)) return;
+    if (const char* e = std::getenv("BLIT_NO_OPEN"); !win_ || (e && *e && std::strcmp(e, "0") != 0)) {  // (as reveal_in_file_manager: no program is started)
+        std::fprintf(stderr, "opens with the system's app: %s\n", full.c_str());
+        return;
+    }
+    // (A session of its own: some openers stay as long as the program they started, which outlives blit.)
+    thread_start([full, name, main = main_.handle(), this] {
+        ProcessSpec spec;
+#if defined(__APPLE__)
+        spec.argv = {"open", full};
+#else
+        spec.argv = {"xdg-open", full};
+#endif
+        spec.out = Stdio::kNull, spec.session = true;
+        const int status = process_run(spec, nullptr, 0);
+        if (status == 0) return;
+        main.post([this, name, status, opener = spec.argv[0]] {
+            notify(status == kProcessFailed ? name + " was not opened: " + opener + " could not be started" : "The system has no app that opens " + name + " (\"Reveal in the file manager\" shows it there)", 1);
+        });
+    }).detach();
+}
+
 // ---------------------------------------------------------------- asking, and files changed on disk
 
 // Whether saying yes loses something that cannot be had back (a change
@@ -959,6 +1009,7 @@ void App::open_link_outside(const std::string& url) {
 
 BLIT_COMMANDS(Desktop, 550) {
     cmds.own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->file()); });
+    cmds.own("Open with the system's app", {}, [this] { open_with_system(pane_->doc->hex ? file_of(*pane_->doc) : pane_->doc->file()); });
     cmds.own("Compare with disk", {}, [this] { disk_compare(); });
     cmds.own("Revert to disk", {}, [this] { disk_revert(); });
     cmds.own("Review the recovered text", {}, [this] { recovery().review(); });

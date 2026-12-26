@@ -78,6 +78,19 @@ def test_a_restart(t):
         t.check("the page says " + what, text in page, True)
 
 
+def test_what_comes_before(t):
+    # sim.json's "prepare": before the design is built, each time; failing, nothing runs.
+    config = {"configs": [{**CONFIG["configs"][0], "prepare": "echo made >>made"}]}
+    p = project(t, config)
+    out = run(t, p, RUN)
+    with open(p + "/made") as f:
+        t.check("run before", (f.read(), said(out)), ("made\n", ["count: 3 checkpoints, to 90 ns"]))
+    config["configs"][0]["prepare"] = "exit 3"
+    p = project(t, config)
+    out = run(t, p, RUN)
+    t.check("failed: no simulation", ("checkpoints, to" in " ".join(said(out)), os.path.exists(p + "/.blit/checkpoints/count/waves.vcd")), (False, False))
+
+
 def test_a_check(t):
     p = project(t)
     run(t, p, RUN)
