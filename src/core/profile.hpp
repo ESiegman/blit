@@ -244,14 +244,16 @@ std::string perf_line_key(std::string_view module, u64 offset);
 // not where a program or a thread starts): perf's frame-pointer walk
 // through code built without them.
 bool stacks_cut(const Profile& p);
-// (names: what atos said of the frames xctrace could not name, by address.)
+// (names: what atos said of the frames xctrace could not name, by address.
+// by_shell: a shell was started, which became the program: its own first
+// milliseconds are left out.)
 struct XctraceName {
     std::string name;
     std::string file;  // (only where atos gave a whole path)
     u32 line = 0;
 };
 bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err,
-                   const std::unordered_map<u64, XctraceName>* names = nullptr, std::stop_token stop = {});
+                   const std::unordered_map<u64, XctraceName>* names = nullptr, std::stop_token stop = {}, bool by_shell = false);
 // The frames xctrace's export could not name ("<deduplicated_symbol>": the
 // linker folded identical functions into one, and the trace kept no name
 // for it), by binary: its path, where it was loaded, their addresses; for

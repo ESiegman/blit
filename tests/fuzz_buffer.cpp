@@ -5977,6 +5977,28 @@ void profile_test() {
         check(find(p, "twice(int)") && find(p, "<deduplicated_symbol>") && find(p, "main"), "xctrace: a frame atos named takes its name, one it did not keep xctrace's");
         check(blit::is_recording("/a/x.trace/", "") && blit::is_recording("/a/perf.data", "PERFILE2") && !blit::is_recording("/a/x.json", "{"), "a recording: a .trace, a perf.data");
     }
+    // A program given its input file by a shell that becomes it: the shell's
+    // threads (two: a Mac's /bin/sh starts the shell chosen) are not the
+    // program's, and a script's own shell after them is.
+    {
+        const auto row = [](int ms, const std::string& thread, const std::string& frame) {
+            return "<row><sample-time id=\"" + std::to_string(1000 + ms) + "\">" + std::to_string(ms * 1000000ll) + "</sample-time>" + thread + "<weight id=\"" + std::to_string(5000 + ms) +
+                   "\">1000000</weight><tagged-backtrace id=\"" + std::to_string(9000 + ms) + "\"><frame id=\"" + std::to_string(20000 + ms) + "\" name=\"" + frame +
+                   "\" addr=\"0x10\"/></tagged-backtrace></row>";
+        };
+        const auto thread = [](const std::string& id, const std::string& name) { return "<thread id=\"" + id + "\" fmt=\"" + name + " (0x" + id + ") (sh, pid: 7)\"/>"; };
+        const std::string xml = "<trace-query-result><node><schema name=\"time-profile\"></schema>" + row(600, thread("1", "sh"), "dyld") + row(601, "<thread ref=\"1\"/>", "dyld") +
+                                row(603, thread("2", "sh"), "bash") + row(610, thread("3", "sh"), "script") + row(700, thread("4", "Main Thread"), "work") + row(800, "<thread ref=\"4\"/>", "work") +
+                                "</node></trace-query-result>";
+        for (const bool by_shell : {false, true}) {
+            blit::Profile p;
+            std::string err;
+            check(blit::parse_xctrace(xml, "", &p, &err, nullptr, {}, by_shell), "xctrace, by a shell: parsed (" + err + ")");
+            p.finish();
+            check(p.samples == (by_shell ? 3u : 6u) && p.threads == (by_shell ? 2u : 4u) && find(p, "script") && find(p, "work") && !find(p, "dyld") == by_shell && !find(p, "bash") == by_shell,
+                  std::string("xctrace: the shell that became the program ") + (by_shell ? "left out" : "kept where none was started"));
+        }
+    }
     // What each instruction cost: perf's symoff (where in the function the
     // sample was) kept by function and kept in a profile's file; objdump's
     // disassembly with each instruction's share; nm's place of a symbol;
