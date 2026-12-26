@@ -22,6 +22,8 @@
 #include "apppr.hpp"
 #include "apppytools.hpp"
 #include "appgitclone.hpp"
+#include "appgitmail.hpp"
+#include "appgitremotes.hpp"
 #include "apprangediff.hpp"
 #include "appsecrets.hpp"
 #include "appconfigsync.hpp"
@@ -37,6 +39,13 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().list();
     });
+    cmds.own("Git: Closed issues\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issues().list(true);
+    });
+    cmds.own("Git: Open an issue by number\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issues().open_number();
+    });
+    cmds.own("Git: Open the issue in the browser", {}, [this] { issues().tell("browse"); });
     cmds.own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issues().tell("comment"); });
     cmds.own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issues().tell("close"); });
     cmds.own("Git: Open the issue again", {}, [this] { issues().tell("reopen"); });
@@ -45,6 +54,7 @@ BLIT_COMMANDS(Git, 3000) {
     });
     cmds.own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { prs().create(); });
     cmds.own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { prs().tell("comment"); });
+    cmds.own("Git: Open the pull request in the browser", {}, [this] { prs().tell("browse"); });
     cmds.own("Git: Approve the pull request", {}, [this] { prs().tell("approve"); });
     cmds.own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { prs().tell("request-changes"); });
     cmds.own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { prs().tell("merge"); });
@@ -90,6 +100,12 @@ BLIT_COMMANDS(Git, 3000) {
     });
     cmds.git_action("Git: Skip the commit the rebase stopped at", "skipcommit");
     cmds.own("Git: Clone a repository\xE2\x80\xA6", {}, [this] { git_clone().ask(); });
+    cmds.own("Git: Remotes\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_remotes().list();
+    });
+    cmds.own("Git: Add a remote\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_remotes().add();
+    });
     cmds.git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     cmds.git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     cmds.own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
@@ -205,7 +221,10 @@ BLIT_COMMANDS(Git, 3000) {
         if (Commands::git_ready(*this)) range_diff().pick();
     });
     cmds.own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
-        if (Commands::git_ready(*this)) git_more().patches_out();
+        if (Commands::git_ready(*this)) git_more().patches_out([this](const std::string& root, const std::string& dir, std::vector<std::string> files) { git_mail().send(root, dir, std::move(files)); });
+    });
+    cmds.own("Git: Send patches by mail\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_mail().pick();
     });
     cmds.own("Git: Apply a patch or a mailbox\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().patches_in();
@@ -264,6 +283,9 @@ BLIT_COMMANDS(Ci, 3100) {
     cmds.own("Run the CI run's failed jobs again", {}, [this] { ci().rerun(false); });
     cmds.own("CI: Cancel the run", {}, [this] { ci().rerun(true); });
     cmds.renamed("Cancel the CI run", "CI: Cancel the run");
+    cmds.own("CI: Open the run in the browser", {}, [this] {
+        if (!gitlab().browse()) ci().browse();  // (a GitLab pipeline's tab, or a run's)
+    });
     cmds.own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
     cmds.own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_actions().run_job(); });
     cmds.own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });

@@ -821,6 +821,14 @@ are show.
 | Git: Send the pending review… | `\gGs` |  |  | Sends the comments kept for the review, with a verdict. |
 | Run the CI run's failed jobs again | `\gGR` |  |  | Runs the jobs that failed in the CI run again. |
 | CI: Cancel the run | `\gGX` |  |  | Stops the CI run in front. |
+| Git: Closed issues… | `\gGI` |  |  | Lists the repository's closed GitHub issues, the most lately changed first; choosing one opens it in a tab. |
+| Git: Open an issue by number… | `\gG#` |  |  | Asks for a GitHub issue's number and opens the issue in a tab, open or closed. |
+| Git: Open the pull request in the browser | `\gGb` |  |  | Opens the page of the pull request in front, or else of the branch's own, in the browser. |
+| Git: Open the issue in the browser | `\gGB` |  |  | Opens the page of the issue in front in the browser. |
+| CI: Open the run in the browser | `\gGu` |  |  | Opens the page of the CI run in front, or of the GitLab pipeline, in the browser. |
+| Git: Remotes… | `\gGO` |  |  | Lists the repository's remotes and their addresses, to fetch, change, rename or remove one, or add another. |
+| Git: Add a remote… | `\gGA` |  |  | Asks for a remote's name and its address, and adds it to the repository. |
+| Git: Send patches by mail… | `\gGe` |  |  | Sends the patches in a folder with `git send-email`: it asks who to, and shows who would get them before anything goes. |
 
 ### `\c`: Code
 

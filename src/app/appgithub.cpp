@@ -65,7 +65,7 @@ void GitHubServer::tell(std::vector<std::string> args, Done done) {
 }
 
 void GitHubServer::pr_list(Got<std::vector<PrInfo>> got) {
-    run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision"},
+    run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url"},
         [got = std::move(got)](int code, const std::string& out, const std::string& err) { got(fault(code, out, err), pr_list_read(out)); });
 }
 
@@ -153,7 +153,7 @@ void GitHubServer::ci_runs(const std::string& branch, int most, Got<std::vector<
 }
 
 void GitHubServer::ci_run(i64 id, Got<CiRunView> got) {
-    run({"run", "view", std::to_string(id), "--json", "jobs,displayTitle,status,conclusion,headBranch,headSha,event"}, [got = std::move(got)](int code, const std::string& out, const std::string& err) {
+    run({"run", "view", std::to_string(id), "--json", "jobs,displayTitle,status,conclusion,headBranch,headSha,event,url"}, [got = std::move(got)](int code, const std::string& out, const std::string& err) {
         CiRunView v;
         ForgeFault f = fault(code, out, err);
         if (f.ok() && !ci_run_read(out, &v)) f = kUnread;

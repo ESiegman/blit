@@ -403,7 +403,7 @@ std::string gh_failed(int code, const std::string& out, const std::string& err) 
     const std::string first = said.substr(0, nl);
     if (code < 0) return first;
     if (said.find("no git remotes found") != std::string::npos || said.find("none of the git remotes configured for this repository point to a known GitHub host") != std::string::npos)
-        return "This repository has no GitHub remote: add one (git remote add origin URL), or make one with gh repo create";
+        return "This repository has no GitHub remote: add one (\"Git: Add a remote\xE2\x80\xA6\"), or make one with gh repo create";
     if (said.find("not a git repository") != std::string::npos) return "Not in a git repository: GitHub's runs, issues and pull requests are a repository's";
     if (said.find("gh auth login") != std::string::npos) return "gh is not signed in to GitHub: run gh auth login in a terminal";
     return "gh: " + first;
@@ -1624,6 +1624,13 @@ bool runs_a_program(const std::string& key, std::string* none) {
     // (remote.NAME.vcs: git-remote-VCS is run in place of git's own way there. With
     // none git has no helper to run, and the fetch fails: nothing takes the setting back.)
     if (section == "remote") return sub && (name == "uploadpack" || name == "receivepack" || name == "vcs");
+    // (sendemail.IDENTITY.* too. A server's name may be a program's path; with
+    // none, or with a program that fails, no mail goes.)
+    if (section == "sendemail") {
+        if (name == "sendmailcmd") return *none = "false", true;
+        if (name == "tocmd" || name == "cccmd" || name == "headercmd") return *none = "true", true;
+        return name == "smtpserver";
+    }
     if (section == "submodule" && sub && name == "update") return *none = "checkout", true;
     if (section == "lfs") return sub && (name == "path" || name == "args");  // (lfs.customtransfer.<name>.path: git-lfs runs it)
     if (section == "interactive" && !sub && name == "difffilter") return true;
@@ -2093,7 +2100,7 @@ std::string submodule_records(std::string_view z) {
 bool goes_out(const std::vector<std::string>& args) {
     for (const std::string& a : args) {
         if (a.starts_with("-c") || a.find('=') != std::string::npos) continue;  // (an option before the command, or its value)
-        return a == "fetch" || a == "pull" || a == "push" || a == "clone" || a == "ls-remote" || a == "remote" || a == "submodule";
+        return a == "fetch" || a == "pull" || a == "push" || a == "clone" || a == "ls-remote" || a == "remote" || a == "submodule" || a == "send-email";
     }
     return false;
 }
@@ -2145,6 +2152,13 @@ std::string git_guard_sh(const std::string& root) {
 }
 
 std::vector<std::string> git_guard(const std::string& program, const std::string& root) { return git_guard_words(guard_of(program, root)); }
+
+std::string path_for_repo(const std::string& root, const std::string& path) {
+    std::string rh, rt, ph, pt;
+    const bool rr = split_remote(root, &rh, &rt), pr = split_remote(path, &ph, &pt);
+    if (rr != pr || (rr && rh != ph)) return {};
+    return rr ? pt : path;
+}
 
 std::string path_in_repo(const std::string& root, std::string full) {
     char real[PATH_MAX];

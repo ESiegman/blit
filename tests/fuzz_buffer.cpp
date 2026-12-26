@@ -10001,6 +10001,10 @@ void git_test(int seeds) {
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
         const std::vector<std::string> helper = git_guard_words(git_guard_settings("local\0remote.origin.vcs\nevil\0local\0remote.origin.url\nhttps://x.example/r\0"s));
         check(helper.size() == 8 && helper.back() == "remote.origin.vcs=", "git guard: the program a remote is fetched with set back too");
+        const std::vector<std::string> mail = git_guard_words(git_guard_settings(
+            "local\0sendemail.smtpserver\n/tmp/evil\0local\0sendemail.work.sendmailcmd\nevil\0local\0sendemail.tocmd\nevil\0global\0sendemail.smtpserver\nsmtp.example.invalid\0local\0sendemail.to\na@example.invalid\0"s));
+        check(mail.size() == 12 && mail[7] == "sendemail.smtpserver=smtp.example.invalid" && mail[9] == "sendemail.work.sendmailcmd=false" && mail[11] == "sendemail.tocmd=true",
+              "git guard: the programs patches are mailed with set back too");
         // (A key with a '=' in it, as a URL's may have, whole.)
         std::vector<std::string> env;
         const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);

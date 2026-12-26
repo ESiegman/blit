@@ -2474,8 +2474,11 @@ void App::find_accept() {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
                 if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = RemoteFeature::ask_key(a.program, a.host, a.prompt);
-            if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
-            else if (!key.empty() && f.ask_program) remote().ask_kept(key, true);
+            std::string why;
+            const bool kept = !key.empty() && secret_set_soon(key, f.typed, &why);
+            if (!key.empty() && !kept) notify("Not kept in the keychain: " + why, 1);
+            // (One the keychain has not answered yet may be kept all the same.)
+            if (f.ask_program && (kept || (!key.empty() && secret_changing(key)))) remote().ask_kept(key, true);
         }
         Remote::answer(id, &f.typed);
         find_close(true);
@@ -3860,6 +3863,8 @@ std::string App::find_row_notes() {
     }
     return out;
 }
+
+std::string App::find_prompt() const { return find_open_ ? find_->prompt : std::string(); }
 
 std::string App::find_dump() {
     Find& f = *find_;

@@ -312,6 +312,8 @@ class GitFeature;
 class GitMoreFeature;
 class GitAbsorbFeature;
 class GitCloneFeature;
+class GitRemotesFeature;
+class GitMailFeature;
 class RangeDiffFeature;
 class WorksetFeature;
 class UpdateFeature;
@@ -1052,6 +1054,7 @@ private:
     bool find_wheel(const SDL_MouseWheelEvent& w);
     void find_layout(int w, int h, FrameDesc& fd);
     std::string find_dump();
+    std::string find_prompt() const;  // (what the open box asks, "" when it is closed)
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     void find_a11y(std::string* heading, std::string* typed, std::string* chosen) const;  // (a screen reader's: the box's purpose, what is typed, the row chosen)
@@ -2534,6 +2537,8 @@ private:
     GitMoreFeature& git_more();
     GitAbsorbFeature& git_absorb();
     GitCloneFeature& git_clone();
+    GitRemotesFeature& git_remotes();
+    GitMailFeature& git_mail();
     RangeDiffFeature& range_diff();
     WorksetFeature& workset();
     UpdateFeature& updates();

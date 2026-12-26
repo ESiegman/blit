@@ -3,6 +3,10 @@
 // autosquash, patches out and in, a branch deleted, stashes, a rebase onto
 // another branch, and the branch's CI on the status bar: a feature of its own,
 // through the parts of AppCore it takes.
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "bufferaccess.hpp"
 #include "forgeaccess.hpp"
 #include "gitaccess.hpp"
@@ -19,7 +23,10 @@ public:
     void undo();
     void fixup_pick();
     void autosquash();
-    void patches_out();
+    // (mail: the message that says they are saved offers to send them, given
+    // the repository, the folder and the files)
+    using MailPatches = std::function<void(const std::string& root, const std::string& dir, std::vector<std::string> files)>;
+    void patches_out(MailPatches mail);
     void patches_in();
     void abort();
     void branch_delete_pick();
