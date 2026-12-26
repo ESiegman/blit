@@ -1,10 +1,8 @@
 #pragma once
-// Two small pattern matchers, used to evaluate predicates in tree-sitter
-// highlight queries (#lua-match? and #match?), and the Lua one for
-// init.lua's patterns for a build's output (blit.build.matcher). Both
-// search: the pattern may match anywhere in the text unless it is anchored
-// with ^ or $.
-#include <memory>
+// Lua's patterns, for a tree-sitter highlight query's #lua-match? and for
+// init.lua's patterns for a build's output (blit.build.matcher). A search:
+// the pattern may match anywhere in the text unless it is anchored with ^
+// or $. (Regular expressions: core/commonregex.hpp.)
 #include <string>
 #include <string_view>
 
@@ -23,26 +21,5 @@ int lua_find(std::string_view text, std::string_view pattern, std::string_view* 
 // How many captures a pattern has, or -1 and why when it is not one
 // lua_find takes (a ( or [ not closed, a lone % at its end, %b or %f).
 int lua_pattern_check(std::string_view pattern, std::string* why);
-
-// A regular expression in the common subset highlight queries use:
-// alternation, groups, sets, . * + ? {n} {n,m}, anchors, \b \B, \d \w \s
-// and \n \t \r \f \x41. A leading \c (as in Vim) makes it ignore case. An
-// escape it does not know (\1, \p) is no pattern, not the letter. Compile
-// once, search many times.
-class Regex {
-public:
-    explicit Regex(std::string_view pattern);
-    Regex(Regex&&) noexcept;
-    ~Regex();
-    bool ok() const { return ok_; }  // false: the pattern did not parse, and nothing matches
-    bool search(std::string_view text) const;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-    bool ok_ = false;
-};
-
-bool regex_match(std::string_view text, std::string_view pattern);
 
 }  // namespace blit

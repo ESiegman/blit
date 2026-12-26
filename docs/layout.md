@@ -22,7 +22,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
-- `match.cpp, match.hpp`: Two small pattern matchers, used to evaluate predicates in tree-sitter highlight queries (#lua-match? and #match?), and the Lua one for init.lua's patterns f...
+- `match.cpp, match.hpp`: Lua's patterns, for a tree-sitter highlight query's #lua-match? and for init.lua's patterns for a build's output (blit.build.matcher).
 - `paths.cpp, paths.hpp`: Where things are on this machine
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
@@ -102,6 +102,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
+- `commonregex.cpp, commonregex.hpp`: Regular expressions as most tools write them, (a|b)+, for a highlight query's #match?, a log's filter and a task's settings.
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
 - `compiletimes.cpp, compiletimes.hpp`: How long each file took to compile at each commit, kept in the project's state.db (blitstate.hpp's compile_times table) as builds end, and which files take l...
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).

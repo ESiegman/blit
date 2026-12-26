@@ -10,6 +10,7 @@
 // stands, "ext:cpp" (or "ext:cpp,hpp") keeps the files with that extension
 // and "!ext:md" leaves them out. They are the same in every list blit has.
 // A backslash before one makes it a word like any other ("\!word").
+#include <algorithm>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -113,5 +114,41 @@ size_t find_term(std::string_view hay, const FuzzyTerm& term, size_t from = 0);
 // past ASCII too where both cases take as many bytes: what is found is as
 // long as the needle.
 size_t find_text(std::string_view hay, std::string_view needle, bool any_case, size_t from = 0, size_t until = std::string_view::npos);
+
+// The same in a text that lies in pieces (a Buffer, or what has its size(),
+// chunks() and read()): the first place `lit` starts at or after `from` and
+// before `to` that `good` takes, ~0 if there is none. It is looked for where
+// the text lies; only what runs from one piece into the next is copied out.
+// good(piece, base, i): the place is base + i, and piece the text around it
+// that is to hand.
+template <class Text, class Good>
+u64 find_in_pieces(Text& t, std::string_view lit, bool any_case, u64 from, u64 to, Good&& good) {
+    const u64 len = lit.size(), size = t.size();
+    if (len == 0 || size < len) return ~0ull;
+    to = std::min(to, size - len + 1);
+    if (from >= to) return ~0ull;
+    u64 found = ~0ull;
+    // Those that start in `c`, which starts at `base`, before `stop`.
+    const auto look = [&](std::string_view c, u64 base, u64 stop) {
+        const size_t until = static_cast<size_t>(stop - base);
+        for (size_t i = find_text(c, lit, any_case, 0, until); i != std::string_view::npos; i = find_text(c, lit, any_case, i + 1, until))
+            if (good(c, base, i)) return found = base + i, true;
+        return false;
+    };
+    std::string seam;
+    t.chunks(from, [&](std::string_view c, u64 cs) {
+        const u64 ce = cs + c.size();
+        if (c.size() >= len && look(c, cs, std::min(to, ce - len + 1))) return false;
+        // Those that start in this piece and end in a later one.
+        const u64 s0 = std::max(cs, ce + 1 >= len ? ce + 1 - len : 0), s1 = std::min(to, ce);
+        if (len > 1 && s0 < s1) {
+            seam.resize(static_cast<size_t>(std::min(size - s0, s1 - s0 + len - 1)));
+            t.read(s0, seam.data(), seam.size());
+            if (look(seam, s0, s1)) return false;
+        }
+        return ce < to;
+    });
+    return found;
+}
 
 }  // namespace blit
