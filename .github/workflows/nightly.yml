@@ -288,7 +288,9 @@ jobs:
   speed:
     if: github.event.schedule != '41 9 * * 0'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # (Two release builds from nothing, about 50 minutes each, then an hour of
+    # measuring.)
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -425,7 +427,8 @@ jobs:
   # labelled nightly, and each red night after adds to it), so it is seen.
   report:
     needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto, soak, coverage]
-    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    # (A job past its time counts as cancelled, not as failed.)
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -436,7 +439,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          failed=$(printf '%s' "$NEEDS" | python3 -c 'import json,sys; print(", ".join(k for k, v in json.load(sys.stdin).items() if v["result"] == "failure"))')
+          failed=$(printf '%s' "$NEEDS" | python3 -c 'import json,sys; print(", ".join(k for k, v in json.load(sys.stdin).items() if v["result"] in ("failure", "cancelled")))')
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           body="The nightly run of $(date -u +%F) on ${GITHUB_SHA:0:7} failed: $failed. $url"
           gh label create nightly --color B60205 --description "A red night of the nightly workflow" 2>/dev/null || true
