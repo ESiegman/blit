@@ -288,6 +288,7 @@ class Test:
                 "BLIT_SYSTEM_INIT": "",  # (no system-wide init.lua: not /etc/xdg/blit's, if this machine has one)
                 "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/core/fsio.cpp's project_state, state())
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
+                "BLIT_VIVADO_HOMES": self.path("no-xilinx"),  # (never the machine's own Vivado and Vitis: the tests that want one make it)
                 "BLIT_DEVDOCS_URL": "file://" + self.path("devdocs"),  # (never devdocs.io: a command the tests run (keys' every_command) fetches nothing)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_SUDO": "/usr/bin/false",  # (Save with sudo asks no one: never the system's administrator prompt, which outlived the run; desktop.py gives its own)

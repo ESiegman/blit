@@ -24,26 +24,28 @@ constexpr std::string_view kJtagCables[] = {"dirtyJtag",       "usb-blaster",   
 // 113-200: each JTAG_BOARD's name, FPGA part and cable), with the names
 // their makers give them. A board is matched on the start of its part, as
 // --detect names the FPGA (src/part.hpp: "xc7a35" for 0x0362D093); of
-// boards with the same FPGA, the first here is the first row.
+// boards with the same FPGA, the first here is the first row. `product` is
+// the number Digilent sells it under (410-183): the serial number its USB
+// chip has starts with it (210183...), which tells it from the others.
 struct FpgaBoard {
-    std::string_view name, title, part, usb;
+    std::string_view name, title, part, usb, product;
 };
 constexpr FpgaBoard kBoards[] = {
-    {"basys3", "Basys 3", "xc7a35tcpg236", "0403:6010"},
-    {"arty_a7_35t", "Arty A7-35T", "xc7a35tcsg324", "0403:6010"},
-    {"cmoda7_35t", "Cmod A7-35T", "xc7a35tcpg236", "0403:6010"},
-    {"cmoda7_15t", "Cmod A7-15T", "xc7a15tcpg236", "0403:6010"},
-    {"nexys_a7_50", "Nexys A7-50T", "xc7a50tcsg324", "0403:6010"},
-    {"arty_a7_100t", "Arty A7-100T", "xc7a100tcsg324", "0403:6010"},
-    {"nexys_a7_100", "Nexys A7-100T", "xc7a100tcsg324", "0403:6010"},
-    {"arty_s7_25", "Arty S7-25", "xc7s25csga324", "0403:6010"},
-    {"arty_s7_50", "Arty S7-50", "xc7s50csga324", "0403:6010"},
-    {"cmod_s7", "Cmod S7", "xc7s25csga225", "0403:6010"},
-    {"arty_z7_10", "Arty Z7-10", "xc7z010clg400", "0403:6010"},
-    {"zybo_z7_10", "Zybo Z7-10", "xc7z010clg400", "0403:6010"},
-    {"arty_z7_20", "Arty Z7-20", "xc7z020clg400", "0403:6010"},
-    {"zybo_z7_20", "Zybo Z7-20", "xc7z020clg400", "0403:6010"},
-    {"zedboard", "ZedBoard", "xc7z020clg484", "0403:6014"},
+    {"basys3", "Basys 3", "xc7a35tcpg236", "0403:6010", "183"},
+    {"arty_a7_35t", "Arty A7-35T", "xc7a35tcsg324", "0403:6010", "319"},
+    {"cmoda7_35t", "Cmod A7-35T", "xc7a35tcpg236", "0403:6010", "328"},
+    {"cmoda7_15t", "Cmod A7-15T", "xc7a15tcpg236", "0403:6010", "328"},
+    {"nexys_a7_50", "Nexys A7-50T", "xc7a50tcsg324", "0403:6010", "292"},
+    {"arty_a7_100t", "Arty A7-100T", "xc7a100tcsg324", "0403:6010", "319"},
+    {"nexys_a7_100", "Nexys A7-100T", "xc7a100tcsg324", "0403:6010", "292"},
+    {"arty_s7_25", "Arty S7-25", "xc7s25csga324", "0403:6010", "352"},
+    {"arty_s7_50", "Arty S7-50", "xc7s50csga324", "0403:6010", "352"},
+    {"cmod_s7", "Cmod S7", "xc7s25csga225", "0403:6010", "376"},
+    {"arty_z7_10", "Arty Z7-10", "xc7z010clg400", "0403:6010", "346"},
+    {"zybo_z7_10", "Zybo Z7-10", "xc7z010clg400", "0403:6010", "351"},
+    {"arty_z7_20", "Arty Z7-20", "xc7z020clg400", "0403:6010", "346"},
+    {"zybo_z7_20", "Zybo Z7-20", "xc7z020clg400", "0403:6010", "351"},
+    {"zedboard", "ZedBoard", "xc7z020clg484", "0403:6014", ""},
 };
 
 std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
@@ -151,10 +153,13 @@ std::vector<ProbeRow> ofl_rows(const std::vector<OflCable>& cables, const std::v
         base.port = same ? same->port : std::string();
         base.host = host;
         bool any = false;
+        const auto its = [&](const FpgaBoard& b, const OflChip& chip) { return b.usb == c.usb && cable.starts_with("digilent") && b.part.starts_with(chip.model); };
+        const auto sold_as = [&](const FpgaBoard& b) { return !b.product.empty() && base.serial.starts_with("210" + std::string(b.product)); };
         for (const OflChip& chip : i < chips.size() ? chips[i] : std::vector<OflChip>{}) {
             bool named = false;
+            const bool known = std::ranges::any_of(kBoards, [&](const FpgaBoard& b) { return its(b, chip) && sold_as(b); });
             for (const FpgaBoard& b : kBoards)
-                if (b.usb == c.usb && cable.starts_with("digilent") && b.part.starts_with(chip.model)) {
+                if (its(b, chip) && (!known || sold_as(b))) {
                     ProbeRow r = base;
                     // (The part to its size, without the package: "xc7a35tcpg236" is an xc7a35t, "xc7z010clg400" an xc7z010.)
                     size_t n = 0;

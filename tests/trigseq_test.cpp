@@ -263,6 +263,15 @@ static void test_vivado() {
           "  elseif (a == 8'h4X) then\n    increment_counter $counter0;\n    goto s;\n  else\n    goto s;\n  endif\nstate t:\n  increment_counter $counter1;\n  trigger;\n");
     check("of what it has", f.uses, "2 of 16 states, 2 of 4 counters");
     check("comparators", f.notes.empty() ? "" : f.notes[0], "a is compared 2 ways: the ILA needs that many comparators for it");
+    {
+        std::vector<TrigSignal> has = kProbes;
+        has[2].comparators = 1;
+        const auto with = [&](const std::string& text) { return written("vivado", text, has); };
+        check("one comparator, two ways", with("state s\n  if a < 12 then trigger\n  if a == 0x4x then trigger"), "a is compared 2 ways, and this ILA has one comparator for it (Number of Comparators in the IP's settings)");
+        check("one way twice", with("state s\n  if a == 1 then goto t\nstate t\n  if a == 1 && ack == 1 then trigger"), "");
+        has[2].comparators = 2;
+        check("two comparators", with("state s\n  if a < 12 then trigger\n  if a == 0x4x then trigger"), "");
+    }
     check("three conditions", no("state s\n  if a == 1 then trigger\n  if a == 2 then trigger\n  if a == 3 then trigger"), "In s: a state has two conditions and an else, not 3 rows");
     check("&& and ||", no("state s\n  if a == 1 && ack == 1 || a == 2 then trigger"), "In s: a condition's comparisons are joined all with && or all with ||");
     check("a counter in a part", no("state s\n  if a == 1 && $n == 1 || a == 2 then trigger"), "In s: a counter is joined to the whole of a condition, not to a part of it");

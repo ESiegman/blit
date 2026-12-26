@@ -1,0 +1,16 @@
+
+****** Vivado v2026.2 (64-bit)
+  **** SW Build 6713330 on Sat Nov 07 07:29:37 UTC 2026
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+
+source build.tcl
+# set part xc7a35tcpg236-1
+# read_verilog top.v
+# synth_design -top top -part $part
+Command: synth_design -top top -part xc7a35tcpg236-1
+Starting synth_design
+12 Infos, 0 Warnings, 0 Critical Warnings and 3 Errors encountered.
+synth_design failed
+ERROR: [Common 17-69] Command failed: ERROR: [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details
+
+INFO: [Common 17-206] Exiting Vivado at Sat Dec 26 17:33:29 2026...

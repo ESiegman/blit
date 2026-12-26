@@ -322,6 +322,7 @@ private:
     bool tool_upper(std::string_view rest, u8 severity);
     bool tool_place(std::string_view text);
     void tool_command(std::string_view text);
+    void tool_script(std::string_view text);  // (vivado's command: the script it sources)
     std::string tool_ld_source(std::string_view where, u32* line);
     // A problem held for the lines under it (its path as written): what
     // they add to it depends on the tool's.
@@ -509,6 +510,7 @@ private:
     double wns_ = 0, tns_ = 0, whs_ = 0;
     u32 failing_ = 0;
     bool vivado_read_ = false;
+    bool routed_ = false;  // ("Estimated Timing Summary", the router's own, before a summary is asked for: wns_, tns_ and whs_ are its)
     bool vivado_over_ = false;  // ("Exiting Vivado" after its last summary)
     bool timing_said_ = false;  // (Vivado's timing not met: said once a run)
     void vivado_timing_said();

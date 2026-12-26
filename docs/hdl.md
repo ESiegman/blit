@@ -127,7 +127,10 @@ at their lines) under three headings:
   `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
   (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
   runs on a worker; a file saved
-  while it runs is linted once it ends. Each line is a problem with
+  while it runs is linted once it ends. AMD's primitives (`BUFG`,
+  `MMCME2_BASE`) and the IP cores in the project (their `.xci`, or the
+  stubs Vivado wrote) are known to Verilator and slang, so a design that
+  uses them is not said to have modules missing. Each line is a problem with
   Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
   waiver files (`.vlt`, Verilator's configuration, in its folder or one
   below) are given to Verilator with the sources.

@@ -187,10 +187,11 @@ void BusRegsFeature::look(std::function<void()> then) {
             ui_->looking = false, ui_->looked_ns = now_ns();
             for (std::function<void()>& t : std::exchange(ui_->then, {})) t();
         };
+        const auto named = [&](const std::string& f) { return std::ranges::any_of(config.maps, [&](const RegMapUse& m) { return f == m.file || f == root + "/" + m.file; }); };
         for (const std::string& f : files) {
             if (stop.stop_requested()) break;
             std::string s;
-            if (fs_read(f, &s, 4096) && reg_file_is(f, s) && fs_read(f, &s, 32u << 20)) texts.push_back({f, std::move(s)});
+            if (fs_read(f, &s, 4096) && reg_file_is(f, s) && fs_read(f, &s, 32u << 20) && (reg_file_has(f, s) || named(f))) texts.push_back({f, std::move(s)});
         }
         auto space = std::make_shared<const RegSpace>(texts, config);
         files.clear();

@@ -82,6 +82,11 @@ static void test_kinds(const std::string& dir) {
           "leds: out@f0000000/32 RW; timer0: load@f0000800/32 RW en@f0000804/32 RW uptime[63:32]@f0000808/32 RO uptime[31:0]@f000080c/32 RO");
     check("LiteX's csr.csv, 8 bits wide, a bank whose name starts with another's", map_of("csr.csv", kCsv),
           "timer0: load[31:24]@82000800/8 RW load[23:16]@82000804/8 RW load[15:8]@82000808/8 RW load[7:0]@8200080c/8 RW; timer0_ext: ev@82001000/8 RO");
+    // (What Vivado 2026.2 writes beside an ILA made from its catalog, cut to its start.)
+    const std::string ila = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<spirit:component xmlns:xilinx=\"http://www.xilinx.com\" xmlns:spirit=\"http://www.spiritconsortium.org/XMLSchema/SPIRIT/1685-2009\">\n"
+                            "  <spirit:vendor>xilinx.com</spirit:vendor>\n  <spirit:library>customized_ip</spirit:library>\n  <spirit:name>ila_0</spirit:name>\n</spirit:component>\n";
+    check("a component with no registers is passed over", std::string(reg_file_is("ip/ila_0/ila_0.xml", ila) ? "a component" : "none") + (reg_file_has("ip/ila_0/ila_0.xml", ila) ? ", registers" : ", no registers"), "a component, no registers");
+    check("the others are not", std::string(reg_file_has("timer.xml", kIpxact) ? "y" : "n") + (reg_file_has("soc.svd", kSvd) ? "y" : "n") + (reg_file_has("csr.csv", kCsv) ? "y" : "n") + (reg_file_has("a.json", "{}") ? "y" : "n"), "yyyn");
     check("another .json is none", map_of("package.json", "{\"name\": \"x\"}"), "not one");
     check("a csr.json that breaks off", map_of("csr.json", "{\"csr_bases\": {"), "why: not JSON at line 1, column 16");
 }

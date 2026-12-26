@@ -197,7 +197,7 @@ void FloorplanFeature::from_vivado() {
     u.asking = true;
     status_.notify(kAsking);
     hdl_tools_.tcl_send("source .blit/floorplan/blit_floorplan.tcl; set ::blit_opened 0; "
-                        "if {[catch {current_design} ::blit_d] || $::blit_d eq {}} {" + open + "}; "
+                        "if {" + std::string(kVivadoNoDesign) + "} {" + open + "}; "
                         "set ::blit_r [catch {blit_floorplan .blit/floorplan/vivado.floorplan} ::blit_e]; "
                         "if {$::blit_opened} {close_design}; if {$::blit_r} {error $::blit_e}; set ::blit_e",
                         [this, dir, root](const TclEvent& e) {

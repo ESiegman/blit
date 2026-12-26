@@ -32,7 +32,8 @@ std::vector<OflChip> ofl_detect(std::string_view out);
 std::vector<std::string> ofl_detect_args(const OflCable& c);
 // The Boards view's rows: for each FPGA found on a cable, the boards
 // openFPGALoader names that have it there (each a row: the Basys 3 and the
-// Cmod A7-35T have the same Artix-7), else the FPGA on its cable; and each
+// Cmod A7-35T have the same Artix-7; but the serial number of a board of
+// Digilent's says which it is), else the FPGA on its cable; and each
 // cable that is not among the probe picker's rows (`native`: their console
 // ports are taken from there).
 std::vector<ProbeRow> ofl_rows(const std::vector<OflCable>& cables, const std::vector<std::vector<OflChip>>& chips, const std::vector<ProbeRow>& native,

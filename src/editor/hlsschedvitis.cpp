@@ -2,7 +2,8 @@
 // leaves for each function in its solution's .autopilot/db, as
 // NAME.verbose.sched.rpt. Its "FSM state operations" list each state's
 // operations: the statement, its C++ line, how far through its cycles it is
-// ([3/4]: three to go of four) and its delay; "FSM state transitions", the
+// ([3/4]: three to go of four; 2026.2 numbers each of those cycles as an
+// operation of its own) and its delay; "FSM state transitions", the
 // ways between states; the loops' own numbers are in its "Loop" table and
 // its list of pipelines. What a statement needs is in its own text (LLVM's:
 // the %names it uses). The run's log says why a loop missed its interval.
@@ -10,6 +11,7 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <utility>
 
 #include "hlsschedule.hpp"
 #include "strutil.hpp"
@@ -99,13 +101,14 @@ u32 ports_of(std::string_view rest) {
 bool read_function(std::string_view text, HlsFunction* f, std::string* version) {
     std::vector<Row> rows;
     std::map<u32, u32> by_id;  // the tool's number of an operation: ours
+    std::map<std::pair<std::string, u32>, std::vector<u32>> open;  // a statement with so many cycles to go: ours, the first to start first
     std::vector<Names> names;
     struct Pipeline {
         u32 ii = 0;
         std::vector<u32> states;
     };
     std::vector<Pipeline> pipelines;
-    enum { kNone, kLoops, kWays, kOps } in = kNone;
+    enum { kNone, kLatency, kLoops, kWays, kOps } in = kNone;
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size());
         const std::string_view line = text.substr(at, nl - at), t = trim(line);
@@ -115,6 +118,8 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
         } else if (t.starts_with("* Version:")) {
             const std::string_view v = trim(t.substr(10));
             *version = std::string(v.substr(0, v.find(" (")));
+        } else if (t.starts_with("+ Latency")) {
+            in = kLatency;
         } else if (t.starts_with("* Loop:")) {
             in = kLoops;
         } else if (t.starts_with("* FSM state transitions")) {
@@ -135,6 +140,8 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
         } else if (const std::vector<std::string_view> c = cells(line); c.size() >= 4 && trim(c[0]) == "ap_clk") {
             f->clock = real(c[1]);
             f->usable = f->clock - real(c[3]);
+        } else if (in == kLatency && c.size() >= 7) {
+            if (const std::string_view low = trim(c[0]), high = trim(c[1]); f->latency.empty() && number(low)) f->latency = std::string(low) + (low == high ? "" : " to " + std::string(high));
         } else if (in == kLoops && c.size() >= 8) {
             Row r;
             std::string_view name = trim(c[0]);
@@ -162,7 +169,7 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
             const std::string_view stage = between(t, " [", "]");
             const size_t slash = stage.find('/');
             if (!state || !id || slash == std::string_view::npos) continue;
-            const u32 left = number(stage);
+            const u32 left = number(stage), of = number(stage.substr(slash + 1));
             const size_t quote = t.find("\"", t.find("--->"));
             // (the statement: to the quote before its place, or before the next arrow; it may have quotes in it)
             size_t end = t.find("--->", quote == std::string_view::npos ? 0 : quote);
@@ -171,8 +178,18 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
             const size_t close = middle.rfind('"');
             if (close == std::string_view::npos) continue;
             const std::string_view rest = t.substr(end + 4);
-            const double delay = real(between(t, " (", "ns)"));
-            const auto [it, fresh] = by_id.try_emplace(id, static_cast<u32>(f->ops.size()));
+            // ("(2.03ns)", or a registered memory's "( I:0.00ns O:1.20ns )": when what it gives is there)
+            std::string_view ns = between(t, " (", "ns");
+            if (const std::string_view io = between(t, " ( I:", " )"); !io.empty()) ns = between(io, "O:", "ns");
+            const double delay = real(ns);
+            const std::string statement(middle.substr(0, close));
+            auto [it, fresh] = by_id.try_emplace(id, static_cast<u32>(f->ops.size()));
+            if (fresh && left < of)
+                if (const auto was = open.find({statement, left + 1}); was != open.end() && !was->second.empty()) {
+                    it->second = was->second.front(), fresh = false;
+                    was->second.erase(was->second.begin());
+                }
+            if (left > 1) open[{statement, left}].push_back(it->second);
             if (!fresh) {  // (its next cycle)
                 HlsOp& o = f->ops[it->second];
                 o.last = std::max(o.last, state - 1), o.first = std::min(o.first, state - 1);
@@ -180,7 +197,7 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
                 continue;
             }
             HlsOp o;
-            o.text = std::string(middle.substr(0, close));
+            o.text = statement;
             place(between(middle.substr(close), "[", "]"), &o.file, &o.line);
             o.kind = std::string(between(rest, "'", "'"));
             const size_t second = rest.find("' '");
@@ -189,6 +206,8 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
             o.delay = delay;
             o.ports = ports_of(rest);
             o.keep = o.kind == "call";
+            // (a call by the function it runs: the tool calls every one of no line "call_ln0")
+            if (const size_t to = o.text.find('@'); o.keep && to != std::string::npos) o.name = o.text.substr(to + 1, o.text.find_first_of(",() ", to) - to - 1);
             names.push_back(names_of(o.text));
             f->ops.push_back(std::move(o));
         }
@@ -277,7 +296,8 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
         for (size_t at = 0; at < f->ops.size(); ++at) {
             const HlsOp& o = f->ops[at];
             if (o.block != l.blocks.front()) continue;
-            if (o.text.find("_ssdm_op_Spec") != std::string::npos || o.text.find("br i1 ") != std::string::npos) break;
+            // (the loop's own marks; an interface's, SpecInterface, come before it)
+            if (o.text.find("_ssdm_op_SpecPipeline") != std::string::npos || o.text.find("_ssdm_op_SpecLoop") != std::string::npos || o.text.find("br i1 ") != std::string::npos) break;
             if (o.text.find("br void ") == std::string::npos) continue;
             for (size_t j = 0; j < at; ++j) f->ops[j].before |= f->ops[j].block == o.block;
             break;
@@ -292,12 +312,27 @@ bool read_function(std::string_view text, HlsFunction* f, std::string* version) 
 // The log's words on the loops: what each asked for, and why it was not met.
 void read_log(std::string_view text, HlsSchedule* s) {
     std::string module;
+    HlsLimit crowd;  // (said before the result that names its loop)
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size());
         const std::string_view t = trim(text.substr(at, nl - at));
         at = nl + 1;
         if (t.find("Implementing module '") != std::string_view::npos) module = std::string(between(t, "Implementing module '", "'"));
         const bool result = t.find("Pipelining result") != std::string_view::npos;
+        if (const size_t due = t.find("due to multiple operations accessing "); t.starts_with("WARNING") && due != std::string_view::npos) {
+            // ("Lower bound of II is 2 due to multiple operations accessing core:RAM:bins_r: operation list {'load' operation 32 bit ('bins_r_load', fir.cpp:31->fir.cpp:39) on array 'bins_r', ...}";
+            // the loop is the next result's)
+            std::string_view what = t.substr(due + 37);
+            const std::string_view list = between(what, "{", "}");
+            what = what.substr(0, std::min(what.find(": operation list"), what.size()));
+            crowd = {};
+            crowd.said = true;
+            size_t n = 0;
+            for (size_t p = list.find("' operation "); p != std::string_view::npos; p = list.find("' operation ", p + 1)) ++n;
+            crowd.text = std::string(what.substr(what.rfind(':') + 1)) + " is used " + (n ? std::to_string(n) + " times" : std::string("more often")) + " in one pass, more than its ports allow (Vitis HLS)";
+            if (const std::string_view first = between(list, "('", ")"); first.find(", ") != std::string_view::npos) place(first.substr(first.find(", ") + 2), &crowd.file, &crowd.line);
+            continue;
+        }
         const size_t why = std::min(t.find("Unable to enforce a carried"), t.find("Unable to schedule"));
         if (!result && why == std::string_view::npos) continue;
         std::string in = module;
@@ -317,6 +352,7 @@ void read_log(std::string_view text, HlsSchedule* s) {
             if (!l) continue;
             if (result) {
                 l->target = number(between(t, "Target II = ", ","));
+                if (!crowd.text.empty()) l->limits.push_back(std::exchange(crowd, {}));
                 continue;
             }
             const std::string_view words = t.substr(why);

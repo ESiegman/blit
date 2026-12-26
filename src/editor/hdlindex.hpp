@@ -114,6 +114,11 @@ HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files);
 // led[3]): of several, one no other instantiates, then the one with the
 // fewest ports besides. Null: no module has any.
 const HdlModule* hdl_module_with_ports(const HdlIndex& ix, const std::set<std::string>& ports);
+// The top of the design that goes on the chip, `said` the project's own (a
+// file list's or the simulation's; "" none): that, but of a testbench (it has
+// no ports) the module it tries, of several the one with the most ports.
+// With none said, the first no other instantiates. "" with no modules.
+std::string hdl_design_top(const HdlIndex& ix, const std::string& said);
 
 // The hierarchy from each top, a line each: its depth (0 a top), the
 // instance's name (a top's own name), its module, where it is.

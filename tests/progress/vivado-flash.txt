@@ -55,7 +55,7 @@ INFO: [Labtools 27-2221] Launch Output:
 
 
 
-INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183BF7C78A
+INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A
 INFO: [Labtools 27-3164] End of startup status: HIGH
 Mfg ID : c2   Memory Type : 20   Memory Capacity : 16   Device ID 1 : 0   Device ID 2 : 0
 Performing Erase Operation...
@@ -68,5 +68,5 @@ program_hw_cfgmem: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:54 . Memory (MB
 INFO: [Labtoolstcl 44-664] Will wait up to 180 seconds for booting to complete.
 INFO: [Labtools 27-32] Done pin status: HIGH
 boot_hw_device: Time (s): cpu = 00:00:00 ; elapsed = 00:00:08 . Memory (MB): peak = 1538.949 ; gain = 0.000 ; free physical = 6597 ; free virtual = 47823
-INFO: [Labtoolstcl 44-464] Closing hw_target localhost:3121/xilinx_tcf/Digilent/210183BF7C78A
+INFO: [Labtoolstcl 44-464] Closing hw_target localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A
 INFO: [Common 17-206] Exiting Vivado at Mon Nov 23 18:01:03 2026...

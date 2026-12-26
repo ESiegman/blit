@@ -66,9 +66,8 @@ activity it was worked out with),
 `report_methodology` and `report_drc` (each rule's ID, severity, what it
 checks and how many times it was broken) and `report_cdc` (the clock
 domain crossings found, by ID and severity). The project template and
-the generated `build.tcl` write all three to `build/`. (The readers were
-written from Vivado 2026.2's documented layout; the test reports are
-written by hand in it, not saved by Vivado.)
+the generated `build.tcl` write all three to `build/`. (Checked against
+Vivado 2026.2's own reports of designs built for a Basys 3.)
 
 The task's row (and the Run button, where it has room) then reads, for
 example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
@@ -167,7 +166,7 @@ and simulation's tops, and its files by their file sets (`$PPRDIR` and
 too). Beside it, it writes `files.f` (the Verilog sources, then the
 simulation's, and `--top`), so the hierarchy, the checks and the
 testbenches find the design; `build.tcl`, the project in non-project mode
-(its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
+(its part, set for its IP and block designs too, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
 to `build/TOP.bit` with the reports the Build tab reads; block designs
 and other files it names but cannot read that way are listed in it as
 comments). To the working folder's `.blit/tasks.json`, which the Build tab
@@ -255,8 +254,8 @@ task's builds.
 
 The last 1,000 builds of a project are kept, on this machine, beside its
 other state. A project on another machine has no trend; its modules are
-shown from the files in it. (The Vivado reader follows the report's
-documented layout. Its test report is written by hand, not saved by Vivado.)
+shown from the files in it. (Tried on Vivado 2026.2's own report; the one
+the tests read is written by hand in its layout.)
 
 ## High-level synthesis (Vitis HLS)
 
@@ -288,8 +287,12 @@ tab, as **Show the HLS report** (`\hvx`) does for the last run:
 - **C/RTL co-simulation**: each RTL simulated, passed or failed, its
   latency and interval (min, average and max) and total cycles.
 
-(Tested with stand-ins for `v++` and `vitis-run` and reports written by
-hand in Vitis HLS's layout, not with Vitis HLS itself.)
+The reports of the versions before 2026 and of 2026.2, laid out anew, are
+both read. A step asked for while a report is still being read runs after it.
+
+(The C simulation, the synthesis and the schedule were tried with Vitis HLS
+2026.2 itself. The co-simulation was not: it needs Vivado's simulator, which a
+Basic licence leaves out. Its reports are written by hand for the tests.)
 
 ### The HLS schedule
 
@@ -334,8 +337,8 @@ long function's loops are diagrams of their own, gone into the same way.
   the right one. A debug build of Bambu also writes `.raw` dumps with the
   exact lines, and where one matches the schedule its lines are used.
 
-(Tested with reports written by hand in the layout each tool's reports
-have; neither Vitis HLS nor Bambu itself has been run.)
+(Tested with Vitis HLS 2026.2's own schedules, and for Bambu with reports
+written by hand in its layout: Bambu itself has not been run.)
 
 ## The Tcl console
 
@@ -402,6 +405,10 @@ path: its slack (in the error colour when it fails; nextpnr's from the
 clock's constraint), a bar of ten cells for how its delay is split (logic
 solid, routing light), its logic levels, where it starts and where it
 ends, and its clock.
+
+Paths no constraint covers (`report_timing_summary -report_unconstrained`:
+their slack is `inf`) come last, under **Not constrained**, the longest
+first, and are not counted as setup's or hold's.
 
 - **Enter** on a path opens its hops under it, and closes them: each its
   delay, the path's time after it, the cell's pin or the net, and what
@@ -560,12 +567,14 @@ blit_netlist build/top.edf
 
 ## The Pins tab
 
-**Show the pins** lists the top module's ports in the Pins tab, a row for
+**Show the pins** lists the top module's ports in the Pins tab (the
+design's top, where a simulation's testbench is what runs), a row for
 each bit (`led[3]`), with what the project's constraint files set for it:
 its pin, I/O standard, bank, drive and slew, and the line that set its pin.
 The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.fdc`,
 `.ldc`, `.cst` and `.qsf` under the working folder, read as their tabs have them when they
-are open: XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
+are open (but an IP core's own, beside its `.xci`, which name the core's
+ports, not the design's): XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
 pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
 Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
 and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
@@ -747,9 +756,9 @@ another its words.
 
 A folder on another machine uses that machine's files and tools.
 (Tried with the real `icebram` and `ecpbram`: the bitstream is byte for
-byte the one that placing with the program from the start gives. Not
-tried yet on a board, nor with a real `updatemem`: the tests have
-stand-ins for it and for the programmers.)
+byte the one that placing with the program from the start gives. And with
+Vivado 2026.2's `updatemem`: a MicroBlaze V's program, put in and loaded
+into a Basys 3, ran. The Lattice ones were not tried on a board.)
 
 ## Memory files as rows
 
@@ -832,7 +841,8 @@ is said, and **R** connects once it is free
 (`-trigger_now`). The capture is written in Vivado's CSV form in the
 `ila` folder of [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`capture-001.csv`, the next number each
 time) and opened in a [wave tab](hdl.md#waves), the cursor at the trigger; the
-captures are listed under the form, newest first, Enter opening one.
+captures are listed under the form, newest first, each with when it was
+made, Enter opening one.
 **p** programs the FPGA with the bitstream (its configuration memory: a
 power cycle brings back what the board's flash has), and **R** connects
 and reads it all again. Vivado's errors are said on the line above the
@@ -907,7 +917,10 @@ that fires anywhere else, the line says where.
   `set_property C_ADV_TRIGGER true [get_debug_cores u_ila_0]` in
   `ila.tcl`. `r` gives it to the ILA and captures as
   [the ILA tab](#the-ila-tab) does; that tab's own `r` goes back to the
-  triggers on its probes.
+  triggers on its probes. A probe can be compared in as many ways as it has
+  comparators (the IP's Number of Comparators, 1 unless set): `== 3` in one
+  state and `rising` in another are two. A sequence with more than the ILA
+  has is not armed, and the tab says which signal.
 - **LiteScope** (LiteX's open analyser) waits for up to 16 matches, one
   after another, with no counters and no way back, so blit writes each
   count as a match of its own. Some sequences do not fit, and the tab says
@@ -933,7 +946,7 @@ on a one-bit output flips it; on a wider one it asks for the value
 (`0x40`, `0b0110`, `8'h40` or decimal), which is set in that radix
 (`OUTPUT_VALUE_RADIX`, `OUTPUT_VALUE`) and committed (`commit_hw_vio`).
 **Show the VIO probes** (`\hvv`) opens the tab with the cursor on them.
-(Tested with a stand-in for Vivado's Tcl, not a board.)
+(Tried on a Basys 3 with Vivado 2026.2.)
 
 ### Block designs
 
@@ -950,8 +963,8 @@ tables (`t`): the blocks with their IP and version, the address map (each master
 its offset and range, by offset) and the nets to more pins (clocks and
 resets), each with its driver and where it goes. An XML block design
 (Vivado before 2017) is said to be one, to open in Vivado and save again.
-(The test design is written by hand in Vivado 2026.2's layout, not saved
-by Vivado.)
+(Tried on a design Vivado 2026.2 saved; the tests' own is written by hand in
+its layout.)
 
 ## A system made from its blocks
 
@@ -1122,7 +1135,8 @@ again. `hw/` is written anew, and your own files are left alone:
 What moved, came or went is said, with **Show** for the whole list, and
 **Undo the last change to files** takes it all back but the bitstream.
 
-Everything was tried in QEMU and with stand-ins for the programming tools,
-not on a board. The handoffs it was tested with were written by hand in the
-layout Vivado and LiteX write, and AMD's `xsdb` and `hw_server` were not run
-for real.
+A MicroBlaze V in a Basys 3 was tried for real, with the `.xsa` Vivado 2026.2
+wrote and its `xsdb` and `hw_server`: the program built with AMD's
+compiler, loaded and debugged. The rest was tried in QEMU and with stand-ins
+for the programming tools: the Zynq and LiteX handoffs of the tests are
+written by hand in the layout Vivado and LiteX write.

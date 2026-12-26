@@ -91,6 +91,7 @@ std::vector<std::string> trig_faults(const TrigSequence& s);
 struct TrigSignal {
     std::string name;  // "u_core/valid", "tb.dut.count[7:0]"
     u32 width = 1;
+    u32 comparators = 0;  // an analyser's probe: how many ways it can be compared at once (0: not known)
 };
 // A signal's name without the range Vivado and the dumps add ("count[7:0]"
 // is count, "gen[1].valid" itself).

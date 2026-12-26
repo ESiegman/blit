@@ -150,7 +150,8 @@ struct Maker {
         rows(f, loop, 0, rows_in(f, loop) > kRows, &lines, &nodes, &later);
         std::string about;
         if (whole) {
-            about = std::to_string(f.cycles) + (f.cycles == 1 ? " cycle" : " cycles");
+            // (what runs for many cycles, a loop's passes or a call, is drawn once)
+            about = std::to_string(f.cycles) + (f.cycles == 1 ? " cycle" : " cycles") + (f.latency.empty() || f.latency == std::to_string(f.cycles) ? "" : " drawn, " + f.latency + " from start to end");
             if (f.clock > 0) about += " \xC2\xB7 clock " + fixed(f.clock) + " ns" + (f.usable > 0 && f.usable < f.clock ? ", " + fixed(f.usable) + " ns of it for operations" : "");
             if (f.folded) about += " \xC2\xB7 " + std::to_string(f.folded) + " operations that take no time are left out";
         } else {

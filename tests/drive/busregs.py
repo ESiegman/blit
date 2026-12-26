@@ -313,8 +313,10 @@ def test_commands(t):
 
 
 def test_maps_file(t):
-    # "Edit the register maps and the bus bridge": made with the maps there are.
+    # "Edit the register maps and the bus bridge": made with the maps there
+    # are. The component Vivado writes beside an ILA has none, and is no map.
     p = project(t, maps=None)
+    t.write("soc/ip/ila_0/ila_0.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<spirit:component xmlns:spirit="http://www.spiritconsortium.org/XMLSchema/SPIRIT/1685-2009">\n  <spirit:name>ila_0</spirit:name>\n</spirit:component>\n')
     lines = run(t, "workdir:%s;frame;leader:huM;busregswait;settle;frame;statusdump" % p, p + "/fw/main.c", cwd=p)
     t.check("opened", ".blit/registers.json | " in J(lines), True)
     with open(p + "/.blit/registers.json") as f:

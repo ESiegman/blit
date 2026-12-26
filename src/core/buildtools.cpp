@@ -157,6 +157,13 @@ void set(BuildProblem& p, std::string_view path, u32 line, u32 col, u8 severity,
 
 }  // namespace
 
+// The endings of the files Vitis HLS's messages name.
+constexpr std::string_view kHlsEndings[] = {"cpp", "c", "cc", "cxx", "h", "hpp", "hh"};
+
+// Vivado's commands that read a design in, or open one.
+constexpr std::string_view kReadsDesign[] = {"read_verilog", "read_vhdl", "read_bd", "read_ip", "read_xdc", "read_edif", "read_checkpoint", "open_checkpoint",
+                                             "open_project", "create_project", "add_files", "import_files"};
+
 bool BuildScan::tool_line(std::string_view text) {
     if (tool_held_ != kHeldNone) {
         if (tool_more(text)) return true;
@@ -185,7 +192,12 @@ bool BuildScan::tool_line(std::string_view text) {
             }
             return true;
         }
-    if (text.starts_with("# ") && text.size() < 4096) tool_echo_.assign(trim(text.substr(2)));
+    if (text.starts_with("# ") && text.size() < 4096) {
+        tool_echo_.assign(trim(text.substr(2)));
+        // (Vivado's: a script that reads a design in is a build, before its
+        // synthesis too: a file it does not find is an error at that line.)
+        if (std::ranges::find(kReadsDesign, std::string_view(tool_echo_).substr(0, tool_echo_.find(' '))) != std::end(kReadsDesign)) prog_build_ = true;
+    }
     // A simulation's end, its simulated time: Icarus's "tb.v:9: $finish
     // called at 100 (1ns)", Verilator's "- Verilator: $finish at 105ps;
     // walltime ...", xsim's "$finish called at time : 100 ns : File ...",
@@ -533,6 +545,23 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
                 m = trim(m.substr(0, open));
             }
         }
+        // (Synthesis's, as a script's: "Command failed: ERROR: [Common 17-69] Command failed: Synthesis failed ...".)
+        if (const size_t again = m.rfind("ERROR: [" + std::string(code) + "] "); again != std::string_view::npos) m = m.substr(again + code.size() + 10);
+        if (path.empty() && code.starts_with("HLS ")) {
+            // (Vitis HLS's: "... (fir.cpp:5:1)", or among its words "('bins_load', fir.cpp:31->fir.cpp:39)",
+            // where the first is the line and the rest what it was inlined into.)
+            for (size_t dot = m.find('.'); dot != std::string_view::npos && path.empty(); dot = m.find('.', dot + 1)) {
+                const size_t colon = m.find(':', dot);
+                if (colon == std::string_view::npos) break;
+                const std::string_view ending = m.substr(dot + 1, colon - dot - 1);
+                size_t i = colon + 1;
+                if (std::ranges::find(kHlsEndings, ending) == std::end(kHlsEndings) || !number_at(m, &i, &line)) continue;
+                size_t from = m.find_last_of(" (,'<>", dot);
+                from = from == std::string_view::npos ? 0 : from + 1;
+                path = m.substr(from, colon - from);
+                if (i < m.size() && m[i] == ':' && number_at(m, &++i, &col) && from && m[from - 1] == '(' && i + 1 == m.size()) m = trim(m.substr(0, from - 1));
+            }
+        }
         // (No file: the line of the script it sources whose command it echoed
         // last, where the script is here and has it; else none, as the
         // Problems tab's "No file".)
@@ -857,6 +886,15 @@ void BuildScan::tool_flush() {
     p = {};
 }
 
+// The script Vivado's command sources ("vivado -mode batch -source build.tcl").
+void BuildScan::tool_script(std::string_view text) {
+    const size_t at = text.find(" -source ");
+    if (at == std::string_view::npos) return;
+    const std::string_view s = trim(text.substr(at + 9));
+    tool_tcl_ = std::string(s.substr(0, s.find(' ')));
+    tool_echo_.clear();
+}
+
 // A command as make echoes it ("qsb -o x.qsb a.frag"), or Ninja shows one
 // that failed ("cd /p && /usr/bin/qsb ..."): the files its tool's lines
 // leave out, and whose bare "ERROR:" lines are whose.
@@ -865,7 +903,7 @@ void BuildScan::tool_command(std::string_view text) {
     size_t sp = text.find(' ');
     if (sp == std::string_view::npos) return;
     std::string_view w = text.substr(0, sp);
-    if (w == "cd") {
+    if (w == "cd" || w == "mkdir") {
         const size_t then = text.find(" && ");
         if (then == std::string_view::npos) return;
         text = text.substr(then + 4);
@@ -891,12 +929,7 @@ void BuildScan::tool_command(std::string_view text) {
             if (w == "yosys") tool_run_ = kRunYosys;
             break;
         case 'v':
-            if (w == "vivado")  // (the script it sources: -source build.tcl)
-                if (const size_t at = text.find(" -source "); at != std::string_view::npos) {
-                    const std::string_view s = trim(text.substr(at + 9));
-                    tool_tcl_ = std::string(s.substr(0, s.find(' ')));
-                    tool_echo_.clear();
-                }
+            if (w == "vivado") tool_script(text);
             break;
         case 'n':
             if (w.starts_with("nextpnr-")) {

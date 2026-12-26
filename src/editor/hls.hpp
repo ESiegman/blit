@@ -21,7 +21,8 @@ std::string hls_clangd();
 struct HlsRow {
     int depth = 0;      // (0: the top; a module's loops one in)
     bool loop = false;  // ('o' in the report; '+' a module)
-    std::string name, issue, slack, latency, latency_ns, iteration, interval, trip, pipelined, bram, dsp, ff, lut, uram;
+    // (why: what kept the interval from being met, "Resource Limitation")
+    std::string name, issue, why, slack, latency, latency_ns, iteration, interval, trip, pipelined, bram, dsp, ff, lut, uram;
 };
 
 struct HlsCosim {

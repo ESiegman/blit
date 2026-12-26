@@ -86,8 +86,8 @@ static void vitis(const std::string& dir, HlsSchedule* out) {
     check("the clock, and what of it is for operations", clock, "5.00 3.65");
     check("the function: its loop short of a port, chained operations", all_said(s.functions[0]),
           "fir, 6 cycles\n"
-          "call_ln6 1-2 fir.cpp:6: starts with the function\n"
-          "br_ln11 2-2 fir.cpp:11: comes after the call call_ln6\n"
+          "fir_Pipeline_MAC 1-2 fir.cpp:6: starts with the function\n"
+          "br_ln11 2-2 fir.cpp:11: comes after the call fir_Pipeline_MAC\n"
           "icmp_ln11 3-3 fir.cpp:11 in SMOOTH: starts with the pass\n"
           "add_ln11 3-3 fir.cpp:11 in SMOOTH: starts with the pass\n"
           "add_ln13 3-3 fir.cpp:13 in SMOOTH: starts with the pass\n"
@@ -123,6 +123,42 @@ static void vitis(const std::string& dir, HlsSchedule* out) {
     check("no report", joined(read(tool, {log}).notes), "not read: no schedule in Vitis HLS's reports (.verbose.sched.rpt)\n");
     for (size_t k = 0; k < reports[1].text.size(); k += 97) (void)read(tool, {{reports[1].path, reports[1].text.substr(0, k)}, log});  // (cut anywhere)
     *out = std::move(s);
+}
+
+// What Vitis HLS 2026.2 wrote for a real design (vitis2026).
+static void vitis_real(const std::string& dir) {
+    const HlsScheduleTool& tool = hls_schedule_tools()[0];
+    const std::string run = dir + "/vitis2026/hls/", db = run + "hls/.autopilot/db/";
+    const HlsSchedule s = read(tool, {file(db + "dsp.verbose.sched.rpt"), file(db + "dsp_Pipeline_count.verbose.sched.rpt"), file(run + "logs/hls_compile.log")});
+    if (s.functions.size() != 2) return check("2026.2: functions", std::to_string(s.functions.size()) + joined(s.notes), "2");
+    check("2026.2: each call once, over its cycles, by what it runs", s.functions[0].latency + "\n" + all_said(s.functions[0]),
+          "4866\ndsp, 2 cycles\n"
+          "dsp_Outline_samples 1-2 :0: starts with the function\n"
+          "dsp_Pipeline_count 1-2 :0: starts with the function\n");
+    check("2026.2: a loop short of its memory's ports", s.functions[1].latency + "\n" + all_said(s.functions[1]),
+          "130\n"
+          "dsp_Pipeline_count, 3 cycles\n"
+          "store_ln29 1-1 fir.cpp:29: starts with the function\n"
+          "store_ln0 1-1 :0: starts with the function\n"
+          "store_ln0 1-1 :0: starts with the function\n"
+          "icmp_ln29 1-1 fir.cpp:29 in count: starts with the pass\n"
+          "add_ln29 1-1 fir.cpp:29 in count: starts with the pass\n"
+          "levels_load 1-2 fir.cpp:31 in count: starts with the pass\n"
+          "store_ln29 1-1 fir.cpp:29: starts with the function\n"
+          "ret_ln0 1-1 :0 in count: starts with the pass\n"
+          "bins_r_load 2-3 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "addr_cmp 2-2 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "sub_ln31_1 2-2 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "bins_r_load_1 2-3 fir.cpp:31 in count: waits for sub_ln31_1, ready 2.11 ns into the cycle\n"
+          "addr_cmp4 2-2 fir.cpp:31 in count: waits for sub_ln31_1, ready 2.11 ns into the cycle\n"
+          "store_ln31 2-2 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "reuse_select 3-3 fir.cpp:31 in count: waits for bins_r_load, ready 0.00 ns into the cycle\n"
+          "reuse_select5 3-3 fir.cpp:31 in count: waits for bins_r_load_1, ready 0.00 ns into the cycle\n"
+          "add_ln31 3-3 fir.cpp:31 in count: waits for reuse_select5, ready 0.79 ns into the cycle\n"
+          "store_ln31 2-2 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "store_ln31 2-2 fir.cpp:31 in count: waits for levels_load, ready 0.00 ns into the cycle\n"
+          "loop count 1-3 II 2/1 x64 line 29\n"
+          "said: bins_r is used 3 times in one pass, more than its ports allow (Vitis HLS)\n");
 }
 
 // Two loops, one in the other, not pipelined; a memory of two ports read three times.
@@ -248,8 +284,8 @@ static void page(const HlsSchedule& vitis, const HlsSchedule& bambu, const std::
           "== fir (up -1): 6 cycles · clock 5.00 ns, 3.65 ns of it for operations · 12 operations that take no time are left out\n"
           "hlsschedule\n"
           "cycles\t0\t6\n"
-          "op\to0\t0\t0\t1\t0.00\t1.00\tc\t0\tcall_ln6\tfir.cpp:6\tstarts with the function\t\n"
-          "op\to1\t0\t1\t1\t0.00\t0.08\to\t0\tbr_ln11\tfir.cpp:11\tcomes after the call call_ln6\t\n"
+          "op\to0\t0\t0\t1\t0.00\t1.00\tc\t0\tfir_Pipeline_MAC\tfir.cpp:6\tstarts with the function\t\n"
+          "op\to1\t0\t1\t1\t0.00\t0.08\to\t0\tbr_ln11\tfir.cpp:11\tcomes after the call fir_Pipeline_MAC\t\n"
           "loop\tl0\t0\t2\t4\t3\t1\tSMOOTH\tfir.cpp:11\tII 3 (1 wanted) · 3 cycles a pass · 62 passes · 186 cycles in all\n"
           "limit\t0\t1\th has too few ports for the loads of one pass (Vitis HLS)\n"
           "op\to2\t1\t2\t2\t0.00\t0.12\to\t0\ticmp_ln11\tfir.cpp:11\tstarts with the pass\to3~\n"
@@ -278,7 +314,7 @@ static void page(const HlsSchedule& vitis, const HlsSchedule& bambu, const std::
           "op\to9\t1\t8\t8\t0.47\t0.54\tw\t0\tstore_ln8\tfir.cpp:8\twaits for add, ready 2.34 ns into the cycle\to8\n");
     check("the line it was opened from", p.chosen < 0 ? "none" : p.nodes[static_cast<size_t>(p.chosen)].about,
           "add_ln13 (add) · cycle 3 · starts with the pass · %add_ln13 = add i6 %i_2, i6 2");
-    const auto call = std::ranges::find_if(p.nodes, [](const DiagramNode& n) { return n.about.starts_with("call_ln6 "); });
+    const auto call = std::ranges::find_if(p.nodes, [](const DiagramNode& n) { return n.about.starts_with("fir_Pipeline_MAC (call)"); });
     check("a call goes into what it calls", call == p.nodes.end() ? "none" : std::to_string(call->into) + " " + call->file.substr(call->file.rfind('/') + 1) + ":" + std::to_string(call->line), "1 fir.cpp:6");
     check("its table", p.details.substr(0, p.details.find("| Operation")),
           "## fir\n"
@@ -346,6 +382,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/hls/schedule";
     HlsSchedule a, b;
     vitis(dir, &a);
+    vitis_real(dir);
     nested();
     bambu(dir, &b);
     guess();

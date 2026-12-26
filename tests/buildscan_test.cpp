@@ -143,6 +143,14 @@ int main() {
     const std::string wns = "    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)\n    -------      -------  ---------------------  -------------------      -------\n     -1.000       -4.000                      5                  100        0.100\n";
     check("Vivado's summary, quiet while it goes on", found_in_pieces(wns, 4096, false), "");
     check("and once it has exited", found_in_pieces(wns + "INFO: [Common 17-206] Exiting Vivado at Mon Nov 23 18:01:03 2026...\n", 4096, false).empty() ? "nothing" : "said", "said");
+    // The router's own estimate (Vivado 2026.2's words), all a script says
+    // that writes its reports to files: what the run came to, and no problem.
+    BuildScan routed("/w");
+    routed.feed("INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.087 | TNS=-0.087 | WHS=N/A    | THS=N/A    |\n"
+                "INFO: [Route 35-57] Estimated Timing Summary | WNS=-0.087 | TNS=-0.087 | WHS=0.005  | THS=0.000  |\n");
+    check("the router's estimate", BuildScan::summary_of(routed.outcome()), "WNS -0.087 ns, TNS -0.087 ns, WHS +0.005 ns (estimated)");
+    routed.feed(wns + "INFO: [Route 35-57] Estimated Timing Summary | WNS=5.480  | TNS=0.000  | WHS=0.239  | THS=0.000  |\n");
+    check("a summary read: the estimate no longer", BuildScan::summary_of(routed.outcome()), "WNS -1.000 ns, TNS -4.000 ns, WHS +0.100 ns");
 
     if (!failed) std::puts("buildscan_test: ok");
     return failed ? 1 : 0;

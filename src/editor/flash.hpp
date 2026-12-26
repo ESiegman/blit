@@ -215,6 +215,8 @@ std::string newest_made(const std::string& root, const std::vector<std::string>&
 // in /tools/Xilinx or /opt/Xilinx, as that machine's path; "" if none.
 // (A worker's call: folders are listed, there through the agent.)
 std::string vivado_installed(const std::string& there);
+// The same of another program that comes with it or with Vitis (xsdb).
+std::string amd_installed(const std::string& there, std::string_view program);
 
 // A UF2 bootloader's volume, as mounted: its path, and its INFO_UF2.TXT's
 // Board-ID ("RPI-RP2" an RP2040's boot ROM in BOOTSEL, "RP2350"; another

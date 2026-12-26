@@ -499,7 +499,10 @@ void BuildScan::use_command(std::string_view command) {
         while (!word.empty() && (word.front() == '\'' || word.front() == '"')) word.remove_prefix(1);
         while (!word.empty() && (word.back() == '\'' || word.back() == '"')) word.remove_suffix(1);
         for (const Named& n : kNamed)
-            if (word == n.program) return progress_engine(n.engine);
+            if (word == n.program) {
+                if (n.engine == kVivado) tool_script(command.substr(at));
+                return progress_engine(n.engine);
+            }
         at = e;
     }
 }

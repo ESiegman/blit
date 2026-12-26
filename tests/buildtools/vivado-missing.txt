@@ -1,0 +1,11 @@
+
+****** Vivado v2026.2 (64-bit)
+  **** SW Build 6713330 on Sat Nov 07 07:29:37 UTC 2026
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+
+source build.tcl
+# file mkdir build
+# read_verilog a/b.v
+INFO: [Common 17-206] Exiting Vivado at Sat Dec 26 17:29:52 2026...
+
+ERROR: [Common 17-69] Command failed: File '/work/fpga/a/b.v' does not exist

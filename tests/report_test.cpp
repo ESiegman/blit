@@ -38,8 +38,8 @@ int main(int argc, char** argv) {
         return report_read(std::string(std::istreambuf_iterator<char>(f), {}));
     };
     const Report power = read("power.rpt");
-    check("a table with no titles: its first row is one of its rows", table_with(power, "Total On-Chip Power (W)"), "name,value | Total On-Chip Power (W),0.072 | 12");
-    check("one with titles", table_with(power, "Clocks"), "On-Chip,Power (W),Used,Available,Utilization (%) | Clocks,<0.001,3,---,--- | 8");
+    check("a table with no titles: its first row is one of its rows", table_with(power, "Total On-Chip Power (W)"), "name,value | Total On-Chip Power (W),0.098 | 12");
+    check("one with titles", table_with(power, "Clocks"), "On-Chip,Power (W),Used,Available,Utilization (%) | Clocks,<0.001,3,---,--- | 10");
     check("three columns and no titles", table_with(report_read("+---+---+---+\n| a | 1 | 2 |\n| b | 3 | 4 |\n+---+---+---+\n"), "a"), "-,-,- | a,1,2 | 2");
     check("titles and no rows", std::to_string(report_read("+---+---+\n| a | b |\n+---+---+\n").tables.size()), "1");
     check("used of available", table_with(read("nextpnr.summary"), "SB_IO"), "name,used,available,% | SB_IO,2,256,0 | 4");

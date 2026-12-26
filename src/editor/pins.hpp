@@ -32,6 +32,12 @@ struct PinSetting {
 std::vector<TclCmd> pins_statements(std::string_view text, bool semicolons);
 // Whether blit reads a file as constraints, by its name.
 bool pins_constraint_file(std::string_view path);
+// Of a project's constraint files, `files`, the project's own: not those of
+// Vivado's IP, whose ports are the core's (in the folder of the IP's .xci,
+// one of `cores`, NAME/NAME.xci as Vivado makes them; and any *_ooc.xdc,
+// which only the core's own synthesis reads).
+bool pins_core_file(std::string_view path);
+std::vector<std::string> pins_project_files(std::vector<std::string> files, const std::vector<std::string>& cores);
 // The settings a constraint file's text makes (`path` says its kind).
 std::vector<PinSetting> pins_read(std::string_view path, std::string_view text);
 

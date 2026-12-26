@@ -171,6 +171,9 @@ def test_armed_on_the_ila(t):
         t.check("r: the state machine given, then armed", -1 not in order and order == sorted(order), True)
         t.check("for the ILA's own probes", "wrap == 1'bR" in open(path).read(), True)
         has(t, "the capture opened", got, r"capture-001\.csv: read")
+        # The next one is what the sequence is tried on from then on, the tab open meanwhile.
+        got = run(t, arm + "wavewait;key:cmd+shift+[;settle;key:cmd+shift+[;settle;frame;" + END, env=env)
+        has(t, "what it is tried on now", got, r"Tried on +capture-002\.csv", "It fires at sample 612")
         # The ILA tab's own r: its basic trigger again.
         open(log, "w").close()
         t.write("bin/vivado", FAKE_VIVADO.replace("proc note ", extra.replace("BASIC", "ADVANCED") + "proc note ", 1), 0o755)
@@ -178,6 +181,13 @@ def test_armed_on_the_ila(t):
         t.check("the ILA tab's r: basic again", "CONTROL.TRIGGER_MODE BASIC_ONLY hw_ila_1" in open(log).read(), True)
         # And the capture is what the next sequence is tried on.
         has(t, "tried on the last capture to begin with", run(t, OPEN + END), r"Tried on +capture-00\d\.csv", "It fires at sample 612")
+        wraps = saved(t)
+        # An ILA that compares each probe one way (Vivado's own default): said, not sent to it.
+        open(log, "w").close()
+        t.write("soc/.blit/triggers/wraps.trig", "state a\n  if count == 0x10 then goto b\nstate b\n  if count == 0x20 then trigger\n")
+        has(t, "more ways than it has comparators for: said", run(t, arm + "iladump", env=env), "wraps: count is compared 2 ways, and this ILA has one comparator for it")
+        t.check("and not armed for that", "run_hw_ila" in open(log).read(), False)
+        t.write("soc/.blit/triggers/wraps.trig", wraps)
 
 
 def test_armed_on_litescope(t):

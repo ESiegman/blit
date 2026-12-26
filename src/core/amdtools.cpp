@@ -11,6 +11,11 @@ namespace blit {
 namespace {
 
 constexpr std::string_view kFolders[] = {"/tools/Xilinx", "/opt/Xilinx"};
+constexpr std::string_view kBins[] = {"Vivado/bin", "Vitis/bin", "gnu/riscv/lin/bin", "Vitis/gnu/riscv/lin/bin", "gnu/microblaze/lin/bin", "Vitis/gnu/microblaze/lin/bin"};
+
+// (Paths, a line each, each with its version before it, sorted by that; sort
+// -V is not every system's. The last sed takes the version off again.)
+constexpr std::string_view kNewest = " | sed \"s|^.*/\\([0-9][0-9.]*\\)/.*|\\1 &|\" | sort -t. -k1,1n -k2,2n | tail -n 1 | sed \"s|^[0-9.]* ||\"";
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
@@ -31,11 +36,22 @@ std::string amd_patterns(std::initializer_list<std::string_view> tools, std::str
     return out;
 }
 
-// (Each with its version before it, sorted by that; sort -V is not every
-// system's. The last sed takes the version off again.)
 std::string amd_newest(std::initializer_list<std::string_view> tools, std::string_view leaf) {
-    return "for d in " + amd_patterns(tools, leaf) +
-           "; do [ -e \"$d\" ] && echo \"$d\"; done | sed \"s|^.*/\\([0-9][0-9.]*\\)/.*|\\1 &|\" | sort -t. -k1,1n -k2,2n | tail -n 1 | sed \"s|^[0-9.]* ||\"";
+    return "for d in " + amd_patterns(tools, leaf) + "; do [ -e \"$d\" ] && echo \"$d\"; done" + std::string(kNewest);
+}
+
+std::span<const std::string_view> amd_bins() { return kBins; }
+
+std::string amd_function() {
+    std::string folders, all;
+    for (const std::string_view f : kFolders) folders += std::string(f) + ":";
+    for (const std::string_view b : kBins) {
+        const std::string bin(b);
+        const size_t slash = bin.find('/');
+        all += " \"$h\"/*/" + bin + "/\"$1\" \"$h\"/" + bin.substr(0, slash) + "/*" + bin.substr(slash) + "/\"$1\"";
+    }
+    // (in a shell of its own: the ':' between the folders is its alone)
+    return "amd() { (IFS=:; for h in ${BLIT_VIVADO_HOMES:-" + folders + "$HOME/Xilinx}; do for d in" + all + "; do [ ! -f \"$d\" ] || echo \"$d\"; done; done)" + std::string(kNewest) + "; }; ";
 }
 
 std::string amd_newest_make(std::initializer_list<std::string_view> tools, std::string_view leaf) {

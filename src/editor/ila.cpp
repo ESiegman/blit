@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <string_view>
+#include <vector>
+
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -70,7 +74,8 @@ std::string ila_state_tcl(std::string_view ltx, bool connect) {
          "if {[catch {get_property TRIGGER_COMPARE_VALUE $::blit_p} ::blit_c]} {set ::blit_c {}}; "
          "if {[catch {get_property DISPLAY_RADIX $::blit_p} ::blit_r]} {set ::blit_r {}}; "
          "if {[catch {get_property WIDTH $::blit_p} ::blit_w]} {set ::blit_w {}}; "
-         "append ::blit_o \"probe [get_property NAME $::blit_p]\\t$::blit_c\\t$::blit_r\\t$::blit_w\\n\"}}; "
+         "if {[catch {get_property COMPARATOR_COUNT $::blit_p} ::blit_m]} {set ::blit_m {}}; "
+         "append ::blit_o \"probe [get_property NAME $::blit_p]\\t$::blit_c\\t$::blit_r\\t$::blit_w\\t$::blit_m\\n\"}}; "
          // (Each VIO's probes: its inputs read from the FPGA first.)
          "if {[catch {get_hw_vios -quiet -of_objects $::blit_v} ::blit_xs]} {set ::blit_xs {}}; "
          "foreach ::blit_x $::blit_xs {"
@@ -126,17 +131,12 @@ bool ila_read_state(std::string_view text, IlaState* out, std::string* why) {
         else if (key == "probe") {
             IlaProbe p;
             u32 width = 0;  // (its WIDTH, where Vivado says it)
-            const size_t t1 = val.find('\t');
-            p.name = std::string(val.substr(0, t1));
-            if (t1 != std::string_view::npos) {
-                const size_t t2 = val.find('\t', t1 + 1);
-                p.compare = std::string(val.substr(t1 + 1, t2 == std::string_view::npos ? std::string_view::npos : t2 - t1 - 1));
-                if (t2 != std::string_view::npos) {
-                    const size_t t3 = val.find('\t', t2 + 1);
-                    p.radix = std::string(val.substr(t2 + 1, t3 == std::string_view::npos ? std::string_view::npos : t3 - t2 - 1));
-                    if (t3 != std::string_view::npos) width = static_cast<u32>(std::strtoul(std::string(val.substr(t3 + 1)).c_str(), nullptr, 10));
-                }
-            }
+            const std::vector<std::string_view> f = str_split(val, '\t');  // (name, compare value, radix, width, comparators)
+            const auto count = [&](size_t i) { return i < f.size() ? static_cast<u32>(std::strtoul(std::string(f[i]).c_str(), nullptr, 10)) : 0; };
+            p.name = std::string(f[0]);
+            if (f.size() > 1) p.compare = std::string(f[1]);
+            if (f.size() > 2) p.radix = std::string(f[2]);
+            width = count(3), p.comparators = count(4);
             // (Its width: as its compare value has it, "eq8'hXX"; else from its name's range.)
             p.width = width_in_name(p.name);
             if (const size_t q = p.compare.find('\''); q != std::string::npos) {
