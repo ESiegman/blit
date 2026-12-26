@@ -1482,7 +1482,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: Simulink models, and generated code (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
-- `appsoak.cpp, appsoak.hpp`: What a soak test measures of a running blit, and the slow leaks it plants to see that it finds one (Debug builds only: the script verbs `usage` and `plant`,...
+- `appsoak.cpp, appsoak.hpp`: What a soak test measures of a running blit, and the slow leaks it plants to see that it finds one (Debug builds only: the script verbs `usage`, `cputime` an...
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspack.cpp, appspack.hpp`: The project's Spack environment (appspack.cpp)
 - `appspec.cpp, appspec.hpp`: "Check the specification" (appspec.cpp, over spec.hpp)

@@ -1,13 +1,17 @@
 #pragma once
 // What a soak test measures of a running blit, and the slow leaks it plants
-// to see that it finds one (Debug builds only: the script verbs `usage` and
-// `plant`, tests/drive/soaking.py).
+// to see that it finds one (Debug builds only: the script verbs `usage`,
+// `cputime` and `plant`, tests/drive/soaking.py).
 #include <functional>
 #include <string>
 
 #include "common.hpp"
 
 namespace blit {
+
+// The CPU time the calling thread has used, in microseconds: what a piece of
+// work costs, with neither its waits nor a busy machine in it.
+double thread_cpu_us();
 
 // This process now, on one line: "usage heap BYTES own BYTES resident BYTES
 // files N threads N frame US". heap is what the program has allocated and
