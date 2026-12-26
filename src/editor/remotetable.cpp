@@ -176,11 +176,13 @@ bool RemoteTable::ask_rows(u64 start, u64 count, Block* out, const std::function
     return r.ok;
 }
 
-bool RemoteTable::ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
+bool RemoteTable::ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
     Writer w;
     w.u32(static_cast<u32>(filters.size()));
     for (const TableFilter& f : filters) w.u32(f.col).str(f.text);
-    w.i64(col).u8(asc).i64(keep);
+    w.i64(sort.empty() ? -1 : static_cast<i64>(sort[0].col)).u8(sort.empty() || sort[0].asc).i64(keep);
+    w.u32(static_cast<u32>(sort.empty() ? 0 : sort.size() - 1));
+    for (size_t i = 1; i < sort.size(); ++i) w.u32(sort[i].col).u8(sort[i].asc);
     std::string a;
     if (!link_.ask(blit_wire::kTableOrder, w.b, &a, stop)) {
         *why = link_.lost();
@@ -195,6 +197,29 @@ bool RemoteTable::ask_order(const std::vector<TableFilter>& filters, i64 col, bo
     if (!ok || !r.ok) return false;
     link_.ordered(std::move(w.b), *rows);
     return true;
+}
+
+bool RemoteTable::sorts_by_several() const { return link_.remote().groups_tables(); }
+
+bool RemoteTable::group_there(const std::vector<u32>& by, const std::vector<u32>& sum, std::string* csv, std::string* why, const std::stop_token& stop) const {
+    if (!link_.remote().groups_tables()) return *why = "blit's agent on " + link_.remote().host() + " is too old to group a table there", false;
+    Writer w;
+    for (const std::vector<u32>* of : {&by, &sum}) {
+        w.u32(static_cast<u32>(of->size()));
+        for (const u32 c : *of) w.u32(c);
+    }
+    std::string a;
+    if (!link_.ask(blit_wire::kTableGroup, w.b, &a, stop)) {
+        *why = link_.lost();
+        if (why->empty()) *why = "no connection to " + link_.remote().host();
+        return false;
+    }
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    *why = r.str();
+    *csv = r.str();
+    if (!r.ok) *why = "blit's agent on " + link_.remote().host() + " answered what cannot be read";
+    return ok && r.ok;
 }
 
 i64 RemoteTable::find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const {

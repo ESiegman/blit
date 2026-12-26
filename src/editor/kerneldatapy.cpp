@@ -437,7 +437,7 @@ class Grid:
         cells = [[self.text(v) for v in col] for col in cols]
         return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], [int(p) for p in pos]
 
-    def order(self, filters, col, asc, keep):
+    def order(self, filters, sort, keep):
         np, pd = self.np, self.pd
         mask = None
         for f in filters:
@@ -458,7 +458,7 @@ class Grid:
                     y = np.where(num, x, 0.0)
                     cmp = np.sign(y - f["num"])
                     if s.dtype.kind in "iu" and re.fullmatch(r"[+-]?\d+", f["value"]):  # (to the last digit: as floats, 64-bit IDs one apart are equal)
-                        whole, n = s.to_numpy(), int(f["value"])
+                        whole, n = s.fillna(0).to_numpy(dtype=np.uint64 if s.dtype.kind == "u" else np.int64), int(f["value"])
                         if np.iinfo(whole.dtype).min <= n <= np.iinfo(whole.dtype).max:
                             cmp = (whole > n).astype(float) - (whole < n)
                     valid = num
@@ -475,7 +475,7 @@ class Grid:
                 m = np.where(null, op == "ne", m)
             mask = m if mask is None else mask & m
         pos = None if mask is None else np.flatnonzero(mask)
-        if col >= 0:
+        for col, asc in reversed(sort):  # (each stable: the first one last)
             s = self.column(col)
             if pos is not None:
                 s = s.iloc[pos].reset_index(drop=True)
@@ -504,6 +504,33 @@ class Grid:
             return int(after[0] if len(after) else at[0])
         before = at[at < start]
         return int(before[-1] if len(before) else at[-1])
+
+    def groups(self, by, sum, most):
+        """The rows shown grouped by the columns `by`: [their values, how many
+        rows, the sums of the columns `sum`] each; None: more than `most`."""
+        np, pd = self.np, self.pd
+        frame = pd.DataFrame({"b%d" % i: self.texts(self.viewed(c)).str.strip().to_numpy(dtype=object) for i, c in enumerate(by)})
+        at = frame.groupby(list(frame.columns), sort=False, dropna=False).ngroup().to_numpy()
+        n = int(at.max()) + 1 if len(at) else 0
+        if n > most:
+            return None
+        first = np.zeros(n, dtype=np.int64)
+        first[at[::-1]] = np.arange(len(at))[::-1]
+        values = frame.iloc[first].to_numpy(dtype=object).tolist()
+        sums = []
+        for c in sum:
+            s = self.viewed(c)
+            null = s.isna().to_numpy()
+            x = s.to_numpy(dtype=float, na_value=np.nan)
+            about = np.bincount(at[~null], weights=x[~null], minlength=n)
+            some = np.bincount(at[~null], minlength=n) > 0
+            if self.kind(c) == "int" and (np.abs(about) < 2.0 ** 62).all():  # (to the last digit, where no sum is past 64 bits)
+                whole = np.zeros(n, dtype=np.int64)
+                np.add.at(whole, at[~null], s[~null].to_numpy().astype(np.int64))
+                sums.append([str(v) if k else "" for v, k in zip(whole.tolist(), some.tolist())])
+            else:
+                sums.append(["%.15g" % v if k else "" for v, k in zip(about.tolist(), some.tolist())])
+        return [[v, k, [s[i] for s in sums]] for i, (v, k) in enumerate(zip(values, np.bincount(at, minlength=n).tolist()))]
 
     def stats(self, col):
         np, pd = self.np, self.pd
@@ -650,7 +677,7 @@ class ArrowGrid:
         cells = [[self.text(v) for v in c] for c in columns]
         return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], list(pos)
 
-    def order(self, filters, col, asc, keep):
+    def order(self, filters, sort, keep):
         pa, pc, mask = self.pa, self.pc, None
         for f in filters:
             column, op, plain = self.table.column(f["col"]), f["op"], self.kind(f["col"]) != "text"
@@ -674,7 +701,7 @@ class ArrowGrid:
                 m = pc.if_else(null, pa.scalar(op == "ne"), m)
             mask = m if mask is None else pc.and_(mask, m)
         pos = None if mask is None else pc.indices_nonzero(mask).cast(pa.int64())
-        if col >= 0:
+        for col, asc in reversed(sort):  # (each stable: the first one last)
             column = self.table.column(col) if pos is None else self.take(self.table.column(col), pos)
             how = {"sort_keys": [("", "ascending" if asc else "descending")], "null_placement": "at_end"}
             try:
@@ -698,6 +725,27 @@ class ArrowGrid:
         near = at.filter(pc.greater(at, start) if forward else pc.less(at, start))
         near = near if len(near) else at
         return near[0 if forward else len(near) - 1].as_py()
+
+    def groups(self, by, sum, most):
+        pa, pc = self.pa, self.pc
+        names = ["b%d" % i for i in range(len(by))]
+        columns = [pc.utf8_trim_whitespace(self.texts(self.viewed(c))) for c in by]
+        for i, c in enumerate(sum):
+            x = self.viewed(c)
+            real = x.cast(pa.float64(), safe=False)
+            columns.append(pc.if_else(pc.is_nan(real), pa.scalar(None, pa.float64()), real))
+            columns.append(x if self.kind(c) == "int" else real)
+            names += ["f%d" % i, "x%d" % i]
+        found = pa.table(columns, names=names).group_by(names[:len(by)]).aggregate([(n, "sum") for n in names[len(by):]] + [([], "count_all")])
+        if found.num_rows > most:
+            return None
+        sums = []
+        for i, c in enumerate(sum):
+            about, whole = found.column("f%d_sum" % i).to_pylist(), found.column("x%d_sum" % i).to_pylist()
+            exact = self.kind(c) == "int" and all(v is None or abs(v) < 2.0 ** 62 for v in about)
+            sums.append(["" if v is None else str(w) if exact else "%.15g" % v for v, w in zip(about, whole)])
+        values = [found.column(n).to_pylist() for n in names[:len(by)]]
+        return [[[v[i] for v in values], k, [s[i] for s in sums]] for i, k in enumerate(found.column("count_all").to_pylist())]
 
     def stats(self, col):
         pa, pc = self.pa, self.pc
@@ -789,10 +837,13 @@ def table(msg):
         rows, numbers = g.rows(int(msg.get("start", 0)), int(msg.get("count", 256)))
         return {"rows": rows, "numbers": numbers}
     if op == "table_order":
-        kept = g.order(msg.get("filters", []), int(msg.get("col", -1)), bool(msg.get("asc", True)), int(msg.get("keep", -1)))
+        kept = g.order(msg.get("filters", []), msg.get("sort", []), int(msg.get("keep", -1)))
         return {"kept": kept, "rows": g.shown()}
     if op == "table_find":
         return {"found": g.find(int(msg.get("from", 0)), msg.get("needle", ""), int(msg.get("col", -1)), bool(msg.get("forward", True)))}
+    if op == "table_group":
+        found = g.groups(msg["by"], msg["sum"], int(msg["most"]))
+        return {"many": True} if found is None else {"groups": found}
     return {"stats": g.stats(int(msg.get("col", 0)))}
 
 

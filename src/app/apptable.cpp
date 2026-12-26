@@ -76,6 +76,7 @@ struct TableFeature::Tables final : TableTabs::Host {
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { feature.compute_compare(doc, path, std::move(m)); }
     std::function<std::string()> python_for(const std::string& full) override { return feature.views_.python_for_reader(parent_of(full)); }
     void open_picture(const std::string& full) override { feature.views_.open_data_picture(full); }
+    void open_rows(const std::string& title, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make) override { feature.open_source(title, std::move(make)); }
     void query_buffer(const std::string& db) override { feature.views_.query_buffer(db); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = feature.docs_.find_doc(doc)) d->title = title;
@@ -304,6 +305,12 @@ void TableFeature::save_shown() {
     Doc* const d = docs_.front_doc();
     if (!d || !d->table) return status_.notify("No table in front");
     made().tabs.save_shown(*d->table);
+}
+
+void TableFeature::group() {
+    Doc* const d = docs_.front_doc();
+    if (!d || !d->table) return status_.notify("No table in front");
+    made().tabs.group(*d->table);
 }
 
 // The table in front as its text, or the CSV or TSV file in front as a table.

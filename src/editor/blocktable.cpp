@@ -133,7 +133,7 @@ u64 BlockTable::number(u64 r) const {
     return r;
 }
 
-bool BlockTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why, const std::stop_token& stop) {
+bool BlockTable::reorder(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep_row, i64* kept, std::string* why, const std::stop_token& stop) {
     std::lock_guard one(order_mu_);  // (this one is then the last to be done there)
     if (stop.stop_requested()) return *why = "stopped", false;
     {
@@ -141,7 +141,7 @@ bool BlockTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool 
         ordering_ = true;
     }
     u64 left = 0;
-    const bool ok = ask_order(filters, col, asc, keep_row, kept, &left, why, stop);
+    const bool ok = ask_order(filters, sort, keep_row, kept, &left, why, stop);
     std::lock_guard lock(mu_);
     ordering_ = false;
     if (!ok) return false;

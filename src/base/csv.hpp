@@ -12,7 +12,16 @@ namespace blit {
 // (A field with a line end in it is not expected: give it one line at a time.)
 std::vector<std::string> csv_fields(std::string_view line);
 // A field as it is written: in quotes where it needs them (a comma, a quote, a
-// line's end or a carriage return in it).
-std::string csv_field(std::string_view s);
+// line's end or a carriage return in it). Written here whole: the agent is built
+// with this folder's headers alone (src/agent/build.sh).
+inline std::string csv_field(std::string_view s) {
+    if (s.find_first_of(",\"\r\n") == std::string_view::npos) return std::string(s);
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"') out += '"';
+        out += c;
+    }
+    return out + '"';
+}
 
 }  // namespace blit

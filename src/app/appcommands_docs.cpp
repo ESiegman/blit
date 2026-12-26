@@ -153,6 +153,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
     cmds.own("Open a file as audio\xE2\x80\xA6", {}, [this] { audio().choose(); });
     cmds.own("Save the rows shown as CSV\xE2\x80\xA6", {}, [this] { tables().save_shown(); });
+    cmds.own("Group the table's rows by this column", {}, [this] { tables().group(); });
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Open a folder of arrays (Zarr)\xE2\x80\xA6", {}, [this] { tables().arrays_pick(); });
     cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;

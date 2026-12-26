@@ -9,9 +9,12 @@
 #include <bit>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <unordered_set>
 
+#include "csv.hpp"
 #include "encoding.hpp"
 #include "mapguard.hpp"
 #include "portable.hpp"
@@ -42,12 +45,14 @@ bool is_null(std::string_view s) {
     return !s.empty() && (s.front() == 'n' || s.front() == 'N') && cell_number(s, &v) && std::isnan(v);
 }
 
-bool cell_int(std::string_view s) {
+bool cell_int(std::string_view s, i64* out = nullptr) {
     s = trim(s);
     if (!s.empty() && s.front() == '+') s.remove_prefix(1);
     i64 v = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    return ec == std::errc{} && end == s.data() + s.size() && !s.empty();
+    if (ec != std::errc{} || end != s.data() + s.size() || s.empty()) return false;
+    if (out) *out = v;
+    return true;
 }
 
 // Quotes, everywhere in this file: one opens only as the first character of
@@ -429,7 +434,10 @@ std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFil
     return out;
 }
 
-void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, std::stop_token stop) {
+namespace {
+
+// By one column.
+void sort_by(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, const std::stop_token& stop) {
     if (col >= src.columns().size()) return;
     const bool numeric = src.columns()[col].type != ColType::kText;
     std::vector<u32> pos(rows.size());
@@ -461,6 +469,12 @@ void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool as
     std::vector<u32> sorted(rows.size());
     for (size_t i = 0; i < pos.size(); ++i) sorted[i] = rows[pos[i]];
     rows = std::move(sorted);
+}
+
+}  // namespace
+
+void table_sort(const TableSource& src, std::vector<u32>& rows, const TableSort& keys, std::stop_token stop) {
+    for (size_t i = keys.size(); i-- > 0 && !stop.stop_requested();) sort_by(src, rows, keys[i].col, keys[i].asc, stop);  // (each stable: the first one last)
 }
 
 i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop) {
@@ -537,6 +551,116 @@ TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, boo
         }
     }
     return s;
+}
+
+namespace {
+
+// A column's cells added up: as whole numbers while all are and the sum
+// fits, and beside it as a double, with what each step rounds off kept.
+struct Sum {
+    i64 whole = 0;
+    bool exact = true, any = false;
+    double v = 0, off = 0;
+    void add(std::string_view cell) {
+        double d = 0;
+        if (is_null(cell) || !cell_number(cell, &d)) return;
+        any = true;
+        if (i64 i = 0; exact) exact = cell_int(cell, &i) && !__builtin_add_overflow(whole, i, &whole);
+        const double t = v + d;
+        if (std::isfinite(t)) off += std::fabs(v) >= std::fabs(d) ? (v - t) + d : (d - t) + v;
+        v = t;
+    }
+    std::string text() const {
+        if (!any) return {};
+        if (exact) return std::to_string(whole);
+        char b[40];
+        std::snprintf(b, sizeof b, "%.15g", std::isfinite(v) ? v + off : v);
+        return b;
+    }
+};
+
+}  // namespace
+
+std::string table_groups_too_many() { return "More than " + std::to_string(kTableGroupsMost / 1000) + ",000 different values: filter the rows first"; }
+
+bool table_group(const TableSource& src, const std::vector<u32>& rows, bool all, const std::vector<u32>& by, const std::vector<u32>& sum, TableGroups* out, std::string* why, std::stop_token stop) {
+    const std::vector<TableColumn>& cols = src.columns();
+    for (const std::vector<u32>* of : {&by, &sum})
+        for (const u32 c : *of)
+            if (c >= cols.size()) return *why = "no such column", false;
+    out->by.clear(), out->sums.clear(), out->groups.clear();
+    for (const u32 c : by) out->by.push_back(cols[c].name);
+    for (const u32 c : sum) out->sums.push_back(cols[c].name);
+    std::unordered_map<std::string, size_t> at;  // (its values, each after its length)
+    std::vector<std::vector<Sum>> sums;
+    std::vector<std::string> cells;
+    std::string key;
+    const u64 n = all ? src.rows() : rows.size();
+    for (u64 i = 0; i < n; ++i) {
+        if ((i & 0xFFFF) == 0 && stop.stop_requested()) return false;
+        src.row(all ? i : rows[i], cells);
+        cells.resize(cols.size());
+        key.clear();
+        for (const u32 c : by) {
+            const std::string_view v = trim(cells[c]);
+            key += std::to_string(v.size()) + ':';
+            key += v;
+        }
+        const auto [it, fresh] = at.try_emplace(key, out->groups.size());
+        if (fresh) {
+            if (out->groups.size() >= kTableGroupsMost) return *why = table_groups_too_many(), false;
+            TableGroups::Group& g = out->groups.emplace_back();
+            for (const u32 c : by) g.values.emplace_back(trim(cells[c]));
+            sums.emplace_back(sum.size());
+        }
+        ++out->groups[it->second].rows;
+        for (size_t k = 0; k < sum.size(); ++k) sums[it->second][k].add(cells[sum[k]]);
+    }
+    for (size_t g = 0; g < sums.size(); ++g)
+        for (const Sum& s : sums[g]) out->groups[g].sums.push_back(s.text());
+    return !stop.stop_requested();
+}
+
+std::string table_groups_csv(TableGroups g) {
+    // (Each value's place in the order, worked out once: numbers, then text, then empty.)
+    struct Value {
+        int kind = 0;
+        CellNumber n;
+    };
+    std::vector<std::vector<Value>> values(g.groups.size());
+    std::vector<size_t> order(g.groups.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+        for (const std::string& s : g.groups[i].values) {
+            Value v;
+            v.kind = is_null(s) ? 2 : CellNumber::read(s, &v.n) ? 0 : 1;
+            values[i].push_back(v);
+        }
+    }
+    std::ranges::stable_sort(order, [&](size_t a, size_t b) {
+        const TableGroups::Group &x = g.groups[a], &y = g.groups[b];
+        if (x.rows != y.rows) return x.rows > y.rows;
+        for (size_t k = 0; k < x.values.size(); ++k) {
+            const Value &p = values[a][k], &q = values[b][k];
+            if (p.kind != q.kind) return p.kind < q.kind;
+            const int c = p.kind ? x.values[k].compare(y.values[k]) : p.n.compare(q.n);
+            if (c) return c < 0;
+        }
+        return false;
+    });
+    std::string out;
+    for (const std::string& s : g.by) out += csv_field(s) + ',';
+    out += "rows";
+    for (const std::string& s : g.sums) out += ',' + csv_field("sum of " + s);
+    out += '\n';
+    for (const size_t i : order) {
+        const TableGroups::Group& x = g.groups[i];
+        for (const std::string& s : x.values) out += csv_field(s) + ',';
+        out += std::to_string(x.rows);
+        for (const std::string& s : x.sums) out += ',' + csv_field(s);
+        out += '\n';
+    }
+    return out;
 }
 
 std::string table_stats_encode(const TableStats& s) {

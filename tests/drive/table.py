@@ -82,6 +82,36 @@ def test_sorting(t):
     t.check("s: up (numbers as numbers, the empty one last), down, then the file's order; the cursor kept on its row", got, want)
 
 
+def test_sorting_by_several(t):
+    # S and Shift with a click on a header sort by one more column, after
+    # the ones already sorted by; s goes back to one alone.
+    p = setup(t, "city,n\nRome,2\nOslo,10\nRome,1\nOslo,9\n", "c.csv")
+    said = lambda got: [re.search(r"\| sorted (.*?) \| cols|$", l).group(1) or "" for l in got.split(" ;; ")]
+    order = lambda got: [" ".join(re.findall(r"(\d+):", l.split(" | rows ")[1])) for l in got.split(" ;; ")]
+    more = "key:shift+s;tablewait;frame;tabledump;"
+    got = run(t, "tablewait;key:s;tablewait;key:l;" + more * 3 + "key:shift+s;key:s;tablewait;frame;tabledump", p)
+    t.check("S: up, then down, then not; s: by this one alone", (said(got), order(got)),
+            (["city up, n up", "city up, n down", "city up", "n up"], ["4 2 3 1", "2 4 1 3", "2 4 1 3", "3 1 4 2"]))
+    got = run(t, "tablewait;frame;click:@0,3;tablewait;frame;click:@0,12,1,shift;tablewait;frame;tabledump;tabledump:widths", setup(t, "city,number\nRome,2\nOslo,10\nRome,1\nOslo,9\n", "d.csv"))
+    t.check("clicks on the names, the second with Shift; both names still whole beside an arrow and a place", (said(got.split(" ;; ")[0]), order(got.split(" ;; ")[0]), got.split(" ;; ")[-1].split(" | ")[0]), (["city up, number up"], ["4 2 3 1"], "city 7, number 9,"))
+
+
+GROUPED = "city,kind,n,x\nRome,a,2,0.5\nOslo,a,10,\nRome,b,1,0.25\nBari,b,7,1\n"
+
+
+def test_grouping(t):
+    # gb: a table of its own of what the cursor's column holds, how many
+    # rows have each, and the other columns' sums; a block's columns together;
+    # the rows a filter leaves, and the columns on show.
+    p = setup(t, GROUPED, "c.csv")
+    got = run(t, "tablewait;key:g;key:b;tablewait;frame;tabledump;tabsdump", p)
+    t.check("by a column", got.split(" ;; ")[0], "city in c.csv 3 rows 4 cols ',' | cursor 1,1 | cols cityT rows# sum of n# sum of x. | rows 1:Rome,2,3,0.75 2:Bari,1,7,1 3:Oslo,1,10,")
+    got = run(t, "tablewait;key:ctrl+v;key:l;key:g;key:b;tablewait;frame;tabledump", p)
+    t.check("by a block's", got.split(" | cols ")[-1], "cityT kindT rows# sum of n# sum of x. | rows 1:Bari,b,1,7,1 2:Oslo,a,1,10, 3:Rome,a,1,2,0.5 4:Rome,b,1,1,0.25")
+    got = run(t, "tablewait;key:l;key:l;key:f;text:> 1;key:Return;tablewait;key:l;key:-;key:0;command:Group the table's rows by this column;tablewait;frame;tabledump", p)
+    t.check("the rows shown, the columns shown", got.split(" | cols ")[-1], "cityT rows# sum of n# | rows 1:Bari,1,7 2:Oslo,1,10 3:Rome,1,2")
+
+
 def test_saving_the_rows_shown(t):
     """W: the rows that pass the filters, in the order they are on show, without the columns hidden; the file itself as it was."""
     p = setup(t)
@@ -481,6 +511,19 @@ def test_read_there(t):
     got = run(t, w + "key:/;text:rome;key:Return;tablewait;tabledump;key:n;tablewait;tabledump;key:l;key:i;tablewait;tabledump:info", there + "people.csv")
     t.check("found there; a column counted there", [l.split(" | ")[1] if "cursor" in l else l for l in got.split(" ;; ")],
             ["cursor 2,1", "cursor 4,1", "score: rows 4 empty 1 distinct 3 least 3.5 most 12 mean 7.5 spread 4.272 bins 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1"])
+    # Sorted by two columns, and grouped, there too.
+    short = lambda s: s.replace("a" * 40, "A").replace("b" * 40, "B")
+    with open(T + "/work/c.csv", "w") as f:
+        f.write(re.sub(",a,|,b,", lambda m: m[0][0] + m[0][1] * 40 + ",", GROUPED))
+    got = run(t, w + "key:l;key:s;tablewait;key:l;key:shift+s;tablewait;key:shift+s;tablewait;frame;tablewait;tabledump;key:g;key:b;tablewait;frame;tabledump", there + "c.csv")
+    t.check("sorted there by two columns, and grouped there", [short(l).split(" | ", 2)[2] for l in got.split(" ;; ")],
+            ["sorted kind up, n down | cols cityT kindT n# x. | rows 2:Oslo,A,10, 1:Rome,A,2,0.5 4:Bari,B,7,1 3:Rome,B,1,0.25",
+             "cols n# rows# sum of x. | rows 1:1,1,0.25 2:2,1,0.5 3:7,1,1 4:10,1,"])
+    t.env["BLIT_AGENT_LEVEL"] = "17"
+    got = run(t, w + "key:s;tablewait;key:l;key:shift+s;tablewait;frame;tabledump;key:g;key:b;tablewait;frame;tabledump", there + "c.csv")
+    t.check("an agent from before it: said, still sorted by one", ("| sorted city up |" in got, got.split(" | ")[-1]),
+            (True, "blit's agent there is too old to sort by more than one column ;; kind in c.csv: blit's agent on box is too old to group a table there"))
+    del t.env["BLIT_AGENT_LEVEL"]
     got = run(t, w + "key:shift+G;tablewait;frame;tablewait;frame;tabledump;key:y;tabledump:clip", there + "big.csv")
     first = got.split(" ;; ")[0]
     shown = first.split(" | rows ")[1].split(" ")

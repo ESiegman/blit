@@ -510,6 +510,7 @@ Go to the table cell before -- Goes to the cell before in the note's table.
 Go to the test, header or binding file… -- Goes to the test, header, source or binding file that belongs to the one in front.
 Go to the type definition -- Goes to where the type of what is at the cursor is defined.
 Go to why the ASIC flow failed -- Opens the source line, setting, timing paths or report behind the last chip flow's failure.
+Group the table's rows by this column -- Opens a table of each value, how many rows have it and the sums of the number columns.
 Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Hide the problem's rule -- Leaves problems of the same rule out of Problems and F8.
@@ -575,6 +576,7 @@ Lock the split's height (on or off) -- Keeps the split's height when others are 
 Lock the split's size (on or off) -- Keeps the split's size when others are resized, or lets it change.
 Lock the split's width (on or off) -- Keeps the split's width when others are resized, or lets it change.
 Log the serial port to a file… -- Writes what the serial port sends to a file, each line with its time.
+Log the serial port's raw bytes to a file… -- Writes the bytes the serial port sends to a file as they are, with no times, to replay or parse.
 Look for CUDA's assumptions in the file (porting lint) -- Marks the places in the file that assume an NVIDIA GPU.
 Look for build systems again -- Looks for the project's build files again.
 Look for targets again -- Asks the build systems for their targets again.
@@ -1346,6 +1348,7 @@ Stop the specification's check -- Stops the checker that is running.
 Stop the sweep -- Stops the sweep after the run under way.
 Stop trusting this folder -- No longer lets this folder's own settings, scripts and tasks run.
 Stop watching the CAN bus -- Ends the CAN recording.
+Stop watching the serial port for a pattern -- Stops colouring and saying the lines that match a pattern.
 Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
 Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.
 Strip notebook outputs in commits -- Has git leave notebooks' outputs out of commits.
@@ -1404,6 +1407,7 @@ Waive the rule's finding… -- Accepts a rule's finding, with the reason written
 Watch live… -- Adds a variable to the list that is read while the board runs.
 Watch the CAN bus… -- Shows the frames on a CAN bus as they come, decoded by the project's database.
 Watch the ULP's variables live (ESP-IDF) -- Reads the ULP program's variables while the board runs.
+Watch the serial port for a pattern… -- Colours the lines that match in the serial tab, and says each as it comes.
 Waves: add a signal from an expression… -- Adds a row worked out from an expression over the dump's signals.
 Waves: add a signal… -- Adds rows for signals of the dump, found by name.
 Waves: choose a stretch of time from the cursor -- Starts choosing a stretch of time at the cursor, to zoom to, measure or copy.

@@ -1209,6 +1209,7 @@ are show.
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |
 | Save the rows shown as CSV… | `\nf` |  |  | Saves a table's rows as they are sorted and filtered, without its hidden columns. |
+| Group the table's rows by this column | `\nF` |  |  | Opens a table of each value, how many rows have it and the sums of the number columns. |
 | Open TensorBoard's logs… | `\nt` |  |  | Plots the training runs in a folder of TensorBoard logs. |
 
 ### `\d`: Debug
@@ -1647,6 +1648,9 @@ are show.
 | Show or hide the serial port's times | `\hit` |  |  | Shows or hides the time each line came from the serial port. |
 | Show the serial port's bytes as hex, or as text | `\hix` |  |  | Switches the serial tab between text and hex. |
 | Log the serial port to a file… | `\hil` |  |  | Writes what the serial port sends to a file, each line with its time. |
+| Log the serial port's raw bytes to a file… | `\hiB` |  |  | Writes the bytes the serial port sends to a file as they are, with no times, to replay or parse. |
+| Watch the serial port for a pattern… | `\hiw` |  |  | Colours the lines that match in the serial tab, and says each as it comes. |
+| Stop watching the serial port for a pattern | `\hiW` |  |  | Stops colouring and saying the lines that match a pattern. |
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
 | Send the lines to the serial port | `\his` |  |  | Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |

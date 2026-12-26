@@ -33,7 +33,7 @@ public:
     bool orders_itself() const final { return true; }
     bool here(u64 r) const final;
     bool row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& stop) const final;
-    bool reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, std::string* why, const std::stop_token& stop) final;
+    bool reorder(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, std::string* why, const std::stop_token& stop) final;
     u64 number(u64 r) const final;
     u64 total() const final { return total_; }
     bool fetching() const final;
@@ -60,7 +60,7 @@ protected:
     // that an answer of none is a mistake.
     virtual bool ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& some, const std::stop_token& stop) const = 0;
     // The rows filtered and ordered there, as reorder's; *rows: how many are left.
-    virtual bool ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) = 0;
+    virtual bool ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) = 0;
 
 private:
     static constexpr size_t kBlocksKept = 64;

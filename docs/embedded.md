@@ -4140,6 +4140,8 @@ the one on show, else the only one open):
 | Show or hide the serial port's times | the host's time before each line (`14:02:03.120`), taken as the line's first byte came, so turning it on shows the times of what came before too |
 | Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
 | Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
+| Log the serial port's raw bytes to a file… (`\hiB`) | from now on, the bytes the device sends as they are, with no dates and no line for a gap: for a binary protocol, to replay or parse later. In an RTT, defmt or SWO tab they are the channel's own bytes, before they are decoded; "Stop logging the serial port" ends it too |
+| Watch the serial port for a pattern… (`\hiw`) | a text or a pattern (any case, unless it has a capital). The lines that match are coloured, those already in the tab too, and each new one is said in a notice with "Show it", or by a system notification while blit is behind other windows. The tab keeps up to 6, each in its own colour, and says one at most every 5 seconds, with how many came in between; "Stop watching the serial port for a pattern" (`\hiW`) ends one |
 | Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
 | Send the lines to the serial port (`\his`) | the lines selected in the file in front, or its cursor's line (the cursor then goes to the next), each ended as Return is sent; to an RTT tab too |
 | Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them; what is typed meanwhile (Ctrl+C too) goes before the rest of it, and "Stop sending the file to the serial port" gives up the rest |
@@ -4303,7 +4305,7 @@ third machine beyond it is not reached.
 A board's RTT channels and its semihosting output are tabs of the same
 kind as the serial monitor's: a terminal tab whose program is the
 stream, in the terminals' split, its ANSI colours drawn, Cmd+click on a
-`file:line`, the host's times, hex, a log to a file and Cmd+K as the
+`file:line`, the host's times, hex, a log to a file, patterns watched for and Cmd+K as the
 serial tab's commands give them (those commands act on whichever of
 these tabs is in front), and crash dumps decoded in place with the
 board's ELF, their crashes in Problems under the tab's heading. Their
