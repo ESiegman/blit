@@ -62,7 +62,8 @@ static void serve(const std::string& what, const std::string& log_path) {
                     if (what == "lint") list += "," + error_at(1, "lint");
                     send(rpc_notice("textDocument/publishDiagnostics", R"({"uri":")" + uri + R"(","diagnostics":[)" + list + "]}"));
                 }
-                if (what == "stuck") std::this_thread::sleep_for(std::chrono::milliseconds(700));  // (nothing read meanwhile)
+                if (what == "stuck")  // (nothing read until the test says so)
+                    for (int i = 0; i < 2000 && !std::filesystem::exists(log_path + ".go"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
             } else if (method == "textDocument/completion") {
                 send(rpc_answer(id, R"([{"label":"one","data":1},{"label":"two","data":2}])"));
             } else if (method == "completionItem/resolve") {
@@ -227,6 +228,7 @@ static void a_server_that_stops_reading(const std::string& self) {
         c.lsp.poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+    std::ofstream(c.dir + "/stuck.log.go") << "read again";
     c.lsp.hover(0);
     c.until([&](u32) { return c.log("stuck").find("textDocument/hover") != std::string::npos; });
     const size_t texts = count(c.log("stuck"), "textDocument/didChange");
