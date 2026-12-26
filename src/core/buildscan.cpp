@@ -208,6 +208,7 @@ void BuildScan::finish(bool ended) {
     matcher_end();
     tool_end();
     rust_panic_end();
+    go_end({}, false);
     hdlgen_end();
     test_end(ended);
     tested_.clear();
@@ -295,7 +296,7 @@ void BuildScan::line(std::string_view text) {
         }
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
-    if (hdlgen_line(text) || rust_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (hdlgen_line(text) || rust_line(text) || go_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
     if (tex_line(text)) return;
     compiler_line(text);
 }

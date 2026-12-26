@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Bazel](#bazel) · [Spack environments](#spack-environments) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [Go's tests](#gos-tests) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -511,6 +511,21 @@ build type; a preset's build is given the target
 (`cmake --build --preset debug --target app`). The targets are listed on
 a thread of their own (on another machine, a round trip), and the
 picker opens once they are.
+
+**Meson** has the same two rows: its build types (`debug`,
+`debugoptimized`, `release`, `minsize`, `plain`), and the targets it
+described when it set the build folder up. A set up is given
+`--buildtype`; a folder that is there is told it first
+(`meson configure build --buildtype=release && meson compile -C build app`).
+A target whose name another has too is listed as `meson compile` wants it,
+by its folder (`./app`, `sub/app`).
+
+**Build the target of the file in front** (Command search) builds the one
+CMake or Meson target the file is compiled in, once, and leaves the Target
+row as it was. For a header no target names, it is the target of the source
+of its name (`geo.h`: `geo.cpp`'s). A file in several targets asks which. A
+CMake folder that has not yet said what is in its targets is configured
+again first, as it was.
 
 **Choose the CMake configuration…** (Command search) makes one of the
 project's build folders its active configuration: a configure preset (as
@@ -1120,7 +1135,7 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
 `python3 -m pytest`), Rust's ([cargo test or
-nextest](rust.md#tests)), [Bazel's test targets](#bazel), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
+nextest](rust.md#tests)), [Go's](#gos-tests), [Bazel's test targets](#bazel), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
 (each package's own runner, from its `node_modules`), and a compiler's
 [lit, FileCheck and DejaGnu suites](compiler-tests.md), and [hardware
 tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task that runs the tests (`make
@@ -1153,7 +1168,7 @@ it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
 **r** replays a property-based test's
 [failing case](#replay-a-propertys-failing-case),
 **e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
-as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
+as CTest has it), a Rust or Go test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
 comparison such as `verifyEqual`: the elements that differ, as its failure
@@ -1210,6 +1225,19 @@ your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
 xdist -n 4"`), after blit's and before the tests' ids; a test debugged
 (**d** in the tab, "Debug the test at the cursor") gets them too, after
 blit's `-x -q`.
+
+### Go's tests
+
+A folder with a `go.mod` has its tests listed by package, with
+`go test -list`: each `Test`, `Example` and `Fuzz` function (a fuzz test
+runs its seeds). In a workspace (`go.work`) they are those of all its
+modules. They run with `go test -v -count=1`, and are marked once their
+package is done. A failed one shows what it logged, and what its subtests
+did, by their names; each of those lines is a problem at its place, and so
+is a panic at the first line of yours in its trace. A benchmark is not a
+test here. **d** builds the package's test program with no optimisation, in
+Go's own build cache, and runs that test alone in the debugger. What a
+Build tab task prints of `go test` is read the same way.
 
 ### A failure as a diff
 

@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "cpptests artifactsync jsproject compiledb build loosefile taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "cpptests artifactsync jsproject compiledb build loosefile taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread buildtargets",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -151,7 +151,7 @@ DOMAINS = {
     # irgcctree), the names in them gone to, their functions drawn, and the IR
     # after each of a compiler's passes; C++ written out from those trees, and
     # why a constraint failed.
-    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport appir appirgraph
+    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport remarkheat appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuflow gpuamd gpuamdflow gpumetal gpunvidia gpunvidiaflow gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
@@ -163,7 +163,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneldata kerneldatapy kerneldatar kernelsql shellkernel celltalk cellsplit nativekernel luakernel luacells kerneltable cellcost celldebug pyarrays appnotebook appcelldebug",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
-    "tests": "tests testresults testtally cargotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
+    "tests": "tests testresults testtally cargotests gotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
     "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",

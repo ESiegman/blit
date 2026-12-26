@@ -822,6 +822,12 @@ std::string cmake_preset_dir(const std::string& root, std::string_view preset) {
     return preset_dir(f.configures, preset);
 }
 
+std::string cmake_build_preset_dir(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    const std::string configure = build_configure(f.builds, preset);
+    return configure.empty() ? configure : preset_dir(f.configures, configure);
+}
+
 namespace {
 // A configure preset's toolchain file (toolchainFile, or the cache's
 // CMAKE_TOOLCHAIN_FILE), through what it inherits, as written.

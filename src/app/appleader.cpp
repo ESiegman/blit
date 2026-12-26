@@ -656,6 +656,7 @@ std::vector<Leaf> leader_tree() {
 
     group("r", "run / build");
     cmd("rb", "build", "Build the project");
+    cmd("rH", "build the target of this file", "Build the target of the file in front");
     cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
     cmd("rq", "stop a running task\xE2\x80\xA6", "Stop a running task\xE2\x80\xA6");
