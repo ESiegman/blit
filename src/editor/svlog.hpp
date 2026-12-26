@@ -27,6 +27,23 @@ struct LogLine {
     std::string component, id; // UVM's
 };
 LogLine log_line(std::string_view line);
+
+// What a line says of how the run goes: the one place that knows the marks
+// of UVM, the simulators and VHDL's libraries. The log's view colours by it
+// (log_line), and a regression's verdict counts by it (svregress.hpp).
+struct LogMark {
+    enum Kind : u8 {
+        kLine,    // a line of its own
+        kCount,   // UVM's summary's ("UVM_ERROR :    2"), a severity only where it counts some
+        kAlert,   // OSVVM's or UVVM's alert, which a test may expect: its end then says that it passed
+        kPassed,  // the library's report at the end: the test passed,
+        kFailed,  // or failed
+    };
+    LogSev sev = LogSev::kNone;
+    Kind kind = kLine;
+    bool test_failed = false;  // (an error only because it says "TEST FAILED", whatever it was printed with)
+};
+LogMark log_mark(std::string_view line);
 std::string_view log_sev_name(LogSev s);  // "info", "warning", "error", "fatal"
 
 // A place in the sources a line names: tb.sv(12), tb.sv:12, (./tb.sv,12),

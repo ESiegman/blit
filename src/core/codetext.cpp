@@ -1,5 +1,6 @@
 #include "codetext.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <iterator>
@@ -66,6 +67,14 @@ bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool line_break_at(std::string_view t, u64 i) { return i < t.size() && (t[i] == '\n' || (t[i] == '\r' && i + 1 < t.size() && t[i + 1] == '\n')); }
 u64 past_break(std::string_view t, u64 i) { return i < t.size() ? i + (t[i] == '\r' ? 2 : 1) : i; }
+
+// Whether the word right before the ' at `at` is what a wide character's starts with (L'x', u8'x').
+bool char_prefix(std::string_view t, u64 at) {
+    u64 b = at;
+    while (b > 0 && at - b < 3 && word_char(t[b - 1])) --b;
+    const std::string_view w = t.substr(b, at - b);
+    return w == "L" || w == "u" || w == "U" || w == "u8";
+}
 
 // Whether `what` is all there is on the line it is on.
 bool alone_on_line(std::string_view t, u64 at, u64 end) {
@@ -163,7 +172,7 @@ CodeToken CodeLexer::next() {
                 return make(CodeToken::kString, string_end(i, false));
             case CodeStyle::kChar: {
                 // ('x', '\n', '\u{1F600}', 'abcd'; and not Rust's 'a or an apostrophe in an #error.)
-                if (word_char(before)) break;
+                if (word_char(before) && !(st_.directive == '#' && char_prefix(t_, i))) break;
                 u64 e = i + 1;
                 if (e < n && t_[e] == '\\') {
                     e += 2;
@@ -202,6 +211,39 @@ CodeToken CodeLexer::next() {
         return make(CodeToken::kWord, e);
     }
     return make(CodeToken::kSign, i + 1);
+}
+
+std::string code_uncommented(std::string_view text, const CodeStyle& style) {
+    std::string out(text);
+    const auto blank = [&](u64 from, u64 to) {
+        for (to = std::min<u64>(to, out.size()); from < to; ++from)
+            if (out[from] != '\n') out[from] = ' ';
+    };
+    CodeLexer lex(text, style);
+    for (CodeToken k = lex.next(); k.kind != CodeToken::kEnd; k = lex.next()) {
+        if (k.comment()) {
+            blank(k.s, k.e);
+        } else if (k.kind == CodeToken::kMore && *style.more && text.substr(k.s).starts_with(style.more)) {
+            blank(k.s + std::strlen(style.more), k.e);  // (MATLAB's: the rest of the line is a comment)
+        } else if (k.kind == CodeToken::kString && (style.raw || style.triple)) {
+            const std::string_view s = text.substr(k.s, k.e - k.s);
+            const size_t q = s.find_first_of("\"'");
+            if (q == std::string_view::npos) continue;
+            std::string close;
+            size_t open = 0;  // (past what opens it)
+            if (style.triple && s.size() >= q + 3 && s[q + 1] == s[q] && s[q + 2] == s[q]) {
+                close.assign(3, s[q]), open = q + 3;
+            } else if (style.raw && q > 0 && s[q] == '"' && s[q - 1] == 'R') {
+                open = s.find('(', q) + 1;
+                close = ")" + std::string(s.substr(q + 1, open - q - 2)) + "\"";
+            } else {
+                continue;
+            }
+            const bool closed = s.size() >= open + close.size() && s.ends_with(close);
+            blank(k.s + open, k.e - (closed ? close.size() : 0));
+        }
+    }
+    return out;
 }
 
 // The < is right after a name (or "template"), what is up to its > reads as

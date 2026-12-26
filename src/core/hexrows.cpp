@@ -1,4 +1,5 @@
 #include "hexrows.hpp"
+#include "codetext.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -94,23 +95,6 @@ bool hex_parse(std::string_view rows, std::string* bytes, std::string* why) {
 // ---------------------------------------------------------------- structs
 
 namespace {
-
-std::string strip_comments(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s.substr(i).starts_with("//")) {
-            while (i < s.size() && s[i] != '\n') ++i;
-            out += '\n';
-        } else if (s.substr(i).starts_with("/*")) {
-            const size_t e = s.find("*/", i + 2);
-            i = e == std::string_view::npos ? s.size() : e + 1;
-            out += ' ';
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
 
 bool ident_char(char c) { return std::isalnum(static_cast<u8>(c)) || c == '_'; }
 
@@ -290,7 +274,7 @@ std::string StructLayout::said() const { return std::to_string(size) + " bytes" 
 
 bool struct_parse(std::string_view text, StructLayout* out, std::string* why, StructAbi abi) {
     *out = {};
-    const std::string s = strip_comments(text);
+    const std::string s = code_uncommented(text, code_style("cpp"));
     const size_t open = s.find('{'), close = s.rfind('}');
     if (open == std::string::npos || close == std::string::npos || close < open) return *why = "no { } with the fields in it", false;
     // What is said of it, before its "{" and after its "}" (never a field's

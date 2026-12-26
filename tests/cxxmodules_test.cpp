@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
     check("after a global module fragment", unit(units[3]), "text (export) math@4");
     check("main: a commented import left out", unit(units[4]), "- text@1 math@2");
     check("header units and std", unit(cxx_module_unit("import <vector>;\nimport \"local.h\";\nexport import std;\nmodule;\nmodule :private;\n")), "- <vector>@1 \"local.h\"@2 std@3");
+    check("a raw string's text is no import", unit(cxx_module_unit("export module a;\nauto s = R\"(\nimport x;\n\" /* )\";\nimport b;\n")), "a (export) b@5");
     check("a module's file", cxx_module_file(units, "math") + " " + cxx_module_file(units, "math:ops") + " [" + cxx_module_file(units, "nope") + "]", "/p/src/math.cppm /p/src/math-ops.cppm []");
     check("the extensions", std::string(cxx_module_ext("a.cppm") ? "y" : "n") + (cxx_module_ext("a.ixx") ? "y" : "n") + (cxx_module_ext("a.cpp") ? "y" : "n"), "yyn");
     const std::string md = cxx_modules_markdown(units, "/p");

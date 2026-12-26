@@ -98,6 +98,14 @@ static void configs() {
         check("verilator, no top named: its program is", sim_compile_command(any, fl, "/b/f.f", "/b") + " then " + sim_run_command(any, "/b/f.f", "/b", run),
               "verilator --binary -Wno-fatal --prefix Vtop --Mdir /b/obj_dir -f /b/f.f then /b/obj_dir/Vtop +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
     }
+    check("a run by itself: built, run, its output and its status kept", sim_logged_run(v, "make it", "/b/f.f", "/b", run),
+          "mkdir -p /b && { { make it; } && /b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke; echo $? > /b/last.status; } 2>&1 | tee /b/last.log; exit $(cat /b/last.status)");
+    {
+        SimRun job = run;
+        job.job = "/b/last one";
+        const std::string line = sim_logged_run(v, "", "/b/f.f", "/b", job);
+        check("a job's: its folder emptied, nothing to build", line.substr(0, line.find("/b/obj_dir")), "rm -rf '/b/last one'; mkdir -p '/b/last one' && { ");
+    }
     check("verilator run", sim_run_command(v, "/b/f.f", "/b", run), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
     v.tool = "questa";
     check("questa run: every signal into a VCD, the design kept by +acc", sim_run_command(v, "/b/f.f", "/b", run),
@@ -296,6 +304,23 @@ static void logs() {
     check("vhdl's", sev("/p/tb.vhd:21:5:@20ns:(assertion error): ack not up") + " " + sev("tb.vhd:21:5:@20ns:(report note): seed 1") + " " + sev("%%   20.0 ns    Alert   ERROR     in TB: Rx,   Big 20") + " " +
                         sev("%%   20.0 ns    Log   ALWAYS     in TB: Rx,   Alert ERROR") + " " + sev("UVVM: ***  TB_WARNING #1  ***") + " " + sev("UVVM: ***  ERROR #12  ***"),
           "error " + sev("") + " error " + sev("") + " warning error");
+    // The verdict and the view say the same of every line: what fails a job is an error to look at, and the other way round.
+    const std::pair<const char*, const char*> kLines[] = {
+        {"UVM_ERROR tb.sv(4) @ 5: a [B] c", "error"}, {"UVM_FATAL tb.sv(4) @ 5: a [B] c", "fatal"}, {"UVM_WARNING tb.sv(4) @ 5: a [B] c", "warning"}, {"UVM_ERROR: c", "error"},
+        {"UVM_ERRORS: 0", ""}, {"UVM_ERROR :    0", ""}, {"UVM_ERROR :   10", "error"}, {"UVM_FATAL :    1", "fatal"}, {"UVM_INFO tb.sv(4) @ 5: a [B] TEST FAILED", "error"},
+        {"# ** Fatal: x", "fatal"}, {"** Error (suppressible): x", "error"}, {"ERROR:x", "error"}, {"Error: x", "error"}, {"Error-[SIOB] x", "error"}, {"xmsim: *E,ASRTST (./tb.sv,30): x", "error"},
+        {"a_long_tool_name_of_24_letters: *E,X: y", "error"}, {"xmsim: *F,X: y", "fatal"}, {"xmsim: *W,X: y", "warning"}, {"[50] %Error: tb.sv:12: Assertion failed in TOP.tb: x", "error"},
+        {"[50] %Fatal: tb.sv:12: Assertion failed in TOP.tb: x", "fatal"}, {"[50] %Warning: tb.sv:12: Assertion failed in TOP.tb: x", "warning"}, {"Assertion failed: x > 1", "error"},
+        {"the test failed", "error"}, {"*** FAILED ***", "error"}, {"** Note: TEST FAILED", "error"}, {"0 errors", ""}, {"tb.vhd:3:1:@5ns:(report failure): on", "fatal"},
+        {"tb.vhd:3:1:@5ns:(assertion warning): on", "warning"}, {"%%   20.0 ns    Alert   FAILURE   in TB: Rx", "fatal"}, {"%%   60.0 ns    DONE    FAILED    tbo  Total Error(s) = 1", "error"},
+        {"%%   60.0 ns    DONE    PASSED    tbo  Passed: 12", ""}, {">> Simulation FAILED", "error"}, {"UVVM: ***  TB_ERROR #1  ***", "error"}, {"UVVM: ***  TB_WARNING #1  ***", "warning"},
+    };
+    for (const auto& [text, want] : kLines) {
+        check(text, sev(text), want[0] ? std::string(want) : sev(""));
+        check((std::string("the verdict of ") + text).c_str(), regress_judge(std::string(text) + "\n", 0).passed, log_line(text).sev < LogSev::kError);
+    }
+    const LogVerdict told = regress_judge("UVM_INFO tb.sv(4) @ 5: a [B] TEST FAILED\nUVM_ERROR :    0\nUVM_FATAL :    0\n", 0);
+    check("a test that says it failed, beside a clean summary", told.passed ? "passed" : told.error, "UVM_INFO tb.sv(4) @ 5: a [B] TEST FAILED");
     check("a clock and a number with a colon after it",
           log_masked("Item 1: x\nItem 12: x\nat top.sv:40:12: y\n12:34:56.789 a 9:05 b 2026-12-07 c\n2026-12-07T12:34:56 d 1000-2000\nran 0:00:01\n"),
           "Item 1: x\nItem 12: x\nat top.sv:40:12: y\n<clock> a <clock> b <clock> c\n<clock> d 1000-2000\nran <clock>\n");
