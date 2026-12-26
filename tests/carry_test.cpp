@@ -1,5 +1,5 @@
 // Files carried and read whole (ctest: carry): a folder copied with links
-// in it that lead back up, names numbered beside those taken
+// in it that lead back up, one copied or moved here just as it is, names numbered beside those taken
 // (carry.hpp); a copy written as a save is (fsio.hpp's fs_copy); a read
 // that fails partway said to have failed, never given as the file
 // (vfs.hpp, fs_read); one name for a file however its path is typed
@@ -11,14 +11,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <stop_token>
 #include <string>
+#include <vector>
 
 #include "carry.hpp"
+#include "filetx.hpp"
 #include "filewatch.hpp"
 #include "fsio.hpp"
 #include "scratch.hpp"
@@ -103,6 +107,8 @@ int main() {
     std::string why;
 
     // ---- names beside those taken
+    check("the number taken off", carry_unnumbered("notes (2).txt", false) + " " + carry_unnumbered("a (13).tar.gz", false) + " " + carry_unnumbered("v1.2 (2)", true) + " " + carry_unnumbered("Makefile (2)", false), "notes.txt a.tar.gz v1.2 Makefile");
+    check("none to take", carry_unnumbered("notes.txt", false) + carry_unnumbered("f (x).txt", false) + carry_unnumbered("report (2019).txt", false) + carry_unnumbered(" (2)", true) + carry_unnumbered("a () .c", false), "");
     check("numbered", carry_numbered("notes.txt", 2, false) + " " + carry_numbered("a.tar.gz", 3, false) + " " + carry_numbered(".bashrc", 2, false) + " " + carry_numbered("v1.2", 2, true) + " " +
                           carry_numbered("Makefile", 2, false),
           "notes (2).txt a (3).tar.gz .bashrc (2) v1.2 (2) Makefile (2)");
@@ -236,6 +242,69 @@ int main() {
         ::unlink((bin + "/files").c_str());
         not_moved = trash_on_volume(top, top + "/work/one", false, nullptr, &into);
         check("this user's own", std::to_string(not_moved) + " " + yes(into == bin + "/files/one") + text_of(into), "0 yes1");
+    }
+
+    // ---- copied and moved on this machine, as it is
+    {
+        namespace fs = std::filesystem;
+        const std::string dir = root + "/here", far = root + "/another disk";
+        folder(dir + "/a/in/empty"), folder(far);
+        put(dir + "/a/one", "one"), put(dir + "/a/in/run", "#!/bin/sh\n");
+        ::chmod((dir + "/a/in/run").c_str(), 0750);
+        ::chmod((dir + "/a/one").c_str(), 0440);
+        check("links", yes(::symlink("nowhere", (dir + "/a/dead").c_str()) == 0 && ::symlink("..", (dir + "/a/in/up").c_str()) == 0), "yes");
+        const timespec old[2] = {{1'500'000'000, 0}, {1'500'000'000, 5000}};
+        ::utimensat(AT_FDCWD, (dir + "/a/one").c_str(), old, 0);
+        ::utimensat(AT_FDCWD, (dir + "/a/in").c_str(), old, 0);
+        // (Everything under a folder: its kind, rights, text or where it leads, and the seconds of an old time.)
+        const auto listing = [](const std::string& top) {
+            std::string out;
+            std::vector<std::string> names;
+            for (const fs::directory_entry& e : fs::recursive_directory_iterator(top)) names.push_back(e.path().string());
+            std::ranges::sort(names);
+            for (const std::string& n : names) {
+                struct stat st{};
+                ::lstat(n.c_str(), &st);
+                char mode[16];
+                std::snprintf(mode, sizeof mode, "%o", static_cast<unsigned>(st.st_mode & 07777));
+                std::string text;
+                if (S_ISREG(st.st_mode)) (void)fs_read(n, &text);
+                if (S_ISLNK(st.st_mode)) text = "->" + fs::read_symlink(n).string(), mode[0] = 0;
+                out += n.substr(top.size()) + (S_ISDIR(st.st_mode) ? "/" : "") + " " + mode + " " + text.substr(0, text.find('\n')) + (st.st_mtime == 1'500'000'000 ? " old" : "") + "\n";
+            }
+            return out;
+        };
+        const std::string was = listing(dir + "/a");
+        check("what there is to copy", yes(was.contains("/in/up  ->..") && was.contains("/one 440 one old") && was.contains("/in/ 755  old") && was.contains("/in/run 750 #!/bin/sh")), "yes");
+        why.clear();
+        size_t left_out = 9;
+        check("a folder copied: links as links, rights, times", copy_here(dir + "/a", dir + "/b", &left_out, &why, {}) ? listing(dir + "/b") : why, was);
+        check("nothing left out, nothing left beside it", std::to_string(left_out) + std::to_string(fs_list(dir).size()), "02");
+        check("a link alone: a link", copy_here(dir + "/a/dead", dir + "/dead", &left_out, &why, {}) ? fs::read_symlink(dir + "/dead").string() : why, "nowhere");
+        check("not over what is there", copy_here(dir + "/a/one", dir + "/a/in/run", &left_out, &why, {}) ? "copied" : listing(dir + "/a"), was);
+        check("a pipe: left out and counted", ::mkfifo((dir + "/b/pipe").c_str(), 0600) == 0 && copy_here(dir + "/b", dir + "/c", &left_out, &why, {}) ? std::to_string(left_out) + yes(fs_kind(dir + "/c/pipe") == 0) : why, "1yes");
+        std::stop_source stopped;
+        stopped.request_stop();
+        check("stopped: none of it there", copy_here(dir + "/a", dir + "/d", &left_out, &why, stopped.get_token()) ? "copied" : std::to_string(fs_kind(dir + "/d")) + std::to_string(fs_list(dir).size()), "04");
+
+        // To another disk (one that is as if: a Debug build takes its name from here).
+        ::setenv("BLIT_FAR_FOLDER", far.c_str(), 1);
+        bool is_far = false;
+        check("a rename on one disk", rename_here(dir + "/dead", dir + "/dead2", &is_far, &why) && !is_far ? "" : why, "");
+        check("a rename to another: not done, and said", yes(!rename_here(dir + "/a", far + "/a", &is_far, &why) && is_far && fs_kind(far + "/a") == 0), "yes");
+        check("one that fails for another reason: not that", yes(!rename_here(dir + "/none", dir + "/x", &is_far, &why) && !is_far), "yes");
+        check("moved across: as it was", move_across(dir + "/a", far + "/a", &why, {}) ? listing(far + "/a") : why, was);
+        check("and gone from here", std::to_string(fs_kind(dir + "/a")) + std::to_string(fs_list(far).size()), "01");
+        check("what cannot be copied: not moved", move_across(dir + "/b", far + "/b", &why, {}) ? "moved" : std::to_string(fs_list(far).size()) + yes(fs_kind(dir + "/b/one") == 1 && fs_kind(dir + "/b/in/run") == 1), "1yes");
+        std::remove((dir + "/b/pipe").c_str());
+        if (::geteuid() != 0) {
+            ::chmod((dir + "/b/in").c_str(), 0555);
+            check("a folder in it that could not be deleted: not moved", move_across(dir + "/b", far + "/b", &why, {}) ? "moved" : std::to_string(fs_list(far).size()) + yes(fs_kind(dir + "/b/one") == 1), "1yes");
+            ::chmod((dir + "/b/in").c_str(), 0755);
+        }
+        FileDisk disk;
+        check("a move of a change to files: across too", disk.move(dir + "/b", far + "/b", &why) && fs_kind(dir + "/b") == 0 ? listing(far + "/b") : why, was);
+        ::unsetenv("BLIT_FAR_FOLDER");
     }
 
     // ---- a folder that cannot be read for a moment

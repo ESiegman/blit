@@ -8,6 +8,7 @@
 #include <cstring>
 #include <map>
 
+#include "carry.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "safewrite.hpp"
@@ -56,8 +57,15 @@ bool FileDisk::move(const std::string& from, const std::string& to, std::string*
         return r->make_dir(parent_of(there_to), true, why) && r->rename(there, there_to, why);
     }
     if (const std::string dir = parent_of(to); !dir.empty() && fs_kind(dir) == 0 && !fs_mkdirs(dir, why)) return false;
-    if (std::rename(from.c_str(), to.c_str()) != 0) return *why = std::strerror(errno), false;
-    return true;
+    bool far = false;
+    return rename_here(from, to, &far, why) || (far && move_across(from, to, why, {}));  // (another disk's: copied there, then deleted here)
+}
+
+bool FileDisk::copy(const std::string& from, const std::string& to, std::string* why) {
+    if (const std::string dir = parent_of(to); !dir.empty() && fs_kind(dir) == 0 && !fs_mkdirs(dir, why)) return false;
+    size_t left_out = 0;
+    Carried done;
+    return is_remote(from) || is_remote(to) ? carry(from, to, &done, why, {}) : copy_here(from, to, &left_out, why, {});
 }
 
 bool FileDisk::make_dir(const std::string& path, std::string* why) { return fs_mkdirs(path, why); }
@@ -107,9 +115,9 @@ namespace {
 // (Undoing a step is doing its opposite: a text back, a move the other
 // way, what was made deleted.)
 struct Act {
-    enum Op : u8 { kNone, kWrite, kMove, kMakeDir, kRemove, kTrash, kUntrash };
+    enum Op : u8 { kNone, kWrite, kMove, kCopy, kMakeDir, kRemove, kTrash, kUntrash };
     Op op = kNone;
-    std::string path, to, text;  // (kWrite's text; kMove from path to `to`; kUntrash: kMove out of the Trash)
+    std::string path, to, text;  // (kWrite's text; kMove, kCopy from path to `to`; kUntrash: kMove out of the Trash)
 };
 
 // The disk as the steps before would leave it, without changing it: what
@@ -156,6 +164,14 @@ struct Sim {
             case Act::kMakeDir: over[a.path] = {2, {}, false}; break;
             case Act::kRemove:
             case Act::kTrash: over[a.path] = {0, {}, false}; break;
+            case Act::kCopy: {
+                V v;
+                if (const V* o = own(a.path)) v = *o;
+                else v.kind = disk.kind(real(a.path));
+                moved.emplace_back(real(a.path), a.to);  // (its text read where it came from)
+                over[a.to] = v;
+                break;
+            }
             case Act::kMove:
             case Act::kUntrash: {
                 V v;
@@ -199,6 +215,11 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
             *act = {Act::kMove, from, to, {}};
             return true;
         }
+        case FileStep::kCopy:
+            if (see.kind(back ? s.to : s.path) == 0) return *why = "not there", false;
+            if (!back && see.kind(s.to) != 0) return *why = "\"" + leaf(s.to) + "\" is there already", false;
+            *act = back ? Act{Act::kTrash, s.to, {}, {}} : Act{Act::kCopy, s.path, s.to, {}};
+            return true;
         case FileStep::kMake:
             if (back) {
                 if (!text_is(s.path, s.after)) return false;
@@ -242,10 +263,14 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
     return true;
 }
 
+// What a step that cannot be done is said to be about.
+const std::string& named(const FileStep& s, TxWay way) { return way == TxWay::kUndo && (s.kind == FileStep::kMove || s.kind == FileStep::kCopy) ? s.to : s.path; }
+
 bool act_do(TxDisk& disk, const Act& a, std::string* why, std::string* into = nullptr) {
     switch (a.op) {
         case Act::kWrite: return disk.write(a.path, a.text, why);
         case Act::kMove: return disk.move(a.path, a.to, why);
+        case Act::kCopy: return disk.copy(a.path, a.to, why);
         case Act::kUntrash: return disk.untrash(a.path, a.to, why);
         case Act::kMakeDir: return disk.make_dir(a.path, why);
         case Act::kRemove: return disk.remove(a.path, why);
@@ -268,6 +293,7 @@ Act act_back(TxDisk& disk, const Act& a) {
             return {Act::kWrite, a.path, {}, was};
         }
         case Act::kMove: return {Act::kMove, a.to, a.path, {}};
+        case Act::kCopy: return {Act::kTrash, a.to, {}, {}};
         case Act::kUntrash: return {Act::kTrash, a.to, {}, {}};  // (sent to the Trash again)
         case Act::kMakeDir: return {Act::kRemove, a.path, {}, {}};
         case Act::kRemove: {
@@ -333,7 +359,7 @@ bool filetx_check(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::st
         Act a;
         std::string why;
         if (!step_act(*s, way, sim, &a, &why)) {
-            failed->push_back(leaf(s->kind == FileStep::kMove && way == TxWay::kUndo ? s->to : s->path) + " (" + why + ")");
+            failed->push_back(leaf(named(*s, way)) + " (" + why + ")");
             continue;
         }
         if (a.op == Act::kWrite && sim.kind(a.path) == 1 && !disk.writable(sim.real(a.path), &why)) failed->push_back(leaf(a.path) + " (" + why + ")");
@@ -355,13 +381,13 @@ bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* f
             Act back = act_back(disk, a);
             ok = act_do(disk, a, &why, &into);
             if (ok && a.op == Act::kTrash) {
-                trashed.emplace_back(i, into);
+                if (s->kind == FileStep::kTrash) trashed.emplace_back(i, into);  // (a copy taken back is made again, not taken out of there)
                 if (!into.empty()) back = {Act::kUntrash, into, a.path, {}};  // (a later one to the Trash failing: this taken back out)
             }
             if (ok) undo.push_back(std::move(back));
         }
         if (ok) continue;
-        failed->push_back(leaf(way == TxWay::kUndo && s->kind == FileStep::kMove ? s->to : s->path) + " (" + why + ")");
+        failed->push_back(leaf(named(*s, way)) + " (" + why + ")");
         for (auto it = undo.rbegin(); it != undo.rend(); ++it)  // (those done put back, the last first)
             if (it->op != Act::kNone)
                 if (std::string back_why; !act_do(disk, *it, &back_why)) failed->push_back(leaf(it->path) + " not put back (" + back_why + ")");
@@ -377,7 +403,7 @@ FileTx filetx_trash_last(const FileTx& tx) {
     auto needed = [&](const std::string& p) {
         for (const FileStep& s : tx.steps) {
             if (s.kind == FileStep::kTrash) continue;
-            const std::string& made = s.kind == FileStep::kMove ? s.to : s.path;
+            const std::string& made = s.kind == FileStep::kMove || s.kind == FileStep::kCopy ? s.to : s.path;
             if (s.kind == FileStep::kText || s.kind == FileStep::kDelete) continue;
             if (made == p || made.starts_with(p + "/")) return true;
         }
@@ -457,7 +483,7 @@ bool filetx_decode(std::string_view in, FileTx* tx) {
         if (in.empty()) return false;
         FileStep s;
         const u8 k = static_cast<u8>(in[0]);
-        if (k > FileStep::kTrash) return false;
+        if (k > FileStep::kCopy) return false;
         s.kind = static_cast<FileStep::Kind>(k);
         in.remove_prefix(1);
         if (!get(in, &s.path) || !get(in, &s.to) || !get(in, &s.before) || !get(in, &s.after)) return false;
@@ -469,7 +495,7 @@ bool filetx_decode(std::string_view in, FileTx* tx) {
 }
 
 std::string filetx_said(const FileTx& tx) {
-    size_t texts = 0, moves = 0, made = 0, gone = 0, trashed = 0;
+    size_t texts = 0, moves = 0, made = 0, gone = 0, trashed = 0, copied = 0;
     for (const FileStep& s : tx.steps) {
         switch (s.kind) {
             case FileStep::kText: ++texts; break;
@@ -480,12 +506,14 @@ std::string filetx_said(const FileTx& tx) {
             case FileStep::kMakeDir: ++made; break;
             case FileStep::kDelete: ++gone; break;
             case FileStep::kTrash: ++trashed; break;
+            case FileStep::kCopy: ++copied; break;
         }
     }
     std::vector<std::string> parts;
     auto n = [](size_t k, const char* one, const char* many, const char* done) { return std::to_string(k) + " " + (k == 1 ? one : many) + " " + done; };
     if (texts) parts.push_back(n(texts, "file", "files", "changed"));
     if (moves) parts.push_back(n(moves, "file", "files", "moved"));
+    if (copied) parts.push_back(n(copied, "file", "files", "copied"));
     if (made) parts.push_back(n(made, "file", "files", "made"));
     if (gone) parts.push_back(n(gone, "file", "files", "deleted"));
     if (trashed) parts.push_back(n(trashed, "file", "files", "sent to the Trash"));

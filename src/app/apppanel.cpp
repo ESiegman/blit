@@ -52,6 +52,9 @@
 #include "cxxtext.hpp"
 #include "datafile.hpp"
 #include "debugger.hpp"
+#include "carry.hpp"
+#include "problemfilter.hpp"
+#include "utf16units.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -82,7 +85,7 @@ constexpr u32 kTabFiles = 0;
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
-const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Copy the path", "Copy the path in the project", "Make it the project folder",
+const char* const kMenu[] = {"New file", "New folder", "Rename", "Duplicate", "Move to Trash", "Copy the path", "Copy the path in the project", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder",
                              "Reveal in the file manager", "Browse the files inside"};
 // (The tree's own keys, while it has the keyboard: panel_key. New file's is its command's.)
@@ -90,8 +93,8 @@ struct MenuKey {
     const char* text = "";
     Chord chord{};
 };
-const MenuKey kMenuKeys[] = {{}, {"Cmd+Shift+N", {SDLK_N, kP | kS}}, {"F2", {SDLK_F2, 0}}, kCtrlShared ? MenuKey{"Delete", {SDLK_DELETE, 0}} : MenuKey{"Cmd+Backspace", {SDLK_BACKSPACE, kP}}, {}, {}, {}, {"Cmd+Up", {SDLK_UP, kP}}, {}, {"Cmd+R", {SDLK_R, kP}}, {}, {}, {}, {}};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
+const MenuKey kMenuKeys[] = {{}, {"Cmd+Shift+N", {SDLK_N, kP | kS}}, {"F2", {SDLK_F2, 0}}, {"Cmd+D", {SDLK_D, kP}}, kCtrlShared ? MenuKey{"Delete", {SDLK_DELETE, 0}} : MenuKey{"Cmd+Backspace", {SDLK_BACKSPACE, kP}}, {}, {}, {}, {"Cmd+Up", {SDLK_UP, kP}}, {}, {"Cmd+R", {SDLK_R, kP}}, {}, {}, {}, {}};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuDuplicate, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -112,9 +115,10 @@ void light_row(TextBox& box, u32 row, bool focused) {
 // have reported on (open or not): each file's name and its problems. Under
 // a problem that is open, its notes.
 struct ProblemRow {
-    enum Kind : u8 { kFile, kBuild, kGap, kRun, kWhy, kHead, kLspFile, kDiag, kNote, kMore } kind;
+    enum Kind : u8 { kFile, kBuild, kGap, kRun, kWhy, kHead, kLspFile, kDiag, kNote, kMore, kFilter } kind;
     u32 index;    // kFile: its first problem; kBuild: the problem; kRun, kWhy: its group; kLspFile: the file; kDiag: the language servers' problem (counted across files); kNote: its problem (the build's first, then the language servers')
     u32 sub = 0;  // kNote: which of its problem's notes; kMore: the first it leaves out
+    // (kFilter: the first row of all while there is a filter: what it is, and how many it hides)
     u32 more = 0;  // kMore: how many notes it stands for (a long chain of "required from", shut)
 };
 
@@ -125,6 +129,15 @@ struct ProblemRow {
 struct ProblemView {
     const std::unordered_set<u64>* chains = nullptr;  // the problems whose chains are open (problem_key)
     bool merged = false;
+    const std::vector<u8>* built = nullptr;  // which of the build's problems the filter shows (null: all, there is no filter)
+    bool shows(u32 i) const { return !built || (i < built->size() && (*built)[i]); }
+    // How many of a run's problems are shown.
+    u32 count(const BuildGroup& g) const {
+        if (!built) return g.count;
+        u32 n = 0;
+        for (u32 i = g.first; i < g.first + g.count; ++i) n += shows(i);
+        return n;
+    }
 };
 
 // A problem the build and a language server both say: on the same line,
@@ -224,6 +237,7 @@ u64 problem_key(const std::vector<BuildProblem>& b, const std::vector<ProblemFil
 std::vector<ProblemRow> problem_rows(const std::vector<BuildGroup>& groups, const std::vector<BuildProblem>& b, const std::vector<ProblemFile>& files, const std::unordered_set<u64>& open,
                                      ProblemView view = {}) {
     std::vector<ProblemRow> rows;
+    if (view.built) rows.push_back({ProblemRow::kFilter, 0});
     auto notes = [&](size_t i) {
         const size_t n = note_count(b, files, i);
         const u64 key = problem_key(b, files, i);
@@ -256,6 +270,7 @@ std::vector<ProblemRow> problem_rows(const std::vector<BuildGroup>& groups, cons
         std::unordered_map<std::string, std::vector<std::pair<u32, u32>>> by;  // file -> (line, problem)
         std::unordered_map<std::string, u32> lsp_file;
         for (u32 i = 0; i < b.size(); ++i) {
+            if (!view.shows(i)) continue;
             auto [it, fresh] = by.try_emplace(b[i].path);
             if (fresh) order.push_back(b[i].path);
             it->second.emplace_back(b[i].line, i);
@@ -291,9 +306,12 @@ std::vector<ProblemRow> problem_rows(const std::vector<BuildGroup>& groups, cons
             rows.push_back({ProblemRow::kRun, g});
         }
         if (!groups[g].why.empty()) rows.push_back({ProblemRow::kWhy, g});
+        u32 last = ~0u;  // (the one before it that is shown)
         for (u32 i = groups[g].first; i < groups[g].first + groups[g].count; ++i) {
-            if (i == groups[g].first || b[i].group != b[i - 1].group) rows.push_back({ProblemRow::kFile, i});
+            if (!view.shows(i)) continue;
+            if (last == ~0u || b[i].group != b[last].group) rows.push_back({ProblemRow::kFile, i});
             rows.push_back({ProblemRow::kBuild, i});
+            last = i;
             if (!open.empty()) notes(i);
         }
     }
@@ -329,7 +347,8 @@ std::string note_place(const ProblemNote& n, const std::string* problem) {
 bool server_text_doc(const Doc& d) { return !d.read_only && !d.app && d.has_own_text(); }
 
 // The row of a problem (numbered the build's first, then the language
-// server's), or of one of its notes (note >= 0).
+// server's), or of one of its notes (note >= 0); 0, a file's or the
+// filter's row, if it is not listed.
 u32 row_of_problem(const std::vector<ProblemRow>& rows, u32 problem, size_t builds, i32 note = -1) {
     for (u32 r = 0; r < rows.size(); ++r) {
         if (note >= 0) {
@@ -344,8 +363,8 @@ u32 row_of_problem(const std::vector<ProblemRow>& rows, u32 problem, size_t buil
 
 // A group's heading as the tests have it: its title, how many, and how its
 // run goes ("make 3 · failed (exit 2)"; one with none, not how many).
-std::string group_words(const BuildGroup& g) {
-    return g.title + (g.count ? " " + std::to_string(g.count) : "") + (g.state.empty() ? "" : " \xC2\xB7 " + g.state);
+std::string group_words(const BuildGroup& g, u32 count) {
+    return g.title + (count ? " " + std::to_string(count) : "") + (g.state.empty() ? "" : " \xC2\xB7 " + g.state);
 }
 
 // What said a build problem, as the merged list tags it: its run's name ("build", "clang-tidy").
@@ -424,6 +443,20 @@ struct App::Side {
     std::unordered_set<u64> problem_open;  // the problems whose notes are shown (problem_key)
     std::unordered_set<u64> problem_chain_open;  // and those whose long chains of "required from" are shown whole
     bool problems_merged = false;          // the build's and the language servers' problems in one list, by file
+    // What the tab and F8 leave out, and what is left by it, made again
+    // when it, the problems or the file in front change (problem_files).
+    ProblemFilter problem_filter;
+    struct Filtered {
+        ProblemFilter by;  // (none on: nothing here is used)
+        u64 lsp_gen = 0, build_gen = 0, front = 0;
+        std::string front_path;
+        size_t builds = 0, hidden = 0;
+        std::vector<u8> built;           // the build's problems: which are shown
+        std::vector<ProblemFile> files;  // the language servers' that are
+    } filtered;
+    u64 text_front = 0;           // the file in front, or the last one that was (a terminal in front leaves it so): its tab,
+    std::string text_front_path;  // and its full path
+    ProblemView problem_view() const { return {&problem_chain_open, problems_merged, filtered.by.on() ? &filtered.built : nullptr}; }
 
     bool resizing = false;
     int chosen_w = 0;  // how wide the window was when the panel's width was dragged to what it is (0: the session's or the settings')
@@ -636,6 +669,15 @@ void App::panel_focus(bool on) {
     dirty_ = true;
 }
 
+// Shift+F10 is the menu of what is picked, not the debugger's step back, and
+// in the file tree Cmd+D copies it (unless init.lua gave that key to something).
+bool App::panel_owns_key(const SDL_KeyboardEvent& k) const {
+    if (!panel_has_keyboard()) return false;
+    const bool files = side_->tab == kTabFiles;
+    if (k.key == SDLK_F10 && (k.mod & SDL_KMOD_SHIFT)) return files || static_cast<int>(side_->tab) == panel_tab_numbered("Problems");
+    return files && k.key == SDLK_D && (k.mod & kPrimaryMod) && !(k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT)) && !command_key_moved({SDLK_D, kP});
+}
+
 bool App::panel_has_keyboard() const { return side_->open && side_->focus; }
 u32 App::panel_tab() const { return side_->tab <= side_->plugin_tab() ? side_->tab : kTabFiles; }
 
@@ -784,11 +826,13 @@ size_t App::panel_problem() const { return side_->problem; }
 // with none, the next of the language servers', from the cursor on, across
 // files (in the order the Problems tab has them), round the ends.
 void App::problem_step(int by) {
-    if (builds().build_step(by)) return;
-    const std::vector<ProblemFile>& files = lsp_->problems();
+    const std::vector<ProblemFile>& files = problem_files();
+    const ProblemView view = side_->problem_view();
+    if (builds().build_step(by, view.built ? [view](size_t i) { return view.shows(static_cast<u32>(i)); } : std::function<bool(size_t)>())) return;
     const size_t n = count_problems(files);
     if (n == 0) {
-        if (const std::string failed = builds().build_failure(); !failed.empty()) notify(failed, 1);
+        if (view.built && side_->filtered.hidden) notify("No problems shown: " + std::to_string(side_->filtered.hidden) + " hidden (" + side_->filtered.by.said() + ")");
+        else if (const std::string failed = builds().build_failure(); !failed.empty()) notify(failed, 1);
         else notify("No problems");
         return;
     }
@@ -819,17 +863,18 @@ void App::problem_step(int by) {
         if (pf.path < here) before = at;
     }
     if (!found_file) pick = (by > 0 ? before : before + n - 1) % n;  // (a file with none: the next file's first, the file before's last)
+    const ProblemFile* file = nullptr;
+    const ProblemFile::Item* it = lsp_problem(files, pick, &file);
+    const std::string say = it ? it->message.substr(0, it->message.find('\n')) : std::string();  // (the list may be made again as the file comes to the front)
     lsp_go_problem(pick);
     panel_problem_seen(builds().build_problems().size() + pick);
-    const ProblemFile* file = nullptr;
-    if (const ProblemFile::Item* it = lsp_problem(files, pick, &file))
-        notify("Problem " + std::to_string(pick + 1) + " of " + std::to_string(n) + ": " + it->message.substr(0, it->message.find('\n')));
+    if (it) notify("Problem " + std::to_string(pick + 1) + " of " + std::to_string(n) + ": " + say);
 }
 
 // The language servers' problem i, counted across files: its file comes to
 // the front (opened, if it is not), at its line.
 void App::lsp_go_problem(size_t i) {
-    const std::vector<ProblemFile>& files = lsp_->problems();
+    const std::vector<ProblemFile>& files = problem_files();
     const ProblemFile* file = nullptr;
     const ProblemFile::Item* it = lsp_problem(files, i, &file);
     if (!it) return;
@@ -859,18 +904,20 @@ std::string App::problems_dump() {
     term_sync();
     const std::vector<BuildProblem>& bp = builds().build_problems();
     const std::vector<BuildGroup>& groups = builds().build_groups();
-    const std::vector<ProblemFile>& files = lsp_->problems();
+    const std::vector<ProblemFile>& files = problem_files();
     const size_t n = count_problems(files);
-    std::string out = "button: " + build_label() + " | " + (!groups.empty() ? group_words(groups[0]) : "file " + std::to_string(n));
     const Side& s = *side_;
+    const ProblemView view = s.problem_view();
+    std::string out = "button: " + build_label() + " | " + (!groups.empty() ? group_words(groups[0], view.count(groups[0])) : "file " + std::to_string(n));
     auto mark = [&](size_t i) -> std::string {
         if (!note_count(bp, files, i)) return "";
         return s.problem_open.contains(problem_key(bp, files, i)) ? "\xE2\x96\xBE" : "\xE2\x96\xB8";
     };
-    for (const ProblemRow& row : problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged})) {
+    for (const ProblemRow& row : problem_rows(groups, bp, files, s.problem_open, s.problem_view())) {
         out += " | ";
         if (row.kind == ProblemRow::kFile) out += bp[row.index].path.empty() ? std::string("no file") : "file " + short_path(bp[row.index].path, panel_root());
-        else if (row.kind == ProblemRow::kRun) out += group_words(groups[row.index]);
+        else if (row.kind == ProblemRow::kRun) out += group_words(groups[row.index], view.count(groups[row.index]));
+        else if (row.kind == ProblemRow::kFilter) out += "filter: " + s.filtered.by.said() + ", hides " + std::to_string(s.filtered.hidden);
         else if (row.kind == ProblemRow::kWhy) out += groups[row.index].why;
         else if (row.kind == ProblemRow::kHead) out += "Problems " + std::to_string(n);
         else if (row.kind == ProblemRow::kLspFile) out += "file " + short_path(files[row.index].path, panel_root()) + (files[row.index].key ? "" : " (not open)");
@@ -971,7 +1018,7 @@ void App::panel_moved(std::vector<std::pair<std::string, std::string>> moves, co
     refactors().files_moved(std::move(moves));
 }
 
-bool App::panel_busy() const { return side_->tree.busy(); }
+bool App::panel_busy() const { return side_->tree.busy() || panel_copies_ > 0; }
 
 // ---------------------------------------------------------------- the disk watched
 
@@ -1740,7 +1787,8 @@ void App::panel_rename(const std::string& at, const std::string& typed, const st
     FileTree::Node* node = s.tree.find(at);
     s.touch();
     dirty_ = true;
-    if (!node || !s.tree.rename(node, typed, &err)) {
+    if (bool far = false; !node || !s.tree.rename(node, typed, &err, &far)) {
+        if (far) return panel_move_far({{at, to}}, "the rename in the file tree");
         if (!err.empty()) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
         return;
     }
@@ -1872,6 +1920,7 @@ void App::panel_menu_do(u32 item) {
     s.touch();
     dirty_ = true;
     switch (item) {
+        case kMenuDuplicate: panel_duplicate(target); break;
         case kMenuTrash: panel_trash(target); break;
         case kMenuSetRoot:
             if (node && !(node->archive == 2)) {
@@ -2170,7 +2219,8 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
 
 // What was dragged from the tree (and the others chosen with it), let go
 // over the tree: moved into the folder it was let go on (a file's: its
-// folder). False if it was not let go over a row of the tree.
+// folder), or with Option (Alt; off a Mac Ctrl too) held then copied into
+// it. False if it was not let go over a row of the tree.
 bool App::panel_drop(const std::string& path, float x, float y) {
     Side& s = *side_;
     if (!s.open || s.tab != kTabFiles) return false;
@@ -2189,6 +2239,7 @@ bool App::panel_drop(const std::string& path, float x, float y) {
     if (!into) return true;
     std::vector<std::string> moving = std::ranges::find(s.chosen, path) != s.chosen.end() ? s.chosen : std::vector<std::string>{path};
     const std::string dest = s.tree.path_of(into), into_name = into->name;
+    if (SDL_GetModState() & (kCtrlShared ? SDL_KMOD_ALT | SDL_KMOD_CTRL : SDL_KMOD_ALT)) return panel_copy(moving, dest), true;
     std::vector<std::pair<std::string, std::string>> asked;
     for (const std::string& from : moving)
         if (parent_of(from) != dest) asked.emplace_back(from, path_join(dest, path_base(from)));
@@ -2203,6 +2254,7 @@ void App::panel_move(const std::vector<std::string>& moving, const std::string& 
     // (with how many were, when some were).
     std::vector<std::string> failed;
     std::vector<std::pair<std::string, std::string>> done;  // (those on this machine; another's come when they are done there: sync_panel)
+    std::vector<std::pair<std::string, std::string>> across;  // (those to another disk)
     size_t moved = 0;
     for (const std::string& from : moving) {
         FileTree::Node* node = s.tree.find(from);
@@ -2211,8 +2263,9 @@ void App::panel_move(const std::vector<std::string>& moving, const std::string& 
         // (One in a folder chosen with it goes with that folder, where it is in it.)
         if (std::ranges::any_of(moving, [&](const std::string& other) { return path_within(from, other); })) continue;
         std::string err;
-        if (!s.tree.move(node, into, &err)) {
-            if (!err.empty()) failed.push_back(std::move(err));
+        if (bool far = false; !s.tree.move(node, into, &err, &far)) {
+            if (far) across.emplace_back(from, path_join(dest, path_base(from)));
+            else if (!err.empty()) failed.push_back(std::move(err));
             continue;
         }
         ++moved;
@@ -2223,6 +2276,7 @@ void App::panel_move(const std::vector<std::string>& moving, const std::string& 
     }
     s.chosen.clear();
     if (!done.empty()) panel_moved(std::move(done), "the move in the file tree");
+    if (!across.empty()) panel_move_far(std::move(across), "the move in the file tree");
     if (!failed.empty()) {
         std::string say = moved ? std::to_string(moved) + " of " + std::to_string(moved + failed.size()) + " moved into " + into_name + "; not moved:" : "";
         for (const std::string& why : failed) say += (say.empty() ? "" : "\n") + why;
@@ -2230,6 +2284,143 @@ void App::panel_move(const std::vector<std::string>& moving, const std::string& 
     }
     s.touch();
     dirty_ = true;
+}
+
+// To another disk, which a rename does not reach: each copied there and
+// then deleted here, on a thread, and what is open of it follows once it is there.
+void App::panel_move_far(std::vector<std::pair<std::string, std::string>> moves, const std::string& what) {
+    ++panel_copies_;
+    const std::string named = moves.size() == 1 ? base_name(moves[0].first) : std::to_string(moves.size()) + " files and folders";
+    notify("Moving " + named + " to another disk\xE2\x80\xA6");
+    copy_thread([this, moves = std::move(moves), what, named](std::stop_token stop) {
+        std::vector<std::pair<std::string, std::string>> done;
+        std::string failed;
+        for (const auto& [from, to] : moves) {
+            std::string why;
+            if (stop.stop_requested()) break;
+            if (move_across(from, to, &why, stop)) done.emplace_back(from, to);
+            else failed += (failed.empty() ? "" : "\n") + ("cannot move \"" + base_name(from) + "\": " + why);
+        }
+        main_.post([this, moves, done = std::move(done), failed = std::move(failed), what, named] {
+            Side& s = *side_;
+            --panel_copies_;
+            for (const auto& [from, to] : done) {
+                renamed_on_disk(from, to);
+                if (s.selected == from) s.selected = to;
+            }
+            for (const auto& [from, to] : moves)
+                for (const std::string& dir : {parent_of(from), parent_of(to)})
+                    if (FileTree::Node* n = s.tree.find(dir)) s.tree.refresh(n);
+            if (!done.empty()) panel_moved(done, what);
+            if (failed.empty()) notify("Moved " + named + " to " + tilde_path(parent_of(moves[0].second)));
+            else tell(SDL_MESSAGEBOX_ERROR, failed.c_str());
+            s.touch();
+            dirty_ = true;
+        });
+    });
+}
+
+// Files and folders copied into the folder `dest`, on a thread: under their
+// own names where those are free there, else numbered ("a (2).txt"). A
+// change to files that "Undo the last change to files" takes back.
+void App::panel_copy(const std::vector<std::string>& from, const std::string& dest, bool open) {
+    Side& s = *side_;
+    if (const FileTree::Node* into = s.tree.find(dest); tree_address(dest) || (into && into->archive)) return notify(tree_label(dest) + " is only to read", 1);
+    std::vector<std::string> copying;
+    bool unsaved = false;
+    for (const std::string& path : from) {
+        // (One in a folder chosen with it goes with that folder, where it is in it.)
+        if (std::ranges::any_of(from, [&](const std::string& other) { return other != path && path_within(path, other); })) continue;
+        if (const FileTree::Node* n = s.tree.find(path); tree_address(path) || (n && n->archive == 2)) return notify(base_name(path) + " is in an archive or a commit: Extract to\xE2\x80\xA6 takes it out", 1);
+        if (dest == path || path_within(dest, path)) return notify("\"" + base_name(path) + "\" cannot be copied into itself", 1);
+        copying.push_back(path);
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (const std::string file = !d->ed.path.empty() && d->ed.modified() ? full_path(d->ed.path) : std::string(); !file.empty()) unsaved = unsaved || file == path || path_within(file, path);
+    }
+    if (copying.empty()) return;
+    s.chosen.clear();
+    ++panel_copies_;
+    copy_thread([this, copying = std::move(copying), dest, open, unsaved](std::stop_token stop) {
+        FileTx tx{"the copy in the file tree", 0, {}};
+        size_t left_out = 0;
+        std::string failed;
+        for (const std::string& path : copying) {
+            const std::string base = base_name(path);
+            std::string why, name = base;
+            int kind = 0, taken = 0;
+            bool ok = carry_there(path, &kind, &why, stop) && carry_there(path_join(dest, base), &taken, &why, stop);
+            if (ok && !kind) ok = false, why = "it is not there any more";
+            if (ok && taken) {
+                // (A copy copied is the next one: "a (3).txt" from "a (2).txt", where a.txt is there.)
+                int first = 0;
+                const std::string plain = carry_unnumbered(base, kind == 2);
+                const bool copy = !plain.empty() && carry_there(path_join(dest, plain), &first, &why, stop) && first == kind;
+                name = carry_free(dest, copy ? plain : base, kind == 2, &why, stop);
+                ok = !name.empty();
+            }
+            const std::string to = path_join(dest, name);
+            if (ok && (is_remote(path) || is_remote(to))) {
+                Carried done;
+                ok = carry(path, to, &done, &why, stop);
+                left_out += done.left_out;
+            } else if (ok) {
+                size_t left = 0;
+                ok = copy_here(path, to, &left, &why, stop);
+                left_out += left;
+            }
+            if (ok) tx.steps.push_back({FileStep::kCopy, path, to, {}, {}});
+            else failed += (failed.empty() ? "" : "\n") + ("cannot copy \"" + base + "\": " + why);
+            if (stop.stop_requested()) break;
+        }
+        main_.post([this, tx = std::move(tx), left_out, failed = std::move(failed), dest, open, unsaved] {
+            Side& u = *side_;
+            --panel_copies_;
+            if (FileTree::Node* n = u.tree.find(dest)) u.tree.refresh(n);
+            if (!tx.steps.empty()) {
+                const FileStep first = tx.steps[0];
+                const std::string base = base_name(first.path), name = base_name(first.to);
+                std::string said = tx.steps.size() > 1 ? "Copied " + std::to_string(tx.steps.size()) + " files and folders" : "Copied " + base + (name == base ? "" : " as " + name);
+                if (parent_of(first.path) != dest) said += " into " + tilde_path(dest);
+                if (unsaved) said += " (as last saved, without the changes since)";
+                if (left_out) said += "; left out: " + std::to_string(left_out) + (left_out == 1 ? " special file or link" : " special files or links");
+                files_keep(FilesUndo{tx, {}, {}});
+                u.selected = first.to;
+                notify(said);
+                if (open) open_path(first.to.c_str());
+            }
+            if (!failed.empty()) tell(SDL_MESSAGEBOX_ERROR, failed.c_str());
+            u.touch();
+            dirty_ = true;
+        });
+    });
+}
+
+void App::panel_duplicate(const std::string& path) {
+    Side& s = *side_;
+    // Several chosen (the one asked about among them): each beside itself, so in one folder's copies.
+    std::vector<std::string> all = std::ranges::find(s.chosen, path) != s.chosen.end() ? s.chosen : std::vector<std::string>{path};
+    std::vector<std::pair<std::string, std::vector<std::string>>> by_folder;
+    for (const std::string& one : all) {
+        const FileTree::Node* n = s.tree.find(one);
+        if (!n || one == s.tree.root() || s.tree.is_extra(n)) continue;  // (a whole project is not copied beside itself)
+        if (std::ranges::any_of(all, [&](const std::string& other) { return other != one && path_within(one, other); })) continue;
+        const std::string dir = parent_of(one);
+        auto it = std::ranges::find(by_folder, dir, &std::pair<std::string, std::vector<std::string>>::first);
+        if (it == by_folder.end()) it = by_folder.insert(by_folder.end(), {dir, {}});
+        it->second.push_back(one);
+    }
+    for (const auto& [dir, files] : by_folder) panel_copy(files, dir);
+}
+
+void App::file_duplicate() {
+    const Side& s = *side_;
+    if (s.open && s.focus && s.tab == kTabFiles && !s.selected.empty()) return panel_duplicate(s.selected);
+    const std::string path = file_front();
+    if (path.empty()) return;
+    if (tree_address(path)) return notify(tree_label(path) + " is only to read", 1);
+    if (!is_remote(path) && fs_kind(path) != 1) return notify(base_name(path) + " is not on disk yet: save it first", 1);
+    panel_copy({path}, parent_of(path), true);
 }
 
 // True while the mouse is the panel's business (resizing, or over it).
@@ -2607,7 +2798,8 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
         return !font_ || !*k.text || command_key_moved(k.chord) ? std::string() : key_symbols(k.text, *font_);
     };
     for (u32 i = 0; i < kMenuCount; ++i) {
-        if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
+        if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuDuplicate || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
+        if (i == kMenuDuplicate && (!node || node->archive == 2 || node == s.tree.find(s.tree.root()) || s.tree.is_extra(node))) continue;  // (a whole project is not copied beside itself)
         if (i == kMenuInside && !(node && !node->dir && (is_archive_name(target) || (is_remote(target) && !tree_here(target)) || binary().opens(target)))) continue;  // (elsewhere it is not read to know)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], menu_key(i), [this, i] { panel_menu_do(i); }});
     }
@@ -2659,6 +2851,192 @@ i64 App::problem_picked() const {
     return s.problem;
 }
 
+const std::vector<ProblemFile>& App::problem_files() {
+    Side& s = *side_;
+    const std::vector<ProblemFile>& all = lsp_->problems();
+    Side::Filtered& f = s.filtered;
+    if (const Doc& d = *pane_->doc; server_text_doc(d) || (!d.term && !d.ed.path.empty())) {
+        if (s.text_front != d.id || !s.text_front_path.ends_with(path_base(d.ed.path))) s.text_front_path = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+        s.text_front = d.id;
+    }
+    const bool was_on = f.by.on(), on = s.problem_filter.on();
+    if (!was_on && !on) return all;
+    const std::vector<BuildProblem>& bp = builds().build_problems();
+    const u64 lsp_gen = lsp_->problems_generation(), build_gen = build_counts_.prob_gen;
+    const bool same_problems = f.lsp_gen == lsp_gen && f.build_gen == build_gen && f.builds == bp.size();
+    const bool same_file = !s.problem_filter.here || (f.front == s.text_front && f.front_path == s.text_front_path);
+    if (was_on && on && f.by == s.problem_filter && same_problems && same_file) return f.files;
+    // (The one picked stays so while the problems are the same: what is
+    // listed is numbered from its first.)
+    std::optional<u64> picked;
+    if ((!was_on || same_problems) && s.problem < bp.size() + count_problems(was_on ? f.files : all)) picked = problem_key(bp, was_on ? f.files : all, s.problem);
+    f.by = s.problem_filter;
+    f.lsp_gen = lsp_gen, f.build_gen = build_gen, f.builds = bp.size();
+    f.front = s.text_front, f.front_path = s.text_front_path;
+    f.hidden = 0;
+    f.built.clear();
+    f.files.clear();
+    if (on) {
+        f.built.reserve(bp.size());
+        for (const BuildProblem& p : bp) {
+            f.built.push_back(f.by.shows(p.severity, problem_rule_of(p.code, p.message), !p.path.empty() && p.path == f.front_path));
+            f.hidden += !f.built.back();
+        }
+        for (const ProblemFile& file : all) {
+            const bool in_front = file.key ? file.key == f.front : file.path == f.front_path;
+            ProblemFile left{file.path, file.key, {}};
+            for (const ProblemFile::Item& x : file.items) {
+                if (f.by.shows(x.severity, problem_rule_of(x.code, x.message), in_front)) left.items.push_back(x);
+                else ++f.hidden;
+            }
+            if (!left.items.empty()) f.files.push_back(std::move(left));
+        }
+    }
+    const std::vector<ProblemFile>& now = on ? f.files : all;
+    if (picked) {
+        const ProblemView view = s.problem_view();
+        const u32 n = static_cast<u32>(bp.size() + count_problems(now));
+        u32 i = 0;
+        while (i < n && !((i >= bp.size() || view.shows(i)) && problem_key(bp, now, i) == *picked)) ++i;
+        if (i == n) s.problem_note = -1;
+        s.problem = i == n ? 0 : i;  // (none such: the first listed, once drawn)
+    }
+    return now;
+}
+
+void App::problems_filter(const ProblemFilter& f) {
+    Side& s = *side_;
+    s.problem_filter = f;
+    (void)problem_files();
+    s.problem_show = true;
+    s.touch();
+    dirty_ = true;
+    if (!f.on()) return notify("Showing every problem");
+    notify("Problems: " + f.said() + (s.filtered.hidden ? "; " + std::to_string(s.filtered.hidden) + " left out" : ""));
+}
+
+void App::problems_filter_severity(u8 most) {
+    ProblemFilter f = side_->problem_filter;
+    f.most = most;
+    problems_filter(f);
+}
+
+i64 App::problem_at_hand() {
+    const Side& s = *side_;
+    const std::vector<BuildProblem>& bp = builds().build_problems();
+    const std::vector<ProblemFile>& files = problem_files();
+    const ProblemView view = s.problem_view();
+    const size_t n = bp.size() + count_problems(files);
+    const auto listed = [&](size_t i) { return i < n && (i >= bp.size() || view.shows(static_cast<u32>(i))); };
+    if (!(s.open && s.focus && static_cast<int>(s.tab) == panel_tab_numbered("Problems")) && !pane_->doc->term) {
+        const Doc& d = *pane_->doc;
+        const u64 line = d.ed.buf.line_of(d.ed.cursor());
+        const std::string path = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+        for (size_t i = 0; i < bp.size(); ++i)
+            if (!path.empty() && bp[i].path == path && bp[i].line == line + 1 && view.shows(static_cast<u32>(i))) return static_cast<i64>(i);
+        size_t at = bp.size();
+        for (const ProblemFile& f : files)
+            for (const ProblemFile::Item& x : f.items) {
+                if ((f.key ? f.key == d.id : f.path == path) && x.line == line) return static_cast<i64>(at);
+                ++at;
+            }
+    }
+    if (listed(s.problem)) return s.problem;
+    for (size_t i = 0; i < n; ++i)
+        if (listed(i)) return static_cast<i64>(i);
+    return -1;
+}
+
+std::string App::problem_rule(size_t i) {
+    const std::vector<BuildProblem>& bp = builds().build_problems();
+    if (i < bp.size()) return problem_rule_of(bp[i].code, bp[i].message);
+    const ProblemFile* file = nullptr;
+    const ProblemFile::Item* it = lsp_problem(problem_files(), i - bp.size(), &file);
+    return it ? problem_rule_of(it->code, it->message) : std::string();
+}
+
+void App::problem_hide_rule() {
+    const i64 i = problem_at_hand();
+    if (i < 0) return notify("No problem to hide");
+    ProblemFilter f = side_->problem_filter;
+    if (!f.toggle(problem_rule(static_cast<size_t>(i)))) return notify("This problem has no rule's name or number to hide it by", 1);
+    problems_filter(f);
+}
+
+void App::problem_copy() {
+    const Side& s = *side_;
+    const i64 i = problem_at_hand();
+    if (i < 0) return notify("No problem to copy");
+    const std::vector<BuildProblem>& bp = builds().build_problems();
+    const std::vector<ProblemFile>& files = problem_files();
+    const size_t at = static_cast<size_t>(i);
+    std::string path, message;
+    u32 line = 0, col = 0;
+    bool utf16 = false;
+    if (s.problem_note >= 0 && s.problem == at && s.focus && static_cast<size_t>(s.problem_note) < note_count(bp, files, at)) {
+        const ProblemNote note = note_of(bp, files, at, static_cast<size_t>(s.problem_note));
+        path = note.line ? *note.path : std::string(), line = note.line, col = note.col, message = *note.message, utf16 = note.utf16;
+    } else if (at < bp.size()) {
+        path = bp[at].path, line = bp[at].line, col = bp[at].col, message = bp[at].message;
+    } else {
+        const ProblemFile* file = nullptr;
+        const ProblemFile::Item& it = *lsp_problem(files, at - bp.size(), &file);
+        path = file->path, line = it.line + 1, col = it.col + 1, message = it.message, utf16 = it.utf16;
+    }
+    // (Columns are bytes, as compilers count: a file's that is not open are as its server has them.)
+    if (std::string text; utf16 && col > 1 && !is_remote(path) && fs_kind(path) == 1 && fs_read(path, &text)) {
+        std::string_view rest = text;
+        for (u32 l = 1; l < line && !rest.empty(); ++l) rest.remove_prefix(std::min(rest.find('\n'), rest.size() - 1) + 1);
+        col = static_cast<u32>(utf16_bytes(rest.substr(0, rest.find('\n')), col - 1)) + 1;
+    }
+    clip_set(problem_copied(path.empty() ? path : path_shown(path, true), line, col, message));
+    notify("Copied the problem's place and message");
+}
+
+// The menu a right click on the Problems tab opens (or Shift+F10): what is
+// picked copied, and what is left out.
+void App::problem_menu(int x, int y) {
+    const i64 i = problem_at_hand();
+    const ProblemFilter f = side_->problem_filter;
+    std::vector<ContextItem> items;
+    if (i >= 0) {
+        items.push_back({"Copy the message", font_ ? key_symbols("Cmd+C", *font_) : std::string(), [this] { problem_copy(); }});
+        if (const std::string rule = problem_rule(static_cast<size_t>(i)); !rule.empty())
+            items.push_back({"Hide " + rule, command_keys("Hide the problem's rule"), [this] { problem_hide_rule(); }});
+        items.push_back({});
+    }
+    const auto kind = [&](const char* label, u8 most) {
+        if (f.most != most) items.push_back({label, {}, [this, most] { problems_filter_severity(most); }});
+    };
+    kind("Show errors only", ProblemFilter::kErrors);
+    kind("Show errors and warnings", ProblemFilter::kWarnings);
+    kind("Show every severity", ProblemFilter::kAll);
+    items.push_back({f.here ? "Show every file's" : "Show this file's only", command_keys("Show only this file's problems, or every file's"), [this] {
+                         ProblemFilter to = side_->problem_filter;
+                         to.here = !to.here;
+                         problems_filter(to);
+                     }});
+    if (!f.hidden.empty()) items.push_back({});
+    for (size_t k = f.hidden.size() > 8 ? f.hidden.size() - 8 : 0; k < f.hidden.size(); ++k)  // (the last few)
+        items.push_back({"Show " + f.hidden[k] + " again", {}, [this, rule = f.hidden[k]] {
+                             ProblemFilter to = side_->problem_filter;
+                             if (std::ranges::find(to.hidden, rule) != to.hidden.end()) (void)to.toggle(rule);
+                             problems_filter(to);
+                         }});
+    if (f.on()) items.push_back({"Show every problem", command_keys("Show every problem again"), [this] { problems_filter({}); }});
+    side_->touch();
+    plugins().context_open("problems", x, y, std::move(items));
+}
+
+bool App::problem_built_shown(size_t i) const { return side_->problem_view().shows(static_cast<u32>(i)); }
+
+std::string App::problems_kept() const { return side_->problem_filter.kept(); }
+
+void App::problems_keep(const std::string& kept) {
+    side_->problem_filter = ProblemFilter::read(kept);
+    side_->touch();
+}
+
 void App::problems_merge_toggle() {
     Side& s = *side_;
     s.problems_merged = !s.problems_merged;
@@ -2678,6 +3056,19 @@ BLIT_COMMANDS(SidePanel, 500) {
     cmds.own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     cmds.own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
     cmds.own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
+    cmds.own("Copy the problem's message", {}, [this] { problem_copy(); });
+    cmds.own("Hide the problem's rule", {}, [this] { problem_hide_rule(); });
+    cmds.own("Show fewer kinds of problems", {}, [this] {
+        ProblemFilter f = side_->problem_filter;
+        f.fewer();
+        problems_filter(f);
+    });
+    cmds.own("Show only this file's problems, or every file's", {}, [this] {
+        ProblemFilter f = side_->problem_filter;
+        f.here = !f.here;
+        problems_filter(f);
+    });
+    cmds.own("Show every problem again", {}, [this] { problems_filter({}); });
 }
 
 // The Files tab: the project folder's tree (and a name typed in it, for a
@@ -2729,6 +3120,9 @@ BLIT_PANEL(Files, 100) {
             case SDLK_F2:
                 if (node) panel_begin_input(Side::kRename);
                 return true;
+            case SDLK_D:
+                if (cmd && !shift && node) return panel_duplicate(s.selected), true;
+                break;
             case SDLK_N:
                 if (cmd) return panel_begin_input(shift ? Side::kNewFolder : Side::kNewFile), true;
                 break;
@@ -2819,7 +3213,7 @@ BLIT_PANEL(Files, 100) {
             s.selected = path;
             // A file is opened, a folder opened or closed, when the button
             // comes up, unless by then it has been dragged: off to a split (a
-            // file), or onto a folder of the tree (moved there: see panel_drop).
+            // file), or onto a folder of the tree (moved or copied there: see panel_drop).
             drag_arm(kDragFile, 0, s.selected, b.x, b.y);
         }
         return true;
@@ -2980,14 +3374,14 @@ BLIT_PANEL(Problems, 200) {
         // goes to the first), Left goes from a note to its problem and
         // closes an open one.
         const std::vector<BuildProblem>& bp = builds().build_problems();
-        const std::vector<ProblemFile>& files = lsp_->problems();
+        const std::vector<ProblemFile>& files = problem_files();
         const u32 nb = static_cast<u32>(bp.size()), n = nb + static_cast<u32>(count_problems(files));
         const auto notes = [&](u32 i) { return static_cast<i32>(i < n ? note_count(bp, files, i) : 0); };
         const auto is_open = [&](u32 i) { return notes(i) > 0 && s.problem_open.contains(problem_key(bp, files, i)); };
         i32& note = s.problem_note;
         if (note >= 0 && (!is_open(s.problem) || note >= notes(s.problem))) note = -1;
         // (Up and Down go by the rows as listed: merged, or with a chain shut, not in the problems' own order.)
-        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, s.problem_view());
         const auto selectable = [](const ProblemRow& r) {
             return r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag || r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore;
         };
@@ -2998,6 +3392,15 @@ BLIT_PANEL(Problems, 200) {
         const u32 at_row = n ? row_of_problem(pr, s.problem, nb, note) : 0;
         const bool on_more = at_row < pr.size() && pr[at_row].kind == ProblemRow::kMore;
         switch (k.key) {
+            case SDLK_C:
+                if (!cmd || shift) return !cmd;
+                problem_copy();
+                return true;
+            case SDLK_F10:
+            case SDLK_APPLICATION:  // the menu a right click opens (Shift+F10, or the Menu key)
+                if (k.key == SDLK_F10 && !shift) return true;
+                problem_menu(panel_x0() + font_->cell_w() * 4, panel_y0() + (std::max(0, static_cast<int>(at_row) - static_cast<int>(s.problem_top)) + static_cast<int>(kHeadRows) + 1) * font_->cell_h());
+                return true;
             case SDLK_UP:
                 for (u32 i = at_row; i-- > 0;)
                     if (selectable(pr[i])) {
@@ -3062,16 +3465,22 @@ BLIT_PANEL(Problems, 200) {
         dirty_ = true;
         return true;
     };
-    tab.click = [this](int row, int col, const SDL_MouseButtonEvent&) {
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
         Side& s = *side_;
         const std::vector<BuildProblem>& bp = builds().build_problems();
-        const std::vector<ProblemFile>& files = lsp_->problems();
-        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const std::vector<ProblemFile>& files = problem_files();
+        const std::vector<ProblemRow> pr = problem_rows(builds().build_groups(), bp, files, s.problem_open, s.problem_view());
         const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
         if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
             ProblemRow r = pr[i];
             if (r.kind == ProblemRow::kLspFile && i + 1 < pr.size()) r = pr[i + 1];  // (a file's row: its first)
             const u32 problem = r.kind == ProblemRow::kDiag ? static_cast<u32>(bp.size()) + r.index : r.index;
+            if (b.button == SDL_BUTTON_RIGHT || r.kind == ProblemRow::kFilter) {  // the one there picked, and its menu
+                if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag) s.problem = problem, s.problem_note = -1;
+                if (r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore) s.problem = r.index, s.problem_note = static_cast<i32>(r.sub);
+                problem_menu(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_));
+                return true;
+            }
             if ((r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag) && col < 2 && note_count(bp, files, problem)) {  // its mark: its notes shown, or hidden
                 const u64 key = problem_key(bp, files, problem);
                 if (!s.problem_open.erase(key)) s.problem_open.insert(key);
@@ -3097,13 +3506,15 @@ BLIT_PANEL(Problems, 200) {
                 s.problem_note = -1;
                 lsp_go_problem(r.index);
             }
+        } else if (b.button == SDL_BUTTON_RIGHT) {
+            problem_menu(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_));
         }
         return true;
     };
     tab.wheel = [this](float dy) {
         Side& s = *side_;
         const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(dy * 3));
-        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, problems_last_top(problem_rows(builds().build_groups(), builds().build_problems(), lsp_->problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}), builds().build_groups(), s.drawn_cols, s.body_rows)));
+        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, problems_last_top(problem_rows(builds().build_groups(), builds().build_problems(), problem_files(), s.problem_open, s.problem_view()), builds().build_groups(), s.drawn_cols, s.body_rows)));
     };
     tab.draw = [this](PanelDraw& d) {
         Side& s = *side_;
@@ -3121,36 +3532,45 @@ BLIT_PANEL(Problems, 200) {
         // files, then what the language servers report, across files too.
         const std::vector<BuildProblem>& bp = builds().build_problems();
         const std::vector<BuildGroup>& groups = builds().build_groups();
-        const std::vector<ProblemFile>& files = lsp_->problems();
+        const std::vector<ProblemFile>& files = problem_files();
         const size_t nl = count_problems(files);
         auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
             const std::string count = std::to_string(n);
-            const u32 c = words_at(r, 0, title, ink::kHeading, cols > count.size() + 1 ? cols - static_cast<u32>(count.size()) - 1 : 0);
-            return words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
+            const u32 wide = static_cast<u32>(count.size()) + 1;  // (a digit in the interface's font can be wider than a cell)
+            const u32 c = words_at(r, 0, title, ink::kHeading, cols > wide + 1 ? cols - wide - 1 : 0);
+            return words_at(r, c + 1, count, ink::kMuted, wide);
         };
         auto lsp_heading = [&](u32 r) {
             if (nl) heading(r, "Problems", nl);
             else if (!lsp_->attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
-            else words_at(r, 0, "No problems", ink::kMuted, cols);
+            else words_at(r, 0, s.filtered.by.on() && s.filtered.hidden ? "No problems shown" : "No problems", ink::kMuted, cols);
         };
         // A run's heading: its name, how many, and how it goes (in the
         // error's ink when it failed). One that failed with no error
         // found says why under it, never "No problems" under a red
         // button.
         auto run_heading = [&](u32 r, const BuildGroup& g) {
-            const std::string count = g.count ? std::to_string(g.count) : std::string();
+            const u32 shown = s.problem_view().count(g);
+            const std::string count = shown ? std::to_string(shown) : std::string();
             const u32 state = g.state.empty() ? 0 : std::min<u32>(width_of(g.state) + 3, cols / 2);  // (the name has the room it can)
-            const u32 name = cols > count.size() + 1 + state ? cols - static_cast<u32>(count.size()) - 1 - state : 1;
+            const u32 wide = static_cast<u32>(count.size()) + 1;
+            const u32 name = cols > wide + 1 + state ? cols - wide - 1 - state : 1;
             u32 c = words_at(r, 0, g.title, ink::kHeading, name);
-            if (!count.empty()) c = words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
+            if (!count.empty()) c = words_at(r, c + 1, count, ink::kMuted, wide);
             if (state && c + 4 < cols) c = words_at(r, c + 1, "\xC2\xB7 " + g.state, g.failed ? ink::kError : ink::kMuted, cols - c - 1);
             return c;
         };
-        const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open, s.problem_view());
         if (groups.empty()) lsp_heading(1);
         else run_heading(1, groups[0]);
         const u32 n = static_cast<u32>(bp.size() + nl);
         s.problem = n ? std::min(s.problem, n - 1) : 0;
+        if (s.filtered.by.on() && !row_of_problem(pr, s.problem, bp.size()))  // (hidden: the first that is not)
+            for (const ProblemRow& x : pr)
+                if (x.kind == ProblemRow::kBuild || x.kind == ProblemRow::kDiag) {
+                    s.problem = x.kind == ProblemRow::kDiag ? static_cast<u32>(bp.size()) + x.index : x.index;
+                    break;
+                }
         const bool picked_open = n && note_count(bp, files, s.problem) && s.problem_open.contains(problem_key(bp, files, s.problem));
         if (!picked_open || s.problem_note >= static_cast<i32>(note_count(bp, files, s.problem))) s.problem_note = -1;
         s.problem_top = std::min(s.problem_top, problems_last_top(pr, groups, cols, s.body_rows));
@@ -3195,7 +3615,11 @@ BLIT_PANEL(Problems, 200) {
         u32 r = kHeadRows;
         for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {
             const ProblemRow& row = pr[i];
-            if (row.kind == ProblemRow::kFile) {
+            if (row.kind == ProblemRow::kFilter) {
+                const std::string hides = std::to_string(s.filtered.hidden) + " hidden:";
+                const u32 c = words_at(r, 0, hides, ink::kMuted, cols);
+                words_at(r, c + 1, s.filtered.by.said(), ink::kAccent, cols > c + 1 ? cols - c - 1 : 0);
+            } else if (row.kind == ProblemRow::kFile) {
                 file_row(r, bp[row.index].path, true);
             } else if (row.kind == ProblemRow::kBuild) {  // under it: how bad, the line, what
                 const BuildProblem& p = bp[row.index];

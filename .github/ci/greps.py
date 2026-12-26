@@ -34,11 +34,13 @@ RULES = [
     # When a file changed: fsio.hpp's file_stamp and fs_stamp, vfs.hpp's
     # mtime_ns for a stat that is there already (a Mac's stat has another
     # name for it, and SDL's and std::filesystem's have whole seconds there).
-    (re.compile(r"\bst_mtim(?:espec)?\b"), {"src/agentcore/vfs.cpp", "src/agent/windows/posix.hpp"}, "a file's time by hand: use file_stamp, fs_stamp (fsio.hpp) or mtime_ns (vfs.hpp)"),
+    # (carry.cpp gives a copy the original's, to the nanosecond.)
+    (re.compile(r"\bst_mtim(?:espec)?\b"), {"src/agentcore/vfs.cpp", "src/core/carry.cpp", "src/agent/windows/posix.hpp"}, "a file's time by hand: use file_stamp, fs_stamp (fsio.hpp) or mtime_ns (vfs.hpp)"),
     # Whether a file may be run, and a program looked for on PATH: paths.hpp's
     # is_program and program_on_path. Besides it: remote.cpp's own file,
-    # replaced while it runs, and what the agent has of its own.
-    (re.compile(r"\bX_OK\b"), {"src/base/paths.cpp", "src/core/remote.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp"}, "a program looked for by hand: use is_program or program_on_path (paths.hpp)"),
+    # replaced while it runs, what the agent has of its own, and carry.cpp,
+    # which asks whether a folder's files may be deleted.
+    (re.compile(r"\bX_OK\b"), {"src/base/paths.cpp", "src/core/carry.cpp", "src/core/remote.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp"}, "a program looked for by hand: use is_program or program_on_path (paths.hpp)"),
     # A feature's work on a thread: TaskRunner::job (taskrunner.hpp), which has
     # the one lock, list and joining for all of them. Besides it: what goes on
     # for as long as something is open (a server's reader, a ticker, a queue

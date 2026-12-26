@@ -24,6 +24,7 @@ struct FileStep {
         kMakeDir,  // path made, a folder
         kDelete,   // path, a file with `before` in it, deleted (made again when taken back)
         kTrash,    // path sent to the Trash, last of all; `to`: where in it (once done), from where it is taken back (if not known, it is not)
+        kCopy,     // path copied to `to` (a file or a folder and all under it); taken back, the copy goes to the Trash
     };
     Kind kind = kText;
     std::string path, to, before, after;
@@ -52,6 +53,11 @@ public:
     virtual bool read(const std::string& path, std::string* text, std::string* why) = 0;
     virtual bool write(const std::string& path, const std::string& text, std::string* why) = 0;
     virtual bool move(const std::string& from, const std::string& to, std::string* why) = 0;
+    // (A file, or a folder and all under it; `to` is free.)
+    virtual bool copy(const std::string& from, const std::string& to, std::string* why) {
+        (void)from, (void)to;
+        return *why = "cannot be copied here", false;
+    }
     virtual bool make_dir(const std::string& path, std::string* why) = 0;
     virtual bool remove(const std::string& path, std::string* why) = 0;  // (a file, or an empty folder)
     // (*into: where in the Trash it went, if that is known: else it is not
@@ -82,6 +88,7 @@ public:
     bool read(const std::string& path, std::string* text, std::string* why) override;
     bool write(const std::string& path, const std::string& text, std::string* why) override;
     bool move(const std::string& from, const std::string& to, std::string* why) override;
+    bool copy(const std::string& from, const std::string& to, std::string* why) override;
     bool make_dir(const std::string& path, std::string* why) override;
     bool remove(const std::string& path, std::string* why) override;
     bool writable(const std::string& path, std::string* why) override;
