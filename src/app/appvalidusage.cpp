@@ -20,14 +20,11 @@
 #include "doc.hpp"
 #include "entities.hpp"
 #include "paths.hpp"
-#include "shell.hpp"
-#include "netlog.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
-#include "missing.hpp"
-#include "uri.hpp"
 #include "utf8.hpp"
 #include "vfs.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -305,26 +302,14 @@ VuidStatement read_statement(std::shared_ptr<Index> ix, const std::string& vuid,
     st.vuid = vuid;
     std::string path = find_file();
     if (path.empty() && fetch) {
-        const std::string to = fetched_path(), dir = to.substr(0, to.rfind('/'));
-        std::string err, said;
-        (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
-        std::string url = env("BLIT_VALIDUSAGE_URL");  // (another, for the tests)
+        const std::string to = fetched_path();
+        std::string url = env("BLIT_VALIDUSAGE_URL"), said;  // (another, for the tests)
         if (url.empty()) url = std::string("https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/") + kTag + "/registry/validusage.json";
-        if (url.starts_with('/')) url = file_uri(url);
-        net_log("Vulkan valid usage", url);
-        // (The shell's errors go nowhere: curl's are put with what it prints, and one not there is said.
-        // The protocols quoted: zsh takes a bare =word for the path of a program called word.)
-        fs_run(dir, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --proto '=https,file' --max-time 300 -o " + sh_quote(to + ".part") + " " +
-                        sh_quote(url) + " 2>&1 && mv " + sh_quote(to + ".part") + " " + sh_quote(to),
-               &said, 310000, stop);
-        i64 size = 0, mtime = 0;
-        if (stamp(to, &size, &mtime)) path = to;
-        else {
-            while (!said.empty() && (said.back() == '\n' || said.back() == '\r' || said.back() == ' ')) said.pop_back();
-            if (said.starts_with("blit-no-curl")) said = not_installed("curl", {});
-            st.why = "No validusage.json here, and fetching Vulkan-Headers' failed" + (said.empty() ? std::string() : ": " + said.substr(said.rfind('\n') + 1));
+        if (!web_get({.what = "Vulkan valid usage", .url = url, .seconds = 300, .protocols = "=https,file"}, to, &said, stop)) {
+            st.why = "No validusage.json here, and fetching Vulkan-Headers' failed: " + said;
             return st;
         }
+        path = to;
     }
     if (path.empty()) {
         st.why = "No validusage.json here";

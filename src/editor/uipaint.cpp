@@ -13,6 +13,7 @@
 
 #include "fnv.hpp"
 #include "font.hpp"
+#include "luma.hpp"
 #include "raster.hpp"
 #include "render.hpp"
 #include "utf8.hpp"
@@ -283,8 +284,7 @@ const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face
         }
     }
     // Light text on a dark ground is made a little heavier, as the system draws it.
-    const float lum = rgba[0] * 0.3f + rgba[1] * 0.59f + rgba[2] * 0.11f;
-    const float gamma = lum > 0.5f ? 0.78f : 0.92f;
+    const float gamma = is_dark(rgba) ? 0.92f : 0.78f;
     std::vector<u8> px4(static_cast<size_t>(W) * H * 4);
     for (size_t i = 0; i < cov.size(); ++i) {
         const float a = std::pow(cov[i], gamma) * rgba[3];

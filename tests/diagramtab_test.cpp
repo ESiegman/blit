@@ -128,6 +128,8 @@ int main() {
     {
         const DiagramText linked = diagram_tables("See [top.v:3](/home/Downloads (1)/my top.v#L3), then more.\n");
         check("a link with brackets in its address", linked.text + linked.links[0], "See top.v:3, then more.\n/home/Downloads (1)/my top.v#L3");
+        const DiagramText odd = diagram_tables("See [&#91;0]](</p/a(b/c.v#L3>), then more.\n");
+        check("one whole between < and >, text that starts with a [", odd.text + odd.links[0], "See [0], then more.\n/p/a(b/c.v#L3");
     }
 
     // Another node chosen: its colours alone change, so the layout before is

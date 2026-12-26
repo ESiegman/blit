@@ -1,5 +1,6 @@
 // (cxxmodules.hpp)
 #include "cxxmodules.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -106,7 +107,7 @@ std::string cxx_modules_markdown(const std::vector<CxxUnit>& units, const std::s
         return md + (imports ? "No module is declared here (export module NAME;); the project only imports.\n" : "No source here declares or imports a module.\n");
     }
     auto link = [&](const std::string& p, u32 line = 0) {
-        return "[" + rel(p, root) + (line ? ":" + std::to_string(line) : "") + "](" + p + (line ? "#L" + std::to_string(line) : "") + ")";
+        return md_file_link(rel(p, root), p, line);
     };
     // Who imports each module (a partition counted as its primary's, when another module imports it).
     std::map<std::string, std::vector<std::pair<const CxxUnit*, u32>>> importers;

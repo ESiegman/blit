@@ -180,7 +180,7 @@ system adds one, in a terminal: PlatformIO's registry with `pio pkg search
 "type:library …"`, added with `pio pkg install --library owner/name@^version`
 (which writes it into `lib_deps` in platformio.ini); the Arduino library
 index with `arduino-cli lib search`, added with `arduino-cli lib install`;
-the ESP Component Registry (its web API, through `curl` on the project's
+the ESP Component Registry (its web API, asked by `curl` on this
 machine), added with `idf.py add-dependency namespace/name^version`
 (which writes main/idf_component.yml). The tools run with the environment
 the project's build tasks use (ESP-IDF's export, PlatformIO's own
@@ -3153,7 +3153,8 @@ function's frame, largest first.
 number written to a peripheral's register (`USART1->CR1 = 0x200C;`,
 `WRITE_REG(USART1->CR1, 0x200C)`, `SET_BIT`, `CLEAR_BIT`, `MODIFY_REG`)
 into the register's fields from the board's SVD (the session's, else
-the run configuration's `board.svd`): each field's bits, its value, the
+the run configuration's `board.svd`, else the one in its chip's pack,
+once fetched): each field's bits, its value, the
 SVD's name for it and its description, the highest bits first. Choosing
 a field flips a one-bit field, offers a field's named values, or asks
 for a wider field's number; the number is written again as it was (`0x`

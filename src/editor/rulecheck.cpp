@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -348,16 +349,6 @@ std::vector<BuildProblem> rule_problems(const std::vector<RuleHit>& hits, bool n
 
 namespace {
 
-// Text in a table of the page, as itself: a folder's "_" is not Markdown's.
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\*_`$[]<").find(c) != std::string_view::npos) out += '\\';
-        out += c == '|' ? '/' : c;
-    }
-    return out;
-}
-
 std::string counted(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
 }  // namespace
@@ -398,14 +389,14 @@ std::string rule_page(const RulePage& p) {
         md += "| Rule | " + std::string(p.about_heading) + " | Findings | First | Files | What it says there |\n|---|---|---:|---|---:|---|\n";
         for (const auto& [rule, r] : rows) {
             const auto a = p.about.find(rule);
-            md += "| " + cell(rule) + " | " + (a == p.about.end() ? "" : cell(a->second)) + " | " + std::to_string(r.count) + " | " + cell(r.first) + " | " + std::to_string(r.files.size()) +
-                  " | " + cell(r.message) + " |\n";
+            md += "| " + md_escape(rule) + " | " + (a == p.about.end() ? "" : md_escape(a->second)) + " | " + std::to_string(r.count) + " | " + md_escape(r.first) + " | " + std::to_string(r.files.size()) +
+                  " | " + md_escape(r.message) + " |\n";
         }
         md += "\n";
     }
     if (!p.waived.empty()) {
         md += "## Waived\n\n| Rule | In | Findings | Why |\n|---|---|---:|---|\n";
-        for (const RulePage::Waived& w : p.waived) md += "| " + cell(w.rule) + " | " + cell(w.path) + " | " + std::to_string(w.count) + " | " + cell(w.reason) + " |\n";
+        for (const RulePage::Waived& w : p.waived) md += "| " + md_escape(w.rule) + " | " + md_escape(w.path) + " | " + std::to_string(w.count) + " | " + md_escape(w.reason) + " |\n";
         md += "\n";
     }
     if (!p.troubles.empty()) {

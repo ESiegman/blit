@@ -71,6 +71,15 @@ RULES = [
     # A .npy's header, read and written in one place.
     (re.compile(r"\\x93NUMPY"), {"src/core/npy.cpp", "src/app/app.cpp"},
      "a .npy's header by hand: use npy_header or npy_write (npy.hpp)"),
+    # Something fetched from the web to a file: webget.hpp's web_get, which logs
+    # it, writes it beside its place and leaves nothing of one that failed.
+    # Besides it: blit's own updates, checked against their sums (appupdate.cpp),
+    # a web page's pictures (picture_linux.cpp), whether a server answers
+    # (servicewait.cpp), and commands written for a terminal, where they may run
+    # on another machine (install.cpp, mltbx.cpp, main.cpp).
+    (re.compile(r'"curl",\s*"-[fsS]|\bcurl -\w*[fsSL]'),
+     {"src/core/webget.cpp", "src/app/appupdate.cpp", "src/gpu/picture_linux.cpp", "src/editor/servicewait.cpp", "src/editor/install.cpp", "src/editor/mltbx.cpp", "src/app/main.cpp"},
+     "a file fetched with curl by hand: use web_get or web_text (webget.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at
     # each place (lists that each left out a different one).
@@ -82,7 +91,7 @@ RULES = [
 
 # The rules that look at the text as it is (a string's own quotes); the
 # others look at the code alone, comments and strings blanked out.
-IN_TEXT = {RULES[0][0]}
+IN_TEXT = {RULES[0][0]} | {r[0] for r in RULES if "curl" in r[2]}
 
 STRIP = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^(\s]*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 

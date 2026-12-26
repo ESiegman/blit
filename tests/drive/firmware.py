@@ -643,6 +643,17 @@ def test_bit_fields_of_a_number(t):
     t.check("UE flipped: the list again", picks[1].split(" : ")[0] if len(picks) > 1 else out, "pick [] 6")
     t.check("PS's named values", picks[-1] if picks else out, "pick [] 2 : >Even = 0 (as it is) Odd = 1")
     t.check("written again as it was: 0x, its digits (more where needed), u", out[-1] if out else "", "void init(void) { /     USART1->CR1 = 0x1F020Cu; / } / ")
+    # No board.svd: the SVD of the chip's pack, fetched before, as the debugger takes it.
+    t.write("cache/docs/packs/Acme.Toy_DFP/Acme.Toy_DFP.pdsc", '<?xml version="1.0"?>\n<package><vendor>Acme</vendor><name>Toy_DFP</name><devices><family Dfamily="Toy" Dvendor="Acme:1">'
+            '<device Dname="toy"><debug svd="SVD/toy.svd"/></device></family></devices></package>\n')
+    t.write("cache/docs/packs/Acme.Toy_DFP/SVD/toy.svd", BITS_SVD)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "toy" } } ] }\n')
+    out = t.once("workdir:%s;open:%s;vim:2Gfx;%s" % (t.path("fw"), c, show), c)
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("the chip's pack's, with no board.svd", picks[0][:39] if picks else out, "pick [] 6 : >DEDT [20:16] = 0x0  Driver")
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "other" } } ] }\n')
+    out = [l for l in t.once("workdir:%s;open:%s;vim:2Gfx;%s" % (t.path("fw"), c, show), c) if "SVD" in l]
+    t.check("neither: said", out[-1:], ["blit: Bit fields: the run configuration names no SVD (board.svd), and no pack fetched has its chip's, for USART1->CR1"])
     sv = t.write("fw/top.sv", BITS_SV)
     out = t.once("open:%s;vim:7Gf';%s;text:en;key:Return;key:Escape;vim:7Gf';%s;text:mode;key:Return;frame;finddump;text:RUN;key:Return;key:Escape;lsptext" % (sv, show, show), sv)
     picks = [l for l in out if l.startswith("pick")]

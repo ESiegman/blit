@@ -9,6 +9,7 @@
 
 #include "benchres.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -63,17 +64,8 @@ std::string one_line(std::string_view s, size_t most) {
     return out.substr(0, cut) + "\xE2\x80\xA6";
 }
 
-// A command in Markdown: as code, or escaped where code would not hold it (a table's | too).
-std::string md_command(std::string_view command) {
-    const std::string s = one_line(command, 80);
-    if (s.find_first_of("`|\\") == std::string::npos) return "`" + s + "`";
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\`*_{}[]()<>#+-.!|~$&").find(c) != std::string_view::npos) out += '\\';
-        out += c;
-    }
-    return out;
-}
+// A command in Markdown, as code.
+std::string md_command(std::string_view command) { return md_code_cell(one_line(command, 80)); }
 
 std::string place(const CmdBenchKept& k) {
     if (k.commit.empty()) return k.when;

@@ -17,6 +17,7 @@
 #include "debugger.hpp"
 #include "debugtext.hpp"
 #include "fsio.hpp"
+#include "mdtext.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
@@ -40,18 +41,12 @@ bool type_takes(const std::string& want, const std::string& type) {
     return t.ends_with("::" + want);
 }
 
-std::string cell(std::string s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
-    return out;
-}
-
 // The built-in view: the value as a tree, each member a line.
 void tree_lines(const Node& n, int depth, std::string& out, u32& lines) {
     if (++lines > 2000) return;
-    out += std::string(static_cast<size_t>(depth) * 2, ' ') + "- **" + cell(n.name) + "**";
-    if (!n.value.empty()) out += " = `" + cell(n.value) + "`";
-    if (!n.type.empty()) out += " *" + cell(n.type) + "*";
+    out += std::string(static_cast<size_t>(depth) * 2, ' ') + "- **" + md_escape(n.name) + "**";
+    if (!n.value.empty()) out += " = " + md_code_span(n.value);
+    if (!n.type.empty()) out += " *" + md_escape(n.type) + "*";
     if (n.pointer && n.points && n.kids.empty()) out += " (shown already)";
     if (n.cut) out += " (more, not read)";
     out += "\n";
@@ -177,13 +172,13 @@ void DebugFeature::value_view(bool graph) {
                     for (const auto& r : rows) width = std::max(width, r.size());
                     if (width == 0) width = 1;
                     md += "|";
-                    for (size_t c = 0; c < width; ++c) md += " " + cell(c < columns.size() ? columns[c] : std::string()) + " |";
+                    for (size_t c = 0; c < width; ++c) md += " " + md_escape(c < columns.size() ? columns[c] : std::string()) + " |";
                     md += "\n|";
                     for (size_t c = 0; c < width; ++c) md += " --- |";
                     md += "\n";
                     for (const auto& r : rows) {
                         md += "|";
-                        for (size_t c = 0; c < width; ++c) md += " " + cell(c < r.size() ? r[c] : std::string()) + " |";
+                        for (size_t c = 0; c < width; ++c) md += " " + md_escape(c < r.size() ? r[c] : std::string()) + " |";
                         md += "\n";
                     }
                     said = expr + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " row" : " rows");

@@ -28,6 +28,7 @@
 #include "chunkadvice.hpp"
 #include "csv.hpp"
 #include "fnv.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "buildscan.hpp"
 #include "chart.hpp"
@@ -144,12 +145,6 @@ const ArrayView* array_on_show(const TableSource* src) {
 std::string cells_trouble(const std::shared_ptr<TableSource>& src) {
     const auto* p = part_source(src.get());
     return p ? p->trouble() : std::string();
-}
-
-std::string md_cell(const std::string& s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
-    return out;
 }
 
 }  // namespace
@@ -779,9 +774,8 @@ struct TableTabs::Impl {
             st.stop = stop;
             Drawing dr;
             if (memchart_draw(*layout, *vals, chosen, st, static_cast<float>(j->w) / j->density, &dr, &d.hits, &d.why) && !stop.stop_requested()) {
-                d.w = static_cast<int>(std::ceil(dr.w * j->density)), d.h = static_cast<int>(std::ceil(dr.h * j->density));
-                RasterImage img(d.w, d.h);
-                diagram_paint(dr, j->density, font, &img);
+                RasterImage img = diagram_raster(dr, diagram_scale(dr, j->density), font);
+                d.w = img.w(), d.h = img.h();
                 d.rgba = std::move(img.pixels());
             }
         });

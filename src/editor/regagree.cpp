@@ -1,6 +1,7 @@
 // What the register maps, the RTL and the firmware agree on, as a page
 // (regagree.hpp): regagreertl.cpp and regagreefw.cpp do the comparing.
 #include "regagree.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,19 +53,10 @@ RegCounts reg_counts(const RegSide& s) {
     return c;
 }
 
-std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const RegSide* firmware, const std::function<std::string(const std::string&)>& shown,
-                               const std::function<std::string(const HdlPlace&)>& link) {
-    const auto text = [](std::string_view s) {  // (nothing in it is Markdown)
-        std::string o;
-        for (const char c : s) {
-            if (std::string_view("\\`*_[]<>|#").contains(c)) o += '\\';
-            o += c;
-        }
-        return o;
-    };
+std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const RegSide* firmware, const std::function<std::string(const std::string&)>& shown) {
     const auto place = [&](const HdlPlace& at, const char* before) {
         if (at.file.empty()) return std::string();
-        return before + ("[" + text(shown(at.file)) + (at.line ? ":" + std::to_string(at.line) : "") + "](" + link(at) + ")");
+        return before + md_file_link(shown(at.file), at.file, at.line);
     };
     struct Side {
         const RegSide* side;
@@ -78,7 +70,7 @@ std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const 
 
     std::string md = "# Registers: map, RTL and firmware\n\n" + std::to_string(all) + (all == 1 ? " register" : " registers") + " in ";
     size_t n = 0;
-    for (const std::string& m : maps) md += (n++ ? ", " : "") + ("[" + text(shown(m)) + "](" + link({m, 1, 1}) + ")");
+    for (const std::string& m : maps) md += (n++ ? ", " : "") + md_line_link(md_escape(shown(m)), m, 1);
     md += ".\n\n";
     for (const Side& s : sides) {
         md += "- " + std::string(s.name) + ": ";
@@ -97,7 +89,7 @@ std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const 
         many += s.side->differ.size();
         md += "### " + std::string(s.name) + "\n\n";
         for (const RegDiffer& d : s.side->differ)
-            md += "- **" + text(d.reg) + "**, " + reg_differ_word(d.what) + ": " + text(d.message) + place(d.at, " ") + place(d.map, ", map ") + "\n";
+            md += "- **" + md_escape(d.reg) + "**, " + reg_differ_word(d.what) + ": " + md_escape(d.message) + place(d.at, " ") + place(d.map, ", map ") + "\n";
         md += "\n";
     }
     if (!many) md += "Nothing that was checked.\n\n";
@@ -108,7 +100,7 @@ std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const 
         if (!s.side || s.side->unread.empty()) continue;
         many += s.side->unread.size();
         md += "### " + std::string(s.name) + "\n\n";
-        for (const RegUnread& u : s.side->unread) md += "- **" + text(u.reg) + "**: " + text(u.why) + place(u.at.file.empty() ? u.map : u.at, " ") + "\n";
+        for (const RegUnread& u : s.side->unread) md += "- **" + md_escape(u.reg) + "**: " + md_escape(u.why) + place(u.at.file.empty() ? u.map : u.at, " ") + "\n";
         md += "\n";
     }
     if (!many) md += "Every register was.\n\n";
@@ -122,7 +114,7 @@ std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const 
             for (const Side& s : sides)
                 if (s.side)
                     if (const auto at = s.side->agree.find(name); at != s.side->agree.end()) where += (where.empty() ? "" : ", ") + std::string(s.name) + place(at->second, " ");
-            if (!where.empty()) md += "- " + text(name) + ": " + where + "\n", ++many;
+            if (!where.empty()) md += "- " + md_escape(name) + ": " + where + "\n", ++many;
         }
     if (!many) md += "No register was seen to.\n";
     return md;

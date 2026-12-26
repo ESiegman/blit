@@ -7,6 +7,7 @@
 
 #include "callorder.hpp"
 #include "codetext.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "uri.hpp"
 
@@ -92,21 +93,6 @@ std::string plain(std::string_view s) {
     return out;
 }
 
-// Text that says only itself in a table's cell. (Not \( or \[ for a round
-// bracket: those start math.)
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\*_[]<>|#$~^=&!").contains(c)) out += '\\';
-        out += c;
-    }
-    return out;
-}
-
-// A place as a link's address: nothing in it that means something there.
-std::string address(std::string_view path, u32 line) { return percent_encoded(path, kUriPath, true) + "#L" + std::to_string(line + 1); }
-
-std::string link(const std::string& said, std::string_view path, u32 line) { return "[" + said + "](" + address(path, line) + ")"; }
 
 // The places in one cell, a file's lines after its name once.
 std::string places(const std::vector<ReqCite>& cites, const std::string& root) {
@@ -117,7 +103,7 @@ std::string places(const std::vector<ReqCite>& cites, const std::string& root) {
         const ReqCite& c = cites[i];
         const bool same = i > 0 && cites[i - 1].path == c.path;
         out += i ? ", " : "";
-        out += link((same ? "" : cell(c.path) + ":") + std::to_string(c.line + 1), root + "/" + c.path, c.line);
+        out += md_line_link((same ? "" : md_escape(c.path) + ":") + std::to_string(c.line + 1), root + "/" + c.path, c.line + 1);
     }
     return out;
 }
@@ -217,10 +203,10 @@ std::string req_report(const ReqTrace& t, const std::string& name, const std::st
     size_t tested = 0, coded = 0;
     for (const Requirement& r : t.all) tested += !r.tests.empty(), coded += r.tests.empty() && !r.code.empty();
     const size_t nowhere = t.all.size() - tested - coded;
-    std::string md = "# Requirements of " + cell(name) + "\n\n" + count(t.all.size(), "requirement") + " in " + count(t.notes, "note") + ": " + std::to_string(tested) + " with a test, " + std::to_string(coded) +
+    std::string md = "# Requirements of " + md_escape(name) + "\n\n" + count(t.all.size(), "requirement") + " in " + count(t.notes, "note") + ": " + std::to_string(tested) + " with a test, " + std::to_string(coded) +
                      " only in the code, " + std::to_string(nowhere) + " in neither.\n";
-    const auto name_of = [&](const Requirement& r) { return link(cell(r.id), r.path, r.line); };
-    const auto text_of = [&](const Requirement& r) { return r.text.empty() ? std::string("*(nothing)*") : cell(plain(r.text)); };
+    const auto name_of = [&](const Requirement& r) { return md_line_link(md_escape(r.id), r.path, r.line + 1); };
+    const auto text_of = [&](const Requirement& r) { return r.text.empty() ? std::string("*(nothing)*") : md_escape(plain(r.text)); };
     if (tested < t.all.size()) {
         md += "\n## Without a test\n\n| Name | What it asks | Code |\n|---|---|---|\n";
         for (const Requirement& r : t.all)
@@ -237,15 +223,15 @@ std::string req_report(const ReqTrace& t, const std::string& name, const std::st
             std::vector<ReqCite> same;
             const std::string id = t.unknown[i].id;
             for (; i < t.unknown.size() && t.unknown[i].id == id; ++i) same.push_back(t.unknown[i]);
-            md += "- **" + cell(id) + "**: " + places(same, root) + "\n";
+            md += "- **" + md_escape(id) + "**: " + places(same, root) + "\n";
         }
     }
     if (!t.again.empty()) {
         md += "\n## Written more than once\n\nThe first is the one that counts.\n\n";
         for (const Requirement& r : t.again) {
             const auto first = std::ranges::find(t.all, r.id, &Requirement::id);
-            const auto place = [&](const Requirement& q) { return link(cell(path_base(q.path)) + ":" + std::to_string(q.line + 1), q.path, q.line); };
-            md += "- **" + cell(r.id) + "**: " + (first == t.all.end() ? "" : place(*first) + ", then ") + place(r) + "\n";
+            const auto place = [&](const Requirement& q) { return md_line_link(md_escape(path_base(q.path)) + ":" + std::to_string(q.line + 1), q.path, q.line + 1); };
+            md += "- **" + md_escape(r.id) + "**: " + (first == t.all.end() ? "" : place(*first) + ", then ") + place(r) + "\n";
         }
     }
     return md;

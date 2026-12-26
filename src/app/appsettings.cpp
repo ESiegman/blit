@@ -23,6 +23,7 @@
 #include "appupdate.hpp"
 #include "appterm.hpp"
 #include "appspell.hpp"
+#include "luma.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -349,7 +350,7 @@ void App::settings_change(const std::string& key) {
         std::vector<std::string> names, shown, others, others_shown;
         for (const auto& [name, colours] : cfg_.themes) {
             const Rgb& b = colours.background;
-            const bool dark = 0.2126f * b.r + 0.7152f * b.g + 0.0722f * b.b < 0.5f;
+            const bool dark = is_dark(b.r, b.g, b.b);
             if (dark == want_dark) names.push_back(name), shown.push_back(name);
             else others.push_back(name), others_shown.push_back(name + (dark ? "  (dark)" : "  (light)"));
         }

@@ -36,106 +36,7 @@ int cluster_of(int ref) { return -ref - 2; }
 
 enum Line : u8 { kSolid, kThick, kDotted, kInvisible };
 
-struct Style {
-    DiagramColour fill, stroke, text;
-    float width = -1;  // Mermaid's pixels (at 16 pixel text)
-    std::vector<float> dash;
-    bool bold = false;
-    // A line's, for what other languages say of its ends (a DiagramHead
-    // each, 255 none said; the words beside them): linkStyle 0
-    // arrow-start:diamond,arrow-end:triangle,text-end:"0..*".
-    u8 head_from = 255, head_to = 255;
-    std::string word_from, word_to;
-    void over(const Style& o) {
-        if (o.head_from != 255) head_from = o.head_from;
-        if (o.head_to != 255) head_to = o.head_to;
-        if (!o.word_from.empty()) word_from = o.word_from;
-        if (!o.word_to.empty()) word_to = o.word_to;
-        if (!o.fill.none()) fill = o.fill;
-        if (!o.stroke.none()) stroke = o.stroke;
-        if (!o.text.none()) text = o.text;
-        if (o.width >= 0) width = o.width;
-        if (!o.dash.empty()) dash = o.dash;
-        bold = bold || o.bold;
-    }
-};
-
-u8 head_named(std::string_view name) {
-    static const struct {
-        const char* name;
-        u8 head;
-    } kNames[] = {{"none", kHeadNone}, {"arrow", kHeadArrow}, {"open", kHeadOpen}, {"circle", kHeadCircle}, {"ring", kHeadRing}, {"cross", kHeadCross}, {"triangle", kHeadTriangle},
-                  {"diamond", kHeadDiamond}, {"hollow-diamond", kHeadHollowDiamond}, {"box", kHeadBox}, {"hollow-box", kHeadHollowBox}, {"one", kHeadOne},
-                  {"zero-or-one", kHeadZeroOrOne}, {"one-or-more", kHeadOneOrMore}, {"zero-or-more", kHeadZeroOrMore}};
-    for (const auto& n : kNames)
-        if (name == n.name) return n.head;
-    return 255;
-}
-
-// CSS as Mermaid takes it: fill:#f9f,stroke:#333,stroke-width:4px,color:#fff,stroke-dasharray: 5 5.
-Style parse_css(std::string_view css) {
-    Style st;
-    std::vector<std::string> parts;
-    std::string cur;
-    int depth = 0;
-    bool quoted = false;
-    for (const char c : css) {
-        if (c == '"') quoted = !quoted;
-        if (c == '(' && !quoted) ++depth;
-        if (c == ')' && !quoted) --depth;
-        if ((c == ',' || c == ';') && depth <= 0 && !quoted) {
-            parts.push_back(cur), cur.clear();
-            continue;
-        }
-        cur += c;
-    }
-    parts.push_back(cur);
-    std::string last;
-    for (const std::string& part : parts) {
-        const size_t colon = part.find(':');
-        if (colon == std::string::npos) {
-            if (last == "stroke-dasharray") {  // (5,5: the comma split it)
-                const float v = std::strtof(std::string(diagram_trim(part)).c_str(), nullptr);
-                if (v >= 0 && v < 1000) st.dash.push_back(v);
-            }
-            continue;
-        }
-        const std::string key = str_lower(diagram_trim(std::string_view(part).substr(0, colon)));
-        std::string_view value = diagram_trim(std::string_view(part).substr(colon + 1));
-        if (value.ends_with("!important")) value = diagram_trim(value.substr(0, value.size() - 10));
-        last = key;
-        if (key == "fill" || key == "background" || key == "background-color") diagram_colour(value, &st.fill);
-        else if (key == "stroke" || key == "border-color") diagram_colour(value, &st.stroke);
-        else if (key == "color") diagram_colour(value, &st.text);
-        else if (key == "stroke-width" || key == "border-width") {
-            const float v = std::strtof(std::string(value).c_str(), nullptr);
-            if (v >= 0 && v < 100) st.width = v;
-        } else if (key == "stroke-dasharray") {
-            std::string v(value);
-            for (char& c : v)
-                if (c == ',') c = ' ';
-            const char* p = v.c_str();
-            for (;;) {
-                char* end = nullptr;
-                const float x = std::strtof(p, &end);
-                if (end == p) break;
-                if (x >= 0 && x < 1000) st.dash.push_back(x);
-                p = end;
-            }
-        } else if (key == "arrow-start") {
-            st.head_from = head_named(value);
-        } else if (key == "arrow-end") {
-            st.head_to = head_named(value);
-        } else if (key == "text-start") {
-            st.word_from = diagram_label(value).front();
-        } else if (key == "text-end") {
-            st.word_to = diagram_label(value).front();
-        } else if (key == "font-weight") {
-            st.bold = value == "bold" || (value.size() >= 3 && value[0] >= '6');
-        }
-    }
-    return st;
-}
+using Style = DiagramCss;
 
 struct Node {
     std::string id;
@@ -249,16 +150,40 @@ void link_style_line(Graph& g, std::string_view s) {
     std::string_view rest = diagram_trim(s.substr(10));
     const size_t sp = rest.find(' ');
     if (sp == std::string_view::npos) return;
-    const Style css = parse_css(rest.substr(sp + 1));
+    const Style css = diagram_css(rest.substr(sp + 1));
     const std::string_view which = rest.substr(0, sp);
     if (str_lower(which) == "default") return g.link_default.over(css);
     std::vector<int> nums;
-    for (size_t at = 0; at <= which.size();) {
-        const size_t c = std::min(which.find(',', at), which.size());
-        if (c > at) nums.push_back(std::atoi(std::string(which.substr(at, c - at)).c_str()));
-        at = c + 1;
-    }
+    for (const std::string& n : diagram_names(which)) nums.push_back(std::atoi(n.c_str()));
     g.link_styles.push_back({nums, css});
+}
+
+// The statements that say how things look, the same in a flowchart and a
+// state diagram: direction, classDef, class, style and linkStyle (`l`: the
+// statement in lower case; `cluster`: the innermost subgraph or composite
+// state it is in). False: it is none of these.
+bool look_line(Graph& g, std::string_view s, std::string_view l, int cluster) {
+    if (l.starts_with("direction ")) {
+        (cluster >= 0 ? g.clusters[static_cast<size_t>(cluster)].dir : g.dir) = direction(l.substr(10));
+    } else if (l.starts_with("classdef ")) {
+        std::vector<std::string> names;
+        Style css;
+        (void)diagram_css_line(s.substr(9), &names, &css);
+        for (const std::string& n : names) g.classes[n].over(css);
+    } else if (l.starts_with("class ")) {
+        const std::string_view rest = diagram_trim(s.substr(6));
+        if (const size_t sp = rest.rfind(' '); sp != std::string_view::npos) g.class_of.push_back({diagram_names(rest.substr(0, sp)), std::string(rest.substr(sp + 1))});
+    } else if (l.starts_with("style ")) {
+        std::vector<std::string> ids;
+        Style css;
+        if (diagram_css_line(s.substr(6), &ids, &css))
+            for (std::string& id : ids) g.styles.push_back({std::move(id), css});
+    } else if (l.starts_with("linkstyle ")) {
+        link_style_line(g, s);
+    } else {
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- flowcharts
@@ -476,47 +401,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
             continue;
         }
         if (l.starts_with("click ") || l.starts_with("acctitle") || l.starts_with("accdescr") || l.starts_with("title ")) continue;
-        if (l.starts_with("direction ")) {
-            if (cluster >= 0) g.clusters[static_cast<size_t>(cluster)].dir = direction(l.substr(10));
-            else g.dir = direction(l.substr(10));
-            continue;
-        }
-        if (l.starts_with("classdef ")) {
-            std::string_view rest = diagram_trim(s.substr(9));
-            const size_t sp = rest.find(' ');
-            const Style css = parse_css(sp == std::string_view::npos ? std::string_view() : rest.substr(sp + 1));
-            std::string_view names = rest.substr(0, sp);
-            for (size_t at = 0; at <= names.size();) {
-                const size_t c = std::min(names.find(',', at), names.size());
-                if (c > at) g.classes[std::string(diagram_trim(names.substr(at, c - at)))].over(css);
-                at = c + 1;
-            }
-            continue;
-        }
-        if (l.starts_with("class ")) {
-            std::string_view rest = diagram_trim(s.substr(6));
-            const size_t sp = rest.rfind(' ');
-            if (sp == std::string_view::npos) continue;
-            std::vector<std::string> ids;
-            const std::string_view list = rest.substr(0, sp);
-            for (size_t at = 0; at <= list.size();) {
-                const size_t c = std::min(list.find(',', at), list.size());
-                if (c > at) ids.emplace_back(diagram_trim(list.substr(at, c - at)));
-                at = c + 1;
-            }
-            g.class_of.push_back({ids, std::string(diagram_trim(rest.substr(sp + 1)))});
-            continue;
-        }
-        if (l.starts_with("style ")) {
-            std::string_view rest = diagram_trim(s.substr(6));
-            const size_t sp = rest.find(' ');
-            if (sp != std::string_view::npos) g.styles.push_back({std::string(rest.substr(0, sp)), parse_css(rest.substr(sp + 1))});
-            continue;
-        }
-        if (l.starts_with("linkstyle ")) {
-            link_style_line(g, s);
-            continue;
-        }
+        if (look_line(g, s, l, cluster)) continue;
         if (l == "subgraph" || l.starts_with("subgraph ")) {
             if (open.size() >= static_cast<size_t>(kDiagramDeepest)) return fail("subgraphs nested too deeply");
             // subgraph id, subgraph id [title], subgraph id["title"], subgraph "title", subgraph a title
@@ -724,41 +609,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
             continue;
         }
         if (l == "--" || l.starts_with("acctitle") || l.starts_with("accdescr") || l.starts_with("hide empty") || l.starts_with("scale ")) continue;
-        if (l.starts_with("direction ")) {
-            if (scope() >= 0) g.clusters[static_cast<size_t>(scope())].dir = direction(l.substr(10));
-            else g.dir = direction(l.substr(10));
-            continue;
-        }
-        if (l.starts_with("classdef ")) {
-            std::string_view rest = diagram_trim(s.substr(9));
-            const size_t sp = rest.find(' ');
-            if (sp != std::string_view::npos) g.classes[std::string(rest.substr(0, sp))].over(parse_css(rest.substr(sp + 1)));
-            continue;
-        }
-        if (l.starts_with("class ")) {
-            std::string_view rest = diagram_trim(s.substr(6));
-            const size_t sp = rest.rfind(' ');
-            if (sp == std::string_view::npos) continue;
-            std::vector<std::string> ids;
-            const std::string_view list = rest.substr(0, sp);
-            for (size_t at = 0; at <= list.size();) {
-                const size_t c = std::min(list.find(',', at), list.size());
-                if (c > at) ids.emplace_back(diagram_trim(list.substr(at, c - at)));
-                at = c + 1;
-            }
-            g.class_of.push_back({ids, std::string(diagram_trim(rest.substr(sp + 1)))});
-            continue;
-        }
-        if (l.starts_with("style ")) {
-            std::string_view rest = diagram_trim(s.substr(6));
-            const size_t sp = rest.find(' ');
-            if (sp != std::string_view::npos) g.styles.push_back({std::string(rest.substr(0, sp)), parse_css(rest.substr(sp + 1))});
-            continue;
-        }
-        if (l.starts_with("linkstyle ")) {
-            link_style_line(g, s);
-            continue;
-        }
+        if (look_line(g, s, l, scope())) continue;
         if (l.starts_with("state ")) {
             std::string_view rest = diagram_trim(s.substr(6));
             const bool block = rest.ends_with('{');
@@ -1975,15 +1826,6 @@ void resolve_styles(Graph& g) {
     }
 }
 
-struct Ink {
-    DiagramColour node_fill, node_stroke, text, edge, label_fill, cluster_fill, cluster_stroke, note_fill, note_stroke, dot;
-};
-
-DiagramColour readable_on(DiagramColour fill, const DiagramPalette& p) {
-    if (fill.none() || fill.a < 0.5f) return p.of(kMdText);
-    return diagram_ink_on(fill);
-}
-
 DiagramVec axis_of(char dir) { return dir == 'U' ? DiagramVec{0, -1} : dir == 'R' ? DiagramVec{1, 0} : dir == 'L' ? DiagramVec{-1, 0} : DiagramVec{0, 1}; }
 
 // Where an edge's end is: a node's box and shape, or a subgraph's.
@@ -2319,18 +2161,8 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
     const DiagramPalette& p = style.palette;
     const DiagramFont& font = *style.font;
     const float u = lay.u, size = lay.size, line = lay.line;
-    const bool dark = p.dark();
-    Ink ink;
-    ink.node_fill = p.tone(kMdBorder, dark ? 0.17f : 0.11f);
-    ink.node_stroke = p.tone(kMdBorder, dark ? 0.8f : 0.75f);
-    ink.text = p.of(kMdText);
-    ink.edge = p.tone(kMdText, dark ? 0.55f : 0.6f);
-    ink.label_fill = p.tone(kMdText, dark ? 0.12f : 0.08f);
-    ink.cluster_fill = p.tone(kMdAccent, dark ? 0.06f : 0.045f);
-    ink.cluster_stroke = p.tone(kMdAccent, dark ? 0.4f : 0.45f);
-    ink.note_fill = p.tone(kMdSlice1, dark ? 0.2f : 0.16f);
-    ink.note_stroke = p.tone(kMdSlice1, 0.7f);
-    ink.dot = p.of(kMdText);
+    const DiagramTones ink(p);
+    const DiagramColour state_fill = p.tone(kMdBorder, p.dark() ? 0.07f : 0.05f);
     const float stroke_w = 1.3f * u, edge_w = 1.5f * u;
     d->w = w, d->h = h;
     if (geo) geo->edges = static_cast<int>(std::count_if(g.edges.begin(), g.edges.end(), [](const Edge& e) { return e.line != kInvisible; }));
@@ -2352,8 +2184,8 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
         const Cluster& cl = g.clusters[static_cast<size_t>(k)];
         RasterPath box;
         box.rect(cl.x, cl.y, cl.w, cl.h, (cl.state ? 9 : 5) * u);
-        const DiagramColour fill = !cl.style.fill.none() ? cl.style.fill : cl.state ? p.tone(kMdBorder, dark ? 0.07f : 0.05f) : ink.cluster_fill;
-        const DiagramColour stroke = !cl.style.stroke.none() ? cl.style.stroke : cl.state ? ink.node_stroke : ink.cluster_stroke;
+        const DiagramColour fill = !cl.style.fill.none() ? cl.style.fill : cl.state ? state_fill : ink.cluster_fill;
+        const DiagramColour stroke = !cl.style.stroke.none() ? cl.style.stroke : cl.state ? ink.stroke : ink.cluster_stroke;
         d->shape(std::move(box), fill, stroke, cl.style.width >= 0 ? cl.style.width * u : stroke_w, cl.style.dash);
         if (cl.state && !cl.title.empty()) {
             const float band = lay.title_h * static_cast<float>(cl.title.size()) + lay.pad * 0.5f;
@@ -2464,8 +2296,8 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
     for (const int k : order) {
         const Cluster& cl = g.clusters[static_cast<size_t>(k)];
         if (cl.title.empty() || (cl.title.size() == 1 && cl.title[0].empty())) continue;
-        const DiagramColour fill = !cl.style.fill.none() ? cl.style.fill : cl.state ? p.tone(kMdBorder, dark ? 0.07f : 0.05f) : ink.cluster_fill;
-        const DiagramColour tc = !cl.style.text.none() ? cl.style.text : !cl.style.fill.none() ? readable_on(cl.style.fill, p) : ink.text;
+        const DiagramColour fill = !cl.style.fill.none() ? cl.style.fill : cl.state ? state_fill : ink.cluster_fill;
+        const DiagramColour tc = !cl.style.text.none() ? cl.style.text : !cl.style.fill.none() ? diagram_ink_on(cl.style.fill, p) : ink.text;
         const auto& [lo, hi] = titles[static_cast<size_t>(k)];
         RasterPath back;
         back.rect(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y, 3 * u);
@@ -2479,7 +2311,7 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
     auto table = [&](const Node& n, const Layout& l, float x, float y, DiagramColour tc, DiagramColour stroke, float sw, DiagramColour band) {
         const Layout::TableSize t = l.table_size(n);
         const float lift = (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
-        const DiagramColour quiet = !n.style.text.none() || !n.style.fill.none() ? tc : p.tone(kMdText, dark ? 0.68f : 0.72f);
+        const DiagramColour quiet = !n.style.text.none() || !n.style.fill.none() ? tc : ink.quiet;
         float yy = y + 0.6f * lay.py;
         const size_t rule = static_cast<size_t>(std::find(n.lines.begin(), n.lines.end(), "---") - n.lines.begin());
         if (rule < n.lines.size() && !band.none()) {
@@ -2527,10 +2359,10 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
         std::vector<float> dash = n.style.dash;
         for (float& v : dash) v *= u;
         // (a mark in a filled box: as its words are, to be seen on it)
-        DiagramColour mark = ink.dot;
+        DiagramColour mark = ink.text;
         for (int c = n.cluster; c >= 0; c = g.clusters[static_cast<size_t>(c)].parent)
             if (const DiagramColour under = g.clusters[static_cast<size_t>(c)].style.fill; !under.none()) {
-                mark = readable_on(under, p);
+                mark = diagram_ink_on(under, p);
                 break;
             }
         switch (n.shape) {
@@ -2546,13 +2378,13 @@ void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const Di
             default: break;
         }
         const bool note = n.shape == kShapeNote;
-        const DiagramColour fill = !n.style.fill.none() ? n.style.fill : note ? ink.note_fill : ink.node_fill;
-        const DiagramColour stroke = !n.style.stroke.none() ? n.style.stroke : note ? ink.note_stroke : ink.node_stroke;
-        const DiagramColour tc = !n.style.text.none() ? n.style.text : !n.style.fill.none() && !diagram_marked(n.shape) ? readable_on(n.style.fill, p) : ink.text;
+        const DiagramColour fill = !n.style.fill.none() ? n.style.fill : note ? ink.note_fill : ink.fill;
+        const DiagramColour stroke = !n.style.stroke.none() ? n.style.stroke : note ? ink.note_stroke : ink.stroke;
+        const DiagramColour tc = !n.style.text.none() ? n.style.text : !n.style.fill.none() && !diagram_marked(n.shape) ? diagram_ink_on(n.style.fill, p) : ink.text;
         if (n.shape != kShapeText) d->shape(std::move(outline), fill, stroke, sw, dash);
         else if (!n.style.fill.none()) d->shape(std::move(outline), fill);
         if (n.shape == kShapeTable) {
-            table(n, lay, x, y, tc, stroke, sw, !n.style.fill.none() ? DiagramColour{} : p.tone(kMdBorder, dark ? 0.3f : 0.22f));
+            table(n, lay, x, y, tc, stroke, sw, !n.style.fill.none() ? DiagramColour{} : ink.head);
             continue;
         }
         RasterPath extra;

@@ -6,19 +6,11 @@
 #include <tuple>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string esc(std::string_view s) {
-    std::string o;
-    for (const char c : s) {
-        if (c == '\\' || c == '*' || c == '_' || c == '[' || c == ']' || c == '|' || c == '<' || c == '>' || c == '`') o += '\\';
-        o += c;
-    }
-    return o;
-}
 
 std::string num(u64 v) {
     // (Thousands grouped: 63,488.)
@@ -130,13 +122,13 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
         std::string shown = a.file;
         if (!dir.empty() && shown.starts_with(dir + "/")) shown = shown.substr(dir.size() + 1);
         const std::string at = std::to_string(a.line) + (a.col ? ":" + std::to_string(a.col) : "");
-        return "[" + esc(shown + ":" + at) + "](<" + a.file + "#L" + std::to_string(a.line) + ">)";
+        return md_line_link(md_escape(shown + ":" + at), a.file, a.line);
     };
     size_t accesses = 0;
     for (const OpDispatch& dp : r.dispatches) accesses += dp.accesses.size();
     md += std::to_string(r.dispatches.size()) + (r.dispatches.size() == 1 ? " kernel dispatch" : " kernel dispatches") + " instrumented, " + std::to_string(accesses) +
           (accesses == 1 ? " access" : " accesses") + " analyzed";
-    if (!r.arch.empty()) md += " on " + esc(r.arch);
+    if (!r.arch.empty()) md += " on " + md_escape(r.arch);
     if (r.line_bytes) md += " (" + std::to_string(r.line_bytes) + "-byte cache lines)";
     md += ".\n\n";
     if (r.dispatches.empty())
@@ -146,18 +138,18 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
         md += "| Line | Kernel | Access | Cache lines used / needed | Bank conflicts | Runs |\n|---|---|---|---|---|---|\n";
         for (const OpFinding& f : r.findings) {
             const OpAccess& a = f.a;
-            md += "| " + place(a) + " | " + esc(f.kernel.substr(0, f.kernel.find('('))) + " | " + esc(a.space + " " + a.type + (a.isa.empty() ? "" : " (" + a.isa + ")")) + " | " +
+            md += "| " + place(a) + " | " + md_escape(f.kernel.substr(0, f.kernel.find('('))) + " | " + md_escape(a.space + " " + a.type + (a.isa.empty() ? "" : " (" + a.isa + ")")) + " | " +
                   (a.space == "lds" ? std::string("\xE2\x80\x94") : num(a.used) + " / " + num(a.needed)) + " | " + (a.space == "lds" ? num(a.conflicts) : std::string("\xE2\x80\x94")) + " | " + num(a.runs) + " |\n";
         }
     }
     for (const OpDispatch& dp : r.dispatches) {
-        md += "\n## " + esc(omniprobe_kernel(dp.kernel)) + " (dispatch " + std::to_string(dp.id) + ")\n\n";
+        md += "\n## " + md_escape(omniprobe_kernel(dp.kernel)) + " (dispatch " + std::to_string(dp.id) + ")\n\n";
         if (dp.accesses.empty()) {
             md += "No accesses it could attribute to a line.\n";
             continue;
         }
         for (const OpAccess& a : dp.accesses) {
-            md += "- " + place(a) + " \xC2\xB7 " + esc(a.space + " " + a.type) + ", " + std::to_string(a.bytes) + " bytes" + (a.isa.empty() ? "" : " (" + esc(a.isa) + ")") + ", run " + num(a.runs) + " times";
+            md += "- " + place(a) + " \xC2\xB7 " + md_escape(a.space + " " + a.type) + ", " + std::to_string(a.bytes) + " bytes" + (a.isa.empty() ? "" : " (" + md_escape(a.isa) + ")") + ", run " + num(a.runs) + " times";
             if (a.space != "lds" && a.used) md += ", " + num(a.used) + " cache lines for " + num(a.needed);
             if (a.conflicts) md += ", " + num(a.conflicts) + " bank conflicts";
             md += "\n";

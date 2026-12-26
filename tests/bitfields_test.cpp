@@ -37,6 +37,12 @@ int main() {
     check("nor one just past 32 bits", std::to_string(literal_at("4294967296'h1F", 12, true, &l)), "0");
     const bool fits = literal_at("12'h1F", 4, true, &l);
     check("a size that fits", std::to_string(fits) + " " + std::to_string(l.size), "1 12");
+    // Read as calc.hpp reads one, and written again as it was.
+    const auto again = [&](const char* text, bool verilog, u64 value) { return literal_at(text, 0, verilog, &l) ? std::to_string(l.value) + " " + literal_text(l, value) : std::string("none"); };
+    check("C's, its digits, case and suffix kept", again("0x00Ful", false, 0x1F) + "; " + again("0XA'BCDE", false, 0x12345) + "; " + again("0b0101u", false, 3) + "; " + again("017", false, 8) + "; " + again("12u", false, 13), "15 0x01Ful; 703710 0X1'2345; 5 0b0011u; 15 010; 12 13u");
+    check("Verilog's", again("8'hF_F", true, 0x1A) + "; " + again("'b1010_", true, 1) + "; " + again("4'sd7", true, 9) + "; " + again("1_000", true, 5), "255 8'h1A; 10 'b0001; 7 4'sd9; 1000 5");
+    check("neither's", again("0x1F", true, 0) + again("8'hFF", false, 0) + again("1_000", false, 0) + again("0o17", false, 0) + again("8'hxF", true, 0) + again("1.5e3", false, 0), "nonenonenonenonenonenone");
+    check("more bits than its fields can be shown in", again("128'hFFFF_FFFF_FFFF_FFFF_FFFF", true, 0) + again("0x10000000000000000", false, 0), "nonenone");
     check("a range of 24 digits: its struct unknown", read("typedef struct packed { logic [999999999999999999999999:0] a; } s_t;\ntypedef struct packed { logic [7:0] b; } ok_t;"), "ok_t 8: b[7:0]");
     check("nor is one that adds up past 32 bits", read("typedef struct packed { logic [4294967294:0] a; logic [2:0] b; } s_t;"), "");
     check("fields whose names start as signed does", read("typedef struct packed { logic signed_x; logic unsigned_y; logic signed [3:0] z; } s_t;"), "s_t 6: signed_x[5:5] unsigned_y[4:4] z[3:0]");

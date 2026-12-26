@@ -55,6 +55,7 @@ private:
     struct ManJob;
     void show(Doc& d);
     void run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a worker)
+    void fetch(const std::shared_ptr<ManJob>& job, std::function<void(ManJob& j, const std::stop_token& stop)> get);
     void man_done(ManJob& j);
     bool sphinx_lookup(const std::string& name);
     void pydoc_open(const std::string& name);

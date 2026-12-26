@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -116,14 +117,6 @@ std::string num(u64 v) {
     for (size_t i = 0; i < s.size(); ++i) {
         if (i && (s.size() - i) % 3 == 0) o += ',';
         o += s[i];
-    }
-    return o;
-}
-std::string esc(std::string_view s) {
-    std::string o;
-    for (const char c : s) {
-        if (std::string_view("\\*_[]|<>`").contains(c)) o += '\\';
-        o += c;
     }
     return o;
 }
@@ -363,56 +356,54 @@ std::string gpurace_headline(const GpuRaceReport& r) {
 
 std::string gpurace_page(const GpuRaceReport& r, const std::string& root) {
     const auto place = [&](const GpuRacePlace& p) {
-        if (p.file.empty() || !p.line) return esc(named_place(p));
+        if (p.file.empty() || !p.line) return md_escape(named_place(p));
         std::string shown = p.file;
         if (!root.empty() && shown.starts_with(root + "/")) shown = shown.substr(root.size() + 1);
-        std::string url;
-        for (const char c : p.file) url += c == ' ' ? "%20" : c == '(' ? "%28" : c == ')' ? "%29" : std::string(1, c);
-        return "[" + esc(shown + ":" + std::to_string(p.line)) + "](" + url + "#L" + std::to_string(p.line) + ")";
+        return md_file_link(shown, p.file, p.line);
     };
-    std::string md = "# Races between the CPU and the GPU\n\n" + esc(gpurace_headline(r)) + ".";
+    std::string md = "# Races between the CPU and the GPU\n\n" + md_escape(gpurace_headline(r)) + ".";
     if (r.counted)
         md += " It made " + count(r.launches, "launch", "launches") + " and " + count(r.copies, "copy or fill", "copies and fills") + " on " + count(r.streams, "stream", "streams") + ", and waited " + (r.waits == 1 ? "once" : num(r.waits) + " times") + ".";
     if (r.status) md += " The program ended with status " + std::to_string(r.status) + ".";
-    md += "\n\nChecked with " + esc(r.checker) + ".\n";
+    md += "\n\nChecked with " + md_escape(r.checker) + ".\n";
     size_t n = 0;
     for (const GpuRacePair& p : r.pairs) {
-        md += "\n## " + std::to_string(++n) + ". " + esc(gpurace_what(p)) + "\n\n";
+        md += "\n## " + std::to_string(++n) + ". " + md_escape(gpurace_what(p)) + "\n\n";
         // (The place it names is the link to it; "this line" has its own after it.)
-        std::string wait = esc(gpurace_wait(p));
-        const std::string named = p.fix.line ? esc(named_place(p.fix)) : std::string();
+        std::string wait = md_escape(gpurace_wait(p));
+        const std::string named = p.fix.line ? md_escape(named_place(p.fix)) : std::string();
         if (const size_t at = named.empty() ? std::string::npos : wait.find(named); at != std::string::npos) wait.replace(at, named.size(), place(p.fix));
         else wait += " (" + place(gpurace_at(p)) + ")";
         md += "**The missing wait:** " + wait + ".\n\n| | Access | Given to the GPU at | Reads or writes at |\n|---|---|---|---|\n";
         for (const GpuRaceAccess* a : {&p.first, &p.second}) {
-            md += std::string("| ") + (a == &p.first ? "First" : "Then") + " | " + esc(title(*a) + (a->write ? " writes" : " reads") + (a->atomic ? " (atomic)" : "") + (a->gpu && a->known ? " on " + queue_of(*a) : ""));
+            md += std::string("| ") + (a == &p.first ? "First" : "Then") + " | " + md_escape(title(*a) + (a->write ? " writes" : " reads") + (a->atomic ? " (atomic)" : "") + (a->gpu && a->known ? " on " + queue_of(*a) : ""));
             md += " | " + (a->gpu && a->from.line ? place(a->from) : std::string("\xE2\x80\x94")) + " | " + (a->at.line ? place(a->at) : std::string("\xE2\x80\x94")) + " |\n";
         }
-        md += "\nThe memory: " + esc(memory_words(p)) + (p.made.line ? ", made at " + place(p.made) : std::string()) + ".";
+        md += "\nThe memory: " + md_escape(memory_words(p)) + (p.made.line ? ", made at " + place(p.made) : std::string()) + ".";
         if (p.times > 1) md += " Seen " + num(p.times) + " times.";
-        if (!p.certain) md += " " + esc(r.checker) + " calls this one possible: it saw no wait, and could not tell the order from the run.";
+        if (!p.certain) md += " " + md_escape(r.checker) + " calls this one possible: it saw no wait, and could not tell the order from the run.";
         if (p.first.guessed || p.second.guessed) md += " What the kernel does with it is taken from its arguments' types, as its code could not be read.";
         md += "\n";
         for (const GpuRaceAccess* a : {&p.first, &p.second}) {
             if (a->stack.size() < 2) continue;
-            md += "\n" + esc(title(*a)) + (a->gpu ? " was given from:\n\n" : " was in:\n\n");
+            md += "\n" + md_escape(title(*a)) + (a->gpu ? " was given from:\n\n" : " was in:\n\n");
             const auto own = [&](const GpuRacePlace& f) { return !root.empty() && f.file.starts_with(root + "/"); };
             const bool any = std::ranges::any_of(a->stack, own);
             for (const GpuRacePlace& f : a->stack)  // (a library's own calls between left out)
-                if (f.line && (own(f) || !any)) md += "- " + esc(short_name(f.function)) + ", " + place(f) + "\n";
+                if (f.line && (own(f) || !any)) md += "- " + md_escape(short_name(f.function)) + ", " + place(f) + "\n";
         }
     }
     const auto list = [&](const std::string& title, const std::vector<std::string>& names) {
         if (names.empty()) return;
         md += "\n" + title + "\n\n";
-        for (const std::string& k : names) md += "- " + esc(k) + "\n";
+        for (const std::string& k : names) md += "- " + md_escape(k) + "\n";
     };
     if (!r.by_types.empty() || !r.unseen.empty() || r.cpu_only || r.counted) md += "\n## What this check sees\n";
     if (r.counted)
         md += "\nA kernel is taken to use a buffer from the pointer it is given to the buffer's end, so a pair that works on two halves of one buffer at once is listed too. Only what this run did is checked. Once a race is found on some bytes, later ones on the same bytes are not: check again after a fix.\n";
     list("The code of these kernels was not found, so their arguments' types say what they do (a const pointer is read, another is read and written):", r.by_types);
     list("These could not be followed, so races with them are missed:", r.unseen);
-    if (r.cpu_only) md += "\nThe CPU's own threads race with each other too. ThreadSanitizer's words on them are in the tsan files" + (r.folder.empty() ? " of the run's folder" : " in " + esc(r.folder)) + ".\n";
+    if (r.cpu_only) md += "\nThe CPU's own threads race with each other too. ThreadSanitizer's words on them are in the tsan files" + (r.folder.empty() ? " of the run's folder" : " in " + md_escape(r.folder)) + ".\n";
     return md;
 }
 

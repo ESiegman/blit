@@ -19,6 +19,7 @@
 #include "diagram.hpp"
 #include "diagrampage.hpp"
 #include "hlsschedule.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -34,12 +35,7 @@ std::string clean(std::string s) {
     return s;
 }
 
-std::string cell(std::string s) {
-    s = clean(std::move(s));
-    for (size_t at = s.find('|'); at != std::string::npos; at = s.find('|', at + 2)) s.insert(at, "\\");
-    return s;
-}
-
+std::string cell(std::string s) { return md_escape(clean(std::move(s))); }
 std::string place_of(const std::string& file, u32 line, bool about) {
     if (!line) return {};
     return (about ? "~" : "") + std::string(path_base(file)) + ":" + std::to_string(line);
@@ -222,7 +218,7 @@ DiagramPage hls_schedule_page(const HlsSchedule& s, const std::string& file, u32
         for (size_t k = 0; k < p.nodes.size() && p.chosen < 0 && line; ++k)
             if (p.nodes[k].line == line && p.nodes[k].file == file && p.nodes[k].id.starts_with('l') == loops) p.chosen = static_cast<int>(k);
 
-    const auto link = [](const std::string& name, const std::string& at, u32 l) { return l ? "[" + cell(name) + "](" + at + "#L" + std::to_string(l) + ")" : cell(name); };
+    const auto link = [](const std::string& name, const std::string& at, u32 l) { return l ? md_line_link(cell(name), at, l) : cell(name); };
     for (const HlsFunction* f : order) {
         p.details += "## " + f->name + "\n\n";
         if (!f->loops.empty()) {

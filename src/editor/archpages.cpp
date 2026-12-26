@@ -4,6 +4,7 @@
 #include <set>
 
 #include "finder.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -15,7 +16,7 @@ std::string code(const std::string& s) { return "`" + s + "`"; }
 
 std::string list_of(const std::vector<std::string>& v, size_t most = 1000) {
     std::string out;
-    for (size_t i = 0; i < v.size() && i < most; ++i) out += (i ? ", " : "") + arch_md(v[i]);
+    for (size_t i = 0; i < v.size() && i < most; ++i) out += (i ? ", " : "") + md_escape(v[i]);
     return out + (v.size() > most ? " and " + std::to_string(v.size() - most) + " more" : "");
 }
 
@@ -25,21 +26,12 @@ std::string names_of(const std::vector<ArchName>& v, size_t most) {
     return out + (v.size() > most ? " and " + std::to_string(v.size() - most) + " more" : "");
 }
 
-std::string file_link(const std::string& root, const std::string& rel) { return "[" + arch_md(rel) + "](" + root + "/" + rel + ")"; }
+std::string file_link(const std::string& root, const std::string& rel) { return md_file_link(rel, root + "/" + rel, 0); }
 
 }  // namespace
 
-std::string arch_md(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`') out += '\\';
-        out += c;
-    }
-    return out;
-}
-
 std::string arch_line_link(const std::string& root, const std::string& rel, u32 line) {
-    return "[" + arch_md(rel) + ":" + std::to_string(line) + "](" + root + "/" + rel + "#L" + std::to_string(line) + ")";
+    return md_file_link(rel, root + "/" + rel, line);
 }
 
 std::string arch_rules_page(const std::string& root, const ArchLooked& k) {
@@ -51,14 +43,14 @@ std::string arch_rules_page(const std::string& root, const ArchLooked& k) {
     else md += "**" + count(fresh, "break", "breaks") + (k.has_baseline ? " new" : "") + "**" + (old ? ", and " + std::to_string(old) + " the baseline already has" : "") + ".\n\n";
     if (!k.mistakes.empty()) {
         md += "## Wrong in the rules\n\n";
-        for (const ArchMistake& m : k.mistakes) md += "- " + arch_line_link(root, rel, m.line) + ": " + arch_md(m.why) + "\n";
+        for (const ArchMistake& m : k.mistakes) md += "- " + arch_line_link(root, rel, m.line) + ": " + md_escape(m.why) + "\n";
         md += "\n";
     }
     auto list = [&](const char* title, bool known) {
         std::string rows;
         size_t n = 0;
         for (const ArchBreak& b : v.breaks)
-            if (b.known == known && ++n <= 500) rows += "- " + arch_line_link(root, b.dep.from, b.dep.line) + " " + code(b.dep.why) + ": " + arch_md(b.message) + (b.rule ? " (" + arch_line_link(root, rel, b.rule) + ")" : "") + "\n";
+            if (b.known == known && ++n <= 500) rows += "- " + arch_line_link(root, b.dep.from, b.dep.line) + " " + code(b.dep.why) + ": " + md_escape(b.message) + (b.rule ? " (" + arch_line_link(root, rel, b.rule) + ")" : "") + "\n";
         if (n) md += "## " + std::string(title) + "\n\n" + rows + (n > 500 ? "\nand " + std::to_string(n - 500) + " more.\n" : "") + "\n";
     };
     list(k.has_baseline ? "New" : "Breaks", false);
@@ -75,7 +67,7 @@ std::string arch_rules_page(const std::string& root, const ArchLooked& k) {
                 for (size_t j = i + 1; j < k.rules.layers.size(); ++j) may.push_back(k.rules.layers[j].name);
             for (const auto& [e, ds] : v.edges)
                 if (e.first == l.name) now.push_back(e.second + " (" + std::to_string(ds.size()) + ")");
-            md += "| " + arch_md(l.name) + " | " + std::to_string(files[l.name]) + " | " + (may == std::vector<std::string>{"*"} ? "any" : may.empty() ? "none" : list_of(may)) + " | " + (now.empty() ? "none" : list_of(now)) + " | " +
+            md += "| " + md_escape(l.name) + " | " + std::to_string(files[l.name]) + " | " + (may == std::vector<std::string>{"*"} ? "any" : may.empty() ? "none" : list_of(may)) + " | " + (now.empty() ? "none" : list_of(now)) + " | " +
                   std::to_string(broken[l.name]) + " |\n";
         }
         md += "\n";
@@ -83,7 +75,7 @@ std::string arch_rules_page(const std::string& root, const ArchLooked& k) {
     list("In the baseline", true);
     if (!v.mended.empty()) {
         md += "## Mended since the baseline\n\nNothing breaks these any more; save the baseline again to leave them out.\n\n";
-        for (const std::string& l : v.mended) md += "- " + arch_md(l) + "\n";
+        for (const std::string& l : v.mended) md += "- " + md_escape(l) + "\n";
         md += "\n";
     }
     if (!v.idle.empty()) {
@@ -113,7 +105,7 @@ std::string arch_cuts_page(const std::string& root, const std::string& what, con
             for (const ArchCut& x : c.cuts) lines += x.deps.size();
             md += "### " + (c.members.size() <= 4 ? list_of(c.members) : std::to_string(c.members.size()) + " " + of) + "\n\n";
             if (c.members.size() > 4) md += list_of(c.members, 40) + ".\n\n";
-            md += "A way round: " + arch_md(arch_ring_text(c)) + ". Cut " + count(lines, "line", "lines") + (c.fewest ? ":" : " (few, though perhaps not the fewest: the ring is large):") + "\n\n";
+            md += "A way round: " + md_escape(arch_ring_text(c)) + ". Cut " + count(lines, "line", "lines") + (c.fewest ? ":" : " (few, though perhaps not the fewest: the ring is large):") + "\n\n";
             size_t n = 0;
             for (const ArchCut& x : c.cuts)
                 for (const ArchDep& d : x.deps) {
@@ -145,7 +137,7 @@ std::string arch_shown_page(const std::string& root, const std::vector<ArchShown
     for (const ArchShown& m : shown) {
         size_t used = 0, unused = 0;
         for (const ArchShownFile& f : m.files) used += f.used.size(), unused += f.unused.size();
-        md += "| " + arch_md(m.module) + " | " + std::to_string(m.files.size()) + " | " + std::to_string(m.own) + " | " + std::to_string(used) + " | " + std::to_string(unused) + " |\n";
+        md += "| " + md_escape(m.module) + " | " + std::to_string(m.files.size()) + " | " + std::to_string(m.own) + " | " + std::to_string(used) + " | " + std::to_string(unused) + " |\n";
     }
     md += "\n";
     for (const ArchShown& m : shown) {
@@ -154,7 +146,7 @@ std::string arch_shown_page(const std::string& root, const std::vector<ArchShown
             for (const ArchLayer& x : rules->layers)
                 if (x.name == m.module) l = &x;
         if (m.files.empty()) continue;
-        md += "## " + arch_md(m.module) + "\n\n";
+        md += "## " + md_escape(m.module) + "\n\n";
         for (const ArchShownFile& f : m.files) {
             md += "- " + file_link(root, f.path) + ", used by " + count(f.users.size(), "file", "files") + " of " + list_of(f.modules, 8);
             if (l && !l->shows.empty() && std::ranges::none_of(l->shows, [&](const std::string& g) { return Finder::glob(g, f.path); })) md += " (**not public**)";

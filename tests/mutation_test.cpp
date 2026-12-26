@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     const double score = mutation_score(mm, &alive);
     check("the score", std::to_string(static_cast<int>(score)) + " " + std::to_string(alive), "50 2");
     const std::string md = mutation_markdown(mm, "calc");
-    check("the page", md.find("| [src/calc/ops.py:2](src/calc/ops.py#L2) | `if x <= lo:` | \xE2\x80\x94 | tests/test_ops.py::test_clamp |") != std::string::npos &&
+    check("the page", md.find("| [src/calc/ops.py:2](src/calc/ops.py#L2) | `if x <= lo:` | \xE2\x80\x94 | tests/test\\_ops.py::test\\_clamp |") != std::string::npos &&
                               md.find("| src/calc/ops.py | 2 | 2 | 0 | 0 | 0 | 50% |") != std::string::npos && md.find("4 changes made; the tests caught 50.0%") != std::string::npos
                           ? "yes"
                           : md,

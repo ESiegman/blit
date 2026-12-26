@@ -152,6 +152,7 @@ target_sources(blit PRIVATE
   coredumps.cpp
   programlook.cpp
   corereg.cpp
+  boardsvd.cpp
   countergroups.cpp
   coz.cpp
   cpuroof.cpp

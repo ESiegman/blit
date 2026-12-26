@@ -24,6 +24,7 @@
 
 #include "common.hpp"
 #include "font.hpp"
+#include "luma.hpp"
 #include "markdown.hpp"
 #include "raster.hpp"
 
@@ -46,12 +47,24 @@ struct DiagramPalette {
     // The background, k of the way to an ink: a tone that is the same in a
     // dark theme and a light one.
     DiagramColour tone(u8 which, float k) const;
-    bool dark() const { return bg[0] * 0.3f + bg[1] * 0.59f + bg[2] * 0.11f < 0.5f; }
+    bool dark() const { return is_dark(bg); }
 };
 
 // The ink that reads on a colour: near black or near white, whichever has
 // more contrast with it (WCAG's ratio).
 DiagramColour diagram_ink_on(DiagramColour fill);
+// The same on a fill a style says: the text's own colour where it is clear.
+DiagramColour diagram_ink_on(DiagramColour fill, const DiagramPalette& p);
+
+// The tones boxes, lines and notes are drawn in, the same in every kind of diagram.
+struct DiagramTones {
+    DiagramColour bg, text, quiet;      // (quiet: the words that matter less)
+    DiagramColour fill, head, stroke;   // a box, its name's band, its outline
+    DiagramColour rule, edge, label_fill;  // a line in a box, one between boxes, what is behind its words
+    DiagramColour cluster_fill, cluster_stroke, note_fill, note_stroke;
+    DiagramTones() = default;
+    explicit DiagramTones(const DiagramPalette& p);
+};
 
 // How much (0 to 1), as one hue from near the background to far from it.
 DiagramColour diagram_heat(double k, bool dark);
@@ -200,6 +213,13 @@ u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out
 // The drawing in pixels: `scale` pixels to a point, RGBA (colours
 // multiplied by alpha), clear where nothing is drawn.
 void diagram_paint(const Drawing& d, float scale, const DiagramFont& font, RasterImage* out);
+// A picture painted clear around what is drawn, put over the palette's
+// background (a picture tab would show a checkerboard through it).
+void diagram_opaque(RasterImage& img, const DiagramPalette& pal);
+// The drawing as a picture of its own size, over a palette's background (null: clear around it).
+RasterImage diagram_raster(const Drawing& d, float scale, const DiagramFont& font, const DiagramPalette* over = nullptr);
+// The scale a drawing is painted at: the display's density, or less so that no side is more than `side` pixels.
+float diagram_scale(const Drawing& d, float density, float side = 4096);
 
 // ---------------------------------------------------------------- for each kind
 
@@ -230,6 +250,28 @@ std::vector<std::string> diagram_label(std::string_view s);
 std::vector<std::string> diagram_wrap(const std::vector<std::string>& lines, float most, float size, const DiagramFont& font);
 // A CSS colour (#rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), CSS's names).
 bool diagram_colour(std::string_view s, DiagramColour* out);
+
+// What a style says, in CSS as Mermaid takes it: fill:#f9f,stroke:#333,
+// stroke-width:4px,color:#fff,stroke-dasharray:5 5.
+struct DiagramCss {
+    DiagramColour fill, stroke, text;
+    float width = -1;  // Mermaid's pixels (at 16 pixel text)
+    std::vector<float> dash;
+    float opacity = 1;  // (of a line)
+    bool bold = false;
+    // A line's, for what other languages say of its ends (a DiagramHead
+    // each, 255 none said; the words beside them): linkStyle 0
+    // arrow-start:diamond,arrow-end:triangle,text-end:"0..*".
+    u8 head_from = 255, head_to = 255;
+    std::string word_from, word_to;
+    void over(const DiagramCss& o);
+};
+DiagramCss diagram_css(std::string_view css);
+// The names of a list, split at its commas (not those in quotes).
+std::vector<std::string> diagram_names(std::string_view list);
+// What follows classDef or style: the names it is for (A or A,B, one of them
+// in quotes with its spaces), then its CSS. False: there is no CSS.
+bool diagram_css_line(std::string_view rest, std::vector<std::string>* names, DiagramCss* css);
 
 // Shapes of nodes, in a box (x, y its top left), as outlines.
 enum DiagramShape : u8 {

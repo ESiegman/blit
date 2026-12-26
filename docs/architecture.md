@@ -414,6 +414,11 @@ Quick lookup for the most common targets:
 | A hash (FNV-1a) | src/base/fnv.hpp (what names a file on disk keeps its start) |
 | JSON messages behind a `Content-Length` (language servers, debug adapters) | src/base/rpc.* (`FrameReader`, `rpc_frame`; JSON-RPC's and DAP's envelopes) |
 | A terminal's escape sequences told from its text | src/base/escapes.* (`without_escapes`, `EscapeScan` for text that comes in pieces) |
+| Something fetched from the web for blit itself (a pack, a docset, a table) | src/core/webget.* (`web_get` to a file, whole or not at all; `web_text`): in the network log, nothing left of one that failed |
+| Text, code and links to a file's line put into Markdown blit writes | src/base/mdtext.* (`md_escape`, `md_cell`, `md_code_cell`, `md_file_link`, `md_line_link`: any path) |
+| A number as C or Verilog writes it | src/core/calc.* (`number_at` in a line, `number_whole` for a word) |
+| A diagram painted; its styles' CSS, its tones, the ink on a fill | src/editor/diagram.* (`diagram_raster` and `diagram_scale`; `diagram_css`, `diagram_css_line`, `DiagramTones`, `diagram_ink_on`); whether any colour is dark: src/base/luma.hpp |
+| A board's SVD, or its chip's pack's | src/editor/boardsvd.*; for a feature, `DebugAccess::project_svd`, with a session or without |
 | A pattern with `*` | a path's: `Finder::glob` (src/agentcore/finder.hpp), as .gitignore has it; a name's: `wild_match` (src/base/strutil.hpp) |
 | A program kept from changing the user's files | src/base/confine.* (`confined_argv`: Landlock through `blit --confined` on Linux, sandbox-exec on a Mac) |
 | blit's own state and diagnostics | src/app/appdiag.cpp |

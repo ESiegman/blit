@@ -9,6 +9,7 @@
 
 #include "amount.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -178,15 +179,6 @@ CounterReading perf_read(std::string_view text) {
     return r;
 }
 
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|') out += '\\';
-        out += c;
-    }
-    return out;
-}
-
 // Three figures or four, plainly where that is short.
 std::string figure(double v) {
     if (std::isnan(v)) return "\xE2\x80\x94";
@@ -334,7 +326,7 @@ std::string counter_markdown(const CounterReading& r, const CounterTool& tool, c
     if (!r.metrics.empty()) {
         md += several ? "| Metric | Unit | Together | Mean | Least | Most |\n|---|---|---:|---:|---:|---:|\n" : "| Metric | Unit | |\n|---|---|---:|\n";
         for (const CounterValue& v : r.metrics) {
-            md += "| " + cell(v.name) + " | " + cell(v.unit) + " | ";
+            md += "| " + md_escape(v.name) + " | " + md_escape(v.unit) + " | ";
             if (several) md += (v.adds() ? figure(v.total()) : "") + " | " + figure(v.mean()) + " | " + figure(v.least()) + " | " + figure(v.most()) + " |\n";
             else md += figure(v.total()) + " |\n";
         }
@@ -342,12 +334,12 @@ std::string counter_markdown(const CounterReading& r, const CounterTool& tool, c
     }
     if (several && r.cpus.size() <= kCpusApart && !r.metrics.empty()) {
         md += "## Each CPU\n\n| Metric |";
-        for (const std::string& c : r.cpus) md += " " + cell(c.starts_with("HWThread ") ? "CPU " + c.substr(9) : c) + " |";
+        for (const std::string& c : r.cpus) md += " " + md_escape(c.starts_with("HWThread ") ? "CPU " + c.substr(9) : c) + " |";
         md += "\n|---|";
         for (size_t k = 0; k < r.cpus.size(); ++k) md += "---:|";
         md += "\n";
         for (const CounterValue& v : r.metrics) {
-            md += "| " + cell(v.name) + (v.unit.empty() ? "" : " (" + cell(v.unit) + ")") + " |";
+            md += "| " + md_escape(v.name) + (v.unit.empty() ? "" : " (" + md_escape(v.unit) + ")") + " |";
             for (const double x : v.each) md += " " + figure(x) + " |";
             md += "\n";
         }
@@ -358,7 +350,7 @@ std::string counter_markdown(const CounterReading& r, const CounterTool& tool, c
         md += turns ? "## Events\n\n| Event | Count | Counted for |\n|---|---:|---:|\n" : "## Events\n\n| Event | Count |\n|---|---:|\n";
         for (const CounterValue& v : r.events) {
             if (std::isnan(v.total())) continue;
-            md += "| `" + cell(v.name) + "` | " + counter_amount(v.total()) + (v.unit.empty() ? "" : " " + cell(v.unit)) + " |" + (turns ? std::format(" {:.0f}% |", v.running) : "") + "\n";
+            md += "| " + md_code_cell(v.name) + " | " + counter_amount(v.total()) + (v.unit.empty() ? "" : " " + md_escape(v.unit)) + " |" + (turns ? std::format(" {:.0f}% |", v.running) : "") + "\n";
         }
         if (turns) md += "\nThe CPU has fewer counters than events were asked of it: they took turns, and each count is worked out from the share of the run it was counted for.\n";
         md += "\n";

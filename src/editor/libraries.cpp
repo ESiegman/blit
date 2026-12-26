@@ -1,7 +1,6 @@
 #include "libraries.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
-#include "netlog.hpp"
 
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -17,10 +16,9 @@
 #include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
-#include "missing.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
-#include "uri.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -246,21 +244,8 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why, cons
     const bool fresh = ::stat(file.c_str(), &st) == 0 && st.st_mtime + 7 * 24 * 3600 > ::time(nullptr);
     std::string said;  // (why the fetch failed: curl's own words, or that there is no curl)
     if (!fresh) {
-        std::string err;
-        (void)fs_mkdirs(cache, &err);  // (what is made in it says if this failed)
         const char* own = std::getenv("BLIT_PYPI_URL");  // (another, for the tests)
-        std::string url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json";
-        if (url.starts_with('/')) url = file_uri(url);
-        net_log("Python package list", url);
-        if (!fs_run(cache, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --compressed -o pypi-top.json.part " + sh_quote(url) +
-                               " 2>&1 && mv pypi-top.json.part pypi-top.json",
-                    &said, 30000, stop)) {
-            said = said.starts_with("blit-no-curl") ? not_installed("curl", {}) : trim(said);
-            said = said.substr(said.find_last_of('\n') + 1);  // (npos + 1: all of it)
-            if (said.empty()) said = "curl did not finish";
-        } else {
-            said.clear();
-        }
+        web_get({.what = "Python package list", .url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json", .compressed = true}, file, &said, stop);
     }
     std::string text;
     json::Doc d;

@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "amount.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "u128.hpp"
 
@@ -112,15 +113,6 @@ void civil(i64 z, i64* y, unsigned* m, unsigned* d) {
     *d = doy - (153 * mp + 2) / 5 + 1;
     *m = mp < 10 ? mp + 3 : mp - 9;
     *y = static_cast<i64>(yoe) + era * 400 + (*m <= 2 ? 1 : 0);
-}
-
-std::string cell(std::string s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|') out += '\\';
-        out += c == '\n' ? ' ' : c;
-    }
-    return out;
 }
 
 }  // namespace
@@ -515,7 +507,7 @@ std::string TimeBus::report() const {
             const i64 l = s.map.to_local(cursor_);
             there = s.kind == Kind::kLog ? bus_time_text(l) : moment_text(l);
         }
-        out += "| " + cell(s.name) + " | " + kind_name(s.kind) + " | " + (s.linked ? "yes" : "no") + " | " + clock + " | " + offset + " | " + drift + " | " +
+        out += "| " + md_escape(s.name) + " | " + kind_name(s.kind) + " | " + (s.linked ? "yes" : "no") + " | " + clock + " | " + offset + " | " + drift + " | " +
                std::to_string(s.pairs.size()) + " | " + there + " |\n";
     }
     out += "\nCommands: **Align this tab's time with the shared cursor** (twice, at two places, and its drift is fitted), **Link this tab's time cursor (on or off)**, "

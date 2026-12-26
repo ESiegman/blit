@@ -49,6 +49,7 @@ add_library(blit_core STATIC
   hexrows.cpp
   hops.cpp
   windowshost.cpp
+  webget.cpp
   hwtools.cpp
   inflate.cpp
   ioc.cpp

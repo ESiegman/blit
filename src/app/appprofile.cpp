@@ -29,6 +29,7 @@
 #include "doc.hpp"
 #include "fnv.hpp"
 #include "hops.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -2391,7 +2392,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             std::copy(theme.fg, theme.fg + 4, k.fg);
             std::copy(theme.palette[kInkMuted], theme.palette[kInkMuted] + 4, k.muted);
             std::copy(theme.palette[kInkAccent], theme.palette[kInkAccent] + 4, k.accent);
-            k.dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+            k.dark = is_dark(theme.bg);
             const float label_pt = std::clamp(font.px() / std::max(scale, 0.5f) * 0.86f, 9.5f, 15.0f);
             paint_profile(*ui, v, k, cw, ch, scale, label_pt, fd.popup_count, x + w, y + h);
         }

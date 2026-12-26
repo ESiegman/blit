@@ -1,4 +1,5 @@
 #include "pyimportgraph.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -245,7 +246,7 @@ DiagramPage py_graph_page(const PyGraph& g, const std::vector<PyContract>& contr
         page.nodes.push_back({0, mermaid_id(m), m + ": imports " + std::to_string(out) + ", imported by " + std::to_string(in) + (cyclic.contains(m) ? " \xC2\xB7 in a cycle" : ""),
                               first ? root + "/" + first->path : std::string(), first ? first->line : 0, -1});
     }
-    auto link = [&](const PyImport& i) { return "[" + i.path + ":" + std::to_string(i.line) + "](" + root + "/" + i.path + "#L" + std::to_string(i.line) + ")"; };
+    auto link = [&](const PyImport& i) { return md_file_link(i.path, root + "/" + i.path, i.line); };
     if (!g.cycles.empty()) {
         md += "## Cycles\n\nEach a set of modules that import each other, round: one of them is imported half made when the cycle is entered from another.\n\n";
         for (const auto& c : g.cycles) {

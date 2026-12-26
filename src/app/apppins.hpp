@@ -13,7 +13,6 @@
 #include "hdlaccess.hpp"
 #include "inputaccess.hpp"
 #include "panelhost.hpp"
-#include "scriptaccess.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
 
@@ -24,12 +23,13 @@ struct HdlIndex;
 struct HdlModule;
 struct HdlPlace;
 struct PinCell;
+class TaskRunner;
 
 class PinsFeature {
 public:
     PinsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools,
-                ScriptAccess& scripts, InputAccess& input)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), scripts_(scripts),
+                TaskRunner& tasks, InputAccess& input)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), tasks_(tasks),
           input_(input) {}
     void show();
     void saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
@@ -60,7 +60,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     HdlAccess& hdl_tools_;
-    ScriptAccess& scripts_;
+    TaskRunner& tasks_;
     InputAccess& input_;
     std::shared_ptr<PinsUi> pinsui_;
 };

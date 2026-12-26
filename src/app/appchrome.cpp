@@ -30,6 +30,7 @@
 #include "keymap.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "luma.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "tabbar.hpp"
@@ -45,19 +46,11 @@ void mix(float* out, const float* a, const float* b, float k) {
     out[3] = 1;
 }
 void copy4(float* out, const float* in) { std::memcpy(out, in, 4 * sizeof(float)); }
-float ratio(const float* a, const float* b) {
-    auto lum = [](const float* c) {
-        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-        return 0.2126f * lin(c[0]) + 0.7152f * lin(c[1]) + 0.0722f * lin(c[2]);
-    };
-    const float x = lum(a), y = lum(b);
-    return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
-}
 
 void lift(float* c, const float* toward, std::initializer_list<const float*> on, float want) {
     auto worst = [&](const float* x) {
         float w = 21;
-        for (const float* s : on) w = std::min(w, ratio(x, s));
+        for (const float* s : on) w = std::min(w, contrast_ratio(x, s));
         return w;
     };
     if (worst(c) >= want) return;
@@ -103,7 +96,7 @@ App::Chrome App::chrome() const {
     copy4(c.muted, theme_.palette[kInkMuted]);
     copy4(c.accent, theme_.palette[kInkAccent]);
     copy4(c.sel, theme_.sel);
-    c.dark = theme_.bg[0] * 0.3f + theme_.bg[1] * 0.59f + theme_.bg[2] * 0.11f < 0.5f;
+    c.dark = is_dark(theme_.bg);
     mix(c.faint, c.chrome, c.muted, 0.55f);
     mix(c.hover, c.chrome, c.text, c.dark ? 0.07f : 0.06f);
     mix(c.active, c.chrome, c.text, c.dark ? 0.12f : 0.10f);
@@ -117,7 +110,7 @@ App::Chrome App::chrome() const {
     lift(c.muted, c.text, {c.chrome, c.bg, c.toolbar, c.field}, 4.5f);
     lift(c.faint, c.text, {c.chrome, c.bg, c.toolbar}, 3.0f);
     // Words on the accent: the background or the text, whichever reads better there.
-    copy4(c.on_accent, ratio(theme_.bg, c.accent) >= ratio(theme_.fg, c.accent) ? theme_.bg : theme_.fg);
+    copy4(c.on_accent, contrast_ratio(theme_.bg, c.accent) >= contrast_ratio(theme_.fg, c.accent) ? theme_.bg : theme_.fg);
     copy4(c.green, theme_.palette[kInkAdded]);
     copy4(c.red, theme_.palette[kInkDiagnostic]);
     copy4(c.amber, theme_.palette[kInkDiagnostic + 1]);
@@ -142,7 +135,7 @@ std::string App::contrast_dump() const {
     const Chrome c = chrome();
     auto worst = [&](const float* x) {
         float w = 21;
-        for (const float* s : {c.chrome, c.bg, c.toolbar}) w = std::min(w, ratio(x, s));
+        for (const float* s : {c.chrome, c.bg, c.toolbar}) w = std::min(w, contrast_ratio(x, s));
         char buf[16];
         std::snprintf(buf, sizeof buf, "%.2f", static_cast<double>(w));
         return std::string(buf);

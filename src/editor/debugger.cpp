@@ -53,6 +53,7 @@
 
 #include "base64.hpp"
 #include "boarddebug.hpp"
+#include "boardsvd.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
 #include "coredumps.hpp"
@@ -1040,9 +1041,18 @@ struct Debugger::State : DebugSession {
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
     // each line of the tab is (a peripheral's name; else none).
-    std::string svd_path, svd_why, board_chip;
-    std::vector<std::string> svd_no_read;  // (the board's registers not read unasked: run.json's svd.no_read)
+    BoardSvd board_svd;  // (which it is: boardsvd.hpp)
+    std::string svd_why;
     std::shared_ptr<const Svd> svd;
+    // That of a run configuration not being debugged (debug_config_svd), and
+    // how often a pack has been fetched.
+    struct ConfigSvd {
+        BoardSvd of;
+        std::string file;
+        i64 stamp = 0;
+        std::shared_ptr<const Svd> svd;
+    } config_svd;
+    u64 packs_gen = 0;
     bool svd_core_only = false;  // (it is the core's own peripherals alone, for want of the chip's: debug_packs_changed)
     u8 svd_arch = 0;    // (board_arch as the SVD was read)
     u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
@@ -2744,8 +2754,8 @@ void Debugger::debug_dump_open(const std::string& program, const std::string& el
     u.name = "dump " + base_name(file);
     u.core = u.board = u.simulator = true;
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = task, .elf = elf, .attach = true, .go_on = false, .again = false, .device = {}});
-    u.board_chip = board.chip;
-    u.svd_path.clear(), u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
+    u.board_svd = {.file = {}, .chip = board.chip, .no_read = board.svd_no_read};
+    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.elf = elf;
     u.dump = std::move(dump);
     u.again = [this, program, file] { debug_dump(program, file); };
@@ -4611,9 +4621,7 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = c, .elf = elf, .attach = attach, .go_on = start.go_on, .again = start.again, .device = {}});
     if (!board_simulated(plan.preset)) u.hold->device = board_device(c.board, device_host(root));
     if (!start.again) std::erase_if(u.lent, [&](const BoardHold& h) { return same_device(h.device, u.hold->device); });  // (this one instead)
-    u.svd_path = path_in(root, c.board.svd);  // (its peripherals' description)
-    u.board_chip = c.board.chip;
-    u.svd_no_read = c.board.svd_no_read;
+    u.board_svd = board_svd_of(root, c.board);  // (its peripherals' description)
     u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.simulator = plan.simulator;
     u.run_to = plan.run_to;
@@ -10218,22 +10226,15 @@ const Svd* Debugger::debug_svd() {
     if (u.svd && !(u.svd_arch == FaultFacts::kUnknown && u.board_arch != FaultFacts::kUnknown && u.svd->cpu.empty())) return u.svd.get();
     u.svd_arch = u.board_arch;
     if (!u.board) return u.svd_why = "No board is being debugged", nullptr;
-    std::string path = u.svd_path;
-    if (path.empty() && !u.board_chip.empty()) path = debug_pack_svd(u.board_chip);
+    const std::string path = board_svd_file(u.board_svd);
     auto svd = std::make_shared<Svd>();
-    if (!path.empty()) {
-        std::string text, why;
-        if (!fs_read_whole(path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = path + ": " + why, nullptr;
-        if (!svd_read(text, svd.get(), &why)) return u.svd_why = path + ": " + why, nullptr;
-        if (!u.svd_no_read.empty()) svd_mark_reads_change(svd.get(), u.svd_no_read);  // (the board's own: run.json's svd.no_read)
-    }
+    if (!path.empty() && !board_svd_read(path, u.board_svd.no_read, svd.get(), &u.svd_why)) return nullptr;
     // (The core's peripherals where it is a Cortex-M: as the SVD's <cpu> says, else as its registers did at a stop.)
-    const bool cm = !svd->cpu.empty() ? svd->cpu.starts_with("CM") || svd->cpu.starts_with("cm") || svd->cpu.starts_with("ARMV8M") || svd->cpu.starts_with("SC")
-                                      : u.board_arch == FaultFacts::kCortexM;
+    const bool cm = !svd->cpu.empty() ? core_is_cm(svd->cpu) : u.board_arch == FaultFacts::kCortexM;
     if (cm) core_peripherals(svd.get());
     if (path.empty()) {
         if (!cm)
-            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_chip + "'s") + ")", nullptr;
+            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
         svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
     }
     u.svd_core_only = path.empty();
@@ -10246,6 +10247,7 @@ const Svd* Debugger::debug_svd() {
 // the Peripherals tab, if it is open, shows them.
 void Debugger::debug_packs_changed() {
     State& u = *s_;
+    ++u.packs_gen;
     if (!u.board || (u.svd && !u.svd_core_only)) return;
     u.svd.reset(), u.svd_why.clear();
     if (!u.periph_doc || !host_.editor_of(u.periph_doc)) return;  // (read when it is wanted)
@@ -10256,24 +10258,28 @@ void Debugger::debug_packs_changed() {
     host_.redraw();
 }
 
-// The SVD of a chip's pack in the cache (packs fetched before, each folder's
-// .pdsc read for the chip's device), "" for none.
-std::string Debugger::debug_pack_svd(const std::string& chip) {
-    const std::string dir = cache_dir() + "/docs/packs";
-    for (const FsEntry& e : fs_list(dir)) {
-        if (!e.dir) continue;
-        const std::string pdsc = dir + "/" + e.name + "/" + e.name + ".pdsc";
-        std::string xml;
-        std::vector<PackDevice> devices;
-        std::string why;
-        if (!fs_read(pdsc, &xml, 256u << 20) || !pack_pdsc_read(xml, &devices, &why)) continue;
-        const PackDevice* d = pack_device(devices, chip);
-        if (!d || d->svd.empty()) continue;
-        const std::string svd = dir + "/" + e.name + "/" + d->svd;
-        if (fs_kind(svd) == 1) return svd;
+// The SVD of a board's configuration whether it is being debugged or not:
+// the session's, else that of `board` (a run configuration's), kept while
+// it is the same file. Null, and why, where there is none or it cannot be read.
+std::shared_ptr<const Svd> Debugger::debug_config_svd(const std::string& root, const Board* board, std::string* why) {
+    State& u = *s_;
+    std::shared_ptr<const Svd> now = debug_board_svd(why);
+    if ((now && !u.svd_core_only) || !board) return now;
+    const BoardSvd of = board_svd_of(root, *board);
+    State::ConfigSvd& c = u.config_svd;
+    if (!c.svd || c.of != of || c.stamp != file_stamp(c.file)) {
+        c = {.of = of, .file = board_svd_file(of), .stamp = 0, .svd = {}};
+        if (c.file.empty()) return now;
+        c.stamp = file_stamp(c.file);
+        auto svd = std::make_shared<Svd>();
+        if (!board_svd_read(c.file, of.no_read, svd.get(), why)) return now;
+        if (core_is_cm(svd->cpu)) core_peripherals(svd.get());
+        c.svd = std::move(svd);
     }
-    return {};
+    return why->clear(), c.svd;
 }
+
+u64 Debugger::debug_packs_gen() const { return s_->packs_gen; }
 
 // "Show the peripherals": the chip's, a line each; Enter on one opens it.
 void Debugger::debug_periph_open() {
@@ -10642,7 +10648,7 @@ bool Debugger::debug_inspect_value(const std::string& expr, std::function<void(b
 // while the board is stopped: what the SVD says of it and its value now.
 bool Debugger::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) {
     State& u = *s_;
-    if (!u.board || u.state != State::kStopped || u.svd_path.empty()) return false;
+    if (!u.board || u.state != State::kStopped || u.board_svd.file.empty()) return false;
     const Svd* svd = debug_svd();
     if (!svd) return false;
     const SvdPeripheral* p = svd->peripheral(periph);

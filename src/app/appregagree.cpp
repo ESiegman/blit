@@ -18,6 +18,7 @@
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
+#include "mdtext.hpp"
 #include "regagree.hpp"
 #include "remote.hpp"
 
@@ -235,8 +236,7 @@ bool BusRegsFeature::agree_report(bool open) {
     const std::shared_ptr<const RegSpace> space = maps().space;
     if (!space) return false;
     std::string md = reg_agreement_page(
-        *space, u.rtl.side.get(), u.firmware.side.get(), [&](const std::string& p) { return in_root(u.root, p); },
-        [](const HdlPlace& at) { return at.file + (at.line ? "#L" + std::to_string(at.line) : ""); });
+        *space, u.rtl.side.get(), u.firmware.side.get(), [&](const std::string& p) { return in_root(u.root, p); });
     if (const size_t n = u.rtl.left_out + u.firmware.left_out) md += "\n" + std::to_string(n) + (n == 1 ? " file was" : " files were") + " not read: blit reads the first 64 MB of the RTL, and of the firmware.\n";
     std::string err;
     if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1), false;

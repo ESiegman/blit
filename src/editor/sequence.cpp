@@ -868,14 +868,12 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
     d->h = foot_y + head_h + (groups_.empty() ? 0 : group_pad) + edge;
 
     // ---- drawn, the back first
-    const DiagramColour text = p_.of(kMdText);
-    const DiagramColour node_fill = p_.tone(kMdBorder, dark ? 0.17f : 0.11f), node_stroke = p_.tone(kMdBorder, dark ? 0.8f : 0.75f);
+    const DiagramTones tones(p_);
+    const DiagramColour text = tones.text, node_fill = tones.fill, node_stroke = tones.stroke, note_fill = tones.note_fill, note_stroke = tones.note_stroke, bg = tones.bg;
     const DiagramColour lifeline = p_.tone(kMdText, dark ? 0.3f : 0.32f);
     const DiagramColour edge_c = p_.tone(kMdText, dark ? 0.62f : 0.68f);
-    const DiagramColour note_fill = p_.tone(kMdSlice1, dark ? 0.2f : 0.16f), note_stroke = p_.tone(kMdSlice1, 0.7f);
     const DiagramColour frame_c = p_.tone(kMdAccent, dark ? 0.6f : 0.85f), tab_fill = p_.tone(kMdAccent, dark ? 0.16f : 0.12f);
     const DiagramColour bar_fill = p_.tone(kMdBorder, dark ? 0.3f : 0.2f);
-    const DiagramColour bg{p_.bg[0], p_.bg[1], p_.bg[2], 1};
     const float stroke_w = 1.3f * u, edge_w = 1.5f * u;
     // A colour the text says (a box's, a rect's): made quieter in a dark theme, so that text stays readable on it.
     auto said = [&](DiagramColour c) {
@@ -908,7 +906,7 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
         const float y0 = top_y - std::max(group_band, group_pad), y1 = foot_y + head_h + group_pad;
         RasterPath box;
         box.rect(g.x0, y0, g.x1 - g.x0, y1 - y0, 4 * u);
-        d->shape(std::move(box), !g.fill.none() ? said(g.fill) : p_.tone(kMdAccent, dark ? 0.06f : 0.045f), p_.tone(kMdAccent, dark ? 0.35f : 0.4f), u);
+        d->shape(std::move(box), !g.fill.none() ? said(g.fill) : tones.cluster_fill, p_.tone(kMdAccent, dark ? 0.35f : 0.4f), u);
         text_block(d, g.label, (g.x0 + g.x1) / 2, y0 + 4 * u, text, 1, true);
         if (geo) geo->boxes.push_back({"cluster", "box:" + std::to_string(k + 1), g.x0, y0, g.x1 - g.x0, y1 - y0});
     }

@@ -47,6 +47,7 @@
 #include "amount.hpp"
 #include "asicflow.hpp"
 #include "appstudio.hpp"
+#include "boardsvd.hpp"
 #include "fnv.hpp"
 #include "paths.hpp"
 #include "strutil.hpp"
@@ -1005,7 +1006,9 @@ struct App::LabUi {
     std::string periph_key;
     std::vector<std::string> periph_lines;
     // (The SVD the run configuration names, read while no board is debugged: App::inspector_svd.)
-    std::string svd_path;
+    BoardSvd svd_of;
+    u64 svd_packs = 0;
+    std::string svd_path;  // (the file it was, "" for none found)
     i64 svd_time = 0;
     bool svd_busy = false;
     std::shared_ptr<const Svd> svd;
@@ -3488,34 +3491,37 @@ void App::inspector_bin_ask(const std::string& image) {
     });
 }
 
-// The project's SVD: the board's being debugged, else the one its run
-// configuration names (read on a worker: null until it has been).
+// The project's SVD: the board's being debugged, else its run
+// configuration's (board.svd, or its chip's pack's: read on a worker, null until it has been).
 const Svd* App::inspector_svd() {
     if (const Svd* s = dbg().debug_svd()) return s;
     LabUi& u = *lab_;
     const BuildTask* rc = run_config();
-    if (!rc || rc->board.svd.empty()) return nullptr;
-    const std::string path = path_in(build_root(), rc->board.svd);
-    if (is_remote(path)) return nullptr;
-    const i64 t = file_stamp(path);
-    if (!u.svd_busy && (u.svd_path != path || u.svd_time != t)) {
+    if (!rc || !rc->board.set) rc = builds().board_config();
+    const BoardSvd of = rc ? board_svd_of(build_root(), rc->board) : BoardSvd();
+    if (of.none() || is_remote(of.file)) return nullptr;
+    const u64 packs = dbg().debug_packs_gen();
+    const bool same = u.svd_of == of && u.svd_packs == packs;
+    if (!u.svd_busy && (!same || u.svd_time != (u.svd_path.empty() ? 0 : file_stamp(u.svd_path)))) {
         u.svd_busy = true;
-        u.svd_path = path, u.svd_time = t;
+        u.svd_of = of, u.svd_packs = packs;
         u.svd = nullptr;
-        cpp_job([path](std::stop_token stop) -> std::function<void(App&)> {
+        cpp_job([of](std::stop_token stop) -> std::function<void(App&)> {
             auto svd = std::make_shared<Svd>();
-            std::string xml, why;
-            if (!fs_read_whole(path, &xml, &why, 128u << 20, stop) || !svd_read(xml, svd.get(), &why)) svd = nullptr;
-            return [svd](App& a) {
+            const std::string path = board_svd_file(of);
+            const i64 time = path.empty() ? 0 : file_stamp(path);
+            std::string why;
+            if (path.empty() || !board_svd_read(path, of.no_read, svd.get(), &why, stop)) svd = nullptr;
+            return [svd, path, time](App& a) {
                 if (!a.lab_) return;
                 a.lab_->svd_busy = false;
-                a.lab_->svd = svd;
+                a.lab_->svd = svd, a.lab_->svd_path = path, a.lab_->svd_time = time;
                 ++a.lab_->more_gen;
                 a.dirty_ = true;
             };
         });
     }
-    return u.svd_path == path ? u.svd.get() : nullptr;
+    return u.svd_of == of ? u.svd.get() : nullptr;
 }
 
 void App::inspector_deps_ask(const std::string& root) {
