@@ -157,7 +157,15 @@ jobs:
         timeout-minutes: 8
         shell: powershell
         run: |
-          wsl --install -d Ubuntu-24.04 --no-launch
+          # (Its list of distributions is on GitHub's raw file server, which
+          # answers 503 now and then: asked again, a little later each time.)
+          foreach ($wait in 10, 30, 60, 0) {
+            wsl --install -d Ubuntu-24.04 --no-launch
+            wsl -d Ubuntu-24.04 -u root --exec true
+            if (-not $LASTEXITCODE) { break }
+            Start-Sleep $wait
+          }
+          if ($LASTEXITCODE) { exit 1 }
           wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb cmake make >/dev/null; gdb --version | head -1"
           python tests/windows_agent.py --wsl Ubuntu-24.04 agents/bin/blit-agent-linux-x86_64
 
