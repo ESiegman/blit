@@ -141,11 +141,13 @@ The [side panel](code.md#side-panel):
 | In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
 | Rename (the name is selected, not its extension: typing replaces it; an arrow key types onto it; Cmd+A selects it all) | F2 | F2 (Ctrl+A) |
+| Duplicate (all those chosen) / copy into a folder | Cmd+D / Option+drag | Ctrl+D / Alt+drag or Ctrl+drag |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
 | Choose one more / the rows from the selected one | Cmd+click / Shift+click | Ctrl+click / Shift+click |
 | Read the folders again | Cmd+R | Ctrl+R |
 | The menu a right click opens (then Up/Down, Enter) | Shift+F10 or the Menu key | same |
 | The folder above the working folder | Cmd+Up | Ctrl+Up |
+| In Problems: copy the problem picked as `path:line:col: message` | Cmd+C | Ctrl+C |
 | Next tab of the panel (while it has the keyboard) | Ctrl+Tab | Ctrl+Tab |
 
 With a [language server](code.md#language-servers) running:
@@ -551,6 +553,7 @@ are show.
 | Copy the file's path | `\f:p` |  |  | Copies the full path of the file in front to the clipboard. |
 | Copy the file's path in the project | `\f:r` |  |  | Copies the file's path from the project folder to the clipboard. |
 | Copy the file's path and line | `\f:l` |  |  | Copies the file's path in the project and the cursor's line, as src/main.c:42. |
+| Duplicate the file | `\f:d` |  |  | Copies the file in front, or what is chosen in Files, beside itself under a free name. |
 | Rename the file… | `\f:n` |  |  | Renames the file in front, or moves it when you type a path. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
@@ -1864,6 +1867,11 @@ are show.
 | Show the language servers | `\xl` |  |  | Lists the running language servers with their state, project, files and errors. |
 | Show the files the language servers could not read | `\xf` |  |  | Lists the files a language server gave up on, and why. |
 | Show the toolchains and PATH | `\xT` |  |  | Lists the compilers and build tools that blit would run, and where each comes from. |
+| Copy the problem's message | `\xy` |  |  | Copies the place and the message of the problem picked, or of the one on the cursor's line. |
+| Show fewer kinds of problems | `\xV` |  |  | Shows errors and warnings in Problems, then errors alone, then every kind. |
+| Show only this file's problems, or every file's | `\xF` |  |  | Limits Problems and F8 to the file in front, or not. |
+| Hide the problem's rule | `\xH` |  |  | Leaves problems of the same rule out of Problems and F8. |
+| Show every problem again | `\xU` |  |  | Takes away every limit on what Problems shows. |
 | Merge the build's and the language servers' problems, or keep them apart | `\xb` |  |  | Lists the build's and the language servers' problems together, or by where they came from. |
 | Show the system log | `\xg` |  |  | Follows the system's log, here or on the file's machine. |
 | Read the file as a log | `\xL` |  |  | Shows a file as a log: coloured by level, with filters and times. |

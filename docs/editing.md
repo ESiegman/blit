@@ -34,7 +34,8 @@ first and last item. On a Mac, Ctrl+N and Ctrl+P move too; on Linux those
 keys are New file and Go to file, as everywhere. The mouse works as well.
 
 Esc leaves an empty file to type into. The page goes once something is
-opened. Ctrl+Tab goes between its two tabs, Start and New project. The
+opened. Delete (or Backspace) on a recent file, folder or note takes it off
+its list; it stays on disk. Ctrl+Tab goes between its two tabs, Start and New project. The
 status bar shows the project folder and the settings file (a click opens
 it).
 
@@ -64,6 +65,7 @@ What comes back:
 - the side panel: shown or not, its tab and its width (in a narrower
   window, half the window at most, or two fifths if it is wider than
   `blit.opt.panel.width`);
+- what the Problems tab [leaves out](code.md#side-panel);
 - the Build tab's task, the Python chosen for the project, and each run
   configuration's last arguments;
 - the breakpoints (with their conditions, hit counts, messages and
@@ -1166,6 +1168,8 @@ That menu also has "Copy the path", "Copy the path in the project" and
   folder: `src/main.c`.
 - "Copy the file's path and line" (`\ f:l`) adds the cursor's line:
   `src/main.c:42`.
+- "Duplicate the file" (`\ f:d`) copies it beside itself under a free name
+  (`main (2).c`) and opens the copy.
 - "Rename the file…" (`\ f:n`) shows the file in the tree with its name to
   type over. Enter keeps it, Esc gives up, and the panel goes back to how it
   was. A file outside the folder open is renamed in a box instead. A path
@@ -1467,8 +1471,8 @@ files: Replace in files, **Replace in the hits left**, **Edit the
 results in place** and **Structural replace…** (code.md), a language server's rename or other
 workspace edit (files it makes, renames and deletes too), "Edit the folder
 as text", a rename or a move in the file tree (with the `#include`s and
-imports it fixed), a file or folder made there or sent to the Trash from
-there, a plain diff applied with "Git: Apply
+imports it fixed), a file or folder made or copied there or sent to the
+Trash from there, a plain diff applied with "Git: Apply
 a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
 `:tabdo`, and a plugin's `blit.fs.edit`. If one of its files cannot be
 changed (read only, not readable, still loading, a name taken), none is,
@@ -1479,7 +1483,7 @@ language server's edit: that file's own undo takes it back.
 
 "Undo the last change to files" takes the last of them back whole: every
 file on disk, each open tab (to the undo step before it, saved again if
-it was saved), files it made deleted, files it moved moved back and what
+it was saved), files it made deleted, copies put in the Trash, files it moved moved back and what
 it sent to the Trash taken back out of it. "Redo the last change to files"
 does it again. If a file was changed since (or a tab closed with its text
 too large to keep), nothing is undone, the bottom line names the file, and
@@ -1572,7 +1576,8 @@ back.
   there on disk (below the last row: to the working folder), and so do the
   others chosen with it. One whose name is already there stays where it is
   (the others move all the same), and one notice says which did not. A file
-  open in a tab follows it.
+  open in a tab follows it. With Option held (Alt or Ctrl on Linux) they are
+  [copied](code.md#side-panel) there instead.
 
 ### Layout undo
 

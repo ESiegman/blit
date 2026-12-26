@@ -192,6 +192,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f:p", "copy path", "Copy the file's path");
     cmd("f:r", "copy path in project", "Copy the file's path in the project");
     cmd("f:l", "copy path:line", "Copy the file's path and line");
+    cmd("f:d", "duplicate", "Duplicate the file");
     cmd("f:n", "rename\xE2\x80\xA6", "Rename the file\xE2\x80\xA6");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
@@ -1534,6 +1535,11 @@ std::vector<Leaf> leader_tree() {
     cmd("xl", "language servers", "Show the language servers");
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xT", "toolchains and PATH", "Show the toolchains and PATH");
+    cmd("xy", "copy problem", "Copy the problem's message");
+    cmd("xV", "errors / + warnings / all", "Show fewer kinds of problems");
+    cmd("xF", "this file's / every file's", "Show only this file's problems, or every file's");
+    cmd("xH", "hide problem's rule", "Hide the problem's rule");
+    cmd("xU", "show every problem", "Show every problem again");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xL", "file as a log", "Read the file as a log");

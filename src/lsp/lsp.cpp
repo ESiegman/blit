@@ -6115,7 +6115,7 @@ u32 Lsp::poll() {
                 } else {
                     std::vector<ProblemFile::Item>& items = s->closed[m.text];
                     items.clear();
-                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related), r.source.empty() ? s->name : std::move(r.source), s->caps.utf16});
+                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related), r.source.empty() ? s->name : std::move(r.source), s->caps.utf16, std::move(r.code)});
                 }
                 ++impl_->diags_gen_;
                 ++impl_->problems_gen_;
@@ -6754,7 +6754,7 @@ const std::vector<ProblemFile>& Lsp::problems() {
         for (const Diagnostic& x : d->diags) {
             const u64 off = std::min(x.start, b.size()), line = b.line_of(off);
             const Server* by = server_by_id(x.from);
-            f.items.push_back({static_cast<u32>(line), static_cast<u32>(off - b.line_start(line)), x.severity, off, x.message, x.related, !x.source.empty() ? x.source : by ? by->name : std::string()});
+            f.items.push_back({static_cast<u32>(line), static_cast<u32>(off - b.line_start(line)), x.severity, off, x.message, x.related, !x.source.empty() ? x.source : by ? by->name : std::string(), false, x.code});
         }
     }
     for (const std::unique_ptr<Server>& s : impl_->servers_)

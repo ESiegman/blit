@@ -276,6 +276,7 @@ struct ProblemFile {
         std::vector<DiagRelated> related;
         std::string source;     // who said it: the diagnostic's own source ("clang-tidy"), else its server's name
         bool utf16 = false;     // (col: UTF-16 units, a file that is not open)
+        std::string code{};     // the rule's name or the error's number ("" if none)
     };
     std::vector<Item> items;
 };

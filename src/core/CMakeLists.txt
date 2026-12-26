@@ -66,6 +66,7 @@ add_library(blit_core STATIC
   overrides.cpp
   paste.cpp
   pio.cpp
+  problemfilter.cpp
   profilematch.cpp
   remarks.cpp
   rtos.cpp
@@ -120,6 +121,8 @@ if(NOT WIN32)
     # (What the tests' stand-in for a Windows machine is given: tests/fake-windows.py;
     # and their limit on a table fetched whole: Remote::table_fetch_most.)
     set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_STANDIN=1 BLIT_DEV=1)
+    # (And a folder that is as if on another disk: carry.cpp's rename_here.)
+    set_property(SOURCE carry.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_DEV=1)
   endif()
   if(BLIT_DEV AND NOT APPLE)
     # (The tests' builds use the Linux agent built here, from these sources,

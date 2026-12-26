@@ -800,7 +800,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH y=copy problem V=errors / + warnings / all F=this file's / every file's H=hide problem's rule U=show every problem b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -1002,7 +1002,7 @@ def test_context_menus(t):
     t.check(
         "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
         run(t, "command:Show or hide the side panel;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
-        "menu tree: >New file | New folder | Rename | Move to Trash | Copy the path | Copy the path in the project | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | - | Show its size ; size a.txt false",
+        "menu tree: >New file | New folder | Rename | Duplicate | Move to Trash | Copy the path | Copy the path in the project | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | - | Show its size ; size a.txt false",
     )
     fresh(t)
     demo(t, "blit.menu.context('editor', 'x', { label = 'X', run = function() end })\n")

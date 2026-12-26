@@ -175,15 +175,19 @@ void App::results_open(int kind) {
         got = lsp().lsp_results(kind, &hits, &what);
         if (!got) return notify(kind == 1 ? "No references to show: find them first" : "No call hierarchy to show: show the calls to a function, or from it, first");
     } else {
-        for (const BuildProblem& p : builds().build_problems()) {
-            if (p.path.empty()) continue;
+        // (As the Problems tab has them: what its filter hides is left out.)
+        const std::vector<ProblemFile>& files = problem_files();
+        const std::vector<BuildProblem>& built = builds().build_problems();
+        for (size_t i = 0; i < built.size(); ++i) {
+            const BuildProblem& p = built[i];
+            if (p.path.empty() || !problem_built_shown(i)) continue;
             ResultHit h;
             h.path = p.path, h.line = p.line ? p.line - 1 : 0, h.col = p.col ? p.col - 1 : 0;
             h.label = (p.severity == 1 ? "error: " : p.severity == 2 ? "warning: " : "note: ") + p.message;
             h.severity = p.severity;
             hits.push_back(std::move(h));
         }
-        for (const ProblemFile& f : lsp_->problems())
+        for (const ProblemFile& f : files)
             for (const ProblemFile::Item& it : f.items) {
                 ResultHit h;
                 h.path = f.path, h.line = it.line, h.col = it.col;
