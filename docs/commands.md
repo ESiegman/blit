@@ -977,6 +977,7 @@ are show.
 | Remove the compiler from the comparison | `\CR` |  |  | Takes a compiler's column out of the assembly comparison. |
 | Find the library that defines the undefined symbol | `\Cs` |  |  | Finds which of the build folder's objects and libraries define a symbol the linker could not find. |
 | Inspect a binary… | `\Ci` |  |  | Opens a program, library or object file in the inspector: sections, symbols, strings, sizes and more. |
+| Show a tab of the binary inspector… | `\C,` |  |  | Lists what the inspector shows of the program, library or object file in front, to pick one. |
 | Work out checksums… | `\CK` |  |  | Works out a file's checksums (CRC, MD5, SHA) and checks the ones it holds. |
 | Look inside the file… | `\CN` |  |  | Lists what a file holds inside it: images, archives, file systems, compressed parts. |
 | Browse the files inside an image… | `\CQ` |  |  | Opens what a disk, flash or filesystem image or an archive holds as a folder beside the project. |

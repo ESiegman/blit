@@ -41,7 +41,7 @@ std::shared_ptr<const BinFile> file(const std::string& name) {
 
 // What it is asked is kept; what is typed is given at once; work is done there and then.
 struct Window : BinHost {
-    std::string said, typed, picked, opened, gone, tabled;
+    std::string said, typed, picked, opened, gone, tabled, offered;
     int choice = -1;
     u64 edited = ~0ull;
     size_t part = ~size_t{0};
@@ -51,7 +51,11 @@ struct Window : BinHost {
     void say(const std::string& text, int) override { said = text; }
     void ask(const std::string&, const std::string&, std::function<void(const std::string&)> answer) override { answer(typed); }
     void ask_file(const std::string&, std::function<void(const std::string&)> to) override { to(picked); }
-    void choose(const std::string&, std::vector<std::string>, std::function<void(int)> chosen) override { chosen(choice); }
+    void choose(const std::string&, std::vector<std::string> rows, std::function<void(int)> chosen) override {
+        offered.clear();
+        for (const std::string& r : rows) offered += (offered.empty() ? "" : "|") + r;
+        chosen(choice);
+    }
     void work(std::function<std::function<void()>(std::stop_token)> job) override {
         if (const std::function<void()> back = job({})) back();
     }
@@ -153,6 +157,29 @@ void sections() {
     for (const BinPage::Block& b : blocks)
         if (b.label == ".data") s.v.block(b.ref);
     check("a block goes to its line", s.v.page().line == static_cast<i64>(s.line_of(".data ")) && s.v.page().strip.chosen != BinPage::kNoRef);
+    // What is said of the block under the mouse.
+    for (const BinPage::Block& b : blocks) {
+        if (b.label == ".rodata") check("a block under the mouse: its section, and the bytes there", bin_block_says(b, 0.999).starts_with(".rodata  0x") && bin_block_says(b, 0.999).find(" bits a byte, ") != std::string::npos && bin_block_says(b, 0.999).find("at +0x0:") != std::string::npos, bin_block_says(b, 0.999));
+        if (b.label == ".bss") check("one that is only room", bin_block_says(b, 0.5).ends_with("only room, zeroed at startup"), bin_block_says(b, 0.5));
+    }
+    const std::vector<u8> heat{0, 100, 180, 255};
+    const BinPage::Block four{"x", 4096, &heat, 0, "x  4.0 KB"};
+    check("from its start", bin_block_says(four, -1) == "x  4.0 KB  \xC2\xB7  at +0x0: 0.0 bits a byte, nearly all the same", bin_block_says(four, -1));
+    check("tables", bin_block_says(four, 0.25) == "x  4.0 KB  \xC2\xB7  at +0x400: 3.1 bits a byte, as text and tables are", bin_block_says(four, 0.25));
+    check("code", bin_block_says(four, 0.6) == "x  4.0 KB  \xC2\xB7  at +0x800: 5.6 bits a byte, as code is", bin_block_says(four, 0.6));
+    check("to its end", bin_block_says(four, 1) == "x  4.0 KB  \xC2\xB7  at +0xc00: 8.0 bits a byte, as packed or encrypted bytes are", bin_block_says(four, 1));
+    // A tab picked from the list of those there are.
+    s.v.choose_tab();
+    check("nothing picked: where it was", s.v.front() == "Sections", std::string(s.v.front()));
+    check("the tabs listed", s.w.offered == "Overview|Sections|Hex|Symbols|Size|Instructions|Compare|Debug info|Contents|Checksums|Parts", s.w.offered);
+    s.w.choice = 4;
+    s.v.choose_tab();
+    check("one picked", s.v.front() == "Size", std::string(s.v.front()));
+    s.w.choice = -1;
+    Seen none("prog-rv32.map");
+    none.v.choose_tab();
+    check("only those with something to say", none.w.offered.find("Size") != std::string::npos && none.w.offered.find("Symbols") == std::string::npos, none.w.offered);
+    s.v.show("Sections");
     s.press('y', ".text ");
     check("its symbols", s.v.front() == "Symbols" && s.text().find("in .text") != std::string::npos && s.text().find("kTable") == std::string::npos, s.text());
 }

@@ -1062,6 +1062,7 @@ void App::menu_create() {
         {"Open the file as hex", "View the file as"},
         {"Open with the system's app", "View the file as"},
         {"Inspect a binary\xE2\x80\xA6", "View the file as"},
+        {"Show a tab of the binary inspector\xE2\x80\xA6", "View the file as"},
         {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Work out checksums\xE2\x80\xA6", "View the file as"},
         {"Look inside the file\xE2\x80\xA6", "View the file as"},

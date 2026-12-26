@@ -50,6 +50,7 @@ struct BinPage {
         u64 size = 0;
         const std::vector<u8>* heat = nullptr;  // (null: nothing of it is in the file)
         u32 ref = 0;                            // what its tab is told when it is clicked
+        std::string what;                       // said of it under the mouse: its name, where it is, its size
     };
     struct Strip {
         u32 at = 0, rows = 0;
@@ -165,6 +166,7 @@ public:
     // A tab by its name, made if it is not yet (null: there is none that fits).
     BinTab* tab(std::string_view name);
     void show(std::string_view name, const BinGoal& goal = {});
+    void choose_tab();  // one of them picked from a list
     // As another view of the same file, read before: its tabs, where they were.
     void carry(const BinView& was);
     // The page made again, the cursor where it was, or on `line`.
@@ -225,6 +227,9 @@ std::string bin_spark(const std::vector<u8>& heat, size_t cells);  // the heat a
 std::string bin_section_name(const BinFile& f, const BinSection& s);  // (an archive's: "main.o .text")
 // Its sections with bytes or room as the page's strip, over three lines.
 void bin_strip(const BinFile& f, BinPage* p, u32 chosen);
+// What a strip says with the mouse on a block, `along` it (0 to 1): what it
+// is, and how random the bytes there are.
+std::string bin_block_says(const BinPage::Block& b, double along);
 // Where a strip's blocks are across `width` pixels: each by its size, none
 // narrower than `least` while there is room; blocks.size() + 1 edges.
 std::vector<int> bin_edges(const std::vector<BinPage::Block>& blocks, int width, int least);

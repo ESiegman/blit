@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <set>
 #include <utility>
 
@@ -94,10 +95,12 @@ struct BinaryFeature::Tab : BinHost {
     struct Hit {
         int x, y, w, h;
         u32 ref;
-        bool box;  // (a treemap's, not the strip's)
+        bool box;       // (a treemap's, not the strip's)
+        u32 block = 0;  // (the strip's: which of its blocks)
     };
     std::vector<Hit> hits;
-    u32 over = kNone;  // (the treemap's node under the mouse)
+    u32 over = kNone;        // (the treemap's node under the mouse)
+    std::string strip_says;  // (what the strip says of the block under it)
 
     // ---- What the inspector asks (BinHost).
 
@@ -105,7 +108,7 @@ struct BinaryFeature::Tab : BinHost {
         if (!view || !f.panels_.tab_open(doc)) return;
         const BinPage& p = view->page();
         f.panels_.view_fill(doc, p.text, p.off, p.style, p.line, p.col);
-        over = kNone;
+        over = kNone, strip_says.clear();
         f.status_.redraw();
     }
     void say(const std::string& text, int level) override { f.status_.notify(text, level); }
@@ -436,19 +439,25 @@ std::string BinaryFeature::board_elf() {
     return c ? c->elf(workspace_.build_root()) : std::string();
 }
 
-// A command that leads to a tab: of the inspector in front, else of the
-// file in front, whatever it is, else of one asked for.
-void BinaryFeature::to_tab(const std::string& tab, const std::string& prompt) {
-    const auto show = [tab](BinView& v) { v.show(tab); };
+// A command on a view: that of the inspector in front, else of the file in
+// front (`any`: whatever it is), else of one asked for.
+void BinaryFeature::to_view(Then show, const std::string& prompt, bool any) {
     if (Tab* const t = front(); t && t->view) return show(*t->view);
     const std::string here = docs_.front_path();
-    if (!here.empty() && !far(here) && fs_kind(here) == 1) return void(open(here, show));
+    if (any ? !here.empty() && !far(here) && fs_kind(here) == 1 : reads(here)) return void(open(here, show));
     status_.ask_file(prompt, workspace_.build_root() + "/", [this, show](const std::string& typed) {
         if (typed.empty()) return;
         const std::string path = typed[0] == '/' || is_remote(typed) ? full_path(typed) : workspace_.build_root() + "/" + typed;
         if (far(path)) return status_.notify("A file on another machine is not read here: copy it to this one first", 1);
         open(path, show);
     });
+}
+void BinaryFeature::to_tab(const std::string& tab, const std::string& prompt) {
+    to_view([tab](BinView& v) { v.show(tab); }, prompt);
+}
+
+void BinaryFeature::choose_tab() {
+    to_view([](BinView& v) { v.choose_tab(); }, "Show a tab of the program, library, object file, archive, firmware image or linker map", false);
 }
 void BinaryFeature::checksums() { to_tab("Checksums", "Checksums, CRCs and hashes of"); }
 void BinaryFeature::contents() { to_tab("Contents", "Look for filesystems, archives and images inside"); }
@@ -596,9 +605,13 @@ bool BinaryFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     const int x = static_cast<int>(m.x * density), y = static_cast<int>(m.y * density);
     for (const auto& [id, t] : tabs_) {
         u32 over = kNone;
-        for (const Tab::Hit& h : t->hits)
-            if (h.box && x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) over = h.ref;
-        if (over != t->over) t->over = over, status_.redraw();
+        std::string says;
+        for (const Tab::Hit& h : t->hits) {
+            if (x < h.x || y < h.y || x >= h.x + h.w || y >= h.y + h.h) continue;
+            if (h.box) over = h.ref;
+            else if (t->view && h.block < t->view->page().strip.blocks.size()) says = bin_block_says(t->view->page().strip.blocks[h.block], static_cast<double>(x - h.x) / h.w);
+        }
+        if (over != t->over || says != t->strip_says) t->over = over, t->strip_says = std::move(says), status_.redraw();
     }
     return false;  // (the text under it still sees the mouse: its pointer)
 }
@@ -623,8 +636,9 @@ struct Painter {
 };
 
 // The sections in a row, each as wide as its size, a kilobyte or more a
-// band, coloured by how random it is; their names over them where they fit.
-void paint_strip(const Painter& p, const BinPage::Strip& strip, int x, int y, int w, int ch, const std::function<void(int, int, int, int, u32)>& hit) {
+// band, coloured by how random it is; their names over them where they fit,
+// and under them what is said of the one under the mouse.
+void paint_strip(const Painter& p, const BinPage::Strip& strip, const std::string& says, int x, int y, int w, int ch, const std::function<void(int, int, int, int, u32 block)>& hit) {
     const float* const muted = p.theme.palette[kInkMuted];
     const std::vector<int> edges = bin_edges(strip.blocks, w, 4 * p.px);
     const int top = y + ch, h = ch + ch / 2;
@@ -650,11 +664,17 @@ void paint_strip(const Painter& p, const BinPage::Strip& strip, int x, int y, in
         if (b.ref == strip.chosen) p.ring(bx, top, bw, h, p.px * 2, p.theme.fg);
         const int name = p.ui.text_w(b.label, p.pt, b.ref == strip.chosen);
         if (name + 4 * p.px <= bw) p.ui.text(bx, y, ch, b.label, p.pt, b.ref == strip.chosen ? p.theme.fg : muted, b.ref == strip.chosen);
-        hit(bx, y, bw, top + h - y, b.ref);
+        hit(bx, y, bw, top + h - y, static_cast<u32>(i));
     }
     // What the colours say, under it at the right.
     const int ly = top + h + 2 * p.px, bar = 60 * p.px, lw = p.ui.text_w("all the same", p.pt), rw = p.ui.text_w("random: packed or encrypted", p.pt);
     int lx = x + w - lw - rw - bar - 16 * p.px;
+    // (What is under the mouse at the left, over the colours' where there is no room for both.)
+    if (!says.empty()) {
+        const bool both = x + p.ui.text_w(says, p.pt) + 16 * p.px <= lx;
+        p.ui.text(x, ly, p.row, says, p.pt, p.theme.fg, false, w);
+        if (!both) return;
+    }
     if (lx < x) return;
     p.ui.text(lx, ly, p.row, "all the same", p.pt, muted), lx += lw + 8 * p.px;
     for (int k = 0; k < 20; ++k) {
@@ -731,7 +751,7 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
         ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
         if (!page.strip.blocks.empty())
             if (const i64 r = v.grid.row_of(page.strip.at); r >= 0)
-                paint_strip(p, page.strip, x0, y0 + static_cast<int>(r) * ch, w, ch, [&](int x, int y, int bw, int bh, u32 ref) { tab.hits.push_back({x, y, bw, bh, ref, false}); });
+                paint_strip(p, page.strip, tab.strip_says, x0, y0 + static_cast<int>(r) * ch, w, ch, [&](int x, int y, int bw, int bh, u32 block) { tab.hits.push_back({x, y, bw, bh, page.strip.blocks[block].ref, false, block}); });
         if (page.tree && page.node < page.tree->nodes.size() && !page.tree->nodes[page.node].kids.empty()) {
             // (It stays in the window as the tree scrolls, under the tabs and the totals while they are seen.)
             const i64 r = v.grid.row_of(BinView::kHead + 2);
@@ -750,7 +770,9 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
 }
 
 // (The tests: the front inspector's page; "strip", "boxes": what is painted,
-// by name; "click:NAME": a press on a block or a box so named.)
+// by name; "click:NAME": a press on a block or a box so named; "at:NAME": the
+// middle of a block as painted, for the mouse; "says": what the strip says of
+// the one under it.)
 std::string BinaryFeature::dump(const std::string& arg) {
     if (arg == "kept") return std::to_string(tabs_.size()) + (tabs_.size() == 1 ? " file kept" : " files kept");
     Tab* const t = front();
@@ -775,6 +797,13 @@ std::string BinaryFeature::dump(const std::string& arg) {
         for (const SizeBox& b : size_treemap(*p.tree, p.node, 1200, 750, 1))
             out += " | " + p.tree->nodes[b.node].name + " " + std::to_string(std::lround(b.w)) + "x" + std::to_string(std::lround(b.h));
         return out;
+    }
+    if (arg == "says") return t->strip_says.empty() ? "nothing" : t->strip_says;
+    if (arg.starts_with("at:")) {
+        for (const Tab::Hit& h : t->hits)
+            if (!h.box && h.block < p.strip.blocks.size() && p.strip.blocks[h.block].label == arg.substr(3))
+                return std::format("{:.1f},{:.1f}", static_cast<float>(h.x + h.w / 2) / frame_.density(), static_cast<float>(h.y + h.h / 2) / frame_.density());
+        return "not painted";
     }
     if (arg.starts_with("click:")) {
         const std::string want = arg.substr(6);

@@ -22,6 +22,8 @@ A click on a tab's name goes to it, as do **1** to **9**, **0** (the tenth) and 
 (Shift+Tab back). A tab that has nothing to say of the file is not there: a
 stripped program has no Symbols. The line under the names gives the keys
 of the tab in front, and `/` filters by name wherever there is a list.
+**Show a tab of the binary inspector…** (`\C,`) lists the tabs there are, to
+pick one by typing part of its name.
 **r** reads the file again, after a build, and stays where it was. The
 page is text as any other: the cursor moves over it, Cmd+F finds in it and
 a selection copies; for Vim's keys, `V` selects lines (`v` and `y` are the
@@ -73,7 +75,9 @@ its size and coloured, a kilobyte or more a band, by how random its bytes
 are: dark where they are all the same, bright where they are packed or
 encrypted (on a light background, the other way round). Code lies between
 the two. A section that is only room, zeroed at startup, is an outline of
-grey. A click on one shows its bytes.
+grey. With the mouse on one, the line under the strip says its name,
+address and size, and how random the bytes at that point are. A click on
+one shows its bytes.
 
 Under it each section has a line: its address, size, use (code, data, read
 only, zeroed), flags, type, and its entropy in bits a byte, with the same

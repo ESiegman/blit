@@ -1031,6 +1031,7 @@ Show a kept regression run… -- Opens an earlier regression run, to compare wit
 Show a language server's log… -- Opens the log of any running language server.
 Show a mutation report (Stryker, mull) -- Shows which mutations of the code no test noticed, from a report.
 Show a program's GPU code (ISA)… -- Shows the GPU machine code in a built program or library.
+Show a tab of the binary inspector… -- Lists what the inspector shows of the program, library or object file in front, to pick one.
 Show a value in each GPU lane… -- Shows the value of expressions in every active lane of the GPU wave.
 Show active profiles -- Lists the setting profiles and whether each applies now.
 Show an MCUboot image… -- Shows an MCUboot image's version, flags, size and signature, and checks its hash.
