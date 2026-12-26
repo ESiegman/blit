@@ -1706,6 +1706,7 @@ struct App::Lent final : AppCore {
         // file's tabs following, once it is written there.)
         if (path.ends_with(kRunConfigs)) app.build_changed();
         app.project_files_check(path);
+        app.pdfs().tex_saved(path);  // (a LaTeX or Typst document built there)
     }
     u64 question_shown() override { return app.find_ask_id(); }
     void question_drop() override { app.find_drop_ask(); }

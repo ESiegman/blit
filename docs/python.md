@@ -634,7 +634,9 @@ insert one below", "Run the cells above", "Run the cell and those below",
 clipboard, as a cut), "Move the cell up" and "down", "Split the cell at
 the cursor", "Merge the cell with the next", "Make the cell code" and
 "Make the cell Markdown" (a Markdown cell's lines are its comments),
-"Go to the next cell" and "the previous cell", "Clear the cell's
+"Go to the next cell" and "the previous cell", "Go to a cell…" (`\nG`:
+the Markdown cells' headings, and under them the other cells by their
+number and what they begin with, to choose from), "Clear the cell's
 outputs" and "Clear all the outputs". Each edit is one step to undo.
 
 In the view, a traceback's places are links: Python's `File "path", line

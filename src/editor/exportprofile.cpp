@@ -9,6 +9,7 @@
 #include "frontput.hpp"
 #include "json.hpp"
 #include "markdown.hpp"
+#include "mdcontents.hpp"
 #include "mdparse.hpp"
 #include "mdtext.hpp"
 #include "noteoutput.hpp"
@@ -493,38 +494,6 @@ std::string export_fill(std::string_view text, const std::map<std::string, std::
     return out + std::string(text.substr(at));
 }
 
-namespace {
-
-struct Heading {
-    int level = 0;
-    std::string title, name;
-};
-void headings_in(const std::vector<MdBlock>& blocks, const MdRefs& refs, MdSlugs& names, std::vector<Heading>& out) {
-    for (const MdBlock& b : blocks) {
-        if (b.kind == MdBlock::kNote) continue;
-        if (b.kind == MdBlock::kHeading) {
-            std::vector<MdSpan> spans;
-            md_inline(md_joined(b.text), {}, refs, spans);
-            Heading h;
-            h.level = b.level;
-            for (const MdSpan& s : spans) h.title += s.brk ? " " : s.text;
-            h.name = names.of(h.title);
-            if (!h.title.empty()) out.push_back(std::move(h));
-        }
-        headings_in(b.kids, refs, names, out);
-    }
-}
-std::vector<Heading> headings_of(std::string_view text) {
-    MdRefs refs;
-    refs.scripts_apart = true;
-    MdSlugs names;
-    std::vector<Heading> out;
-    headings_in(md_blocks(text, refs), refs, names, out);
-    return out;
-}
-
-}  // namespace
-
 std::vector<std::string> export_headings(std::string_view text) {
     std::vector<std::string> out;
     const std::string rest = export_leave_out(text, {"code", "outputs", "diagrams"});  // (a comment in a shell's code is none)
@@ -538,7 +507,7 @@ std::vector<std::string> export_headings(std::string_view text) {
 }
 
 std::string export_first_heading(std::string_view text) {
-    for (const Heading& h : headings_of(text))
+    for (const MdHeading& h : md_headings(text))
         if (h.level == 1) return h.title;
     return {};
 }
@@ -559,8 +528,8 @@ std::string export_in_template(std::string_view text, std::string_view from, std
     if (has("contents", &at)) {
         values["contents"] = "";
         const std::string head = export_fill(std::string_view(shape).substr(0, at), values);
-        const size_t before = headings_of(head).size();
-        const std::vector<Heading> all = headings_of(export_fill(shape, values));
+        const size_t before = md_headings(head).size();
+        const std::vector<MdHeading> all = md_headings(export_fill(shape, values));
         int least = 6;
         for (size_t k = before; k < all.size(); ++k) least = std::min(least, all[k].level);
         std::string list;

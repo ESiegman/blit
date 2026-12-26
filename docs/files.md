@@ -30,6 +30,15 @@ not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
 
+**Insert or update the table of contents** (`\Nu`) lists the headings
+below the cursor as links, each by the name the preview (and GitHub) has for
+it, a second heading of the same words told apart. With the cursor on the
+title the list goes under it, and anywhere else above the block the cursor
+is in. It stands between two comments, `<!-- toc -->` and
+`<!-- tocstop -->`: the same command again, from anywhere in the file, writes
+what is between them anew. **Copy a link to this heading** (`\NY`) copies
+`[Set up](#set-up)`, for the heading the cursor is at or under.
+
 A Markdown file can be shown drawn in its own tab as well, where you type,
 as notes are: [Live note editing](notes.md#live-note-editing).
 
@@ -1222,6 +1231,10 @@ With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
 its split, and **Cmd+click** (Ctrl+click on Linux) on the PDF goes to
 the line of the source it came from. A Typst PDF has no SyncTeX: Typst
 files are built and shown, not jumped between.
+
+A document on another machine (`ssh://`) is built there, with that machine's
+LaTeX or Typst, once what you typed is written there; its PDF is shown from
+there, and `synctex` is asked there too.
 
 ## Tables
 

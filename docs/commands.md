@@ -1135,6 +1135,8 @@ are show.
 | Show the notes about this place | `\No` |  |  | Lists the notes about the code or page you are at in the side panel. |
 | Show the notes' tags | `\Nt` |  |  | Shows every tag as a tree, with how many notes have each. |
 | Check the notes for problems | `\NC` |  |  | Lists broken links, notes nothing links to and the like, with what would fix each. |
+| Insert or update the table of contents | `\Nu` |  |  | Lists the Markdown file's headings below the cursor as links, or brings the list it has up to date. |
+| Copy a link to this heading | `\NY` |  |  | Copies a Markdown link to the heading the cursor is at or under. |
 | Insert a citation… | `\Ni` |  |  | Puts in a citation from the bibliography, found by author, title or key. |
 | Paste the picture and link it | `\Nv` |  |  | Saves the clipboard's picture beside the note and puts in a link to it. |
 | Embed a live result… | `\NR` |  |  | Puts a build, test run, plot or waveform in the note, which shows the newest run. |
@@ -1176,6 +1178,7 @@ are show.
 | Make the cell Markdown | `\nM` |  |  | Turns the cell into text, with its lines as Markdown. |
 | Go to the next cell | `\nj` |  |  | Goes to the next cell. |
 | Go to the previous cell | `\nk` |  |  | Goes to the cell before. |
+| Go to a cell… | `\nG` |  |  | Lists the cells and the headings of a notebook or a script with cells, to go to one. |
 | Clear the cell's outputs | `\nc` |  |  | Deletes the cell's output. |
 | Clear all the outputs | `\nC` |  |  | Deletes every output of the notebook. |
 | Open the cell's outputs in the browser | `\nw` |  |  | Opens the cell's output as a web page. |

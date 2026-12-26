@@ -972,6 +972,51 @@ def test_latex_build_and_synctex(t):
         t.check("typst compile, and its PDF", (f.read().splitlines()[-1], re.sub(r", page.*", "", b.one("pdfdump"))), ("typst compile paper.typ", "paper.pdf: ready, 3 pages"))
 
 
+def test_latex_on_another_machine(t):
+    # A document on another machine (tests/fake-ssh.sh): built there, once
+    # what was typed is written there; its PDF from there beside it; its
+    # places asked there, both ways; saved again, built again; and what
+    # cannot be, said with the machine's name.
+    pics = setup(t)
+    doc, log, r = t.path("there/doc"), t.path("log"), "ssh://box" + t.path("there/doc")
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
+    t.write("there/doc/main.tex", "\\documentclass{article}\n\\begin{document}\n\\input{chap}\n\\end{document}\n")
+    t.write("there/doc/chap.tex", "A chapter line\nand another\n")
+    t.write("bin/latexmk", "#!/bin/sh\necho \"latexmk $HOME $(pwd) $5 $(head -1 chap.tex)\" >> %s\ncp %s/pages.pdf main.pdf\n: > main.synctex.gz\n" % (log, pics), 0o755)
+    t.write(
+        "bin/synctex",
+        "#!/bin/sh\necho \"synctex $HOME $*\" >> %s\nif [ \"$1\" = view ]; then printf 'SyncTeX result begin\\nOutput:x\\nPage:3\\nx:10\\ny:20\\nSyncTeX result end\\n'; "
+        "else printf 'SyncTeX result begin\\nInput:%s/./notes.tex\\nLine:2\\nColumn:-1\\nSyncTeX result end\\n'; fi\n" % (log, doc),
+        0o755,
+    )
+    t.write("there/doc/notes.tex", "one\ntwo\n")
+
+    def logged():
+        with open(log) as f:
+            return [l.replace(doc, "DOC").replace(t.path("there"), "HOME") for l in f.read().splitlines()]
+
+    ready = "remotewait;buildwait;remotewait;settle;frame;pdfwait;frame"
+    b = t.blit(r + "/chap.tex", size="1400x900", env=env)
+    out = b("remotewait;frame;command:Show the place in the PDF (SyncTeX);remotewait;settle;frame")
+    t.check("no PDF there yet: said", any("No PDF yet" in l for l in out), True)
+    b("text:New ;command:Build the document (LaTeX or Typst);" + ready)
+    t.check("built there, from the text just typed", logged(), ["latexmk HOME DOC main.tex New A chapter line"])
+    t.check("its PDF beside it", re.sub(r", zoom.*", "", b.one("pdfdump")), "main.pdf: ready, 3 pages, page 1")
+    b("command:Show the place in the PDF (SyncTeX);remotewait;settle;frame;pdfwait;frame")
+    t.check("the cursor's place in it: page 3", re.sub(r", zoom.*", "", b.one("pdfdump")), "main.pdf: ready, 3 pages, page 3")
+    x0, y0, x1, y1 = at(b.one("pdfpage:3"))
+    b("click:%d,%d,1,cmd;release;settle;remotewait;frame" % ((x0 + x1) // 4, (max(y0, 0) + 60) // 2))
+    t.check("Cmd+click on it: a file there not open yet, at line 2", b.one("lua:print(blit.info().name);caretdump"), "blit: notes.tex|*2:1")
+    t.check("synctex asked there, by its paths", [re.sub(r"3:[0-9.]+:[0-9.]+:", "3:X:Y:", l) for l in logged()[1:]],
+            ["synctex HOME view -i 1:5:DOC/chap.tex -o DOC/main.pdf", "synctex HOME edit -o 3:X:Y:DOC/main.pdf"])
+    b("open:%s/chap.tex;frame;text:er;save;%s" % (r, ready))
+    t.check("saved again: built again", logged()[-1], "latexmk HOME DOC main.tex New erA chapter line")
+    t.write("bin/latexmk", "#!/bin/sh\necho './chap.tex:2: Undefined control sequence.'\nexit 1\n", 0o755)
+    out = b("command:Build the document (LaTeX or Typst);" + ready)
+    t.check("one that fails: said, with the machine", any("LaTeX could not build main.tex on box" in l for l in out), True)
+
+
 def test_copying_the_picture(t):
     """y, or "Copy the picture": the picture in front on the clipboard as a PNG, whole at its own size; the inspector's as it shows it."""
     d = t.path("copy")

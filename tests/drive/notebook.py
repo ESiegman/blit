@@ -307,6 +307,20 @@ def test_preview_beside(t):
     t.check("Cmd+Shift+V closes the view and opens it again; closing the script closes it", J(out, "#"), ">[n.ipynb*]#H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50#>[untitled*]#")
 
 
+def test_go_to_a_cell(t):
+    # "Go to a cell…": the Markdown cells' headings, the code cells under
+    # them; the one the cursor is in chosen; Return goes to the one typed for.
+    setup(t)
+    f = t.write("cells.py", "# %% [markdown]\n# # Load\n\n# %%\ndf = 1\n\n# %% [markdown]\n# ## Plot it\n\n# %%\nplot(df)\n")
+    b = t.blit(f, size="1400x900")
+    b("frame;command:Go to line;text:5;key:Return;frame;command:Go to a cell\u2026;frame")
+    t.check("the outline", [re.sub(r" {2,}\S*$", "", l) for l in b("finddump")][:1], ["pick [] 4 : Load >  Cell 2: df = 1   Plot it     Cell 4: plot(df)"])
+    b("text:plot(;frame;key:Return;frame")
+    t.check("gone to", b.one("caretdump"), "*11:1")
+    out = t.once("frame;command:Go to a cell\u2026;frame", t.write("plain.py", "x = 1\n"), size="1400x900")
+    t.check("a script with none: said", any("no # %% cells" in l for l in out), True)
+
+
 def test_a_changed_cell(t):
     # A cell changed since it ran: said, its outputs quieter; the model's cells.
     setup(t)

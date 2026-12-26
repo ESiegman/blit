@@ -25,8 +25,9 @@
 #include "look.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
+#include "celloutline.hpp"
+#include "mdcontents.hpp"
 #include "mdparse.hpp"
-#include "sphinxinv.hpp"
 #include "build.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -509,6 +510,7 @@ struct DocsFeature::ManJob {
     std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
     std::string said;  // (what its script said of a "none": its first line of errors)
+    std::string lang = "python";  // (an inventory's: the language of the name looked up in it)
 };
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
@@ -675,8 +677,8 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
 
 namespace {
 
-// Python packages whose Sphinx documentation has an inventory (objects.inv)
-// at its base: these, and docs.sphinx's ("name=base address").
+// A Python package's Sphinx documentation with an inventory (objects.inv) at
+// its base: these, and docs.sphinx's ("name=base address").
 std::string sphinx_base(const std::string& top, const std::vector<std::string>& more) {
     for (const std::string& m : more)
         if (const size_t eq = m.find('='); eq != std::string::npos && m.substr(0, eq) == top) return m.substr(eq + 1);
@@ -692,44 +694,72 @@ std::string inv_cache(const std::string& base) { return cache_dir() + "/docs/inv
 
 }  // namespace
 
-// K on a Python name whose package has a Sphinx inventory (numpy.array):
-// its page in the Docs tab. The inventory is fetched once (curl, then
-// kept in blit's cache); its entries are read when first asked.
+// A name looked up in the inventory at `base`, its page opened in the Docs
+// tab. The inventory is fetched once (curl, then kept in blit's cache); its
+// entries are read when first asked.
+DocsFeature::Sphinx DocsFeature::sphinx_in(const std::string& base, const std::string& name, const std::string& lang) {
+    SphinxNames& inv = sphinx_[base];
+    if (!inv.read) {
+        std::string bytes;
+        if (!fs_read(inv_cache(base), &bytes, 64u << 20) || !sphinx_inventory(bytes)) {
+            for (const std::shared_ptr<ManJob>& j : man_jobs_)
+                if (j->what == "inventory" && j->file == base) return j->title = j->name = name, j->lang = lang, Sphinx::kComing;  // (being fetched: the name asked last is looked up in it)
+            auto job = std::make_shared<ManJob>();
+            job->title = job->name = name;
+            job->lang = lang;
+            job->what = "inventory";
+            job->file = base;
+            man_jobs_.push_back(job);
+            status_.notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
+            fetch(job, [url = base + "objects.inv", to = inv_cache(base)](ManJob& j, const std::stop_token& stop) {
+                if (web_get({.what = "documentation index (docs.sphinx)", .url = url}, to, &j.said, stop, [](const std::string& path, std::string* why) {
+                        std::string head;
+                        if (fs_read(path, &head, 64u << 20) && sphinx_inventory(head)) return true;
+                        return *why = "what it sent is not an inventory", false;
+                    }))
+                    j.kind = "inv";
+            });
+            return Sphinx::kComing;
+        }
+        inv = sphinx_read(bytes);
+        if (!inv.read) {  // (cut short, or damaged: fetched again the next time)
+            std::remove(inv_cache(base).c_str());
+            return Sphinx::kFailed;
+        }
+    }
+    // (C++ has C's names too, and a C header may be documented as C++.)
+    for (const char* domain : lang == "python" ? std::initializer_list<const char*>{"py"} : lang == "c" ? std::initializer_list<const char*>{"c", "cpp"} : std::initializer_list<const char*>{"cpp", "c"})
+        if (const std::string* const uri = inv.find(domain, name)) {
+            url(url_join(base, *uri), true);
+            return Sphinx::kFound;
+        }
+    return Sphinx::kNone;
+}
+
+// K on a Python name whose package has a Sphinx inventory (numpy.array): its page.
 bool DocsFeature::sphinx_lookup(const std::string& name) {
-    const std::string top = name.substr(0, name.find('.'));
-    const std::string base = sphinx_base(top, workspace_.config().docs_sphinx);
+    const std::string base = sphinx_base(name.substr(0, name.find('.')), workspace_.config().docs_sphinx);
     if (base.empty()) return false;
-    std::string bytes;
-    if (!fs_read(inv_cache(base), &bytes, 64u << 20) || !sphinx_inventory(bytes)) {
-        for (const std::shared_ptr<ManJob>& j : man_jobs_)
-            if (j->what == "inventory" && j->file == base) return j->title = j->name = name, true;  // (being fetched: the name asked last is looked up in it)
-        auto job = std::make_shared<ManJob>();
-        job->title = job->name = name;
-        job->what = "inventory";
-        job->file = base;
-        man_jobs_.push_back(job);
-        status_.notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
-        fetch(job, [url = base + "objects.inv", to = inv_cache(base)](ManJob& j, const std::stop_token& stop) {
-            if (web_get({.what = "documentation index (docs.sphinx)", .url = url}, to, &j.said, stop, [](const std::string& path, std::string* why) {
-                    std::string head;
-                    if (fs_read(path, &head, 64u << 20) && sphinx_inventory(head)) return true;
-                    return *why = "what it sent is not an inventory", false;
-                }))
-                j.kind = "inv";
-        });
-        return true;
+    const Sphinx got = sphinx_in(base, name, "python");
+    return got == Sphinx::kFound || got == Sphinx::kComing;
+}
+
+// K on a C or C++ name no DevDocs set or docset has: its page in the
+// documentation docs.sphinx names (a C name does not say whose it is: each
+// is looked in, in their order), else its man page.
+void DocsFeature::c_lookup(const std::string& name, const std::string& lang) {
+    constexpr u64 kAgain = 600'000'000'000ull;  // (ten minutes: a site that does not answer holds up no other name's man page)
+    for (const std::string& m : workspace_.config().docs_sphinx) {
+        const size_t eq = m.find('=');
+        const std::string base = eq == std::string::npos ? std::string() : m.substr(eq + 1);
+        if (base.empty()) continue;
+        if (const auto f = sphinx_failed_.find(base); f != sphinx_failed_.end() && now_ns() - f->second < kAgain) continue;
+        const Sphinx got = sphinx_in(base, name, lang);
+        if (got == Sphinx::kFound || got == Sphinx::kComing) return;
+        if (got == Sphinx::kFailed) sphinx_failed_[base] = now_ns();
     }
-    auto& inv = sphinx_[base];
-    if (inv.empty()) inv = sphinx_read(bytes);
-    if (inv.empty()) {  // (cut short, or damaged: fetched again the next time)
-        std::remove(inv_cache(base).c_str());
-        return false;
-    }
-    // (the name as written; else a class's or function's of the package's top: numpy.ndarray.shape, np's aliases not known)
-    auto it = inv.find(name);
-    if (it == inv.end()) return false;
-    url(url_join(base, it->second), true);
-    return true;
+    const size_t scope = name.rfind("::");
+    man_open(scope == std::string::npos ? name : name.substr(scope + 2), "3 2");
 }
 
 // A Python name's documentation, as pydoc writes it (with the project's
@@ -845,9 +875,10 @@ void DocsFeature::matlab_help(const std::string& name) {
 }
 
 // K with nothing from a language server: the word under the cursor looked
-// up by the file's language: C's and C++'s in the man pages' sections 3
-// and 2, a shell's and a Makefile's in 1 and 8, Python's (its dotted name)
-// with pydoc, MATLAB's with its help. False for a language none of these is for.
+// up by the file's language: C's and C++'s in the projects' own
+// documentation (c_lookup), then the man pages' sections 3 and 2, a shell's
+// and a Makefile's in 1 and 8, Python's (its dotted name) with pydoc,
+// MATLAB's with its help. False for a language none of these is for.
 bool DocsFeature::lookup(u64 off) {
     Doc& d = *docs_.front_doc();
     const std::string lang = docs_.doc_language(d);
@@ -877,7 +908,7 @@ bool DocsFeature::lookup(u64 off) {
                                                        "class", "enum", "union", "return", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "namespace", "template",
                                                        "typename", "using", "public", "private", "protected", "virtual", "override", "inline", "nullptr", "true", "false", "this", "new", "delete"};
         if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return status_.notify(word + " is a keyword of the language: no documentation of its own", 1), true;
-        return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
+        return c_lookup(word, lang == "c" ? "c" : "cpp"), true;
     }
     if (py && pages_.nb_help_value(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
@@ -898,10 +929,14 @@ void DocsFeature::man_done(ManJob& j) {
         if (base.starts_with(j.name + ".") && base.size() > j.name.size() + 1) j.title = j.name + "(" + base.substr(j.name.size() + 1) + ")";
     }
     const std::string because = !j.why.empty() ? ": " + j.why : !j.said.empty() ? ": " + j.said : std::string();  // (what curl said)
-    if (j.what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
+    if (j.what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's or the man pages')
         status_.unnotify("Fetching " + j.file + "objects.inv\xE2\x80\xA6");
         if (j.kind != "inv") status_.notify("Cannot fetch " + j.file + "objects.inv" + because, 1);
-        if (j.kind != "inv" || !sphinx_lookup(j.name)) pydoc_open(j.name);
+        if (j.lang != "python") {  // (the next inventory, or the man page, if this one has not the name)
+            if (j.kind == "inv") sphinx_failed_.erase(j.file);
+            else sphinx_failed_[j.file] = now_ns();
+            c_lookup(j.name, j.lang);
+        } else if (j.kind != "inv" || !sphinx_lookup(j.name)) pydoc_open(j.name);
         return;
     }
     if (j.what == "page") {  // (a web page fetched: kept in the cache, read)
@@ -955,6 +990,51 @@ bool DocsFeature::markdown_outline() {
     }
     code_.outline_show(std::move(list), ~0ull);
     return true;
+}
+
+void DocsFeature::cells_outline() {
+    Doc& d = *docs_.front_doc();
+    if (d.term || d.loading) return;
+    const Buffer& b = d.ed.buf;
+    std::vector<LspSymbol> list;
+    for (CellEntry& c : cell_outline(b.text(0, b.size()))) {
+        LspSymbol y;
+        y.name = std::move(c.name);
+        y.kind = 0;
+        y.depth = c.depth;
+        y.line = static_cast<u32>(c.line);
+        y.offset = b.line_start(std::min(c.line, b.line_count() - 1));
+        list.push_back(std::move(y));
+    }
+    if (list.empty()) return status_.notify("The file has no # %% cells");
+    code_.outline_show(std::move(list), ~0ull);
+}
+
+Doc* DocsFeature::markdown_front() {
+    Doc* const d = docs_.front_doc();
+    if (d && !d->loading && docs_.front_language() == "markdown") return d;
+    return status_.notify("Not a Markdown file", 1), nullptr;
+}
+
+void DocsFeature::contents_put() {
+    Doc* const d = markdown_front();
+    if (!d) return;
+    const u64 cur = d->ed.cursor();
+    TextChange c;
+    std::string why;
+    if (!md_contents_change(d->ed.buf.text(0, d->ed.buf.size()), d->ed.buf.line_of(cur), &c, &why)) return status_.notify(why, 1);
+    // (The cursor stays on what it was on; of what is written again, at its start.)
+    const u64 stays = cur < c.at ? cur : cur < c.to ? c.at : cur - (c.to - c.at) + c.with.size();
+    if (docs_.front_changes({c}, {stays})) status_.notify(c.at == c.to ? "Put in the table of contents" : "Updated the table of contents");
+}
+
+void DocsFeature::heading_link() {
+    const Doc* const d = markdown_front();
+    if (!d) return;
+    const std::string link = md_heading_link(d->ed.buf.text(0, d->ed.buf.size()), d->ed.buf.line_of(d->ed.cursor()));
+    if (link.empty()) return status_.notify("There is no heading at the cursor or above it", 1);
+    input_.clip_set(link);
+    status_.notify("Copied " + link);
 }
 
 }  // namespace blit
