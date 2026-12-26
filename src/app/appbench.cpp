@@ -2419,7 +2419,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
-        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
+        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended, and shows them (10 s at most)
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');
