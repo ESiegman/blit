@@ -51,6 +51,7 @@
 #include "imagetabs.hpp"
 #include "matlabsession.hpp"
 #include "picturestore.hpp"
+#include "pysite.hpp"
 #include "remote.hpp"
 #include "remotewatch.hpp"
 #include "threadstart.hpp"
@@ -448,16 +449,13 @@ def cv2_show(cv2):
 
 // sitecustomize: PIL and OpenCV, and what blit_web shows (Plotly, Bokeh,
 // Altair: webplots.cpp), hooked as they are imported; the
-// sitecustomize the process would have had otherwise run after.
+// sitecustomize the process would have had otherwise run after (pysite.hpp).
 constexpr const char* kSiteCustomize = R"PY(# blit's: PIL's Image.show() and OpenCV's imshow() into blit's Plots tab, and
 # Plotly's, Bokeh's and Altair's plots (blit_web), hooked as each is imported; then the sitecustomize this one stands in front
 # of, if there is one. (Written by blit.)
 import importlib.abc
 import importlib.util
-import os
 import sys
-
-_here = os.path.dirname(os.path.abspath(__file__))
 
 
 class _Hook(importlib.abc.MetaPathFinder):
@@ -499,18 +497,6 @@ class _Hook(importlib.abc.MetaPathFinder):
 # blit this one was started in: hooked once, by the first.)
 if not any(type(_f).__name__ == "_Hook" and "PIL.ImageShow" in getattr(_f, "names", ()) for _f in sys.meta_path):
     sys.meta_path.insert(0, _Hook())
-
-# (the next sitecustomize on the path, as Python would have run it: after
-# this one, never one before it, which has run)
-_dirs = [os.path.abspath(_d or ".") for _d in sys.path]
-for _d in _dirs[_dirs.index(_here) + 1 if _here in _dirs else 0:]:
-    if _d == _here:
-        continue
-    _f = os.path.join(_d, "sitecustomize.py")
-    if os.path.isfile(_f):
-        _spec = importlib.util.spec_from_file_location("_blit_next_sitecustomize", _f)
-        _spec.loader.exec_module(importlib.util.module_from_spec(_spec))
-        break
 )PY";
 
 // blit_figures: what a MATLAB run blit started ends with (matlab.hpp's
@@ -696,7 +682,7 @@ namespace {
 
 // What is written for Python to find (on PYTHONPATH), here and on another machine.
 std::array<std::pair<std::string_view, std::string>, 3> python_files() {
-    return {{{"/blit_mpl.py", kBlitMpl}, {"/blit_web.py", std::string(web_plots_module())}, {"/sitecustomize.py", kSiteCustomize}}};
+    return {{{"/blit_mpl.py", kBlitMpl}, {"/blit_web.py", std::string(web_plots_module())}, {"/sitecustomize.py", std::string(kSiteCustomize) + kPyNextSite}}};
 }
 
 // What the processes blit starts on another machine are given (Remote's

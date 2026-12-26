@@ -42,7 +42,7 @@ struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
 struct RankValue;   // (mpivalues.hpp)
-struct WrittenCore;  // (coredumps.hpp)
+struct WrittenFile;  // (coredumps.hpp)
 class LogBook;      // (logpoints.hpp)
 class LockRecord;   // (lockorder.hpp)
 namespace json {
@@ -107,6 +107,7 @@ public:
         virtual std::string find_typed() = 0;
         virtual void find_set_typed(const std::string& text) = 0;
         virtual std::string chord_text(SDL_Keycode key, SDL_Keymod mod) = 0;
+        virtual std::string command_chord(std::string_view title) = 0;  // (the key a command has now, blit.keys' or blit's own; "": none)
         // Folders: the one worked in ("": none), the build's, the default one.
         virtual std::string folder() = 0;
         virtual std::string build_root() = 0;
@@ -327,6 +328,7 @@ public:
     // A board's peripherals (its SVD): their tab, a register's hover.
     const struct Svd* debug_svd();
     std::string debug_pack_svd(const std::string& chip);
+    void debug_packs_changed();  // (a chip's pack fetched: a board's session that had none of its chip's has it)
     void debug_periph_open();  // "Show the peripherals"
     void debug_periph_fill(i64 at);
     void debug_periph_read(const struct SvdPeripheral& p);
@@ -465,7 +467,7 @@ public:
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);  // (a program's core, or a board's dump: program "" for the one it is of)
-    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written = {});
+    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenFile> written = {});
     void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid);  // (one systemd keeps: written out, then debugged)
     void debug_core_look(const std::string& file, std::function<void(bool dump)> then);
     void debug_dump(const std::string& program, const std::string& file);
@@ -596,6 +598,8 @@ public:
     // sort): the text it gives, or why there is none. false: none is paused.
     bool debug_python(std::string_view code, std::string_view ask, std::function<void(bool ok, const std::string& text)> then);
     void debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    // A tab's file shut: one of those two's, written for that tab alone, is removed.
+    void debug_file_closed(const std::string& path);
     // A value and what is in it, read whole: its members, and what each
     // pointer points at, each place once (a pointer to one already read is
     // left closed: `points` says which). At most kValueNodes of them.

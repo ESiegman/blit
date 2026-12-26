@@ -34,6 +34,8 @@
 #include "strutil.hpp"
 #include "threadstart.hpp"
 #include "uri.hpp"
+#include "utf16units.hpp"
+#include "utf8.hpp"
 #include "windowshost.hpp"
 
 #if !defined(_WIN32)
@@ -6798,14 +6800,7 @@ std::vector<std::string> Lsp::take_failed() {
     return out;
 }
 
-u32 Lsp::utf16_units(std::string_view s) {
-    u32 units = 0;
-    for (const char ch : s) {
-        const u8 c = static_cast<u8>(ch);
-        units += static_cast<u32>((c & 0xC0) != 0x80) + static_cast<u32>(c >= 0xF0);
-    }
-    return units;
-}
+u32 Lsp::utf16_units(std::string_view s) { return static_cast<u32>(blit::utf16_units(s)); }
 
 u64 Lsp::offset_at(const Buffer& b, u32 line, u32 character, bool utf16) {
     if (line >= b.line_count()) return b.size();

@@ -322,6 +322,7 @@ std::string App::command_keys_set(std::string_view title, const std::vector<std:
     c.keys = std::move(keys);
     c.user = commands_->rebound = true;
     menu_keys_sync();
+    ++debug_gen_;  // (the Debug tab writes its commands' keys)
     dirty_ = true;
     return {};
 }
@@ -332,6 +333,7 @@ void App::command_keys_reset() {
     for (Commands::Command& c : commands_->all) c.keys = c.builtin, c.user = false;
     commands_->rebound = false;
     menu_keys_sync();
+    ++debug_gen_;
 }
 
 u32 App::command_needs(std::string_view title) const {
@@ -539,6 +541,15 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
             }
     }
     return false;
+}
+
+// Whether init.lua's blit.keys has a chord: given to a command, or taken
+// from the one blit gives it to. It is that before it is the panel's or a
+// tab's own (command_key).
+bool App::command_key_moved(const Chord& k) const {
+    if (!commands_ || !commands_->rebound) return false;
+    auto has = [&](const std::vector<Chord>& keys) { return std::ranges::any_of(keys, [&](const Chord& o) { return o.key == k.key && o.mods == k.mods; }); };
+    return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.user && (has(c.keys) || has(c.builtin)); });
 }
 
 // A key of a command handled elsewhere (on_key's own, the panel's, the

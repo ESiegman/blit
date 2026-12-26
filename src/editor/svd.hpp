@@ -72,6 +72,12 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why);
 // board names (run.json's "svd": {"no_read": [...]}).
 void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more);
 
+// How many 32-bit words from the one a register is in are read for it, and
+// its value in them (-1 in a word: it could not be read; -1: so is the
+// register): a byte's or a half's of its word, a 64-bit one's both.
+inline u32 svd_words(u32 size) { return size > 32 ? 2 : 1; }
+i64 svd_words_value(const std::vector<i64>& words, u64 address, u32 size);
+
 // A field's value in a register's, and its name where it has one ("Output").
 u64 svd_field_value(const SvdField& f, u64 reg);
 std::string svd_value_name(const SvdField& f, u64 value);
