@@ -10,6 +10,8 @@
 #include <map>
 
 #include "amount.hpp"
+#include "framename.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -17,11 +19,20 @@ namespace {
 
 constexpr const char* kDot = "\xC2\xB7";
 
-size_t utf8_len(unsigned char c) { return c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : c >> 3 == 30 ? 4 : 1; }
+// Text's characters in turn, each with the cells it takes (0: it goes with
+// the one before it); `fn` returns false to stop.
+void each_char(std::string_view s, auto&& fn) {
+    Joiner j;
+    for (size_t i = 0; i < s.size();) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
+        if (!fn(s.substr(i, d.len), j.width(d.cp))) return;
+        i += d.len;
+    }
+}
 
-u32 chars_of(std::string_view s) {
+u32 cells_of(std::string_view s) {
     u32 n = 0;
-    for (size_t i = 0; i < s.size(); i += utf8_len(static_cast<unsigned char>(s[i]))) ++n;
+    each_char(s, [&](std::string_view, u32 w) { return n += w, true; });
     return n;
 }
 
@@ -48,8 +59,12 @@ std::string trace_short_name(std::string_view n) {
     // "void vadd<float>(float*, int)": "vadd<float>"; "hipLaunchKernel": itself.
     size_t open = std::string_view::npos;
     int angle = 0;
+    size_t op = 0;  // (where the name's own "operator<<" starts)
     for (size_t i = 0; i < n.size(); ++i) {
-        if (n[i] == '<') ++angle;
+        if (const size_t marks = angle ? 0 : operator_marks(n, i)) {
+            op = i - 8;
+            i += marks - 1;
+        } else if (n[i] == '<') ++angle;
         else if (n[i] == '>' && angle) --angle;
         else if (n[i] == '(' && !angle) {
             open = i;
@@ -59,7 +74,7 @@ std::string trace_short_name(std::string_view n) {
     std::string_view s = n.substr(0, open);
     if (open != std::string_view::npos) {  // (a return type before the name: the last word, past its templates)
         angle = 0;
-        for (size_t i = s.size(); i-- > 0;) {
+        for (size_t i = op ? op : s.size(); i-- > 0;) {
             if (s[i] == '>') ++angle;
             else if (s[i] == '<' && angle) --angle;
             else if (s[i] == ' ' && !angle) {
@@ -74,16 +89,27 @@ std::string trace_short_name(std::string_view n) {
 
 u32 TraceGrid::put(u32 row, u32 col, std::string_view text, u8 ink, u32 most) {
     if (row >= rows) return col;
-    u32 n = 0;
-    for (size_t i = 0; i < text.size() && col < cols && n < most;) {
-        const size_t len = std::min(utf8_len(static_cast<unsigned char>(text[i])), text.size() - i);
-        TraceGridCell& c = at(row, col);
-        c.ch.assign(text.substr(i, len));
-        if (c.ch[0] < 0x20 && len == 1) c.ch = " ";
-        c.ink = ink;
-        i += len, ++col, ++n;
-    }
+    const u32 from = col, end = most < cols - std::min(col, cols) ? col + most : cols;
+    each_char(text, [&](std::string_view ch, u32 w) {
+        if (!w) {  // (a mark: over the character before it)
+            if (col > from) at(row, col - (at(row, col - 1).ch.empty() ? 2 : 1)).ch += ch;
+            return true;
+        }
+        if (col + w > end) return false;
+        if (w == 2) mark(row, col + 1, " ", ink);
+        mark(row, col, ch.size() == 1 && static_cast<unsigned char>(ch[0]) < 0x20 ? " " : ch, ink);
+        if (w == 2) at(row, col + 1).ch.clear();
+        col += w;
+        return true;
+    });
     return col;
+}
+
+void TraceGrid::mark(u32 row, u32 col, std::string_view ch, u8 ink) {
+    TraceGridCell& c = at(row, col);
+    if (c.ch.empty() && col) at(row, col - 1).ch = " ";
+    if (col + 1 < cols && at(row, col + 1).ch.empty()) at(row, col + 1).ch = " ";
+    c.ch = ch, c.ink = ink;
 }
 
 std::string TraceGrid::text(u32 row) const {
@@ -439,9 +465,8 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
             whole_of_ = ix.get();
             whole_rows_.assign(lanes, 0), whole_.assign(lanes, 0);
             std::vector<TraceCell> cells;
-            u32 n = 0;
-            for (u32 t = 0; t < tracks.size() && n < 64; ++t)
-                for (u32 r = 0; r < tracks[t].rows && n < 64; ++r, ++n) {
+            for (u32 t = 0; t < tracks.size(); ++t)
+                for (u32 r = 0; r < tracks[t].rows; ++r) {
                     ix->window(t, r, 0, static_cast<u64>(len), lanes, &cells);
                     for (u32 k = 0; k < lanes; ++k) whole_[k] = std::max(whole_[k], cells[k].busy), whole_rows_[k] += cells[k].busy > 0 || cells[k].span >= 0;
                 }
@@ -505,6 +530,31 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         ix->window(t, r, w0, std::max<u64>(w1, w0 + 1), n, &part);
         std::ranges::copy(part, cells.begin() + lead_cols);
     };
+    // A track's instants, on its first row (a process's or the whole trace's, on their group's heading).
+    auto instants_of = [&](u32 t, u32 row) {
+        const auto& all = ix->instants(t);
+        for (auto at = std::ranges::lower_bound(all, w0, {}, &std::pair<u64, u32>::first); at != all.end();) {
+            const i64 k = col_of(static_cast<double>(at->first));
+            if (k >= static_cast<i64>(lanes)) break;
+            if (k >= 0) {
+                g.mark(row, lane_col + static_cast<u32>(k), "\xE2\x97\x86", 2);
+                const float c0 = static_cast<float>((static_cast<double>(at->first) - t0) / cw);
+                shapes.push_back({Shape::kInstant, row, c0, c0, 0, 0, {}});
+            }
+            // (One is drawn for each quarter of a column, however many are there.)
+            const u64 past = std::max(at->first + 1, static_cast<u64>(std::max(0.0, static_cast<double>(at->first) + cw / 4)));
+            at = std::ranges::lower_bound(at, all.end(), past, {}, &std::pair<u64, u32>::first);
+        }
+    };
+    // What each group holds, and its bar for the window on show, worked out
+    // once: a trace may have thousands of tracks.
+    if (held_of_ != ix.get()) {
+        held_of_ = ix.get();
+        held_.clear(), group_busy_.clear();
+        for (u32 t = 0; t < tracks.size(); ++t)
+            for (i32 p = tracks[t].parent; p >= 0; p = tracks[static_cast<size_t>(p)].parent) held_[static_cast<u32>(p)].push_back(t);
+    }
+    if (const GroupWindow now{t0, t1, lanes}; now != group_window_) group_window_ = now, group_busy_.clear();
     for (u32 i = 0; i < lane_rows && top + i < lines.size(); ++i) {
         const TraceLine& l = lines[top + i];
         const u32 row = lane_row + i;
@@ -518,25 +568,22 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         if (chosen)
             for (u32 k = 0; k < label; ++k) g.at(row, k).tone = 8;
         if (l.group) {  // how busy what it holds is, a column at a time
-            std::vector<double> busy(lanes, 0);
-            std::function<void(u32)> add = [&](u32 t) {
-                for (u32 r = 0; r < (tracks[t].nested ? std::min<u32>(1, tracks[t].rows) : tracks[t].rows); ++r) {  // (calls inside calls: the outermost are all there is to see)
-                    window_of(t, r);
-                    for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy);
-                }
-            };
-            u32 seen = 0;
-            for (u32 t = 0; t < tracks.size() && seen < 64; ++t)
-                for (i32 p = tracks[t].parent; p >= 0; p = tracks[static_cast<size_t>(p)].parent)
-                    if (static_cast<u32>(p) == l.track) {
-                        add(t), ++seen;
-                        break;
+            const auto [kept, fresh] = group_busy_.try_emplace(l.track);
+            std::vector<float>& busy = kept->second;
+            if (fresh) {
+                busy.assign(lanes, 0);
+                for (const u32 t : held_[l.track])
+                    for (u32 r = 0; r < (tracks[t].nested ? std::min<u32>(1, tracks[t].rows) : tracks[t].rows); ++r) {  // (calls inside calls: the outermost are all there is to see)
+                        window_of(t, r);
+                        for (u32 k = 0; k < lanes; ++k) busy[k] = std::max(busy[k], cells[k].busy);
                     }
+            }
             for (u32 k = 0; k < lanes; ++k)
                 if (busy[k] > 0) {
                     g.at(row, lane_col + k).ch = level_block(static_cast<int>(std::ceil(busy[k] * 8))), g.at(row, lane_col + k).ink = 1;
-                    shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(busy[k]), 0, {}});
+                    shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), busy[k], 0, {}});
                 }
+            instants_of(l.track, row);
         } else if (tr.kind == TraceKind::kCounter) {  // a strip: each column's mean, from the window's least to its most
             double lo = 0, hi = 0;
             ix->counter_window(l.track, w0, std::max<u64>(w1, w0 + 1), lanes > lead_cols ? lanes - lead_cols : 1, &mean, &lo, &hi);
@@ -613,25 +660,12 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                             g.at(row, lane_col + at + q).tone = tone;
                         }
                         const u32 end = g.put(row, lane_col + at, nm, 0, room);
-                        if (chars_of(nm) > room && end > lane_col + at) g.at(row, end - 1).ch = "\xE2\x80\xA6";
+                        if (cells_of(nm) > room) g.mark(row, end < lane_col + at + room ? end : end - 1, "\xE2\x80\xA6", 0);
                     }
                 }
                 k = e;
             }
-            // Instants, on the track's first row.
-            if (l.row == 0)
-                for (auto at = std::ranges::lower_bound(ix->instants(l.track), w0, {}, &std::pair<u64, u32>::first); at != ix->instants(l.track).end();) {
-                    const i64 k = col_of(static_cast<double>(at->first));
-                    if (k >= static_cast<i64>(lanes)) break;
-                    if (k >= 0) {
-                        g.at(row, lane_col + static_cast<u32>(k)).ch = "\xE2\x97\x86", g.at(row, lane_col + static_cast<u32>(k)).ink = 2;
-                        const float c0 = static_cast<float>((static_cast<double>(at->first) - t0) / cw);
-                        shapes.push_back({Shape::kInstant, row, c0, c0, 0, 0, {}});
-                    }
-                    // (One is drawn for each quarter of a column, however many are there.)
-                    const u64 past = std::max(at->first + 1, static_cast<u64>(std::max(0.0, static_cast<double>(at->first) + cw / 4)));
-                    at = std::ranges::lower_bound(at, ix->instants(l.track).end(), past, {}, &std::pair<u64, u32>::first);
-                }
+            if (l.row == 0) instants_of(l.track, row);
         }
         // The cursor's column on the line chosen.
         if (chosen)

@@ -50,7 +50,11 @@ int main(int argc, char** argv) {
     simprof_modules("// a module's comment: module not_one\nmodule automatic alu #(parameter W = 8) (input a);\nendmodule\nmacromodule x;\n  module_t m;\nmodule\n  fir(", "/p/top.sv", &files);
     std::string fs;
     for (const auto& [m, f] : files) fs += m + "@" + f + " ";
-    check("the modules declared", fs, "alu@/p/top.sv fir@/p/top.sv not_one@/p/top.sv ");
+    check("the modules declared", fs, "alu@/p/top.sv fir@/p/top.sv ");
+    files.clear();
+    simprof_modules("/* module top\n module top */ string s = \"\\\"; module top \";\n", "/p/a.sv", &files);
+    simprof_modules("module top;\nendmodule // module top\n", "/p/b.sv", &files);
+    check("one an earlier file's comments and strings name", files["top"], "/p/b.sv");
     const std::string md = simprof_markdown(p, {{"top", "/p/top.sv"}}, "/p", "fast");
     check("a block's line a link", md.find("| 0.5% | 149848 | top ([top.sv:12](/p/top.sv#L12)) |") != std::string::npos ? "yes" : md, "yes");
     check("the modules the most first", md.substr(md.find("|---:|---|\n") + 11, 34), "| 81.3% | C++ |\n| 16.8% | Vtop com");

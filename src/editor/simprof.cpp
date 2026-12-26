@@ -112,7 +112,26 @@ void simprof_gantt(std::string_view text, SimProf* p) {
     }
 }
 
-void simprof_modules(std::string_view text, const std::string& path, std::map<std::string, std::string>* files) {
+void simprof_modules(std::string_view source, const std::string& path, std::map<std::string, std::string>* files) {
+    // (Comments and strings blanked: a module they name is not declared there.)
+    std::string text(source);
+    for (size_t i = 0; i < text.size();) {
+        size_t end = i + 1;
+        if (source.substr(i).starts_with("//")) {
+            end = std::min(source.find('\n', i), source.size());
+        } else if (source.substr(i).starts_with("/*")) {
+            const size_t close = source.find("*/", i + 2);
+            end = close == std::string_view::npos ? source.size() : close + 2;
+        } else if (source[i] == '"') {
+            while (end < source.size() && source[end] != '"' && source[end] != '\n') end += source[end] == '\\' ? 2 : 1;
+            end = std::min(end + 1, source.size());
+        } else {
+            ++i;
+            continue;
+        }
+        std::fill(text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end), ' ');
+        i = end;
+    }
     for (size_t at = 0; (at = text.find("module", at)) != std::string_view::npos; at += 6) {
         if ((at > 0 && (std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_' || text[at - 1] == '$')) || at + 6 >= text.size() ||
             !std::isspace(static_cast<unsigned char>(text[at + 6])))
@@ -120,10 +139,10 @@ void simprof_modules(std::string_view text, const std::string& path, std::map<st
         size_t i = at + 6;
         while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
         for (const std::string_view kw : {"automatic ", "static "})
-            if (text.substr(i).starts_with(kw)) i += kw.size();
+            if (std::string_view(text).substr(i).starts_with(kw)) i += kw.size();
         const size_t s = i;
         while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_' || text[i] == '$')) ++i;
-        if (i > s) files->emplace(std::string(text.substr(s, i - s)), path);
+        if (i > s) files->emplace(text.substr(s, i - s), path);
     }
 }
 

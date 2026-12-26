@@ -1,5 +1,7 @@
 #include "profnames.hpp"
 
+#include "framename.hpp"
+
 namespace blit {
 
 std::string prof_short_name(std::string_view whole) {
@@ -13,15 +15,15 @@ std::string prof_short_name(std::string_view whole) {
     }
     std::string_view name = s;
     int depth = 0;
+    size_t op = std::string_view::npos;  // (where the name's own "operator<<", "operator()" starts)
     for (size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
-        if (c == '<') ++depth;
+        if (const size_t marks = depth == 0 ? operator_marks(name, i) : 0) {  // (an operator's own brackets)
+            op = i - 8;
+            i += marks - 1;
+        } else if (c == '<') ++depth;
         else if (c == '>' && depth > 0) --depth;
         else if (c == '(' && depth == 0 && i > 0) {
-            if (name.substr(0, i).ends_with("operator") && name.substr(i).starts_with("()")) {  // (operator()'s own brackets)
-                ++i;
-                continue;
-            }
             name = name.substr(0, i);
             break;
         }
@@ -36,10 +38,11 @@ std::string prof_short_name(std::string_view whole) {
                 if (d++ == 0) end = i;
             } else if (c == '<' && d > 0) {
                 if (--d == 0) end = i;
-            } else if (d == 0 && ((c == ':' && i > 0 && in[i - 1] == ':') || c == '.')) return std::string(in.substr(i + 1, end - i - 1));
+            } else if (d == 0 && ((c == ':' && i > 0 && in[i - 1] == ':') || c == '.' || (c == ' ' && !in.substr(i).starts_with(" namespace)")))) return std::string(in.substr(i + 1, end - i - 1));
         }
         return std::string(in.substr(0, end));
     };
+    if (op != std::string_view::npos) return (name.substr(0, op).ends_with("::") ? scope_before(name.substr(0, op - 2)) + "::" : std::string()) + std::string(name.substr(op));
     depth = 0;
     for (size_t i = name.size(); i-- > 0;) {
         const char c = name[i];
@@ -75,7 +78,10 @@ std::string prof_tidy_name(std::string_view whole) {
 
 std::string prof_bare_name(std::string_view name) {
     std::string s(prof_short_name(name));
-    if (const size_t lt = s.find('<'); lt != std::string::npos && lt > 0) s.resize(lt);
+    size_t lt = s.find('<', 1);
+    if (const size_t marks = lt == std::string::npos ? 0 : operator_marks(s, lt)) lt = s.find('<', lt + marks);
+    if (lt != std::string::npos) s.resize(lt);
+    while (s.ends_with(' ')) s.pop_back();  // ("operator<< <int>")
     return s;
 }
 

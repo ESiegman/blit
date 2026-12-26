@@ -75,9 +75,15 @@ std::string copy_name(std::string name) {
 
 bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most) {
     std::string cut_views;  // (those with more rows than are asked for: said in the heading)
-    const auto ask = [&](SqlDb& of, std::string_view sql, std::stop_token until, std::string* bad) {
+    // (A view or a column an older database has not is left out; any other
+    // failure, a link that dropped or a database that is busy, fails the read.)
+    std::string failed;
+    const auto ask = [&](SqlDb& of, std::string_view sql, std::stop_token until, std::string* bad) -> std::unique_ptr<SqlTable> {
+        if (!failed.empty()) return nullptr;
         bool cut = false;
-        auto t = blit::ask(of, sql, std::move(until), bad, most, &cut);
+        bad->clear();
+        auto t = blit::ask(of, sql, until, bad, most, &cut);
+        if (!t && !until.stop_requested() && bad->find("no such ") == std::string::npos) failed = bad->empty() ? "the database did not answer" : *bad;
         if (t && cut) {
             const size_t from = sql.find(" FROM ") + 6;
             cut_views += (cut_views.empty() ? "" : ", ") + std::string(sql.substr(from, sql.find(' ', from) - from));
@@ -87,7 +93,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     std::string ignore;
     auto meta = ask(db, "SELECT * FROM rocpd_metadata", stop, &ignore);
     if (!meta) {
-        if (!stop.stop_requested()) *why = "not a rocpd database (no rocpd_metadata in it)";
+        if (!stop.stop_requested()) *why = failed.empty() ? "not a rocpd database (no rocpd_metadata in it)" : failed;
         return false;
     }
     std::string schema;
@@ -347,6 +353,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             c.at = at, c.kb = value;
         }
     }
+    if (!failed.empty() && !stop.stop_requested()) return *why = "not all of it could be read: " + failed, false;
     if (!traffic.copies.empty() || !traffic.counters.empty()) {
         gpu_traffic_tracks(&traffic, about->links_of, out);
         about->traffic = std::make_shared<GpuTraffic>(std::move(traffic));
@@ -458,7 +465,7 @@ bool read_whichever(const std::string& path, std::stop_token stop, TraceIndex* o
     }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why, stop);  // (SEGGER SystemView's)
     if (looks_like_itrace(text)) return read_itrace(text, out, about, why, stop);  // (a chip's instruction trace, blit's own recording)
-    if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why, stop);  // (parsed where it is)
+    if (looks_like_chrome_trace(text)) return read_chrome_trace(std::move(text), out, about, why, stop);  // (parsed where it is)
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
     if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why, stop);

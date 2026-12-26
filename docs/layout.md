@@ -18,6 +18,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `entities.cpp, entities.hpp`: HTML's and XML's character references ("entities")
 - `escapes.cpp, escapes.hpp`: A terminal's escape sequences found in what a program writes, for what reads that text and does not draw it (term.cpp does)
 - `fnv.hpp`: FNV-1a: one hash of bytes, or of numbers, that is the same on every machine and in every version of blit, for the names of files kept on disk and for the key...
+- `framename.hpp`: The brackets in a function's name as profilers and tracers write it
 - `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
