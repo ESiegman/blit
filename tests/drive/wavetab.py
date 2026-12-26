@@ -549,7 +549,7 @@ def test_a_view_that_cannot_be_read(t):
     with open(kept) as f:
         text = f.read()
     with open(kept, "w") as f:
-        f.write(text + " " * (2 << 20))
+        f.write(" " * (2 << 20) + text)
     t.check("over a megabyte: brought back", "markers a=" in head1(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)), True)
     os.remove(kept)
     os.mkdir(kept)
