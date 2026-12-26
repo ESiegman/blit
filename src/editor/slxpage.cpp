@@ -7,12 +7,19 @@
 #include <set>
 
 #include "markdown.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
 namespace blit {
 
 namespace {
+
+// Text in a table's cell, a long one cut.
+std::string cell(const std::string& s) {
+    const std::string_view shown = utf8_head(s, 80);
+    return md_escape(shown) + (shown.size() < s.size() ? "\xE2\x80\xA6" : "");
+}
 
 constexpr size_t kNone = ~size_t{0};
 constexpr const char* kDot = " \xC2\xB7 ";
@@ -27,17 +34,6 @@ std::string label(const std::string& s) {
     return t;
 }
 
-std::string cell(const std::string& s) {
-    std::string t;
-    for (const char c : s) {
-        if (c == '|') t += "\\|";
-        else if (c == '\n') t += ' ';
-        else t += c;
-    }
-    const std::string_view shown = utf8_head(t, 80);
-    return shown.size() < t.size() ? std::string(shown) + "\xE2\x80\xA6" : t;
-}
-
 std::string count(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
 // (Its sample time is said beside them.)
@@ -50,7 +46,7 @@ std::string params_of(const SlxBlock& b, bool table) {
 
 std::string link(const GenPlace& p) {
     const std::string base = p.file.substr(p.file.rfind('/') + 1) + ":" + std::to_string(p.from);
-    return md_link(base, p.file + "#L" + std::to_string(p.from));
+    return md_line_link(base, p.file, p.from);
 }
 
 // A line of points a plot can draw: where there are more than it has room

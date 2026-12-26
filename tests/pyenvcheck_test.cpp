@@ -141,9 +141,9 @@ int main() {
     pyenv_read(facts(editable("lib", "/old/lib", false, "") + R"(,{"name":"numpy","version":"1","tags":["cp311-cp311-win32"],"tag_line":4,"meta":"/sp/numpy_1"})", ""), "/p", &r, &why);
     check("the page", pyenv_markdown(r, "/p", "ssh://box"),
           "# Python environment\n\nCPython 3.12.4, Linux on x86_64: `/p/.venv/bin/python`\n\n2 packages installed, 1 of them editable.\n\n"
-          "## Built for another Python or system\n\n- **numpy** 1 is built for CPython 3.11 (cp311-cp311-win32); this is CPython 3.12 for Linux on x86\\_64. [/sp/numpy\\_1/WHEEL](<ssh://box/sp/numpy_1/WHEEL#L4>)\n"
+          "## Built for another Python or system\n\n- **numpy** 1 is built for CPython 3.11 (cp311-cp311-win32); this is CPython 3.12 for Linux on x86\\_64. [/sp/numpy\\_1/WHEEL](ssh://box/sp/numpy_1/WHEEL#L4)\n"
           "\n  ```sh\n  /p/.venv/bin/python -m pip install --force-reinstall --no-cache-dir numpy==1\n  ```\n\n"
-          "## Editable installs that point at the wrong place\n\n- **lib** is installed from /old/lib, which is not there any more. [/sp/m/direct\\_url.json](<ssh://box/sp/m/direct_url.json#L1>)\n"
+          "## Editable installs that point at the wrong place\n\n- **lib** is installed from /old/lib, which is not there any more. [/sp/m/direct\\_url.json](ssh://box/sp/m/direct_url.json#L1)\n"
           "  To put it right: install it again from where its source is now (-e FOLDER), or uninstall it.\n\n");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("pyenvcheck: all passed\n");

@@ -15,6 +15,7 @@
 #include "fsio.hpp"
 #include "fwlibs.hpp"
 #include "remote.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -53,8 +54,15 @@ void FwLibsFeature::add(const std::string& query) {
 void FwLibsFeature::search_run(const std::string& query) {
     BuildTask sys;
     if (!system_task(&sys, nullptr)) return;
-    const std::string root = workspace_.build_root(), system = sys.system, cmd = setup_then(sys, fw_lib_search(system, query) + " 2>&1");
+    const std::string root = workspace_.build_root(), system = sys.system;
     status_.notify("Searching the " + system + " libraries for " + query + "\xE2\x80\xA6");
+    if (system == "ESP-IDF")  // (its registry is asked from here: no tool of the project's does)
+        return static_cast<void>(tasks_.job([this, system, query](std::stop_token stop) -> std::function<void()> {
+            std::string out, why;
+            const bool ok = web_text({.what = "ESP-IDF component search", .url = idf_search_url(query)}, &out, &why, stop);
+            return [this, system, query, out = ok ? std::move(out) : std::move(why), ok] { found(system, query, out, ok); };
+        }));
+    const std::string cmd = setup_then(sys, fw_lib_search(system, query) + " 2>&1");
     tasks_.job_at(is_remote(root), [this, root, system, cmd, query](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(root, cmd, &out, 90000);

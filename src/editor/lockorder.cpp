@@ -6,6 +6,7 @@
 #include <functional>
 #include <set>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -84,7 +85,7 @@ bool system_source(std::string_view p) {
 
 std::string where(const LockFrame& f, const std::string& root) {
     const std::string shown = !root.empty() && f.path.starts_with(root + "/") ? f.path.substr(root.size() + 1) : f.path.substr(f.path.rfind('/') + 1);
-    return "[" + shown + ":" + std::to_string(f.line) + "](" + f.path + "#L" + std::to_string(f.line) + ")";
+    return md_file_link(shown, f.path, f.line);
 }
 
 std::string join(const std::vector<std::string>& v) {

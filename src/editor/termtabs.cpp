@@ -49,6 +49,7 @@
 #include "keymods.hpp"
 #include "linktab.hpp"
 #include "look.hpp"
+#include "luma.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
 #include "picture.h"
@@ -2962,7 +2963,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         if (const u64 looks = tl.theme_gen * 0x9E3779B97F4A7C15ull ^ static_cast<u64>(pack(theme.fg)) << 24 ^ pack(theme.bg) ^ static_cast<u64>(pack(theme.cursor)) << 40 ^ 1;
             looks != v.colours_told) {
             v.colours_told = looks;
-            const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+            const bool dark = is_dark(theme.bg);
             u32 ansi16[16];
             const bool has16 = tl.colours && tl.colours->ansi.size() == 16;
             for (u32 i = 0; has16 && i < 16; ++i) {
@@ -3001,7 +3002,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 v.drawn = key;
                 v.cols = cols, v.rows = rows;
                 v.box.resize(cols, rows);
-                const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+                const bool dark = is_dark(theme.bg);
                 const u32 fg0 = pack(theme.fg), bg0 = pack(theme.bg);
                 u32 ansi16[16];
                 const u32* ansi = nullptr;  // (the theme's 16, if it has them)

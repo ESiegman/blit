@@ -36,6 +36,7 @@
 #include "memmap.hpp"
 #include "queuemodel.hpp"
 #include "frame.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -345,10 +346,8 @@ void DiagramViewFeature::paint(Doc& d) {
         (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
         if (!stop.stop_requested()) {  // (stopped: only said to be over, as its number is not the last)
             // (at the display's density, no side more than a picture may have)
-            const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
-            RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-            diagram_paint(dr, scale, font, &img);
-            diagram_opaque(img, look.palette);
+            const float scale = diagram_scale(dr, look.density, kDiagramSide);
+            RasterImage img = diagram_raster(dr, scale, font, &look.palette);
             r.w = img.w(), r.h = img.h(), r.scale = scale;
             r.rgba = std::move(img.pixels());
         }
@@ -555,7 +554,7 @@ bool DiagramViewFeature::tables_key(const SDL_KeyboardEvent& k) {
                 const std::string url = l < links.size() ? links[l] : std::string();
                 const size_t hash = url.rfind("#L");
                 if (url.empty() || url[0] != '/') return false;
-                const std::string file = hash == std::string::npos ? url : url.substr(0, hash);
+                const std::string file = percent_decoded(hash == std::string::npos ? url : url.substr(0, hash));  // (as md_line_link wrote it)
                 const u32 line = hash == std::string::npos ? 1 : static_cast<u32>(std::max(1, std::atoi(url.c_str() + hash + 2)));
                 if (!docs_.open_place(file, line, 0)) status_.notify("Could not open " + file, 1);
                 return true;
@@ -781,11 +780,7 @@ void DiagramViewFeature::save_drawing(std::string path, std::function<bool(const
             if (path.ends_with(".svg")) {
                 bytes = svg_text(dr, font, look.palette);
             } else {
-                constexpr float kMost = 8192;  // (pixels on a side)
-                const float scale = std::min({2.0f, kMost / std::max(1.0f, dr.w), kMost / std::max(1.0f, dr.h)});
-                RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                diagram_paint(dr, scale, font, &img);
-                diagram_opaque(img, look.palette);
+                const RasterImage img = diagram_raster(dr, diagram_scale(dr, 2, 8192), font, &look.palette);
                 bytes = png_write(img.pixels().data(), img.w(), img.h());
                 size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
             }

@@ -509,9 +509,7 @@ void NetlistFeature::paint(bool relayout) {
             Drawing dr;
             schematic_draw(*r.sch, st, lit, &dr);
             r.place = schematic_place(*r.sch, size, density, kSide);
-            RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * r.place.scale))), std::max(1, static_cast<int>(std::ceil(dr.h * r.place.scale))));
-            diagram_paint(dr, r.place.scale, font, &img);
-            diagram_opaque(img, pal);
+            RasterImage img = diagram_raster(dr, r.place.scale, font, &pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
             r.drawn = std::make_shared<const Drawing>(std::move(dr));

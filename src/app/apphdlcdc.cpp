@@ -26,6 +26,7 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
+#include "mdtext.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 
@@ -42,15 +43,6 @@ struct ReadSource {
     std::string text;  // (VHDL's: read again as the design's entities change)
     std::shared_ptr<const RtlFile> rtl;
 };
-
-std::string md_esc(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`') out += '\\';
-        out += c;
-    }
-    return out;
-}
 
 struct SignalNote {
     std::string name, text;
@@ -405,7 +397,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         if (file.empty()) return std::string();
         const std::string full = file.starts_with("/") ? file : root + "/" + file;
         std::string shown = full.starts_with(root + "/") ? full.substr(root.size() + 1) : full;
-        return " [" + md_esc(shown) + ":" + std::to_string(line) + "](" + full + "#L" + std::to_string(line) + ")";
+        return " " + md_file_link(shown, full, line);
     };
     // (A name in the flattened design as a waiver has it: u_rx.meta is sync.meta.)
     std::string top;
@@ -418,7 +410,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         return m ? m->name + "." + signal : name;
     };
     auto mark = [](bool flagged, const CdcWaiver* w) { return std::string(flagged && !w ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 "); };
-    auto waived = [](const CdcWaiver* w) { return w ? " Waived: " + md_esc(w->reason) + "." : std::string(); };
+    auto waived = [](const CdcWaiver* w) { return w ? " Waived: " + md_escape(w->reason) + "." : std::string(); };
     size_t domains = 0, crossings = 0, flagged = 0;
     std::string md = "# Clock domains and their crossings\n\n";
     const std::string shapes = "Synchronizers are recognized by their shape: flip-flops in a row, the first fed straight from the other domain (one bit, or a bus that is Gray-coded), "
@@ -429,8 +421,8 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
               "## Domains\n\n| Clock | Flip-flops | Registers |\n|---|---:|---|\n";
         for (const CdcDomain& d : r.domains) {
             std::string regs;
-            for (const std::string& x : d.registers) regs += (regs.empty() ? "" : ", ") + md_esc(x);
-            md += "| " + md_esc(d.clock) + " | " + std::to_string(d.flops) + " | " + regs + (d.registers.size() >= 6 ? ", \xE2\x80\xA6" : "") + " |\n";
+            for (const std::string& x : d.registers) regs += (regs.empty() ? "" : ", ") + md_escape(x);
+            md += "| " + md_escape(d.clock) + " | " + std::to_string(d.flops) + " | " + regs + (d.registers.size() >= 6 ? ", \xE2\x80\xA6" : "") + " |\n";
         }
         md += "\n## Crossings\n\n";
         if (r.crossings.empty()) md += "None: no flip-flop is fed from another clock's.\n";
@@ -438,26 +430,26 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
             const bool bad = c.kind == CdcCrossing::kNone;
             const CdcWaiver* w = bad ? waivers.find(false, of_module(c.from_reg), of_module(c.to_reg)) : nullptr;
             flagged += bad && !w;
-            md += "- " + mark(bad, w) + md_esc(c.from_reg) + " (" + md_esc(c.from_domain) + ") \xE2\x86\x92 " + md_esc(c.to_reg) + " (" + md_esc(c.to_domain) + "), " +
-                  std::to_string(c.bits) + (c.bits == 1 ? " bit: " : " bits: ") + md_esc(c.what) + "." + waived(w) + link(c.file, c.line) + "\n";
+            md += "- " + mark(bad, w) + md_escape(c.from_reg) + " (" + md_escape(c.from_domain) + ") \xE2\x86\x92 " + md_escape(c.to_reg) + " (" + md_escape(c.to_domain) + "), " +
+                  std::to_string(c.bits) + (c.bits == 1 ? " bit: " : " bits: ") + md_escape(c.what) + "." + waived(w) + link(c.file, c.line) + "\n";
         }
         md += "\n## Resets\n\n";
         if (r.resets.empty()) md += "No asynchronous resets.\n";
         for (const CdcReset& x : r.resets) {
             std::string doms;
-            for (const std::string& d : x.domains) doms += (doms.empty() ? "" : ", ") + md_esc(d);
-            md += "- " + std::string(x.flagged ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 ") + "**" + md_esc(x.net) + "**, used asynchronously in " + doms + ": " + md_esc(x.what) + ".\n";
+            for (const std::string& d : x.domains) doms += (doms.empty() ? "" : ", ") + md_escape(d);
+            md += "- " + std::string(x.flagged ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 ") + "**" + md_escape(x.net) + "**, used asynchronously in " + doms + ": " + md_escape(x.what) + ".\n";
         }
     } else {
         domains = src->clocks.size();
-        md += "From the design's sources alone, as they are now, for yosys gave no netlist of it (" + md_esc(r.why) + "). " + shapes + "## Domains\n\n";
-        for (const std::string& c : src->clocks) md += "- " + md_esc(c) + "\n";
+        md += "From the design's sources alone, as they are now, for yosys gave no netlist of it (" + md_escape(r.why) + "). " + shapes + "## Domains\n\n";
+        for (const std::string& c : src->clocks) md += "- " + md_escape(c) + "\n";
         std::string resets;
         md += "\n## Crossings\n\n";
         for (const CdcFound& f : src->found) {
             const CdcWaiver* w = f.flagged ? waivers.find(f.reset, f.from, f.to) : nullptr;
-            const std::string row = "- " + mark(f.flagged, w) + (f.reset ? "**" + md_esc(f.from) + "** in " + md_esc(f.to) : md_esc(f.from) + " (" + md_esc(f.from_clock) + ") \xE2\x86\x92 " + md_esc(f.to) + " (" + md_esc(f.to_clock) + ")") +
-                                    ": " + md_esc(f.what) + "." + waived(w) + link(f.at.file, f.at.line) + "\n";
+            const std::string row = "- " + mark(f.flagged, w) + (f.reset ? "**" + md_escape(f.from) + "** in " + md_escape(f.to) : md_escape(f.from) + " (" + md_escape(f.from_clock) + ") \xE2\x86\x92 " + md_escape(f.to) + " (" + md_escape(f.to_clock) + ")") +
+                                    ": " + md_escape(f.what) + "." + waived(w) + link(f.at.file, f.at.line) + "\n";
             if (f.reset) {
                 resets += row;
                 continue;
@@ -472,7 +464,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         std::string rows;
         for (const CdcFound& f : src->found)
             if (const CdcWaiver* w = f.flagged ? waivers.find(f.reset, f.from, f.to) : nullptr)
-                rows += "- " + md_esc(f.from) + (f.reset ? " in " : " \xE2\x86\x92 ") + md_esc(f.to) + ", " + md_esc(f.what) + ". Waived: " + md_esc(w->reason) + "." + link(cdc_waivers_path(), w->line) + "\n";
+                rows += "- " + md_escape(f.from) + (f.reset ? " in " : " \xE2\x86\x92 ") + md_escape(f.to) + ", " + md_escape(f.what) + ". Waived: " + md_escape(w->reason) + "." + link(cdc_waivers_path(), w->line) + "\n";
         if (!rows.empty()) md += "\n## Waived\n\nProblems this project accepts, each with its reason:\n\n" + rows;
         if (src->cut) md += "\nThe design has more instances than the sources' check follows: the Problems tab has those of the first 4,000.\n";
     }

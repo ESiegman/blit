@@ -17,6 +17,7 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
+#include "luma.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "strutil.hpp"
@@ -449,7 +450,7 @@ void AudioFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const F
         a.from = t->from, a.to = t->to, a.w = w, a.wave_h = t->wave_h, a.gap = t->gap, a.spec_h = t->spec_h, a.px = px;
         a.channel = t->channel, a.window = t->window, a.log = t->log, a.fit = t->fit;
         a.lanes = t->channel >= 0 ? 1 : std::clamp(a.wave_h / (3 * row / 2), 1, static_cast<int>(file.format.channels));
-        a.dark = 0.2126f * theme.bg[0] + 0.7152f * theme.bg[1] + 0.0722f * theme.bg[2] < 0.5f;
+        a.dark = is_dark(theme.bg);
         for (int c = 0; c < 3; ++c) a.bg[c] = theme.bg[c], a.wave[c] = std::lerp(theme.bg[c], accent[c], 0.6f), a.rms[c] = accent[c], a.line[c] = std::lerp(theme.bg[c], muted[c], 0.5f);
         t->ask = a;
         draw(t);

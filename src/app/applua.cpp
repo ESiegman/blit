@@ -62,6 +62,7 @@
 #include "folderopts.hpp"
 #include "vfs.hpp"
 #include <sys/stat.h>
+#include "luma.hpp"
 #include "paths.hpp"
 #include "strutil.hpp"
 #include "tree.hpp"
@@ -2695,7 +2696,7 @@ void App::theme_choose() {
     std::vector<std::string> notes;
     for (const std::string& name : names) {
         const Rgb& bg = cfg_.themes.find(name)->second.background;
-        const bool light = 0.2126f * bg.r + 0.7152f * bg.g + 0.0722f * bg.b > 0.5f;
+        const bool light = !is_dark(bg.r, bg.g, bg.b);
         notes.push_back(std::string(light ? "light" : "dark") + (name == names[at] ? " \xC2\xB7 in use" : ""));
     }
     find_notes(std::move(notes));

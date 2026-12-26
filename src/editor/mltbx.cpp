@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "amount.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -57,7 +58,7 @@ std::string rel(const std::string& path, const std::string& root) {
     return !root.empty() && path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
 }
 
-std::string link(const std::string& path, const std::string& root) { return md_link(rel(path, root), path); }
+std::string link(const std::string& path, const std::string& root) { return md_file_link(rel(path, root), path, 0); }
 
 std::string products_md(const std::vector<MlProduct>& products) {
     std::string md;

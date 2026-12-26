@@ -3425,6 +3425,26 @@ void diagram_test() {
             const int one = filled(er + "B hot\n", 123 / 255.f);
             check(one > 0 && filled(er + "\"Order Line\" hot\n", 123 / 255.f) == one && filled(er + "\"Order Line\",B hot\n", 123 / 255.f) == 2 * one, "diagram: an ER diagram's class for a quoted name");
         }
+        {
+            // What a style says, wherever it is written: a state diagram's as a
+            // flowchart's (several names in one line), a class's outline dashed.
+            const auto looks = [&](const std::string& src, u8 r) {
+                size_t fills = 0, dashed = 0;
+                if (diagram_make(src, st, &d, &err) != kDiagramDrawn) return "not drawn: " + err;
+                for (const DiagramItem& it : d.items) {
+                    if (it.kind != DiagramItem::kShape) continue;
+                    fills += it.fill.a > 0.9f && std::fabs(it.fill.r - r / 255.f) < 0.001f && std::fabs(it.fill.g - 1 / 255.f) < 0.001f;
+                    dashed += it.dash.size() == 2 && it.dash[0] > it.dash[1];
+                }
+                return std::to_string(fills) + " filled, " + std::to_string(dashed) + " dashed";
+            };
+            const std::string states = "stateDiagram-v2\n A --> B\n ";
+            check(looks(states + "classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b) == "2 filled, 0 dashed", "diagram: two classes in one classDef of a state diagram: " + looks(states + "classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b));
+            check(looks(states + "style A,B fill:#7b0105\n", 0x7b) == "2 filled, 0 dashed", "diagram: two states in one style line");
+            check(looks("flowchart TD\n A --> B\n classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b) == "2 filled, 0 dashed", "diagram: and in a flowchart");
+            for (const char* src : {"classDiagram\n A <|-- B\n style A fill:#7b0105,stroke-dasharray:6 3\n", "erDiagram\n A ||--|| B : x\n style A fill:#7b0105,stroke-dasharray:6 3\n"})
+                check(looks(src, 0x7b).ends_with(" filled, 1 dashed"), std::string("diagram: a dashed outline: ") + looks(src, 0x7b) + " in " + src);
+        }
         // ; between statements, but not one that ends a character's code or a style's colour.
         check(said("stateDiagram-v2\n A --> B : go; B --> C\n classDef hot fill:#990000;\n class C hot;\n") == said("stateDiagram-v2\n A --> B : go\n B --> C\n"), "diagram: a state diagram's statements on one line");
         const std::string seq = said("sequenceDiagram\n A->>B: one #59; #quot;two#quot;; B->>A: three\n");

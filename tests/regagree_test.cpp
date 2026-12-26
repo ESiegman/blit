@@ -283,9 +283,9 @@ int main(int argc, char** argv) {
 
     // The page.
     const RegSide rtl = in_v(planted(v, {"16'd1000;", "16'd100;", ""})), firmware = in_fw(header, main_c);
-    const std::string page = reg_agreement_page(map, &rtl, &firmware, [](const std::string& p) { return p.substr(3); }, [](const HdlPlace& p) { return p.file + "#L" + std::to_string(p.line); });
+    const std::string page = reg_agreement_page(map, &rtl, &firmware, [](const std::string& p) { return p.substr(3); });
     check("the page's start", page.substr(0, page.find("## Not checked")), "# Registers: map, RTL and firmware\n\n9 registers in [pwm.rdl](/p/pwm.rdl#L1).\n\n- RTL: 1 differs, 8 agree, 0 not checked\n- Firmware: 0 differ, 9 agree, 0 not checked\n\n## What differs\n\n### RTL\n\n- **pwm.period**, reset: pwm.period.cycles resets to 0x64 in period\\_reg; the map gives it 0x3e8 [rtl/pwm.v:96](/p/rtl/pwm.v#L96), map [pwm.rdl:18](/p/pwm.rdl#L18)\n\n");
-    check("and with no firmware", reg_agreement_page(map, &rtl, nullptr, [](const std::string& p) { return p; }, [](const HdlPlace&) { return std::string(); }).contains("- Firmware: none in this project\n") ? "said" : "not", "said");
+    check("and with no firmware", reg_agreement_page(map, &rtl, nullptr, [](const std::string& p) { return p; }).contains("- Firmware: none in this project\n") ? "said" : "not", "said");
 
     if (!failed) std::printf("maps, RTL and firmware: ok\n");
     return failed ? 1 : 0;

@@ -16,6 +16,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
+#include "mdtext.hpp"
 #include "syntax.hpp"
 #include "tests.hpp"
 
@@ -50,16 +51,6 @@ std::set<std::string> reviewed_read(const std::string& path) {
         if (nl == std::string::npos) nl = text.size();
         if (nl > at) out.insert(text.substr(at, nl - at));
         at = nl + 1;
-    }
-    return out;
-}
-
-// (Text in Markdown that says only itself: a path's / and . as they are.)
-std::string esc(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`' || c == '\\') out += '\\';
-        out += c;
     }
     return out;
 }
@@ -220,8 +211,8 @@ void CallOrderFeature::report(const std::string& rev, const std::string& base, c
             const CoFunc& f = fns[r.fn];
             const std::string pad(static_cast<size_t>(r.depth) * 2, ' ');
             const bool is_done = done.count(f.key) > 0;
-            md += pad + "- " + (is_done ? "\xE2\x9C\x93 " : "\xE2\x98\x90 ") + (r.test ? "test " : "") + "**" + esc(f.name) + "** \xC2\xB7 [" + esc(f.path) + ":" +
-                  std::to_string(f.line) + "](" + root + "/" + f.path + "#L" + std::to_string(f.line) + ") \xC2\xB7 " + plural(f.changed.size(), "line changed", "lines changed") + "\n";
+            md += pad + "- " + (is_done ? "\xE2\x9C\x93 " : "\xE2\x98\x90 ") + (r.test ? "test " : "") + "**" + md_escape(f.name) + "** \xC2\xB7 " +
+                  md_file_link(f.path, root + "/" + f.path, f.line) + " \xC2\xB7 " + plural(f.changed.size(), "line changed", "lines changed") + "\n";
             // Its reach: callers outside the change; the changed lines the tests ran.
             const CoReach& out = c.reach[r.fn];
             std::string line;

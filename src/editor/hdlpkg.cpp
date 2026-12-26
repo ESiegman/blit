@@ -6,6 +6,7 @@
 #include <functional>
 #include <set>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 #include "yaml.hpp"
@@ -340,7 +341,7 @@ std::string hdl_cores_markdown(const std::vector<HdlCore>& cores, const std::str
     auto rel = [&](const std::string& p) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
     for (size_t i = 0; i < cores.size(); ++i) {
         const HdlCore& c = cores[i];
-        md += "## " + c.name + " (" + c.kind + ")\n\n[" + rel(c.path) + "](" + c.path + ")" + (c.description.empty() ? "" : ": " + c.description) + "\n\n";
+        md += "## " + c.name + " (" + c.kind + ")\n\n" + md_file_link(rel(c.path), c.path, 0) + (c.description.empty() ? "" : ": " + c.description) + "\n\n";
         if (!c.depends.empty()) {
             md += "Depends on:";
             for (const std::string& d : c.depends) {

@@ -1,4 +1,5 @@
 #include "libfuzz.hpp"
+#include "mdtext.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -133,8 +134,8 @@ FuzzCrash fuzz_crash_of(const std::string& path, u64 bytes) {
 }
 
 std::string fuzz_markdown(const std::string& name, const FuzzRun& r, const std::vector<FuzzSample>& samples, const std::vector<FuzzCrash>& crashes, const std::string& root) {
-    std::string md = "# Fuzzing " + name + "\n\n" + std::string(r.kind == FuzzKind::kAfl ? "AFL++ (afl-fuzz)" : "libFuzzer") + ", the corpus in [" + rel(r.corpus, root) + "](" + r.corpus +
-                     ") (kept: the next run starts from it), what crashed it in [" + rel(r.artifacts, root) + "](" + r.artifacts + ").\n\n";
+    std::string md = "# Fuzzing " + name + "\n\n" + std::string(r.kind == FuzzKind::kAfl ? "AFL++ (afl-fuzz)" : "libFuzzer") + ", the corpus in " + md_file_link(rel(r.corpus, root), r.corpus, 0) +
+                     " (kept: the next run starts from it), what crashed it in " + md_file_link(rel(r.artifacts, root), r.artifacts, 0) + ".\n\n";
     if (!samples.empty()) {
         const FuzzSample& last = samples.back();
         md += "**" + std::to_string(last.execs) + " runs**, coverage " + std::to_string(last.cov) + (r.kind == FuzzKind::kAfl ? " edges" : " (" + std::to_string(last.features) + " features)") +
@@ -153,7 +154,7 @@ std::string fuzz_markdown(const std::string& name, const FuzzRun& r, const std::
     md += "## Crashes (" + std::to_string(crashes.size()) + ")\n\n";
     if (crashes.empty()) return md + "None.\n";
     md += "Each the input that did it: \"Debug a fuzzing crash…\" runs the target on one in the debugger, stopping where it goes wrong (the sanitizer's report, in Problems too).\n\n";
-    for (const FuzzCrash& c : crashes) md += "- **" + c.kind + "** [" + rel(c.path, root) + "](" + c.path + ") (" + std::to_string(c.bytes) + " bytes)\n";
+    for (const FuzzCrash& c : crashes) md += "- **" + c.kind + "** " + md_file_link(rel(c.path, root), c.path, 0) + " (" + std::to_string(c.bytes) + " bytes)\n";
     return md;
 }
 

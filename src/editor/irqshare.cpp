@@ -6,6 +6,7 @@
 #include <set>
 #include <tuple>
 
+#include "mdtext.hpp"
 #include "threadcalls.hpp"
 
 namespace blit {
@@ -529,30 +530,22 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
 }
 
 std::string irq_share_markdown(const IrqReport& r, const std::function<std::string(const std::string&, u32)>& link) {
-    auto esc = [](const std::string& s) {
-        std::string out;
-        for (const char c : s) {
-            if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`') out += '\\';
-            out += c;
-        }
-        return out;
-    };
     std::string md = "# Which interrupts and tasks share which globals\n\nRead from " + std::to_string(r.files) + " C/C++ files, " + std::to_string(r.functions) +
                      " functions. These are candidates, not proof: the sources are read by their words, with no preprocessor or types, calls through pointers aren't followed, and functions written inside a class's body aren't read.\n\n";
     if (r.entries.empty()) return md + "No entry points found: no main, no interrupt handler (`*_IRQHandler`, `*_Handler`, registered with the SDK), no RTOS task (`xTaskCreate`, `osThreadNew`, ...).\n";
     md += "## Candidates\n\n";
     if (r.candidates.empty()) md += "None found.\n\n";
-    for (const IrqCandidate& c : r.candidates) md += "- " + std::string(c.weak ? "(worth a look) " : "") + esc(c.what) + ". " + link(c.path, c.line) + "\n";
+    for (const IrqCandidate& c : r.candidates) md += "- " + std::string(c.weak ? "(worth a look) " : "") + md_escape(c.what) + ". " + link(c.path, c.line) + "\n";
     md += "\n## The grid\n\nEach entry point against each global two or more of them use: R read, W written; ! where some of it is with interrupts on, \xC2\xB7 where all of it is in a critical section.\n\n";
     if (r.globals.empty()) md += "No global is used by more than one entry point.\n\n";
     else {
         md += "| Entry point | Kind |";
-        for (const IrqGlobal& g : r.globals) md += " " + esc(g.name) + (g.atomic ? " (atomic)" : g.is_volatile ? "" : " (not volatile)") + " |";
+        for (const IrqGlobal& g : r.globals) md += " " + md_escape(g.name) + (g.atomic ? " (atomic)" : g.is_volatile ? "" : " (not volatile)") + " |";
         md += "\n|---|---|";
         for (size_t k = 0; k < r.globals.size(); ++k) md += ":-:|";
         md += "\n";
         for (size_t e = 0; e < r.entries.size(); ++e) {
-            md += "| " + esc(r.entries[e].name) + " | " + kind_word(r.entries[e].kind) + " |";
+            md += "| " + md_escape(r.entries[e].name) + " | " + kind_word(r.entries[e].kind) + " |";
             for (const IrqUse& u : r.uses[e]) {
                 std::string cell = std::string(u.read ? "R" : "") + (u.write ? "W" : "");
                 if (!cell.empty()) cell += u.open_read || u.open_write ? "!" : "\xC2\xB7";
@@ -563,7 +556,7 @@ std::string irq_share_markdown(const IrqReport& r, const std::function<std::stri
         md += "\n";
     }
     md += "## Entry points\n\n";
-    for (const IrqEntry& e : r.entries) md += "- **" + esc(e.name) + "** (" + kind_word(e.kind) + "): " + esc(e.why) + ". " + link(e.path, e.line) + "\n";
+    for (const IrqEntry& e : r.entries) md += "- **" + md_escape(e.name) + "** (" + kind_word(e.kind) + "): " + md_escape(e.why) + ". " + link(e.path, e.line) + "\n";
     md += "\nCritical sections are recognized by the calls that open and close them: `__disable_irq`/`__enable_irq`, `taskENTER_CRITICAL`/`taskEXIT_CRITICAL` and their `_FROM_ISR` forms, "
           "`portENTER_CRITICAL`/`portEXIT_CRITICAL` (ESP-IDF), `save_and_disable_interrupts`/`restore_interrupts` and `critical_section_enter_blocking`/`critical_section_exit` (Pico SDK). "
           "Mutexes (`xSemaphoreTake`/`xSemaphoreGive`, `osMutexAcquire`/`osMutexRelease`, `vTaskSuspendAll`/`xTaskResumeAll`) protect against other tasks but not interrupts.\n";

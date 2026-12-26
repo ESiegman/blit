@@ -10,35 +10,46 @@
 
 namespace blit {
 
-namespace {
-
-int digit(char c) {
+int number_digit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return 99;
 }
 
+namespace {
+
 bool word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '\''; }
 
-// Digits of a base from `i`, with ' and _ between them; their value
-// (`large`: more than 64 bits hold).
-size_t digits(std::string_view s, size_t i, int base, u64* v, bool* any, bool* large) {
-    *v = 0;
-    *any = *large = false;
+// What may stand between digits: ' and _ with a digit after it, one of
+// them alone (C's '), or as many _ as wanted after the first (Verilog's).
+enum class Between : u8 { kEither, kC, kVerilog };
+
+// Digits of a base from `i`: their value, how many and how they are
+// written, into *n; where they end.
+size_t digits(std::string_view s, size_t i, int base, Between between, NumberLit* n) {
+    n->value = 0;
+    n->first = i, n->count = 0;
+    n->too_large = n->upper = n->grouped = false;
     for (; i < s.size(); ++i) {
         const char c = s[i];
-        if ((c == '\'' || c == '_') && *any && i + 1 < s.size() && digit(s[i + 1]) < base) continue;
-        const int d = digit(c);
+        const bool sep = between == Between::kVerilog ? c == '_' : (c == '\'' || (c == '_' && between == Between::kEither)) && i + 1 < s.size() && number_digit(s[i + 1]) < base;
+        if (sep && n->count) {
+            n->grouped = true;
+            continue;
+        }
+        const int d = number_digit(c);
         if (d >= base) break;
-        *large = __builtin_mul_overflow(*v, static_cast<u64>(base), v) || __builtin_add_overflow(*v, static_cast<u64>(d), v) || *large;
-        *any = true;
+        const bool more = __builtin_mul_overflow(n->value, static_cast<u64>(base), &n->value);
+        n->too_large = __builtin_add_overflow(n->value, static_cast<u64>(d), &n->value) || more || n->too_large;
+        n->upper = n->upper || (c >= 'A' && c <= 'F');
+        ++n->count;
     }
     return i;
 }
 
 // A literal that starts at s[i] (a digit, or Verilog's ' after a width).
-bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
+bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal, Between between = Between::kEither) {
     const size_t start = i;
     n->start = start;
     n->suffix.clear();
@@ -53,10 +64,9 @@ bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
         if (k < s.size()) {
             const char b = static_cast<char>(s[k] | 0x20);
             const int base = b == 'h' ? 16 : b == 'd' ? 10 : b == 'b' ? 2 : b == 'o' ? 8 : 0;
-            bool any = false;
             if (base) {
-                const size_t e = digits(s, k + 1, base, &n->value, &any, &n->too_large);
-                if (any) {
+                const size_t e = digits(s, k + 1, base, between, n);
+                if (n->count) {
                     n->width = std::string(s.substr(i, w - i));
                     n->verilog = true;
                     n->base = base;
@@ -73,13 +83,12 @@ bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
     if (s[i] == '0' && i + 1 < s.size()) {
         const char x = static_cast<char>(s[i + 1] | 0x20);
         if (x == 'x') base = 16, from = i + 2;
-        else if (x == 'b' && i + 2 < s.size() && digit(s[i + 2]) < 2) base = 2, from = i + 2;
+        else if (x == 'b' && i + 2 < s.size() && number_digit(s[i + 2]) < 2) base = 2, from = i + 2;
         else if (x == 'o') base = 8, from = i + 2;
         else if (c_octal && s[i + 1] >= '0' && s[i + 1] <= '7') base = 8, from = i + 1;
     }
-    bool any = false;
-    size_t e = digits(s, from, base, &n->value, &any, &n->too_large);
-    if (!any) return false;
+    size_t e = digits(s, from, base, between, n);
+    if (!n->count) return false;
     // A point or an exponent: a floating-point number (decimal only).
     if (base == 10 || (base == 8 && from == i + 1)) {
         size_t f = i;
@@ -151,16 +160,7 @@ bool number_at(std::string_view line, size_t at, NumberLit* out, bool c_octal) {
         if (i > a && word_char(line[i - 1]) && line[i - 1] != '\'' && !(line[i] == '\'')) continue;  // (inside a word: not a start)
         NumberLit n;
         if ((line[i] >= '0' && line[i] <= '9') || line[i] == '\'') {
-            if (line[i] == '\'' && !(i + 1 < line.size())) continue;
-            if (line[i] == '\'') {  // (Verilog with no width: 'hFF)
-                std::string with = "0" + std::string(line.substr(i));
-                if (!read_literal(with, 0, &n, c_octal) || !n.verilog) continue;
-                n.width.clear();
-                n.start = i;
-                n.end = n.end - 1 + i;
-            } else if (!read_literal(line, i, &n, c_octal)) {
-                continue;
-            }
+            if (!read_literal(line, i, &n, c_octal)) continue;  // (from a ': Verilog with no width, 'hFF)
             if (n.start <= at && at < std::max(n.end, n.start + 1)) {
                 *out = n;
                 return true;
@@ -168,6 +168,17 @@ bool number_at(std::string_view line, size_t at, NumberLit* out, bool c_octal) {
         }
     }
     return false;
+}
+
+bool number_whole(std::string_view word, NumberWay way, NumberLit* out) {
+    const bool verilog = way == NumberWay::kVerilog;
+    NumberLit n;
+    if (!read_literal(word, 0, &n, !verilog, verilog ? Between::kVerilog : Between::kC) || n.is_float || n.end != word.size()) return false;
+    if (n.verilog && !verilog) return false;
+    if (verilog && !n.verilog && !n.suffix.empty()) return false;  // (10u is C's)
+    if (!n.verilog && n.base == 8 && n.first == 2) return false;   // (0o17 is neither's)
+    *out = std::move(n);
+    return true;
 }
 
 std::string number_next_base(const NumberLit& n, bool c_octal) {

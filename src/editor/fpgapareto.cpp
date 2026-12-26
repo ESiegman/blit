@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "csv.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -110,7 +111,7 @@ std::string fpga_pareto_markdown(const std::string& command, const std::vector<s
         for (size_t k = 0; k < params.size(); ++k) md += " " + (k < pts[i].point.size() ? pts[i].point[k] : std::string()) + " |";
         for (size_t k = 0; k < t.kinds.size(); ++k) md += " " + (pts[i].built ? num(t.used[i][k]) : std::string("\xE2\x80\x94")) + " |";
         if (!t.timing.empty()) md += " " + (std::isnan(t.time[i]) ? std::string("\xE2\x80\x94") : num(t.time[i])) + " |";
-        md += " " + (pts[i].report.empty() ? std::string(pts[i].built ? "" : "not built") : "[results](" + pts[i].report + ")") + " |\n";
+        md += " " + (pts[i].report.empty() ? std::string(pts[i].built ? "" : "not built") : md_line_link("results", pts[i].report, 0)) + " |\n";
     }
     return md;
 }

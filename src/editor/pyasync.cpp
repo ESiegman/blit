@@ -1,4 +1,5 @@
 #include "pyasync.hpp"
+#include "mdtext.hpp"
 
 #include <cstdlib>
 
@@ -69,7 +70,7 @@ std::string pyasync_markdown(const std::vector<PyAsyncNode>& nodes, const std::s
         }
         std::string path = n.file;
         if (!path.empty() && path[0] != '/' && !root.empty()) path = root + "/" + path;
-        md += n.file.empty() ? "`" + n.name + "`\n" : "`" + n.name + "` [" + n.file + ":" + std::to_string(n.line) + "](" + path + "#L" + std::to_string(n.line) + ")\n";
+        md += n.file.empty() ? "`" + n.name + "`\n" : "`" + n.name + "` " + md_file_link(n.file, path, n.line) + "\n";
     }
     return md;
 }

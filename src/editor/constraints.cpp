@@ -9,6 +9,7 @@
 
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -505,13 +506,13 @@ DiagramPage constraint_page(const ConLinks& l, const Constraints& c, const std::
         for (const ConClock& k : l.clocks)
             if (k.state == ConClock::kNone) {
                 const CdcClock& d = l.clocks_of[static_cast<size_t>(k.design)];
-                md += "| clock " + flow_cell(k.name) + " | " + (d.at.file.empty() ? std::string() : flow_link(under(d.at.file, root), d.at.file, d.at.line)) + " | " + flow_cell(k.why) + " |\n";
+                md += "| clock " + md_escape(k.name) + " | " + (d.at.file.empty() ? std::string() : flow_link(under(d.at.file, root), d.at.file, d.at.line)) + " | " + md_escape(k.why) + " |\n";
             }
         for (const ConPort& p : l.ports) {
             std::string why;
             if (any_pins && p.pinned < p.bits) why = p.pinned ? std::to_string(p.bits - p.pinned) + " of its " + std::to_string(p.bits) + " bits have no pin" : "no pin";
             if (p.timed < p.bits) why += (why.empty() ? "" : "; ") + (p.timed ? std::to_string(p.bits - p.timed) + " of its " + std::to_string(p.bits) + " bits have " : std::string()) + (p.dir == "output" ? "no output delay" : p.dir == "input" ? "no input delay" : "no delay");
-            if (!why.empty()) md += "| " + p.dir + " " + flow_cell(p.name) + " | " + flow_link(under(p.at.file, root), p.at.file, p.at.line) + " | " + why + " |\n";
+            if (!why.empty()) md += "| " + p.dir + " " + md_escape(p.name) + " | " + flow_link(under(p.at.file, root), p.at.file, p.at.line) + " | " + why + " |\n";
         }
         md += "\n";
     }
@@ -520,22 +521,22 @@ DiagramPage constraint_page(const ConLinks& l, const Constraints& c, const std::
         for (const ConClock& k : l.clocks) {
             const CdcClock* d = k.design >= 0 ? &l.clocks_of[static_cast<size_t>(k.design)] : nullptr;
             const std::string where = !k.by.empty() ? flow_link(leaf(c.list[k.by[0]].file), c.list[k.by[0]].file, c.list[k.by[0]].line) : d && !d->at.file.empty() ? flow_link(leaf(d->at.file), d->at.file, d->at.line) : std::string();
-            md += "| " + flow_cell(k.name) + " | " + where + " | " + (k.period > 0 ? ns_text(k.period) : k.state == ConClock::kNone ? "not said" : "") + " | " + (d ? std::to_string(d->registers) : "") + " | " + flow_cell(k.why) + " |\n";
+            md += "| " + md_escape(k.name) + " | " + where + " | " + (k.period > 0 ? ns_text(k.period) : k.state == ConClock::kNone ? "not said" : "") + " | " + (d ? std::to_string(d->registers) : "") + " | " + md_escape(k.why) + " |\n";
         }
         md += "\n";
     }
     if (!l.ports.empty()) {
         md += "## Ports\n\n| Port | | Pin | I/O standard | Set at | Constrained at |\n|---|---|---|---|---|---|\n";
         for (const ConPort& p : l.ports)
-            md += "| " + flow_cell(p.name + (p.range.empty() ? "" : " " + p.range)) + " | " + p.dir + (p.clock ? ", a clock" : "") + " | " + (p.bits == 1 ? p.pin : std::to_string(p.pinned) + " of " + std::to_string(p.bits)) + " | " + p.iostd + " | " +
-                  (p.pin_file.empty() ? "" : flow_link(leaf(p.pin_file), p.pin_file, p.pin_line)) + " | " + flow_cell(by_text(p.by)) + " |\n";
+            md += "| " + md_escape(p.name + (p.range.empty() ? "" : " " + p.range)) + " | " + p.dir + (p.clock ? ", a clock" : "") + " | " + (p.bits == 1 ? p.pin : std::to_string(p.pinned) + " of " + std::to_string(p.bits)) + " | " + p.iostd + " | " +
+                  (p.pin_file.empty() ? "" : flow_link(leaf(p.pin_file), p.pin_file, p.pin_line)) + " | " + md_escape(by_text(p.by)) + " |\n";
         md += "\n";
     }
     if (!c.list.empty()) {
         md += "## Constraints\n\n| At | Constraint | Says |\n|---|---|---|\n";
         for (size_t i = 0; i < c.list.size(); ++i) {
             const Constraint& x = c.list[i];
-            md += "| " + flow_link(under(x.file, root), x.file, x.line) + " | " + flow_cell(x.command) + " | " + flow_cell(constraint_words(x)) + (l.on_nothing[i].empty() ? "" : " (the design has no " + flow_cell(l.on_nothing[i]) + ")") +
+            md += "| " + flow_link(under(x.file, root), x.file, x.line) + " | " + md_escape(x.command) + " | " + md_escape(constraint_words(x)) + (l.on_nothing[i].empty() ? "" : " (the design has no " + md_escape(l.on_nothing[i]) + ")") +
                   (x.known ? "" : " (part of it blit cannot follow)") + " |\n";
         }
     }

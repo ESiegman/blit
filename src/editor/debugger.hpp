@@ -332,8 +332,10 @@ public:
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
     const struct Svd* debug_svd();
-    std::string debug_pack_svd(const std::string& chip);
+    // (With no session too: a run configuration's board, null for none.)
+    std::shared_ptr<const struct Svd> debug_config_svd(const std::string& root, const struct Board* board, std::string* why);
     void debug_packs_changed();  // (a chip's pack fetched: a board's session that had none of its chip's has it)
+    u64 debug_packs_gen() const;
     void debug_periph_open();  // "Show the peripherals"
     void debug_periph_fill(i64 at);
     void debug_periph_read(const struct SvdPeripheral& p);

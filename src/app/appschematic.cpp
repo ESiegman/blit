@@ -681,10 +681,8 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
             if (diagram_make(mermaid, st, &dr, &err) != kDiagramDrawn) {
                 r.why = "The state diagram could not be drawn: " + err;
             } else {
-                const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
-                RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                diagram_paint(dr, scale, font, &img);
-                diagram_opaque(img, pal);
+                const float scale = diagram_scale(dr, density, kSchSide);
+                RasterImage img = diagram_raster(dr, scale, font, &pal);
                 r.w = img.w(), r.h = img.h();
                 r.rgba = std::move(img.pixels());
                 r.drawn = std::make_shared<const Drawing>(std::move(dr));
@@ -708,10 +706,8 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
             Drawing dr;
             schematic_draw(*sch, st, lit, &dr);
             // (at the display's density, no side more than a picture may have)
-            const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
-            RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-            diagram_paint(dr, scale, font, &img);
-            diagram_opaque(img, pal);
+            const float scale = diagram_scale(dr, density, kSchSide);
+            RasterImage img = diagram_raster(dr, scale, font, &pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
             r.drawn = std::make_shared<const Drawing>(std::move(dr));

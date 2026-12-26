@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
           "PC13:0\n"
           "PD0:2 the .ioc makes it RCC_OSC_IN, the schematic connects it to nothing\n");
     const std::string md = kicad_check_markdown(c, "board.kicad_sch", "board.ioc");
-    check("the page", md.find("| PA9 | 30 | USART1_TX | /UART_RX | J1 pin 1 | net /UART_RX on USART1_TX") != std::string::npos && md.find("4 disagree, 2 to look at") != std::string::npos ? "yes" : md, "yes");
+    check("the page", md.find("| PA9 | 30 | USART1\\_TX | /UART\\_RX | J1 pin 1 | net /UART\\_RX on USART1\\_TX") != std::string::npos && md.find("4 disagree, 2 to look at") != std::string::npos ? "yes" : md, "yes");
     std::vector<IocPin> crossed = ioc.pins();
     for (IocPin& p : crossed)
         if (p.name == "PB7") p.signal = "I2C1_SCL";

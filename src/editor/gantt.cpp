@@ -838,7 +838,7 @@ void draw_gantt(Gantt& g, const DiagramStyle& style, Drawing* d, DiagramGeometry
     {
         RasterPath base;
         base.move_to(x0, bands_bottom), base.line_to(x1, bands_bottom);
-        d->shape(std::move(base), {}, p.tone(kMdBorder, dark ? 0.45f : 0.4f), 1.2f * u);
+        d->shape(std::move(base), {}, DiagramTones(p).rule, 1.2f * u);
     }
 
     // The tasks: bars (diamonds for milestones) in their section's colour,
@@ -890,17 +890,10 @@ void draw_gantt(Gantt& g, const DiagramStyle& style, Drawing* d, DiagramGeometry
     if (g.today && style.today != kDiagramNoDay && style.today > kEarliest / kDay && style.today < kLatest / kDay) {
         const i64 t = style.today * kDay;
         if (t >= t0 && t <= t1) {
-            DiagramColour mark = p.of(kMdError);
-            float width = 2 * u;
-            for (const std::string& part : split(g.today_css, ',')) {
-                const size_t colon = part.find(':');
-                if (colon == std::string::npos) continue;
-                const std::string key = str_lower(diagram_trim(std::string_view(part).substr(0, colon)));
-                const std::string_view v = diagram_trim(std::string_view(part).substr(colon + 1));
-                if (key == "stroke") diagram_colour(v, &mark);
-                else if (key == "stroke-width") width = std::clamp(static_cast<float>(std::atof(std::string(v).c_str())), 0.5f, 12.0f) * u;
-                else if (key == "opacity") mark.a *= std::clamp(static_cast<float>(std::atof(std::string(v).c_str())), 0.0f, 1.0f);
-            }
+            const DiagramCss css = diagram_css(g.today_css);
+            DiagramColour mark = css.stroke.none() ? p.of(kMdError) : css.stroke;
+            mark.a *= css.opacity;
+            const float width = (css.width < 0 ? 2 : std::clamp(css.width, 0.5f, 12.0f)) * u;
             RasterPath m;
             m.move_to(x_of(t), bands_top), m.line_to(x_of(t), bands_bottom);
             d->shape(std::move(m), {}, mark, width);
@@ -1031,7 +1024,7 @@ void draw_timeline(const Timeline& t, const DiagramStyle& style, Drawing* d, Dia
         auto col_x = [&](size_t i) { return pad + static_cast<float>(i - from) * (col + gap); };
 
         // The axis: a line through the row, an arrow at its end.
-        const DiagramColour axis = p.tone(kMdText, dark ? 0.55f : 0.6f);
+        const DiagramColour axis = DiagramTones(p).edge;
         {
             const float xa = pad - 4 * u, xb = col_x(to - 1) + col + 4 * u;
             RasterPath a;

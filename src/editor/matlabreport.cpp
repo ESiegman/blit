@@ -9,21 +9,16 @@
 
 #include "amount.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
-    return out;
-}
-
 // Code in a table's cell: as it is, but for what would end it.
 std::string code(std::string_view s) {
-    std::string t = cell(str_trim(s, " \t\r\n"));
+    std::string t = md_cell(str_trim(s, " \t\r\n"));
     std::ranges::replace(t, '`', '\'');
     return t.empty() ? std::string() : "`" + t + "`";
 }
@@ -144,7 +139,7 @@ std::string matlab_both_page(const std::string& file, const MatlabRan& matlab, c
                : r.status == -3   ? std::string("stopped: it went on too long")
                                   : "an error (status " + std::to_string(r.status) + ")";
     };
-    for (const MatlabRan* r : {&matlab, &octave}) md += "| " + cell(r->name) + " | " + cell(ended(*r)) + " | " + (r->ran ? time_text(r->seconds * 1e9) : std::string()) + " |\n";
+    for (const MatlabRan* r : {&matlab, &octave}) md += "| " + md_cell(r->name) + " | " + md_cell(ended(*r)) + " | " + (r->ran ? time_text(r->seconds * 1e9) : std::string()) + " |\n";
     md += "\n## What Octave lacks\n\n";
     if (by_table) md += "Octave could not be asked, so this is from blit's own list (Octave 11).\n\n";
     md += octave_lacks_page(lacks) + "\n";
@@ -259,8 +254,8 @@ std::string matlab_needs_page(const std::string& project, size_t files, const st
         const bool here = !p.version.empty();
         if (!matlab.empty() && !here) absent.push_back(p.name);
         if (here && p.licensed == 0) unlicensed.push_back(p.name);
-        md += "| " + cell(p.name) + " | " + (matlab.empty() ? std::string("not known") : here ? p.version : std::string("**no**")) + " | " +
-              (matlab.empty() || p.licensed < 0 ? std::string("not known") : p.licensed == 0 ? std::string("**none**") : p.in_use ? std::string("in use") : std::string("there")) + " | " + cell(used) + " |\n";
+        md += "| " + md_cell(p.name) + " | " + (matlab.empty() ? std::string("not known") : here ? p.version : std::string("**no**")) + " | " +
+              (matlab.empty() || p.licensed < 0 ? std::string("not known") : p.licensed == 0 ? std::string("**none**") : p.in_use ? std::string("in use") : std::string("there")) + " | " + md_cell(used) + " |\n";
     }
     md += "\n";
     if (!absent.empty()) md += "**Missing here:** " + listed(absent) + ". `\\ m I` installs a toolbox.\n\n";
@@ -348,7 +343,7 @@ std::vector<std::string> matlab_start_advice(const MatlabStart& s) {
     std::vector<std::pair<double, std::string>> all;
     auto add = [&](double worth, std::string text) { all.emplace_back(worth, std::move(text)); };
     for (const MatlabStart::File& f : s.files) {
-        if (!f.error.empty()) add(1000, "`" + f.path + "` stops with an error: " + cell(f.error) + ". What comes after it in the file does not run.");
+        if (!f.error.empty()) add(1000, "`" + f.path + "` stops with an error: " + md_cell(f.error) + ". What comes after it in the file does not run.");
         if (f.seconds < 0.3) continue;
         std::string text = "`" + f.path + "` takes " + time_text(f.seconds * 1e9);
         const std::string slowest = f.lines.empty() ? std::string() : f.lines.front().code;
@@ -396,7 +391,7 @@ std::string matlab_start_page(const MatlabStart& s) {
     for (const MatlabStart::File& f : s.files) yours += f.seconds, names.push_back(f.path);
     if (s.bare > 0) yours = std::max(0.0, s.total - s.bare);  // (measured by a start without them)
     md += "| Part | Took |\n| --- | --- |\n| " + s.engine + "'s own | " + time_text(std::max(0.0, s.total - yours) * 1e9) + " |\n";
-    md += "| Your startup files" + (names.empty() ? std::string(" (none)") : " (" + cell(listed(names)) + ")") + " | " + time_text(yours * 1e9) + " |\n";
+    md += "| Your startup files" + (names.empty() ? std::string(" (none)") : " (" + md_cell(listed(names)) + ")") + " | " + time_text(yours * 1e9) + " |\n";
     md += "\n## What would shorten it\n\n";
     const std::vector<std::string> advice = matlab_start_advice(s);
     for (const std::string& a : advice) md += "- " + a + "\n";
@@ -413,13 +408,13 @@ std::string matlab_start_page(const MatlabStart& s) {
     }
     if (!s.steps.empty()) {
         md += "## MATLAB's own steps\n\n| Step | Took |\n| --- | --- |\n";
-        for (size_t i = 0; i < s.steps.size() && i < 12; ++i) md += "| " + cell(s.steps[i].name) + " | " + time_text(s.steps[i].seconds * 1e9) + " |\n";
+        for (size_t i = 0; i < s.steps.size() && i < 12; ++i) md += "| " + md_cell(s.steps[i].name) + " | " + time_text(s.steps[i].seconds * 1e9) + " |\n";
         md += "\n";
     }
     md += "## The path\n\n" + many(s.folders, "folder") + " of yours on it" + (s.missing.empty() ? "" : ", " + std::to_string(s.missing.size()) + " not there") + ".\n\n";
     if (!s.slow.empty()) {
         md += "| Folder | To list it |\n| --- | --- |\n";
-        for (size_t i = 0; i < s.slow.size() && i < 15; ++i) md += "| " + cell(s.slow[i].first) + " | " + time_text(s.slow[i].second * 1e9) + " |\n";
+        for (size_t i = 0; i < s.slow.size() && i < 15; ++i) md += "| " + md_cell(s.slow[i].first) + " | " + time_text(s.slow[i].second * 1e9) + " |\n";
         md += "\n";
     }
     for (size_t i = 0; i < s.missing.size() && i < 15; ++i) md += "- not there: " + s.missing[i] + "\n";

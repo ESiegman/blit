@@ -844,6 +844,7 @@ if(BLIT_DEV)
   add_test(NAME compdefs_read COMMAND blit_compdefs_test ${CMAKE_SOURCE_DIR}/tests/compdefs)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
+  target_link_libraries(blit_syntaxdiff_test PRIVATE blit_base)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
   # Edits by structure (swap, split or join, blocks, f-strings) and the folds
   # by kind, over text (tests/structedit_test.cpp).
@@ -2116,7 +2117,15 @@ if(BLIT_DEV)
   add_executable(blit_energy_test tests/energy_test.cpp src/editor/energy.cpp)
   target_link_libraries(blit_energy_test PRIVATE blit_core)
   add_test(NAME energy COMMAND blit_energy_test)
-  # SystemVerilog's packed structs (tests/bitfields_test.cpp).
+  # Text and links put into Markdown, read back by blit's own reader (tests/mdtext_test.cpp).
+  add_executable(blit_mdtext_test tests/mdtext_test.cpp src/editor/markdown.cpp src/editor/look.cpp fuzz/nodiagram.cpp)
+  target_link_libraries(blit_mdtext_test PRIVATE blit_core)
+  add_test(NAME mdtext COMMAND blit_mdtext_test)
+  # Files fetched for blit itself, kept whole or not at all (tests/webget_test.cpp).
+  add_executable(blit_webget_test tests/webget_test.cpp)
+  target_link_libraries(blit_webget_test PRIVATE blit_core)
+  add_test(NAME webget COMMAND blit_webget_test)
+  # SystemVerilog's packed structs, and the numbers their fields are shown for (tests/bitfields_test.cpp).
   add_executable(blit_bitfields_test tests/bitfields_test.cpp src/editor/bitfields.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bitfields_test PRIVATE blit_core)
   add_test(NAME bitfields COMMAND blit_bitfields_test)

@@ -1,4 +1,5 @@
 #include "gpumemory.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,14 +27,6 @@ std::string hex_of(u64 a) {
     std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(a));
     return b;
 }
-// In a table's cell, as code.
-std::string cell(std::string s) {
-    if (s.empty()) return "";
-    std::erase(s, '`');
-    for (size_t i = 0; (i = s.find('|', i)) != std::string::npos; i += 2) s.replace(i, 1, "\\|");
-    return "`" + s + "`";
-}
-
 // The addresses a pool ever had, and what of them is held now.
 class Ground {
 public:
@@ -295,7 +288,7 @@ DiagramPage gpu_memory_page(const TraceIndex& ix, const GpuUse& use, const GpuMe
             rest += "Keeps growing to the trace's end (a leak does, and so does a cache still filling):\n\n| Allocated by | Held at the end | Blocks | Over time |\n|---|---|---|---|\n";
             for (size_t i = 0; i < std::min(growing.size(), kListed); ++i) {
                 const HeapGroup& g = p.groups[growing[i]];
-                rest += "| " + cell(g.place.name) + (g.place.file.empty() ? "" : " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")") + " | " + gpu_bytes(g.bytes) + " | " + std::to_string(g.count) + " | " + g.trend + " |\n";
+                rest += "| " + md_code_cell(g.place.name) + (g.place.file.empty() ? "" : " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")") + " | " + gpu_bytes(g.bytes) + " | " + std::to_string(g.count) + " | " + g.trend + " |\n";
             }
             rest += "\n";
         }
@@ -315,7 +308,7 @@ DiagramPage gpu_memory_page(const TraceIndex& ix, const GpuUse& use, const GpuMe
         for (size_t i = 0; i < std::min(kept.size(), kListed); ++i) {
             const GpuUse::Event& e = use.events[kept[i]];
             const HeapPlace& by = p.groups[m.group[kept[i]]].place;
-            rest += "| `" + hex_of(e.address) + "` | " + gpu_bytes(e.bytes) + " | " + cell(p.callers[m.group[kept[i]]]) +
+            rest += "| `" + hex_of(e.address) + "` | " + gpu_bytes(e.bytes) + " | " + md_code_cell(p.callers[m.group[kept[i]]]) +
                     (by.file.empty() ? "" : " (" + by.file.substr(by.file.find_last_of('/') + 1) + ":" + std::to_string(by.line) + ")") + " | " + gpu_time(since(ix, e.t)) + " |\n";
         }
         if (kept.size() > kListed) rest += "\n(and " + std::to_string(kept.size() - kListed) + " more)\n";

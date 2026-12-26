@@ -102,7 +102,7 @@ DOMAINS = {
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
-    "devices": """portrows probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
+    "devices": """portrows probes flash boards boarddebug rtt svd boardsvd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
         bram memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
         embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",

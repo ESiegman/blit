@@ -21,8 +21,10 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `framename.hpp`: The brackets in a function's name as profilers and tracers write it
 - `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
+- `luma.hpp`: How light a colour is to the eye, whether a ground is a dark one, and how far apart two colours are
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Lua's patterns, for a tree-sitter highlight query's #lua-match? and for init.lua's patterns for a build's output (blit.build.matcher).
+- `mdtext.cpp, mdtext.hpp`: Text put into Markdown that blit writes (its pages, a note's lines), so that it says itself
 - `paths.cpp, paths.hpp`: Where things are on this machine
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
@@ -182,6 +184,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
 - `waveanalog.cpp, waveanalog.hpp`: A lane drawn as a plot (the wave tab's plots)
+- `webget.cpp, webget.hpp`: A file or a text fetched from the web with curl
 - `windowshost.cpp, windowshost.hpp`: A Windows machine worked on over ssh, and the Linux distributions in its WSL
 - `workspacefile.cpp, workspacefile.hpp`: A workspace as blit keeps it
 
@@ -337,6 +340,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardshapes.cpp, boardshapes.hpp`: The outlines of a board's arcs and circles, and how far a drawing of them goes
 - `boardsim.cpp, boardsim.hpp`: A board script on a simulator (boardrun.hpp has the script's side)
 - `boardsketch.cpp, boardsketch.hpp`: A circuit board as it is drawn, on a sheet of its schematic or as its layout, one model for both
+- `boardsvd.cpp, boardsvd.hpp`: Which SVD (svd.hpp) describes a board's chip, whether the board is being debugged or not
 - `bookmarks.cpp, bookmarks.hpp`: Bookmarks: a line of a file with a note, kept in blit's own database (blitstate.hpp) with what the line says and the lines around it, by which it is found ag...
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with

@@ -9,6 +9,7 @@
 
 #include "amount.hpp"
 #include "markdown.hpp"
+#include "mdtext.hpp"
 #include "profile.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -49,7 +50,7 @@ std::string shares(const std::map<int, N>& by, const char* before = "node ") {
 
 std::string site_link(const MemPlaceSite& s) {
     const std::string name = "`" + (s.function.empty() ? leaf(s.module) : s.function) + "`";
-    return s.file.empty() ? name : name + " [" + md_escape(leaf(s.file)) + ":" + std::to_string(s.line) + "](" + s.file + "#L" + std::to_string(s.line) + ")";
+    return s.file.empty() ? name : name + " " + md_file_link(leaf(s.file), s.file, s.line);
 }
 
 bool systems(const std::string& file) { return file.empty() || (file.starts_with("/usr/") && !file.starts_with("/usr/local/") && !file.starts_with("/usr/src/")) || file.find("/include/c++/") != std::string::npos; }

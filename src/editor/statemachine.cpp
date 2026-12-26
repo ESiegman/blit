@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "diagram.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -767,15 +768,6 @@ std::vector<SmFinding> statemachine_check(const StateMachine& m) {
 
 namespace {
 
-std::string md_esc(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`' || c == '\\') out += '\\';
-        out += c;
-    }
-    return out;
-}
-
 // The steps taken, the same one after another counted, the last of them if they are many.
 std::string trail(const std::vector<SmStep>& taken) {
     std::vector<std::string> words;
@@ -875,34 +867,34 @@ DiagramPage statemachine_page(const std::string& name, std::string_view source, 
     auto place = [&](u32 line) {
         if (!first_line) return std::string();
         const std::string no = std::to_string(line + first_line - 1);
-        return file.empty() ? "line " + no : "[" + md_esc(leaf) + ":" + no + "](" + file + "#L" + no + ")";
+        return file.empty() ? "line " + no : md_file_link(leaf, file, line + first_line - 1);
     };
-    md = "# " + md_esc(name) + "\n\n## What is wrong\n\n";
+    md = "# " + md_escape(name) + "\n\n## What is wrong\n\n";
     if (found.empty()) md += "Nothing: every state is reached, and none misses an event.\n";
-    for (const SmFinding& f : found) md += "- " + md_esc(f.text) + " " + place(f.line) + "\n";
+    for (const SmFinding& f : found) md += "- " + md_escape(f.text) + " " + place(f.line) + "\n";
     const std::vector<std::string> events = m.events();
     if (!events.empty()) {
         md += "\n## States and events\n\n| State |";
         std::string rule = "|---|";
-        for (const std::string& v : events) md += " " + md_esc(v) + " |", rule += "---|";
+        for (const std::string& v : events) md += " " + md_escape(v) + " |", rule += "---|";
         md += "\n" + rule + "\n";
         for (size_t s = 0; s < m.states.size(); ++s) {
             const SmState& st = m.states[s];
             if (st.kind != SmState::kState) continue;
-            md += "| " + md_esc(st.name) + " |";
+            md += "| " + md_escape(st.name) + " |";
             for (const std::string& v : events) {
                 std::vector<std::string> to;
                 for (const SmEdge& e : m.edges)
                     if (e.from == static_cast<int>(s) && std::ranges::find(e.events, v) != e.events.end()) to.push_back(state(e.to).name + (e.guard.empty() ? "" : " [" + e.guard + "]"));
                 const bool gone = std::ranges::any_of(found, [&](const SmFinding& f) { return f.kind == SmFinding::kMissing && f.state == static_cast<int>(s) && std::ranges::find(f.events, v) != f.events.end(); });
-                md += " " + (!to.empty() ? md_esc(joined(to, ", ")) : std::string(gone ? "missing" : m.ignores(static_cast<int>(s), v) ? "ignored" : "-")) + " |";
+                md += " " + (!to.empty() ? md_escape(joined(to, ", ")) : std::string(gone ? "missing" : m.ignores(static_cast<int>(s), v) ? "ignored" : "-")) + " |";
             }
             md += "\n";
         }
     }
     md += "\n## Transitions\n\n| From | On | To | Where |\n|---|---|---|---|\n";
     for (const SmEdge& e : m.edges)
-        md += "| " + (e.from < 0 ? std::string("the start") : md_esc(state(e.from).name)) + " | " + md_esc(e.text()) + " | " + md_esc(state(e.to).name) + " | " + place(e.line) + " |\n";
+        md += "| " + (e.from < 0 ? std::string("the start") : md_escape(state(e.from).name)) + " | " + md_escape(e.text()) + " | " + md_escape(state(e.to).name) + " | " + place(e.line) + " |\n";
     return page;
 }
 

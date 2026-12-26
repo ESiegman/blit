@@ -463,7 +463,10 @@ struct App::Lent final : AppCore {
     void board_live_job(LiveJob job) override { app.dbg().debug_live_job(std::move(job)); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
-    std::string chip_svd(const std::string& chip) override { return app.dbg().debug_pack_svd(chip); }
+    std::shared_ptr<const Svd> project_svd(std::string* why) override {
+        const BuildTask* c = app.builds().board_config();
+        return app.dbg().debug_config_svd(app.build_root(), c ? &c->board : nullptr, why);
+    }
     void chip_packs_changed() override { app.dbg().debug_packs_changed(); }
     std::vector<std::string> breakpoints_on() override { return app.dbg().debug_breaks_set(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }

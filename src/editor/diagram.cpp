@@ -39,6 +39,25 @@ DiagramColour diagram_ink_on(DiagramColour fill) {
     return l / light_of(kDark) >= light_of(kLight) / l ? kDark : kLight;
 }
 
+DiagramColour diagram_ink_on(DiagramColour fill, const DiagramPalette& p) { return fill.none() || fill.a < 0.5f ? p.of(kMdText) : diagram_ink_on(fill); }
+
+DiagramTones::DiagramTones(const DiagramPalette& p) {
+    const bool dark = p.dark();
+    bg = {p.bg[0], p.bg[1], p.bg[2], 1};
+    text = p.of(kMdText);
+    quiet = p.tone(kMdText, dark ? 0.68f : 0.72f);
+    fill = p.tone(kMdBorder, dark ? 0.17f : 0.11f);
+    head = p.tone(kMdBorder, dark ? 0.3f : 0.22f);
+    stroke = p.tone(kMdBorder, dark ? 0.8f : 0.75f);
+    rule = p.tone(kMdBorder, dark ? 0.45f : 0.4f);
+    edge = p.tone(kMdText, dark ? 0.55f : 0.6f);
+    label_fill = p.tone(kMdText, dark ? 0.12f : 0.08f);
+    cluster_fill = p.tone(kMdAccent, dark ? 0.06f : 0.045f);
+    cluster_stroke = p.tone(kMdAccent, dark ? 0.4f : 0.45f);
+    note_fill = p.tone(kMdSlice1, dark ? 0.2f : 0.16f);
+    note_stroke = p.tone(kMdSlice1, 0.7f);
+}
+
 DiagramColour diagram_heat(double k, bool dark) {
     static constexpr u32 kSteps[] = {0xcce3fd, 0x9dc8f7, 0x6aabf1, 0x338ced, 0x2370cd, 0x1757ac, 0x0e3d7e};
     const double at = std::clamp(k, 0.0, 1.0) * 6;
@@ -63,7 +82,7 @@ std::vector<u8> diagram_series(const DiagramPalette& p, u8 avoid) {
         // (a colour, not a grey, and not too near the background in
         // brightness; and not near one already taken)
         if (std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}) < 0.12f) continue;
-        if (std::fabs(c[0] * 0.3f + c[1] * 0.59f + c[2] * 0.11f - (p.bg[0] * 0.3f + p.bg[1] * 0.59f + p.bg[2] * 0.11f)) < 0.15f) continue;
+        if (std::fabs(luma(c) - luma(p.bg)) < 0.15f) continue;
         bool near = avoid < kMdInkCount && near_to(c, avoid);
         for (const u8 o : out) near = near || near_to(c, o);
         if (!near) out.push_back(i);
@@ -125,6 +144,125 @@ bool diagram_colour(std::string_view s, DiagramColour* out) {
         return true;
     }
     return false;
+}
+
+void DiagramCss::over(const DiagramCss& o) {
+    if (o.head_from != 255) head_from = o.head_from;
+    if (o.head_to != 255) head_to = o.head_to;
+    if (!o.word_from.empty()) word_from = o.word_from;
+    if (!o.word_to.empty()) word_to = o.word_to;
+    if (!o.fill.none()) fill = o.fill;
+    if (!o.stroke.none()) stroke = o.stroke;
+    if (!o.text.none()) text = o.text;
+    if (o.width >= 0) width = o.width;
+    if (!o.dash.empty()) dash = o.dash;
+    if (o.opacity < 1) opacity = o.opacity;
+    bold = bold || o.bold;
+}
+
+namespace {
+
+u8 head_named(std::string_view name) {
+    static const struct {
+        const char* name;
+        u8 head;
+    } kNames[] = {{"none", kHeadNone}, {"arrow", kHeadArrow}, {"open", kHeadOpen}, {"circle", kHeadCircle}, {"ring", kHeadRing}, {"cross", kHeadCross}, {"triangle", kHeadTriangle},
+                  {"diamond", kHeadDiamond}, {"hollow-diamond", kHeadHollowDiamond}, {"box", kHeadBox}, {"hollow-box", kHeadHollowBox}, {"one", kHeadOne},
+                  {"zero-or-one", kHeadZeroOrOne}, {"one-or-more", kHeadOneOrMore}, {"zero-or-more", kHeadZeroOrMore}};
+    for (const auto& n : kNames)
+        if (name == n.name) return n.head;
+    return 255;
+}
+
+}  // namespace
+
+DiagramCss diagram_css(std::string_view css) {
+    DiagramCss st;
+    std::vector<std::string> parts;
+    std::string cur;
+    int depth = 0;
+    bool quoted = false;
+    for (const char c : css) {
+        if (c == '"') quoted = !quoted;
+        if (c == '(' && !quoted) ++depth;
+        if (c == ')' && !quoted) --depth;
+        if ((c == ',' || c == ';') && depth <= 0 && !quoted) {
+            parts.push_back(cur), cur.clear();
+            continue;
+        }
+        cur += c;
+    }
+    parts.push_back(cur);
+    std::string last;
+    for (const std::string& part : parts) {
+        const size_t colon = part.find(':');
+        if (colon == std::string::npos) {
+            if (last == "stroke-dasharray") {  // (5,5: the comma split it)
+                const float v = std::strtof(std::string(diagram_trim(part)).c_str(), nullptr);
+                if (v >= 0 && v < 1000) st.dash.push_back(v);
+            }
+            continue;
+        }
+        const std::string key = str_lower(diagram_trim(std::string_view(part).substr(0, colon)));
+        std::string_view value = diagram_trim(std::string_view(part).substr(colon + 1));
+        if (value.ends_with("!important")) value = diagram_trim(value.substr(0, value.size() - 10));
+        last = key;
+        if (key == "fill" || key == "background" || key == "background-color") diagram_colour(value, &st.fill);
+        else if (key == "stroke" || key == "border-color") diagram_colour(value, &st.stroke);
+        else if (key == "color") diagram_colour(value, &st.text);
+        else if (key == "stroke-width" || key == "border-width") {
+            const float v = std::strtof(std::string(value).c_str(), nullptr);
+            if (v >= 0 && v < 100) st.width = v;
+        } else if (key == "stroke-dasharray") {
+            std::string v(value);
+            for (char& c : v)
+                if (c == ',') c = ' ';
+            const char* p = v.c_str();
+            for (;;) {
+                char* end = nullptr;
+                const float x = std::strtof(p, &end);
+                if (end == p) break;
+                if (x >= 0 && x < 1000) st.dash.push_back(x);
+                p = end;
+            }
+        } else if (key == "opacity") {
+            st.opacity = std::clamp(std::strtof(std::string(value).c_str(), nullptr), 0.0f, 1.0f);
+        } else if (key == "arrow-start") {
+            st.head_from = head_named(value);
+        } else if (key == "arrow-end") {
+            st.head_to = head_named(value);
+        } else if (key == "text-start") {
+            st.word_from = diagram_label(value).front();
+        } else if (key == "text-end") {
+            st.word_to = diagram_label(value).front();
+        } else if (key == "font-weight") {
+            st.bold = value == "bold" || (value.size() >= 3 && value[0] >= '6');
+        }
+    }
+    return st;
+}
+
+std::vector<std::string> diagram_names(std::string_view list) {
+    std::vector<std::string> out;
+    bool quoted = false;
+    for (size_t from = 0, i = 0; i <= list.size(); ++i) {
+        if (i < list.size() && list[i] == '"') quoted = !quoted;
+        if (i < list.size() && (list[i] != ',' || quoted)) continue;
+        if (const std::string_view name = diagram_trim(list.substr(from, i - from)); !name.empty()) out.emplace_back(name);
+        from = i + 1;
+    }
+    return out;
+}
+
+bool diagram_css_line(std::string_view rest, std::vector<std::string>* names, DiagramCss* css) {
+    rest = diagram_trim(rest);
+    bool quoted = false;
+    size_t end = 0;
+    for (; end < rest.size() && (quoted || (rest[end] != ' ' && rest[end] != '\t')); ++end)
+        if (rest[end] == '"') quoted = !quoted;
+    *names = diagram_names(rest.substr(0, end));
+    *css = diagram_css(rest.substr(end));
+    return end < rest.size();
 }
 
 // ---------------------------------------------------------------- the font
@@ -360,6 +498,25 @@ void diagram_paint(const Drawing& d, float scale, const DiagramFont& font, Raste
             out->fill(raster_stroke(l, st), c);
         }
     }
+}
+
+void diagram_opaque(RasterImage& img, const DiagramPalette& pal) {
+    std::vector<u8>& px = img.pixels();
+    const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
+    for (size_t k = 0; k + 3 < px.size(); k += 4) {
+        const float a = px[k + 3] / 255.f;
+        for (int c = 0; c < 3; ++c) px[k + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[k + static_cast<size_t>(c)] + bg[c] * (1 - a)));
+        px[k + 3] = 255;
+    }
+}
+
+float diagram_scale(const Drawing& d, float density, float side) { return std::min({density, side / std::max(1.0f, d.w), side / std::max(1.0f, d.h)}); }
+
+RasterImage diagram_raster(const Drawing& d, float scale, const DiagramFont& font, const DiagramPalette* over) {
+    RasterImage img(std::max(1, static_cast<int>(std::ceil(d.w * scale))), std::max(1, static_cast<int>(std::ceil(d.h * scale))));
+    diagram_paint(d, scale, font, &img);
+    if (over) diagram_opaque(img, *over);
+    return img;
 }
 
 std::string DiagramGeometry::dump() const {
