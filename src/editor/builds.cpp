@@ -1034,6 +1034,10 @@ void Builds::run_config_take() {
 // runs it, as F5 has it: the program's folder's, or the project's for a
 // module. False: it is still looked for, and `then` is run once it is known.
 bool Builds::python_put(BuildTask* t, std::function<void()> then) {
+    if (!t->config && !t->python.empty() && (t->system != kLooseSystem || host_.vars().file.ends_with(".py"))) {  // (a finder's: task_command puts it in)
+        std::string python;
+        return host_.python_for(folder_in(s_->root, t->cwd), &python, std::move(then));
+    }
     if (!runs_python(*t)) return true;
     const std::string program = with_vars_plain(t->program, host_.vars());
     const size_t slash = program.rfind('/');
@@ -1711,10 +1715,16 @@ std::string Builds::file_command(const BuildTask& t) const {
 // CMake's build type, target and options as the Build tab has them, in its tasks' commands.
 std::string Builds::task_command(const BuildTask& t) {
     State& u = *s_;
-    if (t.system == kLooseSystem) return file_command(t);
-    if (t.system != "CMake") return t.cmd;
-    const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
-    return t.config ? cmd : cmake_asked(t.cwd.empty() ? u.root : std::string(), cmd);
+    const std::string cmd = t.system == kLooseSystem ? file_command(t) : t.cmd;
+    if (!t.config && !t.python.empty()) {  // (the project's Python, where it is known and is not the one the finder saw)
+        std::string python, host, there;
+        const std::string root = folder_in(u.root, t.cwd);
+        if (!host_.python_for(root, &python, {}) || python.empty() || python == sh_word((split_remote(root, &host, &there) ? there : root) + "/" + t.python)) return cmd;
+        return with_python(cmd, t.python, python);
+    }
+    if (t.system != "CMake") return cmd;
+    const std::string asked = with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
+    return t.config ? asked : cmake_asked(t.cwd.empty() ? u.root : std::string(), asked);
 }
 
 bool Builds::may_run(const BuildTask& t, const std::string& chosen) {

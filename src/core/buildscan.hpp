@@ -394,6 +394,7 @@ public:
         u32 line = 0;
         double seconds = 0;
         std::string program = {};     // (Rust's: the test program it is in, cargo_program_name's or nextest's id: names are a program's own)
+        std::string dir = {};         // (the build folder CTest said it runs, where one did: "Test project DIR")
     };
     // A size the output gave: a memory region's, as the linker's
     // --print-memory-usage has it (total: the region's), or a section's from
@@ -455,6 +456,7 @@ private:
     // are not added to it), else the frameworks' added up.
     bool ctest_ = false, counted_ = false;
     u32 ctest_passed_ = 0, ctest_failed_ = 0, ctest_skipped_ = 0;
+    std::string ctest_dir_;  // (the build folder of the CTest going on)
     u32 counted_passed_ = 0, counted_failed_ = 0, counted_skipped_ = 0;
     // Sizes: size's table or the linker's memory regions, under their heading.
     u8 size_table_ = 0;  // 1 size's, 2 the linker's

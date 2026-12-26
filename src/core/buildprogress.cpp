@@ -111,7 +111,7 @@ constexpr Shape kShapes[] = {
     {kOpenOcd, kFailed, "** Unable to reset target **", "$", ""},
     {kOpenOcd, kFailed, "** ESP flash programming is not supported! **", "$", ""},
     {kOpenOcd, kWrote, "wrote ", " bytes from file ", "Program"},
-    {kOpenOcd, kVerified, "verified ", " bytes ", "Verify"},
+    {kOpenOcd, kVerified, "verified ", " bytes ", "Verify", true},
     {kOpenOcd, kError, "Error: ", "", "", true},
     // esptool
     {kEsptool, kHello, "esptool v", "", ""},
@@ -122,7 +122,7 @@ constexpr Shape kShapes[] = {
     // 528; v5.6.0 as it printed it, writing hello_world on 2026-11-23.)
     {kEsptool, kPart, "Flash will be erased from ", "", "Program"},
     {kEsptool, kBar, "Writing at 0x", "%", "Program"},
-    {kEsptool, kWrote, "Wrote ", " bytes ", "Program"},
+    {kEsptool, kWrote, "Wrote ", " bytes ", "Program", true},  // (any script's words, but for the tool's before them)
     {kEsptool, kStage, "Verifying written data...", "$", "Verify"},
     {kEsptool, kVerified, "Hash of data verified.", "$", "Verify"},
     {kEsptool, kFailedHere, "A fatal error occurred: ", "", ""},

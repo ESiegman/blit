@@ -1935,6 +1935,10 @@ if(BLIT_DEV)
   add_executable(blit_yaml_test tests/yaml_test.cpp)
   target_link_libraries(blit_yaml_test PRIVATE blit_base)
   add_test(NAME yaml COMMAND blit_yaml_test)
+  # Which test a report's outcome, a command's output or a definition is; one file's coverage from two reports (tests/testmatch_test.cpp).
+  add_executable(blit_testmatch_test tests/testmatch_test.cpp src/editor/testmatch.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_testmatch_test PRIVATE blit_core)
+  add_test(NAME testmatch COMMAND blit_testmatch_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)

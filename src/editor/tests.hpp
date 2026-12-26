@@ -176,6 +176,7 @@ struct TestOutcome {
     std::string failure_text;  // (as TestCase's)
     double seconds = 0;
     std::string failure_output;  // (as TestCase's)
+    std::string from = {};       // (the report it is in, where that says which build folder's test it is: a whole path, or one in a CI run's artefact)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
 
@@ -209,6 +210,8 @@ struct FileCoverage {
     double percent = 0;
     std::vector<u8> heat;  // (a fault located: beside hit, each line's 0-3, how suspect it is; then missed is empty)
 };
+// What two reports say of one file, as one: a line either ran is run.
+void merge_coverage(FileCoverage* into, FileCoverage&& more);
 // Spectrum-based fault localisation: each test run alone, whether it failed
 // and the lines it ran; each line's Ochiai score, ef / sqrt(F * (ef + ep)),
 // ef and ep the failing and passing runs that ran it, F all failing ones.
