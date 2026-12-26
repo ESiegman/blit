@@ -1943,6 +1943,11 @@ def test_room_on_the_disk_there(t):
     try:
         got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": df})
         t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781.2 MB left on /home (99% full)"])
+        # Asked of the machine itself (its own df, here a stand-in first in its PATH).
+        t.write("there/bin/df", "#!/bin/sh\n[ \"$1\" = -Pk ] && cat '%s'\n" % df, 0o755)
+        t.write("there/.profile", "PATH=$HOME/bin:$PATH\n")
+        got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": ""})
+        t.check("as that machine's df says it", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781.2 MB left on /home (99% full)"])
     finally:
         there.end()
 
