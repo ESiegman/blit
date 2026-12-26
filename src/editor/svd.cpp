@@ -396,6 +396,12 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
     }
 }
 
+i64 svd_words_value(const std::vector<i64>& words, u64 address, u32 size) {
+    if (words.size() < svd_words(size) || words[0] < 0) return -1;
+    if (size > 32) return words[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(words[0]) | static_cast<u64>(words[1]) << 32);
+    return size < 32 ? (words[0] >> ((address & 3) * 8)) & ((i64{1} << size) - 1) : words[0];
+}
+
 u64 svd_field_value(const SvdField& f, u64 reg) { return f.width >= 64 ? reg >> f.lsb : (reg >> f.lsb) & ((u64{1} << f.width) - 1); }
 
 std::string svd_value_name(const SvdField& f, u64 value) {

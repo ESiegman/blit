@@ -230,6 +230,7 @@ void PacksFeature::taken(const PackJob& j) {
     } else if (!j.svd.empty()) {
         said += "; its SVD: " + j.svd;
     }
+    debug_.chip_packs_changed();
     board_.library_sync(true);  // (read again: the packs' folder with it)
     status_.notify(said);
 }

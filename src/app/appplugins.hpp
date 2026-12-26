@@ -123,7 +123,7 @@ public:
     bool context_mouse_down(const SDL_MouseButtonEvent& b);
     bool context_mouse_motion(const SDL_MouseMotionEvent& m);
     void context_layout(int w, int h, FrameDesc& fd);
-    std::string context_dump() const;  // (tests) "menu WHERE: item | item (keys) | >chosen", or "no menu"
+    std::string context_dump(bool keys = false) const;  // (tests) "menu WHERE: item | >chosen", or "no menu"; with `keys`, "item (its keys)"
     bool context_pick(std::string_view label);  // (tests) the item with that label run, as a click would
     void editor_context(float mx, float my);  // the editor's: at the mouse (as SDL gives it)
     // The plugins' items for a menu (blit.menu.context), those whose `when` says so.

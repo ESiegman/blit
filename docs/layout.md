@@ -35,6 +35,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `tomllines.cpp, tomllines.hpp`: A TOML file read into plain values (1.0: tables, arrays of tables, dotted keys, the four kinds of string, inline tables, arrays over several lines), each wit...
 - `uri.cpp, uri.hpp`: Addresses: %XX written and read, a file's path as a file:// address and back, and a web address found where it is written in a text.
 - `utf16.hpp`: UTF-16 text read into UTF-8
+- `utf16units.hpp`: Columns of UTF-8 text in UTF-16's units, as DAP and the language servers count them.
 - `utf8.hpp`: UTF-8 decoded and written, and Unicode as the layout needs it
 - `wakepipe.hpp`: What ends a thread's wait in poll() from another thread
 - `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
@@ -873,6 +874,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `profwrite.cpp, profwrite.hpp`: A profile (profile.hpp) written for other viewers ("Export the profile…")
+- `programlook.cpp, programlook.hpp`: A program, a core file or a project's folder looked at before a debugger is started on it
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `propcase.cpp, propcase.hpp`: A property-based test's failing case
@@ -888,6 +890,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyrun.cpp, pyrun.hpp`: A Python program watched from inside as it runs, by a runner of blit's own (pyrun/blit_pyrun.py, run by the project's Python in the program's place)
+- `pysite.hpp`: The end of each sitecustomize.py blit writes and puts first on a Python's path (its plots' hooks, "Stop at the first NaN")
 - `pyvalue.hpp`: Python that writes a value as a table and a program's names as a list, each as CSV
 - `queuemeasure.cpp, queuemeasure.hpp`: A run set beside a model of queues (queuemodel.hpp)
 - `queuemodel.cpp, queuemodel.hpp`: A system of queues: sources, and stages with a rate and a buffer, as text (a .queues file, or a ```queues fence in Markdown).

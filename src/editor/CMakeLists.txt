@@ -150,6 +150,7 @@ target_sources(blit PRIVATE
   covdb.cpp
   covlines.cpp
   coredumps.cpp
+  programlook.cpp
   corereg.cpp
   countergroups.cpp
   coz.cpp
