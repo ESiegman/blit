@@ -1,6 +1,5 @@
 #include "simlink.hpp"
 
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -12,6 +11,7 @@
 
 #include "loopback.hpp"
 #include "process.hpp"
+#include "sockets.hpp"
 
 namespace blit {
 
@@ -30,9 +30,9 @@ bool SimLink::dial_unix(const std::string& path, int ms, const std::function<boo
     for (const i64 until = process_now_ms() + ms;;) {
         const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd < 0) return false;
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        socket_own(fd);
         if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0) {
-            ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+            fd_nonblocking(fd);
             fd_ = fd;
             return true;
         }
@@ -57,22 +57,10 @@ bool SimLink::dial_port(u16 port, int ms, const std::function<bool()>& alive) {
     }
 }
 
-namespace {
-
-ssize_t put(int fd, std::string_view bytes) {
-#ifdef MSG_NOSIGNAL
-    return ::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL);
-#else
-    return ::send(fd, bytes.data(), bytes.size(), 0);  // (main ignores SIGPIPE)
-#endif
-}
-
-}  // namespace
-
 bool SimLink::send(std::string_view bytes) {
     while (!bytes.empty()) {
         if (fd_ < 0) return false;
-        const ssize_t n = put(fd_, bytes);
+        const ssize_t n = ::send(fd_, bytes.data(), bytes.size(), kSendFlags);
         if (n > 0) {
             bytes.remove_prefix(static_cast<size_t>(n));
             continue;
@@ -92,7 +80,7 @@ void SimLink::post(std::string_view bytes) {
 
 void SimLink::flush() {
     while (fd_ >= 0 && !out_.empty()) {
-        const ssize_t n = put(fd_, out_);
+        const ssize_t n = ::send(fd_, out_.data(), out_.size(), kSendFlags);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return;
         out_.erase(0, static_cast<size_t>(n));

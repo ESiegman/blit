@@ -504,7 +504,7 @@ struct TestsFeature::TestUi {
     struct CovReport {
         std::string path, dir;
         bool python = false;
-        char kind = 'j';  // what it is: 'j' gcov's JSON, 'p' coverage.py's, 'l' lcov (llvm-cov's), 't' gcov's text (LLVM's gcov), 'c' Cobertura's (a runner's: MATLAB's)
+        CoverageKind kind = CoverageKind::kGcovJson;  // (lcov: llvm-cov's; gcov's text: LLVM's gcov; Cobertura's: a runner's, MATLAB's)
     };
     std::vector<CovReport> cov_reports;
     // The run's reports as parsed on the worker that read them (each JUnit
@@ -1402,8 +1402,8 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
                     objects += (objects.empty() ? " " : " -object ") + here(u.tests[i].command[0]);
             const std::string lcov = report(), text = report();
             u.reports.pop_back(), u.reports.pop_back();
-            u.cov_reports.push_back({lcov, d, false, 'l'});
-            u.cov_reports.push_back({text, d, false, 't'});
+            u.cov_reports.push_back({lcov, d, false, CoverageKind::kLcov});
+            u.cov_reports.push_back({text, d, false, CoverageKind::kGcovText});
             const std::string tool = "$(command -v llvm-%s || xcrun -f llvm-%s 2>/dev/null || echo llvm-%s)";
             auto named = [&](const char* t) {
                 std::string x = tool;
@@ -1418,7 +1418,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (!gcov.empty()) {
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, d, false, 'j'});
+            u.cov_reports.push_back({out, d, false, CoverageKind::kGcovJson});
             // (Arch's gcc15 has g++-15 but its gcov only in GCC's own folder, which -print-prog-name knows.)
             const std::string run = compiler.empty() ? sh_word(gcov) : "\"$(command -v " + sh_word(gcov) + " || " + sh_word(compiler) + " -print-prog-name=gcov)\"";
             // (LLVM's gcov, Apple's, has no JSON: which it is, kept beside the report to say so.)
@@ -1481,7 +1481,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             parts.push_back(env + live + cov + (u.unittest ? " run -m blit_unittest" : " run -m pytest -q" + plugin) + " --junitxml=" + here(report()) + (all ? "" : ids));
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, u.root, true, 'p'});
+            u.cov_reports.push_back({out, u.root, true, CoverageKind::kCoveragePy});
             helper(env + cov + " json -q -o " + here(out));  // (in the run configuration's environment too)
         } else {
             parts.push_back(env + live + u.pytest() + " -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
@@ -1522,7 +1522,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (coverage && !r->cover.empty()) {
             cobertura = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({cobertura, d, false, 'c'});
+            u.cov_reports.push_back({cobertura, d, false, CoverageKind::kCobertura});
             helper("rm -f " + here(cobertura));
         }
         const std::string runner = r->adapter ? r->adapter->run(cases, chosen.empty(), on_host(out)) : test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
@@ -1567,7 +1567,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             if (!coverage) return;
             const std::string lcov = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({lcov, d, false, 'l'});
+            u.cov_reports.push_back({lcov, d, false, CoverageKind::kLcov});
             helper("{ mv " + here(cov) + "/lcov.info " + here(lcov) + " 2>/dev/null; rm -rf " + here(cov) + "; }");
         };
         // (All of them: no file named, so that a new one is run too.)
@@ -1871,7 +1871,7 @@ void TestsFeature::ended(u64 doc) {
     for (const auto& [r, of] : u.reports) paths.push_back({r, 512u << 20, std::ranges::find(u.keep, r) == u.keep.end()});
     for (const TestUi::CovReport& r : u.cov_reports) paths.push_back({r.path, 256u << 20});
     for (const TestUi::CovReport& r : u.cov_reports)  // (beside gcov's: which gcov it was, if LLVM's, which cannot be read)
-        if (r.kind == 'j') paths.push_back({r.path + ".llvm", 4096});
+        if (r.kind == CoverageKind::kGcovJson) paths.push_back({r.path + ".llvm", 4096});
     if (!u.fixture_file.empty()) paths.push_back({u.fixture_file, 64u << 20});
     if (!u.hypo_file.empty()) paths.push_back({u.hypo_file, 256u << 20, false});  // (last: Hypothesis's, kept)
     // (A program that says how to replay its failing cases once, as it ends:
@@ -1884,7 +1884,7 @@ void TestsFeature::ended(u64 doc) {
     // (Read and parsed on a worker, a coverage report of hundreds of MB
     // with them: the window waits for none of it. What is parsed there is
     // taken in by test_take_run, on the main thread.)
-    std::vector<std::pair<char, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
+    std::vector<std::pair<CoverageKind, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
     for (const TestUi::CovReport& r : u.cov_reports) covs.emplace_back(r.kind, on_host(r.dir));
     const size_t nreports = u.reports.size();
     std::vector<bool> own;  // (which of them are a language's own runner's, in its own form)
@@ -1903,13 +1903,8 @@ void TestsFeature::ended(u64 doc) {
             parsed->junit.push_back(own[i] ? std::vector<TestOutcome>{} : readers[i] ? readers[i]->report(texts[i]) : parse_junit(texts[i]));
         }
         for (size_t i = 0; i < covs.size() && nreports + i < texts.size(); ++i) {
-            const std::string& text = texts[nreports + i];
             const auto& [kind, dir] = covs[i];
-            parsed->coverage.push_back(text.empty() ? std::vector<std::pair<std::string, FileCoverage>>{}
-                                       : kind == 'p' ? parse_coverage_py(text, dir) : kind == 'l' ? parse_lcov(text, dir)
-                                       : kind == 'c' ? parse_cobertura(text, dir)
-                                       : kind == 't' ? parse_gcov_text(text, dir)
-                                                     : parse_gcov_json(text, dir));
+            parsed->coverage.push_back(parse_coverage(kind, texts[nreports + i], dir));
         }
         if (observed && !texts.empty()) {  // (the last)
             parsed->hypo = parse_hypothesis_observed(texts.back(), since);
@@ -1996,7 +1991,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     std::string uncollected;  // (the first module pytest could not collect, and why: the run stopped there)
     u32 more = 0;
     size_t k = 0;
-    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind));
+    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, CoverageKind::kGcovJson, &TestUi::CovReport::kind));
     const std::shared_ptr<TestUi::Parsed> parsed = std::exchange(u.parsed, nullptr);
     OutcomeNames by_name(u.tests);
     std::vector<BuildProblem> js_problems;
@@ -2159,21 +2154,16 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         size_t hit = 0, all = 0;
         std::string llvm;  // (a gcov that is LLVM's, which cannot be read: its version)
         const bool python = std::ranges::all_of(u.cov_reports, &TestUi::CovReport::python);  // (coverage.py's alone: what to ask of the Python)
-        const bool cobertura = std::ranges::all_of(u.cov_reports, [](const TestUi::CovReport& r) { return r.kind == 'c'; });  // (a runner's alone: MATLAB's)
+        const bool cobertura = std::ranges::all_of(u.cov_reports, [](const TestUi::CovReport& r) { return r.kind == CoverageKind::kCobertura; });  // (a runner's alone: MATLAB's)
         for (size_t ci = 0; ci < u.cov_reports.size(); ++ci) {
             const TestUi::CovReport& r = u.cov_reports[ci];
             const std::string& text = texts[k++];
             if (!text.empty())
-                for (auto& [whole, c] : parsed && ci < parsed->coverage.size() ? std::move(parsed->coverage[ci])
-                                        : r.kind == 'p'                       ? parse_coverage_py(text, on_host(r.dir))
-                                        : r.kind == 'l'                       ? parse_lcov(text, on_host(r.dir))
-                                        : r.kind == 'c'                       ? parse_cobertura(text, on_host(r.dir))
-                                        : r.kind == 't'                       ? parse_gcov_text(text, on_host(r.dir))
-                                                                              : parse_gcov_json(text, on_host(r.dir))) {
+                for (auto& [whole, c] : parsed && ci < parsed->coverage.size() ? std::move(parsed->coverage[ci]) : parse_coverage(r.kind, text, on_host(r.dir))) {
                     std::string path = remote && whole.starts_with('/') ? remote_path(host, whole) : whole;  // (another machine's: its paths there)
                     // (MATLAB's: its source as the system resolves it, a Mac's /tmp as /private/tmp; and
                     // its test files too, which it counts as code none of whose lines ran.)
-                    if (r.kind == 'c') {
+                    if (r.kind == CoverageKind::kCobertura) {
                         if (!path.starts_with(u.root + "/") && path.starts_with("/private" + u.root + "/")) path.erase(0, 8);
                         const std::string base = path.substr(path.rfind('/') + 1);
                         if (base.starts_with("test") || base.ends_with("Test.m") || base.ends_with("_test.m")) continue;
@@ -2185,7 +2175,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         }
         for (const auto& [path, c] : u.coverage) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
         for (const TestUi::CovReport& r : u.cov_reports)
-            if (r.kind == 'j')
+            if (r.kind == CoverageKind::kGcovJson)
                 if (const std::string& v = texts[k++]; !v.empty()) llvm = v;
         u.cov_reports.clear();
         std::ranges::sort(u.cov_files);

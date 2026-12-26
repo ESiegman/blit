@@ -2130,7 +2130,6 @@ struct App::Lent final : AppCore {
     void right_toggle(int tool) override { app.right_toggle(tool); }
     bool right_hover(int px, int py) override { return app.right_hover(px, py); }
     bool right_mouse_down(int px, int py, int clicks) override { return app.right_mouse_down(px, py, clicks); }
-    bool lab_scanned() override { return app.lab_scanned(); }
     std::vector<TargetChoice> lab_choices() override { return app.lab_choices(); }
     size_t lab_selected() override { return app.lab_selected(); }
     void lab_select(size_t i) override { app.lab_select(i); }

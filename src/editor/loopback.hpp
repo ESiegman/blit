@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "common.hpp"
+#include "wakepipe.hpp"
 
 namespace blit {
 
@@ -100,13 +101,12 @@ public:
 
 private:
     void run(std::stop_token stop);
-    void poke();
     bool flush();  // (the link's thread: what waits written; false when the link failed)
     void drop(const std::string& why);
 
     Options o_;
     Events e_;
-    int wake_r_ = -1, wake_w_ = -1;
+    WakePipe wake_;
     int listen_fd_ = -1;
     std::atomic<u16> port_{0};
     std::atomic<bool> open_{false};

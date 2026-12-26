@@ -3,8 +3,8 @@
 // .blit/local.lua without running them as blit's scripts are: in a Lua of
 // their own with only the base, string, table and math libraries, a few
 // million instructions and a few megabytes at most. What the text assigns
-// to blit.opt (flattened as luaapi.cpp's opt_put does, a table of fields to
-// key.sub) is recorded; every other blit.* is a stub that does nothing.
+// to blit.opt (by the walk blit's own scripts are read by, luavalues.hpp's
+// opt_each: a table of fields to key.sub) is recorded; every other blit.* is a stub that does nothing.
 // Only the settings under lsp. are kept: a folder added beside the first
 // in a session (App's folder_lsp_servers, applsp.cpp) uses them for its
 // own files.

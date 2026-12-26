@@ -1,11 +1,6 @@
 // A service waited for until it answers (servicewait.hpp).
 #include "servicewait.hpp"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -17,6 +12,7 @@
 #include "engine.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "sockets.hpp"
 #include "threadstart.hpp"
 
 namespace blit {
@@ -27,20 +23,11 @@ constexpr int kEveryMs = 150;       // how often it is asked
 constexpr int kEverySlowMs = 1000;  // and once it has been a while
 constexpr u32 kAskMs = 5000;        // the longest one question takes
 
-bool connects(int family, const sockaddr* to, socklen_t len, int ms) {
-    const int fd = ::socket(family, SOCK_STREAM, 0);
-    if (fd < 0) return false;
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    ::fcntl(fd, F_SETFL, O_NONBLOCK);
-    bool ok = ::connect(fd, to, len) == 0;
-    if (!ok && errno == EINPROGRESS) {
-        pollfd p{fd, POLLOUT, 0};
-        int why = 0;
-        socklen_t n = sizeof why;
-        ok = ::poll(&p, 1, ms) == 1 && ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &why, &n) == 0 && why == 0;
-    }
-    ::close(fd);
-    return ok;
+bool connects(const char* host, int port, int ms) {
+    NetFail fail;
+    const int fd = net_connect(host, port, ms, net_wait({}), &fail);
+    if (fd >= 0) ::close(fd);
+    return fd >= 0;
 }
 
 // On another machine: with what it has (netcat, bash, else curl, which
@@ -55,16 +42,7 @@ std::string port_question(int port) {
 
 bool port_answers(int port, int ms) {
     if (port <= 0 || port > 65535) return false;
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(static_cast<u16>(port));
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (connects(AF_INET, reinterpret_cast<const sockaddr*>(&a), sizeof a, ms)) return true;
-    sockaddr_in6 b{};
-    b.sin6_family = AF_INET6;
-    b.sin6_port = htons(static_cast<u16>(port));
-    b.sin6_addr = in6addr_loopback;
-    return connects(AF_INET6, reinterpret_cast<const sockaddr*>(&b), sizeof b, ms);
+    return connects("127.0.0.1", port, ms) || connects("::1", port, ms);
 }
 
 struct ServiceWait::Shared {

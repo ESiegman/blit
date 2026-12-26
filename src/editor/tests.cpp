@@ -937,18 +937,36 @@ std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_vi
     return out;
 }
 
-std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind) {
+CoverageKind coverage_kind(std::string_view text) {
+    const auto has = [](std::string_view in, std::string_view what) { return in.find(what) != std::string_view::npos; };
     const size_t first = text.find_first_not_of(" \t\r\n");
     const std::string_view t = first == std::string_view::npos ? std::string_view() : text.substr(first);
-    if (t.starts_with("TN:") || t.starts_with("SF:")) return *kind = "lcov", parse_lcov(text, dir);
     if (t.starts_with('{')) {
-        if (t.find("\"gcc_version\"") != std::string_view::npos || t.find("\"format_version\"") != std::string_view::npos) return *kind = "gcov's JSON", parse_gcov_json(text, dir);
-        if (t.find("\"executed_lines\"") != std::string_view::npos) return *kind = "coverage.py's JSON", parse_coverage_py(text, dir);
+        if (has(t, "\"gcc_version\"") || has(t, "\"format_version\"")) return CoverageKind::kGcovJson;
+        return has(t, "\"executed_lines\"") ? CoverageKind::kCoveragePy : CoverageKind::kNone;
     }
-    if (t.starts_with('<') && t.find("<coverage") != std::string_view::npos && t.find("<class ") != std::string_view::npos) return *kind = "Cobertura", parse_cobertura(text, dir);
-    if (t.find(":    0:Source:") != std::string_view::npos || t.find(":0:Source:") != std::string_view::npos) return *kind = "gcov's text", parse_gcov_text(text, dir);
-    *kind = {};
+    if (t.starts_with('<')) return has(t, "<coverage") && has(t, "<class ") ? CoverageKind::kCobertura : CoverageKind::kNone;
+    if (has(t, ":    0:Source:") || has(t, ":0:Source:")) return CoverageKind::kGcovText;
+    return t.starts_with("TN:") || t.starts_with("SF:") || has(t, "\nSF:") ? CoverageKind::kLcov : CoverageKind::kNone;
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage(CoverageKind kind, std::string_view text, const std::string& dir) {
+    switch (kind) {
+        case CoverageKind::kLcov: return parse_lcov(text, dir);
+        case CoverageKind::kGcovJson: return parse_gcov_json(text, dir);
+        case CoverageKind::kGcovText: return parse_gcov_text(text, dir);
+        case CoverageKind::kCoveragePy: return parse_coverage_py(text, dir);
+        case CoverageKind::kCobertura: return parse_cobertura(text, dir);
+        case CoverageKind::kNone: break;
+    }
     return {};
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind) {
+    constexpr const char* kNames[] = {"", "lcov", "gcov's JSON", "gcov's text", "coverage.py's JSON", "Cobertura"};  // (as CoverageKind has them)
+    const CoverageKind k = coverage_kind(text);
+    *kind = kNames[static_cast<size_t>(k)];
+    return parse_coverage(k, text, dir);
 }
 
 std::vector<TestCase> parse_framework_list(std::string_view framework, std::string_view text, const std::string& group, const std::string& dir, const std::string& program,
