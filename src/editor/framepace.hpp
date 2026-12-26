@@ -108,6 +108,7 @@ private:
     u64 said_ns_ = 0, slowest_ns_ = 0;  // the display's, as the system gave them
     u64 period_ns_ = 0;                 // and as measured
     u64 link_at_ns_ = 0, link_ns_ = 0;  // the last refresh told of, and its length
+    u32 odd_ = 0;                       // the ticks in a row that lay off the refreshes
     bool variable_ = false, queued_ = false, held_ = false, measured_ = false;
     Motion motion_ = Motion::kNone;
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace blit {
 
@@ -39,12 +40,22 @@ void FramePacer::display(u64 fastest_ns, u64 slowest_ns) {
 
 void FramePacer::refresh(u64 at_ns, u64 period_ns) {
     if (!at_ns || !period_ns) return;
+    // The first ticks can lie some milliseconds off the refreshes that frames
+    // are shown at: moved to the nearest of those where one is known...
+    const u64 far = variable_ ? 100'000'000 : 5'000'000'000;
+    const auto whole = [&](u64 from) { return static_cast<u64>(static_cast<i64>(from) + std::llround(static_cast<double>(since(at_ns, from)) / static_cast<double>(period_ns)) * static_cast<i64>(period_ns)); };
+    if (pace_try() & 32 && last_shown_ns_ && last_shown_ns_ < at_ns + kLinkFreshNs && since(at_ns, last_shown_ns_) < static_cast<i64>(far)) {
+        at_ns = whole(last_shown_ns_);
+        odd_ = 0;
+    } else if (pace_try() & 128 && link_at_ns_ && link_ns_ == period_ns && since(at_ns, link_at_ns_) < static_cast<i64>(kLinkFreshNs)) {
+        // ... and else one that does not follow from the last is passed over,
+        // unless the next ones agree with it.
+        const u64 on = whole(link_at_ns_);
+        if (static_cast<u64>(std::llabs(since(at_ns, on))) > period_ns / 16 && ++odd_ < 4) at_ns = on;
+        else odd_ = 0;
+    }
     link_at_ns_ = at_ns;
     link_ns_ = period_ns;
-    // (The first ticks can lie some milliseconds off the refreshes that
-    // frames are shown at: moved to the nearest of those.)
-    if (pace_try() & 32 && last_shown_ns_ && last_shown_ns_ < at_ns + 100'000'000 && at_ns < last_shown_ns_ + 5'000'000'000)
-        link_at_ns_ = static_cast<u64>(static_cast<i64>(last_shown_ns_) + std::llround(static_cast<double>(since(at_ns, last_shown_ns_)) / static_cast<double>(period_ns)) * static_cast<i64>(period_ns));
 }
 
 void FramePacer::motion(Motion m) {
