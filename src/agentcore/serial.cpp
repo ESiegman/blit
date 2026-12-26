@@ -165,6 +165,7 @@ SerialPortId serial_identify(const std::string& path) {
     id.path = path;
     return id;
 }
+bool serial_learn(SerialPortId*) { return true; }  // (none is opened, so there is nothing to ask for again)
 std::string serial_locate(const SerialPortId&, std::string* why) { return none_here(why), std::string(); }
 std::string serial_device(const std::string& path) { return path; }
 std::string serial_by_id(const std::string&) { return {}; }
