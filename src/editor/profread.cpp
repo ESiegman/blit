@@ -24,6 +24,7 @@
 #include "pyrun.hpp"
 #include "ninjalog.hpp"
 #include "profile.hpp"
+#include "framename.hpp"
 #include "proton.hpp"
 #include "remote.hpp"
 #include "build.hpp"
@@ -47,7 +48,7 @@ Profile::Frame frame_of(std::string_view s) {
     Profile::Frame f;
     f.name = s;
     if (s.ends_with(')')) {
-        const size_t open = s.rfind(" (");
+        const size_t open = frame_place_open(s);
         const size_t colon = s.rfind(':');
         if (open != std::string_view::npos && colon != std::string_view::npos && colon > open) {
             const std::string_view digits = s.substr(colon + 1, s.size() - colon - 2);
@@ -582,7 +583,7 @@ bool parse_massif(std::string_view text, Profile* out, std::string* why, std::st
         }
         f.name = d;
         if (d.ends_with(')')) {
-            const size_t open = d.rfind(" (");
+            const size_t open = frame_place_open(d);
             if (open != std::string_view::npos) {
                 const std::string_view in = d.substr(open + 2, d.size() - open - 3);
                 f.name = d.substr(0, open);

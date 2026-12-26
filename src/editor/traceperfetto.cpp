@@ -147,7 +147,9 @@ private:
         if (!defaults.empty()) read_defaults(s, defaults);
         if (!interned.empty()) read_interned(s, interned);
         if (!desc.empty()) read_desc(desc);
-        if (event.empty()) return;
+        // (A packet that says only a clock's snapshot sets the clocks; any
+        // other moves its sequence's incremental one on, an event in it or not.)
+        if (event.empty() && !snapshot.empty()) return;
         if (!clock) clock = s.default_clock;
         u64 t = ts;
         if (has_ts && clock) {  // an incremental clock's delta, or another clock's time in its units
@@ -158,7 +160,7 @@ private:
                 t = c.snapped ? c.ref + (own - c.snap) * c.mult : own * c.mult;
             }
         }
-        read_event(s, event, t);
+        if (!event.empty()) read_event(s, event, t);
     }
 
     void read_snapshot(Seq& s, std::string_view b) {
@@ -368,10 +370,22 @@ private:
 
 bool looks_like_perfetto(std::string_view head) {
     // A Trace's first field: packet (1), length-delimited: 0x0a, then a varint length, then a TracePacket's first key.
-    if (head.size() < 3 || static_cast<u8>(head[0]) != 0x0a) return false;
-    WireReader r(head.substr(0, std::min<size_t>(head.size(), 4096)));
-    WireField f;
-    return r.next(&f) && f.num == 1 && f.wire == 2;
+    // (The packet itself may be longer than the head is.)
+    if (head.empty() || static_cast<u8>(head[0]) != 0x0a) return false;
+    size_t at = 1;
+    const auto varint = [&](u64* v) {
+        *v = 0;
+        for (int shift = 0; at < head.size() && shift < 64; shift += 7) {
+            const u8 c = static_cast<u8>(head[at++]);
+            *v |= static_cast<u64>(c & 0x7f) << shift;
+            if (c < 0x80) return true;
+        }
+        return false;
+    };
+    u64 size = 0, key = 0;
+    if (!varint(&size) || size < 2 || !varint(&key)) return false;
+    const u64 wire = key & 7;
+    return key >> 3 && (wire == 0 || wire == 1 || wire == 2 || wire == 5);
 }
 
 bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
@@ -442,20 +456,29 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
         else if (cat.find("marker") != std::string::npos) ++about->markers;
         else ++spans;
     };
-    u64 seen = 0;
+    const auto close = [&](u64 of, const Ev& b, u64 t1, const std::string& name, const char* more) {
+        std::string said = b.cat;
+        for (const std::string& s : {b.args, std::string(more)})
+            if (!s.empty()) said += (said.empty() ? "" : " \xC2\xB7 ") + s;
+        out->span(track(of), b.t, std::max(b.t, t1), name, b.flow ? (1ull << 61) | (b.flow & ((1ull << 61) - 1)) : 0, std::move(said));
+        out->span_of(b.cat, b.place);
+        count(b.cat);
+    };
+    u64 seen = 0, last = 0;
     for (const Ev& e : p.events) {
+        last = std::max(last, e.t);
         if (++seen % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         switch (e.type) {
             case 1: open[e.track].push_back(&e); break;
             case 2: {
                 auto& st = open[e.track];
-                if (st.empty()) break;
+                if (st.empty()) {
+                    ++about->skipped;  // (an end with no begin)
+                    break;
+                }
                 const Ev& b = *st.back();
                 st.pop_back();
-                out->span(track(e.track), b.t, std::max(b.t, e.t), b.name.empty() ? e.name : b.name, b.flow ? (1ull << 61) | (b.flow & ((1ull << 61) - 1)) : 0,
-                          (b.cat.empty() ? std::string() : b.cat + (b.args.empty() ? "" : " \xC2\xB7 ")) + b.args);
-                out->span_of(b.cat, b.place);
-                count(b.cat);
+                close(e.track, b, e.t, b.name.empty() ? e.name : b.name, "");
                 break;
             }
             case 3: out->instant(track(e.track), e.t, e.name); break;
@@ -463,6 +486,9 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
             default: break;
         }
     }
+    // (Begun and never ended, a program's that hung or was killed: to the trace's end.)
+    for (const auto& [of, st] : open)
+        for (const Ev* b : st) close(of, *b, last, b->name, kNeverEnded);
     about->spans = spans;
     if (!out->finish(stop)) return *why = "Stopped", false;
     if (p.events.empty()) return *why = p.zstd ? "its packets are zstd-compressed, which blit doesn't read" : "no track events in it", false;
