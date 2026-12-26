@@ -216,7 +216,7 @@ def test_what_comes_and_goes(t):
         got = sent()
         t.check("stopped: the rest is not sent, and the port goes on", (len(got) < size // 2, got.endswith(b"Y"), "Stopped sending the file: " in said, "%d bytes of it not sent" % (size - len(got) + 1) in said), (True, True, True, True))
         t.check("with none being sent: said", "No file is being sent to the port" in run(t, dev, o + ";command:Stop sending the file to the serial port;toastdump"), True)
-        run(t, dev, o + ";fake:say \\e[6n")
+        run(t, dev, o + ";fake:say \\e[6n", lambda: dev.heard("033 [ 1 ; 1 R"))  # (answered while blit runs: told to quit first, it may never read it)
         t.check("the Term's answers go back to the device (where the cursor is: ESP-IDF's console asks)", dev.heard("033 [ 1 ; 1 R"), "033 [ 1 ; 1 R")
     finally:
         dev.stop()

@@ -325,7 +325,10 @@ def test_an_error(t):
 
 
 def test_interrupt_and_restart(t):
-    p = setup(t, "```python\nimport time\nx = 1\nprint('on', flush=True)\ntime.sleep(60)\n```\n\n```python\nprint(x)\n```\n\n```sh\necho s; sleep 60\n```\n\n```r\nsay(1)\nsleep(60)\n```\n")
+    # (The shell's program says itself that it is there. A Ctrl+C between the
+    # shell's fork and the program's start is lost, in any terminal: the
+    # program has not begun, and the shell waits for it.)
+    p = setup(t, "```python\nimport time\nx = 1\nprint('on', flush=True)\ntime.sleep(60)\n```\n\n```python\nprint(x)\n```\n\n```sh\nsh -c 'echo s; exec sleep 60'\n```\n\n```r\nsay(1)\nsleep(60)\n```\n")
     env = jupyter(t)
     for what, line, said in (("Python", 2, "KeyboardInterrupt"), ("the shell", 13, "s"), ("Jupyter", 17, "interrupted")):
         out = run(t, "%s;command:Run the cell and stay;noterunwait:started;command:Interrupt the kernel;" % at(line) + DUMP.replace(";save", "") + ";noterundump:marks", p, env=env, timeout=50)

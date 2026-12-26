@@ -13,6 +13,7 @@
 #
 # Python 3.8 and later, with the interpreter lock or built without it.
 import builtins
+import collections
 import gc
 import json
 import os
@@ -395,13 +396,18 @@ class Guess:
 
 
 class Watch:
-    """The sampler: a thread of its own that looks at the others."""
+    """The sampler: a thread of its own that looks at the others. The
+    interpreter lock can keep it from looking for longer than a thread runs,
+    so each thread says itself when it begins and ends, and what it ran."""
 
     EVERY = 0.01
 
     def __init__(self):
         self.host, self.guess, self.frames = Host(), Guess(), Frames()
+        # (Threads by their ident and their number together: an ident is
+        # given to another thread once its own has ended.)
         self.last, self.threads, self.stacks, self.samples = {}, {}, {}, []
+        self.here, self.news = {}, collections.deque()
         self.holders, self.over, self.done = {}, False, threading.Lock()
         self.known = gil_on()
         self.missed = 0
@@ -415,12 +421,60 @@ class Watch:
         me = threading.current_thread()
         cpu = self.host.cpu(me.ident, me.native_id) if self.host.clock else (0, 0)
         if cpu:
-            self.last[me.ident] = (self.t0, cpu[0], cpu[1], me.native_id)
+            self.last[(me.ident, me.native_id)] = (self.t0, cpu[0], cpu[1])
+            self.thread((me.ident, me.native_id), me.name)
+        self.say_ends()
         _thread.start_new_thread(self.loop, ())
+
+    def say_ends(self):
+        """Each thread that `threading` starts from now on said as it begins
+        and as it ends, by itself."""
+        inner, here = threading.Thread._bootstrap_inner, os.getpid()
+        ran = time.thread_time_ns if self.host.clock else lambda: 0
+
+        def said(thread):
+            if self.over or os.getpid() != here:  # (nobody hears it: a forked copy has no sampler)
+                return inner(thread)
+            ident, tid = threading.get_ident(), threading.get_native_id()
+            self.here[ident] = (thread, tid)
+            self.news.append((True, (ident, tid), thread.name, time.monotonic_ns(), ran()))
+            try:
+                inner(thread)
+            finally:
+                self.news.append((False, (ident, tid), thread.name, time.monotonic_ns(), ran()))
+                self.here.pop(ident, None)
+
+        threading.Thread._bootstrap_inner = said
+
+    def hear(self):
+        """What the threads have said since the last look."""
+        while self.news:
+            begins, key, name, now, ran = self.news.popleft()
+            if begins:
+                self.last[key] = (now, ran, 0)
+                self.thread(key, name)
+                continue
+            was = self.last.pop(key, None)
+            if was:  # (since it was last looked at: what it waited for in that time, nobody saw)
+                self.thread(key, name)["run"] += max(0, min(now - was[0], ran - was[1]))
+            self.host.gone(key[1])
+
+    def known_start(self, frame):
+        """Whether `threading` started the thread of this frame, or this
+        runner did (Host.learn's, as it ends)."""
+        while frame.f_back is not None:
+            frame = frame.f_back
+        return frame.f_code is threading.Thread._bootstrap.__code__ or frame.f_code.co_filename == HERE
+
+    def thread(self, key, name):
+        th = self.threads.setdefault(key, {"name": name, "run": 0, "core": 0, "gil": 0, "lock": 0, "call": 0})
+        th["name"] = name
+        return th
 
     def stop(self):
         self.over = True
         self.done.acquire()
+        self.hear()
         self.seconds = (time.monotonic_ns() - self.t0) * 1e-9
 
     def loop(self):
@@ -439,24 +493,27 @@ class Watch:
 
     def look(self, me, now):
         host = self.host
-        named = {t.ident: t for t in list(threading._active.values())}
+        self.hear()
+        named = {t.ident: (t, getattr(t, "native_id", None)) for t in list(threading._active.values())}
+        named.update(self.here.copy())
         # First what each is blocked in, and its CPU time, all at one moment.
         seen, ran = [], (0, None)
-        frames = sys._current_frames()
+        frames, alive = sys._current_frames(), set()
         for ident, frame in frames.items():
             if ident == me:
                 continue
-            t = named.get(ident)
-            tid = getattr(t, "native_id", None)
-            if tid is None:  # (one threading did not start: nothing to ask the system about)
-                self.missed += 1
+            t, tid = named.get(ident, (None, None))
+            if tid is None:  # (one threading did not start: nothing to ask the system about; or one of its on the way in or out)
+                self.missed += not self.known_start(frame)
                 continue
+            key = (ident, tid)
+            alive.add(key)
             cpu = host.cpu(ident, tid) if host.clock else (0, 0)
             if cpu is None:
                 continue
-            was = self.last.get(ident)
-            self.last[ident] = (now, cpu[0], cpu[1], tid)
-            if was is None or was[3] != tid:
+            was = self.last.get(key)
+            self.last[key] = (now, cpu[0], cpu[1])
+            if was is None:
                 continue
             dt = now - was[0]
             ran_ns = max(0, min(dt, cpu[0] - was[1]))
@@ -468,16 +525,17 @@ class Watch:
                 kind = host.blocked(tid) or ("gil" if self.known else "core")
             else:
                 kind = self.guess(frame, ran_ns * 20 > dt)
-            seen.append((ident, t.name, frame, ran_ns, line, rest, kind))
+            seen.append((key, t.name, frame, ran_ns, line, rest, kind))
             if ran_ns > ran[0]:
                 ran = (ran_ns, frame)
-        for ident in [i for i in self.last if i not in frames]:
-            host.gone(self.last.pop(ident)[3])
+        ending = {n[1] for n in self.news.copy()}
+        for key in [k for k in self.last if k not in alive and k not in ending]:
+            host.gone(key[1])
+            del self.last[key]
         # Then where each was.
         waited = 0
-        for ident, name, frame, ran_ns, line, rest, kind in seen:
-            th = self.threads.setdefault(ident, {"name": name, "run": 0, "core": 0, "gil": 0, "lock": 0, "call": 0})
-            th["name"] = name
+        for thread, name, frame, ran_ns, line, rest, kind in seen:
+            th = self.thread(thread, name)
             th["run"] += ran_ns
             th["core"] += line
             if not kind:
@@ -500,7 +558,7 @@ class Watch:
             if not stack:
                 continue
             stack.reverse()
-            key = (ident, kind, tuple(stack))
+            key = (thread, kind, tuple(stack))
             i = self.stacks.get(key)
             if i is None:
                 i = self.stacks[key] = len(self.stacks)
@@ -617,7 +675,7 @@ def waits():
     finally:
         quiet()
         watch.stop()
-    order = {ident: i for i, ident in enumerate(watch.threads)}
+    order = {thread: i for i, thread in enumerate(watch.threads)}
     write({
         "blit_pyrun": "waits",
         "free": free_threaded(), "gil_start": started, "gil_end": gil_on(),
@@ -625,7 +683,7 @@ def waits():
         "switch_ms": sys.getswitchinterval() * 1000,
         "threads": [{k: v for k, v in t.items()} for t in watch.threads.values()],
         "frames": watch.frames.list,
-        "stacks": [[order[ident], kind, list(stack)] for ident, kind, stack in watch.stacks],
+        "stacks": [[order[thread], kind, list(stack)] for thread, kind, stack in watch.stacks],
         "samples": watch.samples,
         "holders": sorted(watch.holders.items(), key=lambda h: -h[1])[:40],
         "modules": extensions.report(),

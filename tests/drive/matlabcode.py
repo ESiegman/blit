@@ -140,8 +140,15 @@ end
     fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
     t.write("bin/matlab-language-server", '#!/bin/sh\nexec "%s" --name m\n' % fake, 0o755)
     on = t.write("on.lua", INIT.replace("lsp.enabled = false", "lsp.enabled = true"))
-    got = run(t, "workdir:%s;frame;lspsettle;diagwait;frame;frame;buildproblemsdump" % t.path("p"), f, env={"BLIT_INIT": on})
+    look = "workdir:%s;frame;lspsettle;diagwait;frame;frame;" % t.path("p")
+    got = run(t, look + "checkcodedump;frame;buildproblemsdump", f, env={"BLIT_INIT": on})
     t.check("a language server's: the growing left to it", ids(got[-1]), both[1:] + own)
+    # (The checker, begun as the file opened, may end only once the server has spoken: that is still what counts.)
+    go = t.path("go")
+    got = run(t, look + "lua:io.open('%s', 'w'):close();checkcodedump;frame;buildproblemsdump" % go, f, env={"BLIT_INIT": on, "FAKE_MLINT_HOLD": go})
+    t.check("the checker's, late: not in the server's place", ("left to the language server" in got[-2], ids(got[-1])), (True, both[1:] + own))
+    got = run(t, look + "command:Check the MATLAB file (checkcode);checkcodedump;frame;buildproblemsdump", f, env={"BLIT_INIT": on})
+    t.check("the checker asked too: each once", sorted(ids(got[-1])), both + own)
 
 
 def test_through_matlab(t):

@@ -22,6 +22,10 @@
 // --no-answer   never answer a command it is asked to run
 // --quiet       send diagnostics when a document opens, but not on changes
 // --pull        send no diagnostics: they are asked for (textDocument/diagnostic)
+// --checks      --pull, and what a build of its own finds is sent by itself, once,
+//               as a document opens ("found BUILD" at each BUILD), and is in no
+//               answer: as rust-analyzer and `cargo check`. The first time it is
+//               asked it gives up, to be asked again (ServerCancelled)
 // --workspace   and the whole project's too (workspace/diagnostic): its folder's
 //               files that are not open
 // --no-prepare  rename without saying first what would be renamed
@@ -205,7 +209,7 @@ bool rename_file = false;
 std::string moves_log;  // --moves
 bool many = false;
 bool unasked = false, no_answer = false;
-bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
+bool quiet = false, pull = false, checks = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool postfix_items = false;
 bool own_words = false;  // (--words: the names in its own document completed too)
@@ -1566,8 +1570,26 @@ void tokens(Value id, Value params, bool delta) {
     reply(id, r);
 }
 
+// What a build of the document found (--checks).
+void publish_build(const std::string& u) {
+    const Document& d = docs[u];
+    std::string m = R"({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":)", items;
+    json::quote(m, u);
+    for (size_t at = d.text.find("BUILD"); at != std::string::npos; at = d.text.find("BUILD", at + 5)) {
+        items += items.empty() ? "{\"range\":" : ",{\"range\":";
+        range_json(items, at, at + 5, d.text);
+        items += R"(,"severity":1,"source":"build","message":"found BUILD"})";
+    }
+    send(m + ",\"version\":" + std::to_string(d.version) + ",\"diagnostics\":[" + items + "]}}");
+}
+
 void pull_document(Value id, Value params) {
     const std::string u(params["textDocument"]["uri"].str());
+    if (static bool gave_up = false; checks && !std::exchange(gave_up, true)) {
+        std::string m = R"({"jsonrpc":"2.0","id":)";
+        json::dump(m, id);
+        return send(m + R"(,"error":{"code":-32802,"message":"server cancelled the request","data":{"retriggerRequest":true}}})");
+    }
     reply(id, R"({"kind":"full","items":)" + diagnostics_of(docs[u].text, u) + "}");
 }
 
@@ -1768,6 +1790,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-answer") no_answer = true;
         else if (a == "--quiet") quiet = true;
         else if (a == "--pull") pull = true;
+        else if (a == "--checks") pull = checks = true;
         else if (a == "--workspace") pull = workspace = true;
         else if (a == "--no-prepare") prepare = false;
         else if (a == "--changes") by_changes = true;
@@ -1948,6 +1971,7 @@ int main(int argc, char** argv) {
                 std::fclose(f);
             }
             publish(u);
+            if (checks) publish_build(u);
         } else if (method == "textDocument/didChange") {
             Document& d = docs[uri];
             d.version = static_cast<long>(params["textDocument"]["version"].integer());

@@ -1069,7 +1069,7 @@ int App::run_bench() {
 //   lspextras[:colours]    print the inlay hints on show in the file in front, and the servers' colours there
 //                          (:colours, with the colour each is drawn in, #rrggbb)
 //   compdump               print the completion list's rows (label and detail), joined by " | "
-//   compwait:TEXT          wait until that list has TEXT in it (10 s at most)
+//   compwait:TEXT          wait until that list has TEXT in it (10 s at most once the servers have nothing to do)
 //   asked                  print the last question a box would have asked (scripted runs answer yes, or Don't Save)
 //   answer:no              what is asked is answered no from here on (answer:yes: back)
 //   offerclick:N           a click on row N (from 0) of the box a change's mark offers
@@ -1113,6 +1113,20 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         std::string_view* was;
         ~Under() { a.run_rest_ = was; }
     } const under{*this, std::exchange(run_rest_, &rest)};
+    // What the language servers bring, waited for: 10 s from when they last
+    // had something to do (a first index or `cargo check` takes as long as
+    // the machine has to spare), a minute at most.
+    const auto servers_bring = [this](const std::function<bool()>& it) {
+        u64 busy = now_ns();
+        bool there = false;
+        settle_until(
+            [&] {
+                if (lsp().lsp_asking() || lsp_->progressing()) busy = now_ns();
+                return (there = it()) || now_ns() - busy > 10'000'000'000ull;
+            },
+            60'000);
+        return there;
+    };
     // An embedded tab's or view's text, by whose it is.
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
@@ -1312,8 +1326,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", lsp().signature_dump(arg == "rows").c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", lsp().completion_dump().c_str());
-        } else if (verb == "compwait") {  // compwait:TEXT, the completion list has TEXT in it (10 s at most)
-            if (!settle_until([&] { return lsp().completion_dump().find(arg) != std::string::npos; }, 10'000))
+        } else if (verb == "compwait") {  // compwait:TEXT, the completion list has TEXT in it (10 s at most once the servers have nothing to do)
+            if (!servers_bring([&] { return lsp().completion_dump().find(arg) != std::string::npos; }))
                 std::fprintf(stderr, "compwait: no \"%s\" in %s\n", arg.c_str(), lsp().completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
@@ -3322,8 +3336,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             valid_usage().wait();
         } else if (verb == "problemsdump") {  // the Run button's words and the Problems tab's rows (> the one picked)
             std::fprintf(stderr, "%s\n", problems_dump().c_str());
-        } else if (verb == "problemswait") {  // problemswait:TEXT, what problemsdump prints has TEXT in it (10 s at most)
-            if (!settle_until([&] { return problems_dump().find(arg) != std::string::npos; }, 10'000))
+        } else if (verb == "problemswait") {  // problemswait:TEXT, what problemsdump prints has TEXT in it (10 s at most once the servers have nothing to do)
+            if (!servers_bring([&] { return problems_dump().find(arg) != std::string::npos; }))
                 std::fprintf(stderr, "problemswait: no \"%s\" in %s\n", arg.c_str(), problems_dump().c_str());
         } else if (verb == "scandump") {  // the build's problems in full after "problems: N", a line each (E or W, path:line:col, [code], message), its notes under it
             term_sync();

@@ -273,7 +273,8 @@ void DocSearchFeature::open(const Box& box, const DocHit& h) {
 }
 
 bool DocSearchFeature::busy() const {
-    return std::ranges::any_of(sources_, [](const Source& s) { return s.reads.busy() || s.asks.busy(); });
+    const NotesIndex* const notes = box_.expired() ? nullptr : notes_.index_there();
+    return (notes && (notes->busy() || notes->asking())) || std::ranges::any_of(sources_, [](const Source& s) { return s.reads.busy() || s.asks.busy(); });
 }
 
 std::string DocSearchFeature::dump() const {
