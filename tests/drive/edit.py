@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+from struct import pack
 
 import drive
 
@@ -139,6 +140,41 @@ def test_enter_without_vim(t):
     t.check("a language chosen for the file: its rules from then on", run(t, "key:End;key:Return;statusclick:Plain;text:python;key:Return;text:if y:;key:Return;text:z", t.path("r.txt")), "x / if y: /     z /  @ 3:6")
 
 
+def test_lines_copied_cut_and_deleted(t):
+    # Nothing selected: Copy and Cut take the cursor's line, which goes back
+    # above the line it is pasted on. "Delete the lines" leaves the clipboard.
+    setup(t)
+    l = t.path("l.txt")
+    t.check("copied, and pasted above the line it is pasted on, the cursor where it was in it",
+            carets(t, "key:Right;key:cmd+c;key:Down;key:Down;key:Right;key:cmd+v;text:_", l), "one / two / one / th_ree / four @ *4:4")
+    t.check("cut", carets(t, "key:Down;key:Right;key:cmd+x", l), "one / three / four @ *2:2")
+    t.check("cut and pasted: the line moved, and one undo each", carets(t, "key:Right;key:cmd+x;key:Down;key:cmd+v;key:cmd+z", l), "two / three / four @ *2:2")
+    t.check("the last line, which has no end: cut with the one before it, pasted as a line", carets(t, "key:Down;key:Down;key:Down;key:cmd+x;key:Up;key:cmd+v", l), "one / four / two / three @ *3:1")
+    t.check("over what is selected: put in its place", carets(t, "key:cmd+c;key:Down;key:shift+End;key:cmd+v", l), "one / one /  / three / four @ *3:1")
+    t.check("what is selected, copied: pasted where the cursor is, as before", carets(t, "key:shift+End;key:cmd+c;key:Down;key:cmd+v", l), "one / twoone / three / four @ *2:7")
+    delete = "command:Delete the lines"
+    t.check("Delete the lines: the cursor's", carets(t, "key:Down;key:Right;" + delete, l), "one / three / four @ *2:2")
+    t.check("those the selection is on", carets(t, "key:Right;key:shift+Down;" + delete, l), "three / four @ *1:2")
+    t.check("the last one, with the line end before it", carets(t, "key:Down;key:Down;key:Down;" + delete, l), "one / two / three @ *3:1")
+    t.check("the only one: an empty file", carets(t, delete, t.write("only.txt", "abc")), " @ *1:1")
+    t.check("at several carets, lines apart, one step to undo", carets(t, "%s;%s;%s" % (BELOW, BELOW, delete), l), "four @ *1:1")
+    t.check("and undone", carets(t, "%s;%s;%s;key:cmd+z" % (BELOW, BELOW, delete), l).split(" @")[0], "one / two / three / four")
+    t.check("the clipboard as it was", carets(t, "key:cmd+c;key:Down;%s;key:cmd+v" % delete, l), "one / one / three / four @ *3:1")
+
+
+def test_text_dropped(t):
+    # Text dragged from another program, as SDL gives it: a line at a time,
+    # then that it is whole. In where it is dropped, as a paste.
+    setup(t)
+    l = t.path("l.txt")
+    t.check("where it was dropped, the cursor after it", carets(t, "frame;droptext:big |3|3", l), "one / two / thbig ree / four @ *3:7")
+    t.check("lines, one step to undo", carets(t, "frame;droptext:A\nB|2|1", l).split(" @")[0], "one / A / Btwo / three / four")
+    t.check("and undone", carets(t, "frame;droptext:A\nB|2|1;key:cmd+z", l).split(" @")[0], "one / two / three / four")
+    t.check("what was selected stays", carets(t, "key:shift+End;frame;droptext:x|2|1", l), "one / xtwo / three / four @ *2:2")
+    t.check("the same text as a line copied whole: in where it was dropped all the same", carets(t, "key:cmd+c;frame;droptext:one|2|2", l).split(" @")[0], "one / tonewo / three / four")
+    t.check("a tab that is not to be typed in: said", any("not one to put text in" in x for x in t.once("command:Show the disk use;diskwait;frame;droptext:x|1|1", l, size="900x500")), True)
+
+
 def test_enter_in_markdown(t):
     # Enter in any Markdown file's list or quote: the next item (its bullet,
     # number or [ ] put in) or the quote's next line, the end of either from
@@ -205,8 +241,8 @@ def test_more_carets_than_one(t):
     each = "%s;%s;key:shift+End;key:cmd+c;key:End;text:-;key:cmd+v" % (BELOW, BELOW)
     t.check("nothing selected at the first caret", carets(t, each, t.write("e1.txt", "\nab\ncd\n")).split("  @")[0], "- / ab-ab / cd-cd /")
     t.check("nor at the last", carets(t, each, t.write("e2.txt", "ab\ncd\n")).split(" @")[0], "ab-ab / cd-cd / -")
-    t.check("nothing selected at any: the clipboard stays as it was",
-            carets(t, "key:shift+End;key:cmd+c;key:Down;%s;key:cmd+c;key:cmd+x;key:Escape;key:cmd+v" % BELOW, t.path("l.txt")).split(" @")[0], "one / twoone / three / four")
+    t.check("nothing selected at any: the line of each, whole, cut", carets(t, "key:Down;key:Right;%s;key:cmd+x" % BELOW, t.path("l.txt")), "one / four @ *2:2")
+    t.check("and pasted at as many carets, each above its line", carets(t, "key:Right;%s;key:cmd+c;key:Down;key:cmd+v" % BELOW, t.path("l.txt")), "one / one / two / two / three / four @ *3:2 5:2")
     # Whole lines copied at each go back whole, one to each caret; pasted
     # elsewhere they are those lines, with no empty ones between.
     whole = "%s;key:shift+Down;key:cmd+c;" % BELOW
@@ -378,6 +414,20 @@ def test_spelling(t):
         t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs")  # (a string's words not checked, as above)
         t.write("curly.md", "It doesn\u2019t matter \u2014 \u201crecieved\u201d\u2026\n")
         t.check("words beside curly quotes checked, a curly apostrophe right", last("frame;spelldump", t.path("curly.md"), env=own), "recieved")
+        # editor.spell_language: German's words, its dictionary in Latin-1, beside English's; changed while blit runs, and one that is missing said in Settings.
+        os.makedirs(t.path("dicts"), exist_ok=True)
+        t.write("dicts/de_DE.aff", "SET ISO8859-1\n")
+        with open(t.path("dicts/de_DE.dic"), "wb") as f:
+            f.write("3\nprüfen\nWerte\ndie\n".encode("latin-1"))
+        t.write("de.md", "Die Werte prüfen, prüffen. Check the recieved text.\n")
+        both = dict(own, BLIT_HUNSPELL_DIRS=t.path("dicts") + ":" + own["BLIT_HUNSPELL_DIRS"])
+        language = lambda l: "lua:blit.opt.editor.spell_language = '%s';frame;spelldump" % l
+        out = t.once("frame;spelldump;%s;%s;%s" % (language("de"), language("en,de"), language("en")), t.path("de.md"), size="1400x600", env=both)
+        t.check("English, German, both, English again", out[-4:], ["Werte recieved", "prüffen Check the recieved text", "prüffen recieved", "Werte recieved"])
+        out = t.once("frame;%s;settingsopen:editor.spell_language;frame;settingsdump" % language("en,nl"), t.path("de.md"), size="1400x600", env=both)
+        late = t.once("frame;settingsopen:editor.spell_language;lua:blit.opt.editor.spell_language = 'en,nl';frame;settle;wait:300;frame;settingsdump", t.path("de.md"), size="1400x600", env=both)
+        t.check("and once it is known, in Settings open already", 'there is no dictionary of "nl"' in re.sub(r"\s+", " ", " ".join(late)), True)
+        t.check("a language with no dictionary: the setting's row says so", 'there is no dictionary of "nl" for Hunspell on this machine' in re.sub(r"\s+", " ", " ".join(out)), True)
         # Two folders with a dictionary: the first one's is used (the system's, before blit's own).
         os.makedirs(t.path("first-dict"), exist_ok=True)
         t.write("first-dict/en_US.aff", "SET UTF-8\n")
@@ -430,10 +480,23 @@ def test_large_files_and_hidden_characters(t):
     inv = t.write("inv.c", "int a;\nint b\u200b = 1; /* \u202e } \u2066 */\n")
     said = [l for l in t.once("frame", inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
     t.check("invisible characters: counted, the first named, bidi said", said[-1:],
-            ['blit: 3 invisible characters, the first a zero width space (U+200B) on line 2 (bidi controls can make code read other than it runs). "Go to the next invisible character" finds them.'])
+            ['blit: 3 invisible characters, the first a zero width space (U+200B) on line 2 (bidi controls can make code read other than it runs). "Go to the next invisible character" finds them, "Remove the invisible characters" takes them out.'])
     out = wr(t, "command:Go to the next invisible character;frame;statusdump;command:Go to the next invisible character;frame;statusdump;vim:G$;command:Go to the next invisible character;frame;statusdump", inv)
     t.check("go to the next: each in turn, then round to the first", [ln_col(l) for l in out[-3:]], ["2:6", "2:15", "2:6"])
     t.check("none: said", t.once("frame;command:Go to the next invisible character", t.write("plain.c", "int a;\n"), size="900x500", env={"BLIT_INIT": t.path("vim.lua")})[-1], "blit: No invisible characters in this file")
+    b = t.blit(inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")})
+    text = lambda: b.last("lsptext")
+    said = lambda: [l for l in b("command:Remove the invisible characters;frame") if l.startswith("blit: ")][-1:]
+    was = text()
+    b("frame;vim:G$;frame")
+    t.check("removed, all of them, and said", said(), ["blit: Removed 3 invisible characters"])
+    t.check("the text without them, the cursor at its place in it", (text(), ln_col(b.last("frame;statusdump"))), ("int a; / int b = 1; /*  }  */ / ", "2:20"))
+    b("text:u;frame")
+    t.check("one step to undo", text(), was)
+    b("text:i\u200b\u200d;key:Escape;frame")
+    t.check("a joiner that counts only once the one before it is gone: gone too", (said(), text()), (["blit: Removed 5 invisible characters"], "int a; / int b = 1; /*  }  */ / "))
+    t.check("none left: said", said(), ["blit: No invisible characters in this file"])
+    b.close()
     mixed = t.write("mixed.txt", "one\r\ntwo\r\nthree\nfour\r\n")
     said = [l for l in t.once("frame", mixed, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
     t.check("mixed line ends: counted", said[-1:], ['blit: Mixed line ends: 3 CRLF, 1 LF. "Make the line ends LF" (or CRLF) makes them one kind.'])
@@ -549,6 +612,13 @@ def test_editorconfig(t):
     t.check("a section of names ({a,b}): tabs", dump("ec/Makefile").split(" ;; ")[0].startswith("tabs 2 "), True)
     t.check("a section with a path (lib/**.c): from the file's folder, any depth", dump("ec/lib/x/d.c").split(" ;; ")[0].startswith("spaces 8 tab 8 "), True)
     t.check("a nearer file's over the root's", dump("ec/sub/p.py").split(" ;; ")[0].startswith("spaces 4 tab 4 "), True)
+    # The line down the text: after the longest line it says, over editor.ruler; "off": none.
+    t.write("wide/.editorconfig", "root = true\n[*.c]\nmax_line_length = 100\n[*.md]\nmax_line_length = off\n")
+    t.write("cc.lua", BASE + "\nblit.opt.editor.ruler = 80\n")
+    for file in ("a.c", "a.md", "a.py"):
+        t.write("wide/" + file, "x\n")
+    ruler = lambda file: " ".join(re.findall(r"ruler \d+", " ".join(t.once("frame;ecdump", t.path("wide/" + file), size="1200x700", env={"BLIT_INIT": t.path("cc.lua")})))) or "none"
+    t.check("max_line_length: the ruler, over the setting; off; not said", [ruler("a.c"), ruler("a.md"), ruler("a.py")], ["ruler 100", "none", "ruler 80"])
     # A width with no indent_style: how wide only. What the text has, or its
     # language wants, still says whether of tabs.
     t.write("w/.editorconfig", "root = true\n[*]\nindent_size = 3\n")
@@ -660,7 +730,13 @@ def test_encodings_kept(t):
     with open(t.path("l1.txt"), "rb") as f:
         t.check("and saved as Latin-1", f.read(), b"caf\xe9s\n")
     out = t.once("frame;command:Change the encoding\u2026;finddump", t.path("l1.txt"), size="1000x600")
-    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 14 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Save as UTF-16 LE without BOM")
+    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 16 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Save as Windows-1252")
+    with open(t.path("w1252.txt"), "wb") as f:
+        f.write(b"\x93caf\xe9\x94 \x80\n")
+    out = not_told(t.once("frame;statusdump;key:End;text:\u2014;save;frame;lsptext", t.path("w1252.txt"), size="1000x600"))
+    t.check("Windows-1252: its curly quotes read", "#".join(out[-2:]), "w1252.txt | Ln 1, Col 1 Spaces: 4 Windows-1252 LF Plain text#\u201ccaf\u00e9\u201d \u20ac\u2014 / ")
+    with open(t.path("w1252.txt"), "rb") as f:
+        t.check("and saved as Windows-1252, a dash typed too", f.read(), b"\x93caf\xe9\x94 \x80\x97\n")
     with open(t.path("plain16.txt"), "wb") as f:
         f.write("hi\n".encode("utf-16-be"))
     out = not_told(t.once("frame;statusdump;key:End;text:!;save;frame", t.path("plain16.txt"), size="1000x600"))
@@ -754,6 +830,16 @@ def test_hex_view(t):
     t.check("the fields over the bytes, beside the rows, as typed over, and taken off", " / ".join(out[-3:]),
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0xff  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / "
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
+    # Laid far down a file, from the text column's character; a double with
+    # all it has; following a byte put in above it.
+    with open(t.path("far.bin"), "wb") as f:
+        f.write(bytes(16 * 200 + 4) + pack("<df", 3.141592653589793, 0.1) + bytes(20))
+    t.write("far.h", "struct far {\n    double pi;\n    float tenth;\n};\n")
+    out = not_told(t.once("frame;command:Open the file as hex;frame;vim:201G66|;command:Lay a C struct over the bytes\u2026;text:far packed;key:Return;cppwait;frame;hexoverlay;vim:100G11|i00 <Esc>;hexoverlay", t.path("far.bin"), size="1400x600", env={"BLIT_INIT": t.path("vim.lua")}))
+    fields = "201: 1@22-46* 2@47-58 1@65-73* 2@73-77 :: pi=3.141592653589793  tenth=0.1"
+    t.check("a struct from the text column's character, its numbers whole", out[-2] if len(out) > 1 else out, fields)
+    # (at the same offset still, so at the byte before: 00 18 2d 44 54 fb 21 09, 40 cd cc cc)
+    t.check("and as a byte is put in above it", out[-1] if out else "", "201: 1@19-43* 2@44-55 1@64-72* 2@72-76 :: pi=1.1153364239638998e-264  tenth=-107375104")
 
 
 def test_hex_find_bytes(t):
@@ -819,6 +905,41 @@ def test_hex_view_of_a_large_file(t):
         f.write(b"\x01\x02\x03")
     out = not_told(t.once("remotewait;frame;settle;command:Open the file as hex;cppwait;frame;lsptext", "ssh://box" + t.path("there.bin"), size="1000x600"))
     t.check("on another machine", out[-1][:18], "00000000  01 02 03")
+def test_written_in_place(t):
+    # Another program writes over an open file where it is (cp, > file),
+    # not by putting a new file in its place: the tab's text, its line
+    # numbers and its wrapped rows are then what opening the file anew shows,
+    # whatever the size of what was written, and one undo takes it back.
+    setup(t)
+    env = {"BLIT_INIT": t.write("wrapall.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.editor.soft_wrap = true\n")}
+    was = "%s\nshort\n%s\nlast\n" % (LONG, LONG[:40])
+    shows = ";frame;wrapdump;lsptext;" + DOCEND + ";frame;statusdump"
+    for what, now in (("of the same size, its lines elsewhere", "short\n%s\n%s\nlast\n" % (LONG[:40], LONG)),
+                      ("longer", "one\n%s\nmore\n%s\n%s\nlast\n" % (LONG, LONG, LONG)),
+                      ("shorter", "%s\nlast\n" % LONG[:60])):
+        f = t.write("inplace.txt", was)
+        there = os.stat(f).st_ino
+        b = t.blit(f, size="700x500", env=env)
+        before = b("frame;wrapdump;lsptext")[-2:]
+        got = b("%s;reload%s" % (disk_write(f, now), shows))[-3:]
+        back = b("key:cmd+Z;frame;wrapdump;lsptext")[-2:]
+        b.close()
+        t.check("written over where it is, %s: as opened anew" % what, (os.stat(f).st_ino == there, got), (True, t.once("frame" + shows, f, size="700x500", env=env)[-3:]))
+        t.check("and undone: as it was", back, before)
+    # One too large to be read as it is opened (Editor::kOwnMost) shows the
+    # file's own pages until its first edit: reverted before one and after,
+    # its lines are where the file has them.
+    for what, edit in (("not edited", ""), ("edited since", "text:X;")):
+        f = t.write("large.txt", ("a" * 99 + "\n") * 180000)
+        b = t.blit(f, size="700x500", env=env)
+        b("frame")
+        with open(f, "r+") as h:
+            h.write(("b" * 49 + "\n") * 360000)
+        got = b.last(edit + "command:Revert to disk;settle;frame;" + DOCEND + ";frame;statusdump")
+        b.close()
+        t.check("a large file written over where it is, %s: reverted" % what, ln_col(got), "360001:1")
+
+
 def test_revert_to_disk(t):
     # "Revert to disk": what is on disk in place of the changes here, one
     # step to undo; there too when a save asks whether to write over it.
@@ -1072,6 +1193,19 @@ def test_doc_comments_where_the_def_is(t):
     with open(p, "rb") as f:
         got = f.read()
     t.check("in a CRLF file: every line ends so, the stops in their places", (got.count(b"\n") - got.count(b"\r\n"), b"@brief Adds.\r\n" in got, b"@param a first\r\n" in got), (0, True, True))
+
+
+def test_a_snippets_variables(t):
+    """A comment's marks by language (none in Python: the default), random
+    numbers and the project's name."""
+    setup(t)
+    t.write("vars.lua", BASE + "\nblit.opt.editor.modal = false" + '\nblit.snippet("v", "${BLOCK_COMMENT_START:none}|${BLOCK_COMMENT_END:none}|$WORKSPACE_NAME|$UUID|$RANDOM|$RANDOM_HEX")\n')
+    os.makedirs(t.path("myproj"), exist_ok=True)
+    for file, marks in (("v.c", "/*|*/"), ("v.py", "none|none"), ("v.lua", "--[[|]]"), ("v.md", "<!--|-->")):
+        t.write("myproj/" + file, "v\n")
+        got = carets(t, "workdir:%s;frame;key:End;key:Tab" % t.path("myproj"), t.path("myproj/" + file), t.path("vars.lua")).split(" / ")[0]
+        want = re.escape(marks) + r"\|myproj\|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\|[0-9]{6}\|[0-9a-f]{6}"
+        t.check(file, "ok" if re.fullmatch(want, got) else got, "ok")
 
 
 def test_a_snippets_comment_mark(t):

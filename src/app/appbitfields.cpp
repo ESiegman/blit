@@ -20,14 +20,6 @@ namespace {
 
 bool verilog_path(const std::string& p) { return p.ends_with(".v") || p.ends_with(".sv") || p.ends_with(".svh") || p.ends_with(".vh"); }
 
-// The board's SVD when no session has one: its run configuration's board.svd, read once while it is the same file.
-struct SvdCache {
-    std::string path;
-    i64 when = 0;
-    std::shared_ptr<Svd> svd;
-};
-SvdCache g_svd;
-
 }  // namespace
 
 void BitFieldsFeature::show() {
@@ -60,22 +52,9 @@ void BitFieldsFeature::show() {
     } else {
         std::string periph, reg, why;
         if (!c_register_target(before, &periph, &reg)) return status_.notify("Bit fields: not written to a peripheral's register here (PERIPH->REG = ..., WRITE_REG(PERIPH->REG, ...))");
-        const Svd* svd = debug_.svd();
-        if (!svd && !workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { show(); });  // (the folder's run configurations read first)
-        if (!svd) {
-            const BuildTask* c = build_.run_config();
-            if (!c || c->board.svd.empty()) return status_.notify("Bit fields: the run configuration names no SVD (board.svd) for " + periph + "->" + reg);
-            const std::string root = workspace_.build_root();
-            const std::string path = path_in(root, c->board.svd);
-            const i64 when = file_stamp(path);
-            if (g_svd.path != path || g_svd.when != when || !g_svd.svd) {
-                std::string xml;
-                auto s = std::make_shared<Svd>();
-                if (!fs_read_whole(path, &xml, &why, 128u << 20, std::stop_token()) || !svd_read(xml, s.get(), &why)) return status_.notify("Bit fields: " + path + ": " + why, 1);
-                g_svd = {path, when, std::move(s)};
-            }
-            svd = g_svd.svd.get();
-        }
+        if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { show(); });  // (the folder's run configurations read first)
+        const std::shared_ptr<const Svd> svd = debug_.project_svd(&why);
+        if (!svd) return status_.notify("Bit fields: " + (why.empty() ? "the run configuration names no SVD (board.svd), and no pack fetched has its chip's, for " + periph + "->" + reg : why), !why.empty());
         if (!svd_fields(*svd, periph, reg, &fields, &size, &why)) return status_.notify("Bit fields: " + why);
         what = periph + "->" + reg;
     }

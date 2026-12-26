@@ -24,6 +24,8 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -250,7 +252,9 @@ struct ScriptApi {
 
     // ------------------------------------------------ git, language servers, problems (read, and fed)
     // JSON, from a Lua value (a table with 1..n is an array, one with other
-    // keys an object; nil null). False for what JSON cannot hold.
+    // keys an object, an empty one an object unless it has json_list's mark;
+    // nil and json_null null). False for what JSON cannot hold: a function, a
+    // table with both kinds of keys or with holes, a number that is not finite.
     static bool json_of(lua_State* L, int i, std::string& out, int depth = 0) {
         i = lua_absindex(L, i);
         switch (lua_type(L, i)) {
@@ -258,6 +262,7 @@ struct ScriptApi {
             case LUA_TBOOLEAN: out += lua_toboolean(L, i) ? "true" : "false"; return true;
             case LUA_TNUMBER: {
                 char b[40];
+                if (!lua_isinteger(L, i) && !std::isfinite(lua_tonumber(L, i))) return false;
                 if (lua_isinteger(L, i)) std::snprintf(b, sizeof b, "%lld", static_cast<long long>(lua_tointeger(L, i)));
                 else std::snprintf(b, sizeof b, "%.17g", static_cast<double>(lua_tonumber(L, i)));
                 out += b;
@@ -265,11 +270,22 @@ struct ScriptApi {
             }
             case LUA_TSTRING: json::quote(out, str_at(L, i)); return true;
             case LUA_TTABLE: break;
+            case LUA_TLIGHTUSERDATA:
+                if (lua_touserdata(L, i)) return false;
+                out += "null";
+                return true;
             default: return false;
         }
         if (depth > 32 || !lua_checkstack(L, 4)) return false;
+        const int top = lua_gettop(L);
         const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, i));
         if (n > 0) {
+            for (lua_pushnil(L); lua_next(L, i);) {  // (a key that is none of 1..n would be lost)
+                lua_pop(L, 1);
+                if (lua_isinteger(L, -1) && lua_tointeger(L, -1) >= 1 && lua_tointeger(L, -1) <= n) continue;
+                lua_pop(L, 1);
+                return false;
+            }
             out += '[';
             for (lua_Integer k = 1; k <= n; ++k) {
                 if (k > 1) out += ',';
@@ -281,6 +297,9 @@ struct ScriptApi {
             out += ']';
             return true;
         }
+        lua_pushnil(L);
+        if (!lua_next(L, i) && json_listed(L, i)) return out += "[]", true;
+        lua_settop(L, top);
         out += '{';
         bool first = true;
         lua_pushnil(L);
@@ -303,12 +322,34 @@ struct ScriptApi {
         return true;
     }
 
-    // And a JSON value as Lua's (null: nil), on the stack.
-    static void push_json(lua_State* L, json::Value v, int depth = 0) {
+    // Null where a table has to keep it (blit.json.null).
+    static void json_null(lua_State* L) { lua_pushlightuserdata(L, nullptr); }
+    // The table on top marked as a list, so that an empty one is written [] (blit.json.array).
+    static void json_list(lua_State* L) {
+        luaL_newmetatable(L, kJsonList);
+        lua_setmetatable(L, -2);
+    }
+    static bool json_listed(lua_State* L, int i) {
+        if (!lua_getmetatable(L, i)) return false;
+        luaL_getmetatable(L, kJsonList);
+        const bool same = lua_rawequal(L, -1, -2);
+        lua_pop(L, 2);
+        return same;
+    }
+    static constexpr const char* kJsonList = "blit.json.array";
+
+    // And a JSON value as Lua's (null: nil), on the stack. `back`: to be
+    // written again as it was: its lists marked (json_list); with `nulls`, its
+    // nulls kept (json_null).
+    static void push_json(lua_State* L, json::Value v, int depth = 0, bool back = false, bool nulls = false) {
         if (depth > 64 || !lua_checkstack(L, 4)) return lua_pushnil(L);
         switch (v.type()) {
             case json::Type::Bool: lua_pushboolean(L, v.boolean()); return;
             case json::Type::Number: {
+                const std::string_view as = v.number_text();  // (a whole one with every digit: an id of 64 bits)
+                i64 whole = 0;
+                if (const auto [end, bad] = std::from_chars(as.data(), as.data() + as.size(), whole); bad == std::errc() && end == as.data() + as.size())
+                    return lua_pushinteger(L, static_cast<lua_Integer>(whole));
                 const double d = v.number();
                 if (d == std::floor(d) && std::fabs(d) < 9.0e15) lua_pushinteger(L, static_cast<lua_Integer>(d));
                 else lua_pushnumber(L, d);
@@ -319,21 +360,22 @@ struct ScriptApi {
                 lua_createtable(L, static_cast<int>(std::min<size_t>(v.size(), 1u << 16)), 0);
                 lua_Integer k = 0;
                 for (json::Value e : v) {
-                    push_json(L, e, depth + 1);
+                    push_json(L, e, depth + 1, back, nulls);
                     lua_rawseti(L, -2, ++k);
                 }
+                if (back) json_list(L);
                 return;
             }
             case json::Type::Object: {
                 lua_createtable(L, 0, static_cast<int>(std::min<size_t>(v.size(), 1u << 16)));
                 for (json::Value m : v) {
                     lua_pushlstring(L, m.key().data(), m.key().size());
-                    push_json(L, m, depth + 1);
+                    push_json(L, m, depth + 1, back, nulls);
                     lua_rawset(L, -3);
                 }
                 return;
             }
-            default: lua_pushnil(L); return;
+            default: nulls ? json_null(L) : lua_pushnil(L); return;
         }
     }
 };

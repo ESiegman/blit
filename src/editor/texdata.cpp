@@ -263,6 +263,7 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
         if (!all || n * sizeof(float) / (2 * kDeflateMost) > packed) return *why = "the OpenEXR file is cut short", false;
     }
     out->w = w, out->h = h, out->channels = static_cast<int>(want.size());
+    out->grey_alpha = want.size() == 2 && want.back() == "A";
     out->px.assign(n, std::numeric_limits<float>::quiet_NaN());
     // Each chunk (lines, or tiles of the first level) decoded straight into its place, as float.
     // (x0, y0: the chunk's place in the picture; a tile's chunk info has its index, not its pixels)
@@ -363,6 +364,7 @@ bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
     // Channels: a palette's RGB (and A where tRNS has alphas); grey or RGB gain an alpha where tRNS names a colour.
     const bool key = !trns.empty() && (type == 0 || type == 2);
     out->channels = type == 3 ? (trns.empty() ? 3 : 4) : samples + (key ? 1 : 0);
+    out->grey_alpha = out->channels == 2;
     out->w = static_cast<int>(w), out->h = static_cast<int>(h);
     out->px.assign(static_cast<size_t>(w) * h * static_cast<size_t>(out->channels), 0.0f);
     const float top = depth == 16 ? 65535.0f : static_cast<float>((1 << depth) - 1);
@@ -495,7 +497,7 @@ void texture_transform(const TextureData& t, const TextureView& v, int x0, int y
                 else rgb[0] = rgb[1] = rgb[2] = std::clamp(v.srgb ? srgb_fast(n) : n, 0.0f, 1.0f);
             } else {
                 for (int c = 0; c < 3; ++c) {
-                    float raw = t.at(x, y, std::min(c, t.channels - 1));
+                    float raw = t.at(x, y, t.channels < 3 ? 0 : c);  // (two channels: the first, grey)
                     if (v.absolute) raw = std::fabs(raw);
                     nan = nan || std::isnan(raw), inf = inf || std::isinf(raw);
                     // (as it is, scaled by the exposure: colour data is in [0, 1], HDR's above; a range chosen: that range)
@@ -503,7 +505,7 @@ void texture_transform(const TextureData& t, const TextureView& v, int x0, int y
                     n = std::clamp(n, 0.0f, 1.0f);
                     rgb[c] = v.srgb ? srgb_fast(n) : n;
                 }
-                if (t.channels == 4) o[3] = static_cast<u8>(std::lround(std::clamp(t.at(x, y, 3), 0.0f, 1.0f) * 255));
+                if (t.channels == 4 || t.grey_alpha) o[3] = static_cast<u8>(std::lround(std::clamp(t.at(x, y, t.channels - 1), 0.0f, 1.0f) * 255));
             }
             if (v.mark_nan && nan) rgb[0] = 1, rgb[1] = 0, rgb[2] = 1;
             else if (v.mark_nan && inf) rgb[0] = 1, rgb[1] = 1, rgb[2] = 0;
@@ -518,7 +520,7 @@ std::string texture_value(const TextureData& t, int x, int y) {
     for (int c = 0; c < t.channels; ++c) {
         char b[48];
         const float v = t.at(x, y, c);
-        std::snprintf(b, sizeof b, "  %s %.6g", t.channels == 1 ? "" : kNames[c], static_cast<double>(v));
+        std::snprintf(b, sizeof b, "  %s %.6g", t.channels == 1 ? "" : t.grey_alpha ? (c ? "A" : "grey") : kNames[c], static_cast<double>(v));
         out += b;
     }
     return out;

@@ -101,8 +101,15 @@ const std::vector<ToolAsked>& toolchain_tools() {
 
 std::string version_in(std::string_view said) {
     if (const size_t py = said.find("(python "); py != std::string_view::npos && said.starts_with("pip ")) said = said.substr(0, py);  // (pip's own, not its Python's)
+    // (A bracket names who built it, or their release: "(Arm GNU Toolchain
+    // 12.3.Rel1 (Build arm-12.35)) 12.3.1". Its version only where there is
+    // no other.)
+    std::string aside;
+    int deep = 0;
     for (size_t i = 0; i < said.size(); ++i) {
         const auto digit = [&](size_t k) { return k < said.size() && said[k] >= '0' && said[k] <= '9'; };
+        if (said[i] == '(') ++deep;
+        else if (said[i] == ')') deep = std::max(0, deep - 1);
         if (!digit(i) || (i > 0 && (digit(i - 1) || said[i - 1] == '.'))) continue;
         size_t e = i;
         while (digit(e)) ++e;
@@ -111,9 +118,12 @@ std::string version_in(std::string_view said) {
             ++e;
             while (digit(e)) ++e;
         }
-        return std::string(said.substr(i, e - i));
+        std::string v(said.substr(i, e - i));
+        if (!deep && !said.substr(e).starts_with(".Rel")) return v;
+        if (aside.empty()) aside = std::move(v);
+        i = e - 1;
     }
-    return {};
+    return aside;
 }
 
 std::vector<ToolSeen> tools_seen(const std::vector<ToolAsked>& asked, const std::string& path, const ToolRun& run) {

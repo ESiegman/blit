@@ -360,6 +360,19 @@ esptool --chip esp32s3 -p /dev/ttyACM0 --before default-reset --after hard-reset
     )
 
 
+def test_flash_while_the_picker_is_on_its_way(t):
+    # Flash with no board asks for the probe first. Asked while the picker's
+    # devices are still being listed, it goes on once one is chosen too.
+    P = setup(t, "esp", "usb")
+    pick = "probewait;text:ST-LINK;key:Return;probewait;flashwait;settle;progressdump"
+    got = []
+    for before in ("", "command:Choose the probe;"):
+        t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/fw.elf", "cwd": "." } ] }')
+        got.append(flash(t, "probe-rs", before + "command:Flash the board;" + pick).split("\n")[-1])
+    t.check("the flash asked for goes on", got[0].startswith("probe-rs download"), True)
+    t.check("and while the picker is on its way", got[1], got[0])
+
+
 def test_an_st_link(t):
     # An ST-LINK: probe-rs (its kind says it), the probe by its ids and serial
     # number, verified and reset; its bars.

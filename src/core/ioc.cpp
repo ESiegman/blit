@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <tuple>
 
 #include "entities.hpp"
 #include "paths.hpp"
@@ -360,6 +361,15 @@ const McuPin* McuPins::find(std::string_view name) const {
     for (const McuPin& p : pins)
         if (p.name == name) return &p;
     return nullptr;
+}
+
+bool pin_before(std::string_view a, std::string_view b) {
+    auto key = [](std::string_view pos) {
+        size_t n = 0;
+        while (n < pos.size() && std::isalpha(static_cast<unsigned char>(pos[n]))) ++n;
+        return std::tuple(n, pos.substr(0, n), std::atoi(std::string(pos.substr(n)).c_str()));
+    };
+    return key(a) < key(b);
 }
 
 PackageLayout package_layout(const McuPins& m) {

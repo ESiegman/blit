@@ -15,6 +15,7 @@ add_library(blit_base STATIC
   json.cpp
   mainqueue.cpp
   match.cpp
+  mdtext.cpp
   paths.cpp
   process.cpp
   rpc.cpp

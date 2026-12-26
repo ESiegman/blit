@@ -59,9 +59,8 @@ RegSide regs_in_firmware(const RegSpace& space, const std::vector<RegText>& file
 
 // Both, as a page: how many agree, what differs, what was not checked and
 // why. `rtl` and `firmware` null: the project has none. `shown`: a path as
-// it is to be read; `link`: a place as a link's target.
-std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const RegSide* firmware, const std::function<std::string(const std::string&)>& shown,
-                               const std::function<std::string(const HdlPlace&)>& link);
+// it is to be read.
+std::string reg_agreement_page(const RegSpace& space, const RegSide* rtl, const RegSide* firmware, const std::function<std::string(const std::string&)>& shown);
 const char* reg_differ_word(RegDiffer::What w);  // "address"
 
 // Where a register is in its map (line 0: its kind of file does not say;

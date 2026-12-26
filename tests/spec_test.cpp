@@ -336,11 +336,11 @@ is broken by a run of 5 states
 
 | State | Step | a | b | holds | at | seen |
 |---:|---|---|---|---|---|---|
-| 1 | it starts | Clerk1 | Clerk0 | \{Account → \{Money\}\} | \{Clerk0 → Look\, Clerk1 → Look\} | \{Clerk0 → \{\}\, Clerk1 → \{\}\} |
-| 2 | a step | Clerk1 | Clerk0 | \{Account → \{Money\}\} | **\{Clerk0 → Take\, Clerk1 → Look\}** | **\{Clerk0 → \{Money\}\, Clerk1 → \{\}\}** |
-| 3 | a step | Clerk1 | Clerk0 | \{Account → \{Money\}\} | **\{Clerk0 → Take\, Clerk1 → Take\}** | **\{Clerk0 → \{Money\}\, Clerk1 → \{Money\}\}** |
-| 4 | a step | Clerk1 | Clerk0 | **\{Account → \{\}\}** | **\{Clerk0 → Take\, Clerk1 → Done\}** | \{Clerk0 → \{Money\}\, Clerk1 → \{Money\}\} |
-| 5 | a step | Clerk1 | Clerk0 | \{Account → \{\}\} | **\{Clerk0 → Done\, Clerk1 → Done\}** | \{Clerk0 → \{Money\}\, Clerk1 → \{Money\}\} |
+| 1 | it starts | Clerk1 | Clerk0 | {Account → {Money}} | {Clerk0 → Look, Clerk1 → Look} | {Clerk0 → {}, Clerk1 → {}} |
+| 2 | a step | Clerk1 | Clerk0 | {Account → {Money}} | **{Clerk0 → Take, Clerk1 → Look}** | **{Clerk0 → {Money}, Clerk1 → {}}** |
+| 3 | a step | Clerk1 | Clerk0 | {Account → {Money}} | **{Clerk0 → Take, Clerk1 → Take}** | **{Clerk0 → {Money}, Clerk1 → {Money}}** |
+| 4 | a step | Clerk1 | Clerk0 | **{Account → {}}** | **{Clerk0 → Take, Clerk1 → Done}** | {Clerk0 → {Money}, Clerk1 → {Money}} |
+| 5 | a step | Clerk1 | Clerk0 | {Account → {}} | **{Clerk0 → Done, Clerk1 → Done}** | {Clerk0 → {Money}, Clerk1 → {Money}} |
 
 After the last state, there it stays, for ever.
 )");

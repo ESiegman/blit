@@ -14,7 +14,7 @@ With --issues, each test that passed at once less than 95% of the times it
 ran (in 5 runs or more) on a machine gets an issue, labelled flaky, or has
 its open one brought up to date ("Flaky: `test` on machine"), so that it is
 fixed rather than hidden by the retry; and one of them that is back above
-95% gets a comment saying so.
+95% gets a comment saying so, once.
 """
 
 import collections
@@ -37,15 +37,23 @@ FLAKY_BELOW = 95.0
 FLAKY_RUNS = 5
 
 
+def said_back(comments):
+    """Whether an issue's comments have the one below already (said once, not every morning until it is closed)."""
+    return any(c.get("body", "").startswith("Back at ") for c in comments)
+
+
 def issues(rows, counted):
     """Each flaky test's issue opened or brought up to date (gh, GH_TOKEN with issues: write)."""
     subprocess.call(["gh", "label", "create", "flaky", "--repo", REPO, "--color", "FBCA04", "--description", "A test that passes at once less than 95% of the time"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    open_ = json.loads(subprocess.check_output(["gh", "issue", "list", "--repo", REPO, "--label", "flaky", "--state", "open", "--limit", "200", "--json", "number,title"]))
+    open_ = json.loads(subprocess.check_output(["gh", "issue", "list", "--repo", REPO, "--label", "flaky", "--state", "open", "--limit", "200", "--json", "number,title,comments"]))
     by_key = {}
+    said = set()
     for i in open_:
         if i["title"].startswith("Flaky: `"):
             by_key[i["title"].split(" (")[0]] = i["number"]
+            if said_back(i.get("comments", [])):
+                said.add(i["number"])
     flaky_now = set()
     for rate, test, machine, c, total in rows:
         ran = total - c["skip"]
@@ -62,7 +70,7 @@ def issues(rows, counted):
         else:
             subprocess.call(["gh", "issue", "create", "--repo", REPO, "--label", "flaky", "--title", title, "--body", body])
     for key, number in by_key.items():
-        if key not in flaky_now:
+        if key not in flaky_now and number not in said:
             subprocess.call(["gh", "issue", "comment", str(number), "--repo", REPO, "--body",
                              "Back at %.0f%% or more over main's last %d runs (or no longer run): close this once it is fixed." % (FLAKY_BELOW, counted)])
 

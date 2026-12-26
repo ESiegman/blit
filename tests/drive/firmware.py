@@ -351,6 +351,18 @@ build_flags =
     return t.path("fw"), real
 
 
+def test_platformio_sections_and_folders(t):
+    # A section's header with a comment after it; a build folder elsewhere,
+    # its programs found there.
+    platformio(t)
+    t.write("pc/platformio.ini", "[platformio] ; all of it\nbuild_dir = %s\n[env:a]\nplatform = raspberrypi\nboard = pico\n[env:b] ; nano\nplatform = espressif32\nboard = esp32-s3-devkitc-1\n" % t.path("elsewhere"))
+    f = t.path("pc")
+    got = run(t, f, "builddump")
+    t.check("both envs", ("Build (a)" in got, "Build (b)" in got), (True, True))
+    got = t.once("workdir:%s;frame;buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.name == 'Upload (a)' then print(x.program) end end" % f)
+    t.check("the program in its build folder", [l for l in got if "firmware.elf" in l], ["blit: %s/a/firmware.elf" % t.path("elsewhere")])
+
+
 def test_platformio(t):
     f, _ = platformio(t)
     t.check(
@@ -430,6 +442,10 @@ def test_micropython(t):
     t.check("the file in front run on the board", run(t, f, "open:%s/sensors.py;buildrun:Run the file on the board;buildwait;builddump:text" % f), "|mpremote run %s/sensors.py|[done in T]" % f.replace(t.dir, "~"))
     t.write("py/main.py", "print('hello')\n")
     t.check("plain Python: not a board's", "MicroPython" in run(t, t.path("py"), "builddump"), False)
+    t.write("ml/main.py", "import machine_learning\nfrom boards import x\nimport boardgame  # import machine\n")
+    t.check("modules whose names only begin so: nor these", "MicroPython" in run(t, t.path("ml"), "builddump"), False)
+    t.write("tw/main.py", "import time, machine\n")
+    t.check("two modules in one import", "MicroPython" in run(t, t.path("tw"), "builddump"), True)
 
 
 class Board:
@@ -627,6 +643,17 @@ def test_bit_fields_of_a_number(t):
     t.check("UE flipped: the list again", picks[1].split(" : ")[0] if len(picks) > 1 else out, "pick [] 6")
     t.check("PS's named values", picks[-1] if picks else out, "pick [] 2 : >Even = 0 (as it is) Odd = 1")
     t.check("written again as it was: 0x, its digits (more where needed), u", out[-1] if out else "", "void init(void) { /     USART1->CR1 = 0x1F020Cu; / } / ")
+    # No board.svd: the SVD of the chip's pack, fetched before, as the debugger takes it.
+    t.write("cache/docs/packs/Acme.Toy_DFP/Acme.Toy_DFP.pdsc", '<?xml version="1.0"?>\n<package><vendor>Acme</vendor><name>Toy_DFP</name><devices><family Dfamily="Toy" Dvendor="Acme:1">'
+            '<device Dname="toy"><debug svd="SVD/toy.svd"/></device></family></devices></package>\n')
+    t.write("cache/docs/packs/Acme.Toy_DFP/SVD/toy.svd", BITS_SVD)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "toy" } } ] }\n')
+    out = t.once("workdir:%s;open:%s;vim:2Gfx;%s" % (t.path("fw"), c, show), c)
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("the chip's pack's, with no board.svd", picks[0][:39] if picks else out, "pick [] 6 : >DEDT [20:16] = 0x0  Driver")
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "other" } } ] }\n')
+    out = [l for l in t.once("workdir:%s;open:%s;vim:2Gfx;%s" % (t.path("fw"), c, show), c) if "SVD" in l]
+    t.check("neither: said", out[-1:], ["blit: Bit fields: the run configuration names no SVD (board.svd), and no pack fetched has its chip's, for USART1->CR1"])
     sv = t.write("fw/top.sv", BITS_SV)
     out = t.once("open:%s;vim:7Gf';%s;text:en;key:Return;key:Escape;vim:7Gf';%s;text:mode;key:Return;frame;finddump;text:RUN;key:Return;key:Escape;lsptext" % (sv, show, show), sv)
     picks = [l for l in out if l.startswith("pick")]

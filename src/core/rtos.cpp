@@ -36,7 +36,7 @@ constexpr std::string_view kScript =
     " ('queue', ('Queue_t', 'xQUEUE', 'struct QueueDefinition')), ('reg', ('QueueRegistryItem_t', 'xQueueRegistryItem', 'struct QUEUE_REGISTRY_ITEM')),"
     " ('block', ('BlockLink_t', 'struct A_BLOCK_LINK')), ('zthread', ('struct k_thread',)), ('zkernel', ('struct z_kernel',)), ('zcpu', ('struct _cpu',)),"
     " ('zmsgq', ('struct k_msgq',)), ('zsem', ('struct k_sem',)), ('zmutex', ('struct k_mutex',)), ('zqueue', ('struct k_queue',)),"
-    " ('txthread', ('TX_THREAD', 'struct TX_THREAD_STRUCT'))):\n"
+    " ('txthread', ('TX_THREAD', 'struct TX_THREAD_STRUCT')), ('rvframe', ('RvExcFrame',)), ('xtframe', ('XtExcFrame',))):\n"
     "  t = T(ns)\n"
     "  if t is None or t.code != gdb.TYPE_CODE_STRUCT: continue\n"
     "  print('Z %s %d' % (k, t.sizeof))\n"
@@ -77,7 +77,15 @@ constexpr std::string_view kScript =
     "      O(k, ty)\n"
     "    except Exception:\n"
     "      pass\n"
-    "print('P %d' % gdb.lookup_type('void').pointer().sizeof)\n";
+    "print('P %d' % gdb.lookup_type('void').pointer().sizeof)\n"
+    // (Which processor: its port of FreeRTOS saves a task's registers its own way.)
+    "try:\n"
+    "  print('A %s' % gdb.selected_frame().architecture().name())\n"
+    "except Exception:\n"
+    "  pass\n";
+
+// (A port's saved registers: types of its own, no kernel's structures.)
+bool is_frame(std::string_view type) { return type == "rvframe" || type == "xtframe"; }
 
 bool number(std::string_view s, u64* v) {
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), *v);
@@ -107,11 +115,11 @@ bool RtosLayout::read(std::string_view text) {
         u64 a = 0, b = 0;
         if (w.size() == 5 && w[0] == "T" && number(w[3], &a) && number(w[4], &b)) {
             types[std::string(w[1])][std::string(w[2])] = {a, b};
-            any = true;
+            any |= !is_frame(w[1]);
         } else if (w.size() == 3 && w[0] == "Z" && number(w[2], &a)) {
             type_size[std::string(w[1])] = a;
             types[std::string(w[1])];
-            any = true;
+            any |= !is_frame(w[1]);
         } else if (w.size() == 4 && w[0] == "S" && number(w[2], &a) && number(w[3], &b)) {
             symbols[std::string(w[1])] = {a, b};
             any = true;
@@ -119,6 +127,8 @@ bool RtosLayout::read(std::string_view text) {
             objects.push_back({std::string(w[1]), std::string(w[3]), a});
         } else if (w.size() == 2 && w[0] == "P" && number(w[1], &a) && (a == 2 || a == 4 || a == 8)) {
             ptr = static_cast<u32>(a);
+        } else if (w.size() == 2 && w[0] == "A") {
+            arch = w[1];
         }
     }
     return any;
@@ -381,7 +391,9 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const Rto
         if (t.state == "suspended" && t.event_list) t.state = "blocked";
         // (Its stack, which grows down from pxEndOfStack to pxStack: free now, and least free, the 0xA5 fill left untouched.)
         if (t.stack && t.top >= t.stack && t.top - t.stack < (16u << 20)) {
-            t.free_now = static_cast<i64>(t.top - t.stack);
+            // (Of one that runs, the stack pointer is the core's: the TCB
+            // has the one of when it was last switched out.)
+            if (t.state != "running") t.free_now = static_cast<i64>(t.top - t.stack);
             if (t.end > t.stack) t.size = static_cast<i64>(t.end - t.stack + l.ptr);
             t.least_free = w.filled(t.stack, t.top - t.stack, '\xA5');
         }
@@ -891,54 +903,171 @@ bool cortex_m_saved(std::string_view b, u64 top, std::vector<std::pair<std::stri
     return true;
 }
 
-std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks) {
+namespace {
+
+// FreeRTOS's own RISC-V port (portContext.h): mepc, x1, x5 to x31, the
+// critical nesting, mstatus, a word of the core's each (31 of them; before
+// 10.5 no nesting: 30; RV32E, whose registers end at x15: 15). A chip's own
+// registers (portasmADDITIONAL_CONTEXT_SIZE: six on a Pulp) lie under the
+// block, and mepc is then still the first word. ESP-IDF's (rvruntime-frames.h):
+// mepc, ra, sp, gp, tp, then t0 to t6 as its RvExcFrame has them, 32 words
+// taken off the stack.
+bool riscv_saved(const RtosLayout& l, std::string_view b, u64 top, std::vector<std::pair<std::string, u64>>* regs) {
+    const size_t size = l.ptr;
+    auto at = [&](size_t off) {
+        u64 v = 0;
+        for (size_t k = size; k-- > 0;) v = v << 8 | static_cast<u8>(b[off + k]);
+        return v;
+    };
+    auto word = [&](size_t i) { return at(i * size); };
+    const size_t words = b.size() / size;
+    static constexpr const char* kRegs[] = {"ra", "t0", "t1", "t2", "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
+                                            "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6"};
+    if (words < 15 || !word(0) || word(0) & 1) return false;
+    const u64 pc = word(0);
+    if (l.types.contains("rvframe")) {
+        regs->clear();
+        for (const char* r : kRegs) {
+            const RtosField* f = l.field("rvframe", r);
+            if (!f || f->off + size > b.size()) return false;
+            regs->emplace_back(r, at(f->off));
+        }
+        regs->emplace_back("pc", pc);
+        regs->emplace_back("sp", top + 32 * size);
+        return true;
+    }
+    auto machine = [&](size_t i) { return (word(i) & 0x1800) == 0x1800; };  // (mstatus: it was in machine mode, as every task is)
+    auto take = [&](size_t from, size_t count, size_t block) {
+        regs->clear();
+        for (size_t i = 0; i < count; ++i) regs->emplace_back(kRegs[i], word(from + 1 + i));
+        regs->emplace_back("pc", pc);
+        regs->emplace_back("sp", top + (from + block) * size);
+        return true;
+    };
+    for (const size_t own : {0u, 6u}) {
+        if (own + 31 <= words && word(own + 29) < 0x100 && machine(own + 30)) return take(own, 28, 31);
+        if (own + 30 <= words && machine(own + 29)) return take(own, 28, 30);
+    }
+    return size == 4 && word(13) < 0x100 && machine(14) && take(0, 12, 15);
+}
+
+// ESP-IDF's Xtensa port (xtensa_context.h): switched out by an interrupt,
+// its exit's address (never 0), pc, ps, a0, a1; by its own yield, 0 and the
+// return address into its caller (its two top bits the window's), where the
+// frame is the yield's own. The rest of the registers went to the stack by
+// windows: each frame's caller has its a0 and a1 in the 16 bytes under it.
+bool xtensa_saved(const RtosLayout& l, std::string_view b, u64 top, std::vector<std::pair<std::string, u64>>* regs) {
+    auto at = [&](const char* name, u64 off) {
+        if (const RtosField* f = l.field("xtframe", name)) off = f->off;
+        u64 v = 0;
+        for (size_t k = 4; k-- > 0;) v = v << 8 | (off + k < b.size() ? static_cast<u8>(b[off + k]) : 0u);
+        return v;
+    };
+    if (b.size() < 32 || !at("pc", 4)) return false;
+    if (at("exit", 0)) *regs = {{"pc", at("pc", 4)}, {"a0", at("a0", 12)}, {"a1", at("a1", 16)}};
+    else *regs = {{"pc", 0}, {"a0", at("pc", 4)}, {"a1", top}};
+    return true;
+}
+
+enum class Port : u8 { kNone, kCortexM, kRiscv, kXtensa };
+Port port_of(const RtosLayout& l) {
+    return l.arch.starts_with("arm") ? Port::kCortexM : l.arch.starts_with("riscv") ? Port::kRiscv : l.arch.starts_with("xtensa") ? Port::kXtensa : Port::kNone;
+}
+
+}  // namespace
+
+u32 rtos_saved_bytes(const RtosLayout& l) { return port_of(l) == Port::kRiscv ? 37 * l.ptr : 160; }
+
+bool rtos_saved(const RtosLayout& l, std::string_view bytes, u64 top, std::vector<std::pair<std::string, u64>>* regs) {
+    switch (port_of(l)) {
+    case Port::kCortexM: return cortex_m_saved(bytes, top, regs);
+    case Port::kRiscv: return riscv_saved(l, bytes, top, regs);
+    case Port::kXtensa: return xtensa_saved(l, bytes, top, regs);
+    case Port::kNone: break;
+    }
+    return false;
+}
+
+std::string rtos_where_why(const RtosLayout& l, std::string_view kernel) {
+    if (kernel != "FreeRTOS") return "The threads' places in the code are not shown: those are read for FreeRTOS's tasks alone";
+    if (port_of(l) != Port::kNone) return {};
+    return "The tasks' places in the code are not shown: what FreeRTOS saves of a task is known for Cortex-M, RISC-V and ESP-IDF's Xtensa, " +
+           (l.arch.empty() ? std::string("and gdb did not say which processor this is") : "not for " + l.arch);
+}
+
+std::string rtos_where_command(const RtosLayout& l, const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks) {
     std::string list;
     for (const auto& [tcb, regs] : tasks) {
         list += "(" + std::to_string(tcb) + ",[";
         for (const auto& [n, v] : regs) list += "('" + n + "'," + std::to_string(v) + "),";
         list += "]),";
     }
-    const std::string script =
+    // (A frame's line: tabs between its parts, as a C++ function's name and a file's path have spaces.)
+    const std::string line =
         "import gdb\n"
-        "if gdb.selected_frame().architecture().name().startswith('arm'):\n"
-        "  for tcb, rs in [" + list + "]:\n"
-        "    old = [(n, int(gdb.parse_and_eval('$' + n))) for n, v in rs]\n"
-        "    try:\n"
-        "      for n, v in rs: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
-        "      f = gdb.newest_frame()\n"
-        "      d = 0\n"
-        "      while f is not None and d < 8 and f.function() is not None:\n"
-        "        s = f.find_sal()\n"
-        "        print('W %d %d %s %s:%d' % (tcb, d, f.function().name, s.symtab.filename if s.symtab else '?\?', s.line))\n"
-        "        f = f.older()\n"
-        "        d += 1\n"
-        "    except Exception:\n"
-        "      pass\n"
-        "    finally:\n"
-        "      for n, v in old: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
-        "      gdb.execute('maintenance flush register-cache', to_string=True)\n";
-    std::string s = "python exec(\"";
-    for (const char c : script) {
-        if (c == '\n') s += "\\n";
-        else if (c == '"' || c == '\\') s += '\\', s += c;
-        else s += c;
-    }
-    return s + "\")";
+        "def P(tcb, d, f, s):\n"
+        "  print('W %d %d\\t%s\\t%s:%d' % (tcb, d, f.name, s.symtab.filename if s.symtab else '?\?', s.line))\n";
+    // (An Xtensa's windowed registers are not set one by one: its frames are
+    // followed through the stack, their addresses alone named by gdb.)
+    if (port_of(l) == Port::kXtensa)
+        return gdb_python_command(line +
+                                  "def R(a): return int.from_bytes(bytes(gdb.selected_inferior().read_memory(a, 4)), 'little')\n"
+                                  "def N(pc):\n"
+                                  "  b = gdb.block_for_pc(pc)\n"
+                                  "  while b is not None and b.function is None: b = b.superblock\n"
+                                  "  return b.function if b is not None else None\n"
+                                  "for tcb, rs in [" + list + "]:\n"
+                                  "  pc, a0, sp = [v for n, v in rs]\n"
+                                  "  d = 0\n"
+                                  "  try:\n"
+                                  "    while d < 8:\n"
+                                  "      if pc:\n"
+                                  "        f = N(pc)\n"
+                                  "        if f is None: break\n"
+                                  "        P(tcb, d, f, gdb.find_pc_line(pc))\n"
+                                  "        d += 1\n"
+                                  "      if not a0: break\n"
+                                  "      pc = (a0 & 0x3fffffff | 0x40000000) - 3\n"
+                                  "      try:\n"
+                                  "        a0, sp = R(sp - 16), R(sp - 12)\n"
+                                  "      except Exception:\n"
+                                  "        a0 = 0\n"
+                                  "  except Exception:\n"
+                                  "    pass\n");
+    return gdb_python_command(line +
+                              "for tcb, rs in [" + list + "]:\n"
+                              "  old = [(n, int(gdb.parse_and_eval('$' + n))) for n, v in rs]\n"
+                              "  try:\n"
+                              "    for n, v in rs: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+                              "    f = gdb.newest_frame()\n"
+                              "    d = 0\n"
+                              "    while f is not None and d < 8 and f.function() is not None:\n"
+                              "      P(tcb, d, f.function(), f.find_sal())\n"
+                              "      f = f.older()\n"
+                              "      d += 1\n"
+                              "  except Exception:\n"
+                              "    pass\n"
+                              "  finally:\n"
+                              "    for n, v in old: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+                              "    gdb.execute('maintenance flush register-cache', to_string=True)\n");
 }
 
 std::map<u64, std::string> rtos_where_read(std::string_view out) {
     std::map<u64, std::string> at;
     for (size_t i = 0; i < out.size();) {
         const size_t nl = std::min(out.find('\n', i), out.size());
-        const std::vector<std::string_view> w = str_words(out.substr(i, nl - i));
+        const std::string_view l = str_trim(out.substr(i, nl - i), "\r");
         i = nl + 1;
+        const size_t name = l.find('\t'), place = name == std::string_view::npos ? name : l.find('\t', name + 1);
+        if (place == std::string_view::npos) continue;
+        const std::vector<std::string_view> w = str_words(l.substr(0, name));
         u64 tcb = 0, depth = 0;
-        if (w.size() != 5 || w[0] != "W" || !number(w[1], &tcb) || !number(w[2], &depth)) continue;
-        std::string_view file = w[4];
+        if (w.size() != 3 || w[0] != "W" || !number(w[1], &tcb) || !number(w[2], &depth)) continue;
+        const std::string_view file = l.substr(place + 1);
         const size_t colon = file.rfind(':');
         std::string_view base = file.substr(0, colon);
         if (const size_t slash = base.rfind('/'); slash != std::string_view::npos) base = base.substr(slash + 1);
-        std::string frame(w[3]);
+        std::string frame(l.substr(name + 1, place - name - 1));
         if (base != "??" && colon != std::string_view::npos && file.substr(colon + 1) != "0") frame += " (" + std::string(base) + ":" + std::string(file.substr(colon + 1)) + ")";
         std::string& line = at[tcb];
         if (depth < 4) line += (line.empty() ? "" : " \xE2\x86\x90 ") + frame;  // (its first frames: where, and what called it)

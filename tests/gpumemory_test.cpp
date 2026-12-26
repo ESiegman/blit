@@ -138,7 +138,7 @@ static void rocpd(Trace* t, const std::string& path) {
 
 static void csv(Trace* t) {
     std::string api = "\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n", marks = api;
-    std::string kernels = "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n";
+    std::string kernels = "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\",\"Dispatch_Id\",\"Grid_Size_X\",\"Grid_Size_Y\",\"Grid_Size_Z\",\"Workgroup_Size_X\",\"Workgroup_Size_Y\",\"Workgroup_Size_Z\",\"LDS_Block_Size\",\"Scratch_Size\"\n";
     std::string copies = "\"Kind\",\"Direction\",\"Source_Agent_Id\",\"Destination_Agent_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n";
     std::string memory = "\"Kind\",\"Operation\",\"Agent_Id\",\"Allocation_Size\",\"Address\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n";
     const auto row = [](std::initializer_list<std::string> cells) {
@@ -155,11 +155,11 @@ static void csv(Trace* t) {
         api += row({"HIP_RUNTIME_API", hip(c.does), "4242", "4242", corr, ns(c.t0), ns(c.t1)});
         if (c.does == "alloc") memory += row({"MEMORY_ALLOCATION", "MEMORY_ALLOCATION_ALLOCATE", "Agent 0", num(c.bytes), num(c.address), corr, ns(c.t0 + 1), ns(c.t1)});
         if (c.does == "free") memory += row({"MEMORY_ALLOCATION", "MEMORY_ALLOCATION_FREE", "", "0", num(c.address), corr, ns(c.t0 + 1), ns(c.t1)});
-        if (c.does == "launch") kernels += row({"KERNEL_DISPATCH", "Agent 0", "1", "forward", corr, ns(c.w0), ns(c.w1)});
+        if (c.does == "launch") kernels += row({"KERNEL_DISPATCH", "Agent 0", "1", "forward", corr, ns(c.w0), ns(c.w1), "1", "64", "1", "1", "64", "1", "1", "0", "0"});
         if (c.does == "in") copies += row({"MEMORY_COPY", "MEMORY_COPY_HOST_TO_DEVICE", "Agent 1", "Agent 0", corr, ns(c.w0), ns(c.w1)});
         if (c.does == "out") copies += row({"MEMORY_COPY", "MEMORY_COPY_DEVICE_TO_HOST", "Agent 0", "Agent 1", corr, ns(c.w0), ns(c.w1)});
     }
-    const std::string agents = "\"Node_Id\",\"Logical_Node_Id\",\"Agent_Type\",\"Name\"\n\"0\",\"0\",\"GPU\",\"gfx942\"\n\"1\",\"1\",\"CPU\",\"a CPU\"\n", d = "/r/n/4242/4242_";
+    const std::string agents = "\"Node_Id\",\"Logical_Node_Id\",\"Agent_Type\",\"Name\",\"Product_Name\"\n\"0\",\"0\",\"GPU\",\"gfx942\",\"Test GPU\"\n\"1\",\"1\",\"CPU\",\"a CPU\",\"a CPU\"\n", d = "/r/n/4242/4242_";
     std::string why;
     done(t, read_rocprof_csv({{d + "agent_info.csv", agents}, {d + "hip_api_trace.csv", api}, {d + "marker_api_trace.csv", marks}, {d + "kernel_trace.csv", kernels}, {d + "memory_copy_trace.csv", copies}, {d + "memory_allocation_trace.csv", memory}}, &t->ix, &t->about, &why), why, "CSV");
 }
@@ -261,6 +261,21 @@ static std::string numbers(const Trace& t) {
     const GpuPoolStory& p = t.memory.pools[gpu_pool(t)];
     return num(p.allocations) + " allocated " + num(p.frees) + " freed, most " + gpu_bytes(p.peak) + " at " + gpu_time(p.peak_t) + ", left " + gpu_bytes(p.left) + " in " + num(p.blocks_left) + ", worst " + gpu_bytes(p.worst.free) + " in " + num(p.worst.count) + " largest " + gpu_bytes(p.worst.largest);
 }
+// The GPU's tracks, each under its group: how many spans, and the first one's name and words.
+static std::string gpu_tracks(const Trace& t) {
+    std::string s;
+    for (u32 k = 0; k < t.ix.tracks().size(); ++k) {
+        const TraceTrack& tr = t.ix.tracks()[k];
+        if (tr.kind != TraceKind::kQueue && tr.kind != TraceKind::kCopy) continue;
+        const TraceSpan* first = nullptr;
+        u64 n = 0;
+        for (const TraceSpan& p : t.ix.spans())
+            if (p.track == k && !n++) first = &p;
+        s += (tr.parent < 0 ? std::string() : t.ix.tracks()[static_cast<size_t>(tr.parent)].name + " / ") + tr.name + ": " + num(n) + ", " + (first ? t.ix.name_of(first->name) + " | " + t.ix.detail_of(first->detail) : std::string()) + "\n";
+    }
+    return s;
+}
+
 static std::string copies(const Trace& t) {
     const CopyDevice& d = (t.copies.devices.empty() ? CopyDevice{} : t.copies.devices[0]);
     std::string s = num(d.copies) + " copies " + gpu_time(d.time) + ", beside " + gpu_time(d.beside) + ", save " + gpu_time(d.saved) + ", nothing for " + num(d.nothing);
@@ -300,6 +315,12 @@ int main() {
     // An older Nsight Systems: sums only.
     check("no addresses: the numbers there are", numbers(old), "18 allocated 9 freed, most 116.0 MiB at 7.11 ms, left 96.0 MiB in 0, worst 0 B in 0 largest 0 B");
     has("no addresses: said", all_of(old), "96.0 MiB was never freed. The trace does not say where each block is, so not which.\n");
+    // AMD's two formats: the same tracks, names and words. (The files say no copy's size.)
+    const std::string kernels = "GPU 0 \xC2\xB7 Test GPU (gfx942) / Queue 1: 8, forward | dispatch 1 \xC2\xB7 grid 64\xC3\x97" "1\xC3\x97" "1 \xC2\xB7 workgroup 64\xC3\x97" "1\xC3\x97" "1 \xC2\xB7 LDS 0 B \xC2\xB7 scratch 0 B\n";
+    check("AMD's database: the GPU's tracks", gpu_tracks(amd), kernels + "Memory copies / Host to device: 8, Host to device 16 MB | a \xE2\x86\x92 b \xC2\xB7 16 MB\nMemory copies / Device to host: 8, Device to host 1 MB | a \xE2\x86\x92 b \xC2\xB7 1 MB\n");
+    check("AMD's CSV: the same", gpu_tracks(files), kernels + "Memory copies / Host to device: 8, Host to device | Agent 1 \xE2\x86\x92 Agent 0\nMemory copies / Device to host: 8, Device to host | Agent 0 \xE2\x86\x92 Agent 1\n");
+    check("and which GPU", files.about.gpu, amd.about.gpu);
+
     // The timeline's counter, by the same name in each.
     for (const Trace* t : {&amd, &files, &nvidia, &old, &py}) {
         std::string got = "no counter";

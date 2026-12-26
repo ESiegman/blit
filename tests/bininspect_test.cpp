@@ -248,6 +248,12 @@ void size() {
     m.w.typed = "add_up";
     m.press('/');
     m.want("a Mach-O's", {"__TEXT", "__text", "arm64-prog.o"});
+    Seen mapped("prog-mac.macho");
+    mapped.v.show("Size");
+    mapped.want("a Mach-O's by its map", {"from prog-mac.map (Mach-O linker map)", "__TEXT", "__unwind_info"});
+    mapped.w.typed = "help";
+    mapped.press('/');
+    mapped.want("its objects", {"libmac.a(mac-help.o)"});
     Seen l("prog-rv32.map");
     l.v.show("Size");
     l.want("a map by itself", {"from prog-rv32.map (LLD map)", ".text"});

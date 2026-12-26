@@ -483,8 +483,8 @@ through it as written).
 
 A program with GPU code in it is debugged with its vendor's gdb, where
 there is one: HIP's with ROCm's `rocgdb` (on the PATH, in
-`$ROCM_PATH/bin`, `/opt/rocm/bin` or the newest `/opt/rocm-*/bin`), CUDA's
-with `cuda-gdb` (on the PATH, in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
+`$ROCM_PATH/bin`, `/opt/rocm/bin` or the newest `/opt/rocm-*/bin` or
+`/opt/rocm/core-*/bin`), CUDA's with `cuda-gdb` (on the PATH, in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
 `/usr/local/cuda/bin`, `/opt/cuda/bin` or the newest
 `/usr/local/cuda-*/bin`; of CUDA 13.2 or newer). Where it is missing or too
 old, blit says so and debugs the CPU's code. Everything below is the same
@@ -1681,7 +1681,7 @@ size that runs fastest: the grid and the command typed as
 `BLOCK=64,128,256 N=1000..100000*10 : ./bench -n {N}` (each parameter a
 name and its values, a range as `1..8` or `1..8+2` counting, `64..1024*2`
 doubling; `{NAME}` in the command its value, and each also in the run's
-environment as `$NAME`), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+environment as `$NAME`; at most 10,000 points), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
 for a number to read from each run's output (`GB/s: ([%d.]+)`, its last
 line that has it; empty for the time alone). Each point runs in turn, in
 the project's folder on its machine with the project's environment, and
@@ -1798,8 +1798,11 @@ is looked for in the folder you work in, by the end of its path. On another
 machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
-`/` finds functions by name, `n` and `N` go through their calls, `v` and
-then Enter makes a profile of a range: each function's own time in it. A
+`/` finds functions by name, or by their arguments or source, `n` and `N` go
+through their calls, `v` and then Enter makes a profile of a range: each
+function's own time in it. Dragging the mouse over the tracks makes a range
+too (a click lets it go), and dragging over the map of the whole trace above
+them moves the window. A
 recording of gigabytes opens too, the tab saying how far it is: 1 GB
 (33 million calls) takes about 4 seconds and 2 GB of memory, and moves as a
 small one does.
@@ -1812,7 +1815,8 @@ trace when it ends: a group for each process, a track for each of its
 threads, and each system call a span as long as the call took, named by
 the call (`openat`) and, where it failed, by its error (`openat ENOENT`:
 `/` finds them). The call's whole line (its arguments and result) is in
-its fields (`K`). Signals and exits are instants.
+its fields (`K`), which `/` looks in too (a file by its path). Signals and
+exits are instants.
 
 - On Linux, the command runs under `strace -f -ttt -T -yy`, its
   children followed. A process is named by the programs it ran (`sh →
@@ -1862,8 +1866,8 @@ for each call from one to another. It reads any trace the Trace tab opens
 (Chrome's JSON, Perfetto's, rocprofv3's, strace's...), and the same run gives the
 same diagram whichever of them it was written as.
 
-1. In the Trace tab, zoom to the stretch you want, or mark a range (`v`, then
-   move the cursor). The calls that start in it are drawn.
+1. In the Trace tab, zoom to the stretch you want, or mark a range (drag over the
+   tracks, or `v`, then move the cursor). The calls that start in it are drawn.
 2. Press `c` and choose the modules. The first row takes the few with the most
    calls between them; one module takes it and those it talks to; `Tab` marks
    several.

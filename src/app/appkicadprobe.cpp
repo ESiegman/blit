@@ -250,7 +250,7 @@ void KicadProbeFeature::load(std::function<void()> then) {
     if (const std::string pcb = lone_board(); !pcb.empty()) return read({}, pcb, nullptr, std::move(then));
     kicad_.root([this, then = std::move(then)](const std::string& sch) {
         const std::string pcb = sch.substr(0, sch.size() - 4) + "_pcb";
-        kicad_.design(sch, false, [this, sch, pcb, then](const KicadDesign& d, bool, const std::string&) { read(sch, pcb, std::make_shared<KicadDesign>(d), then); });
+        kicad_.design(sch, false, [this, sch, pcb, then](const KicadDesign& d, const KicadDrawn&) { read(sch, pcb, std::make_shared<KicadDesign>(d), then); });
     });
 }
 
@@ -326,7 +326,7 @@ void KicadProbeFeature::saved(const std::string& path) {
         if (panels_.tab_open(ui_->chain_doc)) chain_tab(true);
     };
     if (sch.empty() || !path.ends_with(".kicad_sch")) return read(sch, pcb, sch.empty() ? nullptr : std::make_shared<KicadDesign>(ui_->at->design), then);
-    kicad_.design(sch, false, [this, sch, pcb, then](const KicadDesign& d, bool, const std::string&) { read(sch, pcb, std::make_shared<KicadDesign>(d), then); });
+    kicad_.design(sch, false, [this, sch, pcb, then](const KicadDesign& d, const KicadDrawn&) { read(sch, pcb, std::make_shared<KicadDesign>(d), then); });
 }
 
 // ---- a signal followed

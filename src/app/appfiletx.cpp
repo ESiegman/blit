@@ -68,8 +68,7 @@ u64 cost(const FilesUndo& u) {
     return n;
 }
 
-}  // namespace
-
+// An open tab about to be changed as part of one: its undo state, and its text when small.
 FilesUndo::Open files_open_before(Doc& d) {
     FilesUndo::Open o;
     o.doc = d.id;
@@ -80,11 +79,19 @@ FilesUndo::Open files_open_before(Doc& d) {
     return o;
 }
 
-void files_open_after(FilesUndo::Open& o, Doc& d, bool saved) {
+// And once it has been (saved: saved after, too).
+void files_open_after(FilesUndo::Open& o, Doc& d, bool saved = false) {
     o.after = d.ed.save_point();
     o.saved = saved;
     if (o.texts && d.ed.buf.size() <= kOpenTextMost) o.text_after = d.ed.buf.text(0, d.ed.buf.size());
     else o.texts = false, o.text_before.clear();
+}
+
+}  // namespace
+
+void FilesChange::tab(const Doc& d, const std::string& name, std::function<u64(Doc&)> change) {
+    if (const char* no = d.kept_as_is()) failed.push_back(name + " (" + no + ")");
+    else tabs.push_back({d.id, std::move(change)});
 }
 
 std::string App::files_said(const std::vector<std::string>& names) {
@@ -300,52 +307,96 @@ bool App::files_step(bool back, bool quiet) {
     return true;
 }
 
-// blit.fs.edit: files' texts set, all or none (a file not there made), as
-// one change to files; an open file's in its tab, in one undo step.
-bool App::files_edit(const std::vector<std::pair<std::string, std::string>>& texts, const std::string& what, std::string* why) {
-    FilesUndo undo{FileTx{what.empty() ? std::string("a plugin's edit") : what, 0, {}}, {}, {}};
-    std::vector<std::string> failed;
-    std::vector<std::pair<u64, const std::string*>> tabs;
-    for (const auto& [path, text] : texts) {
-        const std::string full = whole(path);
-        Pane* where = nullptr;
-        size_t at = 0;
-        if (find_open(full, &where, &at)) {
-            const Doc& d = *where->docs[at];
-            if (d.read_only || d.loading) failed.push_back(std::string(base_name(full)) + (d.read_only ? " (read only)" : " (still loading)"));
-            else tabs.emplace_back(d.id, &text);
-            continue;
-        }
-        std::string before;
-        if (fs_kind(full) == 0) undo.tx.steps.push_back({FileStep::kMake, full, {}, {}, text});
-        else if (!fs_read(full, &before, 256u << 20)) failed.push_back(std::string(base_name(full)) + " (cannot be read)");
-        else if (before != text) undo.tx.steps.push_back({FileStep::kText, full, {}, std::move(before), text});
-    }
-    if (failed.empty()) files_do(undo.tx, &failed);
-    if (!failed.empty()) {
-        *why = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + files_said(failed);
+// The one way a change goes to files on disk and open ones together: none
+// if one of them cannot be changed; else its steps done, the tabs changed,
+// saved unless they had changes of their own, and all of it kept as one.
+bool App::files_apply(FilesChange& c) {
+    if (c.failed.empty() && !c.written) (void)files_do(c.tx, &c.failed);
+    if (!c.failed.empty()) {
+        c.why = "as " + std::to_string(c.failed.size()) + (c.failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + files_said(c.failed);
         return false;
     }
-    for (const auto& [id, text] : tabs) {
-        Doc* d = find_doc(id);
+    if (c.wrote) c.wrote(c.tx);
+    FilesUndo undo{std::move(c.tx), {}, {}};
+    std::vector<u64> clean, dirty;  // (the tabs changed: saved after, unless they had changes of their own)
+    for (const FilesChange::Tab& t : c.tabs) {
+        Doc* d = find_doc(t.doc);
         if (!d) continue;
-        const std::string now = d->ed.buf.text(0, d->ed.buf.size());
-        if (now == *text) continue;
-        // (Only what differs replaced: the cursor and the rest stay put.)
-        size_t head = 0, tail = 0;
-        while (head < now.size() && head < text->size() && now[head] == (*text)[head]) ++head;
-        while (tail < now.size() - head && tail < text->size() - head && now[now.size() - 1 - tail] == (*text)[text->size() - 1 - tail]) ++tail;
+        const bool had_changes = d->ed.modified();
         FilesUndo::Open o = files_open_before(*d);
-        d->ed.begin_group();
-        d->ed.replace(head, now.size() - tail, text->substr(head, text->size() - head - tail));
-        d->ed.end_group();
+        const u64 n = t.change(*d);
+        if (!n) continue;
+        if (c.save) (had_changes ? dirty : clean).push_back(d->id);
+        files_open_after(o, *d, c.save && !had_changes);
+        undo.open.push_back(std::move(o));
+        c.places += n;
+        ++c.files;
+    }
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    if (c.save) c.unsaved = save_changed(clean, dirty);
+    for (FilesUndo::Open& o : undo.open)
+        if (const Doc* d = o.saved ? find_doc(o.doc) : nullptr; d && d->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
+    if (c.keep || !undo.tx.empty() || undo.open.size() > 1) {
+        if (c.moved_from.empty()) files_keep(std::move(undo));
+        else files_join(std::move(undo), c.moved_from, c.moved_to);
+    }
+    dirty_ = true;
+    return true;
+}
+
+void App::files_touch(std::vector<FilesUndo::Open>* touched, Doc& d) {
+    if (std::ranges::none_of(*touched, [&](const FilesUndo::Open& o) { return o.doc == d.id; })) touched->push_back(files_open_before(d));
+}
+
+void App::files_ran(const std::string& what, std::vector<FilesUndo::Open> touched, bool stopped) {
+    FilesUndo undo{FileTx{what, 0, {}}, {}, {}};
+    for (FilesUndo::Open& o : touched) {
+        Doc* d = find_doc(o.doc);
+        if (!d || d->ed.save_point() == o.before) continue;
+        if (stopped) {
+            (void)d->ed.undo_to(o.before);
+            continue;
+        }
         files_open_after(o, *d);
         undo.open.push_back(std::move(o));
     }
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
-    if (!undo.tx.empty() || undo.open.size() > 1) files_keep(std::move(undo));
-    dirty_ = true;
-    return true;
+    files_keep(std::move(undo));
+}
+
+// blit.fs.edit: files' texts set, all or none (a file not there made), as
+// one change to files; an open file's in its tab, in one undo step.
+bool App::files_edit(const std::vector<std::pair<std::string, std::string>>& texts, const std::string& what, std::string* why) {
+    FilesChange c;
+    c.tx.what = what.empty() ? std::string("a plugin's edit") : what;
+    c.save = false;
+    for (const auto& [path, text] : texts) {
+        const std::string full = whole(path), name(base_name(full));
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (find_open(full, &where, &at)) {
+            c.tab(*where->docs[at], name, [&text](Doc& d) -> u64 {
+                const std::string now = d.ed.buf.text(0, d.ed.buf.size());
+                if (now == text) return 0;
+                // (Only what differs replaced: the cursor and the rest stay put.)
+                size_t head = 0, tail = 0;
+                while (head < now.size() && head < text.size() && now[head] == text[head]) ++head;
+                while (tail < now.size() - head && tail < text.size() - head && now[now.size() - 1 - tail] == text[text.size() - 1 - tail]) ++tail;
+                d.ed.begin_group();
+                d.ed.replace(head, now.size() - tail, text.substr(head, text.size() - head - tail));
+                d.ed.end_group();
+                return 1;
+            });
+            continue;
+        }
+        std::string before;
+        if (fs_kind(full) == 0) c.tx.steps.push_back({FileStep::kMake, full, {}, {}, text});
+        else if (!fs_read(full, &before, 256u << 20)) c.failed.push_back(name + " (cannot be read)");
+        else if (before != text) c.tx.steps.push_back({FileStep::kText, full, {}, std::move(before), text});
+    }
+    if (files_apply(c)) return true;
+    *why = "nothing changed, " + c.why;
+    return false;
 }
 
 void App::files_undo() { (void)files_step(true); }

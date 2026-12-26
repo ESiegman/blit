@@ -145,7 +145,7 @@ def test_a_value_in_its_own_view(t):
         P = a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::22:17;key:Return;"
         out = t.once(P + "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
         t.check(a + "said", [l for l in out if l.startswith("blit: r:")], ["blit: r: 3 rows"])
-        t.check(a + "its rows, from its head", [l.strip() for l in out if l.strip().startswith("| ") and "---" not in l], ["| # | value |", "| 0 | 30 |", "| 1 | 40 |", "| 2 | 10 |"])
+        t.check(a + "its rows, from its head", [l.strip() for l in out if l.strip().startswith("| ") and "---" not in l], ["| \\# | value |", "| 0 | 30 |", "| 1 | 40 |", "| 2 | 10 |"])
         out = t.once(a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::19:48;key:Return;"
                      "command:Show the value at the cursor in its own view;messagewait:a: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
         t.check(a + "said", [l for l in out if l.startswith("blit: a:")], ["blit: a: no view given its type (node), shown as a tree"])
@@ -213,6 +213,19 @@ def test_a_linked_list_as_a_graph(t):
         t.check(a + "each node, with its value", nodes, ['n0["node @ 0x<br/>value = 1<br/>prev = NULL"]', 'n1["node @ 0x<br/>value = 2"]', 'n2["node @ 0x<br/>value = 3<br/>next = NULL"]'])
         edges = sorted(l[2:].strip() for l in out if l.startswith("| ") and "-->" in l)
         t.check(a + "the links", edges, ["n0 -->|next| n1", "n1 -->|next| n2", "n1 -->|prev| n0", "n2 -->|prev| n1"])
+
+
+def test_a_long_list_as_a_graph(t):
+    # A list of 70: the first 60 nodes are drawn, as many as it says, and the
+    # link to the next a place of its own, by its address.
+    setup(t)
+    here(t, "chain.c", "cc", "-g", "-O0", "-o", "chain", "chain.c")
+    for a in adapters():
+        out = t.once(a + "debug:program=" + t.path("here/chain") + ";break:16;key:F5;debugwait:stopped;key:cmd+P;text::14:18;key:Return;"
+                     "command:Show the value at the cursor as a graph of its links;messagewait:list: ;frame;diagramwait;diagramtab", t.path("here/chain.c"), size="1600x900")
+        t.check(a + "said", [l for l in out if l.startswith("blit: list:")], ["blit: list: 60 nodes, 60 links"])
+        nodes = [l[2:].strip() for l in out if re.match(r"\| +n[0-9]+\[", l)]
+        t.check(a + "nodes with a value, and places without", [len([n for n in nodes if "value = " in n]), [re.sub(r"0x[0-9a-f]+", "0x", n) for n in nodes if "value = " not in n]], [60, ['n60["0x"]']])
 
 
 def test_a_watch_opened(t):
@@ -1136,6 +1149,329 @@ def test_fake_breakpoints(t):
     check(t, "a breakpoint disabled and enabled: Space, Alt-click, the command", got, 'two:1 off; two:3 ;; Breakpoints 2 | ● two:1 disabled | ● two:3 ;; two:1 off; two:3 off; exception uncaught ;; two:1; two:3 off; exception uncaught ;; [{"line":3}]} ;; []} ;; [{"line":1}]}')
 
 
+def test_fake_a_values_file_goes_with_its_tab(t):
+    # What a paused Python program wrote for a picture's tab is taken away
+    # with the tab, not left in the temporary folder.
+    F = fake_setup(t)
+    t.write("fake/py/.venv/bin/python", '#!/bin/sh\nexec "%s"\n' % fakedap(t), 0o755)
+    t.write("fake/py/one.py", "img = make()\n")
+    t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
+    os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
+    os.makedirs(t.path("fake/tmp"))
+    b = t.blit(F + "/py/one.py", size="1600x900", env={"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "XDG_DATA_HOME": F + "/data", "TMPDIR": F + "/tmp"})
+    made = lambda: len(glob.glob(F + "/tmp/**/blit-picture-*.npy", recursive=True))
+    b("workdir:%s/py;debug:program=%s/py/one.py;key:F5;debugwait:stopped;key:Home;key:Right;command:Show the array at the cursor as a picture;debugwait:answers;imagewait;frame" % (F, F))
+    t.check("written for the tab", made(), 1)
+    b("key:cmd+w;frame")
+    t.check("gone with the tab", made(), 0)
+
+
+def test_fake_a_slow_look_for_a_sanitizer(t):
+    # A program that takes long to look at (another machine's grep of it,
+    # held here till the session has begun): whether a sanitizer's runtime is
+    # in it is known later, and its reports are stopped at from there.
+    F = fake_setup(t)
+    t.write("there/prog", "__asan_init\n")
+    t.write("fake/bin/grep", '#!/bin/sh\nPATH="${PATH#*fake/bin:}"\ncase "$*" in *__asan_init*) n=0; while [ ! -e "%s/go" ] && [ $n -lt 90 ]; do sleep 0.1; n=$((n+1)); done;; esac\nexec /usr/bin/grep "$@"\n' % F, 0o755)
+    t.write("there/.profile", 'PATH="%s/bin:$PATH"\n' % F)  # (its login shell's: a Mac's puts the system's folders first)
+    env = {"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_DEBUG_SANITIZED_WAIT_MS": "0"}
+    b = t.blit(t.path("here/count.c"), size="1600x900", env=env)
+    b("remotewait;debug:program=%s;key:F5;debugwait:stopped" % box(t, "/prog"))
+    asked = lambda: any("__asan_on_error" in l for l in logged(t, "setFunctionBreakpoints"))
+    t.check("not known as it stops", asked(), False)
+    t.write("fake/go", "")
+    for _ in range(200):
+        if asked():
+            break
+        b("wait:50;frame")
+    t.check("its reports' hooks, once it is known to be sanitized", asked(), True)
+
+
+def test_fake_a_remote_program_looked_at_there(t):
+    # Whether a program on another machine is sanitized is looked for there,
+    # with a file of this one in front.
+    F = fake_setup(t)
+    t.write("there/prog", "__asan_init\n")
+    t.write("fake/bin/grep", '#!/bin/sh\necho "$*" >>"%s/greps"\nPATH="${PATH#*fake/bin:}"\nexec /usr/bin/grep "$@"\n' % F, 0o755)
+    t.write("there/.profile", 'PATH="%s/bin:$PATH"\n' % F)  # (its login shell's: a Mac's puts the system's folders first)
+    fake(t, "remotewait;debug:program=%s;key:F5;debugwait:stopped" % box(t, "/prog"), t.path("here/count.c"))
+    t.check("grep, on its machine", "__asan_init" in read(F + "/greps") if os.path.exists(F + "/greps") else "not run", True)
+
+
+def test_fake_the_nan_hook_runs_the_next_one(t):
+    # "Stop at the first NaN" puts a sitecustomize of blit's first on the
+    # program's path: the one that was first runs all the same.
+    F = fake_setup(t)
+    t.write("fake/py/.venv/bin/python", '#!/bin/sh\n"%s" -c "" 2>"%s/said"\nexec "%s"\n' % (sys.executable, F, fakedap(t)), 0o755)
+    t.write("fake/py/one.py", "x = 1\n")
+    t.write("fake/hooks/sitecustomize.py", "open(%r, 'w').write('ran')\n" % (F + "/ran"))
+    t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
+    os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
+    got = fake(t, "workdir:%s/py;debug:program=%s/py/one.py;command:Stop at the first NaN (on or off);key:F5;debugwait:stopped" % (F, F), F + "/py/one.py", env={"XDG_DATA_HOME": F + "/data", "PYTHONPATH": F + "/hooks"})
+    t.check("the hook after blit's", read(F + "/ran") if os.path.exists(F + "/ran") else "not run: " + read(F + "/said"), "ran")
+    # (What the toggle promises: a native program's stop only where there is a trap for it.)
+    native_too = "The next debugging session stops at the first NaN" in got
+    t.check("what is promised", native_too, os.uname().machine in ("x86_64", "AMD64"))
+
+
+def test_fake_a_debugger_at_a_spaced_path(t):
+    # A run configuration's gdb, its path quoted for its space: known as gdb
+    # (its environment as gdb takes it).
+    F, D = proj_setup(t)
+    t.write("fake/Arm Tools/arm-none-eabi-gdb", '#!/bin/sh\nBLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s"\n' % fakedap(t), 0o755)
+    conf(t, '{ "adapter": "\\"%s/Arm Tools/arm-none-eabi-gdb\\" -i dap" }' % F)
+    fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped" % D, D + "/prog")
+    check(t, "its environment, as gdb's", (re.search(r'"env":(.)', launched(t)) or re.search("$", "")).group(0), '"env":{')
+
+
+def test_fake_members_asked_for_twice(t):
+    # A watch, and a value in the debug console, shut and opened again
+    # before its members came: they are there once; shut, none.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    slow = {"BLIT_FAKE_DAP_SLOWVARS": "300"}
+    start = "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:df;key:Return;debugwait:answers;" % prog
+    vim = "lua:blit.opt.editor.modal = true;" + start + "key:Escape;vim:k;"
+    got = fake(t, vim + "key:Return;key:Return;key:Return;debugwait:answers;frame;docdump:9", prog, env=slow)
+    t.check("a console value's: once", (got.count("0 = 'a'"), got.count("1 = 'b'")), (1, 1))
+    got = fake(t, vim + "key:Return;key:Return;debugwait:answers;frame;docdump:9", prog, env=slow)
+    t.check("shut before they came: none", got.count("0 = 'a'"), 0)
+
+
+def test_fake_a_session_behind_that_breaks(t):
+    # The debugger of a session not in front ends of itself: why is said.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:die 3000;key:Return;command:Start another debugging session;debugwait:stopped;messagewait:prog: the debugger broke;debugdump" % prog, prog)
+    t.check("said", "messagewait:" not in got and "blit: prog: the debugger broke" in got, True)
+    t.check("the one in front as it was", got.split(" ;; ")[-1].split(";")[0], "stopped (breakpoint)")
+
+
+def test_fake_a_restart_is_its_sessions(t):
+    # Restart, which builds first: another session chosen while it builds is
+    # left alone, the one that was in front is the one begun again.
+    F, D = proj_setup(t)
+    t.write("fake/proj/Makefile", "one:\n\techo built >>log\n\twhile [ ! -e go ] && [ $$(wc -l <log) -gt 1 ]; do sleep 0.05; done\n")
+    t.write("fake/proj/.blit/run.json", '{ "configurations": [ { "name": "p", "program": "prog", "build": "make one" } ] }\n')
+    b = t.blit(D + "/prog", size="1600x900", env={"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "BLIT_FAKE_DAP_LOG": flog(t)})
+    b("workdir:%s;runconfdump;key:F5;debugwait:stopped;debugattach:4242;debugwait:stopped" % D)
+    first = b.last("debugdump")
+    b("debugpanel;debugpick:sessions:2;debugwait:stopped;key:cmd+shift+F5")
+    drive.wait_for(lambda: len(read(D + "/log").split()) == 2, 20)
+    b("debugpanel;debugpick:sessions:2;frame")  # (no debugwait: it waits for the build too)
+    t.write("fake/proj/go", "")
+    for _ in range(200):
+        if len(logged(t, "launch")) + len(logged(t, "attach")) == 3:
+            break
+        b("wait:50;frame")
+    t.check("two sessions", first.startswith("sessions: "), True)
+    t.check("the program's launched again, the process attached to left alone", (len(logged(t, "launch")), len(logged(t, "attach"))), (2, 1))
+
+
+def test_fake_watching_the_same_name_in_two_frames(t):
+    # gdb, w on a variable: another frame's of the same name is another
+    # watchpoint; the same one again takes it away.
+    F = fake_setup(t)
+    env = {"BLIT_FAKE_DAP_GDB": "1", "BLIT_FAKE_DAP_DEEP": "2"}
+    start = "debug:program=%s/prog;key:F5;debugwait:stopped;debugpanel;debugpick:vars:total;key:w;debugwait:answers;" % F
+    got = fake(t, start + "debugpick:stack:2;debugwait:answers;debugpick:vars:total;key:w;debugwait:answers;debugrows:Writes watched:3", env=env)
+    t.check("both watched", (got.split(" ;; ")[-1].count("\u25c9 total"), len([l for l in logged(t, "evaluate") if "watch -l total" in l])), (2, 2))
+    got = fake(t, start + "key:w;debugwait:answers;debugrows:Writes watched:3", env=env)
+    t.check("the same one again: no longer", got.split(" ;; ")[-1], "no Writes watched")
+
+
+def test_fake_memory_written_and_disassembly(t):
+    F = fake_setup(t)
+    env = {"BLIT_FAKE_DAP_MEMORY": "1"}
+    start = "debug:program=%s/prog;key:F5;debugwait:stopped;" % F
+    write = "command:Show memory at\u2026;text:0x2000;key:Return;debugwait:answers;frame;command:Write to memory at the cursor\u2026;text:%s;key:Return;debugwait:answers"
+    got = fake(t, start + write % "2a 0", env=env)
+    t.check("half a byte typed: said, nothing written", ("Not whole bytes" in got, len(logged(t, "writeMemory"))), (True, 0))
+    fake(t, start + write % "2a 00", env=env)
+    t.check("whole bytes: written", logged(t, "writeMemory"), ['writeMemory {"memoryReference":"0x2000","data":"KgA="}'])
+    # Enter on an instruction's breakpoint: the disassembly, there; the frame's again at the next stop.
+    got = fake(t, start + "command:Show the disassembly;debugwait:answers;" + "key:Down;" * 6 + "key:F9;debugwait:answers;debugdisasm;debugpanel;debugpick:instructions:1;debugwait:answers;frame;debugdisasm;key:F5;debugwait:stopped;debugwait:answers;frame;debugdisasm", env=env)
+    at = [(re.search(r"insn [0-9a-f]+", l) or re.search("$", l)).group(0) for l in got.split(" ;; ")[-3:]]
+    t.check("the instruction broken at, then it from the Debug tab, then the frame's", (at[0] != "insn 1000", at[1] == at[0], at[2]), (True, True, "insn 1000"))
+
+
+REGISTERS_SVD = """<device><name>TOY</name><width>32</width><size>32</size><peripherals>
+<peripheral><name>TMR</name><description>Timer</description><baseAddress>0x2000</baseAddress><registers>
+<register><name>COUNT</name><description>Its count</description><addressOffset>0</addressOffset><size>64</size><fields><field><name>HIGH</name><bitRange>[63:32]</bitRange></field><field><name>LOW</name><bitRange>[31:0]</bitRange></field></fields></register>
+<register><name>CTRL</name><description>Control</description><addressOffset>8</addressOffset></register>
+</registers></peripheral></peripherals></device>
+"""
+
+
+def fake_board(t, board):
+    """fw/, a run configuration of a board that QEMU stands in for, its gdb the stand-in's."""
+    F = fake_setup(t)
+    t.write("fake/bin/qemu-system-arm", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("fw/fw.elf", "an ELF\n")
+    t.write("fw/main.c", "unsigned long long now(void) { return TMR->COUNT; }\n")
+    t.write("fw/toy.svd", REGISTERS_SVD)
+    t.write("fw/.blit/run.json", json.dumps({"configurations": [{"name": "fw", "program": "fw.elf", "board": dict(board, debug={"preset": "qemu", "machine": "mps2-an385", "gdb": F + "/bin/gdb"})}]}))
+    return t.path("fw")
+
+
+def test_fake_a_boards_registers(t):
+    # A register of 64 bits, in the Peripherals tab and under the mouse: all
+    # of it in both; and every register opened read before the tab is made.
+    W = fake_board(t, {"chip": "toy", "svd": "toy.svd"})
+    got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;command:Show the peripherals;frame;key:Down;key:Return;debugwait:answers;frame;periphdump;open:%s/main.c;frame;key:End;" % (W, W) + "key:Left;" * 5 + "key:cmd+I;debugwait:answers;frame;hoverdump:text",
+               W + "/main.c", env={"BLIT_FAKE_DAP_MEMORY": "1", "BLIT_FAKE_DAP_GDB": "1"})
+    parts = got.split(" ;; ")
+    t.check("the tab's", [l.strip() for l in parts[-2].split("|")][2:7], ["COUNT  0x00002000  = 0x0706050403020100  Its count", "HIGH [63:32] = 0x07060504", "LOW [31:0] = 0x03020100", "CTRL  0x00002008  = 0x0b0a0908  Control"])
+    t.check("the hover's", [l.strip() for l in parts[-1].split(" / ")][-3:], ["= 0x0706050403020100", "HIGH = 0x07060504", "LOW = 0x03020100"])
+
+
+def test_fake_a_qemu_replay_restarted(t):
+    # A QEMU recording's replay restarted, the new one begun once the old
+    # one's gdb has gone: a replay still, which steps back.
+    W = fake_board(t, {"chip": "toy"})
+    t.write("cache/qemu-rr/one/rec.bin", "recorded")
+    got = fake(t, "workdir:%s;runconfdump;command:Replay a QEMU recording\u2026;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugwait:answers;command:Step back;debugwait:stopped;debugdump" % W, W + "/main.c", env={"BLIT_FAKE_DAP_GDB": "1"})
+    t.check("two sessions, the second stepped back in", (len(logged(t, "attach")), len([l for l in logged(t, "evaluate") if "reverse-" in l])), (2, 1))
+    t.check("nothing refused", "Stepping back is a recording's" in got, False)
+
+
+def test_fake_a_chips_pack_fetched_meanwhile(t):
+    # A board with no SVD has its core's peripherals; once the chip's pack
+    # is fetched, the Peripherals tab has the chip's, in the same session.
+    import http.server
+    import threading
+    web = t.path("web")
+    os.makedirs(web)
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=web, **kw)
+
+        def log_message(self, *a):
+            pass
+    W = fake_board(t, {"chip": "STM32F407VGT6"})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    try:
+        t.write("web/index.pidx", '<?xml version="1.0"?>\n<index><pindex>\n<pdsc url="%s" vendor="Acme" name="STM32F4xx_DFP" version="1.0.0"/>\n</pindex></index>\n' % base)
+        t.write("web/Acme.STM32F4xx_DFP.pdsc", '<?xml version="1.0"?>\n<package><vendor>Acme</vendor><name>STM32F4xx_DFP</name><devices><family Dfamily="STM32F4 Series" Dvendor="STMicroelectronics:13">'
+                '<subFamily DsubFamily="STM32F407"><debug svd="SVD/STM32F407.svd"/><device Dname="STM32F407VG"/></subFamily></family></devices></package>\n')
+        with zipfile.ZipFile(web + "/Acme.STM32F4xx_DFP.1.0.0.pack", "w") as z:
+            z.writestr("SVD/STM32F407.svd", REGISTERS_SVD)
+        t.init(INIT + 'blit.opt.docs.pdfs = {}\nblit.opt.docs.packs = "%sindex.pidx"\n' % base)
+        got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;command:Find the pack for this chip\u2026;packwait;frame;key:Return;packwait;frame;periphdump" % W,
+                   W + "/main.c", env={"BLIT_FAKE_DAP_MEMORY": "1", "BLIT_FAKE_DAP_GDB": "1", "BLIT_FAKE_DAP_CORTEX": "1"})
+        tabs = [p.split("|")[0] for p in got.split(" ;; ") if "peripherals|" in p]
+        t.check("the core's, then the chip's", tabs, ["Cortex-M core (no SVD: board.svd names the chip's) \u00b7 4 peripherals", "TOY \u00b7 5 peripherals"])
+    finally:
+        server.shutdown()
+
+
+def test_fake_a_logpoints_hits_kept(t):
+    # The hits of a logpoint gone over a recording, in a table: the file
+    # stays as it was once the recording has stopped and there are none.
+    F = fake_setup(t)
+    two = t.write("fake/two", "one\ntwo\nthree\n")
+    got = fake(t, "debug:program=%s;break:1;breakif:2;key:Return;key:Return;text:i={i};key:Return;key:F5;debugwait:stopped;command:Record the run from here, to step back (on or off);debugwait:answers;sweep:2;debugwait:stopped;debugwait:answers;"
+                  "command:Open the logpoint's hits as a table;settle;frame;open:%s;command:Record the run from here, to step back (on or off);debugwait:answers;command:Open the logpoint's hits as a table;settle" % (two, two), two, env={"BLIT_FAKE_DAP_GDB": "1"})
+    files = glob.glob(t.path("cache/hits/*.csv"))
+    t.check("its table", [read(f) for f in files], ["hit,i\n1,3\n2,4\n"])
+    t.check("asked for again: none", "No logpoint has gone over a recording" in got, True)
+
+
+def test_fake_a_wave_chosen_while_anothers_lanes_are_read(t):
+    # Two waves chosen one after the other, the first's lanes not come yet:
+    # the second's are asked for once they have, for the tab of the waves.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;debugpanel;debugpick:waves;debugpick:threads:9;debugpick:threads:11;debugwait:stopped;debugwait:answers;debugwait:answers" % prog,
+         prog, env={"BLIT_FAKE_DAP_WAVES": "12", "BLIT_FAKE_DAP_SLOWGPU": "700"})
+    t.check("lanes asked for: the stop's, the first's, the second's", len([l for l in logged(t, "evaluate") if "p/x $exec" in l]), 3)
+
+
+def test_fake_a_live_watch_deleted_with_its_error(t):
+    # A board whose server does not answer while it runs: said in the live
+    # watch, and no more once nothing is watched.
+    W = fake_board(t, {"chip": "toy"})
+    b = t.blit(W + "/main.c", size="1600x900", env={"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_GDB": "1"})
+    b("workdir:%s;runconfdump;command:Watch live\u2026;text:total;key:Return;key:F5;debugwait:stopped;debugwait:answers;command:Show the live watch;frame" % W)
+
+    def until(there):
+        for _ in range(100):
+            shown = b.last("wait:50;frame;livedump")
+            if ("refused" in shown) == there:
+                break
+        return shown
+    t.check("not answered: said", "refused" in until(True), True)
+    b("key:Down;key:Down;key:Down;key:Delete;frame")
+    left = until(False)
+    t.check("deleted, and its error with it", ("total" in left, "refused" in left), (False, False))
+
+
+def test_fake_long_values_cut_at_a_character(t):
+    F = fake_setup(t)
+    t.write("fake/prog", "total\n")
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugwait:answers;frame;debuginline" % F, F + "/prog", env={"BLIT_FAKE_DAP_VALUE": "\u00e9" * 60})
+    t.check("no half of one", re.search("total = \u00e9+\u2026", got) is not None, True)
+
+
+def test_fake_let_go_of_when_the_debugger_breaks(t):
+    # A process attached to, stopped by a debugger that ends of itself, is told to go on.
+    F = fake_setup(t)
+    p = subprocess.Popen(["sleep", "60"])
+    try:
+        os.kill(p.pid, signal.SIGSTOP)
+        state = lambda: subprocess.run(["ps", "-o", "stat=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip()[:1]
+        drive.wait_for(lambda: state() == "T")
+        fake(t, "debugattach:%d;debugwait:stopped;key:cmd+alt+y;text:die 0;key:Return;debugwait:idle" % p.pid)
+        drive.wait_for(lambda: state() != "T", 5)
+        t.check("going on", state() != "T", True)
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_fake_the_keys_as_they_are_now(t):
+    # The Debug tab's controls name the keys their commands have, as
+    # init.lua's blit.keys has them.
+    F = fake_setup(t)
+    start = "debug:program=%s/prog;key:F5;debugwait:stopped;debugpanel;frame;" % F
+    # (Wide enough to have the keys beside them.)
+    b = t.blit(t.path("here/count.c"), size="1600x900", env={"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"]})
+    b(start)
+    was = b.last("debugrows:controls:9")
+    b("lua:blit.keys['Step over'] = '<C-S-y>'")
+    now = b.last("debugrows:controls:9")
+    t.check("Step over's key, moved", ("F10" in was, "F10" in now, was != now), (True, False, True))
+
+
+def test_fake_cores_the_system_keeps(t):
+    # The cores a Mac leaves in /cores, listed, the newest first; another by its path.
+    F = fake_setup(t)
+    for i, name in enumerate(("core.11", "core.22")):
+        t.write("fake/cores/" + name, "\x7fELF core")
+        os.utime(F + "/cores/" + name, (1700000000 + i * 86400, 1700000000 + i * 86400))
+    t.write("fake/bin/coredumpctl", "#!/bin/sh\nexit 1\n", 0o755)
+    got = fake(t, "command:Debug a core file\u2026;settle;frame;finddump;key:Return;settle;frame;finddump", env={"BLIT_CORES_DIR": F + "/cores"})
+    parts = got.split(" ;; ")
+    t.check("the list", (parts[0].find("core.22") >= 0 and parts[0].find("core.22") < parts[0].find("core.11"), "Another core file" in parts[0]), (True, True))
+    t.check("chosen: the program it is of, asked", parts[-1].startswith("open [@/fake/cores/]"), True)
+
+
+def test_fake_cxx_exceptions_offered(t):
+    # C++'s throw and catch are offered where the project has C++, wherever
+    # in it that is; not in C's.
+    F, D = proj_setup(t)
+    t.write("fake/proj/.blit/run.json", '{ "configurations": [ { "name": "p", "program": "prog" } ] }\n')
+    t.write("fake/proj/src/main.c", "")
+    go = "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugpanel;debugrows:Exceptions:9" % D
+    env = {"BLIT_FAKE_DAP_CPP": "1"}
+    t.check("C alone", "C++" in fake(t, go, D + "/prog", env=env), False)
+    t.write("fake/proj/engine/render/draw.cc", "")
+    t.check("C++ in engine/", "C++" in fake(t, go, D + "/prog", env=env), True)
+
+
 def test_fake_gpu_waves(t):
     # rocgdb's GPU waves (two thousand, and three threads of the program's
     # own; stopped in a wave): the waves one row with their count, opened to
@@ -1923,6 +2259,10 @@ def test_fake_python_and_native_together(t):
     # stack shows: debugwait:answers above waits for that request to have
     # been answered, and so to have reached it, before this blit ends.)
     t.check("paused for the thread's stack, and let go on", (len(logged(t, "pause")) >= 1, len(logged(t, "continue")) >= 2), (True, True))
+    # The native side stops at a breakpoint of its own as it is asked to
+    # pause: that stop is the program's, and it is not gone on from.
+    fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugstoppedwait:2;debugwait:answers;wait:300" % (F, F), F + "/py/a.py", env=dict(env, BLIT_FAKE_DAP_MIXED="own"))
+    t.check("a stop of its own kept: gone on from its attach alone", len(logged(t, "continue")), 1)
     # Without the pair, as before: "not mixed".
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed" % F)
     check(t, "a session alone: no mixed stack", got, "not mixed")

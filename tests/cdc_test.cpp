@@ -64,6 +64,26 @@ int main() {
 
     Netlist two, many;
     check("the crossings", netlist_parse(design(2), &two, &why) ? said(cdc_report(two)) : why, "clk_a 2; clk_b 4; req0 (clk_a) to meta0 (clk_b) 2 flops; req1 (clk_a) to meta1 (clk_b) 2 flops; ");
+    // A reset synchronizer in clk_a, its output used in clk_b too: that clock's name once.
+    // Where clk_b has a synchronizer of its own behind it, nothing is wrong.
+    const auto resets = [&](bool own) {
+        const auto flop = [](const std::string& name, const std::string& clk, const std::string& d, const std::string& q, const std::string& arst) {
+            return "\"" + name + R"(": {"hide_name": 0, "type": "$adff", "port_directions": {"CLK": "input", "ARST": "input", "D": "input", "Q": "output"}, "connections": {"CLK": [)" + clk + R"(], "ARST": [)" + arst +
+                   R"(], "D": [)" + d + R"(], "Q": [)" + q + "]}}";
+        };
+        const std::string cells = flop("s0", "2", "\"1\"", "10", "4") + "," + flop("s1", "2", "10", "11", "4") + "," + flop("a", "2", "20", "21", "11") + "," + flop("b", "3", own ? "\"1\"" : "22", "23", "11");
+        Netlist n;
+        const std::string json = R"({"modules": {"top": {"attributes": {"top": "1"}, "ports": {}, "cells": {)" + cells +
+                                 R"(}, "netnames": {"clk_a": {"bits": [2]}, "clk_b": {"bits": [3]}, "rst": {"bits": [4]}, "rst_a": {"bits": [11]}}}}})";
+        if (!netlist_parse(json, &n, &why)) return why;
+        std::string s;
+        for (const CdcReset& x : cdc_report(n).resets)
+            if (x.net == "rst_a") s += (x.flagged ? "flagged: " : "fine: ") + x.what;
+        return s;
+    };
+    check("a reset used in another domain", resets(false), "flagged: from a reset synchronizer in clk_a; released asynchronously in clk_b (no reset synchronizer there): flip-flops can leave reset on different cycles");
+    check("a synchronizer of its own there", resets(true), "fine: from a reset synchronizer in clk_a; it resets a reset synchronizer in clk_b");
+
     // (With a net looked for among all of them each time, this took minutes.)
     const bool ok = netlist_parse(design(20'000), &many, &why);
     const auto from = std::chrono::steady_clock::now();

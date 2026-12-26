@@ -671,6 +671,12 @@ def test_git_run_there(t):
     try:
         find = "remotewait;panel;frame;gitwait;frame;key:cmd+shift+F;text:one;key:alt+S;findwait;finddump"
         t.check("Search in files, the changed ones, with none changed: no hits, not every file's", run(there, find, rr, init=there.git).split(" ;; ")[-1].rstrip(" :"), "text [one] {changed} 0 of 0")
+        # What the repository there leaves out for itself; and a file over 8 MB, counted there.
+        t.write("repo/.git/info/exclude", "/local/\n")
+        t.write("repo/local/x.txt", "one\n")
+        t.write("repo/capture.log", "one\n" * (9 << 18))
+        t.check("all of it: neither what info/exclude names nor a large file, which is said", run(there, "remotewait;panel;frame;gitwait;frame;key:cmd+shift+F;text:one;findwait;finddump", rr, init=there.git).split(" ;; ")[-1], "text [one] 1 of 1 : >notes.txt:1:1 (1 file over 8 MB not searched)")
+        os.remove(repo + "/capture.log")
         t.write("repo/notes.txt", "one\nTWO\nthree\nfour\n")
         t.check("one changed: its hits", run(there, find, rr, init=there.git).split(" ;; ")[-1], "text [one] {changed} 1 of 1 : >notes.txt:1:1")
         check(t, "git's view of a repository there", run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;frame;gitwait;frame;gitdump" % rr, rr, init=there.git), 'main | changes M:notes.txt | branches *main | commits 1 "first" | lines 2~ 4+')
@@ -1005,6 +1011,22 @@ def test_run_configurations_there(t):
         t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["6"], "cwd": "bin", "build": "make" } ] }\n')
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
         check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all compile_commands.json (last: 0) | ran 6 in bin | Makefile bin built ')
+    finally:
+        there.end()
+
+
+def test_vscode_files_there(t):
+    # .vscode's variables are the folder's machine's, its own files' paths there.
+    there = There(t)
+    r, w, T = there.r, there.work, there.home
+    t.write(w + "/vs/.vscode/tasks.json", '{ "tasks": [ { "label": "say", "type": "shell", "command": "echo ${userHome} ${env:HOME} [${env:BLIT_NOT_SET}]" }, { "label": "odd", "type": "shell", "command": "echo ${env:A-B}" } ] }\n')
+    t.write(w + "/vs/.vscode/launch.json", '{ "configurations": [ { "name": "Board", "type": "cortex-debug", "request": "launch", "servertype": "external", "gdbTarget": "localhost:3333", "executable": "${workspaceFolder}/app.elf", "svdFile": "${workspaceFolder}/chip.svd" } ] }\n')
+    try:
+        got = lines_of(there, "remotewait;frame;buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.system == 'VS Code' then print(x.name .. ' | ' .. x.cmd .. ' | ' .. x.program) end end;buildrun:odd;frame", r + "/vs")
+        got = [l[len("blit: "):] for l in got if l.startswith("blit: ")]
+        t.check("the home and the variables there", [l for l in got if l.startswith("say")], ["say | echo %s %s [] | " % (T, T)])
+        t.check("a variable no shell has: said on its row", [l for l in got if "it uses" in l], ["it uses ${env:A-B}, which the folder's machine did not say"])
+        t.check("its program, there", [l for l in got if l.startswith("Board")], ["Board | %s/vs/app.elf | %s/vs/app.elf" % (w, r)])
     finally:
         there.end()
 
@@ -2233,4 +2255,77 @@ def test_a_file_there_saved_by_itself(t):
         t.check("a save of one's own asks", "Save over it" in out[-1], True)
         b("key:Escape;frame")
     finally:
+        there.end()
+
+
+# The sudo there: a password asked for ("pw" is right), what it runs then
+# allowed to write in a folder its user may not.
+SUDO_THERE = """#!/bin/sh
+echo "$*" | tr '\\n' ' ' >>"$SUDO_LOG"; echo >>"$SUDO_LOG"
+[ "$1" = -n ] && { echo "sudo: a password is required" >&2; exit 1; }
+while [ $# -gt 0 ]; do case $1 in -k|-S) shift;; -p) shift 2;; *) break;; esac; done
+read -r pw
+[ "$pw" = pw ] || { echo "Sorry, try again." >&2; echo "sudo: 1 incorrect password attempt" >&2; exit 1; }
+chmod u+w "$SUDO_DIR" "$SUDO_DIR/app.conf"
+"$@"
+rc=$?
+chmod "$SUDO_MODE" "$SUDO_DIR"
+exit $rc
+"""
+
+
+def test_saved_with_sudo_there(t):
+    # A file there blit's user cannot write: a save refused offers its sudo,
+    # whose password is asked in blit's box; one changed there meanwhile is
+    # asked about first; the copy it was written from is gone after.
+    there = There(t)
+    etc = os.path.join(there.home, "etc")
+    f = t.write("there/etc/app.conf", "a = 1\n")
+    real = t.write("there/etc/real.conf", "r = 1\n")
+    os.symlink("real.conf", os.path.join(etc, "link.conf"))
+    os.makedirs(t.path("there/tmp"))
+    # (A Mac's /etc/profile puts the system's folders first, whose sudo is a real one.)
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % os.path.join(t.here, "fake-host-bin"))
+    t.env.update({"BLIT_FAKE_SUDO": t.write("fake-sudo", SUDO_THERE, 0o755), "SUDO_LOG": t.path("sudolog"), "SUDO_DIR": etc, "SUDO_MODE": "555", "TMPDIR": t.path("there/tmp"),
+                  "BLIT_SUDO": "/bin/false", "BLIT_HISTORY_DIR": t.path("data")})
+    addr = "ssh://box" + f
+    box = lambda out: [l for l in out if l.startswith(("pick", "ask"))][-1:]
+    said = lambda out: [there.clean([l]) for l in out if l.startswith("blit: ")][-1:]
+    os.chmod(f, 0o440)
+    os.chmod(etc, 0o555)
+    try:
+        b = t.blit(addr)
+        b("remotewait;frame;%s;text:b = 2;key:Return;frame" % DOCEND)
+        if os.geteuid() != 0:  # (root may write anything: nothing refused)
+            t.check("a save refused: its machine's sudo offered", box(b("save;remotewait;frame;finddump")),
+                    ["pick [] (app.conf cannot be written by this user on box) 2 : >Save with sudo Leave it unsaved"])
+            t.check("left unsaved", (read(f), "\u25cf" in b.last("key:Escape;frame;statusdump")), ("a = 1\n", True))
+            b("save;remotewait;frame;key:Return;askwait")
+        else:
+            b("command:Save with sudo;askwait")
+        t.check("its password asked, the machine and the file named", ["sudo's password on box, to save app.conf" in l for l in box(b("finddump"))], [True])
+        t.check("a wrong one: said, not saved", (said(b("text:no;key:Return;settle;frame")), read(f)), (["blit: Not saved as root (sudo on box): the password was not right"], "a = 1\n"))
+        out = b("command:Save with sudo;askwait;text:pw;key:Return;settle;frame")
+        t.check("the right one: written there, its mode kept", (said(out), read(f), oct(os.stat(f).st_mode & 0o777)), (["blit: Saved app.conf as root (sudo on box)"], "a = 1\nb = 2\n", "0o640"))
+        t.check("the tab saved, and nothing left there", ("\u25cf" in b.last("statusdump"), os.listdir(t.path("there/tmp")), sorted(os.listdir(etc))), (False, [], ["app.conf", "link.conf", "real.conf"]))
+        t.check("the password in no argument", " pw" in read(t.path("sudolog")), False)
+        # Changed there since: asked first, and both kept in the local history.
+        b("text:3;frame")
+        os.chmod(f, 0o640)
+        with open(f, "w", encoding="utf-8") as g:
+            g.write("another program's\n")
+        out = b("command:Save with sudo;settle;frame;finddump")
+        t.check("changed there: asked first, nothing written", (box(out), read(f)),
+                (["pick [] (app.conf changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk"], "another program's\n"))
+        out = b("key:Return;askwait;text:pw;key:Return;settle;frame")
+        t.check("Save over it: written", (said(out), read(f)), (["blit: Saved app.conf as root (sudo on box)"], "a = 1\nb = 2\n3"))
+        b("open:ssh://box%s/link.conf;remotewait;frame;%s;text:x;frame" % (etc, DOCEND))
+        b("command:Save with sudo;askwait;text:pw;key:Return;settle;frame")
+        t.check("a symbolic link: the file it leads to written, the link left", (read(real), os.path.islink(os.path.join(etc, "link.conf"))), ("r = 1\nx", True))
+        b.close()
+        t.env.pop("BLIT_FAKE_SUDO")
+        t.check("a machine whose sudo refuses: why, in its words", said(t.once("remotewait;frame;text:z;command:Save with sudo;settle;frame", addr)),
+                ["blit: Not saved as root (sudo on box): sudo: a stand-in: $BLIT_FAKE_SUDO names none"])
+    finally:
+        os.chmod(etc, 0o755)
         there.end()

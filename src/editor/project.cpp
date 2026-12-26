@@ -399,6 +399,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     if (tests == "true") tests = "CTest";
     if (tests == "false") tests = "None";
     const bool testing = !tests.empty() && tests != "None";
+    const bool profiled = hip && program && v.on("profiling");  // (a library has nothing to run)
     const std::string std_level = v["std"];
     const bool println = lang == Lang::kCxx && (std_level == "23" || std_level == "26");
     const std::vector<std::string> libs = words(v["libraries"]), rocm_libs = words(v["rocm_libraries"]), modules = words(v["pkgconfig"]);
@@ -419,7 +420,8 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     const bool own_gen = gen != "CMake's default";
 
     // What the libraries' usage notes say to write, for the target they go to.
-    std::vector<std::string> finds, uses, unknown;
+    // (needs: those of the finds that who links the library, installed, needs too.)
+    std::vector<std::string> finds, uses, unknown, needs;
     auto use = [&](const std::string& usage, const std::string& lib_name, const std::string& as) {
         if (usage.empty()) {
             unknown.push_back(lib_name);
@@ -427,7 +429,9 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         }
         for (const std::string& line : lines_of(usage)) {
             if (line.starts_with("find_")) {
-                if (std::find(finds.begin(), finds.end(), line) == finds.end()) finds.push_back(line);
+                if (!std::ranges::contains(finds, line)) finds.push_back(line);
+                // (A shared library's own are linked in it; a path found is written in its targets.)
+                if (line.starts_with("find_package(") && (as != "PRIVATE" || target != "Shared library") && !std::ranges::contains(needs, line)) needs.push_back(line);
                 continue;
             }
             std::string u = line;
@@ -446,15 +450,18 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     for (const std::string& l : libs) use(v["usage:" + l], l, scope);
     if (!modules.empty()) {
         finds.push_back("find_package(PkgConfig REQUIRED)");
+        needs.push_back(finds.back());
         for (const std::string& m : modules) {
             const std::string var = str_upper(project_ident(m));
             finds.push_back("pkg_check_modules(" + var + " REQUIRED IMPORTED_TARGET " + m + ")");
+            needs.push_back(finds.back());
             uses.push_back("target_link_libraries(" + lib + " " + scope + " PkgConfig::" + var + ")");
         }
     }
     // OpenMP, for C++ (not HIP: its own runtime).
     if (lang == Lang::kCxx && !hip && v.on("openmp")) {
         finds.push_back("find_package(OpenMP REQUIRED)");
+        needs.push_back(finds.back());
         uses.push_back("target_link_libraries(" + lib + " " + scope + " OpenMP::OpenMP_CXX)");
     }
     if (fetch) {
@@ -536,6 +543,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         c += "add_library(" + t + (target == "Shared library" ? " SHARED " : " STATIC ") + source + ")\ntarget_include_directories(" + t +
              " PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)\n";
         c += "target_link_libraries(" + t + " PRIVATE $<BUILD_INTERFACE:" + flags + ">)\n";
+        if (target == "Shared library") c += "set_target_properties(" + t + " PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)  # (a DLL exports nothing otherwise)\n";
     }
     if (t != real && !header_only) c += "set_target_properties(" + t + " PROPERTIES OUTPUT_NAME " + real + ")  # (" + real + " is a name CMake keeps for itself)\n";
     if (!uses.empty() || !unknown.empty()) {
@@ -544,9 +552,27 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         for (const std::string& l : unknown)
             c += "# " + l + ": vcpkg says what to find_package and link (target_link_libraries(" + lib + " " + scope + " ...)) when it installs it.\n";
     }
-    if (!program && v.on("install"))
-        c += "\ninclude(GNUInstallDirs)\ninstall(TARGETS " + t + " EXPORT " + t + "Targets)\ninstall(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})\ninstall(EXPORT " +
-             t + "Targets NAMESPACE " + t + ":: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/" + t + ")\n";
+    if (!program && v.on("install")) {
+        const std::string dir = "${CMAKE_INSTALL_LIBDIR}/cmake/" + t, made = "${CMAKE_CURRENT_BINARY_DIR}/" + t;
+        c += "\n# Installed, it is found by find_package(" + t + " CONFIG), and linked as " + t + "::" + t + ".\n";
+        c += "include(GNUInstallDirs)\ninclude(CMakePackageConfigHelpers)\ninstall(TARGETS " + t + " EXPORT " + t + "Targets)\ninstall(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})\ninstall(EXPORT " +
+             t + "Targets NAMESPACE " + t + ":: DESTINATION " + dir + ")\n";
+        c += "configure_package_config_file(cmake/" + t + "Config.cmake.in " + made + "Config.cmake INSTALL_DESTINATION " + dir + ")\n";
+        c += "write_basic_package_version_file(" + made + "ConfigVersion.cmake COMPATIBILITY SameMajorVersion" + (header_only ? " ARCH_INDEPENDENT" : "") + ")\n";
+        c += "install(FILES " + made + "Config.cmake " + made + "ConfigVersion.cmake DESTINATION " + dir + ")\n";
+        // What find_package(t) reads: the libraries it needs found first, then its targets.
+        std::string config = "@PACKAGE_INIT@\n\n";
+        if (!needs.empty()) config += "include(CMakeFindDependencyMacro)\n";
+        for (std::string line : needs) {
+            if (line.starts_with("find_package(")) {
+                line.replace(0, 12, "find_dependency");
+                if (const size_t at = line.find(" REQUIRED"); at != std::string::npos) line.erase(at, 9);  // (find_dependency passes on what its caller asked)
+            }
+            config += line + "\n";
+        }
+        config += std::string(needs.empty() ? "" : "\n") + "include(\"${CMAKE_CURRENT_LIST_DIR}/" + t + "Targets.cmake\")\ncheck_required_components(" + t + ")\n";
+        p.files.push_back({"cmake/" + t + "Config.cmake.in", config});
+    }
 
     // A Python module, made with pybind11 or nanobind, of the library's API.
     if (const std::string py = v["pymodule"]; lang == Lang::kCxx && !hip && (py == "pybind11" || py == "nanobind")) {
@@ -659,12 +685,13 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         p.files.push_back({"CMakePresets.json", pr});
     }
     around_sources(p, v, v.on("presets") ? "build/" + first : std::string(),
-                   std::string("build/\n.cache/\ncompile_commands.json\nCMakeUserPresets.json\n") + (vcpkg ? "vcpkg_installed/\n" : "") + (hip && v.on("profiling") ? "profile/\n" : ""),
+                   std::string("build/\n.cache/\ncompile_commands.json\nCMakeUserPresets.json\n") + (vcpkg ? "vcpkg_installed/\n" : "") + (profiled ? "profile/\n" : ""),
                    c_lang ? kTidyC : kTidyCpp);
-    if (hip && v.on("profiling"))
+    if (profiled) {
+        const std::string make = v.on("presets") ? "cmake --build --preset release" : "cmake --build build", at = v.on("presets") ? "build/release/" : "build/";
         p.files.push_back({"scripts/profile.sh", "#!/bin/sh\n# The program, profiled with rocprofv3: each kernel's times, into profile/.\nset -e\ncd \"$(dirname \"$0\")/..\"\n"
-                                                 "cmake --build --preset release\nrocprofv3 --kernel-trace --stats -d profile -o run -- ./build/release/" +
-                                                     real + " \"$@\"\n"});
+                                                 + make + "\nrocprofv3 --kernel-trace --stats -d profile -o run -- ./" + at + real + " \"$@\"\n"});
+    }
     const std::string configure = v.on("presets") ? "cmake --preset " + first : "cmake -S . -B build" + std::string(own_gen ? " -G " + project_word(gen) : "");
     std::vector<std::string> env;
     if (vcpkg && !v["vcpkg_root"].empty()) env.push_back("VCPKG_ROOT=" + project_word(v["vcpkg_root"]));
@@ -675,11 +702,11 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         std::string notes;
         if (vcpkg) notes += "Its libraries come from vcpkg: VCPKG_ROOT says where vcpkg is.\n";
         if (hip) notes += "ROCM_PATH says where ROCm is (else /opt/rocm); the GPUs it is built for are the presets' CMAKE_HIP_ARCHITECTURES.\n";
-        if (hip && v.on("profiling")) notes += "scripts/profile.sh profiles it with rocprofv3.\n";
+        if (profiled) notes += "scripts/profile.sh profiles it with rocprofv3.\n";
         p.files.push_back({"README.md", "# " + name + "\n\n" + notes + (notes.empty() ? "" : "\n") + "```sh\n" + configure + "\n" + build + test + "\n```\n"});
     }
     if (v.on("configure")) p.then = (env.empty() ? std::string() : joined(env, " ") + " ") + configure;
-    if (hip && v.on("profiling")) p.then = "chmod +x scripts/profile.sh" + (p.then.empty() ? std::string() : "; " + p.then);
+    if (profiled) p.then = "chmod +x scripts/profile.sh" + (p.then.empty() ? std::string() : "; " + p.then);
     return p;
 }
 
@@ -841,7 +868,7 @@ ProjectPlan python_plan(const ProjectValues& values) {
         std::string t;
         t += "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\ndescription = \"\"\n" + std::string(v.on("readme") ? "readme = \"README.md\"\n" : "") +
              "requires-python = \">=" + py + "\"\ndependencies = [" + quoted_list(deps) + "]\n";
-        if (cli) t += "\n[project.scripts]\n" + name + " = \"" + pkg + ".__main__:main\"\n";
+        if (cli) t += "\n[project.scripts]\n\"" + name + "\" = \"" + pkg + ".__main__:main\"\n";
         if (packaged) {
             if (backend == "uv_build") {
                 const std::string ver = v["uv_version"];  // (uv_build's version is uv's)
@@ -1364,7 +1391,10 @@ ProjectPlan verilog_plan(const ProjectValues& values) {
     ProjectPlan p;
     const std::string name = v["name"], sim = v["sim"];
     const bool sv = v["hdl"] != "Verilog", waves = v.on("waves");
+    const bool cocotb = v.on("cocotb") && sim != "Vivado xsim";  // (cocotb does not run in xsim)
     const std::string ext = sv ? ".sv" : ".v";
+    // (To build/counter_tb.vcd: xsim runs in build/, simulate_make.)
+    const std::string dump = !waves ? std::string() : "        $dumpfile(\"" + std::string(sim == "Vivado xsim" ? "" : "build/") + "counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n";
     if (sv) {
         p.files.push_back({"rtl/counter.sv", filled(R"(// @NAME@: a counter that counts while enabled and wraps at LIMIT - 1.
 `timescale 1ns / 1ps
@@ -1426,7 +1456,7 @@ module counter_tb;
     end
 endmodule
 )",
-                                                      {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
+                                                      {{"WAVES", dump}})});
     } else {
         p.files.push_back({"rtl/counter.v", filled(R"(// @NAME@: a counter that counts while enabled and wraps at LIMIT - 1.
 `timescale 1ns / 1ps
@@ -1488,7 +1518,7 @@ module counter_tb;
     end
 endmodule
 )",
-                                                     {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
+                                                     {{"WAVES", dump}})});
     }
     p.open = "rtl/counter" + ext;
     std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + (sim == "Vivado xsim" ? make_vivado() : std::string()) + "RTL := $(wildcard rtl/*" + ext +
@@ -1501,7 +1531,7 @@ endmodule
     simulate_files(p, bench);
     // A cocotb test of the counter, in Python: pytest builds the design with
     // the simulator (cocotb's runner) and runs the coroutines in it.
-    if (v.on("cocotb")) {
+    if (cocotb) {
         const std::string csim = sim == "Verilator" ? "verilator" : "icarus";
         p.files.push_back({"tests/test_counter.py", filled(R"(# The counter's test in Python (cocotb 2): `pytest tests` builds the design
 # with the simulator (SIM=icarus or verilator) and runs the tests below in it.
@@ -1548,12 +1578,12 @@ def test_counter():
                                                           {{"SIM", csim}, {"EXT", ext}, {"WAVES", waves ? "True" : "False"}})});
         p.files.push_back({"requirements.txt", "cocotb>=2.0\npytest\n"});
     }
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n" + std::string(kSimIgnored) + (v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n" + std::string(kSimIgnored) + (cocotb ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
                                              (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
                                              simulate_waves_said(bench) +
-                                             (v.on("cocotb") ? "\n`tests/test_counter.py` is a cocotb test of the counter: `pip install -r requirements.txt`, then `pytest tests` (SIM=verilator for Verilator).\n" : "")});
+                                             (cocotb ? "\n`tests/test_counter.py` is a cocotb test of the counter: `pip install -r requirements.txt`, then `pytest tests` (SIM=verilator for Verilator).\n" : "")});
     return p;
 }
 
@@ -1813,18 +1843,32 @@ __attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
                   {{"HEAD", head}, {"OWN", own}, {"FIRST", first}, {"LAST", last}, {"WEAK", weak}});
 }
 
+// A pin of the STM32H743's as typed ("PB0"), its port and number: PA0 to PJ15, PK0 to PK7.
+bool stm32_pin(std::string pin, char* port, int* number) {
+    pin = str_upper(pin);
+    if (pin.size() < 3 || pin.size() > 4 || pin[0] != 'P' || pin[1] < 'A' || pin[1] > 'K' || !std::all_of(pin.begin() + 2, pin.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return false;
+    const int n = std::atoi(pin.c_str() + 2);
+    if (n > (pin[1] == 'K' ? 7 : 15)) return false;
+    *port = pin[1], *number = n;
+    return true;
+}
+
+std::string stm32_wrong(const ProjectValues& values) {
+    const std::string pin = Get{values}["led"];
+    char port = 0;
+    int number = 0;
+    if (stm32_pin(pin, &port, &number)) return {};
+    return (pin.empty() ? std::string("The LED needs its pin") : "\"" + pin + "\" is not a pin of the STM32H743") + ": PA0 to PJ15, or PK0 to PK7.";
+}
+
 ProjectPlan stm32_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
     const std::string name = v["name"], t = target_name(name);
-    // The LED's pin ("PB0", Nucleo-H743ZI's LD1): its port and number, else PB0's.
-    std::string pin = v["led"];
-    for (char& c : pin) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    // The LED's pin (PB0, Nucleo-H743ZI's LD1, where it is not one: stm32_wrong said so).
     char port = 'B';
     int number = 0;
-    if (pin.size() >= 3 && pin[0] == 'P' && pin[1] >= 'A' && pin[1] <= 'K' && std::all_of(pin.begin() + 2, pin.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }) &&
-        std::atoi(pin.c_str() + 2) < 16)
-        port = pin[1], number = std::atoi(pin.c_str() + 2);
+    stm32_pin(v["led"], &port, &number);
     const bool dfu = v["flash"].starts_with("DFU");
     p.files.push_back({"CMakeLists.txt", filled(R"(cmake_minimum_required(VERSION 3.24)
 # The cross compiler first: before project() looks for one.
@@ -2280,7 +2324,7 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("tests", "Tests (CTest, labelled gpu)", true),
                          choice("warnings", "Warnings", kWarnings),
                          choice("sanitizers", "Sanitizers (debug)", {"None", "Address"}),
-                         flag("profiling", "rocprofv3 script", false),
+                         flag("profiling", "rocprofv3 script", false, {"target", {"Program"}}),
                          choice("generator", "Generator", {"Ninja", "Unix Makefiles", "CMake's default"}),
                          flag("presets", "CMakePresets.json (debug, release, ci)", true),
                          flag("clangd", "compile_commands.json for clangd", true),
@@ -2382,7 +2426,9 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("readme", "README.md", true),
                          flag("configure", "Configure once made", true),
                      },
-                     stm32_plan});
+                     stm32_plan,
+                     false,
+                     stm32_wrong});
         k.push_back({"ESP-IDF",
                      "ESP32 firmware, Espressif's IDF",
                      {

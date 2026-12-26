@@ -241,6 +241,10 @@ static std::vector<Step> cpp_cells(const std::string& cxx) {
     s.push_back({"interrupted", p.cell("cout << \"on\" << endl;\nwhile (true) { x = x + 0; }", true), "on\n=130 interrupted"});
     s.push_back({"its variables", p.variables(), "name,type,shape,value\n\"x\",\"int\",\"\",\"8\"\n\"v\",\"std::vector<int>\",\"4\",\"{1, 2, 3, 8}\"\n\"p\",\"P\",\"\",\"<P>\"\n\"q\",\"int\",\"\",\"1\"\n\"r\",\"int\",\"\",\"2\"\n\"left\",\"int\",\"\",\"22\"\n\"z1\",\"R\",\"\",\"<R>\"\n\"more\",\"int\",\"\",\"44\"\n"
                                                  "\"p3\",\"P\",\"\",\"<P>\"\n\"s\",\"std::string\",\"3\",\"\"\"h\"\"i\"\"\"\n"});
+    (void)p.cell("#include <map>\nmap<string, string> m;\nstring said = \"std::__1::pair<a,b >\";");
+    const std::string more = p.variables();
+    s.push_back({"a map's type as one writes it", yes(has(more, "\"m\",\"std::map<std::string, std::string>\""), more), "yes"});
+    s.push_back({"a type in a string's value left as it is", yes(has(more, "std::__1::pair<a,b >"), more), "yes"});
     return s;
 }
 

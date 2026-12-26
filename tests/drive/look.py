@@ -124,6 +124,11 @@ def test_under_the_mouse(t):
     differ(t, "tab", "row", "the mouse over a tab and over a row gave the same frame")
     shot(t, "left", "default", plain + ";mouse:%s;mouse:%s;mouse:%s" % (tab, row, away))
     same(t, "rest", "left", "the frame did not go back to what it was when the mouse left the tab and the row")
+    # With square corners too: a tab, a row.
+    shot(t, "sq_rest", "square", plain)
+    for what, at in (("tab", tab), ("row", row)):
+        shot(t, "sq_" + what, "square", plain + ";mouse:" + at)
+        differ(t, "sq_rest", "sq_" + what, "with look.rounding 0, the mouse over a %s changed nothing" % what)
     # Choose a theme: the one the choice comes to is put on at once, and Esc
     # puts back the frame there was.
     shot(t, "trying", "default", plain + ";command:Choose a theme;key:Down;key:Down;frame")
@@ -228,6 +233,18 @@ def test_the_minimap(t):
     t.check("the minimap's box at the end of a wrapped file", "ok" if re.fullmatch(r"29[89][0-9]-300[0-9]", got) else got, "ok")
     got = mmbox(t, "wrap.cpp", "command:Soft wrap (on or off);frame;vim:500G")
     t.check("the minimap's box over line 500 of a wrapped file", "ok" if re.fullmatch(r"49[0-9]-5[01][0-9]", got) else got, "ok")
+
+
+def test_the_minimap_of_two_places(t):
+    # A long file in two splits, far apart in it: the tiles of the minimap
+    # drawn for one are there still when the other's are, not made again each frame.
+    setup(t)
+    minimap_files(t)
+    t.write("work/far.cpp", "".join("int line_%d = %d;\n" % (i, i) for i in range(60000)))
+    tiles = lambda script: [int(n) for n in re.findall(r"tiles (\d+)", " ".join(t.once("workdir:%s;frame;%s;frame;settle;frame;minimapdump" % (t.path("work"), script), t.path("work/far.cpp"), size="3600x900", env={"BLIT_INIT": t.path("flat.lua")})[-2:]))]
+    one, end = tiles("frame"), tiles("vim:G")
+    both = tiles("key:cmd+\\;open:%s;frame;vim:G" % t.path("work/far.cpp"))
+    t.check("the first place's tile; gone to the other, both; and with a split at each, both", (one, end, both), ([1], [2], [2, 2]))
 
 
 def mmshot(t, config, name, file, script):

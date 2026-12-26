@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "amount.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "u128.hpp"
 
@@ -112,15 +113,6 @@ void civil(i64 z, i64* y, unsigned* m, unsigned* d) {
     *d = doy - (153 * mp + 2) / 5 + 1;
     *m = mp < 10 ? mp + 3 : mp - 9;
     *y = static_cast<i64>(yoe) + era * 400 + (*m <= 2 ? 1 : 0);
-}
-
-std::string cell(std::string s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|') out += '\\';
-        out += c == '\n' ? ' ' : c;
-    }
-    return out;
 }
 
 }  // namespace
@@ -286,6 +278,7 @@ void clock_track_add(ClockTrack& track, std::string_view target_ts, i64 host_ns)
     u64 v = 0;
     bool seconds = false;
     if (!target_time_parse(target_ts, &v, &seconds)) return;
+    track.ticks = !seconds;
     if (seconds && v % 1000 == 0) track.add(v / 1000, host_ns, 1000);
     else track.add(v, host_ns);
 }
@@ -453,11 +446,12 @@ bool TimeBus::align(u64 id, i64 local, std::string* why) {
     return true;
 }
 
-void TimeBus::calibrate(u64 id, std::vector<TimePair> pairs) {
+void TimeBus::calibrate(u64 id, std::vector<TimePair> pairs, bool ticks) {
     Source* s = find(id);
     if (!s) return;
     s->pairs = std::move(pairs);
     s->heard = true;
+    s->ticks = ticks;
     s->map = s->pairs.empty() ? s->base : time_fit(s->pairs);
 }
 
@@ -476,6 +470,13 @@ void TimeBus::clear(u64 id) {
     s->heard = false;
     s->map = s->base;
     s->linked = s->base.known;
+}
+
+std::string TimeBus::rate_text(const Source& s) {
+    if (s.ticks) return fixed_trimmed(1 + s.map.drift, 6) + " ns a tick";
+    char b[48];
+    std::snprintf(b, sizeof b, "%+.3f ppm", s.map.drift_ppm());
+    return b;
 }
 
 std::string TimeBus::report() const {
@@ -500,13 +501,7 @@ std::string TimeBus::report() const {
                                                                                            : moment_text(s.map.offset);
         std::string drift = "\xE2\x80\x94";
         if (s.map.known && s.pairs.size() >= 2) {
-            if (std::fabs(s.map.drift) >= 0.01) {
-                drift = fixed_trimmed(1 + s.map.drift, 6) + " ns a tick";
-            } else {
-                char b[48];
-                std::snprintf(b, sizeof b, "%+.3f ppm", s.map.drift_ppm());
-                drift = b;
-            }
+            drift = rate_text(s);
         } else if (s.map.known) {
             drift = "0";
         }
@@ -515,7 +510,7 @@ std::string TimeBus::report() const {
             const i64 l = s.map.to_local(cursor_);
             there = s.kind == Kind::kLog ? bus_time_text(l) : moment_text(l);
         }
-        out += "| " + cell(s.name) + " | " + kind_name(s.kind) + " | " + (s.linked ? "yes" : "no") + " | " + clock + " | " + offset + " | " + drift + " | " +
+        out += "| " + md_escape(s.name) + " | " + kind_name(s.kind) + " | " + (s.linked ? "yes" : "no") + " | " + clock + " | " + offset + " | " + drift + " | " +
                std::to_string(s.pairs.size()) + " | " + there + " |\n";
     }
     out += "\nCommands: **Align this tab's time with the shared cursor** (twice, at two places, and its drift is fitted), **Link this tab's time cursor (on or off)**, "

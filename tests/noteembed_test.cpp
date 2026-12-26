@@ -102,7 +102,7 @@ void test_pictures() {
     check("Markdown's", shown("One ![x](p/a.png) two [![y](b.png)](Groups.md) ![w](https://a.b/c.png)"), "One\n\n![x](/n/p/a.png)\n\ntwo [![y](/n/b.png)](note:Groups.md) ![w](https://a.b/c.png)");
     check("not there: what it is called", shown("![[gone.png]]"), "<img src=\"gone.png\" alt=\"gone.png\">");
     check("and looked for again", note_shown("![[gone.png]]", "a.md", lookup()).missing ? "yes" : "no", "yes");
-    check("no picture: a link", shown("![[x.pdf]] and [[x.pdf|the paper]] `![[a.png]]`"), "[x\\.pdf](/n/attachments/x.pdf) and [the paper](/n/attachments/x.pdf) `![[a.png]]`");
+    check("no picture: a link", shown("![[x.pdf]] and [[x.pdf|the paper]] `![[a.png]]`"), "[x.pdf](/n/attachments/x.pdf) and [the paper](/n/attachments/x.pdf) `![[a.png]]`");
     NoteLookup beside = lookup();
     beside.home = "Mine";
     const auto title = [&](const std::string& in) {
@@ -110,7 +110,7 @@ void test_pictures() {
         const size_t from = t.find("**[");
         return from == std::string::npos ? t : t.substr(from, t.find('\n', from) - from);
     };
-    check("in a note of another folder: with its own's name", title("Papers:x.md"), "**[Mine\\:Cut \xE2\x80\xBA Top](note:Cut.md#Top)**");
+    check("in a note of another folder: with its own's name", title("Papers:x.md"), "**[Mine:Cut \xE2\x80\xBA Top](note:Cut.md#Top)**");
     check("and in one of its own: without", title("x.md"), "**[Cut \xE2\x80\xBA Top](note:Cut.md#Top)**");
     NoteLookup paper = lookup();
     paper.links = false;
@@ -141,9 +141,9 @@ void test_blocks() {
     notes["Spec.md"] = "# Spec\n\nThe rate is 16. ^rate\n\n- Out\n    - Far in ^in\n        - under\n\n| Id | Says |\n|---|---|\n| one | 1 ^one |\n| two | ^REQ-2 |\n\n## Rx ^REQ-3\n\nIt reads. ^REQ-1\n";
     check("a block", shown("![[Spec#^rate]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA rate](note:Spec.md#%5Erate)**\n>\n> The rate is 16.");
     check("an item, from the edge", shown("![[Spec#^in]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA in](note:Spec.md#%5Ein)**\n>\n> - Far in\n>     - under");
-    check("a row, with its table", shown("![[Spec#^REQ-2]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA REQ\\-2](note:Spec.md#%5EREQ-2)**\n>\n> | Id | Says |\n> |---|---|\n> | one | 1 |\n> | two | `REQ-2` |");
+    check("a row, with its table", shown("![[Spec#^REQ-2]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA REQ-2](note:Spec.md#%5EREQ-2)**\n>\n> | Id | Says |\n> |---|---|\n> | one | 1 |\n> | two | `REQ-2` |");
     check("none such", shown("![[Spec#^gone]]"), "[Spec \xE2\x80\xBA gone](note:Spec.md#%5Egone) *(it has no such block)*");
-    check("a link to one", shown("[[Spec#^rate]] [[Spec#^rate|this]]"), "[Spec\\, rate](note:Spec.md#%5Erate) [this](note:Spec.md#%5Erate)");
+    check("a link to one", shown("[[Spec#^rate]] [[Spec#^rate|this]]"), "[Spec, rate](note:Spec.md#%5Erate) [this](note:Spec.md#%5Erate)");
     check("ids: a requirement's shown, another's not", shown("One. ^a\n\nTwo. ^REQ-1\n\n## Rx ^REQ-3"), "One.\n\nTwo. `REQ-1`\n\n## Rx <a id=\"rx\"></a>`REQ-3`");
     check("a link to one in the same note", shown("[[#^A]] [[#^t]]\n\nOne. ^a\n\n| x |\n|---|\n\n^t"),
           "[A](#^a) [t](#^t)\n\nOne. <a id=\"^a\"></a>\n\n<a id=\"^t\"></a>\n\n| x |\n|---|\n\n");

@@ -1632,6 +1632,7 @@ std::string file_head(const std::string& path) {
 struct App::TrustAsk {
     std::string dir, top;
     bool held = false;               // (not trusted; else it is, and `files` are scripts not as they were approved)
+    bool known = false;              // (not held: one of `files` was approved, and has changed since; else none was yet)
     std::vector<std::string> files;  // as the message and the box list them (the work tree's by their whole paths)
     struct Script {
         std::string named, dir, head;  // as listed, the folder it is of, and what it starts with
@@ -1653,7 +1654,7 @@ App::TrustAsk App::trust_look(const std::string& dir) {
     };
     if (!a.held) {
         a.files = folder_scripts_waiting(a.dir);
-        for (const std::string& f : a.files) script(a.dir, f, f);
+        for (const std::string& f : a.files) script(a.dir, f, f), a.known |= folder_script_known(a.dir, f);
         return a;
     }
     a.files = held_files(a.dir);
@@ -1665,8 +1666,8 @@ App::TrustAsk App::trust_look(const std::string& dir) {
     return a;
 }
 
-// Once a folder is the one worked in: one not trusted (or whose .blit files
-// changed since it was) that has something of its own that waits is
+// Once a folder is the one worked in: one not trusted (or with .blit files
+// not approved as they are) that has something of its own that waits is
 // offered, in a message (nothing waits on it). A folder on another machine
 // is looked at there first, on a thread. (again: whatever was asked before.)
 void App::trust_check(const std::string& dir, bool again) {
@@ -1690,7 +1691,8 @@ void App::trust_offer(const TrustAsk& a) {
     const bool one = a.files.size() == 1;
     const std::string text = a.held ? a.top + " is not trusted, so blit runs none of its own files: " + listed(a.files) +
                                           ". Trust\xE2\x80\xA6 shows them, with Trust and Not now (\"Trust this folder\" in the command search asks again)."
-                                    : a.dir + "/" + listed(a.files) + (one ? " is" : " are") + " new or changed since you trusted the folder, so " + (one ? "it waits. Trust\xE2\x80\xA6 shows it" : "they wait. Trust\xE2\x80\xA6 shows them") +
+                                    : a.dir + "/" + listed(a.files) + (one ? " is" : " are") +
+                                          (a.known ? " new or changed since you trusted the folder, so " : " not approved yet (the folder is trusted, but each script of it is approved by itself), so ") + (one ? "it waits. Trust\xE2\x80\xA6 shows it" : "they wait. Trust\xE2\x80\xA6 shows them") +
                                           ", with Trust and Not now.";
     notify_act(text, kWarn, "Trust\xE2\x80\xA6", [this, dir = a.dir] { trust_show(dir); });
 }
@@ -1709,7 +1711,8 @@ void App::trust_show(const std::string& dir) {
 // changed while the box was open waits again.
 void App::trust_ask(const TrustAsk& a) {
     if (!a.held && a.files.empty()) return;  // (nothing waits any more)
-    std::string asked = !a.held          ? "Trust " + a.dir + "'s new or changed files?\n\nThey are new or changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n"
+    std::string asked = !a.held && !a.known ? "Trust " + a.dir + "'s scripts?\n\nThe folder is trusted, but these of its files were not approved yet, and wait until you trust them:\n\n"
+                        : !a.held         ? "Trust " + a.dir + "'s new or changed files?\n\nThey are new or changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n"
                         : a.files.empty() ? "Trust " + a.top + "?\n\nIt has no files of its own that wait now. Trusting it lets what it gets later (its tasks, its scripts) run without asking.\n"
                                           : "Trust " + a.top + "?\n\nUntil you do, blit runs none of its own files. Trusting it lets these run, now and from now on:\n\n";
     for (const std::string& f : a.files) asked += "  " + f + "\n";

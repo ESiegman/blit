@@ -31,6 +31,7 @@
 #include "gpulinks.hpp"
 #include "ranklinks.hpp"
 #include "sql.hpp"
+#include "strutil.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
@@ -52,18 +53,6 @@ i64 whole(const std::string& s) {
     i64 v = 0;
     std::from_chars(s.data(), s.data() + s.size(), v);
     return v;
-}
-
-// "Host-to-Device": "Host to device"; "GPU_PAGE_FAULTS": "Gpu page faults"
-std::string sentence(std::string s) {
-    bool first = true;
-    for (char& c : s) {
-        if (c == '-' || c == '_') c = ' ';
-        if (first && c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-        else if (!first && c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        first = false;
-    }
-    return s;
 }
 
 // What a table of calls is of, by its name's start.
@@ -432,7 +421,7 @@ private:
         const std::string by = cols.contains("nameId") ? "nameId" : "textId";
         if (kElsewhere.contains(table) || !cols.contains("start") || !cols.contains("end") || !cols.contains("globalTid") || !cols.contains(by)) return;
         const Family f = family_of(table);
-        const std::string label = f.label.empty() ? sentence(table) : std::string(f.label);
+        const std::string label = f.label.empty() ? str_sentence(table) : std::string(f.label);
         const auto called = names(table, by, f.table == "CUPTI_ACTIVITY_KIND_RUNTIME");
         const auto files = strings(table, "srcFile"), in = strings(table, "funcName");
         const bool gpu = cols.contains("gpu") && table.ends_with("_WORKLOAD"), cuda = table == "CUPTI_ACTIVITY_KIND_RUNTIME" || table.starts_with("CUPTI_ACTIVITY_KIND_OPENACC");
@@ -499,7 +488,7 @@ private:
         const std::string t = "CUPTI_ACTIVITY_KIND_MEMCPY";
         each(t, "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, copyKind, " + col(t, "srcKind") + ", " + col(t, "dstKind") + ", " + col(t, "srcDeviceId") + ", " + col(t, "dstDeviceId") + " FROM CUPTI_ACTIVITY_KIND_MEMCPY ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
-            const std::string kind = sentence(find(kinds, whole(c[7]), "Copy of kind " + c[7]));
+            const std::string kind = str_sentence(find(kinds, whole(c[7]), "Copy of kind " + c[7]));
             const std::string size = size_text(static_cast<u64>(whole(c[6]))), from = find(memory, whole(c[8])), to = find(memory, whole(c[9]));
             std::string words = size + kDot + "stream " + c[4];
             if (!from.empty() && !to.empty() && !c[8].empty() && !c[9].empty()) words = from + " \xE2\x86\x92 " + to + kDot + words;

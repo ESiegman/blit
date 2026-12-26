@@ -85,6 +85,7 @@
 #include "keymap.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "commonregex.hpp"
 #include "match.hpp"
 #include "syntax.hpp"
 #include "threads.hpp"
@@ -385,6 +386,10 @@ void snippets_test() {
         return false;
     });
     check(vars.text == "// a.cpp by nobody  .", "snippet: variables, a default where one has no value");
+    int asked = 0;
+    const Snippet once = parse_snippet("${1:$N} $1 $N", [&](std::string_view, std::string* v) { return *v = std::to_string(++asked), true; });
+    check(once.text == "1 1 2" && asked == 2, "snippet: a variable is asked for once, a stop's other places the same");
+    check(uuid_text(0, 0) == "00000000-0000-4000-8000-000000000000" && uuid_text(~0ull, ~0ull) == "ffffffff-ffff-4fff-bfff-ffffffffffff", "snippet: a UUID's version and variant");
     // A stop in a default that is not used, or in a choice, goes with it.
     const SnippetVars chosen = [](std::string_view name, std::string* v) { return name == "SEL" ? *v = "ab", true : false; };
     Snippet dropped = parse_snippet("(${SEL:${1:a long name}}) ${2:x}", chosen);
@@ -2594,6 +2599,44 @@ void match_test() {
     re("a\nb", "a[\\n]b", true);
     re("A", "^\\x41$", true);
     for (const char* const bad : {"(a)\\1", "\\p{Lu}", "[[:alpha:]]", "a{3,2}", "a{5000}", "((a{1000}){1000}){1000}"}) check(!Regex(bad).ok(), bad);
+    // Run by Vim's engine, and yet read as they are written: ^ and $ are the
+    // text's ends, "." and what is not in a set take a line break, and
+    // what is magic in Vim alone is itself.
+    re("a\nb", "^b", false);
+    re("a\nb", "a$", false);
+    re("a\nb", "^a.b$", true);
+    re("a\nb", "^a[^x]b$", true);
+    re("a\nb", "^a[^\\n]b$", false);
+    re("a\nb", "^a\\sb$", true);
+    re("a\nb", "^a[\\S]b$", false);
+    re("a\nb", "^\\w\\W\\w$", true);
+    re("a1", "^[^\\D]", false);
+    re("1a", "^[^\\D]", true);
+    re("x", "[^\\s\\S]", false);
+    re("a@b=c&d~e<f>%g", "a@b=c&d~e<f>%g", true);
+    re("ab", "a@b", false);
+    re("a]b-c", "^a[]]b[a-]c$", true);
+    re("K", "\\c^[^k]$", false);
+    re("", "^$", true);
+    re("", "x*$", true);
+    re("a\n", "a$", false);
+    re("\xC3\xA9", "^.$", true);  // (a character past ASCII is one)
+    re("\xC3\xA9\xC3\xA9", "^\xC3\xA9{2}$", true);
+    re("\xC3\xA9", "^[^\xC3\xA8]$", true);
+    re("no-foo", "^\\Bfoo", false);
+    check(!Regex(std::string(100000, '(')).ok(), "groups nested without end are no pattern");
+    check(!Regex("(?i)a").ok() && !Regex("a)").ok() && !Regex("*a").ok() && !Regex("[z-a]").ok(), "no pattern");
+    {
+        const Regex shared("^(a|b)+c{2,3}$");  // (many threads may ask one, as highlight queries do)
+        std::atomic<int> wrong{0};
+        std::vector<std::thread> threads;
+        for (int k = 0; k < 4; ++k)
+            threads.emplace_back([&] {
+                for (int i = 0; i < 2000; ++i) wrong += !shared.search("ababcc") || shared.search("ababc");
+            });
+        for (std::thread& t : threads) t.join();
+        check(wrong == 0, "one pattern asked by several threads at once");
+    }
     lua("FOO_BAR", "^[A-Z][A-Z_0-9]*$", true);
     lua("Foo", "^[A-Z][A-Z_0-9]*$", false);
     lua("Foo", "^%u", true);
@@ -3382,10 +3425,32 @@ void diagram_test() {
             const int one = filled(er + "B hot\n", 123 / 255.f);
             check(one > 0 && filled(er + "\"Order Line\" hot\n", 123 / 255.f) == one && filled(er + "\"Order Line\",B hot\n", 123 / 255.f) == 2 * one, "diagram: an ER diagram's class for a quoted name");
         }
+        {
+            // What a style says, wherever it is written: a state diagram's as a
+            // flowchart's (several names in one line), a class's outline dashed.
+            const auto looks = [&](const std::string& src, u8 r) {
+                size_t fills = 0, dashed = 0;
+                if (diagram_make(src, st, &d, &err) != kDiagramDrawn) return "not drawn: " + err;
+                for (const DiagramItem& it : d.items) {
+                    if (it.kind != DiagramItem::kShape) continue;
+                    fills += it.fill.a > 0.9f && std::fabs(it.fill.r - r / 255.f) < 0.001f && std::fabs(it.fill.g - 1 / 255.f) < 0.001f;
+                    dashed += it.dash.size() == 2 && it.dash[0] > it.dash[1];
+                }
+                return std::to_string(fills) + " filled, " + std::to_string(dashed) + " dashed";
+            };
+            const std::string states = "stateDiagram-v2\n A --> B\n ";
+            check(looks(states + "classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b) == "2 filled, 0 dashed", "diagram: two classes in one classDef of a state diagram: " + looks(states + "classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b));
+            check(looks(states + "style A,B fill:#7b0105\n", 0x7b) == "2 filled, 0 dashed", "diagram: two states in one style line");
+            check(looks("flowchart TD\n A --> B\n classDef a,b fill:#7b0105\n class A a\n class B b\n", 0x7b) == "2 filled, 0 dashed", "diagram: and in a flowchart");
+            for (const char* src : {"classDiagram\n A <|-- B\n style A fill:#7b0105,stroke-dasharray:6 3\n", "erDiagram\n A ||--|| B : x\n style A fill:#7b0105,stroke-dasharray:6 3\n"})
+                check(looks(src, 0x7b).ends_with(" filled, 1 dashed"), std::string("diagram: a dashed outline: ") + looks(src, 0x7b) + " in " + src);
+        }
         // ; between statements, but not one that ends a character's code or a style's colour.
         check(said("stateDiagram-v2\n A --> B : go; B --> C\n classDef hot fill:#990000;\n class C hot;\n") == said("stateDiagram-v2\n A --> B : go\n B --> C\n"), "diagram: a state diagram's statements on one line");
         const std::string seq = said("sequenceDiagram\n A->>B: one #59; #quot;two#quot;; B->>A: three\n");
         check(seq.find("one ; \"two\"") != std::string::npos && seq.find("three") != std::string::npos && seq.find("->>") == std::string::npos, "diagram: a sequence diagram's: " + seq);
+        const std::string who = said("sequenceDiagram\n participant A@{ \"alias\": \"Parts, by type: {all}\", \"type\": \"database\" }\n participant B@{ type: queue, alias: Plain }\n A->>B: hi\n");
+        check(who.find("Parts, by type: {all}") != std::string::npos && who.find("Plain") != std::string::npos, "diagram: a participant's alias in quotes, commas and braces in it: " + who);
         // Every left with every right of an & line: too many are refused before they are made.
         {
             std::string many = "graph TD\n a0";
@@ -4635,6 +4700,66 @@ void tree_test() {
     tree.refresh();
     settle();
     check(tree.find(top + "/docs/guide.md") && !tree.find(top + "/beta.cpp"), "refresh picks up outside changes");
+
+    // A letter past ASCII in the other case: one file where the disk ignores
+    // case (a Mac's), a new name elsewhere. Two links to one file are two names.
+    sh("touch '" + top + "/\xC3\x89t\xC3\xA9.md' && ln '" + top + "/alpha.md' '" + top + "/ALPHA2.md'");
+    tree.refresh();
+    settle();
+    check(tree.rename(tree.find(top + "/\xC3\x89t\xC3\xA9.md"), "\xC3\xA9t\xC3\xA9.md", &err), "rename that only changes the case of a letter past ASCII");
+    check(!tree.rename(tree.find(top + "/alpha.md"), "ALPHA2.md", &err) && err.find("already") != std::string::npos, "rename onto another link to the file is refused");
+    settle();
+
+    // Other top folders: one in another, one that holds the first; narrowed
+    // to some files; a rename within the one its file is in.
+    {
+        const std::string out = top + "-more", in = out + "/lib/in";
+        sh("rm -rf '" + out + "'; mkdir -p '" + in + "/deep' && touch '" + in + "/a.c' '" + in + "/deep/b.c' '" + out + "/o.c' '" + out + "/lib/l.c'");
+        tree.set_extras({out, in});
+        settle();
+        check(tree.top_of(in + "/a.c") == in && tree.top_of(out + "/lib/l.c") == out && tree.top_of(top + "/alpha.md") == top, "a path is in the nearest top folder");
+        for (const std::string& f : {out + "/lib", in + "/deep"}) tree.toggle(tree.find(f));
+        settle();
+        // (Both trees: the inner folder is in the outer one's rows too, and opens there.)
+        for (const FileTree::Row& r : std::vector<FileTree::Row>(tree.rows()))
+            if (r.depth == 2 && r.node->name == "in") tree.toggle(r.node);
+        settle();
+        const std::string both = names(), leaf = out.substr(out.rfind('/') + 1);
+        check(both.ends_with(leaf + "/\n  lib/\n    in/\n      deep/\n      a.c\n    l.c\n  o.c\nin/\n  deep/\n    b.c\n  a.c\n"), "a top folder in another one: each has its rows");
+        tree.set_only([&](const std::string& path, bool dir) { return path == in + "/a.c" || (dir && (in + "/a.c").starts_with(path + "/")); });
+        check(names() == leaf + "/\n  lib/\n    in/\n      a.c\nin/\n  a.c\n", "narrowed: the other top folders' files too");
+        tree.set_only([&](const std::string& path, bool) { return path == top + "/alpha.md"; });
+        check(names() == "alpha.md\n", "narrowed: a top folder that holds none of it is not on show");
+        tree.set_only(nullptr);
+        check(tree.rename(tree.find(out + "/o.c"), "lib/o2.c", &err) && std::filesystem::is_regular_file(out + "/lib/o2.c"), "a rename with a path, within the top folder it is in");
+        check(!tree.rename(tree.find(out + "/lib/l.c"), top + "/l.c", &err) && err == "\"" + top + "/l.c\" is outside " + leaf + ": a file is moved only within the folder", "not into another top folder");
+        settle();
+        tree.set_extras({});
+        settle();
+        sh("rm -rf '" + out + "'");
+    }
+
+    // A top folder that cannot be read says why, what was known of it kept;
+    // one that is gone has nothing in it.
+    {
+        const std::string shut = top + "-shut";
+        sh("rm -rf '" + shut + "'; mkdir -p '" + shut + "' && touch '" + shut + "/a.c' && chmod 000 '" + shut + "'");
+        FileTree closed;
+        auto read = [&] {
+            for (int i = 0; i < 2000 && (closed.poll() || closed.busy() || !closed.listed()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        closed.set_root(shut);
+        read();
+        if (::geteuid() != 0) check(closed.rows().empty() && closed.unread() == "Permission denied", "a folder with no leave to read it says so");
+        sh("chmod 700 '" + shut + "'");
+        closed.refresh();
+        read();
+        check(closed.rows().size() == 1 && closed.unread().empty(), "read once it may be");
+        sh("rm -rf '" + shut + "'");
+        closed.refresh();
+        read();
+        check(closed.rows().empty() && !closed.unread().empty(), "one that is gone: nothing in it, and why");
+    }
 
     // Icons by kind.
     check(file_icon("x", true, false).drawn == Font::kIconFolder && file_icon("x", true, true).drawn == Font::kIconFolderOpen, "folder icons");
@@ -6090,20 +6215,24 @@ void remote_test() {
     std::vector<FindHit> hits;
     std::vector<u32> files;
     bool capped = true;
-    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
+    u64 too_big = 9;
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
               hits[1].text == "a needle here",
           "remote: the finder's search");
     const std::vector<u32> only = {2};
-    check(r->grep(walk, &only, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
+    check(r->grep(walk, &only, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
     // Files that say they were generated left out, and UTF-16 (with a BOM) read.
     r->make_dir(work + "/more", true, &err);
     r->write(work + "/more/gen.cpp", "// @generated\nint needle;\n", &err);
     r->write(work + "/more/wide.txt", std::string("\xFF\xFE" "a\0 \0n\0e\0e\0d\0l\0e\0\n\0", 20), &err);
     FileIndex more;
-    check(r->walk(work + "/more", o, &more, &walk) && r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2, "remote: generated and UTF-16 files searched");
+    check(r->walk(work + "/more", o, &more, &walk) && r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 2, "remote: generated and UTF-16 files searched");
     check(std::ranges::any_of(hits, [&](const FindHit& h) { return more.path(h.file) == "wide.txt" && h.col == 2 && h.text == "a needle"; }), "remote: a UTF-16 file's line, as UTF-8");
-    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, true, &hits, &files, &capped) && hits.size() == 1 && more.path(hits[0].file) == "wide.txt",
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, true, &hits, &files, &capped, &too_big) && hits.size() == 1 && more.path(hits[0].file) == "wide.txt",
           "remote: generated files left out");
+    // How many were passed over for their size: text ones, but not those left out as generated.
+    check(too_big == 0 && r->grep(walk, nullptr, "needle", 10, 100, false, &hits, &files, &capped, &too_big) && hits.empty() && too_big == 2, "remote: files passed over for their size counted");
+    check(r->grep(walk, nullptr, "needle", 10, 100, true, &hits, &files, &capped, &too_big) && too_big == 1, "remote: but no generated one");
 #if defined(__APPLE__)
     const std::string bin = home + "/.Trash";  // (the Finder's)
 #else
@@ -6391,13 +6520,35 @@ void tests_test() {
         const std::vector<std::string> env = ctest_env(ce[0], [](const std::string& n) { return n == "PATH" ? std::string("/usr/bin") : std::string(); });
         auto has = [&](const std::string& e) { return std::ranges::find(env, e) != env.end(); };
         check(has("DATA_DIR=/d") && has("MODE=fast-2") && has("PATH=/x/bin:/usr/bin") && has("GONE="), "a CTest test's environment as the debugger is given it");
-        check(ctest_env_words(ce[0]).starts_with("DATA_DIR='/d' MODE='fast' PATH='/x/bin'\"${PATH:+:$PATH}\" "), "and as words before its command in a shell");
+        check(ctest_env_words(ce[0], {}) == "DATA_DIR='/d' MODE='fast-2' PATH='/x/bin'\"${PATH:+:$PATH}\" GONE='' MODE2=\"$MODE2\" ", "and as words before its command in a shell");
+        check(ctest_env_words(ce[0], {"PATH=/given", "MODE2=m"}) == "DATA_DIR='/d' MODE='fast-2' PATH='/x/bin:/given' GONE='' MODE2='m' ", "the run configuration's variables changed by them");
+        TestCase twice;
+        twice.env_changes = {"PATH=path_list_prepend:/a", "PATH=path_list_prepend:/b", "PATH=path_list_append:/z", "PATH=path_list_append:/y", "L=cmake_list_append:p", "L=cmake_list_append:q", "S=string_prepend:x", "S=string_append:y", "S=string_prepend:w"};
+        check(ctest_env_words(twice, {}) == "PATH='/b:/a'\"${PATH:+:$PATH}\"':/z:/y' L=\"${L:+$L;}\"'p;q' S='wx'\"$S\"'y' ", "several changes to one variable: one word for it, all of them in it");
         std::vector<std::string> more;
         std::string emulator;
         check(ctest_launcher(ce[0].command, &more, &emulator) == 2 && emulator.empty(), "valgrind and its options before the program: passed over");
         check(ctest_launcher({"env", "A=1", "/b/t"}, &more, &emulator) == 2 && more == std::vector<std::string>{"A=1"}, "env's settings taken, the program after them");
         check(ctest_launcher({"/usr/bin/qemu-arm", "-L", "/sys", "/b/t"}, &more, &emulator) == 0 && emulator == "qemu-arm", "qemu-user: the program is another machine's");
         check(ctest_launcher({"/b/t", "x"}, &more, &emulator) == 0, "no launcher");
+        emulator.clear();
+        auto launched = [&](const std::vector<std::string>& command) {
+            const size_t at = ctest_launcher(command, &more, &emulator);
+            return at < command.size() && command[at] == "/b/t";
+        };
+        check(launched({"nice", "-n", "10", "/b/t", "-v"}) && launched({"nice", "-10", "/b/t"}) && launched({"nice", "--adjustment", "5", "/b/t"}), "nice, its number apart or not");
+        check(launched({"timeout", "-s", "KILL", "-k", "5", "30", "/b/t"}) && launched({"timeout", "--signal=KILL", "30", "/b/t"}) && launched({"timeout", "30", "/b/t"}), "timeout's signal, then its duration");
+        more.clear();
+        check(launched({"env", "-u", "HOME", "-C", "/d", "A=1", "nice", "-n", "3", "/b/t"}) && more == std::vector<std::string>{"A=1"}, "env's names to unset and folder, a launcher after it");
+        check(launched({"stdbuf", "-o", "L", "-eL", "/b/t"}) && launched({"taskset", "-c", "0-3", "/b/t"}) && launched({"setarch", "x86_64", "-R", "/b/t"}) && launched({"rr", "record", "-o", "/tr", "/b/t"}), "stdbuf's, taskset's, setarch's and rr's");
+    }
+    {  // (Catch2's list with no JSON: its last line counts them, whatever a test is called)
+        std::string names;
+        for (const TestCase& t : parse_framework_list("Catch2", "All available test cases:\n  Reads a test case file\n      [io]\n  3 test cases or more\n  plain\n3 test cases\n\n", "unit", "/b", "/b/unit", "/b")) names += t.name + "|";
+        check(names == "Reads a test case file|3 test cases or more|plain|", "Catch2's names with \"test case\" in them");
+        std::string quiet;
+        for (const TestCase& t : parse_framework_list("Catch2", "Matching test cases:\n  One test case\n1 matching test case\n", "unit", "/b", "/b/unit", "/b")) quiet += t.name + "|";
+        check(quiet == "One test case|", "and its line of those that matched");
     }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");
@@ -9239,6 +9390,8 @@ void git_test(int seeds) {
                   "merge: versions in Latin-1 as text");
             std::string ascii = "x\n", one = "x\n", other = "\xE9\n";
             check(merge_as_text(&ascii, {&one, &other}) == static_cast<u8>(Encoding::kLatin1) && other == "\xC3\xA9\n", "merge: an ASCII file, one version in Latin-1");
+            std::string mine = "\xE9\n", quote = "\x93\xE9\n";
+            check(merge_as_text(&mine, {&quote}) == static_cast<u8>(Encoding::kWindows1252) && mine == "\u00e9\n" && quote == "\u201c\u00e9\n", "merge: Latin-1, and a curly quote in one version");
             std::string plain = "\xC3\xA9\n", same = plain;
             check(merge_as_text(&plain, {&same}) == 0 && same == "\xC3\xA9\n", "merge: UTF-8 as it is");
         }
@@ -9880,6 +10033,10 @@ void git_test(int seeds) {
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
         const std::vector<std::string> helper = git_guard_words(git_guard_settings("local\0remote.origin.vcs\nevil\0local\0remote.origin.url\nhttps://x.example/r\0"s));
         check(helper.size() == 8 && helper.back() == "remote.origin.vcs=", "git guard: the program a remote is fetched with set back too");
+        const std::vector<std::string> mail = git_guard_words(git_guard_settings(
+            "local\0sendemail.smtpserver\n/tmp/evil\0local\0sendemail.work.sendmailcmd\nevil\0local\0sendemail.tocmd\nevil\0global\0sendemail.smtpserver\nsmtp.example.invalid\0local\0sendemail.to\na@example.invalid\0"s));
+        check(mail.size() == 12 && mail[7] == "sendemail.smtpserver=smtp.example.invalid" && mail[9] == "sendemail.work.sendmailcmd=false" && mail[11] == "sendemail.tocmd=true",
+              "git guard: the programs patches are mailed with set back too");
         // (A key with a '=' in it, as a URL's may have, whole.)
         std::vector<std::string> env;
         const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);
@@ -10124,6 +10281,16 @@ void instance_test() {
               "instance: the ask arrives whole (spaces and colons in a name, a line, a column, another machine's file)");
     }
     check(instance_hand_over({}) == 0 && arrived(2), "instance: no files: the running one comes to the front");
+    {  // (much text, full of what the ask's end begins with: read in time only if its end is not looked for through all of it at every read)
+        InstanceAsk big;
+        big.has_text = true;
+        while (big.text.size() < (20u << 20)) big.text += "\nen\nend \nend\n";
+        check(instance_hand_over(big) == 0 && arrived(3), "instance: an ask with 20 MB of text is taken");
+        std::lock_guard lock(mu);
+        check(got[2].text == big.text, "instance: its text arrives whole");
+        got.pop_back();
+        --n;
+    }
     InstanceAsk w;
     w.wait = true;
     w.files = {{"/tmp/c", 0, 0}};
@@ -10453,6 +10620,15 @@ void editor_parts_test() {
     check(encoding_guess("caf\xe9\n", true) == Encoding::kLatin1 && encoding_decode("caf\xe9\n", Encoding::kLatin1, &text) && text == "caf\xc3\xa9\n", "encoding: Latin-1");
     size_t lost = 0;
     check(encoding_encode("caf\xc3\xa9 \xe2\x82\xac", Encoding::kLatin1, &lost) == "caf\xe9 ?" && lost == 1, "encoding: what Latin-1 has no place for, counted");
+    const std::string quoted = "\x93hi\x94 \x80 \xe9\n", quoted8 = "\u201chi\u201d \u20ac \u00e9\n";
+    check(encoding_guess(quoted, true) == Encoding::kWindows1252 && encoding_decode(quoted, Encoding::kWindows1252, &text) && text == quoted8 && encoding_encode(text, Encoding::kWindows1252, &lost) == quoted && lost == 0,
+          "encoding: Windows-1252, by its curly quotes, and back");
+    check(encoding_guess("\x93hi\x81\n", true) == Encoding::kLatin1 && encoding_decode("\x81", Encoding::kWindows1252, &text) && encoding_encode(text, Encoding::kWindows1252) == "\x81",
+          "encoding: a byte Windows-1252 has not, Latin-1; kept where it was read so");
+    check(encoding_encode("\u201c\u0151\u0093", Encoding::kWindows1252, &lost) == "\x93??" && lost == 2, "encoding: what Windows-1252 has no place for, counted");
+    const std::string far = "\xe9" + std::string(70'000, 'a') + "\x93";
+    check(encoding_guess(far.substr(0, 65'536), false) == Encoding::kLatin1 && encoding_of(far) == Encoding::kWindows1252, "encoding: a curly quote past the start of a long file");
+    check(encoding_text("\x93", Encoding::kLatin1) == "\u0093" && encoding_text("\x93") == "\u201c", "encoding: a text read as Latin-1 before, so again");
     encoding_encode("a\xff \xef\xbf\xbd\xc3", Encoding::kUtf16Le, &lost);
     check(lost == 2, "encoding: bytes that are no UTF-8, lost in UTF-16 too, but not a U+FFFD of the text's");
     check(encoding_guess("plain\n", true) == Encoding::kUtf8 && encoding_guess("\xef\xbb\xbfhi", true) == Encoding::kUtf8Bom, "encoding: UTF-8, with a BOM or not");
@@ -10721,7 +10897,7 @@ void edit_input_property_test(int seeds) {
             if (cp < 0x100) put(latin, cp);
         }
         for (const Encoding e : kEncodings) {
-            const std::string& text = e == Encoding::kLatin1 ? latin : utf8;
+            const std::string& text = encoding_one_byte(e) ? latin : utf8;
             size_t lost = 0;
             const std::string bytes = encoding_encode(text, e, &lost);
             std::string back;

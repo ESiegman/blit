@@ -47,7 +47,7 @@ std::vector<std::string> dim_names(const X& x, std::string_view name, u32 dim) {
         if (!a.empty() && std::isdigit(static_cast<unsigned char>(a[0])))
             for (u64 k = num(a); k <= num(b) && idx.size() < 4096; ++k) idx.push_back(std::to_string(k));
         else if (a.size() == 1 && b.size() == 1)
-            for (char c = a[0]; c <= b[0]; ++c) idx.push_back(std::string(1, c));
+            for (int c = a[0]; c <= b[0]; ++c) idx.push_back(std::string(1, static_cast<char>(c)));  // (an int: past the last char there is an end)
     } else if (!di.empty()) {
         for (size_t at = 0; at <= di.size();) {
             const size_t c = std::min(di.find(',', at), di.size());
@@ -394,6 +394,12 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
             }
         }
     }
+}
+
+i64 svd_words_value(const std::vector<i64>& words, u64 address, u32 size) {
+    if (words.size() < svd_words(size) || words[0] < 0) return -1;
+    if (size > 32) return words[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(words[0]) | static_cast<u64>(words[1]) << 32);
+    return size < 32 ? (words[0] >> ((address & 3) * 8)) & ((i64{1} << size) - 1) : words[0];
 }
 
 u64 svd_field_value(const SvdField& f, u64 reg) { return f.width >= 64 ? reg >> f.lsb : (reg >> f.lsb) & ((u64{1} << f.width) - 1); }

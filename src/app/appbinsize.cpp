@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 
 #include "addrsrc.hpp"
 #include "appbinary.hpp"
@@ -82,7 +83,7 @@ void BinaryFeature::sizes(const std::string& before) {
     }
     status_.ask_file("Where the bytes are: the program, library or linker's map", {}, [this](const std::string& typed) {
         if (typed.empty()) return;
-        const std::string p = typed[0] == '/' ? typed : workspace_.build_root() + "/" + typed;
+        const std::string p = typed_path(workspace_.build_root(), typed);
         // (An ELF chosen: the linker's map beside it read with it, for its regions' names and sizes.)
         sizes_read(p, p.ends_with(".map") ? p : bin_map_beside(p), {}, {});
     });
@@ -106,11 +107,13 @@ void BinaryFeature::sizes_read(const std::string& elf, const std::string& map, c
                 wrong = name + ": " + why;
             }
             std::string old, compared;
+            // (Read before this build's is kept, which can put the oldest away.)
+            const bool had = !before.empty() && fs_read(before, &old, kMostMap);
             if (wrong.empty() && !keep_in.empty() && !text.empty()) keep_map(keep_in, text);
             if (wrong.empty() && !before.empty()) {
                 SizeTree b;
                 compared = "the build of " + std::string(path_base(before)).substr(0, 15);
-                if (fs_read(before, &old, kMostMap) && size_from_map(old, file->elf.get(), &b, &why)) size_compare(t.get(), b);
+                if (had && size_from_map(old, file->elf.get(), &b, &why)) size_compare(t.get(), b);
                 else wrong = std::string(path_base(before)) + ": " + (why.empty() ? std::string("it could not be read") : why);
             }
             if (!wrong.empty())
@@ -134,11 +137,23 @@ void BinaryFeature::sizes_pick() {
     if (!c) c = build_.run_config();
     const std::string root = workspace_.build_root();
     if (root.empty() || is_remote(root)) return status_.notify("No folder of a project here to have kept its builds' sizes", 1);
-    const std::string dir = config_dir(root, c ? c->name : std::string());
-    std::vector<std::string> kept = kept_in(dir);
-    std::ranges::reverse(kept);
-    if (kept.size() < 2) return status_.notify("No earlier build's sizes kept yet: each \"Show where the bytes are\" keeps one (" + dir + ")", 1);
-    kept.erase(kept.begin());  // (the newest is this build's)
+    const std::string dir = config_dir(root, c ? c->name : std::string()), elf = c ? c->elf(root) : std::string();
+    tasks_.job([this, dir, elf](std::stop_token stop) -> std::function<void()> {
+        std::vector<std::string> kept = kept_in(dir);
+        std::ranges::reverse(kept);
+        // (This build's own, if it was shown: not one to compare it with.)
+        std::string now, was, why;
+        if (const std::string map = elf.empty() || kept.empty() ? std::string() : bin_map_beside(elf); !map.empty() && fs_read_whole(map, &now, &why, kMostMap, stop))
+            std::erase_if(kept, [&](const std::string& k) {
+                std::error_code e;
+                return std::filesystem::file_size(dir + "/" + k, e) == now.size() && !e && fs_read_whole(dir + "/" + k, &was, &why, kMostMap, stop) && was == now;
+            });
+        return [this, dir, kept = std::move(kept)] { sizes_choose(dir, kept); };
+    });
+}
+
+void BinaryFeature::sizes_choose(const std::string& dir, const std::vector<std::string>& kept) {
+    if (kept.empty()) return status_.notify("No earlier build's sizes kept yet: each \"Show where the bytes are\" keeps one (" + dir + ")", 1);
     std::vector<std::string> rows;
     for (const std::string& k : kept) {
         const std::string s = k.substr(0, k.size() - 4);  // (20261203-142233-01)

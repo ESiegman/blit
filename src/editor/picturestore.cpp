@@ -51,7 +51,7 @@ extern "C" int blit_frames_read(const void*, size_t, int, size_t, BlitFrames* ou
 extern "C" void blit_frames_free(BlitFrames* f) {
     if (f) std::free(f->rgba), std::free(f->ms), f->rgba = nullptr, f->ms = nullptr;
 }
-extern "C" int blit_fetch(const char*, int, size_t, char** data, size_t* size, char* err, size_t err_size) {
+extern "C" int blit_fetch(const char*, int, size_t, int (*)(void*), void*, char** data, size_t* size, char* err, size_t err_size) {
     *data = nullptr, *size = 0;
     if (err && err_size) std::snprintf(err, err_size, "the web is not read on this system yet");
     return 0;
@@ -136,7 +136,7 @@ bool picture_web_read(const std::string& url, std::string* bytes, std::string* w
     size_t size = 0;
     char err[200] = "";
     net_log("picture (markdown.web_pictures)", url);
-    if (blit_fetch(url.c_str(), kWebMs, kMostBytes, &data, &size, err, sizeof err)) {
+    if (blit_fetch(url.c_str(), kWebMs, kMostBytes, [](void* with) { return static_cast<const std::stop_token*>(with)->stop_requested() ? 1 : 0; }, &st, &data, &size, err, sizeof err)) {
         bytes->assign(data, size);
         std::free(data);
         std::string ignored;

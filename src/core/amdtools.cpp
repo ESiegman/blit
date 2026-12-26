@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "common.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -59,6 +60,24 @@ int amd_version_compare(std::string_view a, std::string_view b) {
     while (!a.empty() || !b.empty())
         if (const i64 x = part(a), y = part(b); x != y) return x < y ? -1 : 1;
     return 0;
+}
+
+std::string rocm_newest(const std::vector<std::string>& dirs) {
+    auto version = [](std::string_view dir) { return dir.substr(std::min(dir.find('-', dir.rfind('/') + 1), dir.size() - 1) + 1); };
+    std::string best;
+    for (const std::string& d : dirs)
+        if (!d.empty() && (best.empty() || amd_version_compare(version(d), version(best)) > 0)) best = d;
+    return best;
+}
+
+std::string rocm_newest_command(std::string_view leaf) {
+    const std::string l(leaf);
+    return "ls -d /opt/rocm-*" + l + " /opt/rocm/core-*" + l + " 2>/dev/null | sort -t- -k2 -V | tail -n 1";
+}
+
+std::string rocm_copy_name(std::string_view name) {
+    constexpr std::string_view kCopy = "MEMORY_COPY_";
+    return name.starts_with(kCopy) ? str_sentence(name.substr(kCopy.size())) : std::string(name);
 }
 
 }  // namespace blit

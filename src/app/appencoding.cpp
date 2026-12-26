@@ -1,13 +1,15 @@
 // A file's encoding (encoding.hpp). A file whose bytes are not UTF-8 is
 // read as what they look like (a BOM's say; UTF-16 without one; else
-// Latin-1), shown as UTF-8 in the editor, and written back in that same
+// Latin-1, or Windows-1252 with its curly quotes), shown as UTF-8 in the editor, and written back in that same
 // encoding: the status bar says which, beside the line endings, and is
 // never changed without being asked. A click there (or "Change the file's
 // encoding…") lists the encodings: "Save as" one writes the text in it at
 // the next save; "Reopen as" one reads the file's bytes again as that.
-// Latin-1 cannot hold every character, nor UTF-16 a byte that is no
+// Latin-1 and Windows-1252 cannot hold every character, nor UTF-16 a byte that is no
 // character: a save that would lose one is refused, and says so. UTF-16
 // read without a BOM is written without one.
+#include <algorithm>
+
 #include "appencoding.hpp"
 #include "doc.hpp"
 #include "remote.hpp"
@@ -29,18 +31,20 @@ void EncodingFeature::detect(Doc& d) {
     if (size == 0 || size > kDecodeMost) return;
     std::string head(static_cast<size_t>(std::min<u64>(size, 64u << 10)), '\0');
     ed.buf.read(0, head.data(), head.size());
-    const Encoding e = encoding_guess(head, head.size() == size);
+    Encoding e = encoding_guess(head, head.size() == size);
     if (e == Encoding::kUtf8) {
         if (const size_t stray = utf8_stray_bytes(head, head.size() == size); stray && head.find('\0') == std::string::npos)
             status_.notify(std::string(base_name(ed.path)) + " is UTF-8 with " + std::to_string(stray) + (stray == 1 ? " byte that is not" : " bytes that are not") + ": read as UTF-8, and written back with them as they are");
         return;
     }
+    const std::string bytes = ed.buf.text(0, size);
+    if (encoding_one_byte(e)) e = encoding_of(bytes);  // (which of them: by all of it)
     std::string text;
-    if (!encoding_decode(ed.buf.text(0, size), e, &text)) return;  // (not that after all: as its bytes are)
-    if (e == Encoding::kLatin1) {
+    if (!encoding_decode(bytes, e, &text)) return;  // (not that after all: as its bytes are)
+    if (encoding_one_byte(e)) {
         // (A file with UTF-8 past ASCII in it, and a stray byte or two, is
         // UTF-8 instead: encoding_guess.)
-        status_.notify(std::string(base_name(ed.path)) + " is not UTF-8: read as Latin-1, and saved so (the status bar changes it)");
+        status_.notify(std::string(base_name(ed.path)) + " is not UTF-8: read as " + encoding_name(e) + ", and saved so (the status bar changes it)");
     }
     const std::string path = ed.path;
     ed.open_bytes(path, text);
@@ -82,7 +86,8 @@ void EncodingFeature::pick() {
     if (on_disk)
         for (const Encoding e : kEncodings) rows.push_back(std::string("Reopen as ") + encoding_name(e));
     const u64 id = d.id;
-    status_.find_preview_item("Encoding", std::move(rows), d.encoding, nullptr, [this, id](int i) {
+    const size_t chosen = static_cast<size_t>(std::ranges::find(kEncodings, static_cast<Encoding>(d.encoding)) - std::begin(kEncodings));
+    status_.find_preview_item("Encoding", std::move(rows), chosen, nullptr, [this, id](int i) {
         Doc* doc = docs_.find_doc(id);
         if (!doc || i < 0) return;
         const size_t n = std::size(kEncodings);

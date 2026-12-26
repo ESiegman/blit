@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <optional>
 
+#include "mdtext.hpp"
 #include "strutil.hpp"
 #include "uri.hpp"
 
@@ -93,26 +94,6 @@ bool number(std::string_view s, u32* out) {
     if (s.empty() || s.size() > 9 || !std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; })) return false;
     *out = static_cast<u32>(std::strtoul(std::string(s).c_str(), nullptr, 10));
     return true;
-}
-
-// Text as Markdown says it: what would be a mark of its own with a
-// backslash before it (blit's notes: # a tag, $ math, [[ a link).
-std::string said(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        const bool starts = i == 0 || s[i - 1] == ' ';
-        bool mark = std::string_view("\\`*[]<$~|=").find(c) != std::string_view::npos && !(c == '=' && !(i + 1 < s.size() && s[i + 1] == '=')) && !(c == '~' && !(i + 1 < s.size() && s[i + 1] == '~'));
-        if (c == '_') mark = i == 0 || i + 1 == s.size() || !alnum(s[i - 1]) || !alnum(s[i + 1]);
-        if (c == '#') mark = starts;
-        if (c == '&') mark = i + 1 < s.size() && (std::isalpha(static_cast<unsigned char>(s[i + 1])) || s[i + 1] == '#');
-        if (i == 0 && (c == '>' || c == '-' || c == '+' || c == ':')) mark = true;
-        // ("4. " or "4) " at the start is a list's)
-        if ((c == '.' || c == ')') && i > 0 && i <= 9 && (i + 1 == s.size() || s[i + 1] == ' ') && std::ranges::all_of(s.substr(0, i), [](char d) { return d >= '0' && d <= '9'; })) mark = true;
-        if (mark) out += '\\';
-        out += c;
-    }
-    return out;
 }
 
 bool is_pdf(std::string_view path) {
@@ -290,12 +271,12 @@ std::string pdf_passage_entry(std::string_view text, std::string_view path, cons
     std::string out;
     for (size_t at = 0; at <= flat.size();) {
         const size_t nl = std::min(flat.find('\n', at), flat.size());
-        out += "> " + said(std::string_view(flat).substr(at, nl - at)) + "\n>\n";
+        out += "> " + md_escape(std::string_view(flat).substr(at, nl - at), false) + "\n>\n";
         at = nl + 1;
     }
     std::string name(path_base(path));
     if (is_pdf(name)) name.resize(name.size() - 4);
-    out += "> [" + said(name) + (p.page2 > p.page ? ", pages " + std::to_string(p.page + 1) + "-" + std::to_string(p.page2 + 1) : ", page " + std::to_string(p.page + 1)) + "](" + pdf_link(path, p) + ")\n";
+    out += "> [" + md_escape(name, false) + (p.page2 > p.page ? ", pages " + std::to_string(p.page + 1) + "-" + std::to_string(p.page2 + 1) : ", page " + std::to_string(p.page + 1)) + "](" + pdf_link(path, p) + ")\n";
     return out;
 }
 

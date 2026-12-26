@@ -684,6 +684,11 @@ std::string bootsel_touch(const Board& b, const std::string& picotool) {
            " 1200; } 2>/dev/null; i=0; until " + picotool + " info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ";
 }
 
+bool flash_address_ok(std::string_view a) {
+    if (a.starts_with("0x") || a.starts_with("0X")) a.remove_prefix(2);
+    return !a.empty() && a.size() <= 16 && a.find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos;
+}
+
 FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::string& program, const FlashImage& image, FlashMode mode) {
     FlashPlan plan;
     plan.tool = tool_name;
@@ -695,6 +700,9 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
     if (fpga && mode == FlashMode::kFlash) mode = FlashMode::kSram;
     if (!fpga && mode != FlashMode::kFlash) return plan.why = "The board is not an FPGA's (its flash tool is " + tool_name + ")", plan;
     if (image.parts.empty()) return plan.why = "Nothing to flash", plan;
+    // (An address goes into the tool's command or script as it is: a number, whoever wrote it.)
+    for (const FlashImage::Part& p : image.parts)
+        if (!p.address.empty() && !flash_address_ok(p.address)) return plan.why = "The address of " + p.path + " is not a number: " + p.address + " (flash.address, or ESP-IDF's flasher_args.json)", plan;
     const FlashImage::Part& first = image.parts.front();
     const std::string chip = !b.chip.empty() ? b.chip : image.chip;
     Vars vars;

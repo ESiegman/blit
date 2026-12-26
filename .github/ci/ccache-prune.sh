@@ -1,6 +1,6 @@
 #!/bin/sh
 # The ccache entries a run's own save has replaced, deleted (tests.yml's
-# build and linux-build, after they save): every entry of the run's ref
+# build and linux-build, after they save; nightly.yml's caches): every entry of the run's ref
 # (main, or the pull request's) whose key starts with PREFIX, but KEEP's.
 # main keeps only its latest and each pull request only its own latest,
 # so the cache's 10 GB are not filled with ccache states no run restores.

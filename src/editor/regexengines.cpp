@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 
+#include "mdtext.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -405,7 +406,7 @@ std::string differences(std::span<const RegexOutcome> o, const Groups& all, std:
             md += " " + (c.empty() ? std::string("\xE2\x80\x94") : c) + " |";
         }
         const std::string place = l + ":" + std::to_string(column);
-        md += " " + (path.empty() ? place : "[" + place + "](" + path + "#L" + l + ")") + " |\n";
+        md += " " + (path.empty() ? place : md_line_link(place, path, line)) + " |\n";
     }
     if (!rows) return "## Where they differ\n\nOnly after the first " + most() + " matches, which is as far as each is listed.\n\n";
     if (rows > kRows) md += "\nAnd " + std::to_string(rows - kRows) + " more places.\n";
@@ -437,14 +438,14 @@ std::string regex_engines_markdown(std::span<const RegexOutcome> o, std::string_
         std::string a;
         switch (x.state) {
             case RegexOutcome::kRunning: a = "\xE2\x80\xA6"; break;
-            case RegexOutcome::kMissing: a = "not tried: it needs " + regex_escaped(x.why); break;
-            case RegexOutcome::kStopped: a = "stopped: " + regex_escaped(x.why); break;
+            case RegexOutcome::kMissing: a = "not tried: it needs " + md_escape(x.why); break;
+            case RegexOutcome::kStopped: a = "stopped: " + md_escape(x.why); break;
             case RegexOutcome::kRan:
-                a = x.run.error.empty() ? count(x.run) : "does not compile: " + regex_escaped(x.run.error) + (x.run.error_at >= 0 ? " (at " + std::to_string(x.run.error_at + 1) + ")" : "");
+                a = x.run.error.empty() ? count(x.run) : "does not compile: " + md_escape(x.run.error) + (x.run.error_at >= 0 ? " (at " + std::to_string(x.run.error_at + 1) + ")" : "");
                 break;
         }
-        if (!x.note.empty()) a += "; " + regex_escaped(x.note);
-        md += "| " + std::string(regex_engines()[i].name) + " | " + regex_escaped(x.version) + " | " + a + " |\n";
+        if (!x.note.empty()) a += "; " + md_escape(x.note);
+        md += "| " + std::string(regex_engines()[i].name) + " | " + md_escape(x.version) + " | " + a + " |\n";
     }
     md += "\n";
     const Groups g = answers(o);

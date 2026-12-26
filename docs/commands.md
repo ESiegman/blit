@@ -63,7 +63,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Select | Shift with any movement, drag, double-click (word), triple-click (line) | same |
 | Delete word | Option+Backspace/Delete | Ctrl+Backspace/Delete |
 | Delete to line start | Cmd+Backspace | |
-| Copy / cut / paste | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
+| Copy / cut / paste (with nothing selected, copy and cut take the cursor's line, which is pasted as a line above the cursor's) | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
 | The last paste changed for the copy before it / after it | Option+Y / Option+Shift+Y (`[y` `]y`) | Alt+Y / Alt+Shift+Y (`[y` `]y`) |
 | Undo / redo | Cmd+Z / Shift+Cmd+Z | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
@@ -72,6 +72,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Fold or unfold every `#ifdef` branch / comment / function body | the command search, or `\ E I` / `\ E C` / `\ E B` | same |
 | Swap the argument, item or statement with the next / the one before; split a list or join it ([Structure edits](editing.md#structure-edits)) | `g)` / `g(`; `g\|` in Vim's Normal mode, or the command search | same |
 | Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
+| Delete the line (or the lines chosen) | the command search, or `\ E D` | same |
 | Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
 | Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
@@ -241,7 +242,9 @@ none), set `blit.keys["Show Build"] = "<C-S-y>"` (or `false`) in init.lua.
 
 Scroll with the wheel or touchpad, or drag the bar at the right edge. Drop a
 file on the window to open it in a tab, or a folder to work in it (as `d`
-does). `blit --help` lists the options ([The command line](#the-command-line)).
+does). Text dragged from another program goes in where you drop it, in a
+file or a terminal, as a paste (without its blank lines, which SDL leaves
+out). `blit --help` lists the options ([The command line](#the-command-line)).
 
 ### Help inside blit
 
@@ -603,6 +606,7 @@ are show.
 | Shrink the selection | `\EE` | `Cmd+Ctrl+Shift+Left` | `Alt+Shift+-` | Goes back one step of "Expand the selection". |
 | Move the lines up | `\Ek` | `Option+Up` | `Alt+Up` | Moves the selected lines, or the cursor's line, up one line. |
 | Move the lines down | `\Ej` | `Option+Down` | `Alt+Down` | Moves the selected lines, or the cursor's line, down one line. |
+| Delete the lines | `\ED` |  |  | Deletes the lines the selection is on, or the cursor's line; at several carets, the lines of each. |
 | Copy the lines up | `\EK` | `Option+Shift+Up` | `Alt+Shift+Up` | Copies the selected lines, or the cursor's line, above themselves. |
 | Copy the lines down | `\EJ` | `Option+Shift+Down` | `Alt+Shift+Down` | Copies the selected lines, or the cursor's line, below themselves. |
 | Add the next match to the carets | `\En` | `Cmd+D` | `Ctrl+D` or `Alt+D` | Selects the next place the selected text or word is found, too, with a caret on it. |
@@ -821,6 +825,14 @@ are show.
 | Git: Send the pending review… | `\gGs` |  |  | Sends the comments kept for the review, with a verdict. |
 | Run the CI run's failed jobs again | `\gGR` |  |  | Runs the jobs that failed in the CI run again. |
 | CI: Cancel the run | `\gGX` |  |  | Stops the CI run in front. |
+| Git: Closed issues… | `\gGI` |  |  | Lists the repository's closed GitHub issues, the most lately changed first; choosing one opens it in a tab. |
+| Git: Open an issue by number… | `\gG#` |  |  | Asks for a GitHub issue's number and opens the issue in a tab, open or closed. |
+| Git: Open the pull request in the browser | `\gGb` |  |  | Opens the page of the pull request in front, or else of the branch's own, in the browser. |
+| Git: Open the issue in the browser | `\gGB` |  |  | Opens the page of the issue in front in the browser. |
+| CI: Open the run in the browser | `\gGu` |  |  | Opens the page of the CI run in front, or of the GitLab pipeline, in the browser. |
+| Git: Remotes… | `\gGO` |  |  | Lists the repository's remotes and their addresses, to fetch, change, rename or remove one, or add another. |
+| Git: Add a remote… | `\gGA` |  |  | Asks for a remote's name and its address, and adds it to the repository. |
+| Git: Send patches by mail… | `\gGe` |  |  | Sends the patches in a folder with `git send-email`: it asks who to, and shows who would get them before anything goes. |
 
 ### `\c`: Code
 
@@ -872,6 +884,7 @@ are show.
 | Match this signature to the other side's… | `\cHt` |  |  | Changes the signature here to match the function's other side. |
 | Create the missing declaration or definition… | `\cHc` |  |  | Writes the declaration or the definition that the function at the cursor lacks. |
 | List the signatures that do not match… | `\cHl` |  |  | Lists the functions of the file whose declaration and definition differ. |
+| Generate getters and setters… | `\cHg` |  |  | Writes getters and setters for fields of the C++ class at the cursor. |
 | Preview: make the changes ticked | `\cNm` |  |  | Makes the changes that are ticked in the preview. |
 | Preview: tick the change, or untick it | `\cNt` |  |  | Ticks the change at the cursor, or takes its tick away. |
 | Preview: tick every change, or none | `\cNa` |  |  | Ticks every change of the preview, or none of them. |
@@ -1629,6 +1642,7 @@ are show.
 | Show the serial port's bytes as hex, or as text | `\hix` |  |  | Switches the serial tab between text and hex. |
 | Log the serial port to a file… | `\hil` |  |  | Writes what the serial port sends to a file, each line with its time. |
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
+| Send the lines to the serial port | `\his` |  |  | Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |
 | Stop sending the file to the serial port | `\hiF` |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Turn the port's DTR on or off | `\hid` |  |  | Switches the serial port's DTR line. |
@@ -1858,6 +1872,7 @@ are show.
 | Stop a background job… | `\xj` |  |  | Lists the work running in the background and stops one. |
 | Show the network log | `\xN` |  |  | Lists every request blit made to the network, with what asked for it. |
 | Show the language servers | `\xl` |  |  | Lists the running language servers with their state, project, files and errors. |
+| Stop or start a language server… | `\xS` |  |  | Stops a language server that is running, or starts one that stopped. |
 | Show the files the language servers could not read | `\xf` |  |  | Lists the files a language server gave up on, and why. |
 | Show the toolchains and PATH | `\xT` |  |  | Lists the compilers and build tools that blit would run, and where each comes from. |
 | Merge the build's and the language servers' problems, or keep them apart | `\xb` |  |  | Lists the build's and the language servers' problems together, or by where they came from. |
@@ -2066,6 +2081,7 @@ are show.
 | Highlight this large file anyway | `\uh` |  |  | Colours the syntax of a file so large that blit leaves it plain. |
 | Use the language server and soft wrap in this large file | `\uH` |  |  | Turns on for this file what blit leaves off in very large ones. |
 | Go to the next invisible character | `\uI` |  |  | Goes to the next character of the text that cannot be seen. |
+| Remove the invisible characters | `\uX` |  |  | Deletes every zero-width, direction-changing and other invisible character blit warns about in this file, as one undo step. |
 | Show or hide the Inspector | `\ui` | `Cmd+Option+I` | `Ctrl+Alt+I` | Shows the Inspector, for values, pictures and arrays, or hides it. |
 
 ### `\H`: Help

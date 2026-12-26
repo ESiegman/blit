@@ -49,6 +49,7 @@ private:
     void open_page(const std::string& path);
     const std::vector<PlotSeries>& series(size_t fig);
     void ask_figure(size_t fig, const std::string& line);
+    bool dragging();
     size_t brushed(std::vector<double>* xs, std::vector<double>* ys);
     BufferAccess& docs_;
     PanelHost& panels_;

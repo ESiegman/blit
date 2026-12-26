@@ -3,6 +3,7 @@
 // through the parts of AppCore it takes.
 #include "boardaccess.hpp"
 #include "buildaccess.hpp"
+#include "debugaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -13,8 +14,8 @@ struct PackRef;
 
 class PacksFeature {
 public:
-    PacksFeature(Status& status, Workspace& workspace, BuildAccess& build, BoardAccess& board, TaskRunner& tasks)
-        : status_(status), workspace_(workspace), build_(build), board_(board), tasks_(tasks) {}
+    PacksFeature(Status& status, Workspace& workspace, BuildAccess& build, BoardAccess& board, DebugAccess& debug, TaskRunner& tasks)
+        : status_(status), workspace_(workspace), build_(build), board_(board), debug_(debug), tasks_(tasks) {}
     void find();
     bool busy() const { return busy_; }
 
@@ -29,6 +30,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     BoardAccess& board_;
+    DebugAccess& debug_;
     TaskRunner& tasks_;
     bool busy_ = false;  // (the index or a pack is being fetched)
 };

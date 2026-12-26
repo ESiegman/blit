@@ -88,6 +88,12 @@ int run_reading(const std::vector<std::string>& argv, const std::function<bool(s
     return process_wait(pid);
 }
 
+// The notification through notify-send; none where it is not installed.
+std::vector<std::string> notify_send(const std::string& title, const std::string& body) {
+    if (std::string send = program_on_path("notify-send"); !send.empty()) return {send, "--app-name=blit", "--icon=blit", "--", title, body};
+    return {};
+}
+
 // Through gdbus: the notification with a default action, then the bus
 // listened to (gdbus monitor) until it is clicked or closed, or an hour
 // has gone by. True if it was shown.
@@ -102,8 +108,9 @@ bool notify_and_listen(const std::string& gdbus, const std::string& title, const
         if (at != std::string_view::npos) id = static_cast<u32>(std::strtoul(std::string(l.substr(at + 7)).c_str(), nullptr, 10));
         return false;
     });
+    if (rc != 0) return false;  // (no session bus, nothing there that shows notifications: not shown)
     shown();
-    if (rc != 0 || !id || !focus) return true;
+    if (!id || !focus) return true;
     const std::string want = "uint32 " + std::to_string(id) + ",";
     pid_t monitor = 0;
     std::atomic<bool> over{false};
@@ -148,7 +155,7 @@ std::vector<std::string> notify_command(const std::string& title, const std::str
     if (std::string gdbus = program_on_path("gdbus"); !gdbus.empty())
         return {gdbus, "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",
                 "org.freedesktop.Notifications.Notify", "'blit'", "0", "'blit'", gvariant(title), gvariant(body), "[]", "{}", "int32 -1"};  // (typed: a bare -1 is read as an option, and nothing is sent)
-    if (std::string send = program_on_path("notify-send"); !send.empty()) return {send, "--app-name=blit", "--icon=blit", "--", title, body};
+    return notify_send(title, body);
 #endif
     return {};
 }
@@ -176,6 +183,9 @@ void system_notify(const std::string& title, const std::string& body, u64 focus)
         if (const std::string gdbus = program_on_path("gdbus"); !gdbus.empty()) {
             // (Handed over once it is shown: the listening after is no one's wait.)
             if (notify_and_listen(gdbus, title, body, focus, [] { --g_handing; })) return;
+            if (const std::vector<std::string> argv = notify_send(title, body); !argv.empty()) run(argv);  // (gdbus could not: the other way)
+            --g_handing;
+            return;
         }
 #endif
         if (const std::vector<std::string> argv = notify_command(title, body); !argv.empty()) run(argv);

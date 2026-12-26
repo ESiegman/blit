@@ -13,14 +13,13 @@
 #include "amount.hpp"
 #include "appdevdocs.hpp"
 #include "config.hpp"
-#include "netlog.hpp"
 #include "build.hpp"
-#include "engine.hpp"
 #include "docsearch.hpp"
 #include "docsources.hpp"
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "json.hpp"
+#include "webget.hpp"
 
 namespace blit {
 
@@ -102,19 +101,14 @@ DevDocs& DevDocsFeature::sets() {
     return dd;
 }
 
-// curl's output, or why not, given to `then`.
-void DevDocsFeature::fetch(const std::string& script, std::function<void(const std::string& out, const std::string& why)> then) {
+// Something fetched on a worker (what it gives back: why it failed), then `then`.
+void DevDocsFeature::fetch(std::function<std::string(std::stop_token)> get, std::function<void(const std::string& why)> then) {
     ++sets().fetching;
-    tasks_.job([this, script, then = std::move(then)](std::stop_token stop) -> std::function<void()> {
-        EngineSpec es;
-        es.argv = {"/bin/sh", "-c", script};
-        es.timeout_ms = 600'000;
-        EngineSaid said = engine_say(std::move(es), stop);  // (blit going: curl stopped)
-        std::string why;
-        if (!said.well()) why = !said.exit.started ? said.exit.error : said.err.empty() ? "curl failed" : said.err.substr(0, said.err.find('\n'));
-        return [this, then, out = std::move(said.out), why] {
+    tasks_.job([this, get = std::move(get), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+        const std::string why = get(stop);  // (blit going: curl stopped)
+        return [this, then, why] {
             --sets_->fetching;
-            then(out, why);
+            then(why);
         };
     });
 }
@@ -126,8 +120,14 @@ bool DevDocsFeature::busy() const {
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void DevDocsFeature::choose() {
     status_.notify("Asking DevDocs for its sets\xE2\x80\xA6");
-    net_log("DevDocs list", list_url(workspace_.config().docs_devdocs));
-    fetch("curl -fsSL --max-time 30 -A blit " + sh_word(list_url(workspace_.config().docs_devdocs)), [this](const std::string& out, const std::string& why) { choose_of(out, why); });
+    auto list = std::make_shared<std::string>();
+    fetch(
+        [url = list_url(workspace_.config().docs_devdocs), list](const std::stop_token& stop) {
+            std::string why;
+            web_text({.what = "DevDocs list", .url = url}, list.get(), &why, stop);
+            return why;
+        },
+        [this, list](const std::string& why) { choose_of(*list, why); });
 }
 
 void DevDocsFeature::choose_of(const std::string& out, const std::string& why) {
@@ -156,11 +156,18 @@ void DevDocsFeature::choose_of(const std::string& out, const std::string& why) {
         if (!fs_write(dir + "/name", c.name, &err)) return status_.notify(err, 1);
         status_.notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
         const std::string base = workspace_.config().docs_devdocs;
-        net_log("DevDocs set", set_url(base, c.slug, "db.json"));
-        fetch("cd " + sh_word(dir) + " && curl -fsSL --max-time 600 -A blit -o index.json.part " + sh_word(set_url(base, c.slug, "index.json")) +
-                  " && curl -fsSL --max-time 600 -A blit -o db.json.part " + sh_word(set_url(base, c.slug, "db.json")) +
-                  " && mv index.json.part index.json && mv db.json.part db.json",
-              [this, slug = c.slug](const std::string&, const std::string& failed) { downloaded(slug, failed); });
+        fetch(
+            [dir, index = set_url(base, c.slug, "index.json"), db = set_url(base, c.slug, "db.json")](const std::stop_token& stop) {
+                // (The index put in place last, so that it is never one of other pages than are there.)
+                const std::string to = dir + "/index.json", next = dir + "/index.json.next";
+                std::string said;
+                if (web_get({.what = "DevDocs set", .url = index, .seconds = 600}, next, &said, stop) && web_get({.what = "DevDocs set", .url = db, .seconds = 600}, dir + "/db.json", &said, stop) &&
+                    std::rename(next.c_str(), to.c_str()) != 0)
+                    said = "cannot write " + to;
+                std::remove(next.c_str());
+                return said;
+            },
+            [this, slug = c.slug](const std::string& failed) { downloaded(slug, failed); });
     });
 }
 

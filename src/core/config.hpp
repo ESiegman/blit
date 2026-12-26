@@ -277,7 +277,8 @@ struct Config {
     bool lsp_inlay_hints = false;    // parameter names and deduced types between the characters, as the server gives them
     bool lsp_semantic = true;        // the server's colours (semantic tokens) over tree-sitter's, where it says more
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
-    bool spell = true;               // the words of comments, strings and prose checked, in English (appspell.cpp)
+    bool spell = true;               // the words of comments, strings and prose checked (appspell.cpp)
+    std::string spell_language = "en";  // the languages they may be in: "de", "pt_BR", "en,de" (Vim's 'spelllang')
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
     int perf_cache_line = 0;         // a cache line's bytes, for which fields share one (0: this machine's)
     bool perf_hud = false;           // the performance HUD over the window: frame times, each subsystem's share, the memory (appperfhud.cpp)

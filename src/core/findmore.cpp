@@ -218,7 +218,7 @@ std::mutex relisted_mu;
 std::vector<std::shared_ptr<const Relisted>> relisted;  // (the last few)
 
 bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, bool no_generated, std::vector<FindHit>* hits,
-                    std::vector<u32>* files, bool* capped, const std::function<bool()>& stopped, std::string* why) {
+                    std::vector<u32>* files, bool* capped, u64* too_big, const std::function<bool()>& stopped, std::string* why) {
     std::string there;
     const std::shared_ptr<Remote> r = remote_for(ix.root, &there, kRemoteWaitMs);
     while (there.size() > 1 && there.back() == '/') there.pop_back();
@@ -232,14 +232,14 @@ bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const st
         bool gone = false;
         std::shared_ptr<const Relisted> now = kept();
         if (!now) {
-            if (r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, stopped, &gone)) return true;
+            if (r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, too_big, stopped, &gone)) return true;
         } else {
             std::vector<u32> only;
             if (among)
                 for (const u32 f : *among)
                     if (f < now->to_new.size() && now->to_new[f] != ~0u) only.push_back(now->to_new[f]);
-            if (among && only.empty()) return hits->clear(), files->clear(), *capped = false, true;  // (none of them is there now)
-            if (r->grep(now->now, among ? &only : nullptr, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, stopped, &gone)) {
+            if (among && only.empty()) return hits->clear(), files->clear(), *capped = false, *too_big = 0, true;  // (none of them is there now)
+            if (r->grep(now->now, among ? &only : nullptr, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, too_big, stopped, &gone)) {
                 auto place = [&](u32 f) { return f < now->to_old.size() ? now->to_old[f] : ~0u; };
                 for (FindHit& h : *hits) h.file = place(h.file);
                 for (u32& f : *files) f = place(f);

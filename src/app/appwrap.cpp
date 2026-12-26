@@ -53,6 +53,7 @@ private:
 };
 
 constexpr u64 kLargest = 16u << 20;  // (a larger file does not wrap: its map would be made line by line, all of it)
+static_assert(kLargest <= Editor::kOwnMost, "a file that wraps changes by edits only, which its map hears of");
 
 }  // namespace
 

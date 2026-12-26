@@ -88,8 +88,20 @@ int main() {
     check("another written meanwhile is another file", core != again && !again.empty() ? "yes" : "no", "yes");
     check("one that could not be written: nothing left of it", "[" + write(7) + "] " + count(), "[] 2");
     fs::last_write_time(again, fs::file_time_type::clock::now() - std::chrono::hours(24 * 5));
-    { const WrittenCore held(write(43)); check("held", mode(held.path) + " " + count(), "600 2"); }
+    { const WrittenFile held(write(43)); check("held", mode(held.path) + " " + count(), "600 2"); }
     check("one left behind for days is gone, and one let go of", count() + " " + mode(core), "1 600");
+    // The cores in a folder (a Mac's /cores), the newest first; what is no core left out.
+    const std::string kept = dir + "/kept";
+    fs::create_directories(kept + "/core.9");
+    int age = 0;
+    for (const char* name : {"core.300", "core.1200", "core.7", "notes.txt", "core.cpp"}) {
+        std::ofstream(kept + "/" + name) << "x";
+        fs::last_write_time(kept + "/" + name, fs::file_time_type::clock::now() - std::chrono::minutes(++age * (std::string_view(name) == "core.1200" ? -1 : 1) + 10));
+    }
+    std::string listed;
+    for (const CoreFile& f : cores_in(kept, 2)) listed += f.path.substr(kept.size() + 1) + (f.time > 0 ? " " : "? ");
+    check("the cores in a folder", listed, "core.1200 core.300 ");
+    check("no folder", std::to_string(cores_in(dir + "/none", 9).size()), "0");
     fs::remove_all(dir);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("coredumps: all passed\n");

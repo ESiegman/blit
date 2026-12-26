@@ -13,6 +13,7 @@
 #include "blitstate.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
 
@@ -88,26 +89,100 @@ GitHead git_head_read(const std::string& dir) {
     return h;
 }
 
+namespace {
+
+// The words of a task's name, in lower case: "RunTests", "run-tests" and
+// "Run tests" are each run, tests.
+std::vector<std::string> name_words(std::string_view s) {
+    auto up = [](char c) { return c >= 'A' && c <= 'Z'; };
+    auto low = [](char c) { return c >= 'a' && c <= 'z'; };
+    std::vector<std::string> out;
+    bool on = false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (!up(c) && !low(c)) {
+            on = false;
+            continue;
+        }
+        if (!on || (up(c) && low(s[i - 1]))) out.emplace_back();
+        out.back() += up(c) ? static_cast<char>(c - 'A' + 'a') : c;
+        on = true;
+    }
+    return out;
+}
+
+bool one_of(std::string_view w, std::initializer_list<std::string_view> words) { return std::ranges::find(words, w) != words.end(); }
+bool bench_word(std::string_view w) { return w.starts_with("bench") || (w.ends_with("bench") && w != "testbench" && w != "workbench"); }
+
+// The commands of a command line, in lower case: each its words from the
+// program on, its folder taken off (what only sets things up first, cd,
+// VAR=value and env, passed over).
+std::vector<std::vector<std::string>> line_commands(std::string_view line) {
+    std::vector<std::vector<std::string>> out(1);
+    bool env = false, skip = false;
+    for (const ShWord& w : sh_line(line)) {
+        if (w.op && w.text.find_first_of("<>") != std::string::npos) continue;
+        if (w.op || w.first) {
+            if (!out.back().empty()) out.emplace_back();
+            env = skip = false;
+            if (w.op) continue;
+        }
+        if (skip) continue;
+        std::vector<std::string>& cmd = out.back();
+        if (cmd.empty()) {
+            if (const size_t eq = w.text.find('='); eq != std::string::npos && eq > 0 && w.text.find('/') > eq && !w.text.starts_with('-')) continue;
+            if (env && (w.text.starts_with('-') || std::ranges::all_of(w.text, [](char c) { return c >= '0' && c <= '9'; }))) continue;  // (nice -n 10)
+            if (one_of(w.text, {"cd", "export", "source", ".", "set", "pushd", "popd"})) {
+                skip = true;
+                continue;
+            }
+            const std::string program = str_lower(w.text.substr(w.text.rfind('/') + 1));
+            if (one_of(program, {"env", "exec", "time", "nice", "sudo"})) {
+                env = true;
+                continue;
+            }
+            cmd.push_back(program);
+        } else {
+            cmd.push_back(str_lower(w.text));
+        }
+    }
+    if (out.back().empty()) out.pop_back();
+    return out;
+}
+
+}  // namespace
+
 std::string feed_kind(std::string_view task_kind, std::string_view name, std::string_view cmd) {
     if (task_kind == "flash" || task_kind == "program") return "flash";
     if (task_kind == "simulation") return "sim";
     if (task_kind == "synthesis") return "build";
-    const std::string n = str_lower(name), c = str_lower(cmd);
-    // (The command's first word, its folder taken off.)
-    std::string first = c.substr(0, c.find_first_of(" \t;&|"));
-    if (const size_t s = first.rfind('/'); s != std::string::npos) first = first.substr(s + 1);
-    auto in = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view w) { return first == w; }); };
-    auto has = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view w) { return c.find(w) != std::string::npos; }); };
-    if (n.find("bench") != std::string::npos || c.find("bench") != std::string::npos || in({"hyperfine"})) return "bench";
-    if (n.find("test") != std::string::npos || in({"ctest", "pytest", "tox", "nox"}) || has({"cargo test", "go test", "npm test", "make test", "ninja test", "meson test", "-m pytest", "-m unittest"}))
+    const std::vector<std::string> n = name_words(name);
+    const std::vector<std::vector<std::string>> cmds = line_commands(cmd);
+    auto named = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(n, [&](const std::string& w) { return one_of(w, words); }); };
+    // Whether any command of the line is one of these programs, or has one of
+    // these phrases as whole words in it.
+    auto in = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(cmds, [&](const std::vector<std::string>& c) { return one_of(c[0], words); }); };
+    auto has = [&](std::initializer_list<std::string_view> phrases) {
+        return std::ranges::any_of(cmds, [&](const std::vector<std::string>& c) {
+            std::string all = " ";
+            for (const std::string& w : c) all += w + " ";
+            return std::ranges::any_of(phrases, [&](std::string_view p) { return all.find(" " + std::string(p) + " ") != std::string::npos; });
+        });
+    };
+    const bool bench = std::ranges::any_of(cmds, [](const std::vector<std::string>& c) {
+        return std::ranges::any_of(c, [](const std::string& w) { return std::ranges::any_of(name_words(w), bench_word); });
+    });
+    if (std::ranges::any_of(n, bench_word) || bench || in({"hyperfine"})) return "bench";
+    if (named({"test", "tests", "testing", "unittest", "unittests", "selftest", "pytest", "ctest", "gtest", "doctest"}) || in({"ctest", "pytest", "tox", "nox"}) ||
+        has({"cargo test", "go test", "npm test", "make test", "ninja test", "meson test", "-m pytest", "-m unittest"}))
         return "test";
-    if (n.find("flash") != std::string::npos || n.find("upload") != std::string::npos || in({"st-flash", "esptool", "esptool.py", "openfpgaloader", "picotool", "dfu-util", "avrdude", "nrfjprog"}) ||
-        has({"idf.py flash", "pio run -t upload", "--target upload", "probe-rs download", "pyocd flash", "program_flash"}))
+    if (named({"flash", "reflash", "upload"}) || in({"st-flash", "esptool", "esptool.py", "openfpgaloader", "picotool", "dfu-util", "avrdude", "nrfjprog"}) ||
+        has({"idf.py flash", "-t upload", "--target upload", "probe-rs download", "pyocd flash", "program_flash"}))
         return "flash";
-    if (n.find("sim") == 0 || in({"iverilog", "vvp", "verilator", "ghdl", "xsim", "vsim"})) return "sim";
-    if (n.find("build") != std::string::npos || n.find("compile") != std::string::npos || n.find("make") != std::string::npos ||
+    if (named({"sim", "sims", "simulate", "simulation"}) || in({"iverilog", "vvp", "verilator", "ghdl", "xsim", "vsim"})) return "sim";
+    if (named({"build", "builds", "rebuild", "prebuild", "compile", "make", "cmake"}) ||
         in({"make", "gmake", "ninja", "cmake", "meson", "scons", "bazel", "gradle", "msbuild", "xcodebuild", "gcc", "g++", "cc", "c++", "clang", "clang++", "latexmk", "typst", "yosys", "nextpnr-ice40", "nextpnr-ecp5", "vivado"}) ||
-        has({"cargo build", "go build", "cmake --build", "npm run build", "idf.py build", "pio run"}))
+        has({"cargo build", "go build", "npm run build", "idf.py build", "pio run"}))
         return "build";
     return "run";
 }
@@ -314,7 +389,7 @@ FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>&
     take(runs_before, false);
     take(runs_now, true);
     for (const FeedStatusChange& t : tasks)
-        if (t.has && (!t.had || (t.before == 0) != (t.now == 0))) d.runs.push_back(t);
+        if (t.has != t.had || (t.before == 0) != (t.now == 0)) d.runs.push_back(t);
     return d;
 }
 
@@ -362,7 +437,7 @@ std::string feed_digest_markdown(const FeedDigest& d) {
     } else {
         md += "| Task | Before | Now |\n|---|---|---|\n";
         for (const FeedStatusChange& t : d.runs)
-            md += "| " + t.kind + ": " + t.name + " | " + (t.had ? outcome_text(t.before) : std::string("not run")) + " | " + outcome_text(t.now) + " |\n";
+            md += "| " + t.kind + ": " + t.name + " | " + (t.had ? outcome_text(t.before) : std::string("not run")) + " | " + (t.has ? outcome_text(t.now) : std::string("not run")) + " |\n";
     }
     return md;
 }

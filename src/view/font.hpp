@@ -253,8 +253,9 @@ public:
 
     // A cell made with another font (`from`) as it is in this one: the same
     // character in the same style (ASCII and the styles' blocks are the same
-    // slots in every font), the bits above the slot kept. A slot that is no
-    // one character (a ligature's slice, a mark over another) is a blank.
+    // slots in every font), the marks over it too, the bits above the slot
+    // kept. An emoji's picture is that emoji in this font (an outline, where
+    // it has no pictures), and a ligature's slice a blank.
     u32 translate(const Font& from, u32 cell);
 
     // Changes whenever previously returned slots became invalid; never the
@@ -344,6 +345,7 @@ private:
     // Box-drawing lines, block elements and Powerline's separators, drawn
     // to fill the cell whatever the font (a weak font's leave gaps between
     // cells, FreeMono's do): false for a character not drawn so.
+    static bool draws_box(u32 cp);
     bool draw_box(u32 cp, u32 slot);
     void draw_icon(u32 id, u32 slot);
     FT_Face face_for(u32 cp, u32* glyph_index);

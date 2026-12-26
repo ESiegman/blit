@@ -256,6 +256,20 @@ done
     t.check("and the cursor on the class's", got, "tests/test_k.py: .test_x +test_x | here: 1. 6+")
 
 
+def test_one_file_name_twice(t):
+    # Two files of one name, one in a folder of the other's path further in:
+    # a def is its own file's test alone.
+    setup(t)
+    K = t.path("nest")
+    t.write("nest/tests/test_k.py", "def test_x():\n    pass\n")
+    t.write("nest/sub/tests/test_k.py", "def test_x():\n    pass\n")
+    t.write("nest/.venv/bin/python", "#!/bin/sh\ncase \"$*\" in *--collect-only*) printf 'sub/tests/test_k.py::test_x\\ntests/test_k.py::test_x\\n\\n2 tests collected in 0.01s\\n';; esac\n", 0o755)
+    got = run(t, K, K + "/sub/tests/test_k.py", "testdump")
+    t.check("the file further in: its test, not the other's too", got, "sub/tests/test_k.py: .test_x | tests/test_k.py: .test_x | here: 1.")
+    got = run(t, K, K + "/tests/test_k.py", "testdump")
+    t.check("and the other", got, "sub/tests/test_k.py: .test_x | tests/test_k.py: .test_x | here: 1.")
+
+
 def test_pinned(t):
     # The Python blit.opt.python.interpreter pins, over the PATH's: pytest found
     # and run with it (the .venv's stand-in above, out of any project).
@@ -266,12 +280,22 @@ def test_pinned(t):
     pin = t.write("pin.lua", INIT + 'blit.opt.python.interpreter = "%s"\n' % pinned)
     got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump" % N, N + "/tests/test_v.py", env={"BLIT_INIT": pin}))
     t.check("pytest with the Python the settings pin", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
+    # The Build tab's Python tasks are run with it too, and a .py file with no project.
+    says = t.write("says-python", '#!/bin/sh\ncase "$1" in *.py|-m) echo "$*" >>"%s";; esac\n' % t.path("said.txt"), 0o755)
+    pin = t.write("pin.lua", INIT + 'blit.opt.python.interpreter = "%s"\n' % says)
+    t.write("tasks/main.py", "print(1)\n")
+    t.write("tasks/requirements.txt", "")
+    t.write("alone/one.py", "print(1)\n")
+    out(t, "workdir:%s;frame;buildrun:Run;buildwait" % t.path("tasks"), t.path("tasks/main.py"), env={"BLIT_INIT": pin})
+    t.check("a Python task of the Build tab's: the Python the settings pin", read_file(t.path("said.txt")) if os.path.exists(t.path("said.txt")) else "not run", "main.py\n")
+    out(t, "workdir:%s;frame;buildrun:Run the file;buildwait" % t.path("alone"), t.path("alone/one.py"), env={"BLIT_INIT": pin})
+    t.check("a file with no project: that Python too", "one.py" in (read_file(t.path("said.txt")) if os.path.exists(t.path("said.txt")) else ""), True)
 
 
 def test_on_another_machine(t):
     # On another machine (tests/fake-ssh.sh's): found and run with the .venv's
     # Python there, and a run with coverage that recorded none names it by its
-    # path in the project, as here.
+    # path in the project, as here. The waves a run wrote there are found there.
     setup(t)
     R = t.path("there/r")
     t.write("there/r/tests/test_r.py", "def test_r():\n    pass\n")
@@ -288,7 +312,8 @@ fi
 for a in "$@"; do
     case $a in
         --collect-only) printf 'tests/test_r.py::test_r\n\n1 test collected in 0.01s\n'; exit 0 ;;
-        --junitxml=*) printf '<testsuites><testsuite><testcase classname="tests.test_r" name="test_r" time="0.1"/></testsuite></testsuites>' >"${a#--junitxml=}" ;;
+        --junitxml=*) printf '<testsuites><testsuite><testcase classname="tests.test_r" name="test_r" time="0.1"/></testsuite></testsuites>' >"${a#--junitxml=}"
+            printf '$timescale 1ns $end\n$scope module top $end\n$var wire 1 ! clk $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n#5\n1!\n#10\n0!\n' >run.vcd ;;
     esac
 done
 """,
@@ -300,6 +325,41 @@ done
     t.check("on another machine: the .venv's pytest there", got, "tests/test_r.py: +test_r | here: 1+")
     got = last(out(t, script, "ssh://box%s/tests/test_r.py" % R, env=env), said)
     t.check("and coverage.py not there: named by its path in the project", got, "blit: No coverage was recorded (coverage.py installed for .venv/bin/python?)")
+    got = out(t, script.replace("command:Run the tests with coverage", "command:Run the tests") + ";command:Show Tests;frame;command:Show the test's waves;settle;wavewait;wavedump", "ssh://box%s/tests/test_r.py" % R, env=env)
+    t.check("its waves: those the run wrote there", "run.vcd" if any(l.startswith("run.vcd") for l in got) else got, "run.vcd")
+
+
+def test_until_it_fails_on_another_machine(t):
+    # The first run there waits for blit's pytest plugins to be written: it
+    # is still run as many times as asked. (The .venv's stand-in counts its
+    # runs, and fails the third.)
+    setup(t)
+    R = t.path("there/r")
+    t.write("there/r/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
+    t.write("there/r/.venv/bin/python", DIFF_PYTHON, 0o755)
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    script = "remotewait;lua:blit.opt.test.max_runs = 5;workdir:ssh://box%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump" % R
+    got = last(out(t, script, "ssh://box%s/tests/test_d.py" % R, env=env), said)
+    t.check("run until it failed, the third time", (got, read_file(R + "/.runs")), ("blit: test_flaky failed", "3\n"))
+
+
+def test_a_junit_report_on_another_machine(t):
+    # A report read there is read again when a task's run there changes it;
+    # and a run's waves are looked for there.
+    setup(t)
+    R = t.path("there/r")
+    t.write("there/r/report.xml", '<testsuites><testsuite><testcase classname="led" name="on"/></testsuite></testsuites>\n')
+    t.write("there/r/new.xml", '<testsuites><testsuite><testcase classname="led" name="on"><failure message="off"/></testcase></testsuite></testsuites>\n')
+    t.write("there/r/Makefile", "leds:\n\t@cp new.xml report.xml\n")
+    t.write("there/r/main.c", "int main(void) { return 0; }\n")
+    old = time.time() - 100
+    os.utime(R + "/report.xml", (old, old))
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    script = "remotewait;workdir:ssh://box%s;frame;testdump;command:Read test results from a JUnit report…;text:report.xml;findwait;key:Return;settle;testdump" % R
+    got = last(out(t, script, "ssh://box%s/main.c" % R, env=env), unsaid)
+    t.check("a report there read", got, "report.xml (JUnit): +led.on")
+    got = last(out(t, script + ";buildrun:make leds;buildwait;settle;testdump", "ssh://box%s/main.c" % R, env=env), unsaid)
+    t.check("and read again once a run there changed it", got, "report.xml (JUnit): xled.on")
 
 
 def test_gcov_coverage(t):
@@ -339,6 +399,26 @@ int main() {
     t.check("hidden", got, "here: none | files: run.cpp=67%")
     got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;key:End;text:x;coveragedump" % C, f))
     t.check("not on a file changed since", got, "here: none | files: run.cpp=67%")
+
+
+def test_two_build_folders(t):
+    # One source built in two folders: what either ran is run, and counted
+    # once; a task's output marks the tests of the folder it ran, alone.
+    setup(t)
+    gcc = next((c for c in ("g++-16", "g++-15", "g++-14", "g++-13", "g++") if shutil.which(c) and "Free Software Foundation" in subprocess.run([c, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout), None)
+    if not gcc:
+        t.skip("no GCC on %s" % t.machine)
+    C = t.path("two")
+    t.write("two/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(two CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
+    f = t.write("two/run.cpp", "int never() {\n    return 3;\n}\n\nint main(int argc, char**) {\n    if (argc == WANT)\n        return never() - 3;\n    return 0;\n}\n")
+    for d, want in (("build", 1), ("build-b", 2)):
+        cmake("-S", C, "-B", C + "/" + d, "-DCMAKE_CXX_COMPILER=" + gcc, "-DCMAKE_CXX_FLAGS=--coverage -DWANT=%d" % want, what="testing: cannot build with coverage")
+        cmake("--build", C + "/" + d, what="testing: cannot build with coverage")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;coveragedump" % C, f))
+    t.check("the coverage of both, each line once", got, "here: ran 1 2 5 6 7 8, missed | files: run.cpp=100%")
+    t.write("two/Makefile", "b:\n\t@ctest --test-dir build-b\n")
+    got = run(t, C, f, "testdump;buildrun:make b;buildwait;testdump")
+    t.check("CTest's output: the folder it says it ran", got, "build: .runs | build-b: +runs")
 
 
 RUN_CPP = """int never() {
@@ -432,6 +512,22 @@ def test_a_programs_own_tests(t):
     t.check("the failed ones again", "%s | %s" % (run(t, G, m, "command:Run the tests;testdump;command:Run the failed tests again;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all, ran Math.Subs")
 
 
+def test_a_programs_name_inside_anothers(t):
+    # A program and a CTest test whose names are the start or the end of
+    # others' (unit_fast and unit, math_slow and math): each listed, and
+    # each run once.
+    setup(t)
+    G = t.path("gs")
+    t.write("gs/unit_fast", FAKE_GTEST.replace("echo \"ran ", "echo \"fast "), 0o755)
+    t.write("gs/unit", FAKE_GTEST.replace("echo \"ran ", "echo \"unit "), 0o755)
+    t.write("gs/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(gs NONE)\nenable_testing()\nadd_test(NAME math_slow COMMAND ${CMAKE_SOURCE_DIR}/unit_fast)\nadd_test(NAME math COMMAND ${CMAKE_SOURCE_DIR}/unit)\nadd_test(NAME plain COMMAND true)\n")
+    m = t.write("gs/notes.txt", "x\n")
+    cmake("-S", G, "-B", G + "/build")
+    t.check("both programs' tests listed", run(t, G, m, "testdump"), "math_slow: Math: .Adds .Subs | math_slow: Text: .Joins | math: Math: .Adds .Subs | math: Text: .Joins | build: .plain")
+    run(t, G, m, "command:Run the tests;testdump")
+    t.check("all run: each program once", sorted(read_file(G + "/ran.txt").split("\n")), ["", "fast all", "unit all"])
+
+
 def test_a_presets_layout(t):
     # A preset's layout: configured into build/debug, one level in.
     setup(t)
@@ -499,6 +595,22 @@ TEST(Math, Later) {
         "build: +adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " | make ctest (CTest): -later",
     )
     os.remove(P + "/Makefile")
+
+
+def test_several_tasks_that_run_tests(t):
+    # Tests that only the Build tab's tasks run, of two of them: run again,
+    # each task is, one after the other.
+    setup(t)
+    O = os.path.join(t.here, "output")
+    G = t.path("st")
+    f = t.write("st/a.txt", "x\n")
+    t.write("st/Makefile", 'gtest:\n\t@echo gtest >>runs.log; cat "%s/gtest.txt"; exit 1\ncatch2:\n\t@echo catch2 >>runs.log; cat "%s/catch2-durations.txt"; exit 1\n' % (O, O))
+    both = "workdir:%s;frame;testdump;buildrun:make gtest;buildwait;buildrun:make catch2;buildwait;testdump;" % G
+    for name in ("Run the failed tests again", "Run the tests"):
+        if os.path.exists(G + "/runs.log"):
+            os.remove(G + "/runs.log")
+        out(t, both + "command:%s;buildwait;settle;buildwait;settle" % name, f)
+        t.check(name + ": both tasks", read_file(G + "/runs.log").split(), ["gtest", "catch2", "gtest", "catch2"])
 
 
 def test_a_make_test_target(t):
@@ -643,6 +755,17 @@ def test_a_junit_report(t):
     t.check("twister's, once a run writes it", (last(got, said), last(got, unsaid)), ("blit: twister_report.xml: 1 failed, 1 passed, 1 skipped", "twister_report.xml (JUnit): +kernel.common.timing xkernel.common.misra -kernel.common.nano"))
     t.check("one of them run from here: what writes the report said", last(out(t, "workdir:%s;frame;buildrun:make twister;buildwait;testdump;command:Run the failed tests again" % Z, f), said), "blit: Those came from twister_report.xml: run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes")
     t.check("not a report", last(out(t, "workdir:%s;frame;command:Read test results from a JUnit report…;text:main.c;key:Return" % Z, f), said), "blit: main.c has no test cases (a JUnit report has <testcase>s)")
+
+
+def test_pytests_own_junit_report(t):
+    # pytest --junitxml's report: the pytest tests here marked, none added.
+    V = venv_project(t)
+    t.write("venv/r.xml", '<testsuites><testsuite><testcase classname="tests.test_v" name="test_one"/><testcase classname="tests.test_v" name="test_two"><failure message="no"/></testcase>'
+            '<testcase classname="tests.test_v" name="test_p[1]"/><testcase classname="tests.test_v" name="test_gone"/></testsuite></testsuites>\n')
+    got = run(t, V, V + "/tests/test_v.py", "testdump;command:Read test results from a JUnit report…;text:r.xml;key:Return;settle;testdump")
+    t.check("those here marked, one that is not added", got, "tests/test_v.py: +test_one xtest_two +test_p[1] .test_p[2] | r.xml (JUnit): +tests.test_v.test_gone | here: 1+ 5x 10+ 10.")
+    got = run(t, V, V + "/tests/test_v.py", "command:Read test results from a JUnit report…;text:r.xml;key:Return;settle;testdump")
+    t.check("read before the tests were found: the same", got, "tests/test_v.py: +test_one xtest_two +test_p[1] .test_p[2] | r.xml (JUnit): +tests.test_v.test_gone | here: 1+ 5x 10+ 10.")
 
 
 # The .venv's stand-in for pytest: test_list fails comparing two lists;
@@ -801,6 +924,12 @@ def test_the_tests_a_change_touches(t):
     got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;settle;testdump" % P, f)
     t.check("core.py changed: test_api.py's test, not test_other.py's", last(got, unsaid), "tests/test_api.py: +test_four | tests/test_other.py: .test_one")
     t.check("and said so", [l for l in got if "the change touches" in l][-1:], ["blit: Running the 1 test the change touches (2 files changed)"])
+    # Names git would quote (and octal digits): a letter past ASCII, a quotation mark.
+    subprocess.run(["git", "-C", P, "checkout", "-q", "pkg/core.py"], env=env, check=True)
+    os.remove(P + "/pkg/new.py")
+    t.write("tc/tests/test_größe.py", "def test_size():\n    assert True\n")
+    got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;settle;testdump" % P, f)
+    t.check("a new file with a letter past ASCII in its name", last(got, unsaid).replace("test_gro\u0308\u00dfe", "test_größe"), "tests/test_api.py: .test_four | tests/test_größe.py: +test_size | tests/test_other.py: .test_one")
 
 
 MUT_OPS = "def clamp(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x\n\n\ndef scale(x, k=2):\n    return x * k\n"

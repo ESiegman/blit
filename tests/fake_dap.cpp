@@ -88,6 +88,23 @@
 // Where BLIT_FAKE_DAP_GDB is set it says first, on its error stream, what
 // blit's script for the machine's debugger says when it starts gdb (blit
 // then takes it for gdb: its "monitor" lines, its hit counts).
+// With $BLIT_FAKE_DAP_MEMORY set it reads memory (each byte its address's
+// low one; none from 0x90000000 on), writes it, and disassembles
+// (instructions of 4 bytes, "insn ADDRESS"), its frames at 0x1000 and on, 256
+// apart.
+// $BLIT_FAKE_DAP_CPP: the C++ exceptions' filters too (cpp_throw, cpp_catch).
+// $BLIT_FAKE_DAP_SLOWGPU: a wave's $exec, that many milliseconds after.
+// $BLIT_FAKE_DAP_CORTEX: a Cortex-M's registers beside the Locals.
+// $BLIT_FAKE_DAP_VALUE: total's value, in place of 1.
+// $BLIT_FAKE_DAP_SLOWVARS: df's members (or columns') said so many
+// milliseconds after they are asked for.
+// "die N" evaluated: not answered; N milliseconds after, it says "the
+// debugger broke" on its error stream and is gone. "watch ...": gdb's
+// watchpoint, numbered from 20.
+// "reverse-..." evaluated stops again, as gdb's in a recording; the hits of a
+// logpoint gone over one are two, of 3 and 4.
+// $BLIT_FAKE_DAP_MIXED=own: the native side, asked to pause, stops at a
+// breakpoint of its own first.
 //
 // (debugpy's filters, its exception stop, its exceptionInfo and its refusal
 // are as debugpy 1.8.22 answers, but for the exception inside the one raised
@@ -108,6 +125,7 @@
 #include <utility>
 #include <vector>
 
+#include "base64.hpp"
 #include "json.hpp"
 
 using namespace blit;
@@ -412,6 +430,14 @@ int main(int argc, char** argv) {
     if (const char* g = std::getenv("BLIT_FAKE_DAP_GDB"); g && *g) gdb = true, std::fprintf(stderr, "blit-debugger: gdb\n");
     if (const char* m = std::getenv("BLIT_FAKE_DAP_MIXED"); m && *m) mixed = true;
     if (const char* e = std::getenv("BLIT_FAKE_DAP_EARLY"); gdb || waves || (e && *e)) early = true;
+    const bool memory = std::getenv("BLIT_FAKE_DAP_MEMORY") != nullptr, own_stop = mixed && std::string_view(std::getenv("BLIT_FAKE_DAP_MIXED")) == "own";
+    long next_watch = 20;
+    // (Where a frame is, as a stack trace says it.)
+    auto ip = [&](long i) {
+        char b[64];
+        std::snprintf(b, sizeof b, ",\"instructionPointerReference\":\"0x%lx\"", 0x1000 + i * 0x100);
+        return memory ? std::string(b) : std::string();
+    };
     const bool defaults = !std::getenv("BLIT_FAKE_DAP_NODEFAULTS");
     std::string body;
     while (read_message(&body)) {
@@ -435,9 +461,11 @@ int main(int argc, char** argv) {
                 if (defaults) filters += std::string(",\"default\":") + (std::strstr(f, "\"uncaught\"") ? "true" : "false");
                 filters += "}";
             }
+            if (std::getenv("BLIT_FAKE_DAP_CPP")) filters += R"(,{"filter":"cpp_throw","label":"C++ Throw"},{"filter":"cpp_catch","label":"C++ Catch"})";
             const char* restart = std::getenv("BLIT_FAKE_DAP_RESTART");
             respond(v, true, R"({"supportsConfigurationDoneRequest":true,"supportsCompletionsRequest":true,"supportsFunctionBreakpoints":true,)"
                              R"("supportsExceptionFilterOptions":true,"supportsExceptionInfoRequest":true,"exceptionBreakpointFilters":[)" + filters + "]" +
+                                 (memory ? R"(,"supportsReadMemoryRequest":true,"supportsWriteMemoryRequest":true,"supportsDisassembleRequest":true,"supportsInstructionBreakpoints":true)" : "") +
                                  (restart && *restart ? std::string(",\"supportsRestartRequest\":true}") : std::string("}")));
             if (early) event("initialized");
         } else if (command == "restart") {
@@ -568,14 +596,14 @@ int main(int argc, char** argv) {
             respond(v, true, r + ",\"variablesReference\":0}");
         } else if (command == "pause" && native_side) {
             respond(v, true);
-            event("stopped", R"({"reason":"pause","threadId":4242,"allThreadsStopped":true})");
+            event("stopped", own_stop ? R"({"reason":"breakpoint","threadId":4242,"allThreadsStopped":true,"hitBreakpointIds":[1]})" : R"({"reason":"pause","threadId":4242,"allThreadsStopped":true})");
         } else if (command == "continue" && native_side) {
             respond(v, true, R"({"allThreadsContinued":true})");
         } else if (command == "stackTrace" && std::getenv("BLIT_FAKE_DAP_DEEP")) {  // (a recursion that deep: as many frames as asked for, and how many there are)
             const long deep = std::atol(std::getenv("BLIT_FAKE_DAP_DEEP")), from = static_cast<long>(a["startFrame"].integer()), levels = static_cast<long>(a["levels"].integer());
             std::string f = "{\"stackFrames\":[";
             for (long i = from; i < deep && (levels <= 0 || i < from + levels); ++i) {
-                f += std::string(i > from ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":\"" + (i + 1 == deep ? "main" : "down") + "\",\"line\":1,\"column\":1,\"source\":{\"path\":";
+                f += std::string(i > from ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":\"" + (i + 1 == deep ? "main" : "down") + "\",\"line\":1,\"column\":1" + ip(i) + ",\"source\":{\"path\":";
                 json::quote(f, program);
                 f += "}}";
             }
@@ -583,6 +611,7 @@ int main(int argc, char** argv) {
         } else if (command == "stackTrace") {
             if (a["threadId"].integer() != shown_thread) shown_thread = a["threadId"].integer(), lane = 0;  // (gdb's selected thread, as its DAP selects it)
             std::string f = a["threadId"].integer() > kOwnThreads ? R"({"stackFrames":[{"id":1,"name":"vadd","line":1,"column":1)" : R"({"stackFrames":[{"id":1,"name":"main","line":1,"column":1)";
+            f += ip(0);
             if (!program.empty()) {
                 f += ",\"source\":{\"path\":";
                 json::quote(f, program);
@@ -590,10 +619,13 @@ int main(int argc, char** argv) {
             }
             respond(v, true, f + "}],\"totalFrames\":1}");
         } else if (command == "scopes") {
-            respond(v, true, R"({"scopes":[{"name":"Locals","presentationHint":"locals","variablesReference":1,"expensive":false}]})");
+            respond(v, true, R"({"scopes":[{"name":"Locals","presentationHint":"locals","variablesReference":1,"expensive":false})" + std::string(std::getenv("BLIT_FAKE_DAP_CORTEX") ? R"(,{"name":"Registers","presentationHint":"registers","variablesReference":9,"expensive":false})" : "") + "]}");
         } else if (command == "variables") {
             const i64 ref = a["variablesReference"].integer();
-            if (ref == 2)  // (df's members)
+            if (const char* slow = std::getenv("BLIT_FAKE_DAP_SLOWVARS"); slow && (ref == 2 || ref == 3)) usleep(static_cast<useconds_t>(std::atol(slow)) * 1000);
+            if (ref == 9)  // (a Cortex-M's registers, in thread mode)
+                respond(v, true, R"({"variables":[{"name":"r0","value":"0x0","variablesReference":0},{"name":"sp","value":"0x20001000","variablesReference":0},{"name":"msp","value":"0x20001000","variablesReference":0},{"name":"lr","value":"0x101","variablesReference":0},{"name":"pc","value":"0x1000","variablesReference":0},{"name":"xpsr","value":"0x61000000","variablesReference":0}]})");
+            else if (ref == 2)  // (df's members)
                 respond(v, true, R"j({"variables":[{"name":"shape","value":"(3, 2)","type":"tuple","variablesReference":0},{"name":"columns","value":"Index(['a', 'b'])","type":"Index","variablesReference":3}]})j");
             else if (ref == 3)
                 respond(v, true, R"({"variables":[{"name":"0","value":"'a'","type":"str","variablesReference":0},{"name":"1","value":"'b'","type":"str","variablesReference":0}]})");
@@ -604,14 +636,58 @@ int main(int argc, char** argv) {
                 respond(v, true, b + "]}");
             } else if (std::getenv("BLIT_FAKE_DAP_BIG"))
                 respond(v, true, R"({"variables":[{"name":"big","value":"std::vector of length 250","variablesReference":4,"indexedVariables":250},{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
-            else
-                respond(v, true, R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
+            else {
+                std::string b = R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":)";
+                const char* value = std::getenv("BLIT_FAKE_DAP_VALUE");
+                json::quote(b, value ? value : "1");
+                respond(v, true, b + ",\"variablesReference\":0}]}");
+            }
+        } else if (command == "readMemory" && memory) {
+            const u64 addr = std::strtoull(std::string(a["memoryReference"].str()).c_str(), nullptr, 0) + static_cast<u64>(a["offset"].integer());
+            if (addr >= 0x90000000) {
+                respond(v, false);
+                continue;
+            }
+            std::string bytes;
+            for (i64 i = 0; i < a["count"].integer(); ++i) bytes += static_cast<char>((addr + static_cast<u64>(i)) & 0xff);
+            char at[32];
+            std::snprintf(at, sizeof at, "0x%llx", static_cast<unsigned long long>(addr));
+            respond(v, true, std::string("{\"address\":\"") + at + "\",\"data\":\"" + to_base64(bytes) + "\"}");
+        } else if (command == "disassemble" && memory) {
+            const i64 from = static_cast<i64>(std::strtoull(std::string(a["memoryReference"].str()).c_str(), nullptr, 0)) + a["offset"].integer() + 4 * a["instructionOffset"].integer();
+            std::string b = "{\"instructions\":[";
+            for (i64 i = 0; i < a["instructionCount"].integer(); ++i) {
+                char one[96];
+                const unsigned long long addr = static_cast<unsigned long long>(from + 4 * i);
+                std::snprintf(one, sizeof one, "%s{\"address\":\"0x%llx\",\"instruction\":\"insn %llx\"}", i ? "," : "", addr, addr);
+                b += one;
+            }
+            respond(v, true, b + "]}");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("reverse-")) {  // (gdb's, in a recording: back, and stopped)
+            respond(v, true, R"({"result":"","variablesReference":0})");
+            stopped("step");
+        } else if (command == "evaluate" && a["expression"].str().find("json.dumps(_blit['h'].hits)") != std::string_view::npos) {  // (a logpoint gone over a recording: two hits of one value)
+            respond(v, true, R"j({"result":"[[\"3\"], [\"4\"]]","variablesReference":0})j");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("die ")) {
+            std::fflush(stdout);
+            usleep(static_cast<useconds_t>(std::atol(std::string(a["expression"].str().substr(4)).c_str())) * 1000);
+            std::fprintf(stderr, "the debugger broke\n");
+            return 3;
+        } else if (command == "evaluate" && a["expression"].str().starts_with("watch ")) {
+            std::string b = "{\"result\":";
+            json::quote(b, "Hardware watchpoint " + std::to_string(next_watch++) + ": -location " + std::string(a["expression"].str().substr(9)));
+            respond(v, true, b + ",\"variablesReference\":0}");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("(unsigned long long)&(")) {  // (a global watched live: its address, and its size)
+            respond(v, true, R"({"result":"8192","variablesReference":0})");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("sizeof(")) {
+            respond(v, true, R"({"result":"4","variablesReference":0})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("late")) {
             usleep(2'000'000);
             respond(v, true, R"({"result":"7","type":"int","variablesReference":0})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("fail")) {
             respond(v, false, R"({"error":{"id":2,"format":"can't evaluate expressions when the process is running."}})");
         } else if (command == "evaluate" && waves && gpu_command(std::string(a["expression"].str())) != "-") {
+            if (const char* slow = std::getenv("BLIT_FAKE_DAP_SLOWGPU"); slow && a["expression"].str() == "p/x $exec") usleep(static_cast<useconds_t>(std::atol(slow)) * 1000);
             // rocgdb's lanes and registers for the thread shown: wave32, its last work-group's waves
             // with lanes 0..7 alone active (as a grid that does not fill its last work-group).
             std::string r = "{\"result\":";

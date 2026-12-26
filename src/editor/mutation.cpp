@@ -8,6 +8,7 @@
 #include <map>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -152,12 +153,7 @@ std::string mutation_markdown(const MutationReport& r, const std::string& name) 
     const double score = mutation_score(r, &alive);
     md += std::format("{} changes made; the tests caught {:.1f}% of those that ran. ", r.mutants.size(), score);
     md += alive == 0 ? std::string("Every change was noticed.\n") : std::to_string(alive) + (alive == 1 ? " was" : " were") + " not noticed by any test: each is a line whose behaviour the tests don't pin down.\n";
-    auto cell = [](std::string s) {
-        for (size_t i = 0; (i = s.find('|', i)) != std::string::npos; i += 2) s.replace(i, 1, "\\|");
-        for (char& c : s)
-            if (c == '\n') c = ' ';
-        return s.empty() ? std::string("\xE2\x80\x94") : s;
-    };
+    auto cell = [](const std::string& s) { return s.empty() ? std::string("\xE2\x80\x94") : md_escape(s); };
     if (alive) {
         md += "\n## Not noticed\n\n| Where | Change | Kind | Tests that ran it |\n|---|---|---|---|\n";
         for (const Mutant& m : r.mutants) {
@@ -166,7 +162,7 @@ std::string mutation_markdown(const MutationReport& r, const std::string& name) 
             for (size_t i = 0; i < m.tests.size() && i < 3; ++i) tests += (i ? ", " : "") + m.tests[i];
             if (m.tests.size() > 3) tests += std::format(" and {} more", m.tests.size() - 3);
             if (m.status == "NoCoverage") tests = "none (no test runs it)";
-            md += "| [" + m.file + ":" + std::to_string(m.line) + "](" + m.file + "#L" + std::to_string(m.line) + ") | `" + cell(m.replacement) + "` | " + cell(m.mutator) + " | " + cell(tests) + " |\n";
+            md += "| " + md_file_link(m.file, m.file, m.line) + " | " + (m.replacement.empty() ? cell("") : md_code_cell(m.replacement)) + " | " + cell(m.mutator) + " | " + cell(tests) + " |\n";
         }
     }
     md += "\n## By file\n\n| File | Killed | Not noticed | No test runs it | Timed out | Errors | Score |\n|---|---:|---:|---:|---:|---:|---:|\n";

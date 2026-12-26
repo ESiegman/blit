@@ -15,33 +15,6 @@ namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '\''; }
 
-int digit_of(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-// Digits in a base, separators (sep) passed over: false where one is not a digit of it, or there are none.
-bool read_digits(std::string_view s, int base, char sep, u64* value, size_t* count, bool* upper, bool* grouped) {
-    u64 v = 0;
-    size_t n = 0;
-    for (const char c : s) {
-        if (c == sep) {
-            *grouped = true;
-            continue;
-        }
-        const int d = digit_of(c);
-        if (d < 0 || d >= base) return false;
-        if (c >= 'A' && c <= 'F') *upper = true;
-        v = v * static_cast<u64>(base) + static_cast<u64>(d);
-        ++n;
-    }
-    *value = v;
-    *count = n;
-    return n > 0;
-}
-
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // All of s as a decimal number (false: something else in it, or too large).
@@ -87,54 +60,21 @@ bool literal_at(std::string_view line, size_t col, bool verilog, Literal* out) {
     size_t a = col, z = col;
     while (a > 0 && word_char(line[a - 1])) --a;
     while (z < line.size() && word_char(line[z])) ++z;
+    if ((z < line.size() && line[z] == '.') || (a > 0 && line[a - 1] == '.')) return false;  // (a part of 1.5e3)
     // (C's char literal 'x' and Verilog's '{...} are no numbers: a quote alone at the start of C's is not one.)
     std::string_view tok = line.substr(a, z - a);
+    NumberLit n;
+    if (!number_whole(tok, verilog ? NumberWay::kVerilog : NumberWay::kC, &n) || n.too_large) return false;
+    if (verilog && !n.verilog && n.base != 10) return false;  // (0x1F is none of Verilog's)
     Literal l;
     l.begin = a, l.end = z;
     l.verilog = verilog;
-    bool upper = false, grouped = false;
-    if (verilog) {
-        const size_t q = tok.find('\'');
-        if (q == std::string_view::npos) {
-            if (!std::isdigit(static_cast<unsigned char>(tok[0]))) return false;
-            l.base = 10;
-            if (!read_digits(tok, 10, '_', &l.value, &l.digits, &upper, &grouped)) return false;
-        } else {
-            std::string_view size = tok.substr(0, q), rest = tok.substr(q + 1);
-            if (!size.empty() && !plain_number(size, &l.size)) return false;
-            std::string pre(tok.substr(0, q + 1));
-            if (!rest.empty() && (rest[0] == 's' || rest[0] == 'S')) pre += rest[0], rest.remove_prefix(1);
-            if (rest.empty()) return false;
-            const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(rest[0])));
-            l.base = b == 'h' ? 16 : b == 'b' ? 2 : b == 'd' ? 10 : b == 'o' ? 8 : 0;
-            if (!l.base) return false;
-            pre += rest[0];
-            l.prefix = pre;
-            if (!read_digits(rest.substr(1), l.base, '_', &l.value, &l.digits, &upper, &grouped)) return false;
-        }
-    } else {
-        if (!std::isdigit(static_cast<unsigned char>(tok[0]))) return false;
-        size_t s = tok.size();
-        while (s > 0 && (tok[s - 1] == 'u' || tok[s - 1] == 'U' || tok[s - 1] == 'l' || tok[s - 1] == 'L')) --s;
-        l.suffix = std::string(tok.substr(s));
-        std::string_view body = tok.substr(0, s);
-        if (body.size() > 2 && body[0] == '0' && (body[1] == 'x' || body[1] == 'X')) {
-            l.base = 16, l.prefix = std::string(body.substr(0, 2));
-            upper = body[1] == 'X';
-            body.remove_prefix(2);
-        } else if (body.size() > 2 && body[0] == '0' && (body[1] == 'b' || body[1] == 'B')) {
-            l.base = 2, l.prefix = std::string(body.substr(0, 2));
-            body.remove_prefix(2);
-        } else if (body.size() > 1 && body[0] == '0') {
-            l.base = 8, l.prefix = "0";
-            body.remove_prefix(1);
-        } else {
-            l.base = 10;
-        }
-        if (!read_digits(body, l.base, '\'', &l.value, &l.digits, &upper, &grouped)) return false;
-    }
-    l.upper = upper;
-    l.grouped = grouped;
+    l.value = n.value, l.base = n.base, l.digits = n.count;
+    l.prefix = std::string(tok.substr(0, n.first));
+    if (!n.verilog) l.suffix = n.suffix;
+    if (!n.width.empty() && !plain_number(n.width, &l.size)) return false;
+    l.upper = n.upper || l.prefix == "0X";
+    l.grouped = n.grouped;
     *out = std::move(l);
     return true;
 }

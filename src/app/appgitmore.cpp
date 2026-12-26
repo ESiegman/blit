@@ -21,6 +21,7 @@
 #include "gitpanel.hpp"
 #include "patchfiles.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "vcs.hpp"
 
 namespace blit {
@@ -369,23 +370,9 @@ void GitMoreFeature::rebase_onto_pick() {
 
 // ---------------------------------------------------------------- patches
 
-namespace {
-
-// A path as the repository's machine names it: one there is given without
-// its "ssh://host" (git runs there), one here as it is; "" when it is on
-// another machine than the repository.
-std::string path_for_repo(const std::string& root, const std::string& path) {
-    std::string rh, rt, ph, pt;
-    const bool rr = split_remote(root, &rh, &rt), pr = split_remote(path, &ph, &pt);
-    if (rr != pr || (rr && rh != ph)) return {};
-    return rr ? pt : path;
-}
-
-}  // namespace
-
 // "Git: Save commits as patches…": the commit chosen and those after it up
 // to HEAD, each a patch file (git format-patch) in the folder typed.
-void GitMoreFeature::patches_out() {
+void GitMoreFeature::patches_out(MailPatches mail) {
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log || log->empty()) return status_.notify("Not in a git repository, or no commits");
@@ -403,23 +390,25 @@ void GitMoreFeature::patches_out() {
     }
     if (rows.empty()) return status_.notify("No commits to save");
     const std::string root = st->root;
-    status_.choose("Patches from which commit to HEAD", std::move(rows), [this, hashes, root](int i) {
+    status_.choose("Patches from which commit to HEAD", std::move(rows), [this, hashes, root, mail = std::move(mail)](int i) {
         if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
         const std::string from = hashes[static_cast<size_t>(i)];
-        status_.ask("Into the folder", root + "/patches", [this, from, root](const std::string& typed) {
+        status_.ask("Into the folder", root + "/patches", [this, from, root, mail](const std::string& typed) {
             if (typed.empty()) return;
             const std::string dir = path_for_repo(root, typed);
             if (dir.empty()) return status_.notify("The folder must be on the repository's machine", 1);
             // (The first commit of all has no parent: --root takes it.)
-            repo_.git_ask({"rev-parse", "--verify", "-q", from + "^"}, "Patches", [this, from, dir](bool has_parent, std::string) {
+            repo_.git_ask({"rev-parse", "--verify", "-q", from + "^"}, "Patches", [this, from, root, typed, dir, mail](bool has_parent, std::string) {
                 std::vector<std::string> args = {"format-patch", "-o", dir};
                 if (has_parent) args.push_back(from + "^..HEAD");
                 else args.insert(args.end(), {"--root", "HEAD"});
-                repo_.git_ask(std::move(args), "Patches", [this, dir](bool ok, std::string text) {
+                repo_.git_ask(std::move(args), "Patches", [this, root, typed, dir, mail](bool ok, std::string text) {
                     if (!ok) return status_.notify("git format-patch: " + text, 1);
-                    size_t n = 0;
-                    for (const char c : text) n += c == '\n';
-                    status_.notify("Saved " + std::to_string(n) + (n == 1 ? " patch in " : " patches in ") + dir);
+                    const std::vector<std::string> files = str_owned(str_lines(str_trim_right(text)));  // (it says each)
+                    const size_t n = files.size();
+                    const std::string saved = "Saved " + std::to_string(n) + (n == 1 ? " patch in " : " patches in ") + dir;
+                    if (!n) return status_.notify(saved);
+                    status_.notify_act(saved, 0, "Send by mail\xE2\x80\xA6", [root, typed, files, mail] { mail(root, typed, files); });
                 });
             });
         });

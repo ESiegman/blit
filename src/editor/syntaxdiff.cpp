@@ -6,6 +6,7 @@
 #include <map>
 #include <utility>
 
+#include "mdtext.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -361,9 +362,7 @@ std::string syntax_diff_markdown(const std::string& file, const std::string& aga
                                                                : "";
         if (c.moved) what = "moved from line " + std::to_string(c.old_line) + (what.empty() ? "" : ", " + what);
         const u32 line = c.kind == SynChange::kRemoved ? c.old_line : c.new_line;
-        std::string name = c.name;  // (operator|: no end of the cell)
-        for (size_t at = 0; (at = name.find('|', at)) != std::string::npos; at += 2) name.insert(at, 1, '\\');
-        out += "| `" + name + "` | " + what + " | " + (line ? std::to_string(line) : "") + " |\n";
+        out += "| " + md_code_cell(c.name) + " | " + what + " | " + (line ? std::to_string(line) : "") + " |\n";
     }
     for (const SynChange& c : rows) {
         if (c.diff.empty()) continue;

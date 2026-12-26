@@ -162,6 +162,12 @@ def test_qemu_memory_checked(t):
     t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "h7.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", "machine": "netduinoplus2" } } } ] }\n')
     got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
     t.check("a machine whose memory has it: nothing said", "linked for memory" in got, False)
+    # Code that fits, and a RAM (no bytes in the file) that the machine has too little of.
+    with open(P + "/ram.elf", "wb") as f:
+        f.write(head[:44] + struct.pack("<H", 2) + head[46:] + struct.pack("<IIIIIIII", 1, 116, 0, 0, 8, 8, 5, 4) + struct.pack("<IIIIIIII", 1, 116, 0x20000000, 0x20000000, 0, 0x4000000, 6, 4) + b"\x00" * 8)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "ram.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu" } } } ] }\n')
+    got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
+    t.check("too much RAM: what it needs, not a load address of 0", re.findall(r"QEMU's mps2-an385 has not got \((.*?)\)", got)[:1], ["it needs 0x20000000 to 0x23ffffff"])
 
 
 def test_a_recording_checks_what_was_built(t):
@@ -382,7 +388,7 @@ def test_rtos(t):
             "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
             "|Tasks"
             "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
-            "|  blink   running, priority 2 \u00b7 stack 216 B free, least 176 B of 256 B"
+            "|  blink   running, priority 2 \u00b7 stack least 176 B free of 256 B"
             "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
             "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
             "|Queues, semaphores and mutexes"
@@ -659,6 +665,8 @@ def test_what_each_preset_starts(t):
         plan(t, '{ "probe": {"kind": "esp-usb-jtag", "serial": "AC:A7:04:2C:81:B4", "usb": "303a:1001"}, "chip": "ESP32-S3" }'),
         "esp | gdb: xtensa-esp32s3-elf-gdb | target: | exec {openocd-esp32|openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }' | after: set remote hardware-watchpoint-limit 2; monitor reset halt; maintenance flush register-cache | to app_main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }'\"} ;; esp | gdb: xtensa-esp32s3-elf-gdb | target: | exec {openocd-esp32|openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -c 'set ESP_FLASH_SIZE 0' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }' | after: set remote hardware-watchpoint-limit 2 | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -c 'set ESP_FLASH_SIZE 0' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }'\"}",
     )
+    got = first(plan(t, '{ "probe": {"kind": "esp-usb-bridge", "serial": "7CDFA1034D98", "usb": "303a:1002"}, "chip": "ESP32-S3" }'))
+    t.check("esp, an ESP-Prog-2 (a USB bridge): the same, by its interface", [got.split(" | ")[0], sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg", got)))], ["esp", ["-f interface/esp_usb_bridge.cfg"]])
     t.check(
         "blackmagic: its GDB port as extended-remote on gdb's command line, attach 1, gdb's load",
         first(plan(t, '{ "probe": {"kind": "blackmagic", "serial": "7BB180B4", "usb": "1d50:6018", "gdb": "/dev/cu.usbmodem7BB180B41"}, "chip": "STM32F411CEUx" }')),

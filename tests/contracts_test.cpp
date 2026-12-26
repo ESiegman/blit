@@ -263,11 +263,11 @@ void page(const std::string& dir) {
     const std::string all = contract_page(r, "/p", ""), one = contract_page(r, "/p", "uart.c");
     const auto has = [](const std::string& page, const char* what) { check(std::string("the page has ") + what, page.find(what) != std::string::npos, page); };
     has(all, "| Function | Preconditions | Postconditions | Errors | Threads |");
-    has(all, "| **Queue::refill** [queue.cpp:40](</p/queue.cpp#L40>) | `count > 0` (contract); `count <= kMost` (contract) | `!empty_now()` (contract) | | |");
-    has(all, "| **Queue::push\\_locked** [queue.cpp:13](</p/queue.cpp#L13>) | | | | holds mu\\_ (annotation) |");
+    has(all, "| **Queue::refill** [queue.cpp:40](/p/queue.cpp#L40) | `count > 0` (contract); `count <= kMost` (contract) | `!empty_now()` (contract) | | |");
+    has(all, "| **Queue::push\\_locked** [queue.cpp:13](/p/queue.cpp#L13) | | | | holds mu\\_ (annotation) |");
     has(all, "Must be called from the main thread (comment)");
-    has(all, "| **Queue::items\\_** [queue.hpp:28](</p/queue.hpp#L28>) | `mu_` | thread annotation |");
-    has(all, "| **Log::lines\\_** [queue.hpp:51](</p/queue.hpp#L51>) | `mu_` | comment |");
+    has(all, "| **Queue::items\\_** [queue.hpp:28](/p/queue.hpp#L28) | `mu_` | thread annotation |");
+    has(all, "| **Log::lines\\_** [queue.hpp:51](/p/queue.hpp#L51) | `mu_` | comment |");
     check("one file's", one.find("queue") == std::string::npos && one.find("ring\\_put") != std::string::npos, one);
     const std::vector<BuildProblem> p = contract_problems(r, "/p");
     check("problems", p.size() == r.breaches.size() && !p.empty() && p[0].path == "/p/queue.cpp" && p[0].code == "contract-lock" && p[0].severity == 2 && p[0].notes.size() == 1 && p[0].notes[0].path == "/p/queue.hpp" && p[0].notes[0].line == 28);

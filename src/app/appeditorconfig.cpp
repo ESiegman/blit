@@ -1,7 +1,8 @@
 // .editorconfig in a file's tab (editorconfig.hpp): its indentation (a tab,
 // or so many spaces) and its tabs' width taken when it is first shown,
 // over the setting and the guess from its text (the status bar's choice
-// is still over them); a new, empty file's line ends; and, as it is saved,
+// is still over them); a new, empty file's line ends; the column a line is
+// drawn down the text after (max_line_length, over editor.ruler); and, as it is saved,
 // trailing white space taken off its lines and a last newline put in.
 #include <memory>
 
@@ -35,6 +36,11 @@ void EditorConfigFeature::load(Doc& d) {
     }
     if (ec->crlf >= 0 && d.ed.buf.size() == 0) d.ed.set_crlf(ec->crlf == 1);  // (a new file's; one with lines keeps its own)
     d.ec = std::move(ec);
+}
+
+u32 EditorConfigFeature::ruler(Doc& d) {
+    if (!d.ec_read) load(d);
+    return d.ec && d.ec->max_line_length >= 0 ? static_cast<u32>(d.ec->max_line_length) : workspace_.config().ruler;
 }
 
 void EditorConfigFeature::renamed(Doc& d) {
@@ -133,11 +139,12 @@ void EditorConfigFeature::on_save(Doc& d) {
 std::string EditorConfigFeature::dump() {
     Doc& d = *docs_.front_doc();
     if (!d.ec_read) load(d);
-    if (!d.ec) return "none";
+    const std::string line = ruler(d) ? " ruler " + std::to_string(ruler(d)) : "";
+    if (!d.ec) return "none" + line;
     const EditorConfig& e = *d.ec;
     std::string out = std::string(e.indent_tabs == 1 ? "tabs" : e.indent_tabs == 0 ? "spaces" : "-") + " " + std::to_string(e.indent_size) +
                       " tab " + std::to_string(e.tab_width) + " eol " + (e.crlf == 1 ? "crlf" : e.crlf == 0 ? "lf" : "-") +
-                      " trim " + std::to_string(e.trim_trailing) + " final " + std::to_string(e.final_newline) + " |";
+                      " trim " + std::to_string(e.trim_trailing) + " final " + std::to_string(e.final_newline) + line + " |";
     for (const auto& [key, where] : e.from) out += " " + key + "@" + where.substr(where.rfind('/') + 1);
     return out;
 }

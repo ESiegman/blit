@@ -762,6 +762,12 @@ end
 
 function A.system(argv, opts)
   local limit = limit_of("blit.async.system", opts, 2)
+  if limit then  -- (the task's limit is the one that ends it: blit.system's own would answer as a program that ended)
+    local o = {}
+    for k, v in pairs(opts) do o[k] = v end
+    o.timeout = nil
+    opts = o
+  end
   return wait("blit.async.system", function(done)
     local id = system(argv, opts, done)
     return function() kill(id) end

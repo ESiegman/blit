@@ -319,7 +319,8 @@ void RemoteFeature::saved() {
             continue;
         }
         if (!x.ok) {
-            status_.notify(failed);
+            // (Not permitted: saving as root there offered, but not over a box, nor as the tab closes or blit quits.)
+            if (x.was || u.hold != Ui::kHoldNone || !session_.save_denied(*d, x.known == 0, x.error)) status_.notify(failed);
             if (x.was) session_.doc_named_back(*d, *x.was);  // (a Save as: the tab keeps the name it had, and its file)
             continue;
         }

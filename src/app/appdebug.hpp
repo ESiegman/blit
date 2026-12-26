@@ -59,6 +59,7 @@ public:
     // App let go of it, before the splits and their documents); whether it is.
     void create();
     void gone();
+    void doc_closed(const Doc& d);  // (a value's or a picture's: its file was that tab's alone)
     bool made() const { return ui_ != nullptr; }
     // The debugger itself: what the commands and the tests ask of it that
     // this need not wrap.

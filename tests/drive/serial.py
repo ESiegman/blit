@@ -195,6 +195,14 @@ def test_what_comes_and_goes(t):
         t.write("proj/image.bin", b"firmware\r\n\x01\x02")
         run(t, dev, o + ";command:Send a file to the serial port…;text:image.bin;key:Return")
         t.check("Send a file: its bytes, raw", dev.heard("f i r m w a r e \\r \\n 001 002"), "f i r m w a r e \\r \\n 001 002")
+        t.write("proj/cmds.txt", "led on\nver\n\nbye\n")
+        lines = o + ";open:%s;frame;" % t.path("proj/cmds.txt")
+        send_lines = "command:Send the lines to the serial port;"
+        run(t, dev, lines + send_lines + send_lines)
+        t.check("Send the lines: the cursor's, then the next, each with Return's ending", dev.heard("l e d o n \\r v e r \\r"), "l e d o n \\r v e r \\r")
+        said = run(t, dev, lines + "text:ggVG;" + send_lines + "toastdump", init=t.write("init-crlf.lua", INIT + 'blit.opt.serial.line_end = "crlf"\n'))
+        t.check("the selection: every line of it", dev.heard("l e d o n \\r \\n v e r \\r \\n \\r \\n b y e \\r \\n"), "l e d o n \\r \\n v e r \\r \\n \\r \\n b y e \\r \\n")
+        t.check("and said", "Sent 4 lines to ttyACM9" in said or said, True)
         # A port slower than the file: what is typed goes before the rest of
         # it, whole and in place, and the rest can be given up.
         size = 300000
@@ -282,6 +290,11 @@ def test_the_port_going_and_coming_back(t):
             "HH:MM:SS.mmm tick 1|[gone from HH:MM:SS.mmm to HH:MM:SS.mmm, N s (hung up)] @2,0 11x74",
         )
         t.check("a port that is not there: waited for", run(t, dev, "serial:%s/ttyACM5;frame;termwait:[waiting for ttyACM5];termdump" % dev.dev), "[waiting for ttyACM5] @0,21 11x74")
+        t.check(
+            "one that was not there at first: known by its serial number all the same, once it is, and found by it at another path",
+            run(t, dev, "serial:%s/ttyACM5;frame;termwait:[waiting for ttyACM5];fake:hangup;fake:back ttyACM5;serialstate:open;fake:hangup;serialstate:gone;fake:back ttyACM7;serialstate:open;tabsdump" % dev.dev),
+            "ttyACM7 115200",
+        )
         t.check("a port another program has: said, and tried again", run(t, dev, o + ";serial:%s;frame;termwait:is in use by another program;termdump" % dev.port), "[ttyACM9 is in use by another program, trying again] @0,52 11x74")
     finally:
         dev.stop()
@@ -371,6 +384,11 @@ def test_opening_one(t):
         os.remove(t.path("proj/.blit/run.json"))
         got = run(t, dev, "command:Open the board's serial monitor;frame;serialdock:?")
         t.check("no board: the port and speed picker docked instead", re.sub(r"\d+ ports", "N ports", got).replace(", looking", ""), "serial dock: N ports, 115200")
+        # The mouse over it: the part under it is drawn lit, in the frame that follows and those after.
+        at = ";".join("mouse:%d,%d;frame;frame;serialdock:?" % (x, y) for y in range(470, 680, 8) for x in range(250, 600, 12))
+        got = run(t, dev, "serialdock;serialwait;frame;" + at, lines=2000)
+        parts = {p for p in re.findall(r"lit: ([^~]+?)(?: ~|$)", got)}
+        t.check("what is under the mouse is lit", [p for p in ("speed 9600", "speed 230400", "a path") if p not in parts], [])
     finally:
         dev.stop()
 
@@ -412,15 +430,28 @@ def test_settings_and_lines(t):
     # which waits for a serial tab's line changes, each at its time.)
     dev = setup(t)
     o = opened(dev)
+
+    def truncated(name, size):
+        t.write(name, "")
+        os.truncate(t.path(name), size)
+
     try:
         t.check("speeds and framings to choose from, what the tab has now first", run(t, dev, o + ";command:Change the port's speed and framing…;finddump"), "pick [] 30 : >115200 8N1  (now) 300 1200 2400 4800 9600")
-        t.check("a speed and framing typed (ESP8266's boot ROM's)", run(t, dev, o + ";command:Change the port's speed and framing…;text:74880 8E1;key:Return;settle;tabsdump"), "ttyACM9 74880 8E1")
+        t.check("a speed and framing typed", run(t, dev, o + ";command:Change the port's speed and framing…;text:57600 8E1;key:Return;settle;tabsdump"), "ttyACM9 57600 8E1")
+        t.check(
+            "a speed termios has no name for (ESP8266's boot ROM's; a Mac's pseudo-terminal refuses it, and so keeps what it had)",
+            run(t, dev, o + ";command:Change the port's speed and framing…;text:74880 8E1;key:Return;settle;tabsdump"),
+            "ttyACM9 115200" if sys.platform == "darwin" else "ttyACM9 74880 8E1",
+        )
         t.check("not a speed: said", run(t, dev, o + ";command:Change the port's speed and framing…;text:fast;key:Return"), "blit: Not a speed or a framing: fast")
         t.check(
             "ESP32's reset: both off, RTS on with DTR off, then RTS off (a pseudo-terminal has no such lines: said)",
             run(t, dev, o + ";command:Reset the board through DTR/RTS (ESP32);settle;serialdump"),
             "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr off rts off serial FAKE0001 kept 0 gaps 0 | dtr off rts off (failed) | rts on (failed) | rts off (failed)",
         )
+        t.check("no part of a file too big to be sent is",
+                (truncated("proj/big.bin", (64 << 20) + 1), run(t, dev, o + ";command:Send a file to the serial port…;text:big.bin;key:Return"), dev.heard())[1:],
+                ("blit: Cannot send @/proj/big.bin: the file is too big (over 64 MB)", ""))
         t.check(
             "Arduino's: both off, then on",
             run(t, dev, o + ";command:Reset the board through DTR (Arduino);settle;serialdump"),
@@ -587,6 +618,11 @@ def test_a_port_on_another_machine(t):
             "hung up there and back at another path: found by its serial number, one line marking the gap",
             run(t, dev, far + ";fake:ticks 2;termwait:tick 2;fake:hangup;serialstate:gone;fake:back ttyACM10;serialstate:open;fake:ticks 1;termlast:tick 1;termdump"),
             "tick 1|tick 2|[gone from HH:MM:SS.mmm to HH:MM:SS.mmm, N s (hung up)]|tick 1 @4,0 11x74",
+        )
+        t.check(
+            "one that was not there at first: found there by its serial number too",
+            run(t, dev, "serial:ssh://box%s/ttyACM5;frame;termwait:waiting for ttyACM5;fake:hangup;fake:back ttyACM5;serialstate:open;fake:hangup;serialstate:gone;fake:back ttyACM7;serialstate:open;tabsdump" % dev.dev),
+            "ttyACM7 on box 115200",
         )
         t.check(
             "ESP32's reset, its steps timed there (a pseudo-terminal has no such lines: said)",

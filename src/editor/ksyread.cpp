@@ -524,7 +524,7 @@ private:
             return keep(std::move(out));
         }
         if (e == "utf-8" || e == "ascii" || e == "us-ascii" || e.empty() || !utf8_stray_bytes(s, true)) return s;
-        return encoding_decode(s, Encoding::kLatin1, &out) ? keep(std::move(out)) : s;
+        return encoding_decode(s, e == "windows-1252" || e == "cp1252" ? Encoding::kWindows1252 : Encoding::kLatin1, &out) ? keep(std::move(out)) : s;
     }
 
     // ------------------------------------------------------------ reading

@@ -139,6 +139,20 @@ int main() {
         const std::string none = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><name>R</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
         check("no reset value said anywhere", svd_read(none, &n, &why) && n.reg("P", "R") ? svd_reset_words(*n.reg("P", "R"), number) : why, "");
     }
+    {  // A register's value in the 32-bit words read for it.
+        const auto value = [](std::vector<i64> words, u64 at, u32 size) { return std::to_string(svd_words_value(words, at, size)); };
+        check("a word", value({0x12345678}, 0x100, 32), std::to_string(0x12345678));
+        check("a byte and a half of one", value({0x12345678}, 0x101, 8) + " " + value({0x12345678}, 0x102, 16), std::to_string(0x56) + " " + std::to_string(0x1234));
+        check("64 bits", std::to_string(svd_words(64)) + " " + value({0x9ABCDEF0, 0x12345678}, 0x100, 64), "2 " + std::to_string(0x123456789ABCDEF0));
+        check("not read, or only half of it", value({}, 0, 32) + value({-1}, 0, 32) + value({5}, 0, 64) + value({5, -1}, 0, 64), "-1-1-1-1");
+    }
+    {  // (Letters to the last char there is: the range ends.)
+        const std::string xml = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><dim>2</dim><dimIncrement>4</dimIncrement><dimIndex>A-\x7f</dimIndex><name>R%s</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
+        Svd s;
+        std::string why;
+        check("a letter range to the last char", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        check("its first two", std::string(s.reg("P", "RA") ? "RA " : "") + (s.reg("P", "RB") ? "RB" : ""), "RA RB");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("svd: all passed\n");
     return failed ? 1 : 0;

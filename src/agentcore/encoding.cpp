@@ -14,6 +14,7 @@ const char* encoding_name(Encoding e) {
         case Encoding::kUtf16Le: return "UTF-16 LE";
         case Encoding::kUtf16Be: return "UTF-16 BE";
         case Encoding::kLatin1: return "Latin-1";
+        case Encoding::kWindows1252: return "Windows-1252";
         case Encoding::kUtf16LePlain: return "UTF-16 LE without BOM";
         case Encoding::kUtf16BePlain: return "UTF-16 BE without BOM";
     }
@@ -49,6 +50,35 @@ void utf8_counts(std::string_view s, bool whole, size_t* good, size_t* bad) {
     }
 }
 
+// Windows-1252's characters from 0x80 to 0x9F (0: it has none there; the
+// byte is read as Latin-1's control character, and written back so).
+constexpr u16 kWindows[32] = {0x20AC, 0,      0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+                              0,      0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+
+// Bytes of one character each: Windows-1252 where one of them is a
+// character only there, and none is one it has not.
+Encoding one_byte_guess(std::string_view s) {
+    bool own = false;
+    for (const char c : s) {
+        const u32 at = static_cast<u8>(c) - 0x80u;
+        if (at >= 32) continue;
+        if (!kWindows[at]) return Encoding::kLatin1;
+        own = true;
+    }
+    return own ? Encoding::kWindows1252 : Encoding::kLatin1;
+}
+
+// The byte a character is in the encoding (-1: it has none).
+int one_byte(u32 cp, Encoding e) {
+    if (cp >= 0x100 || cp - 0x80 < 32)
+        if (e == Encoding::kWindows1252) {
+            for (int i = 0; i < 32; ++i)
+                if (kWindows[i] ? kWindows[i] == cp : 0x80u + static_cast<u32>(i) == cp) return 0x80 + i;
+            return -1;
+        }
+    return cp < 0x100 ? static_cast<int>(cp) : -1;
+}
+
 }  // namespace
 
 Encoding encoding_guess(std::string_view head, bool whole) {
@@ -69,7 +99,13 @@ Encoding encoding_guess(std::string_view head, bool whole) {
     // more UTF-8 past ASCII than stray bytes.)
     size_t good = 0, bad = 0;
     utf8_counts(head, whole, &good, &bad);
-    return bad == 0 || good >= bad ? Encoding::kUtf8 : Encoding::kLatin1;
+    return bad == 0 || good >= bad ? Encoding::kUtf8 : one_byte_guess(head);
+}
+
+Encoding encoding_of(std::string_view bytes) {
+    constexpr size_t kHead = 64u << 10;
+    const Encoding e = encoding_guess(bytes.substr(0, kHead), bytes.size() <= kHead);
+    return encoding_one_byte(e) && bytes.size() > kHead ? one_byte_guess(bytes) : e;
 }
 
 size_t utf8_stray_bytes(std::string_view s, bool whole) {
@@ -90,6 +126,13 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
         case Encoding::kLatin1:
             out->reserve(bytes.size() + bytes.size() / 8);
             for (const char c : bytes) append_utf8(out, static_cast<u8>(c));
+            return true;
+        case Encoding::kWindows1252:
+            out->reserve(bytes.size() + bytes.size() / 8);
+            for (const char c : bytes) {
+                const u32 b = static_cast<u8>(c);
+                append_utf8(out, b - 0x80 < 32 && kWindows[b - 0x80] ? kWindows[b - 0x80] : b);
+            }
             return true;
         case Encoding::kUtf16Le:
         case Encoding::kUtf16Be:
@@ -116,17 +159,16 @@ Encoding encoding_as_read(std::string_view bytes, Encoding e) {
         case Encoding::kUtf16Be:
         case Encoding::kUtf16BePlain: return bytes.starts_with("\xFE\xFF") ? Encoding::kUtf16Be : Encoding::kUtf16BePlain;
         case Encoding::kUtf8:
-        case Encoding::kLatin1: break;
+        case Encoding::kLatin1:
+        case Encoding::kWindows1252: break;
     }
     return e;
 }
 
 std::string encoding_text(std::string_view bytes, Encoding like) {
     constexpr size_t kHead = 64u << 10;
-    const std::string_view head = bytes.substr(0, kHead);
-    const bool whole = bytes.size() <= kHead;
-    Encoding e = encoding_guess(head, whole);
-    if (e == Encoding::kUtf8 && like == Encoding::kLatin1 && utf8_stray_bytes(head, whole)) e = like;
+    Encoding e = encoding_of(bytes);
+    if (encoding_one_byte(like) && (encoding_one_byte(e) || (e == Encoding::kUtf8 && utf8_stray_bytes(bytes.substr(0, kHead), bytes.size() <= kHead)))) e = like;
     std::string text;
     return e != Encoding::kUtf8 && encoding_decode(bytes, e, &text) ? text : std::string(bytes);
 }
@@ -148,9 +190,9 @@ std::string encoding_encode(std::string_view s, Encoding e, size_t* lost) {
         const u32 cp = d.cp;
         if (lost && encoding_utf16(e) && cp == 0xFFFD && d.len < 2) ++*lost;  // (a byte that is no UTF-8, not U+FFFD itself)
         i += d.len ? d.len : 1;
-        if (e == Encoding::kLatin1) {
-            if (cp < 0x100) {
-                out += static_cast<char>(cp);
+        if (encoding_one_byte(e)) {
+            if (const int b = one_byte(cp, e); b >= 0) {
+                out += static_cast<char>(b);
             } else {
                 out += '?';
                 if (lost) ++*lost;

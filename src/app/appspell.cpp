@@ -1,4 +1,4 @@
-// Spelling (spell.hpp), in English: the words of the comments and strings
+// Spelling (spell.hpp), in editor.spell_language's languages: the words of the comments and strings
 // on show (as the syntax colours have them), of a Markdown file's text,
 // or of all of a plain text file, checked on a thread of their own once
 // the text and the view have been still a moment; each word not known
@@ -43,19 +43,34 @@ struct SpellWork {
     std::vector<Answer> answers;
     bool quit = false, busy = false;
     std::atomic<int> ready{-1};  // the checker: -1 not known yet, 0 none, 1 there
+    std::vector<std::string> languages;           // what is checked for (the main thread writes it, under mu: use())
     std::unordered_map<std::string, bool> known;  // (the worker's: each word's answer)
     std::jthread thread;  // (last: it ends before what it uses goes)
 
-    SpellWork() {
+    explicit SpellWork(std::vector<std::string> first) : languages(std::move(first)) {
         thread = jthread_start([this] {
-            ready = spell_ready() ? 1 : 0;
-            wake();
+            std::vector<std::string> now;  // (the languages the checker has been told)
+            bool english = false;
             for (;;) {
                 Ask a;
                 {
                     std::unique_lock lock(mu);
-                    cv.wait(lock, [this] { return quit || !asks.empty(); });
+                    cv.wait(lock, [&] { return quit || !asks.empty() || now != languages; });
                     if (quit) return;
+                    if (now != languages) {  // (at the start, and once the setting changes)
+                        now = languages;
+                        asks.clear();
+                        lock.unlock();
+                        spell_use(now);
+                        known.clear();
+                        english = spell_english(now);
+                        const bool there = spell_ready();
+                        lock.lock();
+                        if (now == languages) ready = there ? 1 : 0;
+                        lock.unlock();
+                        wake();
+                        continue;
+                    }
                     a = std::move(asks.back());  // (the newest: those before it are out of date)
                     asks.clear();
                     busy = true;
@@ -71,7 +86,7 @@ struct SpellWork {
                             if (a.code.contains(low)) continue;
                         }
                         auto it = known.find(w);
-                        if (it == known.end()) it = known.emplace(w, spell_ok(w) || spell_technical(w) || spell_british(w)).first;
+                        if (it == known.end()) it = known.emplace(w, spell_ok(w) || spell_technical(w) || (english && spell_british(w))).first;
                         if (!it->second) out.wrong.emplace_back(at, static_cast<u32>(w.size()));
                     }
                 {
@@ -93,6 +108,18 @@ struct SpellWork {
     static void wake() {
         post_wake(Wake::kSpell);
     }
+    // The languages from now on: nothing is known, nor asked, until the
+    // worker has their dictionaries. False: they are the ones it has.
+    bool use(std::vector<std::string> l) {
+        {
+            std::lock_guard lock(mu);
+            if (l == languages) return false;
+            languages = std::move(l);
+            ready = -1;
+        }
+        cv.notify_one();
+        return true;
+    }
     void ask(Ask a) {
         {
             std::lock_guard lock(mu);
@@ -108,6 +135,8 @@ struct SpellWork {
 };
 
 struct SpellUi {
+    std::string setting;                    // the languages as set, and the scripts they are in
+    SpellScripts scripts = kSpellAscii;
     u64 doc = 0, rev = ~0ull, tag = 0, due_ns = 0;
     u64 key[4] = {};                        // (the view the words were asked for: top, bottom, colours)
     std::vector<std::pair<u64, u32>> wrong;  // in the document as of rev
@@ -140,18 +169,31 @@ bool prose_style(Prose kind, std::string_view name) {
 
 }  // namespace
 
+void SpellFeature::work_now() {
+    const std::string& setting = workspace_.config().spell_language;
+    if (work_ && spell_ && spell_->setting == setting) return;
+    const std::vector<std::string> languages = spell_languages(setting);
+    if (!work_) work_ = std::make_shared<SpellWork>(languages);
+    else work_->use(languages);
+    // (What was asked before is not taken for an answer now: the count goes on.)
+    const u64 tag = spell_ ? spell_->tag + 1 : 0;
+    spell_ = std::make_shared<SpellUi>();
+    spell_->setting = setting, spell_->scripts = spell_scripts(languages), spell_->tag = tag;
+}
+
 void SpellFeature::marks(FrameDesc& fd) {
     if (!workspace_.config().spell || frame_.front_view() >= fd.view_count || !docs_.front_doc()) return;
     Doc& d = *docs_.front_doc();
     if (!spell_checkable(d)) return;
-    if (!work_) work_ = std::make_shared<SpellWork>();
+    work_now();
     if (work_->ready == 0) return;
-    if (!spell_) spell_ = std::make_shared<SpellUi>();
     SpellUi& u = *spell_;
     GridSpec& g = fd.views[frame_.front_view()].grid;
     const u64 now = now_ns();
     if (u.doc != d.id) {
-        u = SpellUi{};
+        SpellUi fresh;
+        fresh.setting = std::move(u.setting), fresh.scripts = u.scripts, fresh.tag = u.tag;
+        u = std::move(fresh);
         u.doc = d.id;
     }
     if (u.rev != d.ed.revision()) {  // (changed: what is past the change is not known any more)
@@ -191,7 +233,7 @@ void SpellFeature::marks(FrameDesc& fd) {
                 std::vector<std::pair<size_t, size_t>> runs;  // (the line's prose, [a0, a1))
                 auto words = [&](size_t a0, size_t a1) {
                     runs.emplace_back(a0, a1);
-                    for (const auto& [o, n] : spell_words(std::string_view(text).substr(a0, a1 - a0))) a.words.emplace_back(s + a0 + o, text.substr(a0 + o, n));
+                    for (const auto& [o, n] : spell_words(std::string_view(text).substr(a0, a1 - a0), u.scripts)) a.words.emplace_back(s + a0 + o, text.substr(a0 + o, n));
                 };
                 bool ticked = false;  // (Markdown: inside `code`, which is not prose whatever its colour)
                 // (What blit reads itself: a .sql file's database, sqltext.hpp; a recipe for data, datagen.hpp.)
@@ -289,8 +331,15 @@ int SpellFeature::wait_ms() const {
 // ("" while it is not known, or it is there); the worker started if not yet.
 std::string SpellFeature::not_checked() {
     if (!workspace_.config().spell) return {};
-    if (!work_) work_ = std::make_shared<SpellWork>();
+    work_now();
     return work_->ready == 0 ? spell_missing() : std::string();
+}
+
+// (Languages without a dictionary, where others have one, too.)
+std::string SpellFeature::missing() {
+    if (!workspace_.config().spell) return {};
+    work_now();
+    return work_->ready == -1 ? std::string() : spell_missing();
 }
 
 bool SpellFeature::fix() {

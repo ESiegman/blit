@@ -75,6 +75,14 @@ std::string str_lower(std::string_view s) {
     return out;
 }
 
+std::string str_sentence(std::string_view name) {
+    std::string out = str_lower(name);
+    for (char& c : out)
+        if (c == '-' || c == '_') c = ' ';
+    if (!out.empty() && out[0] >= 'a' && out[0] <= 'z') out[0] = static_cast<char>(out[0] - 'a' + 'A');
+    return out;
+}
+
 std::string str_upper(std::string_view s) {
     std::string out(s);
     for (char& c : out)

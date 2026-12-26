@@ -48,9 +48,11 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
 // (`most`: the rows asked for at most, of each of its views; more: said in
 // TraceAbout::said.)
 bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most = 8'000'000);
-// Whether a file's first bytes are a Chrome trace's ("traceEvents", or an
-// array of objects with "ph").
-bool looks_like_chrome_trace(std::string_view head);
+// What is said of a span that a trace begins and never ends, drawn to the trace's end.
+inline constexpr const char* kNeverEnded = "never ended";
+// Whether a file is a Chrome trace ("traceEvents", which may come after any
+// length of metadata, or an array of objects with "ph").
+bool looks_like_chrome_trace(std::string_view text);
 // A Perfetto trace (its protobuf: rocprofv3's --output-format pftrace,
 // rocprof-sys's, the Perfetto SDK's), deflated packets and all.
 bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});

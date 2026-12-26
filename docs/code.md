@@ -94,6 +94,11 @@ would not start is marked "(would not start)" in the same way, and
 another server for the language is tried for that project.
 **Restart this file's language server** starts the front file's server
 again alone, the others left as they are.
+**Stop or start a language server…** (`\ xS`) lists the servers running,
+the front file's first, to stop one that uses too much of the machine: no file
+of that project has it, marked "(stopped)" as above, until you start it again
+from the same list, the message's Start button or the mark on the bottom line,
+or blit starts its servers anew (a change to their settings, another run).
 
 What a server says to you, an error or a warning (a configuration it
 cannot use, a workspace it cannot load), is shown as a message, each
@@ -1363,7 +1368,10 @@ of the module named at the stop before it: see
 The body is in the servers' form: `$1`, `${1:default}` (with stops inside
 it), `${1|one,two|}`, `$0`; variables (`$TM_FILENAME`, `$TM_SELECTED_TEXT`,
 `$TM_CURRENT_LINE`, `$CLIPBOARD`, `$CURRENT_YEAR` and the rest of the
-date, `${NAME:default}` where one has no value); `\$` and `\}` for the
+date, `$LINE_COMMENT`, `$BLOCK_COMMENT_START` and `$BLOCK_COMMENT_END` in
+the file's language, `$WORKSPACE_NAME` and `$WORKSPACE_FOLDER`, `$UUID`,
+`$RANDOM` (six digits) and `$RANDOM_HEX`, `${NAME:default}` where one has
+no value); `\$` and `\}` for the
 characters themselves. A tab in it is one level of the file's indentation,
 and its lines after the first start as far in as the line it goes into.
 "Insert a snippet…" lists those for the file in front; one chosen over a
@@ -1730,11 +1738,13 @@ the last change to files" puts them all back. Without
 ast-grep on the PATH it says so, and how to get it.
 
 Both look under the working directory (the folder the [side
-panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
-and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
+panel](#side-panel) shows). Files a `.gitignore` leaves out are left out, as
+are those a repository's own `.git/info/exclude` does (a linked working tree's
+is its repository's), and so, whatever these say, are `.git`, `node_modules`, `target`,
 `build`, `build-*` and compiled files; `blit.opt.search.ignore` adds more, in
 `.gitignore`'s syntax. A search for text also passes over files that are
-not text and files over 8 MB. UTF-16 with a byte order mark is text: it is
+not text and files over 8 MB: how many text files were too large is said in the
+box's footer ("1 file over 8 MB not searched"). UTF-16 with a byte order mark is text: it is
 searched, and replaced in, as any other, and written back as UTF-16. The folder is read again in the background
 when the box opens, if the last reading is more than 2 seconds old, the
 window has come back to the front since, or the file tree has seen a
@@ -1834,11 +1844,11 @@ out. A name in brackets after it (`TODO(eren):`) is shown beside the
 text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
 one, `]q` and `[q` step through them. Those moved to Done on the
 [project board](notes.md#the-project-board), which shows them as cards, are
-left out.
+left out, and so are files `blit.opt.search.ignore` names (on the board too).
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
-blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
+blit.opt.search.gitignore = true                -- false: .gitignore files and .git/info/exclude are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
 blit.opt.search.preview = true                  -- false: no preview of the file chosen
 blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out

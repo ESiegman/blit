@@ -87,6 +87,10 @@ int main(int argc, char** argv) {
     check("the project's own folder: synthesis", hls_command(in, HlsStep::kSynth),
           "printf '%s\\n' 'open_project fir_prj' 'open_solution {sol one}' csynth_design exit > fir_prj/.blit-hls.tcl && vitis_hls -f fir_prj/.blit-hls.tcl");
     check("the project's own folder: its reports", hls_report_dir(in), "fir_prj/sol one");
+    HlsProject odd = c;
+    odd.project = "my [exec x]", odd.solution = "a}{ $b\\";
+    check("names as one Tcl word each", hls_command(odd, HlsStep::kSynth),
+          "printf '%s\\n' 'open_project {my [exec x]}' 'open_solution \"a}{ \\$b\\\\\"' csynth_design exit > .blit-hls.tcl && vitis_hls -f .blit-hls.tcl");
     HlsProject none;
     if (hls_find({"board.cfg", "src/main.c"}, read, &none)) std::printf("FAIL: a .cfg that isn't HLS's taken for one\n"), ++failed;
 
@@ -127,6 +131,8 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < make.size(); ++i) back += make[i], i += make.substr(i, 2) == "$$";
     check("in a Makefile, each $ twice", back, amd_newest({"Vivado"}, "bin/vivado"));
     check("versions as numbers", std::to_string(amd_version_compare("2024.2", "2025.1")) + std::to_string(amd_version_compare("2025.10", "2025.2")) + std::to_string(amd_version_compare("2025.1", "2025.1")) + std::to_string(amd_version_compare("2025.1", "2025.1.1")), "-110-1");
+    check("ROCm's newest, by its numbers", rocm_newest({"/opt/rocm-6.9.0", "/opt/rocm-6.10.1", "/opt/rocm-6.2"}) + " " + rocm_newest({"/opt/rocm-6.10.1", "/opt/rocm/core-10.1", "/opt/rocm/core-10.0"}) + " " + rocm_newest({}), "/opt/rocm-6.10.1 /opt/rocm/core-10.1 ");
+    check("the command for it", rocm_newest_command("/bin/rocgdb"), "ls -d /opt/rocm-*/bin/rocgdb /opt/rocm/core-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1");
     check("what is one", std::string(amd_version("2025.1") ? "y" : "n") + (amd_version("Vivado") ? "y" : "n") + (amd_version(".") ? "y" : "n") + (amd_version("") ? "y" : "n"), "ynnn");
 
     if (failed) std::printf("%d failed\n", failed);

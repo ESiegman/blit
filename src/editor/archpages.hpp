@@ -12,7 +12,6 @@
 namespace blit {
 
 // A text with nothing in it read as Markdown; a link to a line of a file of the project.
-std::string arch_md(const std::string& s);
 std::string arch_line_link(const std::string& root, const std::string& rel, u32 line);
 
 struct ArchLooked {

@@ -51,6 +51,7 @@
 #include "imagetabs.hpp"
 #include "matlabsession.hpp"
 #include "picturestore.hpp"
+#include "pysite.hpp"
 #include "remote.hpp"
 #include "remotewatch.hpp"
 #include "threadstart.hpp"
@@ -233,7 +234,10 @@ def _series_of(fig):
         if getattr(ax, "name", "rectilinear") != "rectilinear":
             continue
         k = 0
-        for kind, things in (("Line", ax.get_lines()), ("Scatter", ax.collections)):
+        # (A scatter's points are at offsets in the data. fill_between's area
+        # and error bars' lines have none, and say one at 0, 0.)
+        at_points = [c for c in ax.collections if c.get_offset_transform().contains_branch(ax.transData)]
+        for kind, things in (("Line", ax.get_lines()), ("Scatter", at_points)):
             for t in things:
                 k += 1
                 try:
@@ -408,8 +412,7 @@ try:
         @staticmethod
         def show(*args, **kwargs):
             global _wait_at_end
-            if kwargs.get("block") is False:
-                _wait_at_end = False
+            _wait_at_end = kwargs.get("block", args[0] if args else None) is not False  # (as the last one asks)
             from matplotlib._pylab_helpers import Gcf
             for m in Gcf.get_all_fig_managers():
                 show_figure(m.canvas.figure)
@@ -425,6 +428,10 @@ def pil_viewer():
     class BlitViewer(ImageShow.Viewer):
         def show(self, image, **options):
             buf = io.BytesIO()
+            if image.mode not in ("1", "L", "LA", "I", "I;16", "P", "RGB", "RGBA"):  # (what a PNG holds)
+                from PIL.Image import getmodebase
+                to = {"La": "LA", "PA": "RGBA", "RGBa": "RGBA"}.get(image.mode)
+                image = image.convert(to or ("L" if getmodebase(image.mode) == "L" else "RGB"))
             image.save(buf, format="PNG")
             send_png(buf.getvalue(), options.get("title") or "Image")
             return 1
@@ -448,16 +455,13 @@ def cv2_show(cv2):
 
 // sitecustomize: PIL and OpenCV, and what blit_web shows (Plotly, Bokeh,
 // Altair: webplots.cpp), hooked as they are imported; the
-// sitecustomize the process would have had otherwise run after.
+// sitecustomize the process would have had otherwise run after (pysite.hpp).
 constexpr const char* kSiteCustomize = R"PY(# blit's: PIL's Image.show() and OpenCV's imshow() into blit's Plots tab, and
 # Plotly's, Bokeh's and Altair's plots (blit_web), hooked as each is imported; then the sitecustomize this one stands in front
 # of, if there is one. (Written by blit.)
 import importlib.abc
 import importlib.util
-import os
 import sys
-
-_here = os.path.dirname(os.path.abspath(__file__))
 
 
 class _Hook(importlib.abc.MetaPathFinder):
@@ -499,18 +503,6 @@ class _Hook(importlib.abc.MetaPathFinder):
 # blit this one was started in: hooked once, by the first.)
 if not any(type(_f).__name__ == "_Hook" and "PIL.ImageShow" in getattr(_f, "names", ()) for _f in sys.meta_path):
     sys.meta_path.insert(0, _Hook())
-
-# (the next sitecustomize on the path, as Python would have run it: after
-# this one, never one before it, which has run)
-_dirs = [os.path.abspath(_d or ".") for _d in sys.path]
-for _d in _dirs[_dirs.index(_here) + 1 if _here in _dirs else 0:]:
-    if _d == _here:
-        continue
-    _f = os.path.join(_d, "sitecustomize.py")
-    if os.path.isfile(_f):
-        _spec = importlib.util.spec_from_file_location("_blit_next_sitecustomize", _f)
-        _spec.loader.exec_module(importlib.util.module_from_spec(_spec))
-        break
 )PY";
 
 // blit_figures: what a MATLAB run blit started ends with (matlab.hpp's
@@ -696,7 +688,7 @@ namespace {
 
 // What is written for Python to find (on PYTHONPATH), here and on another machine.
 std::array<std::pair<std::string_view, std::string>, 3> python_files() {
-    return {{{"/blit_mpl.py", kBlitMpl}, {"/blit_web.py", std::string(web_plots_module())}, {"/sitecustomize.py", kSiteCustomize}}};
+    return {{{"/blit_mpl.py", kBlitMpl}, {"/blit_web.py", std::string(web_plots_module())}, {"/sitecustomize.py", std::string(kSiteCustomize) + kPyNextSite}}};
 }
 
 // What the processes blit starts on another machine are given (Remote's
@@ -805,6 +797,7 @@ struct PlotsFeature::Plots {
     // A drag panning an axes: which, its limits when it started, and where.
     struct Drag {
         bool on = false;
+        std::string fig;            // (its figure's picture: another shown since ends the drag)
         size_t axes = 0;
         double lim[4] = {};
         double ix = 0, iy = 0;
@@ -1179,6 +1172,7 @@ void PlotsFeature::take() {
         p.figs.push_back(std::move(f));
     }
     p.at = p.figs.size() - 1;
+    (void)dragging();
     show(true);
 }
 
@@ -1429,6 +1423,14 @@ const std::vector<PlotSeries>& PlotsFeature::series(size_t fig) {
     return f.series;
 }
 
+// Whether a drag is on, of the figure shown: one begun on a figure that is
+// not shown any more (a new one came, or it was dropped) is over.
+bool PlotsFeature::dragging() {
+    Plots& p = *plots_;
+    if (p.drag.on && (p.figs.empty() || p.figs[p.at].path != p.drag.fig)) p.drag.on = false, p.where.clear();
+    return p.drag.on;
+}
+
 bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) {
     if (!plots_ || !doc || doc->id != plots_->tab || !doc->image || b.button != SDL_BUTTON_LEFT) return false;
     Plots& p = *plots_;
@@ -1447,6 +1449,7 @@ bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, flo
     }
     p.drag = {};
     p.drag.on = true;
+    p.drag.fig = f.path;
     p.drag.axes = static_cast<size_t>(i);
     std::copy(std::begin(f.axes[static_cast<size_t>(i)].lim), std::end(f.axes[static_cast<size_t>(i)].lim), p.drag.lim);
     p.drag.ix = p.drag.at_x = ix, p.drag.iy = p.drag.at_y = iy;
@@ -1464,7 +1467,7 @@ bool PlotsFeature::mouse_motion(float px, float py, bool held) {
     Plots::Fig& f = p.figs[p.at];
     double ix = 0, iy = 0;
     if (f.axes.empty() || !ImageTabs::picture_at(*d->image, px, py, &ix, &iy)) return false;
-    if (p.drag.on && held && p.drag.axes < f.axes.size()) {
+    if (dragging() && held && p.drag.axes < f.axes.size()) {
         p.drag.at_x = ix, p.drag.at_y = iy;
         if (!p.drag.moved && std::hypot(ix - p.drag.ix, iy - p.drag.iy) < 3 * p.drag.scale) return true;  // (a click yet)
         p.drag.moved = true;
@@ -1517,6 +1520,7 @@ size_t PlotsFeature::brushed(std::vector<double>* xs, std::vector<double>* ys) {
         for (size_t k = 0; k < s.x.size(); ++k) {
             double ix = 0, iy = 0;
             picture_of(a, s.x[k], s.y[k], &ix, &iy);
+            if (!std::isfinite(ix) || !std::isfinite(iy)) continue;  // (a gap in the line)
             if (ix < x0 || ix > x1 || iy < y0 || iy > y1) continue;
             ++n;
             if (xs) xs->push_back(s.x[k]), ys->push_back(s.y[k]);
@@ -1526,7 +1530,7 @@ size_t PlotsFeature::brushed(std::vector<double>* xs, std::vector<double>* ys) {
 }
 
 bool PlotsFeature::mouse_up() {
-    if (!plots_ || !plots_->drag.on) return false;
+    if (!plots_ || !dragging()) return false;
     Plots& p = *plots_;
     p.drag.on = false;
     if (p.figs.empty() || p.drag.axes >= p.figs[p.at].axes.size()) return true;

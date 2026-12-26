@@ -31,6 +31,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "gpulinks.hpp"
+#include "gputimeline.hpp"
 #include "inflate.hpp"
 #include "itrace.hpp"
 #include "json.hpp"
@@ -62,22 +63,19 @@ std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token s
 
 u64 whole(const std::string& s) { return s.empty() ? 0 : std::strtoull(s.c_str(), nullptr, 10); }
 
-// "MEMORY_COPY_HOST_TO_DEVICE": "Host to device"
-std::string copy_name(std::string name) {
-    if (!name.starts_with("MEMORY_COPY_")) return name;
-    name = name.substr(12);
-    for (char& c : name) c = c == '_' ? ' ' : static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-    if (!name.empty()) name[0] = static_cast<char>(name[0] - 'a' + 'A');
-    return name;
-}
-
 }  // namespace
 
 bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most) {
     std::string cut_views;  // (those with more rows than are asked for: said in the heading)
-    const auto ask = [&](SqlDb& of, std::string_view sql, std::stop_token until, std::string* bad) {
+    // (A view or a column an older database has not is left out; any other
+    // failure, a link that dropped or a database that is busy, fails the read.)
+    std::string failed;
+    const auto ask = [&](SqlDb& of, std::string_view sql, std::stop_token until, std::string* bad) -> std::unique_ptr<SqlTable> {
+        if (!failed.empty()) return nullptr;
         bool cut = false;
-        auto t = blit::ask(of, sql, std::move(until), bad, most, &cut);
+        bad->clear();
+        auto t = blit::ask(of, sql, until, bad, most, &cut);
+        if (!t && !until.stop_requested() && bad->find("no such ") == std::string::npos) failed = bad->empty() ? "the database did not answer" : *bad;
         if (t && cut) {
             const size_t from = sql.find(" FROM ") + 6;
             cut_views += (cut_views.empty() ? "" : ", ") + std::string(sql.substr(from, sql.find(' ', from) - from));
@@ -87,7 +85,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     std::string ignore;
     auto meta = ask(db, "SELECT * FROM rocpd_metadata", stop, &ignore);
     if (!meta) {
-        if (!stop.stop_requested()) *why = "not a rocpd database (no rocpd_metadata in it)";
+        if (!stop.stop_requested()) *why = failed.empty() ? "not a rocpd database (no rocpd_metadata in it)" : failed;
         return false;
     }
     std::string schema;
@@ -109,7 +107,8 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     }
     // The GPUs, what joins them (rocprofiler-sdk keeps each as the driver
     // describes it: its place on the bus, its links to the others).
-    GpuTraffic traffic;
+    GpuTimeline gpus(out, about);
+    GpuTraffic& traffic = gpus.traffic;
     if (auto a = ask(db, "SELECT absolute_index, product_name, extdata FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore)) {
         std::vector<json::Doc> said(a->rows());
         std::map<i64, u32> node;  // (the driver's number of each)
@@ -134,21 +133,14 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             }
         if (!traffic.links.empty()) traffic.links_from = "the trace";
     }
-    std::map<std::string, std::string> agents;  // absolute index: its name
     if (auto a = ask(db, "SELECT absolute_index, product_name, name FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore)) {
-        for (u64 r = 0; r < a->rows(); ++r) {
-            const std::string name = a->cell(r, 1).empty() ? a->cell(r, 2) : a->cell(r, 1) + " (" + a->cell(r, 2) + ")";
-            agents[a->cell(r, 0)] = name;
-            if (about->gpu.empty()) about->gpu = name;
-        }
+        for (u64 r = 0; r < a->rows(); ++r) gpus.name_gpu({}, whole(a->cell(r, 0)), a->cell(r, 1).empty() ? a->cell(r, 2) : a->cell(r, 1) + " (" + a->cell(r, 2) + ")");
     }
 
-    // The tracks: processes first (by pid), then GPUs, then copies.
-    std::map<std::string, u32> procs, gpus;
-    std::map<std::pair<std::string, std::string>, u32> threads, markers, queues;
-    std::map<std::string, u32> copy_tracks;
+    // The tracks: processes first (by pid), then GPUs, then copies (gputimeline.hpp).
+    std::map<std::string, u32> procs;
+    std::map<std::pair<std::string, std::string>, u32> threads, markers;
     GpuUse& use = *about->use;
-    i32 copies_group = -1;
     auto proc = [&](const std::string& pid) {
         if (auto it = procs.find(pid); it != procs.end()) return it->second;
         const auto c = commands.find(pid);
@@ -162,16 +154,6 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
         if (auto it = markers.find({pid, tid}); it != markers.end()) return it->second;
         const u32 of = thread(pid, tid);
         return use.markers[of] = markers[{pid, tid}] = out->track("Markers " + tid, static_cast<i32>(proc(pid)), TraceKind::kMarker, static_cast<u32>(whole(tid) * 2 + 1));
-    };
-    auto gpu = [&](const std::string& index) {
-        if (auto it = gpus.find(index); it != gpus.end()) return it->second;
-        const auto a = agents.find(index);
-        return gpus[index] = out->track("GPU " + index + (a != agents.end() ? " \xC2\xB7 " + a->second : std::string()), -1, TraceKind::kGroup, 1000 + static_cast<u32>(whole(index)));
-    };
-    auto queue = [&](const std::string& index, const std::string& name) {
-        if (auto it = queues.find({index, name}); it != queues.end()) return it->second;
-        const u32 g = gpu(index);
-        return queues[{index, name}] = out->track(name.empty() ? std::string("Queue") : name, static_cast<i32>(g), TraceKind::kQueue, static_cast<u32>(queues.size()));
     };
 
     // The API calls and markers.
@@ -205,12 +187,8 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             if (t1 < t0) continue;
             std::string q = ks->cell(r, 2);
             if (q.empty() && !ks->cell(r, 3).empty()) q = "Queue " + ks->cell(r, 3);
-            const u32 on = queue(ks->cell(r, 1), q);
-            use.queue(on, use.device("GPU " + ks->cell(r, 1)));
-            const std::string detail = "dispatch " + ks->cell(r, 15) + " \xC2\xB7 grid " + ks->cell(r, 7) + "\xC3\x97" + ks->cell(r, 8) + "\xC3\x97" + ks->cell(r, 9) + " \xC2\xB7 workgroup " + ks->cell(r, 10) + "\xC3\x97" + ks->cell(r, 11) + "\xC3\x97" + ks->cell(r, 12) +
-                                       " \xC2\xB7 LDS " + size_text(whole(ks->cell(r, 13))) + " \xC2\xB7 scratch " + size_text(whole(ks->cell(r, 14)));
-            out->span(on, t0, t1, ks->cell(r, 0), whole(ks->cell(r, 6)), detail);
-            ++about->dispatches;
+            const auto three = [&](u64 at) { return ks->cell(r, at) + "\xC3\x97" + ks->cell(r, at + 1) + "\xC3\x97" + ks->cell(r, at + 2); };
+            gpus.kernel({}, {.gpu = whole(ks->cell(r, 1)), .queue = q, .name = ks->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(ks->cell(r, 6)), .id = ks->cell(r, 15), .registers = {}, .grid = three(7), .workgroup = three(10), .lds = whole(ks->cell(r, 13)), .scratch = whole(ks->cell(r, 14))});
         }
     }
 
@@ -224,16 +202,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
             const u64 t0 = whole(cs->cell(r, 1)), t1 = whole(cs->cell(r, 2));
             if (t1 < t0) continue;
-            const std::string name = copy_name(cs->cell(r, 0));
-            if (copies_group < 0) copies_group = static_cast<i32>(out->track("Memory copies", -1, TraceKind::kGroup, 2000));
-            auto it = copy_tracks.find(name);
-            if (it == copy_tracks.end()) it = copy_tracks.emplace(name, out->track(name, copies_group, TraceKind::kCopy, static_cast<u32>(copy_tracks.size()))).first;
-            const u64 size = whole(cs->cell(r, 4));
-            if (GpuUse::Way way; GpuUse::way_of(name, &way)) use.copies.push_back({t0, t1, size, whole(cs->cell(r, 3)), use.device("GPU " + cs->cell(r, way == GpuUse::Way::kIn ? 10 : 9)), it->second, way, false, -1});
-            out->span(it->second, t0, t1, name + " " + size_text(size), whole(cs->cell(r, 3)), cs->cell(r, 5) + " \xE2\x86\x92 " + cs->cell(r, 6) + " \xC2\xB7 " + size_text(size));
-            ++about->copies;
-            if (cs->cell(r, 7) == "GPU" && cs->cell(r, 8) == "GPU" && cs->cell(r, 9) != cs->cell(r, 10))
-                traffic.copies.push_back({t0, t1, size, whole(cs->cell(r, 3)), traffic.gpu(about->host, static_cast<u32>(whole(cs->cell(r, 9)))), traffic.gpu(about->host, static_cast<u32>(whole(cs->cell(r, 10)))), ""});
+            gpus.copy({}, {.name = cs->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(cs->cell(r, 3)), .bytes = whole(cs->cell(r, 4)), .from = cs->cell(r, 5), .to = cs->cell(r, 6), .from_agent = whole(cs->cell(r, 9)), .to_agent = whole(cs->cell(r, 10)), .between = cs->cell(r, 7) == "GPU" && cs->cell(r, 8) == "GPU"});
         }
     }
 
@@ -347,6 +316,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             c.at = at, c.kb = value;
         }
     }
+    if (!failed.empty() && !stop.stop_requested()) return *why = "not all of it could be read: " + failed, false;
     if (!traffic.copies.empty() || !traffic.counters.empty()) {
         gpu_traffic_tracks(&traffic, about->links_of, out);
         about->traffic = std::make_shared<GpuTraffic>(std::move(traffic));
@@ -458,7 +428,7 @@ bool read_whichever(const std::string& path, std::stop_token stop, TraceIndex* o
     }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why, stop);  // (SEGGER SystemView's)
     if (looks_like_itrace(text)) return read_itrace(text, out, about, why, stop);  // (a chip's instruction trace, blit's own recording)
-    if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why, stop);  // (parsed where it is)
+    if (looks_like_chrome_trace(text)) return read_chrome_trace(std::move(text), out, about, why, stop);  // (parsed where it is)
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
     if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why, stop);

@@ -2,6 +2,7 @@
 // value in hex and binary, a pointer, a C++ name tidied, gdb's and lldb's
 // signals and threads, a failed condition, a gdb server's error, DAP's
 // completions and disassembly.
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -32,6 +33,15 @@ int main() {
     check("not a number", value_in("{...}", 1), "{...}");
     check("address", std::to_string(address_of(" 0x1F")), "31");
     check("pointer, cast", std::to_string(pointer_value("(Item *) 0x10")), "16");
+    check("a const pointer, cast", std::to_string(pointer_value("(int * const) 0x10")), "16");
+    check("a function pointer's", std::to_string(pointer_value("(void (*)(int)) 0x40 <f>")), "64");
+    check("a const one's", std::to_string(pointer_value("(void (* const)(int)) 0x40 <f>")), "64");
+    check("a number, cast", std::to_string(pointer_value("(int) 0x10")), "0");
+    auto points = [](std::string_view t) { return std::string(pointer_type(t) ? "yes" : "no"); };
+    check("a pointer's type, const or not, and what is none",
+          points("Item *") + " " + points("Item * const") + " " + points("char *const volatile") + " " + points("int") + " " + points("Item &") + " " + points("void (*)(int)"), "yes yes yes no no no");
+    check("a type's plain name", plain_type("struct ring") + " " + plain_type("Ring * const") + " " + plain_type("const struct ring *const *") + " " + plain_type("volatile Ring &") + " " + plain_type("constant_t *"),
+          "ring Ring ring Ring constant_t");
     check("no pointer", std::to_string(pointer_value("42")), "0");
     check("a pointer's memory: what it points at, not where it is kept", std::to_string(memory_named("0x0000000000001000 \"\\x01\"", "0x7000")), "4096");
     check("an array's: where it is", std::to_string(memory_named("{...}", "0x7000")), "28672");
@@ -39,8 +49,6 @@ int main() {
     check("no address in it", std::to_string(memory_named("{...}", "")), "0");
     check("register, gdb's", std::to_string([] { u64 v = 0; return register_value("0x5c <UsageFault_Handler+4>", &v) ? v : 999; }()), "92");
     check("no register", std::to_string([] { u64 v = 0; return register_value("<unavailable>", &v) ? 1 : 0; }()), "0");
-    check("a C++ name", display_name("std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"),
-          "std::vector<geo::Point>::operator[]");
     check("gdb's breakpoint", gdb_breakpoint_said("Breakpoint 2 at 0x5555: file count.c, line 7.") ? "yes" : "no", "yes");
     check("not one", gdb_breakpoint_said("Breakpoint hit") ? "yes" : "no", "no");
     check("server said", server_said("Info : x\nError: no device found\r\nmore\n"), " (Error: no device found)");
@@ -74,6 +82,14 @@ int main() {
     std::string all;
     for (const std::string& c : completions_of("cou", doc.root()["targets"], false)) all += c + "|";
     check("completions", all, "count|counter|");
+    // DAP counts columns in UTF-16's units: é is one of them and two bytes, 𝛼 two and four.
+    for (const char* start : {"10", "9"}) {  // (from 1, and from 0 as debugpy does)
+        json::Doc d;
+        d.parse(std::string(R"([{"label":"counter","start":)") + start + R"(,"length":3}])");
+        const std::vector<std::string> got = completions_of("é + 𝛼 + cou", d.root(), false);
+        check("a completion after words that are not ASCII", got.size() == 1 ? got[0] : "none", "é + 𝛼 + counter");
+    }
+    check("what completions share", completions_share({"count", "counter"}) + "|" + completions_share({"x.é", "x.è"}) + "|" + completions_share({}), "count|x.|");
     check("the name at the cursor", expr_at("    int n = count + 1;", 13), "count");
     check("just after it", expr_at("total", 5), "total");
     check("a member, with what it is of", expr_at("  p->pos.x = 1;", 9), "p->pos.x");
@@ -99,6 +115,70 @@ int main() {
     check("lldb's", named(243, R"([{"address":"0x10","instruction":"<unknown>","instructionBytes":" 2b 05 d5 02"}])"), "16 fir.step a0, a0, a3*|");
     check("in halves", named(40, R"([{"address":"0x10","instruction":"??","instructionBytes":"40ee"},{"address":"0x12","instruction":"movs r2, r0","instructionBytes":"0200"},{"address":"0x14","instruction":"bx lr","instructionBytes":"7047"}])"), "16 fir.step r0, r0, r2*|20 bx lr|");
     check("no bytes given", named(243, R"([{"address":"0x10","instruction":".insn"}])"), "none 16 .insn|");
+    // What a line reads.
+    const auto reads = [](const char* line) {
+        std::string out;
+        for (const std::string& o : line_operands(line)) out += o + "|";
+        return out;
+    };
+    check("an assignment's", reads("total += square(i) + p->next.v; // and more"), "total|i|p->next.v|");
+    check("// in a string", reads(R"(url = "http://" + host;)"), "host|");
+    check("= in one", reads(R"(log("a = b", n);)"), "n|");
+    check("a quote in a character, and one escaped", reads(R"(c = '"' + a + '\'' + b; /* + d */)"), "a|b|");
+    check("a raw string", reads(R"x(s = R"(a "quoted" // b)" + c;)x"), "c|");
+    check("a literal's prefix, and digits set apart", reads("n = f(L\"x\") + 1'000 + m;"), "m|");
+    check("a member of this", reads("return this->size_ + this->at[i];"), "this->size_|this->at[i]|");
+    check("this alone, and other keywords", reads("x = f(this) + sizeof(int) + new int[n];"), "");
+    // rr ps: the program it ran.
+    const auto ran = [](const char* rows, const std::vector<std::string>& files) {
+        const RrProgram r = rr_program(std::string("PID\tPPID\tEXIT\tCMD\n") + rows, [&](const std::string& p) { return std::ranges::find(files, p) != files.end(); });
+        return r.program + "|" + r.pid;
+    };
+    check("a program's", ran("10\t--\t0\t/p/count 3 4\n", {"/p/count"}), "/p/count|");
+    check("in a folder with a space", ran("10\t--\t0\t/my work/count 3 4\n", {"/my work/count"}), "/my work/count|");
+    check("the longest there is", ran("10\t--\t0\t/p/a b c\n", {"/p/a", "/p/a b"}), "/p/a b|");
+    check("a file that is gone", ran("10\t--\t0\t/p/count 3\n", {}), "/p/count|");
+    check("a test's, under its runner", ran("10\t--\t0\tctest -R x\n11\t10\t0\t/my work/t 1\n", {"/my work/t"}), "/my work/t|11");
+    check("a shell alone", ran("10\t--\t0\tbash -c true", {}), "bash|");
+    check("nothing", ran("", {}), "|");
+    // Where debugpy listens.
+    const auto listens = [](const char* typed) {
+        std::string host;
+        i64 port = 0;
+        return listen_address(typed, &host, &port) ? host + " " + std::to_string(port) : std::string("no");
+    };
+    check("nothing typed", listens(" "), "localhost 5678");
+    check("a port", listens("5679"), "localhost 5679");
+    check("a host and a port", listens("box:5679") + "|" + listens(":5679"), "box 5679|localhost 5679");
+    check("an IPv6 address", listens("[::1]:5679") + "|" + listens("[::1]") + "|" + listens("::1") + "|" + listens("::1:5679"), "::1 5679|::1 5678|::1 5678|::1 5679");
+    check("no port", listens("box:") + listens("box") + listens("box:70000") + listens("[::1") + listens("[]:1") + listens("[::1]5") + listens("box:0"), "nononononono" "no");
+    check("why py-spy could not", pyspy_why("warning\nError: Permission denied\n", ""), "Error: Permission denied");
+    check("where it said nothing", pyspy_why("", ""), "py-spy said nothing");
+    const std::string there = pyspy_why("sh: 1: py-spy: not found\n", "box");
+    check("not installed, on the machine it is not on", there.find("box") != std::string::npos ? "box" : there, "box");
+    // A pause blit asked for, among the stops of the program's own.
+    const auto pause = [](const char* reason, const char* text) { return std::string(stop_is_pause(reason, text) ? "y" : "n"); };
+    check("pauses", pause("pause", "") + pause("signal", "SIGINT") + pause("exception", "signal SIGSTOP") + pause("signal", "") + pause("exception", "async interrupt"), "yyyyy");
+    check("stops of its own", pause("breakpoint", "breakpoint 1.1") + pause("function breakpoint", "") + pause("signal", "SIGSEGV") + pause("exception", "EXC_BAD_ACCESS"), "nnnn");
+    // What a program prints, as lines.
+    const auto prints = [](const std::vector<std::string>& events) {
+        OutputLines o;
+        std::vector<std::string> lines;
+        for (const std::string& e : events) o.take(e, &lines);
+        std::string out;
+        for (const std::string& l : lines) out += l + "|";
+        return out + "[" + o.partial + "]";
+    };
+    check("lines", prints({"one\ntw", "o\r", "\nthree"}), "one|two|[three]");
+    check("a progress bar", prints({"10%\r20%", "\r30%\n"}), "30%|[]");
+    check("a colour after a return takes no line's place", prints({"abc\r\x1b[0m\n"}), "abc|[]");
+    check("a line that never ends", std::to_string(prints({std::string(10000, 'x')}).size()), std::to_string(10000 + 2 + 2));
+    std::string many;
+    for (int i = 0; i < 400000; ++i) many += "a line of the program's\n";
+    OutputLines o;
+    std::vector<std::string> lines;
+    o.take(many, &lines);  // (its time grows with it, not with its square: the test's time limit)
+    check("many at once", std::to_string(lines.size()) + lines.back(), "400000a line of the program's");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("debugtext: all passed\n");
     return failed ? 1 : 0;

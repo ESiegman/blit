@@ -1,4 +1,5 @@
 #include "regextest.hpp"
+#include "mdtext.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -86,15 +87,6 @@ std::string regex_cell(std::string_view s) {
     return t.empty() ? std::string("*(empty)*") : "`` " + t + " ``";
 }
 
-std::string regex_escaped(std::string_view s) {
-    std::string t;
-    for (char c : s) {
-        if (std::string_view("\\`*_[]<>|#").find(c) != std::string_view::npos) t += '\\';
-        t += c;
-    }
-    return t;
-}
-
 std::string regex_matches_table(const PyReRun& r, std::string_view text, const std::string& path, u32 first_line) {
     std::string md;
     size_t ng = 0;
@@ -114,7 +106,7 @@ std::string regex_matches_table(const PyReRun& r, std::string_view text, const s
         if (m.start < 0 || static_cast<size_t>(m.end) > text.size()) continue;
         for (; counted < static_cast<size_t>(m.start); ++counted) line += text[counted] == '\n';
         const std::string at = std::to_string(line);
-        md += "| " + (path.empty() ? at : "[" + at + "](" + path + "#L" + at + ")") + " | " + regex_cell(text.substr(static_cast<size_t>(m.start), static_cast<size_t>(m.end - m.start))) + " |";
+        md += "| " + (path.empty() ? at : md_line_link(at, path, line)) + " | " + regex_cell(text.substr(static_cast<size_t>(m.start), static_cast<size_t>(m.end - m.start))) + " |";
         for (size_t g = 0; g < ng; ++g) {
             if (g >= m.groups.size() || m.groups[g].start < 0) md += " \xE2\x80\x94 |";
             else md += " " + regex_cell(text.substr(static_cast<size_t>(m.groups[g].start), static_cast<size_t>(m.groups[g].end - m.groups[g].start))) + " |";
@@ -127,7 +119,7 @@ std::string regex_matches_table(const PyReRun& r, std::string_view text, const s
 std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line) {
     std::string md = "# Regular expression\n\n`` " + std::string(pattern) + " `` (Python's re)\n\n";
     if (!r.error.empty()) {
-        md += "It does not compile: **" + regex_escaped(r.error) + "**";
+        md += "It does not compile: **" + md_escape(r.error) + "**";
         if (r.error_at >= 0 && static_cast<size_t>(r.error_at) <= pattern.size())
             md += ", at " + std::to_string(r.error_at + 1) + ":\n\n```\n" + std::string(pattern) + "\n" + std::string(static_cast<size_t>(r.error_at), ' ') + "^\n```\n";
         else

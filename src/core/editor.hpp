@@ -124,7 +124,17 @@ public:
     }
     void unlisten(EditListener* l) { std::erase(listeners_, l); }
 
+    // Up to this size a file is read as it is opened, its text the editor's
+    // own from then on. A larger one is mapped, so that it opens at once,
+    // and until its first edit the text is what the file holds now: another
+    // program that writes over it where it is (cp, > file) changes it with
+    // no edit heard of, and what was made from the text before (its lines,
+    // the wrapped rows, the syntax) no longer fits it.
+    static constexpr u64 kOwnMost = 16u << 20;
     bool open(const char* file, std::string* err);
+    // Whether the text is still the file's own pages: what it was before
+    // another program wrote the file cannot be told from it.
+    bool shows_file() const { return mapped_ && revision_ == opened_revision_; }
     // The file's bytes, read already (from another machine: see remote.hpp).
     void open_bytes(const std::string& file, std::string_view bytes);
     // (*modified_ns: when the file was written, for one on another machine.)
@@ -506,6 +516,9 @@ private:
     void lazy_rest_min();
     u32 want_col_ = ~0u;  // column kept across vertical moves
     u64 revision_ = 0, openings_ = 0;
+    bool read_own(const char* file);
+    u64 opened_revision_ = 0;  // (revision_ as the text was opened: none edited since, while they are the same)
+    bool mapped_ = false;      // (opened as a mapping of its file, not read)
     EditLog edits_;
     // Where col_between() last stopped on a long line, to go on from there
     // (the cursor's column is asked for every key and every frame; on a line

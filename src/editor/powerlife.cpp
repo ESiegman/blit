@@ -12,6 +12,7 @@
 #include "amount.hpp"
 #include "escapes.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "regex.hpp"
 #include "strutil.hpp"
 #include "timebus.hpp"
@@ -82,16 +83,6 @@ std::string given(double v) {
     char b[32];
     std::snprintf(b, sizeof b, "%.6g", v);
     return b;
-}
-
-// A name in a table's cell.
-std::string cell(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '`' || c == '*' || c == '_' || c == '<' || c == '\\' || c == '[') out += '\\';
-        out += c;
-    }
-    return out;
 }
 
 // A regular expression as most programs write one, as Vim's \v has it
@@ -728,14 +719,14 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     if (r.by_use) md += " Used as `.blit/power.json` says, the average is " + current_words(r.board_ua) + ".";
     md += "\n\n## What drains it\n\n| Drain | Average | Share |" + std::string(b.mah > 0 ? " Life without it |" : "") + "\n|---|---:|---:|" + (b.mah > 0 ? "---:|" : "") + "\n";
     for (const PowerDrain& d : r.drains) {
-        md += "| " + cell(d.what) + " | " + current_words(d.ua) + " | " + percent(d.ua, r.battery_ua) + " |";
+        md += "| " + md_escape(d.what) + " | " + current_words(d.ua) + " | " + percent(d.ua, r.battery_ua) + " |";
         if (b.mah > 0) md += " " + (d.without_ua > r.battery_ua * 1e-9 ? life_words(battery_hours(b, d.without_ua)) : std::string("-")) + " |";
         md += "\n";
     }
 
     if (!r.notes.empty()) {
         md += "\n## Look at these\n\n";
-        for (const auto& [at, text] : r.notes) md += "- " + (at >= 0 ? "At " + fixed(at, 3) + " s: " : std::string()) + cell(text) + "\n";
+        for (const auto& [at, text] : r.notes) md += "- " + (at >= 0 ? "At " + fixed(at, 3) + " s: " : std::string()) + md_escape(text) + "\n";
     }
 
     md += "\n## Asleep\n\n";
@@ -747,7 +738,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
         md += r.input.empty() ? "Asleep is below " + current_words(r.threshold) + (c.sleep_below > 0 ? ".\n\n" : ", found between its two levels.\n\n") : "Asleep is by the input " + r.input + ".\n\n";
         md += "| State | Times | Time | Of the recording | Mean current | Charge |\n|---|---:|---:|---:|---:|---:|\n";
         for (const PowerSleep& s : r.sleeps)
-            md += "| " + cell(s.state) + " | " + std::to_string(s.times) + " | " + time_text(s.seconds * 1e9) + " | " + percent(s.seconds, r.seconds) + " | " + current_words(s.uc / s.seconds) + " | " + charge_words(s.uc) + " |\n";
+            md += "| " + md_escape(s.state) + " | " + std::to_string(s.times) + " | " + time_text(s.seconds * 1e9) + " | " + percent(s.seconds, r.seconds) + " | " + current_words(s.uc / s.seconds) + " | " + charge_words(s.uc) + " |\n";
     }
 
     md += "\n## What woke it\n\n";
@@ -756,7 +747,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     } else {
         md += "| Woken by | Wakes | Awake each time | Longest | Charge each time | Mean current | Charge |\n|---|---:|---:|---:|---:|---:|---:|\n";
         for (const PowerWake& w : r.wakes)
-            md += "| " + cell(w.cause) + " | " + std::to_string(w.times) + " | " + time_text(w.each_seconds() * 1e9) + " | " + time_text(w.longest * 1e9) + " | " + charge_words(w.each_uc()) + " | " + current_words(w.uc / w.seconds) + " | " + charge_words(w.uc) + " |\n";
+            md += "| " + md_escape(w.cause) + " | " + std::to_string(w.times) + " | " + time_text(w.each_seconds() * 1e9) + " | " + time_text(w.longest * 1e9) + " | " + charge_words(w.each_uc()) + " | " + current_words(w.uc / w.seconds) + " | " + charge_words(w.uc) + " |\n";
         const bool unsaid = std::ranges::any_of(r.wakes, [](const PowerWake& w) { return w.cause == "Not said"; });
         if (unsaid && !r.log_placed) md += "\nThis recording doesn't say when it was made, so a log can't be read beside it. Open its waves, put its cursor on a moment you know in the log, and use \"Align this tab's time with the shared cursor\"; then ask again.\n";
         else if (unsaid && !r.log_lines) md += "\nNothing the board said was at hand. Have the firmware print what woke it (\"Wakeup cause: RTC\") with its serial or RTT monitor open as you record, or wire what wakes it to an input and name it in `\"wakes\"`.\n";
@@ -767,7 +758,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     md += "\n## Each sleep and waking\n\n| From | State | For | Mean current | Woken by |\n|---:|---|---:|---:|---|\n";
     for (size_t i = 0; i < std::min(kMost, r.periods.size()); ++i) {
         const PowerPeriod& p = r.periods[i];
-        md += "| " + fixed(std::max(0.0, p.from), 3) + " s | " + cell(p.state) + " | " + time_text(p.seconds() * 1e9) + " | " + current_words(p.mean()) + " | " + cell(p.woke) + " |\n";
+        md += "| " + fixed(std::max(0.0, p.from), 3) + " s | " + md_escape(p.state) + " | " + time_text(p.seconds() * 1e9) + " | " + current_words(p.mean()) + " | " + md_escape(p.woke) + " |\n";
     }
     if (r.periods.size() > kMost) md += "\nThe first " + std::to_string(kMost) + " of " + std::to_string(r.periods.size()) + "; the waves have them all.\n";
     return md;

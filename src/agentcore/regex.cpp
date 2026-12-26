@@ -1206,13 +1206,7 @@ public:
     }
     template <class Fn>
     void chunks(u64 from, Fn&& fn) {
-        u64 base = from;
-        for (Buffer::Reader r = b_.reader(from); !r.at_end();) {
-            const std::string_view c = r.chunk();
-            if (!fn(c, base)) return;
-            base += c.size();
-            r.advance(static_cast<u32>(c.size()));
-        }
+        b_.chunks(from, fn);
     }
     u64 read(u64 off, char* dst, u64 n) { return b_.read(off, dst, n); }
     u64 line_start(u64 pos) { return b_.line_start(b_.line_of(pos)); }
@@ -1333,36 +1327,7 @@ u64 line_end(Text& t, u64 pos) {
 // The first place `lit` is at or after `from`, starting before `to`; kNone if nowhere.
 template <class Text>
 u64 find_literal(Text& t, std::string_view lit, bool icase, u64 from, u64 to) {
-    const u64 len = lit.size(), size = t.size();
-    if (len == 0 || size < len || from >= to) return kNone;
-    to = std::min(to, size - len + 1);
-    if (from >= to) return kNone;
-    u64 found = kNone;
-    std::string seam;
-    t.chunks(from, [&](std::string_view c, u64 cs) {
-        const u64 ce = cs + c.size();
-        if (c.size() >= len) {
-            const size_t stop = static_cast<size_t>(std::min(to, ce - len + 1) - cs);
-            const size_t i = find_text(c, lit, icase, 0, stop);
-            if (i != std::string_view::npos) {
-                found = cs + i;
-                return false;
-            }
-        }
-        // One that starts in this piece and ends in a later one.
-        const u64 s0 = std::max(cs, ce + 1 >= len ? ce + 1 - len : 0), s1 = std::min(to, ce);
-        if (len > 1 && s0 < s1) {
-            seam.resize(static_cast<size_t>(std::min(size - s0, s1 - s0 + len - 1)));
-            t.read(s0, seam.data(), seam.size());
-            const size_t i = find_text(seam, lit, icase, 0, static_cast<size_t>(s1 - s0));
-            if (i != std::string_view::npos) {
-                found = s0 + i;
-                return false;
-            }
-        }
-        return ce < to;
-    });
-    return found;
+    return find_in_pieces(t, lit, icase, from, to, [](std::string_view, u64, size_t) { return true; });
 }
 
 }  // namespace

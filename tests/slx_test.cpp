@@ -75,7 +75,7 @@ int main() {
     for (const DiagramNode& n : page.nodes) nodes += std::to_string(n.diagram) + " " + n.id + " " + std::to_string(n.into) + " " + n.about + "\n";
     check("the subsystem goes into its system", std::to_string(nodes.find("0 b3 1 Controller: SubSystem") != std::string::npos), "1");
     check("a block's parameters, said", std::to_string(nodes.find(" Sine Wave: Sin \xC2\xB7 Amplitude = 2; Frequency = 2*pi*50 \xC2\xB7 continuous\n") != std::string::npos), "1");
-    check("parameters", std::to_string(page.details.find("| Sine Wave | Sin | continuous |  | Amplitude = 2; Frequency = 2*pi*50 |") != std::string::npos), "1");
+    check("parameters", std::to_string(page.details.find("| Sine Wave | Sin | continuous |  | Amplitude = 2; Frequency = 2\\*pi\\*50 |") != std::string::npos), "1");
     // A loop, two rates, generated code and a comparison marked on it.
     const SlxModel marked = slx_from_parts({{"simulink/blockdiagram.xml", "<ModelInformation><Model Name=\"loop\"/></ModelInformation>"},
                                             {"simulink/systems/system_root.xml",

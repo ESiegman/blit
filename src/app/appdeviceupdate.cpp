@@ -24,6 +24,7 @@
 #include <SDL3/SDL.h>
 
 #include "ble.hpp"
+#include "bleending.hpp"
 #include "blehelper.hpp"
 #include "build.hpp"
 #include "config.hpp"
@@ -96,12 +97,12 @@ struct DeviceUpdateFeature::Ui {
 };
 
 DeviceUpdateFeature::DeviceUpdateFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), ending_(std::make_unique<BleEnding>(tasks)) {
     devices_.devices().holder({
         .name = "device update",
         .claims =
             [this] {
-                std::vector<DeviceClaim> out;
+                std::vector<DeviceClaim> out = ending_->claims();
                 if (!ui_ || !(ui_->port ? ui_->port->held() : ui_->helper || ui_->session->busy()) || ui_->lent) return out;
                 DeviceClaim c = ui_->claim;
                 if (ui_->session->busy() && ui_->session->known()) c.busy = "it is being updated";
@@ -110,21 +111,23 @@ DeviceUpdateFeature::DeviceUpdateFeature(PanelHost& panels, TaskRunner& tasks, S
             },
         .let_go =
             [this](const DeviceClaim&, std::function<void(std::string)> gone) {
-                if (!ui_) return gone({});
+                if (!ui_) return ending_->when_free([gone = std::move(gone)] { gone({}); });
                 ui_->session->stop("the device was needed for something else");
                 ui_->session->down(now_ns());
                 if (ui_->port) return ui_->port->let_go([main = tasks_.main_queue().handle(), gone = std::move(gone)] { main.post([gone] { gone({}); }); });
-                ui_->helper.reset();
+                ending_->end(std::move(ui_->helper), ui_->claim);
                 ui_->lent = true;
                 fill();
-                gone({});
+                ending_->when_free([gone = std::move(gone)] { gone({}); });
             },
         .take_back =
             [this](const DeviceClaim&, const DeviceLeft&) {
                 if (!ui_) return;
                 if (ui_->port) return ui_->port->open();
                 ui_->lent = false;
-                ble_start();
+                ending_->when_free([this, w = std::weak_ptr<Ui>(ui_)] {
+                    if (ui_ && w.lock() == ui_ && !ui_->helper && !ui_->lent) ble_start();
+                });
             },
     });
 }
@@ -132,7 +135,7 @@ DeviceUpdateFeature::DeviceUpdateFeature(PanelHost& panels, TaskRunner& tasks, S
 DeviceUpdateFeature::~DeviceUpdateFeature() = default;
 
 bool DeviceUpdateFeature::busy() const {
-    if (asked_) return true;
+    if (asked_ || ending_->any()) return true;
     if (!ui_ || !ui_->gone.empty()) return false;
     return ui_->session->busy() || (ui_->port ? !ui_->port->settled() && !ui_->session->known() : ui_->helper && (ui_->helper->waiting() || (!ui_->notifying && !ui_->helper->ended())));
 }
@@ -240,6 +243,7 @@ void DeviceUpdateFeature::let_go() {
     if (!ui_) return;
     devices_.devices().forget("device update");
     if (ui_->port) ui_->port->close();
+    ending_->end(std::move(ui_->helper), ui_->claim);
     ui_.reset();
 }
 
@@ -282,11 +286,14 @@ void DeviceUpdateFeature::ble(const std::string& addr, const std::string& name) 
     u.claim.device.address = "ble:" + addr;
     u.claim.what = "the images tab of " + u.name, u.claim.holder = "device update";
     fill();
-    devices_.devices().take(u.claim, [this, w = std::weak_ptr<Ui>(ui_)](const std::string& no) {
-        if (!w.lock() || w.lock() != ui_) return;
-        if (!no.empty()) ui_->gone = no;
-        else ble_start();
-        fill();
+    ending_->when_free([this, w = std::weak_ptr<Ui>(ui_)] {
+        if (!ui_ || w.lock() != ui_) return;
+        devices_.devices().take(ui_->claim, [this, w](const std::string& no) {
+            if (!ui_ || w.lock() != ui_) return;
+            if (!no.empty()) ui_->gone = no;
+            else ble_start();
+            fill();
+        });
     });
 }
 
@@ -313,7 +320,7 @@ void DeviceUpdateFeature::pump_link(u64 now) {
     }
     if (!u.helper) {
         // (Cut off by a reset, or lost in the middle of something: found again.)
-        if (u.gone.empty() && !u.lent && s.busy() && now > u.tried_at + kAgain) ble_start();
+        if (u.gone.empty() && !u.lent && !ending_->any() && s.busy() && now > u.tried_at + kAgain) ble_start();
         return;
     }
     const BleHelper::Look l = u.helper->take();
@@ -325,7 +332,7 @@ void DeviceUpdateFeature::pump_link(u64 now) {
             if (!u.handle) {
                 u.gone = "it has no SMP service (" + std::string(kSmpBleService) + "): is MCUmgr's Bluetooth transport in its firmware?";
                 s.stop(u.gone);
-                u.helper.reset();
+                ending_->end(std::move(u.helper), u.claim);
                 return;
             }
             u.helper->send("notify " + std::to_string(u.handle));

@@ -10,6 +10,7 @@
 #include "bufferaccess.hpp"
 #include "frameaccess.hpp"
 #include "panelhost.hpp"
+#include "sessionaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -23,8 +24,8 @@ struct Theme;
 
 class DiskFeature {
 public:
-    DiskFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, TaskRunner& tasks, FrameAccess& frame)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), tasks_(tasks), frame_(frame) {}
+    DiskFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, TaskRunner& tasks, FrameAccess& frame, SessionAccess& session)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), tasks_(tasks), frame_(frame), session_(session) {}
     void open();
     bool key(const SDL_KeyboardEvent& k);
     bool mouse_down(const SDL_MouseButtonEvent& b);
@@ -41,6 +42,7 @@ private:
     void fill(i64 at = -1);
     void zoom_to(u32 node);
     void act(u32 node);
+    void trash(u32 node);
     void hover(u32 node);
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -48,6 +50,7 @@ private:
     Workspace& workspace_;
     TaskRunner& tasks_;
     FrameAccess& frame_;
+    SessionAccess& session_;
     std::shared_ptr<DiskUi> ui_;
 };
 

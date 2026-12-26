@@ -78,7 +78,7 @@ void of(const std::string& arch, const std::string& program, bool snoop) {
     same(arch + ": what is said of one", contend_words(c, 0), "waited for 310 times in this run: on one cache line with tail, which net::Ring::pop() writes");
     same(arch + ": of the other", contend_words(c, 1), "waited for 325 times in this run: on one cache line with head, which produce() writes");
     const std::string md = contend_markdown(run, c, "ring");
-    check(arch + ": the page", has(md, "## `net::Ring`, 0x1c5e2c0") && has(md, "[`head`](ring.hpp#L7)") && has(md, "`produce()` [ring\\.cpp:9](./ring.cpp#L9) reads, writes"), md);
+    check(arch + ": the page", has(md, "## `net::Ring`, 0x1c5e2c0") && has(md, "[`head`](ring.hpp#L7)") && has(md, "`produce()` [ring.cpp:9](./ring.cpp#L9) reads, writes"), md);
     check(arch + ": two that fit alike are named, not chosen", has(md, "What `+0x0` is in is not certain: net::Left or net::Right."), md);
     check(arch + ": no debug information: the places alone", has(fields(contend_fields(run, {}, source)), "0 +0  +0x0 :0 310/620\n0 +8  +0x8 :0 325/590\n"), fields(contend_fields(run, {}, source)));
 }

@@ -1265,6 +1265,15 @@ def test_pull_requests(t):
     t.write("gh.log", "")
     run(t, poem, prs + ";key:Return;frame;key:Down;key:Down;key:Return;luawait;frame;key:Down;key:Return;frame;key:Down;key:Return;frame;text:Fair enough;key:Return;luawait")
     check(t, "an answer, to its thread", "\n".join(gh("api -X POST")), "api -X POST repos/{owner}/{repo}/pulls/12/comments/101/replies -f body=Fair enough")
+    # Its page in the browser: the menu's row, and the command, of the one
+    # whose tab is open, else of the branch checked out (as the status bar has it).
+    page = ["blit: opens https://github.com/o/r/pull/12"]
+    browse = ";command:Git: Open the pull request in the browser;luawait;frame"
+    t.check("its page in the browser, from the menu", lines(t, prs + ";key:Return;frame;key:Up;key:Return;frame", poem)[-1:], page)
+    t.check("from its tab: the command, and Enter on its address", lines(t, prs + ";key:Return;frame;key:Up;key:Up;key:Return;luawait;luawait;frame" + browse + ";key:%s;key:Down;key:Down;key:Down;key:Return;frame" % DOC_START, poem)[-2:], page * 2)
+    git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
+    t.check("the branch's own, with no tab open", lines(t, "frame;gitwait;frame;luawait;frame" + browse, poem)[-1:], page)
+    git(t, "ada", "remote", "set-url", "origin", t.path("server.git"))
     # gh not installed: said, naming it and this machine (and not as gh's own words).
     out = [l for l in t.once(prs, poem, env={"PATH": path_without(t, "gh"), "BLIT_GH": None, "GH_LOG": None}) if l.startswith("blit: ")]
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
@@ -1365,10 +1374,10 @@ def test_pull_request_tab(t):
     got = lines(t, tab + ";tabsdump;lsptext", poem)
     check(t, "its tab", got[-2] if len(got) > 1 else "", "poem.txt | PR #12")
     check(t, "what it says", got[-1] if got else "",
-          "# #12 Louder poem /  / bo \u00b7 loud \u2192 main \u00b7 open \u00b7 review required \u00b7 +1 \u22121 \u00b7 mergeable /  / ## Description /  / Makes the second line louder. /  / "
+          "# #12 Louder poem /  / bo \u00b7 loud \u2192 main \u00b7 open \u00b7 review required \u00b7 +1 \u22121 \u00b7 mergeable / https://github.com/o/r/pull/12 /  / ## Description /  / Makes the second line louder. /  / "
           "## Checks /  / \u2717 tests / macos / \u2713 tests / lint /  / ## Files /  / poem.txt  +1 \u22121 /  / ## Conversation /  / ### cy \u00b7 2026-11-30 /  / Looks good to me. /  / "
           "## Review threads /  / ### poem.txt:2 / ada: Why shout? It is loud. /   bo: For effect. /  / ### poem.txt:4 / ada: Nice. /  / ### poem.txt (taken out) / cy: Keep it.")
-    got = lines(t, tab + ";" + ";".join(["key:Down"] * 10) + ";key:Return;luawait;frame;tabsdump", poem)
+    got = lines(t, tab + ";" + ";".join(["key:Down"] * 11) + ";key:Return;luawait;frame;tabsdump", poem)
     check(t, "Enter on a check: its CI run", got[-1] if got else "", "poem.txt | PR #12 | CI: run 7001")
     t.write("gh.log", "")
     t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;luawait;asked", poem), True)
@@ -1399,8 +1408,9 @@ def test_ci_runs(t):
     got = run(t, poem, runs + ";finddump")
     check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
     got = lines(t, runs + ";key:Return;luawait;frame;caretdump;lsptext", poem)
-    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
-    t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*4:1")
+    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 / https://github.com/o/r/actions/runs/7001 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
+    t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*5:1")
+    t.check("its page in the browser: the command, and Enter on its address", lines(t, runs + ";key:Return;luawait;frame;command:CI: Open the run in the browser;key:Up;key:Up;key:Return;frame", poem)[-2:], ["blit: opens https://github.com/o/r/actions/runs/7001"] * 2)
     got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump;caretdump;lsptext", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     t.check("the cursor on the error", " ;; *6:1 ;; " in got, True)
@@ -1467,17 +1477,31 @@ def test_gitlab(t):
     git(t, "ada", "switch", "-q", "main")
     t.write("glab.log", "")
     check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;settle;asked"), "Approve !7 on GitLab?")
-    t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
+    # (What the status bar asks by itself may come between: left out.)
+    told = lambda: [l for l in read(log).splitlines() if "source_branch=" not in l and "&per_page=1" not in l][-1]
+    t.check("(glab approved it)", told(), "mr approve 7")
     runs = "frame;gitwait;command:CI: Show the runs;settle;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
     got = lines(t, runs + ";key:Return;settle;frame;gitlabdump;caretdump", poem)
-    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", (got[-1] if got else "").startswith("*5:")), ("5001 lint | 5002 build | 5003 deploy", True))
+    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", (got[-1] if got else "").startswith("*6:")), ("5001 lint | 5002 build | 5003 deploy", True))
     got = " ;; ".join(lines(t, runs + ";key:Return;settle;frame;key:Return;settle;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "GitLab log: pipeline #901 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     t.write("glab.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;settle;frame;key:r;settle;asked"), "Run the failed jobs of pipeline #901 again?")
-    t.check("(glab told to)", read(log).splitlines()[-1], "api -X POST projects/:id/pipelines/901/retry")
+    t.check("(glab told to)", told(), "api -X POST projects/:id/pipelines/901/retry")
+    pipe = "https://gitlab.example/group/ada/-/pipelines/901"
+    t.check("its page in the browser: the command, and Enter on its address", lines(t, runs + ";key:Return;settle;frame;command:CI: Open the run in the browser;key:%s;key:Down;key:Return;frame" % DOC_START, poem)[-2:], ["blit: opens " + pipe] * 2)
+    # The branch's state on the status bar: with no merge request of its own
+    # (a fork's of the same name is not), its latest pipeline's; a click
+    # opens that. On one with a merge request, that and its pipeline's.
+    bar = "frame;gitwait;frame;settle;frame;settle;frame;"
+    got = lines(t, bar + "statusdump;statusclick:CI;settle;frame;gitlabdump", poem)
+    t.check("the status bar: the branch's pipeline", "CI \u2717" in " ".join(got[:-1]), True)
+    t.check("a click opens it", got[-1] if got else "", "5001 lint | 5002 build | 5003 deploy")
+    git(t, "ada", "switch", "-q", "-c", "quiet/1")
+    t.check("the status bar: a merge request and its pipeline", "!7 \u25cf" in run(t, poem, bar + "statusdump"), True)
+    git(t, "ada", "switch", "-q", "main")
     os.makedirs(t.path("glabbin"), exist_ok=True)
     os.symlink(os.path.join(t.here, "fake-glab.sh"), t.path("glabbin/glab"))
     t.env["BLIT_GLAB"] = t.path("glabbin/glab")
@@ -1501,11 +1525,21 @@ def test_issues(t):
     def gh(prefix):
         return [l for l in read(log).split("\n") if l.startswith(prefix)]
 
-    check(t, "the open issues", run(t, poem, issues + ";finddump"), "pick [] 2 : >#7  The poem is too quiet  \u00b7 cy  \u00b7 bug, poem  \u00b7 1 comment #5  Rhymes  \u00b7 bo")
+    check(t, "the open issues", run(t, poem, issues + ";finddump"), "pick [] 3 : >#7  The poem is too quiet  \u00b7 cy  \u00b7 bug, poem  \u00b7 1 comment #5  Rhymes  \u00b7 bo Closed issues\u2026")
+    closed = "pick [] 2 : >#4  No title  \u00b7 cy #3  In prose  \u00b7 bo  \u00b7 not planned"
+    check(t, "the closed ones, from the last row", run(t, poem, issues + ";key:Up;key:Return;luawait;frame;finddump"), closed)
+    check(t, "the closed ones, by their command", run(t, poem, "frame;gitwait;command:Git: Closed issues\u2026;luawait;frame;finddump"), closed)
+    number = "frame;gitwait;command:Git: Open an issue by number\u2026;frame;text:%s;key:Return;luawait;frame;tabsdump"
+    t.write("gh.log", "")
+    check(t, "one by its number", run(t, poem, number % "#7"), "poem.txt | Issue #7")
+    t.check("(gh asked for it)", gh("issue view")[0].startswith("issue view 7 --json "), True)
+    t.check("not a number: said, nothing asked for", ("blit: Not an issue's number: seven" in lines(t, number % "seven", poem), len(gh("issue view"))), (True, 1))
+    page = "https://github.com/o/r/issues/7"
+    t.check("its page in the browser", lines(t, tab + ";command:Git: Open the issue in the browser;frame", poem)[-1:], ["blit: opens " + page])
     got = lines(t, tab + ";tabsdump;lsptext", poem)
     check(t, "one's tab", got[-2] if len(got) > 1 else "", "poem.txt | Issue #7")
     check(t, "what it says", got[-1] if got else "",
-          "# #7 The poem is too quiet /  / cy \u00b7 open \u00b7 2026-11-30 \u00b7 bug \u00b7 for ada \u00b7 v1 /  / ## Description /  / Line two cannot be heard. /  / ## Conversation /  / ### bo \u00b7 2026-11-30 /  / Agreed.")
+          "# #7 The poem is too quiet /  / cy \u00b7 open \u00b7 2026-11-30 \u00b7 bug \u00b7 for ada \u00b7 v1 / https://github.com/o/r/issues/7 /  / ## Description /  / Line two cannot be heard. /  / ## Conversation /  / ### bo \u00b7 2026-11-30 /  / Agreed.")
     t.write("gh.log", "")
     t.check("a comment, asked first", "Post this comment on issue #7 on GitHub?" in lines(t, tab + ";command:Git: Comment on the issue\u2026;text:Me too;key:Return;luawait;asked", poem), True)
     check(t, "(gh told)", "\n".join(gh("issue comment")), "issue comment 7 --body Me too")
@@ -1837,6 +1871,88 @@ def test_patches_out_and_in(t):
     run(t, t.path("bo/poem.txt"), "frame;command:Undo the last change to files;frame", env=kept)
     t.check("the plain diff undone", read(t.path("bo/poem.txt")), POEM)
 
+
+
+def test_patches_sent_by_mail(t):
+    # Saved patches sent by mail, through a stand-in for git send-email
+    # (tests/fake-send-email.sh, in git's own place for it: nothing is ever
+    # sent): who they would go to is looked at first, all of them shown, and
+    # nothing goes without a yes.
+    setup(t)
+    fresh(t)
+    real = git(t, None, "--exec-path").strip()
+    os.makedirs(t.path("gitexec"))
+    for name in os.listdir(real):
+        if name != "git-send-email":
+            os.symlink(os.path.join(real, name), t.path("gitexec/" + name))
+    os.symlink(os.path.join(t.here, "fake-send-email.sh"), t.path("gitexec/git-send-email"))
+    log = t.path("mail.log")
+    t.env.update({"GIT_EXEC_PATH": t.path("gitexec"), "MAIL_LOG": log})
+    git(t, "ada", "config", "sendemail.smtpserver", "/bin/false")  # (were it git's own after all: a program that sends nothing)
+    t.check("(the stand-in is what git runs)", (git(t, "ada", "send-email", "--dry-run", "--to=x", "f").count("Dry-OK"), read(log)), (1, "--dry-run --to=x f\n"))
+    poem = t.path("ada/poem.txt")
+    for word in ("Two", "Four"):
+        t.write("ada/poem.txt", read(poem).replace(word.lower(), word.upper()))
+        git(t, "ada", "commit", "-q", "-am", word)
+    out = t.path("out")
+    files = [os.path.join(out, n) for n in ("0001-Two.patch", "0002-Four.patch")]
+    save = "frame;gitwait;command:Git: Save commits as patches\u2026;findwait;key:Down;key:Return;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait;frame" % out
+    to = ";text:list@example.invalid;key:Return;frame;text:cy@example.invalid;key:Return;gitwait;gitwait;frame"
+    words = "--confirm=never --8bit-encoding=UTF-8 --to=list@example.invalid --cc=cy@example.invalid " + " ".join(files)
+    asked = ["Send 2 mails?", "From: ada <ada@example.invalid>", "To: list@example.invalid", "Cc: cy@example.invalid, Rev One <rev@example.invalid>", "Bcc: hid@example.invalid",
+             "Through: smtp.example.invalid", "0001-Two.patch", "0002-Four.patch"]
+    t.write("mail.log", "")
+    got = [l for l in lines(t, save + ";answer:no;toastclick;gitwait;frame" + to + ";asked", poem) if l]
+    t.check("saved, then its button: everyone they go to shown first", got[-len(asked):], asked)
+    t.check("a no: only looked at", read(log).splitlines(), [words.replace(" /", " --dry-run /", 1)])
+    pick = "frame;gitwait;command:Git: Send patches by mail\u2026;findwait;key:cmd+a;text:%s/;findwait;key:Return;settle;gitwait;frame" % out
+    t.write("mail.log", "")
+    t.write("out/notes.txt", "not a patch\n")
+    got = lines(t, pick + to + ";gitwait;frame", poem)
+    t.check("a folder's, after a yes: sent", (got[-1:], read(log).splitlines()), (["blit: Sent 2 patches to list@example.invalid"], [words.replace(" /", " --dry-run /", 1), words]))
+    t.write("mail.log.half", "")
+    got = lines(t, pick + to + ";gitwait;frame", poem)
+    t.check("the server gone after the first: said", "blit: Only 1 of 2 patches went: The server hung up" in got, True)
+    git(t, "ada", "config", "sendemail.to", "team@example.invalid")
+    t.check("whom git's settings send to, to start with", lines(t, pick + ";findprompt;finddump", poem)[-2:], ["Send 2 patches to", "input [team@example.invalid] 0 :"])
+    os.makedirs(t.path("none"), exist_ok=True)
+    got = lines(t, pick.replace(out, t.path("none")), poem)
+    t.check("a folder with none: said", got[-1:], ['blit: No patches (*.patch) in %s: "Git: Save commits as patches\u2026" makes them' % t.path("none")])
+
+
+def test_remotes(t):
+    # A repository's remotes: a push with none asks for one and goes there;
+    # another added (its name offered), then listed, its address copied and
+    # changed, renamed and removed (asked first).
+    setup(t)
+    fresh(t)
+    poem, server = t.path("ada/poem.txt"), t.path("server.git")
+    git(t, "ada", "remote", "remove", "origin")
+    git(t, "ada", "commit", "-q", "--allow-empty", "-m", "More")
+    remotes = lambda: git(t, "ada", "remote", "-v").replace(t.dir, "DIR").splitlines()
+    got = lines(t, "frame;gitwait;command:Git: Push;gitwait;frame;finddump;key:Return;frame;text:%s;key:Return;gitwait;gitwait;gitwait;frame" % server, poem)
+    check(t, "a push with none: one asked for", got[0] if got else "", "input [origin] 0 :")
+    t.check("added, and pushed to", (remotes(), git(t, None, "--git-dir=" + server, "log", "-1", "--format=%s", "main").strip()),
+            (["origin\tDIR/server.git (fetch)", "origin\tDIR/server.git (push)"], "More"))
+    add = "frame;gitwait;command:Git: Add a remote\u2026;gitwait;frame;"
+    got = lines(t, add + "finddump;key:Return;frame;text:https://ada:s3cret@example.invalid/up.git;key:Return;gitwait;gitwait;frame", poem)
+    t.check("a second one: upstream offered, no password shown", [fix(l) for l in got], ["input [upstream] 0 :", "blit: Added the remote upstream: https://example.invalid/up.git"])
+    t.check("a name there already, and one git does not take: said", (lines(t, add + "key:cmd+a;text:origin;key:Return;frame", poem)[-1:], lines(t, add + "key:cmd+a;text:a b;key:Return;frame", poem)[-1:]),
+            (['blit: There is a remote origin already: "Git: Remotes\u2026" changes it'], ["blit: Not a name git takes for a remote: a b"]))
+    pick = "frame;gitwait;command:Git: Remotes\u2026;gitwait;frame;"
+    check(t, "listed", run(t, poem, pick + "finddump").replace(t.dir, "DIR"), "pick [] 3 : >origin  DIR/server.git upstream  https://example.invalid/up.git Add a remote\u2026")
+    up = pick + "key:Down;key:Return;frame;"
+    t.check("one with a password in its address: not shown to change it", fix(run(t, poem, up + "key:Down;key:Down;key:Return;frame;finddump")), "input [] 0 :")
+    lines(t, up + "key:Down;key:Down;key:Return;frame;text:%s;key:Return;gitwait;gitwait;frame" % server, poem)
+    got = lines(t, up + "key:Return;gitwait;gitwait;frame", poem)
+    t.check("its address changed, and fetched", (remotes()[2:3], "upstream/main" in git(t, "ada", "branch", "-r").split()), (["upstream\tDIR/server.git (fetch)"], True))
+    lines(t, up + "key:Up;key:Up;key:Return;frame;key:cmd+a;text:fork;key:Return;gitwait;gitwait;frame", poem)
+    t.check("renamed", [r.split("\t")[0] for r in remotes()], ["fork", "fork", "origin", "origin"])
+    gone = pick + "key:Return;frame;key:Up;key:Return;gitwait;gitwait;frame;asked"
+    got = lines(t, "answer:no;" + gone, poem)
+    t.check("removed: asked first", (len(remotes()), [l.replace(t.dir, "DIR") for l in got if l.startswith("Remove")]), (4, ["Remove the remote fork (DIR/server.git)?"]))
+    lines(t, gone, poem)
+    t.check("removed", [r.split("\t")[0] for r in remotes()], ["origin", "origin"])
 
 
 def test_a_session_of_two_repositories(t):

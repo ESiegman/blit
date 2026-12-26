@@ -10,10 +10,19 @@
 // first 514 slots, the colour glyphs the last row, and rows 9 to 14 can be
 // let go, one at a time (a quarter of six). Characters one cell wide each
 // take a slot, drawn by a font or as a box: either does here.
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "font.hpp"
@@ -102,7 +111,77 @@ static bool shares(const std::vector<u32>& a, const std::vector<u32>& b) {
 
 static bool distinct(const std::vector<u32>& a) { return std::set<u32>(a.begin(), a.end()).size() == a.size(); }
 
+#if BLIT_FONTCONFIG
+// A copy of a font of this system in the test's own fonts folder, its family
+// named `family` and nothing else; "" where it cannot be made. (Its file is
+// asked for in a process of its own: fontconfig lists the fonts at its first
+// use, and this one is to be among them.)
+static std::string renamed_font(std::u16string_view family) {
+    int to[2];
+    if (::pipe(to)) return {};
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        Font f;
+        const std::string path = open_font(f) ? f.path() : std::string();
+        ::_exit(::write(to[1], path.data(), path.size()) == static_cast<ssize_t>(path.size()) ? 0 : 1);
+    }
+    ::close(to[1]);
+    std::string from;
+    char buf[4096];
+    for (ssize_t n; (n = ::read(to[0], buf, sizeof buf)) > 0;) from.append(buf, static_cast<size_t>(n));
+    ::close(to[0]);
+    if (pid > 0) ::waitpid(pid, nullptr, 0);
+    std::ifstream in(from, std::ios::binary);
+    std::string font((std::istreambuf_iterator<char>(in)), {});
+    const auto be16 = [&font](size_t at) { return static_cast<u32>(static_cast<u8>(font[at]) << 8 | static_cast<u8>(font[at + 1])); };
+    if (font.size() < 12 || font.starts_with("ttcf")) return {};
+    // The new "name" table, at the file's end: Windows, Unicode, US English.
+    std::string table, texts;
+    const auto put16 = [](std::string& s, size_t v) { s += static_cast<char>(v >> 8 & 0xFF), s += static_cast<char>(v & 0xFF); };
+    const std::pair<u32, std::u16string_view> names[] = {{1, family}, {2, u"Regular"}, {4, family}, {6, u"BlitTest"}};
+    put16(table, 0), put16(table, std::size(names)), put16(table, 6 + 12 * std::size(names));
+    for (const auto& [id, text] : names) {
+        put16(table, 3), put16(table, 1), put16(table, 0x409), put16(table, id), put16(table, text.size() * 2), put16(table, texts.size());
+        for (const char16_t c : text) put16(texts, c);
+    }
+    table += texts;
+    font.resize((font.size() + 3) / 4 * 4);
+    bool found = false;
+    for (size_t t = 0, at = 12; t < be16(4) && at + 16 <= font.size(); ++t, at += 16) {
+        if (font.compare(at, 4, "name") != 0) continue;
+        std::string place;
+        put16(place, font.size() >> 16), put16(place, font.size() & 0xFFFF), put16(place, table.size() >> 16), put16(place, table.size() & 0xFFFF);
+        font.replace(at + 8, 8, place);
+        found = true;
+    }
+    const char* const home = std::getenv("HOME");
+    if (!found || !home) return {};
+    const std::string dir = std::string(home) + "/.fonts";
+    ::mkdir(dir.c_str(), 0755);
+    std::ofstream(dir + "/named.ttf", std::ios::binary) << font << table;
+    return dir + "/named.ttf";
+}
+#endif
+
 int main() {
+#if BLIT_FONTCONFIG
+    // A family named in letters outside ASCII alone is found by that name.
+    // (First: see renamed_font.)
+    if (const std::string made = renamed_font(u"\u7B49\u5E45"); !made.empty()) {
+        const auto file_of = [](const char* family) {
+            Font f;
+            FontSpec s;
+            s.px = 26, s.family = family;
+            std::string err, warnings;
+            return f.init(s, &err, &warnings) ? f.path() : err;
+        };
+        check("a family with no ASCII in its name is found", file_of("\xE7\xAD\x89\xE5\xB9\x85") == made);
+        check("another such name is not taken for it", file_of("\xE6\x98\x8E\xE6\x9C\x9D") != made);
+        std::remove(made.c_str());
+    } else {
+        std::printf("(no font could be renamed: finding one by such a name not tried)\n");
+    }
+#endif
     {
         // The oldest rows go; the glyphs of this frame keep their slots.
         Font f;
@@ -234,6 +313,43 @@ int main() {
             check("an underlined emoji: its picture", c.glyph(0x1F600, Font::kUnderline), plain);
             check("an emoji with a mark over it: its picture", c.mark(plain & 0x1FFF, 0x20E3, 1) & 0x1FFF, plain & 0x1FFF);
         }
+    }
+    {
+        // What blit draws itself (lines, blocks, braille, sextants, the
+        // powerline shapes) is the same slot in every style: none of it the
+        // bold or italic face's, which need not fill the cell.
+        Font f;
+        if (!open_font(f)) return 1;
+        for (const u32 style : {Font::kBold, Font::kItalic}) {
+            if (!f.has_style(style)) continue;
+            for (const u32 cp : {0x2500u, 0x259Fu, 0x2801u, 0x28FFu, 0xE0B0u, 0xE0B7u, 0x1FB00u, 0x1FB3Bu})
+                check(("U+" + std::to_string(cp) + " in style " + std::to_string(style)).c_str(), f.glyph(cp, style) & 0x1FFF, f.glyph(cp) & 0x1FFF);
+        }
+    }
+    {
+        // A zoomed split's font draws the notes made with the window's: an
+        // emoji and a pictograph whatever glyph() says beside their slots, a
+        // sequence's first, and a letter with its marks.
+        Font f, zoomed;
+        FontSpec s;
+        s.px = 26, s.cell_w26 = 16, s.cell_h26 = 31;
+        std::string err;
+        if (!f.init(s, &err)) return std::printf("FAIL: no font: %s\n", err.c_str()), 1;
+        if (!open_font(zoomed)) return 1;
+        const u32 low = Font::kWide - 1, ink = 5u << 20;
+        for (const u32 cp : {0x2764u, 0x2708u, 0x1F600u, 0x1F680u}) {
+            const std::string name = "U+" + std::to_string(cp);
+            const u32 g = f.glyph(cp), want = zoomed.glyph(cp) & 0x1FFF;
+            check((name + ": its glyph in the other font").c_str(), zoomed.translate(f, (g & low) | ink), want | ink);
+            if (g & Font::kWide) check((name + ": its right half").c_str(), zoomed.translate(f, ((g & low) + 1) | ink), (want + 1) | ink);
+        }
+        const u32 family[] = {0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467};
+        if (const u32 slot = f.sequence_glyph(family, 5)) check("a family: its first", zoomed.translate(f, slot), zoomed.glyph(0x1F468) & 0x1FFF);
+        const u32 once = f.mark(f.glyph('e') & 0x1FFF, 0x301, 0), twice = f.mark(once, 0x323, 0);
+        const u32 here = zoomed.mark(zoomed.glyph('e') & 0x1FFF, 0x301, 0);
+        check("a mark has a slot of its own", once != 'e' && twice != once);
+        check("a letter with a mark", zoomed.translate(f, once | ink), here | ink);
+        check("and with two", zoomed.translate(f, twice), zoomed.mark(here, 0x323, 0));
     }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("font: all passed\n");

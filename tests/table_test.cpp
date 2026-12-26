@@ -46,8 +46,10 @@ static std::string sorted(const std::string& csv, bool up) {
 int main() {
     // 64-bit numbers, one apart: the same double.
     const std::string ids = "id\n9007199254740993\n9007199254740992\n9007199254740994\n-9007199254740993\n-9007199254740992\n";
-    // Other encodings read as UTF-8: UTF-16 by its mark, Latin-1 where it is not UTF-8.
+    // Other encodings read as UTF-8: UTF-16 by its mark, Latin-1 where it is not UTF-8, Windows-1252 with a curly quote.
     {
+        const std::shared_ptr<CsvSource> curly = table("n\n\x93" "a\x94\n");
+        check("Windows-1252", curly ? curly->cell(0, 0) : "none", "\u201ca\u201d");
         const std::string text = "n,w\n1,caf\u00e9\n2,b\n";
         std::string le("\xFF\xFE", 2), be("\xFE\xFF", 2);
         for (const char c : std::string("n,w\n1,caf\xE9\n2,b\n")) le += c, le += '\0', be += '\0', be += c;
@@ -101,6 +103,13 @@ int main() {
     // (From an agent that says nothing of the infinities.)
     const std::string sent = table_stats_encode(s);
     check("an older agent's", table_stats_decode(std::string_view(sent).substr(0, sent.size() - 8), &there) ? std::to_string(there.infinite) : "not read", "0");
+
+    // An engine's CSV, whose separator is known: found from the first line, its headers would be cut at |.
+    const std::string piped = "Sales | draft | 2,n\na;b;c,1\n";
+    std::string why;
+    const auto told = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why, ','), found = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why);
+    check("told a comma", std::to_string(told->columns().size()) + " " + told->columns()[0].name + " " + told->cell(0, 0), "2 Sales | draft | 2 a;b;c");
+    check("not told: found", std::string(1, found->separator()), "|");
 
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("table rows: ok\n");

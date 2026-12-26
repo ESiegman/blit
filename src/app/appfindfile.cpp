@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -534,40 +535,28 @@ void FindFeature::files_replace() {
 
 // The files written, or not: the open ones changed, what was done kept and said.
 void FindFeature::files_replaced(const std::shared_ptr<Replacing>& w) {
-    if (!w->failed.empty()) {
-        say("Nothing replaced, as " + std::to_string(w->failed.size()) + (w->failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(w->failed));
-        return replacing_over();
-    }
-    // (A file opened in a tab meanwhile shows what is written.)
-    for (const FileStep& s : w->tx.steps) panels_.report_written(s.path, s.after);
-    FilesUndo undo{std::move(w->tx), {}, {}};
-    std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
-    for (const Replacing::File& file : w->tabs) {
-        Doc* d = docs_.find_doc(file.tab);
-        if (!d) {  // (closed meanwhile: changed as a file)
-            w->tx = FileTx{undo.tx.what, 0, {}};
-            if (w->take(file, w->pattern) && session_.files_do(w->tx, &w->failed))
-                for (FileStep& s : w->tx.steps) undo.tx.steps.push_back(std::move(s));
-            continue;
+    FilesChange c;
+    c.tx = std::move(w->tx), c.written = true;
+    c.failed = std::move(w->failed);
+    std::vector<std::string> missed;
+    if (c.failed.empty()) {
+        // (A file opened in a tab meanwhile shows what is written.)
+        for (const FileStep& s : c.tx.steps) panels_.report_written(s.path, s.after);
+        for (const Replacing::File& file : w->tabs) {
+            if (docs_.find_doc(file.tab)) {
+                c.tabs.push_back({file.tab, [w](Doc& d) { return Vim::replace_all(d.ed, w->pattern, w->with, w->rules, 0, d.ed.buf.size() + 1); }});
+                continue;
+            }
+            w->tx = FileTx{c.tx.what, 0, {}};  // (closed meanwhile: changed as a file)
+            if (w->take(file, w->pattern) && session_.files_do(w->tx, &w->failed)) std::ranges::move(w->tx.steps, std::back_inserter(c.tx.steps));
         }
-        const bool had_changes = d->ed.modified();
-        FilesUndo::Open o = files_open_before(*d);
-        const u64 n = Vim::replace_all(d->ed, w->pattern, w->with, w->rules, 0, d->ed.buf.size() + 1);
-        if (Pane* where = layout_.tab_split(file.tab)) layout_.split_stale(where);
-        if (!n) continue;
-        (had_changes ? dirty : clean).push_back(d->id);
-        files_open_after(o, *d, !had_changes);
-        undo.open.push_back(std::move(o));
-        w->hits += n;
-        ++w->changed;
+        missed = std::move(w->failed);
     }
-    std::string besides = session_.save_changed(clean, dirty);
-    if (!w->failed.empty()) besides += "; not in " + session_.files_said(w->failed);
-    for (FilesUndo::Open& o : undo.open)
-        if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
-    session_.files_undo_keep(std::move(undo));
+    if (!session_.files_apply(c)) return say("Nothing replaced, " + c.why), replacing_over();
     if (workspace_.config().modal) docs_.vim_attach();
-    say("Replaced " + std::to_string(w->hits) + (w->hits == 1 ? " hit in " : " hits in ") + std::to_string(w->changed) + (w->changed == 1 ? " file" : " files") + besides);
+    const u64 hits = w->hits + c.places, files = w->changed + c.files;
+    say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(files) + (files == 1 ? " file" : " files") + c.unsaved +
+        (missed.empty() ? "" : "; not in " + session_.files_said(missed)));
     replacing_over();
 }
 
@@ -643,7 +632,10 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
     if (open && !input_.find_current(2000)) return *what = "Still searching: show the hits when it has finished", false;  // (not those of what was typed before)
     const std::shared_ptr<const FindResults> some = open ? f.marked_hits() : nullptr;  // (those marked alone)
     const std::shared_ptr<const FindResults> r = some ? some : open ? f.shown : f.last;
-    if (!r || !r->index || r->hits.empty()) return false;
+    if (!r || !r->index || r->hits.empty()) {
+        if (const std::string said = r ? f.too_big_said(*r) : std::string(); !said.empty()) *what = "Nothing found to show: " + said;
+        return false;
+    }
     const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
     const bool replacing = open ? f.replacing : f.last_replacing;
     *what = "Search: " + (open ? f.typed : f.last_text);
@@ -661,6 +653,7 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
         out->push_back(std::move(x));
     }
     if (open) input_.find_close(false);
+    replace->passed_over = f.too_big_said(*r);
     return true;
 }
 

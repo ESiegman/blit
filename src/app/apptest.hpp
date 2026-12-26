@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -138,7 +139,7 @@ private:
     void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
     void each(std::vector<size_t> which, std::function<void()> done);  // (done: with what each ran, until it returns)
     void each_next();
-    void take_hypothesis(const std::string& jsonl);
+    void take_hypothesis(std::vector<struct HypoStats> stats);
     void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     std::vector<size_t> at_cursor();
     i64 unlisted_at_cursor();
@@ -151,7 +152,12 @@ private:
     std::vector<size_t> meant(bool in_tab);
     i64 property_meant(bool in_tab);  // (the test whose failing case is meant; -1: none, and said)
     static bool plugins_write(const std::string& dir);
-    bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
+    void junit_read(const std::string& path, bool say, i64 was = -1);  // a JUnit report's results, unless it is as it was then (its change time)
+    void junit_take(const std::string& path, const std::string& xml, bool read, i64 when, bool say);
+    // The same for a run asked for before it could start: its tests by their keys, how many times.
+    void run_keys(const std::vector<std::string>& keys, u32 repeat, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay);
+    void task_next();  // (the next of the Build tab's test tasks asked for)
+    std::optional<std::string> task_dir(const std::string& key, const std::vector<std::string>& dirs);
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
     void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
     BufferAccess& docs_;

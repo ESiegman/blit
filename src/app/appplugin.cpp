@@ -1557,13 +1557,14 @@ void PluginsFeature::context_layout(int w, int h, FrameDesc& fd) {
     frame_.float_menu(p);
 }
 
-std::string PluginsFeature::context_dump() const {
+std::string PluginsFeature::context_dump(bool keys) const {
     if (!context_) return "no menu";
     std::string out = "menu " + context_->where + ":";
     for (size_t i = 0; i < context_->items.size(); ++i) {
         const ContextItem& it = context_->items[i];
         out += std::string(i ? " |" : "") + " " + (it.label.empty() ? std::string("-") : (i == context_->sel ? ">" : "") + it.label);
         if (context_->saying && i < context_->why.size() && !it.label.empty()) out += " (" + context_->why[i] + ")";
+        if (keys && !it.keys.empty()) out += " (" + it.keys + ")";
     }
     return out;
 }

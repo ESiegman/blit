@@ -387,7 +387,7 @@ bool Lane::decode(std::string_view* in) {
     l.count_ = count, l.last_t_ = last;
     l.times_.assign(reinterpret_cast<const u8*>(in->data()), reinterpret_cast<const u8*>(in->data()) + n);
     in->remove_prefix(static_cast<size_t>(n));
-    if (!take_u64(in, &n) || n > in->size() / 16 || n != (count + kBlock - 1) / kBlock) return false;
+    if (!take_u64(in, &n) || n > in->size() / 16 || n != count / kBlock + (count % kBlock != 0)) return false;
     l.blocks_.resize(static_cast<size_t>(n));
     for (Block& b : l.blocks_) take_u64(in, &b.t0), take_u64(in, &b.at);
     if (!take_words(in, &l.bits_) || !take_words(in, &l.xz_) || (nine && !take_words(in, &l.ext_))) return false;

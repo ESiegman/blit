@@ -119,6 +119,9 @@ def test_replacing_in_vendored(t):
     got = run(t, files + "key:cmd+Return;key:Return;settle;vimdump")
     t.check("in files: nothing is, and why", got.split(" | ")[1::2], ["Nothing replaced, as 1 file cannot be changed: third_party/lib/d.cpp (vendored, read only)", "int count = 2;"])
     t.check("nor in the others", [line(w + "/src/a.cpp", 1), line(f, 1)], ["int count = 0;", "int count = 2;"])
+    edit = "open:%s;lua:local ok, why = blit.fs.edit({[%r] = 'x\\n'}) print(why)" % (f, f)
+    t.check("nor by a plugin's edit", run(t, edit), "blit: nothing changed, as 1 file cannot be changed: d.cpp (vendored, read only)")
+    t.check("which leaves its text", run(t, edit + ";vimdump").split(" | ")[-1], "int count = 2;")
     look = "key:alt+Return;settle;key:Escape;vimdump"
     t.check("nor shown as if it could be", run(t, files + look).split(" | ")[1], "Not shown, as 1 file cannot be changed: third_party/lib/d.cpp (vendored, read only)")
     got = run(t, "open:%s/src/a.cpp;key:cmd+shift+H;key:alt+G;text:*.hpp a.cpp;key:Tab;text:count;key:Tab;text:total;findwait;key:alt+Return;settle;dump" % w)

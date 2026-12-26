@@ -14,6 +14,7 @@ their text as it is written.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -168,6 +169,24 @@ def test_a_section_among_many_pages(t):
     t.check("its section", lines(t.once("librarywait;librarydump:name:RCC_CFGR"), "library ")[-1].split(" | ")[0], "BIG p261")
 
 
+def test_a_long_document_read(t):
+    # A long document's text is read some pages at a time, each once, so
+    # that a page wanted meanwhile is not kept waiting for all of it.
+    # (Linux: poppler's pdftotext, its runs written down.)
+    if sys.platform == "darwin":
+        t.skip("PDFKit reads a page at a time there")
+    d = setup(t)
+    pdf(os.path.join(d, "LONG.pdf"), [["Page word%d" % k] for k in range(1, 201)])
+    t.write("bin/pdftotext", "#!/bin/sh\necho \"$@\" >>%s\nexec %s \"$@\"\n" % (t.path("runs"), shutil.which("pdftotext")), 0o755)
+    got = lines(t.once("librarywait;librarydump:docs;librarydump:find:word137;librarydump:find:word200", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}), "library ")
+    t.check("all of it read", ("LONG 200" in got[0], [re.findall(r"(\S+ p\d+):", g) for g in got[1:3]]), (True, [["LONG p137"], ["LONG p200"]]))
+    with open(t.path("runs")) as f:
+        runs = [(int(a), int(b)) for a, b in re.findall(r"-f (\d+) -l (\d+)", f.read())]
+    # (The other two documents are shorter than a run.)
+    long = [r for r in runs if r[1] > 4 or r == (1, 16)]
+    t.check("in runs, one after another", (len(long) > 2, long[0][0], long[-1][1], all(a[1] + 1 == b[0] for a, b in zip(long, long[1:]))), (True, 1, 200, True))
+
+
 def test_finding_in_a_pdf(t):
     # Find in a PDF: any letter's case is the same (not A to Z's alone), and
     # a whole word is one beside a dash or a curly quote (WinAnsi's 0x97,
@@ -225,11 +244,14 @@ def test_search_and_k(t):
     # that is its section (not the register map, nor the datasheet that
     # names it), the name found there; RCC->AHB1ENR: RCC_AHB1ENR's.
     d = setup(t)
-    out = t.once("librarywait;command:Search the document library…;text:apb1 clock;frame;finddump;key:Return;frame;pdfwait;frame;pdfdump")
+    out = t.once("librarywait;command:Search the document library…;text:apb1 clock;librarywait;frame;finddump;key:Return;frame;pdfwait;frame;pdfdump")
     rows = [l for l in out if l.startswith("pick ") or l.startswith("rows ") or "p. " in l]
     t.check("its rows: the pages found", any("RM0090_rev19 p. 4" in l for l in out), True)
     pdfs = [l for l in out if l.startswith("RM0090_rev19.pdf: ")]
     t.check("chosen: that page, its longest word found there", re.sub(r", zoom.*?, find (\S+): .*?(\*p\d+)@.*", r", find \1 \2", pdfs[-1]) if pdfs else out, 'RM0090_rev19.pdf: ready, 4 pages, page 4, find "clock" *p4')
+    out = t.once("librarywait;command:Search the document library…;librarywait;frame;finddump;text:usart2;key:BackSpace;text:2;librarywait;frame;finddump;key:ctrl+U;librarywait;frame;finddump")
+    dumps = [l for l in out if l.startswith("pick ")]
+    t.check("nothing typed: its documents; the rows are the last question's, however fast it was typed", [("DS8626   2 pages" in l, "RM0090_rev19 p. 4" in l) for l in dumps], [(True, False), (False, True), (True, False)])
     src = t.write("main.c", "void on(void) {\n    RCC->AHB1ENR |= 1;\n    x = RCC_APB1ENR;\n    y = NOT_IN_IT;\n}\n")
     out = t.once("librarywait;vim:2G12|K;frame;pdfwait;frame;pdfdump;librarydump:name:AHB1ENR", src)
     pdfs = [l for l in out if l.startswith("RM0090_rev19.pdf: ")]

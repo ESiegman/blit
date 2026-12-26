@@ -10,6 +10,7 @@
 
 #include "diagram.hpp"
 #include "diagrampage.hpp"
+#include "mdtext.hpp"
 #include "memmap.hpp"
 
 namespace blit {
@@ -285,10 +286,6 @@ DiagramPage memmap_page(const MemMap& m, const std::string& source, const std::s
     const MemPlan plan = memmap_plan(m);
     const std::vector<MemBox> boxes = boxes_of(m, plan);
     std::string rows, places;
-    auto cell = [](std::string s) {
-        for (size_t at = s.find('|'); at != std::string::npos; at = s.find('|', at + 2)) s.insert(at, "\\");
-        return s;
-    };
     for (size_t k = 0; k < boxes.size(); ++k) {
         const MemBox& b = boxes[k];
         DiagramNode n;
@@ -296,9 +293,9 @@ DiagramPage memmap_page(const MemMap& m, const std::string& source, const std::s
         n.about = b.name + (b.more.empty() ? "" : " (" + b.more + ")") + " \xC2\xB7 " + from_to(b.span) + " \xC2\xB7 " + b.size;
         const MemItem* it = b.item >= 0 ? &m.items[static_cast<size_t>(b.item)] : nullptr;
         if (it && !path.empty()) n.file = path, n.line = it->line;
-        const std::string link = it && !path.empty() ? "[" + cell(b.name) + "](" + path + "#L" + std::to_string(it->line) + ")" : cell(b.name);
-        if (b.look == MemBox::kRegion || b.look == MemBox::kDevice) rows += "| " + link + " | " + from_to(b.span) + " | " + b.size + " | " + cell(it->attrs) + " | " + cell(it->note) + " |\n";
-        else places += "| " + (b.look == MemBox::kGap ? std::string("(no region)") : b.look == MemBox::kBad && b.span.kind == MemSpan::kOverlap && it && it->kind != MemItem::kSection ? std::string("(regions)") : cell(m.items[static_cast<size_t>(plan.regions[b.region].item)].name)) + " | " + link + " | " + from_to(b.span) + " | " + b.size + " | " + cell(b.more) + " |\n";
+        const std::string link = it && !path.empty() ? md_line_link(md_escape(b.name), path, it->line) : md_escape(b.name);
+        if (b.look == MemBox::kRegion || b.look == MemBox::kDevice) rows += "| " + link + " | " + from_to(b.span) + " | " + b.size + " | " + md_escape(it->attrs) + " | " + md_escape(it->note) + " |\n";
+        else places += "| " + (b.look == MemBox::kGap ? std::string("(no region)") : b.look == MemBox::kBad && b.span.kind == MemSpan::kOverlap && it && it->kind != MemItem::kSection ? std::string("(regions)") : md_escape(m.items[static_cast<size_t>(plan.regions[b.region].item)].name)) + " | " + link + " | " + from_to(b.span) + " | " + b.size + " | " + md_escape(b.more) + " |\n";
         p.nodes.push_back(std::move(n));
     }
     p.details = "## Regions\n\n| Name | Addresses | Used | | |\n|---|---|---|---|---|\n" + rows + "\n## What is in them\n\n| Region | Name | Addresses | Size | |\n|---|---|---|---|---|\n" + places;

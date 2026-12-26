@@ -307,7 +307,7 @@ void by_the_compilers() {
         g.notes.push_back("sim.cpp:3: memcpy() takes it as bytes");
         const std::string page = layout_page(p.s, p.all, p.code.loops, g);
         for (const char* row : {
-                 "# Data layout: Particle\n\n[a dir/particle.hpp:5](/p/a%20dir/particle.hpp#L5): 64 bytes, 7 bytes of them padding.",
+                 "# Data layout: Particle\n\n[a dir/particle.hpp:5](</p/a dir/particle.hpp#L5>): 64 bytes, 7 bytes of them padding.",
                  "**An array for each field** brings in the fewest cache lines: 2.4 times fewer than now, over all its loops.",
                  "| Loop | Now | Used first | Used apart | Arrays |",
                  "| [step():12](sim.cpp#L12) | 1,000 | 1,000 | 625 | **375** |",

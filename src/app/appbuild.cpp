@@ -458,6 +458,7 @@ bool App::build_waiting() const { return buildui_ && buildui_->builds.build_wait
 const BuildTask* App::run_config() const { return buildui_ ? buildui_->builds.run_config() : nullptr; }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
 bool App::build_chosen_auto() const { return !buildui_ || buildui_->builds.build_chosen_auto(); }
+std::string App::build_program_seen() { return buildui_ ? buildui_->builds.build_program_seen() : std::string(); }
 std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
 const RunEnvironment* App::run_environment() const { return buildui_ ? buildui_->builds.run_environment() : nullptr; }

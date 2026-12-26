@@ -299,7 +299,7 @@ void DevicetreeFeature::problems() {
 }
 
 void DevicetreeFeature::schematic(const std::string& sch) {
-    kicad_.design(sch, false, [this, sch](const KicadDesign& d, bool, const std::string&) {
+    kicad_.design(sch, false, [this, sch](const KicadDesign& d, const KicadDrawn&) {
         Ui& ui = *ui_;
         if (ui.sch != sch || !ui.tree.ok) return;
         ui.design = std::make_shared<const KicadDesign>(d);

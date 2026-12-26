@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "boardsketch.hpp"
+#include "mdtext.hpp"
 
 namespace blit {
 
@@ -33,7 +34,12 @@ std::vector<const Sx*> Sx::all(std::string_view key) const {
 std::string Sx::str(size_t i) const { return i < list.size() && !list[i].is_list ? list[i].atom : std::string(); }
 double Sx::num(size_t i) const { return std::strtod(str(i).c_str(), nullptr); }
 
+// (What is nested deeper than any board or netlist is left out: a list's end
+// is found by calls as deep as it is nested.)
+constexpr size_t kSxDeepest = 256;
+
 Sx sx_parse(std::string_view t) {
+    size_t left_out = 0;  // (the lists open past the deepest)
     std::vector<Sx> stack(1);
     stack[0].is_list = true;
     u32 line = 1;
@@ -44,7 +50,11 @@ Sx sx_parse(std::string_view t) {
             ++i;
             continue;
         }
-        if (c == '(') {
+        if (c == '(' && (left_out || stack.size() > kSxDeepest)) {
+            ++left_out, ++i;
+        } else if (c == ')' && left_out) {
+            --left_out, ++i;
+        } else if (c == '(') {
             Sx l;
             l.is_list = true, l.line = line;
             stack.push_back(std::move(l));
@@ -75,7 +85,7 @@ Sx sx_parse(std::string_view t) {
                 while (i < t.size() && t[i] != '(' && t[i] != ')' && t[i] != ' ' && t[i] != '\t' && t[i] != '\n' && t[i] != '\r' && t[i] != '"') ++i;
                 a.atom = std::string(t.substr(s, i - s));
             }
-            stack.back().list.push_back(std::move(a));
+            if (!left_out) stack.back().list.push_back(std::move(a));
         }
     }
     while (stack.size() > 1) {  // (an unclosed list: closed here)
@@ -726,10 +736,7 @@ std::string kicad_check_markdown(const KicadIocCheck& c, const std::string& sche
     md += "The MCU is " + c.mcu + " (" + c.value + "). " + std::to_string(c.pins.size()) + (c.pins.size() == 1 ? " pin is" : " pins are") + " assigned in the .ioc or wired in the schematic: ";
     md += warn == 0 && note == 0 ? "they agree.\n\n" : std::to_string(warn) + (warn == 1 ? " disagrees" : " disagree") + (note ? ", " + std::to_string(note) + " to look at" : std::string()) + ".\n\n";
     md += "| Pin | Number | The .ioc | Schematic net | Connected to | Check |\n|---|---:|---|---|---|---|\n";
-    auto cell = [](std::string s) {
-        for (size_t i = 0; (i = s.find('|', i)) != std::string::npos; i += 2) s.replace(i, 1, "\\|");
-        return s.empty() ? std::string("\xE2\x80\x94") : s;
-    };
+    auto cell = [](const std::string& s) { return s.empty() ? std::string("\xE2\x80\x94") : md_escape(s); };
     for (const KicadPinCheck& p : c.pins) {
         std::string to;
         for (const std::string& t : p.to) to += (to.empty() ? "" : ", ") + t;

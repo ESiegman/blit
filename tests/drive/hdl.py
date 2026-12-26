@@ -869,6 +869,18 @@ def test_timing(t):
     t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and re.search(r"\| 6:\d+ \|", got[-1]) is not None, True)
     got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
     t.check("F8 with none failing: said", "No path fails timing" in got, True)
+    # A build of make's in build/ after a Vivado project's: the newer report, though the older is the summary.
+    os.makedirs(p + "/build")
+    os.makedirs(p + "/v.runs/impl_1")
+    shutil.copy(p + "/timing.rpt", p + "/v.runs/impl_1/top_timing_summary_routed.rpt")
+    shutil.copy(p + "/failing.rpt", p + "/build/timing.rpt")
+    newest = "workdir:%s;frame;command:Show the timing paths;frame;timingdump" % p
+    os.utime(p + "/v.runs/impl_1/top_timing_summary_routed.rpt", (1.7e9, 1.7e9))
+    t.check("the last build's report, not an older summary", "Timing: timing.rpt | " in run(t, newest, p + "/blink.v", cwd=p), True)
+    os.utime(p + "/v.runs/impl_1/top_timing_summary_routed.rpt", (1.9e9, 1.9e9))
+    t.check("the summary where it is the newer", "Timing: top_timing_summary_routed.rpt | " in run(t, newest, p + "/blink.v", cwd=p), True)
+    os.utime(p + "/build/timing.rpt", (1.9e9 + 20, 1.9e9 + 20))
+    t.check("the summary of two written by one build", "Timing: top_timing_summary_routed.rpt | " in run(t, newest, p + "/blink.v", cwd=p), True)
     if shutil.which("yosys"):
         got = run(t, show + "vim:3G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
         t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)

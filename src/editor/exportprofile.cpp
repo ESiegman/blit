@@ -10,6 +10,7 @@
 #include "json.hpp"
 #include "markdown.hpp"
 #include "mdparse.hpp"
+#include "mdtext.hpp"
 #include "noteoutput.hpp"
 #include "strutil.hpp"
 #include "yaml.hpp"
@@ -522,16 +523,6 @@ std::vector<Heading> headings_of(std::string_view text) {
     return out;
 }
 
-// Text that Markdown is to show as it is.
-std::string escaped(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\`*_[]<>$|~=#&!@^").contains(c)) out += '\\';
-        out += c;
-    }
-    return out;
-}
-
 }  // namespace
 
 std::vector<std::string> export_headings(std::string_view text) {
@@ -574,7 +565,7 @@ std::string export_in_template(std::string_view text, std::string_view from, std
         for (size_t k = before; k < all.size(); ++k) least = std::min(least, all[k].level);
         std::string list;
         for (size_t k = before; k < all.size(); ++k)
-            if (all[k].level < least + 3) list += std::string(static_cast<size_t>(all[k].level - least) * 4, ' ') + "- [" + escaped(all[k].title) + "](#" + all[k].name + ")\n";
+            if (all[k].level < least + 3) list += std::string(static_cast<size_t>(all[k].level - least) * 4, ' ') + "- [" + md_escape(all[k].title) + "](#" + all[k].name + ")\n";
         values["contents"] = list;
     }
     return std::string(text.substr(0, body)) + (body ? "\n" : "") + export_fill(shape, values, unknown);

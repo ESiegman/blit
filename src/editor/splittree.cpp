@@ -78,7 +78,7 @@ void SplitRoom::place(SplitNode& n, int x0, int y0, int x1, int y1) const {
     if (fa >= 0 && fb >= 0) at = std::clamp(want, some, size - some);
     else if (la + lb <= size) at = std::clamp(want, la, size - lb);
     else at = std::clamp(fa >= 0 ? size - some : fb >= 0 ? some : static_cast<int>(static_cast<double>(size) * la / (la + lb)), some, size - some);  // (no room for all of it: as much as there is)
-    if ((fa >= 0 || fb >= 0) && at == want && size > 0) n.share = static_cast<float>(at) / static_cast<float>(size);
+    if ((fa >= 0 || fb >= 0) && size > 0) n.share = static_cast<float>(at) / static_cast<float>(size);
     if (across) {
         place(*n.a, x0, y0, from + at, y1);
         place(*n.b, from + at, y0, x1, y1);

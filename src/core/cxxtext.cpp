@@ -180,6 +180,18 @@ std::string short_type_names(std::string_view text) {
     return shorten(s);
 }
 
+std::string short_symbol_name(std::string_view name) { return short_type_names(without_abi_tags(name)); }
+
+std::string without_abi_tags(std::string_view name) {
+    std::string s(name);
+    for (size_t at = 0; (at = s.find("[abi:", at)) != std::string::npos;) {
+        const size_t end = s.find(']', at);
+        if (end == std::string::npos) break;
+        s.erase(at, end + 1 - at);
+    }
+    return s;
+}
+
 bool instantiation_note(std::string_view m) {
     return m.find("required from") != std::string_view::npos || m.starts_with("In instantiation of") || m.starts_with("in instantiation of") ||
            m.starts_with("In substitution of") || m.find("required by substitution") != std::string_view::npos || m.ends_with("requested here") ||

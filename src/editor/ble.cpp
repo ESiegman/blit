@@ -8,6 +8,19 @@
 
 namespace blit {
 
+namespace {
+
+// A text of the helper's on one line: what a device names itself, and an
+// error's words, can have line breaks and other control characters in them.
+std::string words(const json::Value& v) {
+    std::string s(v.str());
+    for (char& c : s)
+        if (static_cast<u8>(c) < 0x20 || c == 0x7f) c = ' ';
+    return s;
+}
+
+}  // namespace
+
 BleScan ble_scan_read(std::string_view out) {
     BleScan scan;
     for (size_t at = 0; at < out.size();) {
@@ -17,11 +30,11 @@ BleScan ble_scan_read(std::string_view out) {
         if (doc.parse(std::string(out.substr(at, nl - at)))) {
             const json::Value v = doc.root();
             if (v["device"].is_string()) {
-                BleDevice d{std::string(v["device"].str()), std::string(v["name"].str()), {}, v["rssi"].integer()};
-                for (const json::Value s : v["services"]) d.services += (d.services.empty() ? "" : ", ") + std::string(s.str()).substr(0, 8);
+                BleDevice d{words(v["device"]), words(v["name"]), {}, v["rssi"].integer()};
+                for (const json::Value s : v["services"]) d.services += (d.services.empty() ? "" : ", ") + words(s).substr(0, 8);
                 scan.devices.push_back(std::move(d));
             } else if (v["error"].is_string()) {
-                scan.error = v["error"].str();
+                scan.error = words(v["error"]);
             }
         }
         at = nl + 1;
@@ -45,18 +58,18 @@ std::string ble_take(BleLink* link, std::string_view line) {
         if (v["mtu"].integer()) u.state += ", MTU " + std::to_string(v["mtu"].integer());
         u.chars.clear(), u.services.clear();
         for (const json::Value s : v["services"]) {
-            u.services.emplace_back(s["uuid"].str(), s["description"].str());
+            u.services.emplace_back(words(s["uuid"]), words(s["description"]));
             for (const json::Value c : s["chars"]) {
                 BleChar ch;
-                ch.service = s["uuid"].str(), ch.uuid = c["uuid"].str(), ch.desc = c["description"].str(), ch.handle = c["handle"].integer();
+                ch.service = words(s["uuid"]), ch.uuid = words(c["uuid"]), ch.desc = words(c["description"]), ch.handle = c["handle"].integer();
                 // (What a write takes: as BlueZ or macOS says, else as the connection's MTU leaves.)
                 ch.room = static_cast<size_t>(std::clamp<i64>(std::max<i64>(c["room"].integer(), v["mtu"].integer() - 3), 20, 512));
-                for (const json::Value p : c["properties"]) ch.props.emplace_back(p.str());
+                for (const json::Value p : c["properties"]) ch.props.push_back(words(p));
                 u.chars.push_back(std::move(ch));
             }
         }
     } else if (v["read"].is_number() || v["value"].is_number()) {
-        if (BleChar* c = u.find(v["read"].is_number() ? v["read"].integer() : v["value"].integer())) c->value = v["hex"].str(), c->error.clear(), ++c->changes;
+        if (BleChar* c = u.find(v["read"].is_number() ? v["read"].integer() : v["value"].integer())) c->value = words(v["hex"]), c->error.clear(), ++c->changes;
     } else if (v["wrote"].is_number()) {
         if (BleChar* c = u.find(v["wrote"].integer())) {
             c->error.clear();
@@ -67,8 +80,8 @@ std::string ble_take(BleLink* link, std::string_view line) {
     } else if (v["disconnected"].boolean()) {
         u.state = "disconnected";
     } else if (v["error"].is_string()) {
-        if (BleChar* c = v["handle"].is_number() ? u.find(v["handle"].integer()) : nullptr) c->error = v["error"].str();
-        else u.state = "failed: " + std::string(v["error"].str());
+        if (BleChar* c = v["handle"].is_number() ? u.find(v["handle"].integer()) : nullptr) c->error = words(v["error"]);
+        else u.state = "failed: " + words(v["error"]);
     }
     return {};
 }
@@ -88,9 +101,9 @@ std::string ble_printable(const std::string& hex) {
     return out;
 }
 
-std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device) {
+std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device, const BleLink& known) {
     const std::string blit = "blit";
-    BleLink link;
+    BleLink link = known;
     auto name = [&](i64 h) -> std::string {
         if (const BleChar* c = link.find(h)) {
             if (!c->desc.empty() && c->desc != "Unknown") return c->desc;
@@ -144,7 +157,7 @@ std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const s
             m.arrow = kSeqNote, m.from = blit, m.to = device, m.text = "disconnected";
         } else if (v["error"].is_string()) {
             m.arrow = kSeqNote, m.from = blit, m.to = device;
-            m.text = (v["handle"].is_number() ? name(v["handle"].integer()) + ": " : std::string()) + "error: " + std::string(v["error"].str());
+            m.text = (v["handle"].is_number() ? name(v["handle"].integer()) + ": " : std::string()) + "error: " + words(v["error"]);
         } else {
             continue;
         }

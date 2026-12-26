@@ -10,6 +10,7 @@
 #include "amount.hpp"
 #include "compat.hpp"
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "profile.hpp"
 #include "strutil.hpp"
 
@@ -47,33 +48,10 @@ bool parsed(std::string_view text, std::string_view kind, json::Doc* doc) {
 
 std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
-// Text in a table's cell or a sentence, its marks not Markdown's.
-std::string plain(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::string_view("\\`*_[]<>|#").find(c) != std::string_view::npos) out += '\\';
-        out += c == '\n' ? ' ' : c;
-    }
-    return out;
-}
-
-std::string code(std::string_view s) {
-    std::string out = "`";
-    for (const char c : s) out += c == '`' ? '\'' : c == '|' ? '/' : c == '\n' ? ' ' : c;  // (a table's bar would end its cell)
-    return out + "`";
-}
-
 std::string link(std::string_view file, u32 line, std::string_view prefix) {
     if (file.empty()) return "";
     std::string to = std::string(prefix) + std::string(file);
-    std::string url;
-    for (const char c : to) {
-        if (c == ' ') url += "%20";
-        else if (c == '(') url += "%28";
-        else if (c == ')') url += "%29";
-        else url += c;
-    }
-    return std::format("[{}:{}]({}#L{})", plain(leaf(file)), line, url, line);
+    return md_file_link(leaf(file), to, line);
 }
 
 std::string seconds(double ns) { return ns > 0 ? time_text(ns) : "\xE2\x80\x93"; }
@@ -125,7 +103,7 @@ Waits all_waits(const json::Value& root) {
 // What the Python run was: "Python 3.14.6, built to run without the
 // interpreter lock (free-threaded), which loading numpy turned on".
 std::string which_python(const json::Value& root) {
-    std::string s = "Python " + plain(root["python"].str());
+    std::string s = "Python " + md_escape(root["python"].str());
     if (!root["free"].boolean()) return s;
     s += ", free-threaded";
     if (!root["gil_end"].boolean(true)) return s + ", its interpreter lock off";
@@ -212,7 +190,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
     const std::vector<Place> at = places(root["frames"]);
     const bool lock_there = root["gil_end"].boolean(true) || root["gil_start"].boolean(true);
     const Waits all = all_waits(root);
-    std::string md = "# What " + plain(program) + "'s threads waited for\n\n";
+    std::string md = "# What " + md_escape(program) + "'s threads waited for\n\n";
     md += which_python(root) + ", " + time_text(root["seconds"].number() * 1e9) + " with " + many(static_cast<i64>(root["threads"].size()), "thread") + ".\n\n";
     if (!lock_there) md += "**No thread waits for the interpreter lock here: this Python runs without it.**\n\n";
     else if (all.gil * 50 < all.run) md += "**Its threads hardly waited for the interpreter lock** (" + seconds(all.gil) + " in all).\n\n";
@@ -225,7 +203,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
     for (const json::Value t : root["threads"]) {
         const Waits w = waits_of(t);
         const auto cell = [&](double ns) { return seconds(ns) + (ns * 200 > w.all() ? std::format(" ({:.0f}%)", percent(ns, w.all())) : std::string()); };
-        rows.emplace_back(w.gil + w.run, "| " + plain(t["name"].str()) + " | " + cell(w.run) + " | " + cell(w.gil) + " | " + cell(w.lock) + " | " + cell(w.core) + " | " + cell(w.call) + " |\n");
+        rows.emplace_back(w.gil + w.run, "| " + md_escape(t["name"].str()) + " | " + cell(w.run) + " | " + cell(w.gil) + " | " + cell(w.lock) + " | " + cell(w.core) + " | " + cell(w.call) + " |\n");
     }
     std::ranges::stable_sort(rows, [](const auto& a, const auto& b) { return a.first > b.first; });
     constexpr size_t kMost = 40;
@@ -265,7 +243,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
         std::vector<std::pair<double, std::string>> found;
         for (const auto& [k, w] : where)
             if (k.first == gil && w.first >= 1e6)
-                found.emplace_back(w.first, "- " + seconds(w.first) + " in " + code(at[k.second].name) + " " + link(at[k.second].file, at[k.second].line, prefix) +
+                found.emplace_back(w.first, "- " + seconds(w.first) + " in " + md_code_cell(at[k.second].name) + " " + link(at[k.second].file, at[k.second].line, prefix) +
                                                 (w.second.size() > 1 ? ", " + many(static_cast<i64>(w.second.size()), "thread") : std::string()) + "\n");
         if (found.empty()) return;
         std::ranges::stable_sort(found, [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -284,7 +262,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
             const double share = percent(h.at(1).number(), held);
             if (i < 0 || static_cast<size_t>(i) >= at.size() || share < 1 || ++shown > 10) continue;
             const Place& a = at[static_cast<size_t>(i)];
-            md += std::format("- {:.0f}%: ", share) + code(a.name) + " " + link(a.file, a.line, prefix) + "\n";
+            md += std::format("- {:.0f}%: ", share) + md_code_cell(a.name) + " " + link(a.file, a.line, prefix) + "\n";
         }
         md += "\n";
     }
@@ -296,7 +274,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
     const bool free = root["free"].boolean();
     std::string turned, undeclared, stable, ready;
     for (const json::Value m : root["modules"]) {
-        const std::string name = code(m["name"].str()) + (m["package"].str().empty() ? std::string() : " (" + plain(m["package"].str()) + (m["version"].str().empty() ? "" : " " + plain(m["version"].str())) + ")");
+        const std::string name = md_code_cell(m["name"].str()) + (m["package"].str().empty() ? std::string() : " (" + md_escape(m["package"].str()) + (m["version"].str().empty() ? "" : " " + md_escape(m["version"].str())) + ")");
         if (const json::Value by = m["turned"]; by.is_array()) turned += "- " + name + " turned the lock on" + (by.at(0).str().empty() ? std::string() : ", imported at " + link(by.at(0).str(), static_cast<u32>(by.at(1).integer()), prefix)) + "\n";
         else if (m["abi3"].boolean() && !free) stable += "- " + name + ": built for Python's stable ABI, which a free-threaded Python before 3.15 cannot load\n";
         else if (m["says"].type() == json::Type::Bool && m["says"].boolean()) ready += (ready.empty() ? "" : ", ") + name;
@@ -325,15 +303,15 @@ std::string pyrun_objects_markdown(std::string_view text, std::string_view progr
     const json::Value root = doc.root();
     const double total = root["bytes"].number();
     const auto made = [&](const json::Value& at) { return at.is_array() ? link(at.at(0).str(), static_cast<u32>(at.at(1).integer()), prefix) : std::string(); };
-    std::string md = "# What " + plain(program) + " still held when it ended\n\n";
-    md += "Python " + plain(root["python"].str()) + (root["free"].boolean() ? ", free-threaded" : "") + ", " + time_text(root["seconds"].number() * 1e9) + ". " + "**" + many(root["objects"].integer(), "object") + ", " +
+    std::string md = "# What " + md_escape(program) + " still held when it ended\n\n";
+    md += "Python " + md_escape(root["python"].str()) + (root["free"].boolean() ? ", free-threaded" : "") + ", " + time_text(root["seconds"].number() * 1e9) + ". " + "**" + many(root["objects"].integer(), "object") + ", " +
           bytes(total) + "**, that the program made and that its modules and threads still reach; at its peak " + bytes(root["peak"].number()) + " was in use.";
     if (root["cut"].boolean()) md += " (There were too many to follow them all: the rest are not counted.)";
     md += "\n\n";
     if (root["holders"].size()) {
         md += "## What holds the most\n\n| Held by | It is a | Objects under it | Size |\n|---|---|---:|---:|\n";
         for (const json::Value h : root["holders"])
-            md += "| " + code(h.at(0).str()) + " | " + code(h.at(1).str()) + " | " + many(h.at(2).integer(), "object") + " | " + bytes(h.at(3).number()) + std::format(" ({:.0f}%)", percent(h.at(3).number(), total)) + " |\n";
+            md += "| " + md_code_cell(h.at(0).str()) + " | " + md_code_cell(h.at(1).str()) + " | " + many(h.at(2).integer(), "object") + " | " + bytes(h.at(3).number()) + std::format(" ({:.0f}%)", percent(h.at(3).number(), total)) + " |\n";
         md += "\n";
     }
     if (root["kept"].size()) {
@@ -341,13 +319,13 @@ std::string pyrun_objects_markdown(std::string_view text, std::string_view progr
         bool grew = false;
         for (const json::Value k : root["kept"]) {
             const i64 n = k["count"].integer();
-            md += "- **" + count(n) + "\xC3\x97 " + plain(k["type"].str()) + "**, " + bytes(k["bytes"].number());
+            md += "- **" + count(n) + "\xC3\x97 " + md_escape(k["type"].str()) + "**, " + bytes(k["bytes"].number());
             if (const std::string at = made(k["at"]); !at.empty()) md += ", made at " + at;
             if (const json::Value g = k["growth"]; g.size() && n > 1 && g.at(g.size() - 1).number() > g.at(0).number()) md += " " + bars(g), grew = true;
             md += "\n";
             for (const json::Value w : k["ways"]) {
                 const i64 of = w.at(2).integer();
-                md += "  - kept by " + code(std::string(w.at(0).str()) + std::string(w.at(1).str())) + (of < n ? " (" + count(of) + " of them)" : std::string()) + "\n";
+                md += "  - kept by " + md_code_cell(std::string(w.at(0).str()) + std::string(w.at(1).str())) + (of < n ? " (" + count(of) + " of them)" : std::string()) + "\n";
             }
             if (const i64 more = k["more_ways"].integer(); more > 0) md += "  - and in " + many(more, "other way") + "\n";
         }
@@ -361,7 +339,7 @@ std::string pyrun_objects_markdown(std::string_view text, std::string_view progr
         md += "Objects that hold each other: reference counting never frees them, so they stay until the cycle collector comes round. It freed " + many(freed, "object") + " in " + many(runs, "collection") + "; " +
               count(root["looked"].integer()) + " of the objects it found were looked at" + (root["left"].integer() ? ", " + count(root["left"].integer()) + " of them still waiting for it at the end" : std::string()) + ".\n\n";
         for (const json::Value c : cycles) {
-            md += "- " + count(c.at(2).integer()) + "\xC3\x97 " + code(c.at(0).str()) + ", " + bytes(c.at(4).number());
+            md += "- " + count(c.at(2).integer()) + "\xC3\x97 " + md_code_cell(c.at(0).str()) + ", " + bytes(c.at(4).number());
             if (const std::string at = made(c.at(1)); !at.empty()) md += ", made at " + at;
             md += "\n";
         }

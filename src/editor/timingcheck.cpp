@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -445,22 +446,14 @@ DiagramPage timing_page(const std::string& name, std::string_view source, const 
     part.source = std::string(source);
     if (wavedrom_read(source, &d, &err)) {
         part.about = page.said = timing_summary(d);
-        auto esc = [](std::string_view s) {
-            std::string out;
-            for (const char c : s) {
-                if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`' || c == '\\') out += '\\';
-                out += c;
-            }
-            return out;
-        };
         const std::string leaf = file.substr(file.find_last_of('/') + 1);
-        if (!d.checks.empty()) page.details = "# " + esc(name) + "\n\n" + part.about + "\n\n| Constraint | Rule | Measured | At | |\n|---|---|---|---|---|\n";
+        if (!d.checks.empty()) page.details = "# " + md_escape(name) + "\n\n" + part.about + "\n\n| Constraint | Rule | Measured | At | |\n|---|---|---|---|---|\n";
         for (const TimingCheck& c : d.checks) {
             const u32 line = c.line + first_line - 1;
-            const std::string where = file.empty() ? std::string() : " [" + esc(leaf) + ":" + std::to_string(line) + "](" + file + "#L" + std::to_string(line) + ")";
-            const std::string head = "| " + esc(c.name) + " | " + esc(c.rule) + " | ";
+            const std::string where = file.empty() ? std::string() : " " + md_file_link(leaf, file, line);
+            const std::string head = "| " + md_escape(c.name) + " | " + md_escape(c.rule) + " | ";
             std::string said = c.name + ": " + c.rule;
-            if (!c.error.empty()) page.details += head + " |  | " + esc(c.error) + where + " |\n", said += " \xC2\xB7 " + c.error;
+            if (!c.error.empty()) page.details += head + " |  | " + md_escape(c.error) + where + " |\n", said += " \xC2\xB7 " + c.error;
             else if (c.at.empty()) page.details += head + " |  | nothing to measure" + where + " |\n", said += " \xC2\xB7 nothing to measure";
             size_t broken = 0;
             for (const TimingMeasure& m : c.at) {

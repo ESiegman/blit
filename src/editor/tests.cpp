@@ -142,56 +142,110 @@ std::vector<std::string> ctest_env(const TestCase& t, const std::function<std::s
     return out;
 }
 
-std::string ctest_env_words(const TestCase& t) {
-    std::string out;
-    for (const std::string& e : t.env) {
-        const size_t eq = e.find('=');
-        out += e.substr(0, eq) + "=" + sh_quote(std::string_view(e).substr(eq + 1)) + " ";
+namespace {
+
+// A variable's value for a command in a shell, as the changes to it are
+// made: text alone, or what it has there (`there`: "$NAME") with text put
+// before and after it, a separator between only where it is not empty.
+struct ShellValue {
+    bool there = true;
+    std::string left, before, after, right;
+
+    bool nothing() const { return left.empty() && right.empty(); }  // (empty, but for what it has there)
+    void change(std::string_view op, const std::string& v) {
+        if (!there || op == "set" || op == "unset") {
+            bool unset = false;
+            const std::string now = env_changed(op, v, left, &unset);
+            *this = {};
+            there = false, left = now;
+            return;
+        }
+        const std::string sep = op.starts_with("path_list_") ? ":" : op.starts_with("cmake_list_") ? ";" : "";
+        if (op.ends_with("_prepend")) {
+            if (nothing()) before = sep + before, left = v;
+            else left = v + sep + left;
+        } else if (op.ends_with("_append")) {
+            if (nothing()) after += sep, right = v;
+            else right += sep + v;
+        }
     }
-    for (const std::string& e : t.env_changes) {  // (a change to what the variable is there: "$PATH")
+    std::string words(const std::string& name) const {
+        if (!there) return sh_quote(left);
+        const std::string own = before.empty() && after.empty() ? "\"$" + name + "\"" : "\"${" + name + ":+" + before + "$" + name + after + "}\"";
+        return (left.empty() ? std::string() : sh_quote(left)) + own + (right.empty() ? std::string() : sh_quote(right));
+    }
+};
+
+}  // namespace
+
+std::string ctest_env_words(const TestCase& t, const std::vector<std::string>& given) {
+    // (One value for each name: after `env` the words are all expanded before
+    // any is set, so a second change could not see the first.)
+    std::vector<std::pair<std::string, ShellValue>> all;
+    auto start = [&](const std::string& name) {
+        ShellValue v;
+        for (const std::vector<std::string>* from : {&given, &t.env})
+            for (const std::string& e : *from)
+                if (e.starts_with(name + "=")) v.there = false, v.left = e.substr(name.size() + 1);
+        return v;
+    };
+    auto value = [&](const std::string& name) -> ShellValue& {
+        for (auto& [n, v] : all)
+            if (n == name) return v;
+        return all.emplace_back(name, start(name)).second;
+    };
+    for (const std::string& e : t.env)
+        if (const size_t eq = e.find('='); eq != std::string::npos) value(e.substr(0, eq));
+    for (const std::string& e : t.env_changes) {
         const size_t eq = e.find('='), colon = e.find(':', eq);
         if (eq == std::string::npos || colon == std::string::npos) continue;
-        const std::string name = e.substr(0, eq), op = e.substr(eq + 1, colon - eq - 1), v = sh_quote(std::string_view(e).substr(colon + 1)), had = "\"$" + name + "\"";
-        std::string before = had;  // (reset: as before the changes, ENVIRONMENT's or the machine's)
-        for (const std::string& x : t.env)
-            if (x.starts_with(name + "=")) before = sh_quote(std::string_view(x).substr(name.size() + 1));
-        const std::string to = op == "reset" ? before : op == "set" ? v : op == "unset" ? std::string("''") : op == "string_append" ? had + v : op == "string_prepend" ? v + had
-                               : op == "path_list_append" ? "\"${" + name + ":+$" + name + ":}\"" + v : op == "path_list_prepend" ? v + "\"${" + name + ":+:$" + name + "}\""
-                               : op == "cmake_list_append" ? "\"${" + name + ":+$" + name + ";}\"" + v : op == "cmake_list_prepend" ? v + "\"${" + name + ":+;$" + name + "}\"" : had;
-        out += name + "=" + to + " ";
+        const std::string name = e.substr(0, eq), op = e.substr(eq + 1, colon - eq - 1);
+        ShellValue& v = value(name);
+        if (op == "reset") v = start(name);  // (as before the changes: ENVIRONMENT's, the run's, or the machine's)
+        else v.change(op, e.substr(colon + 1));
     }
+    std::string out;
+    for (const auto& [name, v] : all) out += name + "=" + v.words(name) + " ";
     return out;
 }
 
 size_t ctest_launcher(const std::vector<std::string>& command, std::vector<std::string>* env, std::string* emulator) {
+    // The launchers there are, with their options that take the next word as
+    // their value ("-n 10"; "--signal KILL"), and how many words come after
+    // the options, before the program.
+    static constexpr struct {
+        std::string_view name;
+        std::initializer_list<std::string_view> valued;
+        size_t words;
+    } kLaunchers[] = {
+        {"valgrind", {}, 0},
+        {"catchsegv", {}, 0},
+        {"nice", {"-n", "--adjustment"}, 0},
+        {"setarch", {}, 0},
+        {"taskset", {}, 1},  // (its CPU mask)
+        {"stdbuf", {"-i", "-o", "-e", "--input", "--output", "--error"}, 0},
+        {"timeout", {"-s", "-k", "--signal", "--kill-after"}, 1},  // (its duration)
+        {"env", {"-u", "-C", "--unset", "--chdir"}, 0},
+        {"rr", {"-o", "--output-trace-dir"}, 0},
+    };
     size_t at = 0;
-    for (bool more = true; more && at + 1 < command.size();) {
+    while (at + 1 < command.size()) {
         const std::string& w = command[at];
         const std::string base = w.substr(w.rfind('/') + 1);
-        more = false;
-        if (base == "valgrind" || base == "catchsegv" || base == "nice" || base == "setarch" || base == "taskset" || base == "stdbuf") {  // (its options, then the program)
-            ++at;
-            while (at + 1 < command.size() && command[at].starts_with('-')) ++at;
-            if (base == "taskset" && at + 1 < command.size()) ++at;  // (its CPU mask)
-            more = true;
-        } else if (base == "env") {
-            ++at;
-            for (; at + 1 < command.size() && (command[at].starts_with('-') || command[at].find('=') != std::string::npos); ++at)
-                if (!command[at].starts_with('-')) env->push_back(command[at]);
-            more = true;
-        } else if (base == "timeout") {
-            ++at;
-            while (at + 1 < command.size() && command[at].starts_with('-')) ++at;
-            if (at + 1 < command.size()) ++at;  // (its duration)
-            more = true;
-        } else if (base == "rr" && at + 2 < command.size() && command[at + 1] == "record") {
-            at += 2;
-            while (at + 1 < command.size() && command[at].starts_with('-')) at += command[at] == "-o" ? 2 : 1;
-            more = true;
-        } else if (base.starts_with("qemu-") && !base.starts_with("qemu-system-")) {
+        if (base.starts_with("qemu-") && !base.starts_with("qemu-system-")) {
             *emulator = base;
             return at;
         }
+        const auto* const l = std::ranges::find(kLaunchers, std::string_view(base), [](const auto& x) { return x.name; });
+        if (l == std::end(kLaunchers) || (base == "rr" && (at + 2 >= command.size() || command[at + 1] != "record"))) break;
+        at += base == "rr" ? 2 : 1;
+        if (base == "setarch" && at + 1 < command.size() && !command[at].starts_with('-')) ++at;  // (the machine, before its options)
+        const bool sets = base == "env";
+        for (; at + 1 < command.size() && (command[at].starts_with('-') || (sets && command[at].find('=') != std::string::npos)); ++at) {
+            if (!command[at].starts_with('-')) env->push_back(command[at]);
+            else if (std::ranges::find(l->valued, command[at]) != l->valued.end() && at + 2 < command.size()) ++at;
+        }
+        for (size_t n = 0; n < l->words && at + 1 < command.size(); ++n) ++at;
     }
     return at;
 }
@@ -645,7 +699,9 @@ std::vector<std::pair<char, std::string>> line_diff(const std::vector<std::strin
     return out;
 }
 
-bool outcome_is(const TestOutcome& o, const TestCase& t) {
+bool outcome_is(const TestOutcome& o, const TestCase& t) { return outcome_fit(o, t) > 0; }
+
+size_t outcome_fit(const TestOutcome& o, const TestCase& t) {
     if (t.runner == TestCase::kCTest) return o.name == t.id;
     // (VUnit's "lib.tb.test" is classname "lib.tb", name "test"; SVUnit's "counter_ut.test" the same.)
     if (t.runner == TestCase::kHdl) return o.name == t.id || (!o.classname.empty() && o.classname + "." + o.name == t.id);
@@ -668,7 +724,9 @@ bool outcome_is(const TestOutcome& o, const TestCase& t) {
     for (size_t at = 0; (at = mid.find("::", at)) != std::string::npos;) mid.replace(at, 2, ".");
     std::string cls = module + (mid.empty() ? "" : "." + mid);
     while (!cls.empty() && cls.back() == '.') cls.pop_back();
-    return o.classname == cls || o.classname.ends_with("." + cls) || cls.ends_with("." + o.classname);
+    // (Exactly; else as run from another folder, one the other's end: the more of it the same, the better.)
+    if (o.classname == cls) return std::string::npos;
+    return o.classname.ends_with("." + cls) || cls.ends_with("." + o.classname) ? std::min(cls.size(), o.classname.size()) : 0;
 }
 
 namespace {
@@ -686,6 +744,17 @@ void finish(FileCoverage& c) {
 }
 
 }  // namespace
+
+void merge_coverage(FileCoverage* into, FileCoverage&& more) {
+    if (into->hit.empty() && into->missed.empty()) return *into = std::move(more), void();
+    std::set<u32> hit(into->hit.begin(), into->hit.end()), missed(into->missed.begin(), into->missed.end());
+    hit.insert(more.hit.begin(), more.hit.end());
+    for (const u32 n : more.missed) missed.insert(n);
+    std::erase_if(missed, [&](u32 n) { return hit.contains(n); });
+    into->hit.assign(hit.begin(), hit.end());
+    into->missed.assign(missed.begin(), missed.end());
+    finish(*into);
+}
 
 std::vector<std::pair<std::string, FileCoverage>> parse_gcov_json(std::string_view text, const std::string& dir) {
     std::vector<std::pair<std::string, FileCoverage>> out;
@@ -932,6 +1001,11 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
         return out;
     }
     if (f->listing == CppTests::kJsonOrNames) {
+        // (Catch2's last line: "3 test cases", "1 matching test case".)
+        const auto counts_cases = [](std::string_view l) {
+            const size_t n = l.find_first_not_of("0123456789");
+            return n != 0 && n != std::string_view::npos && (l.substr(n) == " test case" || l.substr(n) == " test cases" || l.substr(n) == " matching test case" || l.substr(n) == " matching test cases");
+        };
         const size_t first = text.find_first_not_of(" \t\r\n");
         if (first != std::string_view::npos && text[first] == '{') {
             json::Doc doc;
@@ -942,7 +1016,7 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
         lines([&](std::string_view l) {
             while (!l.empty() && l.back() == ' ') l.remove_suffix(1);
             // (--verbosity quiet: the names alone. Otherwise its headings and tags, which are not names.)
-            if (l.empty() || l.starts_with("All available") || l.starts_with("Matching test") || (l.find(" test case") != std::string_view::npos && l.back() != ']') ||
+            if (l.empty() || l.starts_with("All available") || l.starts_with("Matching test") || counts_cases(l) ||
                 l.starts_with("      [") || (l.starts_with("  ") && l.find('[') == 2))
                 return;
             const std::string name(l.substr(l.find_first_not_of(' ')));

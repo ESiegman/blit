@@ -40,6 +40,7 @@
 #include "buildscan.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "tabnames.hpp"
 #include "scriptdoc.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -474,8 +475,8 @@ bool App::vim_list(const VimRequest& q) {
         return true;
     }
     if (is({"b", "bu", "buf", "buffer", "sb", "sbuffer"})) {
-        // :b N, the tab :ls numbers N; :b NAME, the one tab whose path has
-        // NAME in it (the end of its name before the rest of its path).
+        // :b N, the tab :ls numbers N; :b NAME, the one tab named so
+        // (tabnames.hpp: its name, the start of it, a piece of its path).
         const std::string& a = q.arg;
         Doc* to = nullptr;
         if (std::all_of(a.begin(), a.end(), [](char c) { return std::isdigit(static_cast<u8>(c)); })) {
@@ -483,15 +484,10 @@ bool App::vim_list(const VimRequest& q) {
             if (n >= 1 && n <= pane_->docs.size()) to = pane_->docs[n - 1].get();
             else return notify("E86: Buffer " + a + " does not exist", 1), true;
         } else {
-            std::vector<Doc*> named, inside;
-            for (const std::shared_ptr<Doc>& d : pane_->docs) {
-                const std::string shown = d->ed.path.empty() ? d->title : d->ed.path;
-                const std::string base = shown.substr(shown.find_last_of('/') + 1);
-                if (base == a || base.starts_with(a)) named.push_back(d.get());
-                else if (shown.find(a) != std::string::npos) inside.push_back(d.get());
-            }
-            const std::vector<Doc*>& pick = named.empty() ? inside : named;
-            if (pick.size() == 1) to = pick[0];
+            std::vector<std::string> tabs;
+            for (const std::shared_ptr<Doc>& d : pane_->docs) tabs.push_back(d->ed.path.empty() ? d->title : d->ed.path);
+            const std::vector<size_t> pick = tabs_named(tabs, a);
+            if (pick.size() == 1) to = pane_->docs[pick[0]].get();
             else return notify(pick.empty() ? "E94: No matching buffer for " + a : "E93: More than one match for " + a, 1), true;
         }
         if (is({"sb", "sbuffer"}) && !to->ed.path.empty()) {  // (in a new split below, as :split NAME)
@@ -565,8 +561,8 @@ bool App::vim_list(const VimRequest& q) {
         // :windo CMD: the command in each split, on the file in front of it;
         // :bufdo (and :tabdo) in each tab of this split. Stopped by an error
         // (but not by a pattern not found), the tabs it changed taken back
-        // (all or nothing); left in the last one, as Vim. Done in several
-        // files, it is one change to files (appfiletx.cpp).
+        // (all or nothing); left in the last one, as Vim. Done, it is one
+        // change to files (appfiletx.cpp).
         if (q.arg.empty()) return notify("E471: Argument required", 1), true;
         const bool splits = name.starts_with("wind");
         std::vector<std::pair<u64, u64>> where;  // (each split's id and the file's)
@@ -592,7 +588,7 @@ bool App::vim_list(const VimRequest& q) {
             if (!shown || pane_->doc->loading) continue;
             vim_attach();
             vim_->say({});
-            if (std::ranges::none_of(touched, [&](const FilesUndo::Open& o) { return o.doc == pane_->doc->id; })) touched.push_back(files_open_before(*pane_->doc));
+            files_touch(&touched, *pane_->doc);
             vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             const std::string& said = vim_->message();
@@ -601,20 +597,8 @@ bool App::vim_list(const VimRequest& q) {
                 break;
             }
         }
-        FilesUndo undo{FileTx{":" + name, 0, {}}, {}, {}};
-        for (FilesUndo::Open& o : touched) {
-            Doc* d = find_doc(o.doc);
-            if (!d || d->ed.save_point() == o.before) continue;
-            if (!error.empty()) {
-                (void)d->ed.undo_to(o.before);
-                continue;
-            }
-            files_open_after(o, *d);
-            undo.open.push_back(std::move(o));
-        }
-        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+        files_ran(":" + name, std::move(touched), !error.empty());
         if (!error.empty()) vim_->say(error + " (nothing changed)");
-        if (undo.open.size() > 1) files_keep(std::move(undo));
         return true;
     }
     return false;

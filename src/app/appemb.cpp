@@ -300,7 +300,7 @@ void EmbFeature::frames_show() {
     if (!s) return;
     const std::shared_ptr<StreamFrames> f = s->frames();
     if (!f) return status_.notify("This port's frames are not decoded: \"Decode the port's frames\xE2\x80\xA6\" (\\hj) chooses a decoder", 1);
-    std::vector<FrameRow> rows;
+    std::deque<FrameRow> rows;
     {
         std::lock_guard l(f->mu);
         rows = f->rows;

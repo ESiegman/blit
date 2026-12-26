@@ -10,6 +10,12 @@ extern "C" int ioctl(int fd, unsigned long request, ...);
 
 namespace blit {
 
+// The speed it has, where that is one of those; 0 where termios names it.
+u32 serial_linux_speed_now(int fd) {
+    termios2 t{};
+    return ioctl(fd, TCGETS2, &t) == 0 && (t.c_cflag & CBAUD) == BOTHER ? t.c_ospeed : 0;
+}
+
 bool serial_linux_speed(int fd, u32 baud) {
     termios2 t{};
     if (ioctl(fd, TCGETS2, &t) != 0) return false;

@@ -10,7 +10,7 @@ blit_agentcore_sources(blit_fuzz_agentcore)
 list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|wavefst)\\.cpp$")
 # What more than one reader needs (from the top of the tree; with libfst and zlib).
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
-    src/core/inflate.cpp src/core/missing.cpp src/core/npy.cpp src/base/amount.cpp src/base/entities.cpp src/base/escapes.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
+    src/core/inflate.cpp src/core/missing.cpp src/core/npy.cpp src/base/amount.cpp src/base/entities.cpp src/base/escapes.cpp src/base/mdtext.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
 # that read through MicroTeX, LEXBOR for those that read through lexbor, and PICTURES for
@@ -43,6 +43,10 @@ macro(blit_fuzz_targets)
   blit_fuzzer(term src/core/term.cpp)
   # (the firmware side's)
   blit_fuzzer(fwimage src/core/fwimage.cpp src/core/elf.cpp)
+  blit_fuzzer(binfile src/editor/binfile.cpp src/editor/binelf.cpp src/editor/binmacho.cpp src/editor/binarchive.cpp src/editor/binimage.cpp src/editor/binnested.cpp src/editor/rawdisasm.cpp
+    src/core/fwimage.cpp src/core/sizemap.cpp src/core/addrsrc.cpp src/core/dwarf.cpp src/core/rustname.cpp src/core/elf.cpp src/base/squarify.cpp
+    src/archive/archive.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
+    src/archive/nesttables.cpp src/archive/unpack.cpp src/archive/unpacklzma.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c OPENEXR)
   blit_fuzzer(mcuboot src/editor/mcuboot.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c)
   blit_fuzzer(fsimage src/editor/fsimage.cpp)
   blit_fuzzer(smp src/editor/smp.cpp src/editor/cbor.cpp src/editor/embcheck.cpp src/base/json.cpp)
@@ -58,13 +62,13 @@ macro(blit_fuzz_targets)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(audio src/editor/audiofile.cpp)
   blit_fuzzer(graphics src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp src/archive/archive.cpp src/archive/unpack.cpp
-    src/archive/unpacklzma.cpp src/core/sizemap.cpp src/base/squarify.cpp OPENEXR BCDEC)
+    src/archive/unpacklzma.cpp src/core/sizemap.cpp src/core/addrsrc.cpp src/core/dwarf.cpp src/core/rustname.cpp src/core/elf.cpp src/base/squarify.cpp OPENEXR BCDEC)
   blit_fuzzer(rgp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp src/core/elf.cpp)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)
   blit_fuzzer(fst)
   blit_fuzzer(agent AGENT src/agent/blit-agent.cpp)
-  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/rpc.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
+  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/core/snippet.cpp src/core/threadstart.cpp src/base/json.cpp src/base/process.cpp src/base/rpc.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
     src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/agentcore/mapguard.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp
     src/lsp/lspcells.cpp src/core/structedit.cpp src/core/codetext.cpp src/core/keymap.cpp src/core/hops.cpp src/core/treehost.cpp src/core/windowshost.cpp src/core/fsio.cpp src/agentcore/vfs.cpp src/base/sha256.cpp)
 endmacro()

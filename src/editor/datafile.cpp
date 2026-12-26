@@ -7,11 +7,13 @@
 #include "archive.hpp"
 #include "arrowtable.hpp"
 #include "arraystore.hpp"
+#include "csv.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
+#include "xmltree.hpp"
 
 namespace blit {
 
@@ -216,7 +218,14 @@ if op == "columnar":
                 t = pa.Table.from_batches(bs).slice(0, most)
         else:
             import pyarrow.feather as pf
-            t = pf.read_table(path); total = t.num_rows; t = t.slice(0, most)
+            try: t = pf.read_table(path)
+            except pa.ArrowInvalid:  # (not the file format: its stream, which has no index at its end)
+                import pyarrow.ipc
+                try:
+                    with pa.OSFile(path) as f: t = pyarrow.ipc.open_stream(f).read_all()
+                except pa.ArrowInvalid: t = None
+                if t is None: raise
+            total = t.num_rows; t = t.slice(0, most)
         print("blit-total %d" % total)
         w.writerow(t.column_names)
         cols = [c.to_pylist() for c in t.columns]
@@ -225,7 +234,13 @@ if op == "columnar":
     except ImportError: pass
     try:
         import polars as pl
-        df = pl.read_parquet(path) if path.lower().endswith(".parquet") else pl.read_ipc(path)
+        if path.lower().endswith(".parquet"): df = pl.read_parquet(path)
+        else:
+            try: df = pl.read_ipc(path)
+            except Exception:
+                try: df = pl.read_ipc_stream(path)
+                except Exception: df = None
+                if df is None: raise
         print("blit-total %d" % df.height); df = df.head(most)
         w.writerow(df.columns)
         for row in df.iter_rows(): w.writerow([text(v) for v in row])
@@ -425,14 +440,15 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
             elif fmt == "m": x /= 60; unit = "min"
             return "%.5g %s" % (x, unit)
         head, _, tail = fmt.partition(".")
-        unit = 1000.0 / 10 ** len(tail) if tail else 60000.0 if head.endswith("mm") else 1000.0
-        a = round(abs(ms) / unit) * unit
-        rest = int(a); msd = rest % 1000; secs = rest // 1000
+        # (Whole parts of a second, as many digits of them as are shown: a duration is finer than its milliseconds.)
+        parts = 10 ** len(tail)
+        if tail: secs, frac = divmod(int(round(abs(ms) * parts / 1000)), parts)
+        else: unit = 60 if head.endswith("mm") else 1; secs = int(round(abs(ms) / 1000 / unit)) * unit
         if head == "dd:hh:mm:ss": s_ = "%02d:%02d:%02d:%02d" % (secs // 86400, secs // 3600 % 24, secs // 60 % 60, secs % 60)
         elif head == "mm:ss": s_ = "%02d:%02d" % (secs // 60, secs % 60)
         elif head == "hh:mm": s_ = "%02d:%02d" % (secs // 3600, secs // 60 % 60)
         else: s_ = "%02d:%02d:%02d" % (secs // 3600, secs // 60 % 60, secs % 60)
-        if tail: s_ += "." + ("%03d" % msd)[:len(tail)].ljust(len(tail), "0")
+        if tail: s_ += ".%0*d" % (len(tail), frac)
         return ("-" if ms < 0 else "") + s_
     def mdecode(ref, depth=0):
         # An object as {"cls", "dims", "texts"} (its elements' text, column
@@ -668,7 +684,7 @@ std::string helper_why(const std::string& err, const std::string& host, const st
 
 bool table_from_csv(Said s, std::string_view name, u64 most, std::stop_token stop, EngineRead* out, std::string* why) {
     std::string w;
-    auto csv = CsvSource::from_bytes(std::move(s.csv), std::string(name) + ".csv", stop, {}, &w);
+    auto csv = CsvSource::from_bytes(std::move(s.csv), std::string(name) + ".csv", stop, {}, &w, ',');  // (an engine's own CSV: its headers may hold | and ;)
     if (!csv) return *why = w, false;
     out->listing = s.listing;
     out->total = s.total ? s.total : csv->rows();
@@ -718,6 +734,44 @@ bool python_run(const std::string& host, const std::string& python, std::vector<
 
 }  // namespace
 
+std::vector<std::string> workbook_sheets(std::string bytes) {
+    Archive zip;
+    std::string xml, why;
+    if (!archive_read(std::move(bytes), "book.zip", &zip, &why)) return {};
+    const auto book = std::ranges::find_if(zip.entries, [](const ArchiveEntry& e) { return e.path == "xl/workbook.xml"; });
+    if (book == zip.entries.end() || !archive_take(zip, *book, &xml, &why)) return {};
+    std::vector<std::string> out;
+    const std::unique_ptr<XmlNode> root = xml_parse(xml);
+    const XmlNode* const workbook = root ? root->kid("workbook") : nullptr;
+    const XmlNode* const sheets = workbook ? workbook->kid("sheets") : nullptr;
+    if (!sheets) return {};
+    for (const std::unique_ptr<XmlNode>& s : sheets->kids)
+        if (const std::string name = s->attr("name"); s->name == "sheet" && !name.empty()) out.push_back(name);
+    return out;
+}
+
+namespace {
+
+// A sheet ("": the first) through DuckDB's excel extension, if it is
+// already installed: never fetched.
+bool duckdb_sheet(const std::string& host, const std::string& there, const std::string& sheet, u64 most, std::stop_token stop, std::string* csv, std::string* why) {
+    const std::string from = "read_xlsx(" + sql_text(there) + (sheet.empty() ? std::string() : ", sheet = " + sql_text(sheet)) + ")";
+    std::string err;
+    int code = 0;
+    csv->clear();
+    if (!engine_capture(host, {"duckdb", "-csv", "-c", "SET autoinstall_known_extensions=false; LOAD excel; SELECT * FROM " + from + " LIMIT " + std::to_string(most)}, {}, 300'000, stop, csv, &err,
+                        &code, why))
+        return false;
+    if (code == 0) return true;
+    *why = sheet.empty() ? "Spreadsheets are read through Python's openpyxl, or DuckDB's excel extension: neither is installed on " + machine_name(host) : "duckdb: " + err.substr(0, err.find('\n'));
+    return false;
+}
+
+// Whether Python said openpyxl is missing, and DuckDB is there to be asked.
+bool duckdb_instead(const std::string& host, const std::string& why) { return why.find("openpyxl") != std::string::npos && !Engine::which(host, "duckdb").empty(); }
+
+}  // namespace
+
 bool engine_read(DataKind kind, const std::string& host, const std::string& there, const std::string& python, u64 most, std::stop_token stop, EngineRead* out, std::string* why) {
     const std::string name = there.substr(there.find_last_of('/') + 1);
     std::string o;
@@ -762,19 +816,17 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
     }
     if (kind == DataKind::kSheet) {
         if (!python_run(host, python, {"sheets", there}, stop, &o, why, "Spreadsheets")) {
-            // (DuckDB's excel extension, if it is already installed: never fetched)
-            if (why->find("openpyxl") == std::string::npos || Engine::which(host, "duckdb").empty()) return false;
-            std::string err;
-            int code = 0;
-            o.clear();
-            const std::string from = "read_xlsx(" + sql_text(there) + ")";
-            if (!engine_capture(host, {"duckdb", "-csv", "-c", "SET autoinstall_known_extensions=false; LOAD excel; SELECT * FROM " + from + " LIMIT " + std::to_string(most)}, {}, 300'000,
-                                stop, &o, &err, &code, why))
-                return false;
-            if (code != 0) return *why = "Spreadsheets are read through Python's openpyxl, or DuckDB's excel extension: neither is installed on " + machine_name(host), false;
+            if (!duckdb_instead(host, *why)) return false;
             out->engine = "duckdb";
             Said s;
-            s.csv = std::move(o);
+            if (!duckdb_sheet(host, there, {}, most, stop, &s.csv, why)) return false;
+            // (DuckDB does not say which sheets there are: the file does. More than one: their list, as openpyxl gives it.)
+            std::string bytes, ignored;
+            if (fs_read_whole(host.empty() ? there : remote_prefix(host) + there, &bytes, &ignored, 1ull << 30, stop))
+                if (const std::vector<std::string> sheets = workbook_sheets(std::move(bytes)); sheets.size() > 1) {
+                    s.listing = true, s.csv = "sheet\n";
+                    for (const std::string& sheet : sheets) s.csv += csv_field(sheet) + "\n";
+                }
             return table_from_csv(std::move(s), name, most, stop, out, why);
         }
         out->engine = "python";
@@ -793,7 +845,13 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
     std::string o;
     *pages = 1;
     if (kind == DataKind::kSheet) {
-        if (!python_run(host, python, {"sheet", there, member, std::to_string(most)}, stop, &o, why, "Spreadsheets")) return false;
+        if (!python_run(host, python, {"sheet", there, member, std::to_string(most)}, stop, &o, why, "Spreadsheets")) {
+            if (!duckdb_instead(host, *why)) return false;
+            Said s;
+            if (!duckdb_sheet(host, there, member, most, stop, &s.csv, why)) return false;
+            out->engine = "duckdb";
+            return table_from_csv(std::move(s), member, most, stop, out, why);
+        }
     } else if (kind == DataKind::kMat73) {
         if (!python_run(host, python, {"h5read", there, member, std::to_string(page), std::to_string(most)}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
     } else {

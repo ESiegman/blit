@@ -1,6 +1,9 @@
 #pragma once
 // "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp): a
 // feature of its own, through the parts of AppCore it takes.
+#include <map>
+#include <string>
+
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -19,6 +22,7 @@ private:
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
+    std::map<std::string, u64> runs_;  // by raw file: how often it was run (one that ended before the last is not shown)
 };
 
 }  // namespace blit

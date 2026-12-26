@@ -204,6 +204,32 @@ LogLine log_line(std::string_view raw) {
     return o;
 }
 
+// Past a date (2026-12-07, 07-12-2026), a clock (12:34, 0:00:01.5), or both,
+// that starts at i; i where there is none: "Item 1:", "top.sv:40:12".
+static size_t clock_end(std::string_view l, size_t i) {
+    const auto digits = [&](size_t at) {
+        size_t n = 0;
+        while (at + n < l.size() && std::isdigit(static_cast<unsigned char>(l[at + n]))) ++n;
+        return n;
+    };
+    const auto is = [&](size_t at, char c) { return at < l.size() && l[at] == c; };
+    size_t end = i, from = i;
+    if (const size_t n = digits(i); (n == 4 || n == 2) && is(i + n, '-') && digits(i + n + 1) == 2 && is(i + n + 3, '-') && digits(i + n + 4) == 6 - n) {
+        end = i + 10;
+        from = is(end, 'T') || is(end, ' ') || is(end, '-') || is(end, ':') || is(end, '_') ? end + 1 : l.size();
+    }
+    const size_t h = digits(from), m = from + h + 1;
+    if (!h || h > 4 || !is(m - 1, ':') || digits(m) != 2 || l[m] > '5') return end;
+    if (is(m + 2, ':') && digits(m + 3) == 2 && l[m + 3] <= '5') {
+        end = m + 5;
+        if (is(end, '.') && digits(end + 1)) end += 1 + digits(end + 1);
+        return end;
+    }
+    // (hours and minutes alone: not a file's line and column)
+    const bool hours = h == 1 || (h == 2 && l.substr(from, 2) < "24");
+    return hours && (from == 0 || l[from - 1] != ':' || from > i) ? m + 2 : end;
+}
+
 std::string log_masked(std::string_view text) {
     std::string out;
     out.reserve(text.size());
@@ -237,11 +263,7 @@ std::string log_masked(std::string_view text) {
                 }
             }
             if (start && std::isdigit(static_cast<unsigned char>(c))) {
-                size_t e = i;
-                while (e < l.size() && (std::isdigit(static_cast<unsigned char>(l[e])) || l[e] == '.' || l[e] == ':' || l[e] == '-')) ++e;
-                const std::string_view w = l.substr(i, e - i);
-                // (a clock 12:34:56, a date 2026-12-07)
-                if (w.find(':') != std::string_view::npos || (w.size() >= 8 && w.find('-') != std::string_view::npos)) {
+                if (const size_t e = clock_end(l, i); e > i) {
                     o += "<clock>";
                     i = e;
                     continue;

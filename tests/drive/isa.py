@@ -132,6 +132,24 @@ def test_no_architecture_named(t):
     fake_project(t, archs="")
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("the machine's own asked for (native), and no GPU said with what to do", got[:2], ["ISA: kernels.hip (native)", "No GPU found on %s to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)" % t.machine])
+    # With a GPU: named as what the compiler made it for, and its occupancy
+    # worked out with that GPU's limits.
+    t.env["BLIT_FAKE_NATIVE"] = "gfx90a:sramecc+:xnack-"
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:3G;command:Work out a kernel's occupancy…;key:Return;docdump:3" % (t.dir, t.path("kernels.hip")))
+    t.check("native: the GPU it was compiled for", got[0], "ISA: kernels.hip (gfx90a)")
+    t.check("and its kernel's occupancy, on it", [l for l in got if "Occupancy on" in l], ["> |Occupancy on gfx90a (CDNA 2)"])
+
+
+def test_occupancy_with_no_gpu_known(t):
+    # The machine's own GPU asked for and nothing compiled yet: which it is
+    # is not known, so it is asked for and not guessed.
+    t.init(INIT + 'blit.opt.gpu.arch = "native"\n')
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;frame;text:gfx90a;frame;finddump;key:Return;frame;finddump;key:Return;docdump:2" % t.dir)
+    t.check("chosen from those it knows, then the line with it", [got[0].split(" : ")[-1].startswith(">gfx90a  \u00b7 CDNA 2 ")] + got[1:],
+            [True, "input [gfx90a vgpr=64 sgpr=32 lds=0 group=256] 0 :", "Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 64 \u00b7 SGPRs 32 \u00b7 LDS 0 B a work-group \u00b7 256 work-items (4 waves of 64)", "  "])
+    # A line that cannot be read is asked for again, with what is wrong with it.
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;frame;text:gfx90a;key:Return;frame;text:gfx90a vgprs=x;key:Return;frame;finddump" % t.dir)
+    t.check("a line it cannot read: kept, asked again", got, ["input [gfx90a vgprs=x] 0 :"])
 
 
 def test_samples_beside_the_instructions(t):
@@ -210,6 +228,13 @@ def test_isa_compared(t):
     t.write("a.s", "k:\n    v_add_f32 v7, v3, v[4:5]\n    s_cbranch_scc0 .LBB0_3\n.LBB0_3:\n    s_endpgm ; done\n")
     t.check("registers numbered by first use, labels afresh, comments gone", run_tool(b, "isanorm", t.path("a.s")),
             "k:\n    v_add_f32 v0, v1, v[2:3]\n    s_cbranch_scc0 .L0\n.L0:\n    s_endpgm\n")
+    # (A tuple's registers are numbered each by itself: reading its first or
+    # its second afterwards is not the same code.)
+    t.write("b.s", "k:\n    v_load v[0:15]\n    v_add_f32 v20, v5, v0\n")
+    t.write("c.s", "k:\n    v_load v[0:15]\n    v_add_f32 v20, v6, v0\n")
+    t.check("an element of a tuple read alone", [run_tool(b, "isanorm", t.path(n)).splitlines()[2] for n in ("b.s", "c.s")], ["    v_add_f32 v16, v5, v0", "    v_add_f32 v16, v6, v0"])
+    t.write("d.s", "k:\n    v_mov v9, v1\n    v_load v[8:11]\n")
+    t.check("a tuple whose registers were met apart", run_tool(b, "isanorm", t.path("d.s")).splitlines()[2], "    v_load v[2,0,3:4]")
     fake_project(t)
     script = "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip"))
     got = once(t, script + ";key:cmd+alt+Right;command:Compare the ISA with its build before")

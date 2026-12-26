@@ -96,6 +96,23 @@ int main() {
     check("the reader first", candidates("volatile int g;\n" + reads + writes), said);
     check("both writing: once", std::to_string(std::ranges::count(candidates("volatile int g;\n" + writes + "void EXTI2_IRQHandler(void) { g = 2; }\n"), '\n')), "1");
 
+    // Two files' static functions of one name: a call, and a registration, mean their own file's.
+    {
+        const std::string head = "static void update(void) { ", tail = " }\n";
+        const IrqReport two = irq_share({{"a.c", "volatile int a;\n" + head + "a++;" + tail + "int main(void) { update(); return b; }\n"},
+                                         {"b.c", "volatile int b;\n" + head + "b++;" + tail + "void EXTI0_IRQHandler(void) { update(); }\n"}});
+        std::string got;
+        for (const IrqGlobal& g : two.globals) got += g.name + " ";
+        check("a call: its own file's", got, "b ");
+        const std::string task = "static void run(void *p) { ";
+        const IrqReport tasks = irq_share({{"a.c", "int a;\n" + task + "a++; }\nvoid start_a(void) { xTaskCreate(run, \"a\", 128, 0, 1, 0); }\n"},
+                                           {"b.c", task + "a++; }\nvoid start_b(void) { xTaskCreate(run, \"b\", 128, 0, 1, 0); }\n"}});
+        got.clear();
+        for (const IrqEntry& e : tasks.entries) got += e.name + "@" + e.path + " ";
+        check("a task: each file's own", got, "run@a.c run@b.c ");
+        check("and what they share", tasks.globals.size() == 1 ? tasks.globals[0].name : std::to_string(tasks.globals.size()), "a");
+    }
+
     if (!failed) std::printf("irqshare: all passed\n");
     return failed ? 1 : 0;
 }

@@ -29,7 +29,11 @@ public:
     // Started, connecting to a device; `notify` (on a thread of its own) when
     // there is something to take. Null, and why, if it does not start.
     static std::unique_ptr<BleHelper> connect(const BleHelperAt& at, const std::string& addr, std::function<void()> notify, std::string* why);
-    ~BleHelper();  // told to quit, and waited for (a second at most, then stopped)
+    ~BleHelper();  // end()
+    // Told to quit, and waited for: a second at most, then stopped, and after
+    // another killed. A worker's call (appdeviceupdate.cpp and appble.cpp:
+    // bleending.hpp), once at most; send no more after it.
+    void end();
     BleHelper(const BleHelper&) = delete;
     BleHelper& operator=(const BleHelper&) = delete;
 

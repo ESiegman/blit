@@ -60,7 +60,7 @@ struct SerialFeature::SerialUi {
     // parts were drawn.
     bool dock = false, for_dock = false;
     std::vector<PortRow> dock_rows;
-    int dock_sel = 0, dock_hover = -1;
+    int dock_sel = 0;
     u32 dock_baud = 0;
     struct Spot {
         int x0, y0, x1, y1;
@@ -68,6 +68,13 @@ struct SerialFeature::SerialUi {
         int arg;
     };
     std::vector<Spot> spots;
+    // The part under the mouse, by what it is (spots are listed again at each
+    // frame, in which it is drawn lit), and the one last drawn so.
+    struct Part {
+        int kind = -1, arg = 0;
+        bool operator==(const Part&) const = default;
+    };
+    Part hover, lit;
 };
 
 namespace {
@@ -447,11 +454,37 @@ void SerialFeature::send_pick() {
         if (!port || path.empty()) return;
         if (is_remote(path)) return status_.notify("Only a file here can be sent to the port", 1);
         std::string bytes;
-        if (!fs_read(path, &bytes, 64u << 20)) return status_.notify("Cannot read " + path, 1);
+        std::string why;
+        // (Whole or not at all: the start of a firmware image is worse than none.)
+        if (!fs_read_whole(path, &bytes, &why, 64u << 20, {})) return status_.notify("Cannot send " + path + ": " + why, 1);
         if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
         terms_.term_send_file(*to, bytes);
         status_.notify("Sending " + base_name(path) + " (" + size_text(bytes.size()) + ") to " + base_name(port->device()));
     });
+}
+
+// The editor's lines to the port, as typed there: each ended as Return is
+// (its last too), to the tab "Change what Return sends" and the like act on.
+void SerialFeature::send_lines() {
+    if (const Doc* front = docs_.front_doc(); !front || front->term || !front->has_own_text())
+        return status_.notify("Sending lines is a file's: the tab in front has no text of its own");
+    Doc* to = nullptr;
+    std::shared_ptr<StreamTab> s = stream_here(&to, false);
+    if (!s) s = here(&to, false);
+    if (!s || !to) {
+        const size_t open = board_.serial_tabs().size() + terms_.term_links().size();
+        return status_.notify(open ? "Several serial and RTT tabs are open: show the one to send to in a split" : "No serial or RTT tab is open", 1);
+    }
+    if (const std::shared_ptr<SerialTab> port = serial_of(*to); port && !port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+    if (!status_.hardware_armed("send lines to " + s->name())) return;
+    std::string text = docs_.front_selection(true);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+    if (text.empty()) return status_.notify("Nothing to send: the line is blank");
+    const std::string ret = s->return_bytes();
+    terms_.term_send(*to, stream_lines(text, ret) + ret);
+    if (u64 lo = 0, hi = 0; input_.vim_selected(&lo, &hi)) input_.vim_visual_end();
+    const auto lines = std::ranges::count(text, '\n') + 1;
+    status_.notify("Sent " + std::to_string(lines) + (lines == 1 ? " line to " : " lines to ") + s->name());
 }
 
 void SerialFeature::send_stop() {
@@ -493,9 +526,9 @@ void SerialFeature::send_break() {
 // else that takes the port, has it let go of (once its reader has closed
 // it, a second at most) and given back.
 SerialFeature::SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices)
+                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
-      frame_(frame), layout_(layout), devices_(devices) {
+      frame_(frame), layout_(layout), devices_(devices), input_(input) {
     devices_.devices().holder({
         .name = "serial",
         .claims =
@@ -568,7 +601,7 @@ void SerialFeature::dock_show(bool on) {
     if (!serialui_) serialui_ = std::make_shared<SerialUi>();
     SerialUi& u = *serialui_;
     u.dock = on;
-    u.dock_hover = -1;
+    u.hover = u.lit = {};
     if (on) {
         if (!u.dock_baud) u.dock_baud = workspace_.config().serial_baud;
         dock_rescan();
@@ -623,9 +656,8 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
     ui.rect(x0, y0, x1 - x0, ph, c.chrome);
     ui.rect(x0, y0, x1 - x0, std::max(1, pt(1)), c.line);
     u.spots.clear();
-    auto hot = [&](int kind, int arg) {
-        return u.dock_hover >= 0 && static_cast<size_t>(u.dock_hover) < u.spots.size() && u.spots[static_cast<size_t>(u.dock_hover)].kind == kind && u.spots[static_cast<size_t>(u.dock_hover)].arg == arg;
-    };
+    u.lit = {};
+    auto hot = [&](int kind, int arg) { return u.hover == SerialUi::Part{kind, arg} && (u.lit = u.hover, true); };
     // The header: what it is, and its buttons (look again, hide).
     const int hh = frame_.head_px();
     ui.icon(UiIcon::kPlug, x0 + pt(14), y0 + (hh - pt(14)) / 2, pt(14), c.accent);
@@ -715,12 +747,12 @@ bool SerialFeature::dock_in(int px, int py) {
 bool SerialFeature::dock_hover(int px, int py) {
     if (!dock_on()) return false;
     SerialUi& u = *serialui_;
-    int hit = -1;
+    SerialUi::Part hit;
     if (dock_in(px, py))
-        for (size_t i = 0; i < u.spots.size(); ++i)
-            if (px >= u.spots[i].x0 && px < u.spots[i].x1 && py >= u.spots[i].y0 && py < u.spots[i].y1) hit = static_cast<int>(i);
-    if (hit == u.dock_hover) return false;
-    u.dock_hover = hit;
+        for (const SerialUi::Spot& s : u.spots)
+            if (px >= s.x0 && px < s.x1 && py >= s.y0 && py < s.y1) hit = {s.kind, s.arg};
+    if (hit == u.hover) return false;
+    u.hover = hit;
     status_.redraw();
     return true;
 }
@@ -762,6 +794,10 @@ std::string SerialFeature::dock_dump() {
     const SerialUi& u = *serialui_;
     std::string out = "serial dock: " + std::to_string(u.dock_rows.size()) + " ports, " + std::to_string(u.dock_baud);
     if (u.busy) out += ", looking";
+    if (u.lit.kind >= 0) {
+        static constexpr const char* kParts[] = {"port", "speed", "open", "look again", "hide", "a path"};
+        out += std::string(", lit: ") + kParts[u.lit.kind] + (u.lit.kind == 1 ? " " + std::to_string(u.lit.arg) : "");
+    }
     return out;
 }
 

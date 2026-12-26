@@ -1,0 +1,7 @@
+#!/bin/sh
+# The "host's" sudo (fake-ssh.sh), never this machine's: the program
+# $BLIT_FAKE_SUDO names, or none. (A Mac's login shell finds its own first: a
+# test that gets as far as sudo writes the host's .profile.)
+[ -n "${BLIT_FAKE_SUDO:-}" ] && exec "$BLIT_FAKE_SUDO" "$@"
+echo "sudo: a stand-in: \$BLIT_FAKE_SUDO names none" >&2
+exit 1

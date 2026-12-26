@@ -15,7 +15,9 @@
 #include "diagrampage.hpp"
 #include "doc.hpp"
 #include "debugger.hpp"
+#include "debugtext.hpp"
 #include "fsio.hpp"
+#include "mdtext.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
@@ -26,24 +28,11 @@ namespace {
 
 using Node = Debugger::ValueNode;
 
-std::string trim(std::string s) { return std::string(str_trim(s, " \t")); }
-
-// A type's name as a view is given it: no const, volatile, struct, class,
-// union or enum, and no * or & after it ("const struct ring *" is "ring").
-std::string type_name(std::string t) {
-    for (const char* w : {"const ", "volatile ", "struct ", "class ", "union ", "enum "})
-        for (size_t at; (at = t.find(w)) != std::string::npos && (at == 0 || t[at - 1] == ' ' || t[at - 1] == '<' || t[at - 1] == ',');) t.erase(at, std::char_traits<char>::length(w));
-    t = trim(t);
-    while (!t.empty() && (t.back() == '*' || t.back() == '&' || t.back() == ' ')) t.pop_back();
-    if (t.ends_with(" const")) t.resize(t.size() - 6);
-    return trim(t);
-}
-
 // Does a view given `want` take a value of type `type`? The same name; or
 // the same without its namespace ("Ring" for "dsp::Ring"), or without its
 // template's arguments ("Ring" for "Ring<int, 8>").
 bool type_takes(const std::string& want, const std::string& type) {
-    std::string t = type_name(type);
+    std::string t = plain_type(type);
     if (t.empty()) return false;
     if (t == want) return true;
     if (want.find('<') == std::string::npos)
@@ -52,18 +41,12 @@ bool type_takes(const std::string& want, const std::string& type) {
     return t.ends_with("::" + want);
 }
 
-std::string cell(std::string s) {
-    std::string out;
-    for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
-    return out;
-}
-
 // The built-in view: the value as a tree, each member a line.
 void tree_lines(const Node& n, int depth, std::string& out, u32& lines) {
     if (++lines > 2000) return;
-    out += std::string(static_cast<size_t>(depth) * 2, ' ') + "- **" + cell(n.name) + "**";
-    if (!n.value.empty()) out += " = `" + cell(n.value) + "`";
-    if (!n.type.empty()) out += " *" + cell(n.type) + "*";
+    out += std::string(static_cast<size_t>(depth) * 2, ' ') + "- **" + md_escape(n.name) + "**";
+    if (!n.value.empty()) out += " = " + md_code_span(n.value);
+    if (!n.type.empty()) out += " *" + md_escape(n.type) + "*";
     if (n.pointer && n.points && n.kids.empty()) out += " (shown already)";
     if (n.cut) out += " (more, not read)";
     out += "\n";
@@ -73,6 +56,7 @@ void tree_lines(const Node& n, int depth, std::string& out, u32& lines) {
 // ------------------------------------------------ the graph
 
 struct Graph {
+    static constexpr size_t kMost = 60;  // records drawn whole
     std::map<u64, std::string> ids;  // a place's node
     std::vector<std::string> nodes, edges;
     std::vector<std::pair<std::string, std::string>> said;  // (each node's id, and what the diagram tab says of it chosen)
@@ -108,16 +92,17 @@ struct Graph {
         }
     }
     void record(const Node& n, u64 at, const std::string& id) {
-        if (!drawn.insert(id).second || nodes.size() >= 60) return;
+        // (Past the most, a place is not drawn: its address alone stands for it.)
+        if (drawn.size() >= kMost || !drawn.insert(id).second) return;
         std::vector<std::string> lines;
         members(n, "", id, lines);
         char where[24];
         std::snprintf(where, sizeof where, "0x%llx", static_cast<unsigned long long>(at));
-        std::string text = label(type_name(n.type)) + (at ? std::string(" @ ") + where : std::string());
+        std::string text = label(plain_type(n.type)) + (at ? std::string(" @ ") + where : std::string());
         for (size_t i = 0; i < lines.size() && i < 12; ++i) text += "<br/>" + label(lines[i]);
         if (lines.size() > 12) text += "<br/>\xE2\x80\xA6";
         nodes.push_back("    " + id + "[\"" + text + "\"]");
-        std::string about = type_name(n.type) + (at ? std::string(" at ") + where : std::string());
+        std::string about = plain_type(n.type) + (at ? std::string(" at ") + where : std::string());
         for (size_t i = 0; i < lines.size() && i < 4; ++i) about += (i ? ", " : ": ") + lines[i];
         if (lines.size() > 4) about += ", \xE2\x80\xA6";
         said.emplace_back(id, std::move(about));
@@ -157,7 +142,7 @@ void DebugFeature::value_view(bool graph) {
                 }
             DiagramPage page;
             page.title = "Graph: " + expr;
-            page.heading = expr + (v->type.empty() ? std::string() : "  \xC2\xB7  " + type_name(v->type));
+            page.heading = expr + (v->type.empty() ? std::string() : "  \xC2\xB7  " + plain_type(v->type));
             std::string chart = "flowchart LR\n";
             for (const std::string& n : g.nodes) chart += n + "\n";
             for (const std::string& e : g.edges) chart += e + "\n";
@@ -187,13 +172,13 @@ void DebugFeature::value_view(bool graph) {
                     for (const auto& r : rows) width = std::max(width, r.size());
                     if (width == 0) width = 1;
                     md += "|";
-                    for (size_t c = 0; c < width; ++c) md += " " + cell(c < columns.size() ? columns[c] : std::string()) + " |";
+                    for (size_t c = 0; c < width; ++c) md += " " + md_escape(c < columns.size() ? columns[c] : std::string()) + " |";
                     md += "\n|";
                     for (size_t c = 0; c < width; ++c) md += " --- |";
                     md += "\n";
                     for (const auto& r : rows) {
                         md += "|";
-                        for (size_t c = 0; c < width; ++c) md += " " + cell(c < r.size() ? r[c] : std::string()) + " |";
+                        for (size_t c = 0; c < width; ++c) md += " " + md_escape(c < r.size() ? r[c] : std::string()) + " |";
                         md += "\n";
                     }
                     said = expr + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " row" : " rows");
@@ -216,7 +201,7 @@ void DebugFeature::value_view(bool graph) {
             } else {
                 u32 lines = 0;
                 tree_lines(*v, 0, md, lines);
-                said = expr + ": no view given its type (" + (v->type.empty() ? std::string("?") : type_name(v->type)) + "), shown as a tree";
+                said = expr + ": no view given its type (" + (v->type.empty() ? std::string("?") : plain_type(v->type)) + "), shown as a tree";
             }
         }
         std::string err;

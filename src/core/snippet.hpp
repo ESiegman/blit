@@ -38,6 +38,9 @@ Snippet parse_snippet(std::string_view body, const SnippetVars& vars = {});
 // line's own leading blanks (`lead`). The stops move with the text.
 void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent);
 
+// $UUID: a random one (version 4), from 128 random bits.
+std::string uuid_text(u64 high, u64 low);
+
 // Its lines ended by "\r\n", for a text whose own are. The stops move with it.
 void crlf_snippet(Snippet& s);
 

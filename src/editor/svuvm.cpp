@@ -137,6 +137,28 @@ std::string word_before(std::string_view s, size_t i, size_t* start = nullptr) {
     return std::string(s.substr(b, i - b));
 }
 
+// The class's name ending just before i, its parameters after it passed over
+// (my_env#(8, pkg::T)), and where it starts.
+std::string class_before(std::string_view s, size_t i, size_t* start) {
+    const auto back = [&](size_t k) {
+        while (k > 0 && std::isspace(static_cast<unsigned char>(s[k - 1]))) --k;
+        return k;
+    };
+    size_t k = back(i);
+    if (k > 0 && s[k - 1] == ')') {
+        int depth = 0;
+        while (k > 0) {
+            --k;
+            if (s[k] == ')') ++depth;
+            else if (s[k] == '(' && --depth == 0) break;
+        }
+        k = back(k);
+        if (k == 0 || s[k - 1] != '#') return *start = i, std::string();
+        i = k - 1;
+    }
+    return word_before(s, i, start);
+}
+
 // The dotted name ending just before i (a.b[2].c), and where it starts.
 std::string path_before(std::string_view s, size_t i, size_t* start) {
     size_t b = i;
@@ -219,12 +241,45 @@ std::vector<ClassSpan> class_spans(const std::string& path, std::string_view s, 
     return out;
 }
 
-// The class a place in a file is in ("" none).
-std::string class_at(const std::vector<ClassSpan>& spans, size_t off) {
+// A method's body written outside its class: function void my_env::build_phase(...); ... endfunction
+struct MethodBody {
+    std::string cls, name;
+    size_t from = 0, to = 0;
+};
+std::vector<MethodBody> outside_bodies(std::string_view s) {
+    std::vector<MethodBody> out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!word_char(s[i]) || (i > 0 && word_char(s[i - 1]))) continue;
+        const std::string w = word_at(s, i);
+        const size_t after = i + w.size();
+        if (w != "function" && w != "task") {
+            i = after - 1;
+            continue;
+        }
+        // (its name: the last word before its arguments, or before its ; where it has none)
+        size_t e = after;
+        while (e < s.size() && s[e] != '(' && s[e] != ';') e = s[e] == '#' && e + 1 < s.size() && s[e + 1] == '(' ? past_brackets(s, e + 1) : e + 1;
+        size_t at = 0, cs = 0;
+        std::string name = word_before(s, e, &at);
+        i = after - 1;
+        if (name.empty() || at < after + 2 || s.substr(at - 2, 2) != "::") continue;
+        std::string cls = class_before(s, at - 2, &cs);
+        if (cls.empty() || cs < after) continue;
+        const size_t end = s.find(w == "task" ? "endtask" : "endfunction", e);
+        out.push_back({std::move(cls), std::move(name), i, end == std::string_view::npos ? s.size() : end});
+    }
+    return out;
+}
+
+// The class a place in a file is in, or whose method's body it is in ("" none).
+std::string class_at(const std::vector<ClassSpan>& spans, const std::vector<MethodBody>& bodies, size_t off) {
     std::string in;
     size_t best = 0;
     for (const ClassSpan& sp : spans)
         if (off >= sp.from && off < sp.to && sp.from >= best) in = sp.c.name, best = sp.from;
+    if (in.empty())
+        for (const MethodBody& b : bodies)
+            if (off >= b.from && off < b.to) return b.cls;
     return in;
 }
 
@@ -241,28 +296,35 @@ std::vector<SvClass> sv_classes(const std::vector<SvFile>& files) {
 }
 
 std::vector<SvClassRow> sv_class_tree(const std::vector<SvClass>& classes) {
-    std::map<std::string, std::vector<const SvClass*>> under;
-    std::set<std::string> known;
-    for (const SvClass& c : classes) known.insert(c.name);
-    std::set<std::string> outside;
+    std::map<std::string, std::vector<const SvClass*>> named;
+    for (const SvClass& c : classes) named[c.name].push_back(&c);
+    std::map<const SvClass*, std::vector<const SvClass*>> under;
+    std::map<std::string, std::vector<const SvClass*>> outside;
     std::vector<const SvClass*> roots;
     for (const SvClass& c : classes) {
-        if (c.base.empty()) roots.push_back(&c);
-        else under[c.base].push_back(&c);
-        if (!c.base.empty() && !known.contains(c.base)) outside.insert(c.base);
+        if (c.base.empty()) {
+            roots.push_back(&c);
+            continue;
+        }
+        // (Of classes with one name in several packages, its own package's; never itself.)
+        const SvClass* base = nullptr;
+        if (const auto it = named.find(c.base); it != named.end())
+            for (const SvClass* k : it->second)
+                if (k != &c && (!base || (k->package == c.package && base->package != c.package))) base = k;
+        if (base) under[base].push_back(&c);
+        else outside[c.base].push_back(&c);
     }
     std::vector<SvClassRow> rows;
-    std::set<std::string> done;
+    std::set<const SvClass*> done;
     std::function<void(const SvClass&, u32)> walk = [&](const SvClass& c, u32 depth) {
-        if (!done.insert(c.name).second || depth > 32) return;
+        if (depth > 32 || !done.insert(&c).second) return;
         rows.push_back({depth, c.name, false, c.at});
-        const auto it = under.find(c.name);
-        if (it == under.end()) return;
-        for (const SvClass* k : it->second) walk(*k, depth + 1);
+        if (const auto it = under.find(&c); it != under.end())
+            for (const SvClass* k : it->second) walk(*k, depth + 1);
     };
-    for (const std::string& o : outside) {
+    for (const auto& [o, kids] : outside) {
         rows.push_back({0, o, true, {}});
-        for (const SvClass* k : under[o]) walk(*k, 1);
+        for (const SvClass* k : kids) walk(*k, 1);
     }
     for (const SvClass* r : roots) walk(*r, 0);
     for (const SvClass& c : classes) walk(c, 0);  // (in a loop of extends: each still listed)
@@ -275,6 +337,7 @@ std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
         const std::string s = uncommented(f.text);
         const Lines lines(s);
         const std::vector<ClassSpan> spans = class_spans(f.path, s, lines);
+        const std::vector<MethodBody> bodies = outside_bodies(s);
         // connect_phase's bodies: where a .connect( is a TLM port's.
         std::vector<std::pair<size_t, size_t>> connect_bodies;
         for (size_t at = 0; (at = s.find("connect_phase", at)) != std::string::npos; at += 13) {
@@ -284,10 +347,12 @@ std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
             const size_t end = s.find("endfunction", at);
             connect_bodies.push_back({at, end == std::string::npos ? s.size() : end});
         }
+        for (const MethodBody& b : bodies)
+            if (b.name == "connect_phase") connect_bodies.push_back({b.from, b.to});
         auto add = [&](UvmCall c, size_t off) {
             c.at = lines.at(f.path, off);
             c.text = lines.line_text(f.text, c.at.line);
-            c.in_class = class_at(spans, off);
+            c.in_class = class_at(spans, bodies, off);
             out.push_back(std::move(c));
         };
         for (size_t i = 0; i < s.size(); ++i) {
@@ -308,7 +373,7 @@ std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
                     std::string recv;
                     size_t q = i;
                     while (q >= 2 && s.substr(q - 2, 2) == "::") {
-                        recv = word_before(s, q - 2, &ws);
+                        recv = class_before(s, q - 2, &ws);
                         if (recv != "type_id") break;
                         q = ws;
                     }
@@ -332,7 +397,7 @@ std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
                 size_t ws = 0;
                 if (word_before(s, i - 2, &ws) != "type_id" || ws < 2 || s.substr(ws - 2, 2) != "::") continue;
                 size_t ts = 0;
-                std::string t = word_before(s, ws - 2, &ts);
+                std::string t = class_before(s, ws - 2, &ts);
                 if (p >= s.size() || s[p] != '(') continue;
                 const std::vector<std::string> a = args_at(s, p);
                 UvmCall c{};

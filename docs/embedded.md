@@ -180,7 +180,7 @@ system adds one, in a terminal: PlatformIO's registry with `pio pkg search
 "type:library …"`, added with `pio pkg install --library owner/name@^version`
 (which writes it into `lib_deps` in platformio.ini); the Arduino library
 index with `arduino-cli lib search`, added with `arduino-cli lib install`;
-the ESP Component Registry (its web API, through `curl` on the project's
+the ESP Component Registry (its web API, asked by `curl` on this
 machine), added with `idf.py add-dependency namespace/name^version`
 (which writes main/idf_component.yml). The tools run with the environment
 the project's build tasks use (ESP-IDF's export, PlatformIO's own
@@ -1664,7 +1664,7 @@ with those above them. The other tabs have the firmware's
 
 Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
 (the last ten that differ). **Compare the sizes with an earlier build…**
-lists them by when they were made; the one chosen is compared with this
+lists the earlier ones by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
@@ -1955,8 +1955,9 @@ the same for a file: a dump, or one `nvs_partition_gen.py` made.
 bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 
 - a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
-  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. This needs
-  nothing installed;
+  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. An IPv6
+  address is taken as it is (`fe80::1%en0`), or in brackets before a port
+  (`[fe80::1%en0]:5555`). This needs nothing installed;
 - a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
   (`/dev/ttyUSB0@9600`; 9600 baud unless given);
 - any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
@@ -2108,7 +2109,8 @@ A scope's:
 plugged in (the board's first, when its run configuration names its serial
 port) and shows what the one picked enumerated as. On Linux the
 descriptors come from sysfs; on macOS from the device through IOKit. No
-tool is needed either way. The page has the device (vendor and product ids,
+tool is needed either way. For a folder on another machine the devices are
+that machine's, and their descriptors are read there if it runs Linux. The page has the device (vendor and product ids,
 strings, USB version and speed, class, EP0's size), each configuration
 (length, power, attributes), its interface associations, interfaces (class
 named: CDC ACM, HID, mass storage, DFU, USBTMC…), their class-specific
@@ -2254,7 +2256,11 @@ the debugger while the board is stopped in a session, else OpenOCD, or
 esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
-confirms itself), a permanent one, or a revert of an unconfirmed test.
+confirms itself), a permanent one, or a revert of an unconfirmed test. A
+trailer's fields are as far apart as the bootloader's writes are long
+(`BOOT_MAX_ALIGN`: 8, 16 or 32), which its magic says when that is above 8;
+without a magic, it is the flash's `write-block-size` in the project's
+Zephyr build, or 8.
 
 ## Device updates
 
@@ -3147,7 +3153,8 @@ function's frame, largest first.
 number written to a peripheral's register (`USART1->CR1 = 0x200C;`,
 `WRITE_REG(USART1->CR1, 0x200C)`, `SET_BIT`, `CLEAR_BIT`, `MODIFY_REG`)
 into the register's fields from the board's SVD (the session's, else
-the run configuration's `board.svd`): each field's bits, its value, the
+the run configuration's `board.svd`, else the one in its chip's pack,
+once fetched): each field's bits, its value, the
 SVD's name for it and its description, the highest bits first. Choosing
 a field flips a one-bit field, offers a field's named values, or asks
 for a wider field's number; the number is written again as it was (`0x`
@@ -3212,15 +3219,19 @@ memory. The tab lists:
   shown with the task's own priority beside it.
 - what a blocked task waits on: receiving from or sending to a queue,
   taking a semaphore or mutex, a notification, or a delay.
-- each task's stack: the bytes free now, the least it has had free (the
+- each task's stack: the bytes free now (not for the running task, whose
+  stack pointer the kernel has only as of its last switch), the least it has had free (the
   part of FreeRTOS's 0xA5 fill still untouched), and its size where the
   build records `pxEndOfStack`.
-- where a FreeRTOS task that is not running is, on a Cortex-M (`in
-  xQueueReceive (queue.c:1572) ← rx_task (main.c:88)`): the registers the
-  port saved on the task's stack when it was switched out (r4-r11, the
-  FPU's when they were stacked, then the core's frame) are read, gdb
-  unwinds from them, and the core's own registers are put back. This
-  works through any gdb server, probe-rs's included.
+- where a FreeRTOS task that is not running is (`in xQueueReceive
+  (queue.c:1572) ← rx_task (main.c:88)`): the registers the port saved on
+  the task's stack when it was switched out are read, gdb unwinds from
+  them, and the core's own registers are put back. This works through any
+  gdb server, probe-rs's included. It is done for FreeRTOS's Cortex-M
+  ports, its RISC-V port (32 and 64 bits) and ESP-IDF's ports to RISC-V
+  and Xtensa (there no register is changed: the frames are followed
+  through the stack). On another processor, and for Zephyr's and ThreadX's
+  threads, the tab says that this is not shown.
 - the queues, semaphores and mutexes that the queue registry names
   (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
   many items each holds, who waits on it, and which task holds a mutex.
@@ -4129,6 +4140,7 @@ the one on show, else the only one open):
 | Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
 | Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
 | Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
+| Send the lines to the serial port (`\his`) | the lines selected in the file in front, or its cursor's line (the cursor then goes to the next), each ended as Return is sent; to an RTT tab too |
 | Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them; what is typed meanwhile (Ctrl+C too) goes before the rest of it, and "Stop sending the file to the serial port" gives up the rest |
 | Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |

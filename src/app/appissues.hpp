@@ -17,7 +17,8 @@ class IssuesFeature {
 public:
     IssuesFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, ForgeAccess& forge, LspAccess& code)
         : docs_(docs), panels_(panels), status_(status), workspace_(workspace), forge_(forge), code_(code) {}
-    void list();
+    void list(bool closed = false);
+    void open_number();  // "Git: Open an issue by number…"
     void tell(const std::string& what);
     void create();
 
@@ -32,6 +33,7 @@ private:
     ForgeAccess& forge_;
     LspAccess& code_;
     std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
+    std::map<i64, std::string> urls_;  // (and its page)
 };
 
 }  // namespace blit

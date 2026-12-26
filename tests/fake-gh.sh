@@ -6,7 +6,7 @@ printf '%s\n' "$*" >>"${GH_LOG:-/dev/null}"
 [ -z "$GH_TOKEN" ] || printf 'GH_TOKEN %s\n' "$GH_TOKEN" >>"${GH_ENV_LOG:-/dev/null}"  # (a token blit gave it, from the keychain)
 case "$1 $2" in
     "pr list")
-        printf '%s\n' '[{"number":12,"title":"Louder poem","author":{"login":"bo"},"headRefName":"loud","baseRefName":"main","isDraft":false,"reviewDecision":"REVIEW_REQUIRED"},{"number":9,"title":"Draft idea","author":{"login":"cy"},"headRefName":"idea","baseRefName":"main","isDraft":true,"reviewDecision":""}]' ;;
+        printf '%s\n' '[{"number":12,"title":"Louder poem","author":{"login":"bo"},"headRefName":"loud","baseRefName":"main","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","url":"https://github.com/o/r/pull/12"},{"number":9,"title":"Draft idea","author":{"login":"cy"},"headRefName":"idea","baseRefName":"main","isDraft":true,"reviewDecision":"","url":"https://github.com/o/r/pull/9"}]' ;;
     "pr checkout")
         git checkout -q -B "pr-$3" ;;
     "pr diff")
@@ -35,7 +35,7 @@ case "$1 $2" in
                 printf 'build\tBuild\t2026-11-30T10:00:03.0000000Z /home/runner/work/ada/ada/poem.txt:2:1: error: the poem is too loud\n'
                 printf 'build\tBuild\t2026-11-30T10:00:04.0000000Z ninja: build stopped: subcommand failed.\n' ;;
             *)
-                printf '%s\n' '{"displayTitle":"Louder poem","status":"completed","conclusion":"failure","headBranch":"main","headSha":"0123456789abcdef","event":"push","jobs":[{"databaseId":8001,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success","number":1},{"name":"Build","status":"completed","conclusion":"failure","number":2}]},{"databaseId":8002,"name":"lint","status":"completed","conclusion":"success","steps":[{"name":"Lint","status":"completed","conclusion":"success","number":1}]}]}' ;;
+                printf '%s\n' '{"displayTitle":"Louder poem","status":"completed","conclusion":"failure","headBranch":"main","headSha":"0123456789abcdef","event":"push","url":"https://github.com/o/r/actions/runs/7001","jobs":[{"databaseId":8001,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success","number":1},{"name":"Build","status":"completed","conclusion":"failure","number":2}]},{"databaseId":8002,"name":"lint","status":"completed","conclusion":"success","steps":[{"name":"Lint","status":"completed","conclusion":"success","number":1}]}]}' ;;
         esac ;;
     "run rerun"|"run cancel") ;;
     "api repos/{owner}/{repo}/actions/runs/7001/artifacts?per_page=100")  # (--paginate --jq .artifacts: each page's list, one after the other)
@@ -48,6 +48,10 @@ case "$1 $2" in
         printf '%s\n' 'TN:' 'SF:/home/runner/work/ada/ada/poem.txt' 'DA:1,1' 'DA:2,0' 'DA:3,4' 'end_of_record' >"$dir/lcov.info"
         printf 'just notes\n' >"$dir/notes.txt" ;;
     "issue list")
+        case "$*" in *"--state closed"*)
+            printf '%s\n' '[{"number":4,"title":"No title","author":{"login":"cy"},"labels":[],"comments":[],"updatedAt":"2026-11-28T10:00:00Z","stateReason":"COMPLETED"},{"number":3,"title":"In prose","author":{"login":"bo"},"labels":[],"comments":[],"updatedAt":"2026-11-27T10:00:00Z","stateReason":"NOT_PLANNED"}]'
+            exit ;;
+        esac
         printf '%s\n' '[{"number":7,"title":"The poem is too quiet","author":{"login":"cy"},"labels":[{"name":"bug"},{"name":"poem"}],"comments":[{}],"updatedAt":"2026-11-30T10:00:00Z"},{"number":5,"title":"Rhymes","author":{"login":"bo"},"labels":[],"comments":[],"updatedAt":"2026-11-29T10:00:00Z"}]' ;;
     "issue view")
         printf '%s\n' '{"number":7,"title":"The poem is too quiet","body":"Line **two** cannot be heard.","author":{"login":"cy"},"state":"OPEN","stateReason":"","labels":[{"name":"bug"}],"assignees":[{"login":"ada"}],"milestone":{"title":"v1"},"comments":[{"author":{"login":"bo"},"body":"Agreed.","createdAt":"2026-11-30T11:00:00Z"}],"createdAt":"2026-11-30T09:00:00Z","url":"https://github.com/o/r/issues/7"}' ;;

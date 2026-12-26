@@ -50,6 +50,8 @@ private:
     ForgeServer& server();
     bool failed(const ForgeFault& f);  // (said, if anything is)
     void menu(i64 n);
+    std::string url_of(i64 n);
+    void browse();
     void checkout(i64 n);
     void changes(i64 n);
     void comments(i64 n, bool show);

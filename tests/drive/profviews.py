@@ -811,6 +811,36 @@ def test_causal_profiling_with_coz(t):
     t.check("a()'s loop matters most", [re.sub(r"impact [0-9]+%", "impact N", l) for l in top], ["**Optimize first: [toy.c:%d]**, where making it faster speeds the program up most (impact N)." % a_loop])
 
 
+FAKE_COZ = r"""#!/bin/sh
+# coz run --legacy-format -o FILE --- PROGRAM...: the program run, and the
+# profile beside this one written to FILE (none for a program that fails).
+while [ "$1" != "---" ]; do [ "$1" = -o ] && { shift; o=$1; }; shift; done
+shift; "$@" || exit 3
+cat "$(dirname "$0")/profile.coz" >> "$o"
+"""
+
+
+def test_a_program_run_under_coz(t):
+    # "Profile with Coz…", with a stand-in for Coz: the program run in its
+    # folder, with its arguments; the profile read as it ends, each run's its
+    # own; a run that wrote none said to have.
+    t.init(INIT)
+    P = t.path("proj")
+    t.write("proj/src/a.c", "int a;\n")
+    t.write("fakebin/coz", FAKE_COZ, mode=0o755)
+    t.write("fakebin/profile.coz", coz_fixture(P + "/src"))
+    t.write("proj/work", '#!/bin/sh\necho "$PWD $*" >> ran\n[ "$1" != bad ]\n', mode=0o755)
+    env = {"PATH": t.path("fakebin") + os.pathsep + t.env["PATH"]}
+    run = "workdir:%s;panel;frame;command:Profile with Coz: which lines would speed the program up (causal profiling)…;key:ctrl+U;text:%s/work %s;key:Return;buildwait;messagewait:%s;settle"
+    said = lambda out: [l for l in out if l.startswith("blit: Causal profile") or l.startswith("blit: Coz")][-1:]
+    want = ["blit: Causal profile: 2 lines measured; optimize %s/src/a.c:10 first (impact 31%%)" % P]
+    t.check("read as it ends", said(t.once(run % (P, P, "'a b'", "Causal profile"), size="1600x900", env=env)), want)
+    t.check("again: not added to the last", said(t.once(run % (P, P, "c", "Causal profile"), size="1600x900", env=env)), want)
+    with open(t.path("proj/ran")) as f:
+        t.check("in its folder, with its arguments", f.read().splitlines(), [P + " a b", P + " c"])
+    t.check("no profile", said(t.once(run % (P, P, "bad", "Coz wrote"), size="1600x900", env=env)), ["blit: Coz wrote no profile (the run failed: see its output)"])
+
+
 FAKE_PERF_ENERGY = r"""#!/bin/sh
 # perf stat -a [-r N] -j -e EVENTS -o FILE -- PROGRAM...: the energy lines in
 # FILE as perf writes them; the runs' (with -r) or the idle's (sleep).

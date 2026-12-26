@@ -127,14 +127,14 @@ std::shared_ptr<const BinFile> bin_part(const BinFile& f, size_t part, std::stri
 }
 
 std::vector<std::string> bin_map_objects(const BinFile& f, const SizeTree& map) {
-    // Each input section's place in memory, and the object it is of.
+    // Each input section's place in memory (or symbol's, where the map lists those), and the object it is of.
     struct Span {
         u64 from, to;
         const std::string* object;
     };
     std::vector<Span> spans;
     for (const SizeNode& n : map.nodes) {
-        if (n.kind != SizeNode::kInput || !n.size || n.parent >= map.nodes.size()) continue;
+        if ((n.kind != SizeNode::kInput && n.kind != SizeNode::kSymbol) || !n.size || n.parent >= map.nodes.size()) continue;
         const SizeNode& o = map.nodes[n.parent];
         if (o.kind != SizeNode::kObject) continue;
         bool kept = true;

@@ -25,6 +25,7 @@ add_library(blit_core STATIC
   codetext.cpp
   commandcheck.cpp
   commanduse.cpp
+  commonregex.cpp
   compiletimes.cpp
   config.cpp
   settingdocs.cpp
@@ -44,9 +45,11 @@ add_library(blit_core STATIC
   findmore.cpp
   fwimage.cpp
   hexfind.cpp
+  hexindex.cpp
   hexrows.cpp
   hops.cpp
   windowshost.cpp
+  webget.cpp
   hwtools.cpp
   inflate.cpp
   ioc.cpp
@@ -73,6 +76,7 @@ add_library(blit_core STATIC
   stackdepth.cpp
   streamplot.cpp
   structedit.cpp
+  tabnames.cpp
   threads.cpp
   threadstart.cpp
   treehost.cpp

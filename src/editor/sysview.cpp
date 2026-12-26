@@ -76,11 +76,9 @@ bool SysviewDecoder::one(std::string_view& in) {
     const u8 first = static_cast<u8>(at[0]);
     if (first == kNop) {  // (a sync's zeros: nothing after them, no time)
         at.remove_prefix(1);
-        if (++zeros_ >= 10) tick_ = 0, zeros_ = 0;  // (recording started again: its times from there)
         in = at;
         return true;
     }
-    zeros_ = 0;
     SysviewEvent e;
     if (first < 24) {
         e.id = first;
@@ -150,6 +148,7 @@ bool SysviewDecoder::one(std::string_view& in) {
     }
     if (count_++ == 0) first_tick_ = e.tick;
     last_tick_ = e.tick;
+    if (each_) each_(e);
     if (keep_) events_.push_back(std::move(e));
     return true;
 }
@@ -177,16 +176,26 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
         const size_t nl = bytes.find('\n');
         bytes = nl == std::string_view::npos ? std::string_view{} : bytes.substr(nl + 1);
     }
-    SysviewDecoder dec;
-    for (; !bytes.empty(); bytes.remove_prefix(std::min(bytes.size(), size_t{1} << 20))) {
-        if (stop.stop_requested()) return *why = "Stopped", false;
-        dec.feed(bytes.substr(0, size_t{1} << 20));
-    }
-    const std::vector<SysviewEvent>& ev = dec.events();
-    if (ev.empty()) return *why = "no SystemView packets in it", false;
+    // Read twice: the names first, which may come after what they name, then
+    // the events as they come (kept, they would take many times the capture).
+    const auto decode = [&](SysviewDecoder& into, std::function<void(const SysviewEvent&)> fn) {
+        into.each(std::move(fn));
+        for (std::string_view left = bytes; !left.empty(); left.remove_prefix(std::min(left.size(), size_t{1} << 20))) {
+            if (stop.stop_requested()) return false;
+            into.feed(left.substr(0, size_t{1} << 20));
+        }
+        return true;
+    };
+    std::map<u32, std::string> isr_names, resources, marks;
+    SysviewDecoder dec(false);
+    if (!decode(dec, [&](const SysviewEvent& e) {
+            if (e.id == kNameResource && !e.args.empty()) resources[e.args[0]] = e.text;
+            if (e.id == kEx && e.args.size() >= 2 && e.args[0] == kExNameMarker) marks[e.args[1]] = e.text;  // (EX's own string: kept in args' place)
+        }))
+        return *why = "Stopped", false;
+    if (!dec.count()) return *why = "no SystemView packets in it", false;
     // Names: the system's (N=), its interrupts' (I#15=SysTick), the resources' (timers, marks).
     std::string system = "Target";
-    std::map<u32, std::string> isr_names, resources, marks;
     for (std::string_view rest = dec.sysdesc(); !rest.empty();) {
         const size_t comma = rest.find(',');
         const std::string_view item = rest.substr(0, comma);
@@ -197,12 +206,8 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
         if (key == "N") system = std::string(val);
         else if (key.starts_with("I#")) isr_names[static_cast<u32>(std::atoi(std::string(key.substr(2)).c_str()))] = std::string(val);
     }
-    for (const SysviewEvent& e : ev) {
-        if (e.id == kNameResource && !e.args.empty()) resources[e.args[0]] = e.text;
-        if (e.id == kEx && e.args.size() >= 2 && e.args[0] == kExNameMarker) marks[e.args[1]] = e.text;  // (EX's own string: kept in args' place)
-    }
     const double ns_per_tick = dec.sys_freq() ? 1e9 / dec.sys_freq() : 1000.0;  // (no INIT: microseconds, as most ports count)
-    const u64 base = ev.front().tick;
+    const u64 base = dec.first_tick();
     auto ns = [&](u64 tick) { return static_cast<u64>(static_cast<double>(tick - base) * ns_per_tick); };
 
     const u32 group = out->track(system, -1, TraceKind::kGroup, 0);
@@ -261,7 +266,7 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
     };
     auto here = [&]() { return !isrs.empty() ? isr_track() : base_kind == kTask ? task_track(base_id) : base_kind == kIdleRun ? idle_track() : group; };
     u64 last = 0;
-    for (const SysviewEvent& e : ev) {
+    const auto event = [&](const SysviewEvent& e) {
         const u64 t = ns(e.tick);
         last = std::max(last, t);
         const u32 a0 = e.args.empty() ? 0 : e.args[0];
@@ -341,7 +346,8 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
                 if (e.id >= 32) out->instant(here(), t, "Event " + std::to_string(e.id));  // (a module's API call: its description file names it)
                 break;
         }
-    }
+    };
+    if (SysviewDecoder again(false); !decode(again, event)) return *why = "Stopped", false;
     // What was still under way when the recording ends: to its end.
     while (!isrs.empty()) {
         out->span(isr_track(), isrs.back().t, last, isr_name(isrs.back().n));
@@ -366,7 +372,7 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
     about->program = system;
     about->spans = spans;
     if (!out->finish(stop)) return *why = "Stopped", false;
-    if (!spans && ev.size() < 2) return *why = "no task, interrupt or idle time in it", false;
+    if (!spans && dec.count() < 2) return *why = "no task, interrupt or idle time in it", false;
     return true;
 }
 

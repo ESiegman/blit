@@ -44,6 +44,7 @@
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appdiag.hpp"
+#include "appgitlab.hpp"
 #include "appgitmore.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
@@ -490,8 +491,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (g.merging) also("merging");
                 if (!how.empty()) u.left.push_back({std::move(how), ink::kMuted, kGitTab, 1});
                 // The branch's pull request and its CI checks (the Git tab's
-                // word on them, "#12 ✓3 ✗1"): red while one has failed; a
-                // click opens the pull request's tab, its checks listed.
+                // word on them, "#12 ✓3 ✗1"; GitLab's, "!7 ✗"): red while one has
+                // failed; a click opens the pull request's tab, its checks
+                // listed, or the pipeline's.
                 if (!ci.empty()) u.left.push_back({ci, ci.find("\xE2\x9C\x97") != std::string::npos ? ink::kError : ink::kMuted, kCiChecks, 1});
                 // This file's lines that differ from the last commit.
                 u64 added = 0, changed = 0, removed = 0;
@@ -865,6 +867,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 if (s.action == kGitTab) panel_show_git();
                 else if (s.action == kCiChecks) {
                     if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) prs().tab(n);
+                    else gitlab().branch_open();  // ("!7 ✓", "CI ✗")
                 }
                 else if (s.action == kProblemsTab) panel_show_problems();
                 else if (s.action == kReconnect) remote().reconnect();

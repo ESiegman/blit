@@ -13,6 +13,7 @@
 
 #include "fnv.hpp"
 #include "font.hpp"
+#include "luma.hpp"
 #include "raster.hpp"
 #include "render.hpp"
 #include "utf8.hpp"
@@ -193,9 +194,8 @@ void UiPaint::clip(int x0, int y0, int x1, int y1) {
 
 void UiPaint::unclip() { clip(0, 0, std::max(w_, 1), std::max(h_, 1)); }
 
-// The characters of a line of text and where each starts (px, from 0), in
-// the faces that have them; the whole width.
-int UiPaint::shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<int>* xs) {
+// (In the faces that have the characters.)
+double UiPaint::shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<double>* xs) {
     if (faces_.empty()) return 0;
     double pen = 0;
     const u8* p = reinterpret_cast<const u8*>(s.data());
@@ -218,11 +218,12 @@ int UiPaint::shape(std::string_view s, int px, int face, std::vector<u32>* cps, 
         if (!gi) f = faces_[static_cast<size_t>(face)].get();
         f->size(px);
         if (cps) cps->push_back(cp);
-        if (xs) xs->push_back(static_cast<int>(std::lround(pen)));
+        if (xs) xs->push_back(pen);
         if (!FT_Load_Glyph(f->face, gi, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP))
             pen += static_cast<double>(f->face->glyph->linearHoriAdvance) / 65536.0 + (f->fake_bold ? px / 24.0 : 0.0);
     }
-    return static_cast<int>(std::ceil(pen));
+    if (xs) xs->push_back(pen);
+    return pen;
 }
 
 int UiPaint::text_w(std::string_view s, float pt, bool bold) { return width_in(bold ? 1 : 0, s, pt); }
@@ -233,23 +234,46 @@ int UiPaint::width_in(int face, std::string_view s, float pt) {
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
     const u64 key = text_key(s, static_cast<u64>(px) * 16 + static_cast<u64>(face));
     if (const auto it = widths_.find(key); it != widths_.end()) return it->second;
-    const int w = shape(s, px, face, nullptr, nullptr);
+    const int w = static_cast<int>(std::ceil(shape(s, px, face, nullptr, nullptr)));
     if (widths_.size() > 8192) widths_.clear();
     widths_[key] = w;
     return w;
+}
+
+size_t UiPaint::fit(int face, std::string_view s, float pt, int most) {
+    if (faces_.empty()) return s.size();
+    const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
+    const u64 key = text_key(s, (static_cast<u64>(px) * 16 + static_cast<u64>(face)) * 1000003ull + static_cast<u64>(most));
+    if (const auto it = fits_.find(key); it != fits_.end()) return it->second;
+    std::vector<double> xs;
+    shape(s, px, face, nullptr, &xs);
+    const double dots = shape("\xE2\x80\xA6", px, face, nullptr, nullptr);
+    // From the end: whole characters, no space before the ellipsis.
+    size_t end = s.size(), n = xs.size() - 1;
+    while (end > 0) {
+        do {
+            --end;
+            while (end > 0 && is_cont(static_cast<u8>(s[end]))) --end;
+            if (n > 0) --n;
+        } while (end > 0 && s[end - 1] == ' ');
+        if (static_cast<int>(std::ceil(xs[n] + dots)) <= most) break;
+    }
+    if (fits_.size() > 8192) fits_.clear();
+    fits_[key] = end;
+    return end;
 }
 
 const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face, const float rgba[4]) {
     if (faces_.empty() || !gpu_ || s.empty()) return nullptr;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
     const u64 key = text_key(s, (colour_key(rgba) * 1000003ull + static_cast<u64>(px)) * 32 + static_cast<u64>(face) + 1);
-    if (auto it = cache_.find(key); it != cache_.end()) {
+    if (auto it = cache_.find(key); it != cache_.end() && it->second.image) {  // (none: the GPU did not take it, so it is tried again)
         it->second.used = frame_;
         return &it->second;
     }
     std::vector<u32> cps;
-    std::vector<int> xs;
-    const int width = shape(s, px, face, &cps, &xs);
+    std::vector<double> xs;
+    const int width = static_cast<int>(std::ceil(shape(s, px, face, &cps, &xs)));
     Face* f0 = faces_[static_cast<size_t>(face)].get();
     f0->size(px);
     const int asc = static_cast<int>(std::ceil(f0->face->size->metrics.ascender / 64.0));
@@ -269,7 +293,7 @@ const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face
         if (f->fake_bold) FT_GlyphSlot_Embolden(slot);
         if (FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT)) continue;
         const FT_Bitmap& bm = slot->bitmap;
-        const int ox = 1 + xs[g] + slot->bitmap_left, oy = 1 + asc - slot->bitmap_top;
+        const int ox = 1 + static_cast<int>(std::lround(xs[g])) + slot->bitmap_left, oy = 1 + asc - slot->bitmap_top;
         for (unsigned r = 0; r < bm.rows; ++r) {
             const int y = oy + static_cast<int>(r);
             if (y < 0 || y >= H) continue;
@@ -283,8 +307,7 @@ const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face
         }
     }
     // Light text on a dark ground is made a little heavier, as the system draws it.
-    const float lum = rgba[0] * 0.3f + rgba[1] * 0.59f + rgba[2] * 0.11f;
-    const float gamma = lum > 0.5f ? 0.78f : 0.92f;
+    const float gamma = is_dark(rgba) ? 0.92f : 0.78f;
     std::vector<u8> px4(static_cast<size_t>(W) * H * 4);
     for (size_t i = 0; i < cov.size(); ++i) {
         const float a = std::pow(cov[i], gamma) * rgba[3];
@@ -322,14 +345,7 @@ int UiPaint::text_in(int face, int x, int y, int h, std::string_view s, float pt
     if (most != INT_MAX && width_in(face, s, pt) > most) {
         // Cut by whole characters, with an ellipsis.
         if (cut_.size() < 256) cut_.emplace_back(s);
-        cut.assign(s);
-        while (!cut.empty()) {
-            size_t back = cut.size() - 1;
-            while (back > 0 && (static_cast<u8>(cut[back]) & 0xC0) == 0x80) --back;
-            cut.erase(back);
-            while (!cut.empty() && cut.back() == ' ') cut.pop_back();
-            if (width_in(face, cut + "\xE2\x80\xA6", pt) <= most) break;
-        }
+        cut.assign(s.substr(0, fit(face, s, pt, most)));
         cut += "\xE2\x80\xA6";
         s = cut;
     }
@@ -360,14 +376,14 @@ void UiPaint::rect(int x, int y, int w, int h, const float rgba[4], float radius
     if (!(w == h && radius * 2 >= static_cast<float>(w) - 1)) radius = std::min(radius, 3 * scale_);
     const u64 key = colour_key(rgba) * 31 + 0xB0C5;
     auto it = cache_.find(key);
-    if (it == cache_.end()) {
+    if (it == cache_.end() || !it->second.image) {
         const float a = rgba[3];
         const u8 px[4] = {static_cast<u8>(std::lround(rgba[0] * a * 255)), static_cast<u8>(std::lround(rgba[1] * a * 255)),
                           static_cast<u8>(std::lround(rgba[2] * a * 255)), static_cast<u8>(std::lround(a * 255))};
         Entry e;
         e.image = gpu_->image_add(px, 1, 1, false);
         e.w = e.h = 1;
-        it = cache_.emplace(key, e).first;
+        it = cache_.insert_or_assign(key, e).first;
     }
     it->second.used = frame_;
     put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), radius, opacity, rgba[3] < 1 || opacity < 1);
@@ -632,7 +648,7 @@ void UiPaint::icon(UiIcon which, int x, int y, int size, const float rgba[4]) {
     if (!gpu_ || size <= 0) return;
     const u64 key = ((colour_key(rgba) * 131 + static_cast<u64>(which)) * 4099 + static_cast<u64>(size)) * 7 + 3;
     auto it = cache_.find(key);
-    if (it == cache_.end()) {
+    if (it == cache_.end() || !it->second.image) {
         IconDraw d;
         draw_icon(which, d);
         const float k = static_cast<float>(size) / 16.0f;
@@ -648,7 +664,7 @@ void UiPaint::icon(UiIcon which, int x, int y, int size, const float rgba[4]) {
         Entry e;
         e.image = gpu_->image_add(img.pixels().data(), size, size, false);
         e.w = e.h = size;
-        it = cache_.emplace(key, e).first;
+        it = cache_.insert_or_assign(key, e).first;
     }
     it->second.used = frame_;
     put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), static_cast<float>(size));

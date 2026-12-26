@@ -42,7 +42,7 @@ struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
 struct RankValue;   // (mpivalues.hpp)
-struct WrittenCore;  // (coredumps.hpp)
+struct WrittenFile;  // (coredumps.hpp)
 class LogBook;      // (logpoints.hpp)
 class LockRecord;   // (lockorder.hpp)
 namespace json {
@@ -107,6 +107,7 @@ public:
         virtual std::string find_typed() = 0;
         virtual void find_set_typed(const std::string& text) = 0;
         virtual std::string chord_text(SDL_Keycode key, SDL_Keymod mod) = 0;
+        virtual std::string command_chord(std::string_view title) = 0;  // (the key a command has now, blit.keys' or blit's own; "": none)
         // Folders: the one worked in ("": none), the build's, the default one.
         virtual std::string folder() = 0;
         virtual std::string build_root() = 0;
@@ -155,6 +156,7 @@ public:
         virtual void run_config_take() {}  // (given again, where it names the file in front: debug_take)
         virtual bool run_config_trusted() = 0;  // (another tool's: only in a trusted folder; asked)
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
+        virtual std::string build_program_seen() { return build_program(); }  // (the same for what is drawn: never waited for)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
         virtual std::string boards_root() = 0;  // the folder on the machine the boards are plugged into (BuildAccess has it)
@@ -169,9 +171,9 @@ public:
         virtual void probe_choose() = 0;
         virtual void probe_match(const Board& board, std::function<void(const Board*)> go) = 0;  // (null: none for it)
         virtual std::function<std::vector<std::string>()> dump_elfs() { return [] { return std::vector<std::string>{}; }; }  // (the ELFs a board's dump may be of, likeliest first: asked on a worker)
-        virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
+        virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
-        virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
+        virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) = 0;
         virtual std::string py_adapter(const std::string& dir, std::string* python) = 0;
         virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
         virtual std::string py_debugpy_why(const std::string& remote) = 0;
@@ -269,8 +271,11 @@ public:
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach, bool under_reset = false);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
     void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
-    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset = false);
-    void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);  // (of `c`, whichever is chosen now)
+    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset = false, bool whole = false);
+    // (Of `c`, whichever is chosen now. `whole`: its ELF read now if it was
+    // not yet: the tests'.)
+    void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool whole = false);
+    void debug_board_look(BuildTask c, std::function<void(const BuildTask&)> go);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     // How a board's session begins: attached to as it is, or reset and run
     // to main; and one ended for a flash or a Board action, begun again
@@ -279,6 +284,8 @@ public:
         bool attach = false;
         bool again = false;
         bool go_on = false;
+        u64 ask = 0;  // (debug_board_begin's: which session asked for, State::board_ask)
+        std::string replay = {};  // (a QEMU recording's folder: it steps back)
     };
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
     void debug_board_open(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
@@ -325,7 +332,10 @@ public:
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
     const struct Svd* debug_svd();
-    std::string debug_pack_svd(const std::string& chip);
+    // (With no session too: a run configuration's board, null for none.)
+    std::shared_ptr<const struct Svd> debug_config_svd(const std::string& root, const struct Board* board, std::string* why);
+    void debug_packs_changed();  // (a chip's pack fetched: a board's session that had none of its chip's has it)
+    u64 debug_packs_gen() const;
     void debug_periph_open();  // "Show the peripherals"
     void debug_periph_fill(i64 at);
     void debug_periph_read(const struct SvdPeripheral& p);
@@ -464,7 +474,7 @@ public:
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);  // (a program's core, or a board's dump: program "" for the one it is of)
-    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written = {});
+    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenFile> written = {});
     void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid);  // (one systemd keeps: written out, then debugged)
     void debug_core_look(const std::string& file, std::function<void(bool dump)> then);
     void debug_dump(const std::string& program, const std::string& file);
@@ -595,6 +605,8 @@ public:
     // sort): the text it gives, or why there is none. false: none is paused.
     bool debug_python(std::string_view code, std::string_view ask, std::function<void(bool ok, const std::string& text)> then);
     void debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    // A tab's file shut: one of those two's, written for that tab alone, is removed.
+    void debug_file_closed(const std::string& path);
     // A value and what is in it, read whole: its members, and what each
     // pointer points at, each place once (a pointer to one already read is
     // left closed: `points` says which). At most kValueNodes of them.
@@ -663,6 +675,7 @@ public:
     // them; the session as `state` says ("answers", "stopped", else ended),
     // and what was asked of its debugger answered.)
     bool debug_board_waiting() const;
+    bool debug_board_readying() const;  // (what its session needs is read or fetched on a worker)
     bool debug_settled(const std::string& state) const;
     bool debug_answered() const;
 

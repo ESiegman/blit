@@ -210,14 +210,17 @@ def test_a_long_file_at_full_speed(t):
         b("frame;luawait:50;frame")
         took = []
         for at in range(1000, 100000, 1500):
-            t0 = time.monotonic()
-            b("line:%d;frame" % at)
-            took.append(time.monotonic() - t0)
-        # (The quickest: what a provider costs, it costs every frame; what
-        # else the machine runs meanwhile is on top of that in most of them.)
-        cost[name] = min(took) * 1000
+            # (The main thread's CPU time, both taken in one script: on the
+            # clock it also waits for the colours' thread and for whatever
+            # else the machine runs, and between two scripts blit's own loop
+            # goes on giving the providers their turns.)
+            was, now = [float(l.split()[1]) for l in b("cputime;line:%d;frame;cputime" % at) if l.startswith("cputime ")]
+            took.append(now - was)
+        # (The least: what a provider costs, it costs every time.)
+        cost[name] = min(took)
         b.close()
-    # (Two slices of 3 ms are run for each: one for each of its two steps.)
+    # (Three slices of 3 ms at most: one after each of the two verbs, and one
+    # for the lines that just came on show.)
     said = " ".join("%s %.1f" % (k, v) for k, v in cost.items())
     t.check("a frame costs what it did, and what providers get of it: " + ("within bounds" if max(cost.values()) - cost["none"] <= 12 else said + " ms"), max(cost.values()) - cost["none"] <= 12, True)
 

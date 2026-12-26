@@ -184,10 +184,57 @@ int main() {
         std::swap(s1[0].bytes, s1.back().bytes), std::swap(s2[0].bytes, s2.back().bytes);
         out = lines(make_elf(s1, y1), make_elf(s2, y1));
         check("sections of one name, in the table", has(out, "  .text                                      68          72  +4\n"), out);
+        // A name longer than any buffer (a template's): whole, its sizes after it.
+        const std::string endless(3000, 't');
+        std::vector<Sym> n1 = y1, n2 = y1;
+        n1[3].name = n2[3].name = endless, n2[3].size = 12;
+        diff(make_elf(secs, n1), make_elf(secs, n2), &out);
+        const size_t name_at = out.find(endless);
+        check("a name of 3000 bytes keeps its sizes", name_at != std::string::npos && out.substr(name_at, out.find('\n', name_at) - name_at).find("8 -> 12") != std::string::npos, out);
         const std::string deep(40, 'd');
         y2[3].name = deep;
         out = lines(a, make_elf(secs, y2));
         check("a long name keeps its file", has(out, "  " + deep.substr(0, 26) + ".. (b.c)"), out);
+        // Names with letters of two bytes: cut between letters, and their columns as wide as any.
+        std::string accents;
+        for (int i = 0; i < 40; ++i) accents += "\xC3\xA9";
+        y2[3].name = accents;
+        out = hex_diff_lay(a, make_elf(secs, y2), {}, "ab" + accents, "m\xC3\xB3tor").text;
+        check("names cut between letters, in the heading", has(out, "Sections                              ab" + accents.substr(0, 16) + "  m\xC3\xB3tor       change\n"), out);
+        check("and in the rows", has(out, "  " + accents.substr(0, 52) + ".. (b.c)     (none)          12  new\n"), out);
+    }
+
+    // Bytes compared: far apart, moved a long way, and each change's line in the text.
+    {
+        std::string a(300'000, '\0');
+        u32 x = 1;
+        for (char& c : a) x = x * 1664525 + 1013904223, c = static_cast<char>(x >> 24);
+        const auto said = [&](const std::string& b) {
+            std::string s;
+            for (const HexHunk& h : hex_diff(a, b)) s += std::to_string(h.a) + "+" + std::to_string(h.an) + "/" + std::to_string(h.b) + "+" + std::to_string(h.bn) + " ";
+            return s;
+        };
+        check("the same bytes", said(a).empty(), said(a));
+        std::string b = a;
+        b[5] ^= 1, b[65536] ^= 1, b[299'999] ^= 1;
+        check("bytes changed far apart", said(b) == "5+1/5+1 65536+1/65536+1 299999+1/299999+1 ", said(b));
+        b = a;
+        b[200'000] ^= 1;
+        b.insert(100'000, std::string(500, '\x55'));
+        check("many bytes put in", said(b) == "100000+0/100000+500 200000+1/200500+1 ", said(b));
+        b = a;
+        b.erase(100'003, 1000);
+        b[50'000] ^= 1;
+        check("many taken out, past the first change", said(b) == "50000+1/50000+1 100003+1000/100003+0 ", said(b));
+        b = a;
+        for (size_t i = 100; i < b.size(); i += 1000) b[i] ^= 1;
+        const HexDiffText t = hex_diff_lay(a, b, hex_diff(a, b), "a", "b");
+        size_t line = 0, at = 0, right = 0;
+        for (const u64 l : t.hunk_lines) {
+            for (; line < l; ++line) at = t.text.find('\n', at) + 1;
+            right += t.text.compare(at, 5, "@@ a ") == 0;
+        }
+        check("each change's line", t.hunk_lines.size() == 300 && right == 300, std::to_string(right) + " of " + std::to_string(t.hunk_lines.size()));
     }
 
     // Files: one that is no ELF is trouble (2); is_elf by the first bytes.

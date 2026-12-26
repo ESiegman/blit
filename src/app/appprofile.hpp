@@ -116,6 +116,8 @@ public:
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);
     bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_mouse_motion(const SDL_MouseMotionEvent& m);  // (a drag over the tracks: a range; over the minimap: the window moved)
+    void trace_mouse_up();
     bool trace_wheel(const SDL_MouseWheelEvent& w);
     std::string trace_dump(const std::string& what);
     // The time bus's (apptimebus.cpp): a trace tab's cursor, ns from the
@@ -157,7 +159,7 @@ private:
     void prof_open(std::shared_ptr<Profile> p);
     std::string prof_kept_folder() const;
     void prof_list_kept();
-    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
+    std::string prof_program(bool drawn = false);  // what Record runs: the one chosen, else the program the folder's build made
     std::string prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder);
     void prof_open_kept(const std::string& path);
     void prof_thread(struct ProfView& v, int i);

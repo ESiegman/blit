@@ -6,6 +6,7 @@
 
 #include "chart.hpp"
 #include "diagramlang.hpp"
+#include "entities.hpp"
 #include "mdparse.hpp"
 #include "strutil.hpp"
 #include "sysblocks.hpp"
@@ -77,16 +78,6 @@ bool plots_draw(const std::vector<DiagramPlot>& plots, const DiagramStyle& st, D
 }
 
 }  // namespace
-
-void diagram_opaque(RasterImage& img, const DiagramPalette& pal) {
-    std::vector<u8>& px = img.pixels();
-    const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
-    for (size_t k = 0; k + 3 < px.size(); k += 4) {
-        const float a = px[k + 3] / 255.f;
-        for (int c = 0; c < 3; ++c) px[k + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[k + static_cast<size_t>(c)] + bg[c] * (1 - a)));
-        px[k + 3] = 255;
-    }
-}
 
 std::string diagram_hex(DiagramColour c) {
     auto byte = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
@@ -264,7 +255,9 @@ std::string md_plain(std::string_view l, std::string* link = nullptr) {
         } else if (c == '[') {  // [text](url): its text
             const size_t close = l.find("](", i);
             size_t end = close == std::string_view::npos ? close : close + 2;
-            for (int open = 1; end < l.size(); ++end)  // (a path may have brackets of its own)
+            const bool whole = end < l.size() && l[end] == '<';  // (up to its >, whatever is in it)
+            if (whole) end = std::min(l.size(), l.find(">)", end)) + 1;
+            for (int open = 1; !whole && end < l.size(); ++end)  // (a path may have brackets of its own)
                 if (l[end] == '(') ++open;
                 else if (l[end] == ')' && --open == 0) break;
             if (end >= l.size()) end = std::string_view::npos;
@@ -278,6 +271,8 @@ std::string md_plain(std::string_view l, std::string* link = nullptr) {
         } else if (c == '<' && (l.substr(i, 4) == "<br>" || l.substr(i, 5) == "<br/>")) {
             out += ' ';
             i += l[i + 3] == '>' ? 3 : 4;
+        } else if (const size_t n = c == '&' ? entity_at(l.substr(i), &out) : 0) {
+            i += n - 1;
         } else {
             out += c;
         }

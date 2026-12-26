@@ -49,6 +49,7 @@
 #include "keymods.hpp"
 #include "linktab.hpp"
 #include "look.hpp"
+#include "luma.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
 #include "picture.h"
@@ -1002,9 +1003,9 @@ struct TermView {
             if (r > 0 && p[2].revents) waker.drain();
             send_due();
             if (follow && scan && scan_fed && now_ns() - scan_fed >= kQuietNs) {
-                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end)
+                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end; it may go on)
                 scan_fed = 0;
-                scan->finish();
+                scan->finish(false);
                 scan_hand_over();
                 if (!told.exchange(true)) wake();
             }
@@ -2962,7 +2963,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         if (const u64 looks = tl.theme_gen * 0x9E3779B97F4A7C15ull ^ static_cast<u64>(pack(theme.fg)) << 24 ^ pack(theme.bg) ^ static_cast<u64>(pack(theme.cursor)) << 40 ^ 1;
             looks != v.colours_told) {
             v.colours_told = looks;
-            const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+            const bool dark = is_dark(theme.bg);
             u32 ansi16[16];
             const bool has16 = tl.colours && tl.colours->ansi.size() == 16;
             for (u32 i = 0; has16 && i < 16; ++i) {
@@ -3001,7 +3002,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 v.drawn = key;
                 v.cols = cols, v.rows = rows;
                 v.box.resize(cols, rows);
-                const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+                const bool dark = is_dark(theme.bg);
                 const u32 fg0 = pack(theme.fg), bg0 = pack(theme.bg);
                 u32 ansi16[16];
                 const u32* ansi = nullptr;  // (the theme's 16, if it has them)
@@ -3248,12 +3249,7 @@ void TermTabs::paste_text(TermView& v, const std::string& given, bool run) {
     vi_leave(v);
     std::string out;
     if (v.stream()) {  // (a line's end as Return sends it to the port: CR, LF or both)
-        const std::string ret = v.stream()->return_bytes();
-        for (size_t i = 0; i < text.size(); ++i) {
-            if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
-            if (text[i] == '\n' || text[i] == '\r') out += ret;
-            else out += text[i];
-        }
+        out = stream_lines(text, v.stream()->return_bytes());
     } else {
         for (size_t i = 0; i < text.size(); ++i) {  // (a terminal sends Return: one for a line's end, CRLF too)
             if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
@@ -3752,8 +3748,9 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
     const bool windows = windows_system(remote_system(v.dir));
     if (windows && at != std::string::npos) text = windows_line(text, &at);
     TextPlace place;
-    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
-    if (place.time) return host_.go_to_time(place);
+    if (at == std::string::npos) return false;
+    const bool found = place_in_text(text, at, &place, host_.waves_open());
+    if (found && place.time) return host_.go_to_time(place);
     if (windows) std::ranges::replace(place.path, '\\', '/');
     if (!cwd.empty()) dirs.push_back(prefix + cwd);
     {
@@ -3761,17 +3758,23 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
         for (size_t i = v.scan_dirs.size(); i-- > 0;) dirs.push_back(v.scan_dirs[i]);
     }
     dirs.push_back(v.dir);
-    std::string path;
-    if (place.path.starts_with('/')) {
-        path = prefix + tidy_path(place.path);
-    } else {
-        for (const std::string& d : dirs) {
-            const std::string full = prefix + tidy_path(d.substr(std::min(prefix.size(), d.size())) + "/" + place.path);
-            if (!prefix.empty() || SDL_GetPathInfo(full.c_str(), nullptr)) {
-                path = full;
-                break;
+    const auto in_dirs = [&](const std::string& named) {
+        if (named.starts_with('/')) return prefix + tidy_path(named);
+        for (const std::string& d : dirs)
+            if (const std::string full = prefix + tidy_path(d.substr(std::min(prefix.size(), d.size())) + "/" + named); !prefix.empty() || SDL_GetPathInfo(full.c_str(), nullptr)) return full;
+        return std::string();
+    };
+    std::string path = found ? in_dirs(place.path) : std::string();
+    // (No such file: a path with spaces in it, "My Project/src/a.c:3", the
+    // shortest that is one. Here only: another machine's is not looked at.)
+    if (prefix.empty() && (path.empty() || !SDL_GetPathInfo(path.c_str(), nullptr)))
+        for (const TextPlace& wider : places_with_spaces(text, at))
+            if (const std::string full = in_dirs(wider.path); !full.empty() && SDL_GetPathInfo(full.c_str(), nullptr)) {
+                host_.go_to(full, wider.line, wider.col);
+                return true;
             }
-        }
+    if (!found) return false;
+    if (!place.path.starts_with('/')) {
         if (path.empty() && place.path.find('/') == std::string::npos) {  // (a bare name: the project's one file of it, once the build's scan has listed them)
             std::lock_guard lock(v.scan_mu);
             if (v.scan_files) path = file_named(*v.scan_files, place.path);

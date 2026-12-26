@@ -25,10 +25,12 @@
 #include "apppython.hpp"
 #include "appcoz.hpp"
 #include "builds.hpp"
+#include "cxxtext.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "fnv.hpp"
 #include "hops.hpp"
+#include "luma.hpp"
 #include "paths.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -461,9 +463,9 @@ std::string unsanitized(const std::string& root, const std::string& program, boo
 
 // (None chosen: the program the folder's build made, if it has made one;
 // looked for each time, so that it is never another folder's.)
-std::string ProfileFeature::prof_program() {
+std::string ProfileFeature::prof_program(bool drawn) {
     const ProfUi& u = *profui_;
-    return !u.program.empty() || !u.matlab.empty() ? u.program : build_.build_program();
+    return !u.program.empty() || !u.matlab.empty() ? u.program : drawn ? build_.build_program_seen() : build_.build_program();
 }
 
 void ProfileFeature::prof_record(bool built) {
@@ -1361,7 +1363,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     prof_gpu_check();
     prof_kind_default();
     // (A Python program's: what records it, as the recording will choose.)
-    const std::string shown_program = prof_program();
+    const std::string shown_program = prof_program(true);
     const bool python = python_program(shown_program);
     const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
     if ((python ? python_kind_at(u.kind) >= std::size(kPythonKinds) : ProfileRequest::python_only(u.kind)) || matlab) u.kind = ProfileRequest::kTime;
@@ -2298,7 +2300,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     box.put(font, r, 2 * colw + 1 - std::min<u32>(2 * colw + 1, width_of(a)), a, 0);
                     const u32 ink = row.self_after > row.self_before + 0.0005 ? kInkDiagnostic : row.self_after + 0.0005 < row.self_before ? kInkAccent : kInkMuted;
                     box.put(font, r, 3 * colw + 2 - std::min<u32>(3 * colw + 2, width_of(moved)), moved, ink);
-                    const std::string name = row.func == ~0u ? prof_tidy_name(row.name) + "  (gone)" : prof_tidy_name(row.name);
+                    const std::string name = row.func == ~0u ? short_symbol_name(row.name) + "  (gone)" : short_symbol_name(row.name);
                     box.put(font, r, 3 * colw + 5, clip(name, cols > 3 * colw + 7 ? cols - 3 * colw - 7 : 1), row.func == ~0u ? kInkMuted : 0);
                     if (v.dtop + k == v.dsel) box.select_row(r);
                 }
@@ -2319,7 +2321,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     const ProfileFunc& f = p.funcs[rx.func];
                     const std::string wt = percent(rx.weight, v.whole);
                     box.put(font, r, 7 - std::min<u32>(7, width_of(wt)), wt, f.own ? kInkAccent : 0);
-                    box.put(font, r, name_col, clip(prof_tidy_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
+                    box.put(font, r, name_col, clip(short_symbol_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
                     if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                     if (v.rel_top + k == v.rel_sel) box.select_row(r);
                 }
@@ -2345,7 +2347,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 box.put(font, r, 7 - std::min<u32>(7, width_of(self)), self, f.own && f_self ? kInkAccent : f_self ? 0 : kInkMuted, f.own && f_self ? Font::kBold : 0);
                 box.put(font, r, 14 - std::min<u32>(14, width_of(total)), total, kInkMuted);
                 if (bar_w && f_self) v.list_bars.push_back({r, static_cast<float>(static_cast<double>(f_self) / static_cast<double>(heaviest)) * (f.own ? 1.0f : -1.0f)});  // (negative: a library's)
-                box.put(font, r, fn_col, clip(prof_tidy_name(f.name), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), f.own ? 0 : kInkMuted);
+                box.put(font, r, fn_col, clip(short_symbol_name(f.name), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), f.own ? 0 : kInkMuted);
                 if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                 if (v.top + k == v.sel) box.select_row(r);
             }
@@ -2391,7 +2393,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             std::copy(theme.fg, theme.fg + 4, k.fg);
             std::copy(theme.palette[kInkMuted], theme.palette[kInkMuted] + 4, k.muted);
             std::copy(theme.palette[kInkAccent], theme.palette[kInkAccent] + 4, k.accent);
-            k.dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+            k.dark = is_dark(theme.bg);
             const float label_pt = std::clamp(font.px() / std::max(scale, 0.5f) * 0.86f, 9.5f, 15.0f);
             paint_profile(*ui, v, k, cw, ch, scale, label_pt, fd.popup_count, x + w, y + h);
         }

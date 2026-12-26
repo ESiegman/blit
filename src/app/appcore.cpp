@@ -41,6 +41,8 @@
 #include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
 #include "appgitclone.hpp"
+#include "appgitmail.hpp"
+#include "appgitremotes.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appmpi.hpp"
@@ -445,6 +447,7 @@ struct App::Lent final : AppCore {
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
+    std::string build_program_seen() override { return app.build_program_seen(); }
     void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
         app.dbg().debug_take_once(program, args, cwd, {});
         app.debug().start();
@@ -460,7 +463,11 @@ struct App::Lent final : AppCore {
     void board_live_job(LiveJob job) override { app.dbg().debug_live_job(std::move(job)); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
-    std::string chip_svd(const std::string& chip) override { return app.dbg().debug_pack_svd(chip); }
+    std::shared_ptr<const Svd> project_svd(std::string* why) override {
+        const BuildTask* c = app.builds().board_config();
+        return app.dbg().debug_config_svd(app.build_root(), c ? &c->board : nullptr, why);
+    }
+    void chip_packs_changed() override { app.dbg().debug_packs_changed(); }
     std::vector<std::string> breakpoints_on() override { return app.dbg().debug_breaks_set(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
@@ -928,7 +935,6 @@ struct App::Lent final : AppCore {
                 }
         return nullptr;
     }
-    void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
     void pdf_open_beside(const std::string& path, int page, const std::string& find) override {
         if (pdf_beside(path)) app.pdfs().show(page, find);
     }
@@ -1283,6 +1289,7 @@ struct App::Lent final : AppCore {
     void git_run(std::vector<std::string> args, std::string label) override { app.git_->run(std::move(args), std::move(label)); }
     void git_text(u64 doc, std::vector<std::string> args, std::string label) override { app.git_->text(doc, std::move(args), std::move(label)); }
     void git_command(std::string_view name, const std::string& arg) override { app.git().command(name, arg); }
+    void git_remote_add(const std::string& then) override { app.git_remotes().add(then); }
     void panel_show_git() override { app.panel_show_git(); }
     void git_switch_mark() override { app.git().switch_mark(); }
     void git_open_text(std::vector<std::string> args, const std::string& title) override { app.git().open_text(std::move(args), title); }
@@ -1292,6 +1299,9 @@ struct App::Lent final : AppCore {
     void ci_show_run(i64 run, const std::string& title) override { app.ci().show_run(run, title); }
     void ci_log(i64 run, i64 job, const std::string& title) override { app.ci().log(run, job, title); }
     void gitlab_mrs() override { app.gitlab().mrs(); }
+    void gitlab_branch_state(const std::string& root, const std::string& branch, std::function<void(const std::string&)> got) override {
+        app.gitlab().branch_state(root, branch, std::move(got));
+    }
     void theme_pick() override { app.pick_theme(); }
     void remember_place() override { app.lsp().remember_place(); }
     void panel_narrow(const std::vector<std::string>& files, bool on) override { app.panel_narrow(files, on); }
@@ -1723,7 +1733,6 @@ struct App::Lent final : AppCore {
         app.watch_files();  // (watched by their new names)
     }
     Doc* edit_doc(const std::string& path) override { return app.lsp().lsp_edit_doc(path); }
-    std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
     void page_language(Doc& d, const std::string& lang) override {
         Pane* where = nullptr;
         size_t at = 0;
@@ -1877,11 +1886,6 @@ struct App::Lent final : AppCore {
     void workset_status() override { app.workset().status(); }
     void script_git_status(const std::string& root, const std::string& branch) override { app.script_git_status(root, branch); }
     void hook_failed(const std::string& said, const std::vector<std::string>& files, const std::string& root) override { app.py_tools().git_hook_failed(said, files, root); }
-    bool hexdiff_git_text(u64 doc, bool ok, std::string* text) override {
-        if (!app.hexdiffs().git_waiting(doc)) return false;
-        app.hexdiffs().git_text(doc, ok, std::move(*text));
-        return true;
-    }
     bool hexdiff_git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& path, const std::string& root) override {
         return app.hexdiffs().git_view(args, title, kind, path, root);
     }
@@ -2021,6 +2025,7 @@ struct App::Lent final : AppCore {
     bool sudo_goes_on(Doc& d, bool over) override { return app.disk_look(d, over, true) == App::DiskLook::kGo; }
     void history_before_save(Doc& d, bool over) override { app.history().before_save(d, over); }
     void history_saved_over(Doc& d, std::string was, std::string now) override { app.history().saved_over(d, std::move(was), std::move(now)); }
+    bool save_denied(Doc& d, bool over, const std::string& why) override { return !app.autosave_sent(d) && app.desktop().save_denied(d, over, why); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
         if (app.cfg_.git) app.git_->refresh();
@@ -2171,6 +2176,13 @@ struct App::Lent final : AppCore {
         app.vim_attach(), app.vim_language();
         return app.vim_->comment_left;
     }
+    bool comment_block(std::string* open, std::string* close) override {
+        app.vim_attach(), app.vim_language();
+        const Vim& v = *app.vim_;
+        if (v.code && *v.code->open) *open = v.code->open, *close = v.code->close;
+        else *open = str_trim(v.comment_left), *close = str_trim(v.comment_right);  // (a language of the settings': its own marks)
+        return !open->empty() && !close->empty();
+    }
 
     FrontSplit front_split() override {
         const Pane& p = *app.pane_;
@@ -2225,7 +2237,7 @@ struct App::Lent final : AppCore {
     void find_in_files(const std::string& word) override { app.find_open(App::kFindText, word); }
     bool files_do(FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
     void files_undo_keep(FilesUndo undo) override { app.files_keep(std::move(undo)); }
-    void files_undo_join(FilesUndo undo, const std::string& from, const std::string& to) override { app.files_join(std::move(undo), from, to); }
+    bool files_apply(FilesChange& c) override { return app.files_apply(c); }
     void refactor_show(RefactorAsk ask, size_t file) override { app.refactors().show(std::move(ask), file); }
     void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) override { app.refactors().offer(prompt, head, std::move(ask)); }
     void files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) override { app.lsp().lsp_files_moving(moves, std::move(then)); }
@@ -2379,9 +2391,9 @@ struct App::Lent final : AppCore {
     bool flash_busy() override { return app.flashing().busy(); }
     void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) override { app.hw_scripts().tests_run(std::move(runs), std::move(heard)); }
     void hw_tests_stop() override { app.hw_scripts().tests_stop(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) override { return app.rtt().streams(c, elf, preset, false, read_now); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, ask, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
@@ -2509,7 +2521,7 @@ struct App::Features {
     SpackFeature spack{core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
-    LibraryFeature doc_library{core, core, core, core};
+    LibraryFeature doc_library{core, core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
@@ -2562,7 +2574,7 @@ struct App::Features {
     GitHubServer github{core, core, core, core};
     GiteaServer gitea{core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
-    FolderCompareFeature folder_cmp{core, core, core, core, core, core};
+    FolderCompareFeature folder_cmp{core, core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
     ReportFeature fpga_reports{core, core, core, core, core};
     QemuFeature qemu{core, core, core, core, core, core};
@@ -2584,7 +2596,7 @@ struct App::Features {
     DatagenFeature datagen{core, core};
     FilterFeature filters{core, core, core, core, core, core, core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
-    PacksFeature packs{core, core, core, core, core};
+    PacksFeature packs{core, core, core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
@@ -2682,7 +2694,7 @@ struct App::Features {
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
     ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
-    UsbDescFeature usb_desc{core, core, core};
+    UsbDescFeature usb_desc{core, core, core, core};
     SecretsFeature secrets{core, core, core, core, core};
     ConfigSyncFeature config_sync{core, core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};
@@ -2704,12 +2716,14 @@ struct App::Features {
     GitMoreFeature git_more{core, core, core, core, core};
     GitAbsorbFeature git_absorb{core, core, core, core};
     GitCloneFeature git_clone{core, core, core, core, core};
+    GitRemotesFeature git_remotes{core, core, core};
+    GitMailFeature git_mail{core, core, core};
     RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core, core};
     MachineFeature machine{core, core, core, core, core, core, core, core};
-    DiskFeature disk_use{core, core, core, core, core, core};
+    DiskFeature disk_use{core, core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     PcapFeature captures{core, core, core, core, core, core, core};
@@ -2723,7 +2737,7 @@ struct App::Features {
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core, core};
     DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
-    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
+    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
     FlashFeature flashing{core, core, core, core, core, core, core};
     HwScriptsFeature hw_scripts{core, core, core, core, core, core, flashing};
@@ -3020,6 +3034,8 @@ GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
 GitAbsorbFeature& App::git_absorb() { return features().git_absorb; }
 GitCloneFeature& App::git_clone() { return features().git_clone; }
+GitRemotesFeature& App::git_remotes() { return features().git_remotes; }
+GitMailFeature& App::git_mail() { return features().git_mail; }
 RangeDiffFeature& App::range_diff() { return features().range_diff; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }

@@ -487,10 +487,7 @@ struct MarkdownFeature::Worker {
         if (stop.stop_requested()) return nullptr;  // (blit is quitting: nothing kept)
         if (made == kDiagramDrawn) {
             // As wide as it is, or the room; and no side more than a picture may have.
-            float scale = std::min(1.0f, st.room / std::max(1.0f, d.w)) * density;
-            scale = std::min({scale, 4096 / std::max(1.0f, d.w), 4096 / std::max(1.0f, d.h)});
-            RasterImage img(std::max(1, static_cast<int>(std::ceil(d.w * scale))), std::max(1, static_cast<int>(std::ceil(d.h * scale))));
-            diagram_paint(d, scale, font, &img);
+            RasterImage img = diagram_raster(d, diagram_scale(d, std::min(1.0f, st.room / std::max(1.0f, d.w)) * density), font);
             pic->w = img.w(), pic->h = img.h();
             pic->rgba = std::move(img.pixels());
         }
@@ -1763,10 +1760,11 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
                 break;
             }
             std::string path = link.substr(0, link.find('#'));
-            if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
+            if (is_remote(path)) path = percent_decoded(path);
+            else path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
             if (path.empty()) break;
             // (file#L12: at its line 12)
-            const size_t hash = link.find("#L");
+            const size_t hash = link.rfind("#L");
             if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) docs_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
             else docs_.open_file(path, true);  // (one that is not there: said, not made)
         }

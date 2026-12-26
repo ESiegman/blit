@@ -846,7 +846,9 @@ and tiles, half and float; OpenEXR is in `third_party`), Radiance HDR
 (`.hdr`), PFM (`.pfm`), NumPy arrays (`.npy`: float, integer and bool,
 either byte order, C or Fortran order, rows and columns with up to four
 channels) and a 16-bit PNG (blit's own PNG reader, which keeps the 16 bits
-and applies no gamma, so a depth map or a mask reads as its numbers). It
+and applies no gamma, so a depth map or a mask reads as its numbers). Two
+channels show the first as grey: a PNG's second is how opaque it is, an
+array's is looked at with `c`. It
 is the same tab as a picture's, with the same keys to zoom and move it,
 and these:
 
@@ -1144,7 +1146,7 @@ blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
 Each setting of it adds its folders (a project's `.blit/init.lua` to the
 user's own); a relative one is the working folder's. The PDFs in them
 (and in the folders inside, eight deep) are read in the background, page
-by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+by page (PDFKit's text, or `pdftotext`'s, some pages a run), into a full-text index in blit's
 cache, which is kept from one run to the next: a file is read again only
 when its size or time changes, and one no longer there is taken out. A
 locked one, or one that cannot be read, is left until it changes (the
@@ -1750,7 +1752,7 @@ says the path of the line, `$.modules.top.cells[3]`.
 | Open, close | Enter or `za` the line's object or array; `zo` / `zc`; `zR` all (to a limit), `zM` none |
 | Copy | `yp` the line's path, `yy` its value as JSON |
 | Filter | `f`: a jq expression, where jq is installed on the file's machine (the file's text given it), else blit's own paths (`.a.b[3]`, `.a[].name`, `.["a key"]`, `.[]`); `F` the whole file again |
-| Table | `t` on an array of objects: a table, their keys its columns |
+| Table | `t` on an array of objects: a table, their keys its columns (the first 1,000,000 of them) |
 
 ### The system log
 
@@ -1771,7 +1773,9 @@ another machine, as the system log's tab shows that log: its last 20,000
 lines, then each line that is added to it. A line's level is read from its
 words (`ERROR`, `[W]`, `UVM_WARNING`, `error:`) and the time it starts with
 is a column. `v`, `f`, `F` and Space work as in the system log, and Enter
-goes to the line in the file.
+goes to the line in the file. A file that is cut short and written again, or
+replaced by another (as logrotate does), is read from its start: its lines
+follow, numbered from 1.
 
 A file with lines that are JSON objects (JSON Lines, NDJSON) is shown as a
 table. The time, level and message are found under the names common loggers
@@ -1892,7 +1896,9 @@ the busy and VRAM. A machine with no such GPU (a Mac) has no such section.
 (Tested with nvidia-smi's documented output, not on an NVIDIA GPU.)
 
 "Show the GPU machine's report" looks at the project's machine once, for
-telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+telling a changed machine from a regression: ROCm's version and where it
+is (the project's own, else `$ROCM_PATH`, else `/opt/rocm`, else the
+newest under `/opt`),
 the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
 `amd-smi static` (devices, partitions, driver and firmware), its bad
 pages, its ECC counts, and the driver's last lines in the kernel's log,
@@ -1943,7 +1949,12 @@ treemap. A click on a folder's box shows that folder, and a click on a
 file's opens the file; a right click shows either one in the file tree.
 In the list, Enter does what a click does, Backspace (or `-`) goes up to
 the folder above, `r` shows the line's file or folder in the file tree,
-`g` walks the folder again, and Escape stops a walk under way.
+`d` (or Delete) moves it to the Trash, `g` walks the folder again, and
+Escape stops a walk under way. Moving to the Trash asks first, saying how
+large it is; the list and the treemap then go on without it, and "Undo the
+last change to files" brings it back. The room on the disk is free once the
+Trash is emptied. Where there is no Trash, it is deleted for good, and the
+question says so.
 
 ### Comparing files
 
@@ -1976,7 +1987,12 @@ then the other, and lists in a tab of its own (from `diff -rq`, where the
 folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
-above; on one that is only on one side, opens it. r compares them again.
+above; on one that is only on one side, opens it. `b` copies the file from A
+to B and `a` from B to A, a folder that is only on one side with all in it:
+its row then goes, and the cursor is on the next. A file written over is
+brought back by "Undo the last change to files" (one over 64 MB is not, and is
+asked about first), and one open in a tab with changes that are not saved is
+not written over. r compares them again.
 What could not be compared (a file you may not read, a folder that is gone) is
 said at the top, with the rest listed under it.
 Either may be [a commit's files](git.md#a-commits-files-as-a-folder)

@@ -170,6 +170,14 @@ struct HexDiffTab {
     std::vector<u64> hunk_lines;
     bool ready = false;
     char bracket = 0;  // (] or [ typed: c next)
+    std::stop_source work;  // the worker that compares the two (none: nothing to stop)
+    // What git show is still to give (git_view), then what is compared.
+    HexSide a, b;
+    int waiting = 0;
+    HexDiffTab() : work(std::nostopstate) {}
+    HexDiffTab(const HexDiffTab&) = delete;
+    HexDiffTab& operator=(const HexDiffTab&) = delete;
+    ~HexDiffTab() { work.request_stop(); }  // (closed, or asked for again: nobody waits for it)
 };
 
 // "Compare the bytes with another file…" (bytes) and "Compare with another
@@ -229,7 +237,7 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
     d.hexdiff = std::make_shared<HexDiffTab>();
     panels_.view_fill(d.id, a.name + " \xE2\x87\x84 " + b.name + "  \xC2\xB7 comparing\xE2\x80\xA6", {0}, {4}, 0, 0);
     ++working_;
-    tasks_.job([this, doc = d.id, kind, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable -> std::function<void()> {
+    d.hexdiff->work = tasks_.job([this, doc = d.id, of = std::weak_ptr(d.hexdiff), kind, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable -> std::function<void()> {
         struct {
             HexDiffText t;
             std::string why;
@@ -237,7 +245,9 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
         for (HexSide* s : {&sa, &sb})
             if (!s->have && done.why.empty()) {
                 std::string why;
-                if (!fs_read_whole(s->path, &s->bytes, &why, kHexMost, stop)) done.why = s->name + ": " + (why.empty() ? std::string("it could not be read") : why);
+                if (fs_read_whole(s->path, &s->bytes, &why, kHexMost, stop)) continue;
+                if (s->may_miss && fs_missing(s->path)) s->bytes.clear(), s->name += " (none)";
+                else done.why = s->name + ": " + (why.empty() ? std::string("it could not be read") : why);
             }
         const std::string names = sa.name + " \xE2\x87\x84 " + sb.name + "  \xC2\xB7 ";
         if (!done.why.empty()) {
@@ -277,18 +287,22 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
             done.t.summary = plural(done.t.hunk_lines.size(), "change", "changes");
         } else {
             const std::vector<HexHunk> hunks = hex_diff(sa.bytes, sb.bytes, stop);
-            if (stop.stop_requested()) return {};
-            done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name);
+            if (!stop.stop_requested()) done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name);
         }
-        return [this, doc, done = std::move(done)]() mutable { compared(doc, done.t, done.why); };
+        return [this, doc, of, done = std::move(done)]() mutable { compared(doc, of, done.t, done.why); };
     });
 }
 
-// They have been compared: their tab, if it is still open, says how they differ (or why it cannot).
-void HexDiffFeature::compared(u64 doc, HexDiffText& x, const std::string& why) {
-    --working_;
+Doc* HexDiffFeature::showing(u64 doc, const std::weak_ptr<HexDiffTab>& of) {
     Doc* d = docs_.find_doc(doc);
-    if (!d || !d->hexdiff) return;
+    return d && d->hexdiff && d->hexdiff == of.lock() ? d : nullptr;
+}
+
+// They have been compared: their tab, if it still waits for them, says how they differ (or why it cannot).
+void HexDiffFeature::compared(u64 doc, const std::weak_ptr<HexDiffTab>& of, HexDiffText& x, const std::string& why) {
+    --working_;
+    Doc* const d = showing(doc, of);
+    if (!d) return;
     HexDiffTab& t = *d->hexdiff;
     t.ready = true;
     t.why = why;
@@ -356,40 +370,27 @@ bool HexDiffFeature::git_view(const std::vector<std::string>& args, const std::s
     Doc& d = tab_for(title);
     d.hexdiff = std::make_shared<HexDiffTab>();
     panels_.view_fill(d.id, title + "  \xC2\xB7 reading\xE2\x80\xA6", {0}, {4}, 0, 0);
-    Wait& w = waits_[d.id];
-    w = {};
-    w.kind = kind_of;
-    w.a.name = old_rev.empty() ? "index" : vcs_short(old_rev);
-    w.a.have = true;
-    repo_.git_show(d.id, repo_.git_vcs().file_at(old_rev, rel));
-    ++w.waiting;
-    if (kind == gitui::kViewStaged) {
-        w.b.name = "staged", w.b.have = true;
-        repo_.git_show(d.id, repo_.git_vcs().file_at({}, rel));
-        ++w.waiting;
-    } else {
-        w.b.name = "now", w.b.path = file;
-    }
+    HexDiffTab& t = *d.hexdiff;
+    // (none where the file is not in that version, as for one added or taken out)
+    auto ask = [&](HexSide HexDiffTab::*side, const std::string& name, const std::string& rev) {
+        (t.*side).name = name, (t.*side).have = true;
+        ++t.waiting;
+        repo_.git_ask(repo_.git_vcs().file_at(rev, rel), "show " + rev + ":" + rel, [this, doc = d.id, of = std::weak_ptr(d.hexdiff), side, kind_of](bool ok, std::string text) {
+            Doc* const now = showing(doc, of);
+            if (!now) return;
+            HexDiffTab& w = *now->hexdiff;
+            if (ok) (w.*side).bytes = std::move(text);
+            else (w.*side).name += " (none)";
+            if (--w.waiting) return;
+            HexSide sa = std::move(w.a), sb = std::move(w.b);  // (run makes the tab's state afresh)
+            run(*now, std::move(sa), std::move(sb), kind_of);
+        });
+    };
+    if (kind != gitui::kViewStaged) t.b.name = "now", t.b.path = file, t.b.may_miss = true;
+    ask(&HexDiffTab::a, old_rev.empty() ? "index" : vcs_short(old_rev), old_rev);
+    if (kind == gitui::kViewStaged) ask(&HexDiffTab::b, "staged", {});
     status_.redraw();
     return true;
-}
-
-bool HexDiffFeature::git_waiting(u64 doc) const { return waits_.contains(doc); }
-
-// (git show's answer for such a tab: the version's bytes; none where the
-// file is not in that version, as for one added or taken out)
-void HexDiffFeature::git_text(u64 doc, bool ok, std::string text) {
-    const auto it = waits_.find(doc);
-    if (it == waits_.end()) return;
-    Wait& w = it->second;
-    HexSide& s = w.got++ == 0 ? w.a : w.b;
-    if (ok) s.bytes = std::move(text);
-    else s.name += " (none)";
-    if (--w.waiting == 0) {
-        Doc* d = docs_.find_doc(doc);
-        if (d && d->hexdiff) run(*d, std::move(w.a), std::move(w.b), w.kind);
-        waits_.erase(it);
-    }
 }
 
 // (The tests: the hex diff in front: what it found, the changes' count, the cursor's line.)
