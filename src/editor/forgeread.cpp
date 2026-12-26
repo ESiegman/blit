@@ -238,6 +238,10 @@ std::vector<CiLogLine> ci_log_read(std::string_view log) {
     return out;
 }
 
+bool path_name_ends(std::string_view text, size_t at) {
+    return at >= text.size() || !(std::isalnum(static_cast<unsigned char>(text[at])) || std::string_view("._-").contains(text[at]));
+}
+
 std::string ci_path_map(std::string_view text, const std::string& root) {
     // (Each way a runner names its checkout's folder, and the next place in the
     // text that has it: looked for again only once it is passed, for a text may
@@ -252,9 +256,11 @@ std::string ci_path_map(std::string_view text, const std::string& root) {
             // (its repository's name, twice: R/R/)
             const size_t a = h.at + h.text.size(), n = text.substr(a, 256).find(sep);
             if (n == std::string_view::npos || n == 0) continue;
-            const std::string_view name = text.substr(a, n + 1);
-            if (text.substr(a + name.size(), name.size()) != name) continue;
-            h.len = h.text.size() + 2 * name.size();
+            // (The folder itself too, with nothing after it: a coverage report's <source>.)
+            const std::string_view name = text.substr(a, n);
+            const size_t end = a + 2 * n + 1;
+            if (text.substr(a + n + 1, n) != name || !path_name_ends(text, end)) continue;
+            h.len = end - h.at;
             return;
         }
     };
@@ -268,8 +274,9 @@ std::string ci_path_map(std::string_view text, const std::string& root) {
             break;
         }
         out += text.substr(at, h.at - at);
-        out += root + "/";
+        out += root;
         at = h.at + h.len;
+        if (at < text.size() && text[at] == h.text.back()) out += '/', ++at;
         for (Head& o : heads)
             if (o.at < at) look(o, at);
     }

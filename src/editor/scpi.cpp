@@ -25,6 +25,7 @@
 #include "base64.hpp"
 #include "process.hpp"
 #include "serial.hpp"
+#include "sockets.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -320,44 +321,12 @@ private:
 
 // Connected to a socket, the timeout at most; -1 and why if not.
 int socket_open(const ScpiAddress& a, int timeout_ms, const std::atomic<bool>* quit, std::string* why) {
-    addrinfo hints{}, *found = nullptr;
-    hints.ai_family = AF_UNSPEC, hints.ai_socktype = SOCK_STREAM;
-    if (const int r = ::getaddrinfo(a.host.c_str(), std::to_string(a.port).c_str(), &hints, &found); r != 0) {
-        *why = a.host + ": " + ::gai_strerror(r);
-        return -1;
-    }
-    int fd = -1;
-    std::string last;
-    for (addrinfo* p = found; p && fd < 0; p = p->ai_next) {
-        fd = ::socket(p->ai_family, p->ai_socktype, p->ai_protocol);  // (no SOCK_CLOEXEC on macOS: set after)
-        if (fd < 0) continue;
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        // (a connect that waits the timeout at most)
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-        const int one = 1;
-        ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);  // (a command goes at once: a scope's stop is timed)
-        int r = ::connect(fd, p->ai_addr, p->ai_addrlen);
-        if (r != 0 && errno == EINPROGRESS) {
-            pollfd pf{fd, POLLOUT, 0};
-            int err = 0;
-            socklen_t len = sizeof err;
-            int ready = 0;
-            for (int left = timeout_ms; left > 0 && ready <= 0 && !(quit && quit->load()); left -= 100) ready = ::poll(&pf, 1, std::min(left, 100));
-            r = ready == 1 && ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0 ? 0 : -1;
-            if (r != 0) errno = err ? err : ETIMEDOUT;
-        }
-        if (r != 0) {
-            last = errno_text(errno);
-            ::close(fd);
-            fd = -1;
-        }
-    }
-    ::freeaddrinfo(found);
-    if (fd < 0) {
-        *why = "could not connect to " + scpi_host_port(a) + (last.empty() ? std::string() : ": " + last);
-        return -1;
-    }
-    return fd;
+    NetFail fail;
+    const int fd = net_connect(a.host, a.port, timeout_ms, net_wait([quit] { return quit && quit->load(); }), &fail);
+    if (fd >= 0) return fd;
+    if (!fail.lookup.empty()) *why = a.host + ": " + fail.lookup;
+    else *why = "could not connect to " + scpi_host_port(a) + (fail.err ? ": " + errno_text(fail.err) : std::string());
+    return -1;
 }
 
 // "::1", "fe80::1%en0".

@@ -1,6 +1,5 @@
 #include "kicadlink.hpp"
 
-#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -19,6 +18,7 @@
 
 #include "loopback.hpp"
 #include "process.hpp"
+#include "sockets.hpp"
 #include "threadstart.hpp"
 
 namespace blit {
@@ -289,13 +289,8 @@ bool wait_for(int fd, short what, int ms) {
 }
 
 bool send_all(int fd, std::string_view s, int ms) {
-#ifdef MSG_NOSIGNAL
-    constexpr int kFlags = MSG_NOSIGNAL;
-#else
-    constexpr int kFlags = 0;  // (SO_NOSIGPIPE is set where the socket is made)
-#endif
     while (!s.empty()) {
-        const ssize_t n = ::send(fd, s.data(), s.size(), kFlags);
+        const ssize_t n = ::send(fd, s.data(), s.size(), kSendFlags);
         if (n > 0) s.remove_prefix(static_cast<size_t>(n));
         else if ((errno != EAGAIN && errno != EINTR) || !wait_for(fd, POLLOUT, ms)) return false;
     }
@@ -319,16 +314,12 @@ int unix_dial(const std::string& path) {
     std::memcpy(a.sun_path, path.c_str(), path.size() + 1);
     const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-#ifdef SO_NOSIGPIPE
-    const int on = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-#endif
+    socket_own(fd);
     if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0) {
         ::close(fd);
         return -1;
     }
-    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    fd_nonblocking(fd);
     return fd;
 }
 
@@ -411,10 +402,8 @@ struct PortsWay : Way {
     }
     int listens() const override { return heard.fd; }
     void ready() override {
-        const Fd in(::accept(heard.fd, nullptr, nullptr));
+        const Fd in(net_accept(heard.fd));
         if (in.fd < 0) return;
-        ::fcntl(in.fd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(in.fd, F_SETFL, ::fcntl(in.fd, F_GETFL) | O_NONBLOCK);
         std::string text;
         for (char b[4096]; text.size() < 65536 && wait_for(in.fd, POLLIN, 300);) {
             const ssize_t n = ::recv(in.fd, b, sizeof b, 0);
@@ -624,7 +613,7 @@ struct KicadLink::Impl {
 KicadLink::KicadLink(KicadLinkOptions o, std::function<void()> told) : impl_(std::make_unique<Impl>()) {
     impl_->o = std::move(o), impl_->told = std::move(told);
     if (pipe_cloexec(impl_->wake))
-        for (const int fd : impl_->wake) ::fcntl(fd, F_SETFL, O_NONBLOCK);
+        for (const int fd : impl_->wake) fd_nonblocking(fd);
     impl_->thread = jthread_start([i = impl_.get()](const std::stop_token& stop) { i->run(stop); });
 }
 

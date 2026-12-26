@@ -28,8 +28,6 @@
 #include <cstring>
 #include <filesystem>
 #include <initializer_list>
-#include <fstream>
-#include <regex>
 #include <set>
 #include <tuple>
 
@@ -97,7 +95,7 @@ constexpr Tool kNotesLeft[] = {kTProject, kTTasks, kTLinks, kTTags, kTGit, kTPro
 constexpr Tool kNotesFoot[] = {kTTerminal};
 constexpr Tool kNotesRight[] = {kTOutline, kTHistory, kTMessages};
 
-// The targets a project can be run on, found from its files.
+// The targets a project can be run on (the Targets tool window's list).
 enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip, kRemote };  // (as apptargets.cpp numbers them)
 struct FoundTarget {
     Target kind;
@@ -109,15 +107,6 @@ void mix(float* out, const float* a, const float* b, float k) {
     out[3] = 1;
 }
 void copy4(float* out, const float* in) { std::memcpy(out, in, 4 * sizeof(float)); }
-
-// The first bytes of a file, lower case.
-std::string head_of(const std::filesystem::path& p, size_t n = 8192) {
-    std::ifstream f(p, std::ios::binary);
-    std::string s(n, '\0');
-    f.read(s.data(), static_cast<std::streamsize>(n));
-    s.resize(static_cast<size_t>(std::max<std::streamsize>(0, f.gcount())));
-    return str_lower(s);
-}
 
 }  // namespace
 
@@ -150,7 +139,6 @@ struct StudioFeature::Studio {
     int ax = 0, ay = 0;
     // The targets found in the project, and the one chosen.
     std::vector<FoundTarget> targets;
-    std::string targets_root = "\x01";
     size_t target = 0;
     UiChrome ink{};
     float shadow_bg[4] = {};
@@ -187,80 +175,6 @@ UiIcon target_icon(Target t) {
         case kRemote: return UiIcon::kServer;
         default: return UiIcon::kMonitor;
     }
-}
-
-// What the project can run on: this machine, and the boards and devices its files are for.
-std::vector<FoundTarget> find_targets(const std::string& root) {
-    std::vector<FoundTarget> out;
-    if (std::string host, there; split_remote(root, &host, &there)) {  // (the machine the project is on)
-        out.push_back({kHost, host, "the project's machine"});
-        return out;
-    }
-#if defined(__APPLE__)
-    out.push_back({kHost, "My Mac", "this machine"});
-#else
-    out.push_back({kHost, "This machine", "the host"});
-#endif
-    if (root.empty() || is_remote(root)) return out;
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    bool stm = false, esp = false, fpga = false, hip = false;
-    std::string stm_chip, esp_chip, board, hip_file;
-    int seen = 0;
-    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; it != end && seen < 4000; it.increment(ec)) {
-        if (ec) break;
-        ++seen;
-        const fs::path& p = it->path();
-        const std::string name = str_lower(p.filename().string());
-        if (it->is_directory(ec)) {
-            if (name.starts_with(".") || name == "build" || name.starts_with("build-") || name == "node_modules" || name.starts_with("cmake-build") || it.depth() > 4)
-                it.disable_recursion_pending();
-            continue;
-        }
-        const std::string ext = str_lower(p.extension().string());
-        const std::string dir = str_lower(p.parent_path().string());
-        if (ext == ".ioc" || ((dir.find("stm32") != std::string::npos || name.find("stm32") != std::string::npos) && (ext == ".c" || ext == ".ld" || ext == ".s"))) {
-            stm = true;
-            if (stm_chip.empty()) {
-                const std::string h = head_of(p);
-                for (const char* chip : {"h743", "h750", "f407", "f411", "f103", "g474", "l476", "u575", "h723", "f746"})
-                    if (h.find(chip) != std::string::npos || name.find(chip) != std::string::npos) stm_chip = std::string("STM32") + chip;
-            }
-        } else if (name == "sdkconfig" || name == "sdkconfig.defaults" || name == "idf_component.yml") {
-            esp = true;
-            const std::string h = head_of(p, 65536);
-            for (const char* chip : {"esp32s3", "esp32s2", "esp32c3", "esp32c6", "esp32"})
-                if (esp_chip.empty() && h.find(std::string("config_idf_target_") + chip + "=y") != std::string::npos) esp_chip = chip;
-        } else if (ext == ".xdc") {
-            fpga = true;
-            if (name.find("basys") != std::string::npos) board = "Basys 3";
-            else if (name.find("arty") != std::string::npos) board = "Arty A7";
-            else if (name.find("nexys") != std::string::npos) board = "Nexys A7";
-        } else if (ext == ".hip") {
-            hip = true;
-            if (hip_file.empty()) hip_file = p.filename().string();
-        }
-    }
-    // (A board the project's run configurations name: .blit/run.json's "chip", when no file said one.)
-    if (std::string run; !stm && !esp && fs_read(root + "/.blit/run.json", &run)) {
-        std::smatch m;
-        if (std::regex_search(run, m, std::regex(R"re("chip"\s*:\s*"([^"]+)")re"))) {
-            const std::string chip = str_lower(m[1].str());
-            if (chip.starts_with("stm32")) stm = true, stm_chip = chip.substr(0, 9);
-            else if (chip.starts_with("esp32")) esp = true, esp_chip = chip;
-        }
-    }
-    for (char& c : stm_chip) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    if (stm) out.push_back({kStm32, stm_chip.empty() ? "STM32" : stm_chip, "flash over ST-Link or DFU"});
-    if (esp) {
-        std::string chip = esp_chip.empty() ? "ESP32" : esp_chip;
-        for (char& c : chip) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        if (chip.size() > 5 && chip[5] != '-') chip.insert(5, "-");
-        out.push_back({kEsp32, chip, "flash with esptool"});
-    }
-    if (fpga) out.push_back({kFpga, board.empty() ? "FPGA" : board, "bitstream through Vivado"});
-    if (hip) out.push_back({kHip, "AMD GPU (HIP)", hip_file});
-    return out;
 }
 
 }  // namespace
@@ -490,26 +404,9 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     // Project folder and its targets.
     const std::string rooted = layout_.panel_root_dir();
     const std::string root_dir = !rooted.empty() ? rooted : workspace_.default_workdir();
-    if (build_.lab_scanned()) {  // (the Targets tool window's, once its folder has been looked through: one list)
-        s.targets.clear();
-        for (const TargetChoice& t : build_.lab_choices()) s.targets.push_back({static_cast<Target>(t.kind), t.name, t.detail});
-        s.target = std::min(build_.lab_selected(), s.targets.empty() ? size_t(0) : s.targets.size() - 1);
-        s.targets_root = root_dir;
-    } else if (root_dir != s.targets_root) {
-        s.targets_root = root_dir;
-        const std::string was = s.target < s.targets.size() ? s.targets[s.target].name : std::string();
-        s.targets = find_targets(root_dir);
-        s.target = 0;
-        // (A run configuration that flashes and debugs a board: that board, not this machine.)
-        if (const BuildTask* rc = build_.run_config(); rc && rc->board.set && s.targets.size() > 1)
-            for (size_t i = 1; i < s.targets.size(); ++i)
-                if (s.targets[i].kind == kStm32 || s.targets[i].kind == kEsp32) {
-                    s.target = i;
-                    break;
-                }
-        for (size_t i = 0; i < s.targets.size(); ++i)
-            if (s.targets[i].name == was) s.target = i;
-    }
+    s.targets.clear();  // (the Targets tool window's: this machine alone until its folder has been looked through)
+    for (const TargetChoice& t : build_.lab_choices()) s.targets.push_back({static_cast<Target>(t.kind), t.name, t.detail});
+    s.target = std::min(build_.lab_selected(), s.targets.empty() ? size_t(0) : s.targets.size() - 1);
 
     // ------------------------------------------------ the toolbar
     ui.unclip();
@@ -548,7 +445,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     const bool notes = !workspace_.notes_window().empty();  // (the Notes window: nothing to run, so no buttons, chooser or activity for it)
-    const bool flash_button = !notes && board && (!build_.lab_scanned() || build_.lab_ready(static_cast<int>(tk)));
+    const bool flash_button = !notes && board && build_.lab_ready(static_cast<int>(tk));
     const int right_fixed = frame_.pt(10) + (notes ? 4 : 8 + (flash_button ? 1 : 0)) * frame_.pt(30) + frame_.pt(8) + frame_.pt(14) + frame_.pt(6);
     int search_w = std::clamp(w / 6, frame_.pt(150), frame_.pt(250));
     int left_room = w - right_fixed - search_w - x - frame_.pt(10);
@@ -1280,7 +1177,6 @@ bool StudioFeature::studio_mouse_down(const SDL_MouseButtonEvent& b) {
                 input_.command_by_title("Edit the run configurations");
             } else {
                 s.menu = 0;
-                s.targets_root = "\x01";
                 build_.lab_rescan();
             }
             break;

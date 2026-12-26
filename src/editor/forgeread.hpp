@@ -139,8 +139,10 @@ std::string_view ci_untimed(std::string_view line);
 
 // A log's line, or a whole report, as the runner wrote it, with its paths as the repository's
 // here: the checkout's folder on a runner (/home/runner/work/R/R/,
-// /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/) is `root`.
+// /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/), or named with nothing after it, is `root`.
 std::string ci_path_map(std::string_view text, const std::string& root);
+// Whether a folder's name written in a text ends at `at` (what follows is none of a name's letters).
+bool path_name_ends(std::string_view text, size_t at);
 
 // An issue as `gh issue list --json
 // number,title,author,labels,comments,updatedAt,stateReason` lists it: its

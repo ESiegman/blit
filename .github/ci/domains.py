@@ -167,7 +167,7 @@ DOMAINS = {
     "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
-    "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
+    "forge": "forgeread forgetab giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf appnotelive appnoterun appcellpins appcellslider appkeptkernels""",
     # The notes folder: a note's Markdown read, the index over every note.

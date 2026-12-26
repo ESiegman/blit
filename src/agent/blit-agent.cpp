@@ -1184,8 +1184,7 @@ void send_kept(Client& cl, uint32_t id, Child& c, const uint64_t had[3]) {
     }
 }
 
-void edit_lost(const Session* s);
-void ask_lost(const Session* s);
+void asks_lost(const Session* s);
 
 // blit has gone from a session (or come to it on another connection, which
 // knows nothing of what this one was asked): the programs waiting for it to
@@ -1193,8 +1192,7 @@ void ask_lost(const Session* s);
 // what it asked to be kept running (if it is a session that outlasts its
 // connection).
 void detach(Session& s) {
-    edit_lost(&s);
-    ask_lost(&s);
+    asks_lost(&s);
     s.client.reset();
     for (auto& [id, c] : s.children) {
         c.paused = false;  // (read now as it comes: kept, or so that it can end)
@@ -1273,28 +1271,7 @@ void stop_listening() {
 std::string socket_dir();
 int connect_to(const std::string& path);
 std::string self_path;  // (this program, as a whole path: what EDITOR runs)
-std::string edit_path;  // (its socket: "" until a terminal has needed it)
 std::string edit_program;  // (what EDITOR is: a link to this program, NAME-edit, which edits as --edit does)
-int edit_fd = -1;
-struct EditAsk {
-    int fd = -1;
-    std::string session;
-    std::vector<std::string> files;
-};
-std::mutex edit_mu;
-std::vector<EditAsk> edit_asks;  // (edit_mu) come, not yet handed on
-struct Editing {
-    int fd = -1;
-    std::weak_ptr<Session> session;
-};
-std::map<uint32_t, Editing> editing;  // (main loop) asked of a blit, waiting for its kEdited
-uint32_t next_edit = 1;
-
-void edit_answer(int fd, const std::string& line) {
-    [[maybe_unused]] const ssize_t n = ::write(fd, line.data(), line.size());
-    ::close(fd);
-}
-
 // A socket of the agent's own in its 0700 folder (`name`-PID), listened on:
 // its descriptor (-1 if it could not be made), and its path.
 int listen_local(const char* name, std::string* path) {
@@ -1376,102 +1353,171 @@ int accept_next(int fd) {
     }
 }
 
-bool edit_server() {
-    if (edit_fd >= 0) return true;
-    if (self_path.empty()) return false;
-    std::string path;
-    const int fd = listen_local("edit", &path);
-    if (fd < 0) return false;
-    // EDITOR a program's whole path with nothing after it, as `"$EDITOR" file`
-    // needs: a link beside this program whose name says what it is for.
-    // (Where it cannot be made, the program and --edit, which most run with a shell.)
-    edit_program = named_for("-edit");
-    if (!link_beside(edit_program)) edit_program = self_path + " --edit";
-    const bool started = blit::thread_started([fd] {
-        for (;;) {
-            const int c = accept_next(fd);
-            if (c < 0) return;
+// Written whole to one that waits, and its connection closed.
+void answer_whole(int fd, const std::string& line) {
+    for (size_t done = 0; done < line.size();) {
+        const ssize_t k = ::write(fd, line.data() + done, line.size() - done);
+        if (k > 0) done += static_cast<size_t>(k);
+        else if (k < 0 && errno == EINTR) continue;
+        else break;
+    }
+    ::close(fd);
+}
+
+// What programs in blit's terminals ask of the blit of their session (the
+// editor its files, the askpass its question): a socket of the agent's they
+// ask on, a thread that reads what each asks, and those that wait to be
+// answered. `Req` is what one asks, with its connection as `fd`.
+template <class Req>
+struct AskDesk {
+    const char* name;       // (its socket's: "edit" is edit-PID)
+    size_t most;            // bytes one may ask with
+    const char* not_whole;  // said to one whose ask cannot be read
+    const char* nobody;     // to one with no blit to ask
+    const char* gone;       // to those waiting when their blit goes
+    // One's bytes so far read (`ended`: it sends no more): true when `req` is whole.
+    bool (*parse)(const std::string& got, bool ended, Req* req);
+    // The blit that is to be asked (none: null).
+    std::shared_ptr<Session> (*asked)(const Req& req);
+
+    struct Waiting {
+        int fd = -1;
+        std::weak_ptr<Session> session;
+    };
+    std::string path{};                      // (its socket: "" until a program has needed it)
+    std::map<uint32_t, Waiting> waiting{};   // (main loop) asked of a blit, by the number it was asked with
+    uint32_t next = 1;
+    std::mutex mu{};
+    std::vector<Req> come{};  // (mu) not yet handed on
+
+    // Listens, if it does not yet; `linked` first makes what the programs are run by.
+    bool serve(bool (*linked)()) {
+        if (!path.empty()) return true;
+        if (self_path.empty()) return false;
+        std::string at;
+        const int fd = listen_local(name, &at);
+        if (fd < 0) return false;
+        if (!linked() || !blit::thread_started([this, fd] { read_asks(fd); })) {
+            ::close(fd);
+            ::unlink(at.c_str());
+            return false;
+        }
+        path = std::move(at);
+        return true;
+    }
+    void read_asks(int fd) {
+        for (int c; (c = accept_next(fd)) >= 0;) {
             ::fcntl(c, F_SETFD, FD_CLOEXEC);
             if (!peer_is_mine(c)) {
                 ::close(c);
                 continue;
             }
-            // What it asks: its session's name, then a whole path a line, then its end (5 s at most).
-            timeval tv{5, 0};
+            timeval tv{5, 0};  // (what it asks comes at once: 5 s at most)
             ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
             std::string got;
+            Req req;
             char buf[4096];
-            for (ssize_t k; got.size() < (1u << 20) && (k = ::read(c, buf, sizeof buf)) > 0;) got.append(buf, static_cast<size_t>(k));
-            EditAsk ask;
-            ask.fd = c;
-            size_t at = 0;
-            for (bool first = true; at < got.size(); first = false) {
-                size_t nl = got.find('\n', at);
-                if (nl == std::string::npos) nl = got.size();
-                std::string line = got.substr(at, nl - at);
-                at = nl + 1;
-                if (first) ask.session = std::move(line);
-                else if (!line.empty() && line[0] == '/') ask.files.push_back(std::move(line));
+            bool whole = false;
+            for (ssize_t k = 1; !whole && k > 0 && got.size() < most;) {
+                while ((k = ::read(c, buf, sizeof buf)) < 0 && errno == EINTR) {}
+                if (k > 0) got.append(buf, static_cast<size_t>(k));
+                whole = k >= 0 && parse(got, k == 0, &req);
             }
-            if (ask.files.empty()) {
-                edit_answer(c, "error no file to open\n");
+            if (!whole) {
+                answer_whole(c, std::string("error ") + not_whole + "\n");
                 continue;
             }
+            req.fd = c;
             {
-                std::lock_guard lock(edit_mu);
-                edit_asks.push_back(std::move(ask));
+                std::lock_guard lock(mu);
+                come.push_back(std::move(req));
             }
             wake_loop();
         }
-    });
-    if (!started) {
-        ::close(fd);
-        ::unlink(path.c_str());
-        return false;
     }
-    edit_fd = fd, edit_path = path;
+    // (Main loop) what has come, each handed to its blit as a frame `op`: its number, then what `body` writes.
+    void hand_on(uint8_t op, void (*body)(Writer& w, const Req& req)) {
+        std::vector<Req> reqs;
+        {
+            std::lock_guard lock(mu);
+            reqs.swap(come);
+        }
+        for (const Req& r : reqs) {
+            const std::shared_ptr<Session> s = asked(r);
+            if (!s) {
+                answer_whole(r.fd, std::string("error ") + nobody + "\n");
+                continue;
+            }
+            const uint32_t id = next++;
+            Writer w;
+            w.u32(id);
+            body(w, r);
+            waiting[id] = {r.fd, s};
+            send_frame(*s->client, op, 0, w.b);
+        }
+    }
+    // (Main loop) what the blit of `s` says to one it was asked by.
+    void answer(const Session& s, uint32_t id, const std::string& line) {
+        const auto it = waiting.find(id);
+        if (it == waiting.end() || it->second.session.lock().get() != &s) return;
+        answer_whole(it->second.fd, line);
+        waiting.erase(it);
+    }
+    // (Main loop) a session's blit gone: those that wait for it are told.
+    void lost(const Session* s) {
+        std::erase_if(waiting, [&](const auto& w) {
+            const std::shared_ptr<Session> of = w.second.session.lock();
+            if (of && of.get() != s) return false;
+            answer_whole(w.second.fd, std::string("error ") + gone + "\n");
+            return true;
+        });
+    }
+    void end() const {
+        if (!path.empty()) ::unlink(path.c_str());
+    }
+};
+
+struct EditAsk {
+    int fd = -1;
+    std::string session;
+    std::vector<std::string> files;
+};
+
+// What the editor sends: its session's name, then a whole path a line, then its end.
+bool edit_parse(const std::string& got, bool ended, EditAsk* out) {
+    if (!ended) return false;
+    size_t at = 0;
+    for (bool first = true; at < got.size(); first = false) {
+        const size_t nl = std::min(got.find('\n', at), got.size());
+        std::string line = got.substr(at, nl - at);
+        at = nl + 1;
+        if (first) out->session = std::move(line);
+        else if (!line.empty() && line[0] == '/') out->files.push_back(std::move(line));
+    }
+    return !out->files.empty();
+}
+
+std::shared_ptr<Session> edit_asked(const EditAsk& a) {
+    for (const std::shared_ptr<Session>& s : sessions)
+        if (s->name == a.session && !a.session.empty()) return s->client && s->level >= 6 ? s : nullptr;
+    return nullptr;
+}
+
+AskDesk<EditAsk> edits{.name = "edit",
+                       .most = 1u << 20,
+                       .not_whole = "no file to open",
+                       .nobody = "no blit is attached to open it",
+                       .gone = "blit went before the files were closed",
+                       .parse = edit_parse,
+                       .asked = edit_asked};
+
+bool edit_linked() {
+    // EDITOR a program's whole path with nothing after it, as `"$EDITOR" file`
+    // needs: a link beside this program whose name says what it is for.
+    // (Where it cannot be made, the program and --edit, which most run with a shell.)
+    edit_program = named_for("-edit");
+    if (!link_beside(edit_program)) edit_program = self_path + " --edit";
     return true;
-}
-
-// (Main loop) what the helper asked, handed to its session's blit.
-void edit_hand_on() {
-    std::vector<EditAsk> asks;
-    {
-        std::lock_guard lock(edit_mu);
-        asks.swap(edit_asks);
-    }
-    for (EditAsk& a : asks) {
-        std::shared_ptr<Session> s;
-        for (const std::shared_ptr<Session>& x : sessions)
-            if (x->name == a.session && !a.session.empty()) s = x;
-        if (!s || !s->client || s->level < 6) {
-            edit_answer(a.fd, "error no blit is attached to open it\n");
-            continue;
-        }
-        const uint32_t id = next_edit++;
-        Writer w;
-        w.u32(id).u32(static_cast<uint32_t>(a.files.size()));
-        for (const std::string& f : a.files) w.str(f);
-        editing[id] = {a.fd, s};
-        send_frame(*s->client, kEdit, 0, w.b);
-    }
-}
-
-// (Main loop) a session's blit gone: what it was asked to open is not waited for.
-void edit_lost(const Session* s) {
-    for (auto it = editing.begin(); it != editing.end();) {
-        const std::shared_ptr<Session> of = it->second.session.lock();
-        if (of && of.get() != s) {
-            ++it;
-            continue;
-        }
-        edit_answer(it->second.fd, "error blit went before the files were closed\n");
-        it = editing.erase(it);
-    }
-}
-
-void edit_end() {
-    if (!edit_path.empty()) ::unlink(edit_path.c_str());
 }
 
 // `blit-agent --edit FILE...` (or its link, blit-agent-...-edit FILE...):
@@ -1494,12 +1540,8 @@ int edit_files(int argc, char** argv, int first) {
         return 1;
     };
     if (!sock || !*sock || !session) return fallback();
-    sockaddr_un a{};
-    a.sun_family = AF_UNIX;
-    if (std::strlen(sock) >= sizeof a.sun_path) return fallback();
-    std::memcpy(a.sun_path, sock, std::strlen(sock) + 1);
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0 || ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) return fallback();
+    const int fd = std::strlen(sock) < sizeof(sockaddr_un{}.sun_path) ? connect_to(sock) : -1;
+    if (fd < 0) return fallback();
     std::string ask = std::string(session) + "\n";
     char cwd[PATH_MAX];
     const std::string here = ::getcwd(cwd, sizeof cwd) ? std::string(cwd) : std::string();
@@ -1531,7 +1573,6 @@ int edit_files(int argc, char** argv, int first) {
     return 1;
 }
 
-
 // ---------------------------------------------------------------- questions asked there (the askpass)
 
 // What blit starts with kAskpass is given an askpass: GIT_ASKPASS,
@@ -1547,44 +1588,23 @@ int edit_files(int argc, char** argv, int first) {
 // socket closing, and blit's box closes (kAskGone). gpg-agent's pinentry
 // can be this program too: blit-pinentry, a link beside it that stays put
 // when a newer agent comes, which asks the blit that said hello last.
-std::string ask_path;     // (its socket: "" until something has needed it)
 std::string ask_program;  // (the askpass: a link to this program, NAME-askpass)
-int ask_fd = -1;
 struct AskReq {
     int fd = -1;
     uint32_t session = 0;  // (0: the blit that said hello last, for a pinentry gpg-agent started)
     uint8_t flags = 0;
     std::string who, prompt;
 };
-std::mutex ask_mu;
-std::vector<AskReq> ask_reqs;  // (ask_mu) come, not yet handed on
-struct Asking {
-    int fd = -1;
-    std::weak_ptr<Session> session;
-};
-std::map<uint32_t, Asking> asking;  // (main loop) asked of a blit, waiting for its kAnswer
-uint32_t next_ask = 1;
-
 void wipe(std::string& s) {  // (an answer is not left lying in memory)
     volatile char* p = s.data();
     for (size_t i = 0; i < s.size(); ++i) p[i] = 0;
     s.clear();
 }
 
-void ask_reply(int fd, const std::string& line) {
-    for (size_t done = 0; done < line.size();) {
-        const ssize_t k = ::write(fd, line.data() + done, line.size() - done);
-        if (k > 0) done += static_cast<size_t>(k);
-        else if (k < 0 && errno == EINTR) continue;
-        else break;
-    }
-    ::close(fd);
-}
-
 // What the askpass sends: four lines (its session's number, kAsk's flags,
 // the program asking, the prompt's length) and the prompt. Its end stays
 // open while it waits: closed, the program has gone.
-bool ask_parse(const std::string& got, AskReq* out) {
+bool ask_parse(const std::string& got, bool, AskReq* out) {
     size_t at = 0;
     std::string_view lines[4];
     for (std::string_view& l : lines) {
@@ -1602,136 +1622,69 @@ bool ask_parse(const std::string& got, AskReq* out) {
     return true;
 }
 
-bool ask_server() {
-    if (ask_fd >= 0) return true;
-    if (self_path.empty()) return false;
-    std::string path;
-    const int fd = listen_local("ask", &path);
-    if (fd < 0) return false;
+std::shared_ptr<Session> ask_asked(const AskReq& a) {
+    std::shared_ptr<Session> s;
+    for (const std::shared_ptr<Session>& x : sessions) {
+        if (!x->client || x->level < 7) continue;
+        if (a.session ? x->serial == a.session : !s || x->hello > s->hello) s = x;
+    }
+    return s;
+}
+
+AskDesk<AskReq> questions{.name = "ask",
+                          .most = 64u << 10,
+                          .not_whole = "the question did not come whole",
+                          .nobody = "no blit is attached to ask",
+                          .gone = "blit went before it was answered",
+                          .parse = ask_parse,
+                          .asked = ask_asked};
+
+bool ask_linked() {
     // (SSH_ASKPASS and SUDO_ASKPASS are run as they are, without a shell:
     // a whole path, or there is no askpass.)
     ask_program = named_for("-askpass");
-    if (!link_beside(ask_program)) {
-        ::close(fd);
-        ::unlink(path.c_str());
-        return false;
-    }
+    if (!link_beside(ask_program)) return false;
     link_beside(self_path.substr(0, self_path.rfind('/')) + "/blit-pinentry" + (self_path.ends_with(".exe") ? ".exe" : ""));
-    const bool started = blit::thread_started([fd] {
-        for (;;) {
-            const int c = accept_next(fd);
-            if (c < 0) return;
-            ::fcntl(c, F_SETFD, FD_CLOEXEC);
-            if (!peer_is_mine(c)) {
-                ::close(c);
-                continue;
-            }
-            timeval tv{5, 0};  // (what it asks comes at once: 5 s at most)
-            ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-            std::string got;
-            AskReq req;
-            char buf[4096];
-            bool whole = false;
-            for (ssize_t k; !(whole = ask_parse(got, &req)) && got.size() < (64u << 10) && (k = ::read(c, buf, sizeof buf)) > 0;)
-                got.append(buf, static_cast<size_t>(k));
-            if (!whole) {
-                ask_reply(c, "error the question did not come whole\n");
-                continue;
-            }
-            req.fd = c;
-            {
-                std::lock_guard lock(ask_mu);
-                ask_reqs.push_back(std::move(req));
-            }
-            wake_loop();
-        }
-    });
-    if (!started) {
-        ::close(fd);
-        ::unlink(path.c_str());
-        return false;
-    }
-    ask_fd = fd, ask_path = path;
     return true;
 }
 
 // (kSpawn, kSpawnPty with kAskpass) the askpass, asking this session's blit,
 // where blit has not given one of its own.
 void give_askpass(const Session& s, std::vector<std::string>& env) {
-    if (!s.client || s.level < 7 || !ask_server()) return;
+    if (!s.client || s.level < 7 || !questions.serve(ask_linked)) return;
     auto given = [&](std::string_view name) { return std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); }); };
     for (const char* var : {"GIT_ASKPASS=", "SSH_ASKPASS=", "SUDO_ASKPASS="})
         if (!given(var)) env.push_back(var + ask_program);
     if (!given("SSH_ASKPASS_REQUIRE=")) env.emplace_back("SSH_ASKPASS_REQUIRE=force");
-    env.push_back("BLIT_ASK_SOCKET=" + ask_path);
+    env.push_back("BLIT_ASK_SOCKET=" + questions.path);
     env.push_back(std::format("BLIT_ASK_SESSION={}", s.serial));
-}
-
-// (Main loop) what the askpass asked, handed to its session's blit.
-void ask_hand_on() {
-    std::vector<AskReq> reqs;
-    {
-        std::lock_guard lock(ask_mu);
-        reqs.swap(ask_reqs);
-    }
-    for (AskReq& a : reqs) {
-        std::shared_ptr<Session> s;
-        for (const std::shared_ptr<Session>& x : sessions) {
-            if (!x->client || x->level < 7) continue;
-            if (a.session ? x->serial == a.session : !s || x->hello > s->hello) s = x;
-        }
-        if (!s) {
-            ask_reply(a.fd, "error no blit is attached to ask\n");
-            continue;
-        }
-        const uint32_t id = next_ask++;
-        Writer w;
-        w.u32(id).str(a.prompt).str(a.who).u8(a.flags);
-        asking[id] = {a.fd, s};
-        send_frame(*s->client, kAsk, 0, w.b);
-    }
 }
 
 // (Main loop) blit's answer, to the askpass waiting for it.
 void ask_answered(const Session& s, uint32_t id, uint8_t how, std::string text) {
-    const auto it = asking.find(id);
-    if (it != asking.end() && it->second.session.lock().get() == &s) {
-        std::string line = how == kAnswered ? "answer\n" + text : how == kTimedOut ? std::string("error no answer was typed in time\n") : std::string("cancel\n");
-        ask_reply(it->second.fd, line);
-        wipe(line);
-        asking.erase(it);
-    }
+    std::string line = how == kAnswered ? "answer\n" + text : how == kTimedOut ? std::string("error no answer was typed in time\n") : std::string("cancel\n");
+    questions.answer(s, id, line);
+    wipe(line);
     wipe(text);
 }
 
 // (Main loop) an askpass that went before it was answered: its blit's box closes.
 void ask_gone(uint32_t id) {
-    const auto it = asking.find(id);
-    if (it == asking.end()) return;
+    const auto it = questions.waiting.find(id);
+    if (it == questions.waiting.end()) return;
     ::close(it->second.fd);
     if (const std::shared_ptr<Session> s = it->second.session.lock(); s && s->client) {
         Writer w;
         w.u32(id);
         send_frame(*s->client, kAskGone, 0, w.b);
     }
-    asking.erase(it);
+    questions.waiting.erase(it);
 }
 
-// (Main loop) a session's blit gone: what it was asked is answered, why not.
-void ask_lost(const Session* s) {
-    for (auto it = asking.begin(); it != asking.end();) {
-        const std::shared_ptr<Session> of = it->second.session.lock();
-        if (of && of.get() != s) {
-            ++it;
-            continue;
-        }
-        ask_reply(it->second.fd, "error blit went before it was answered\n");
-        it = asking.erase(it);
-    }
-}
-
-void ask_end() {
-    if (!ask_path.empty()) ::unlink(ask_path.c_str());
+// (Main loop) a session's blit gone: nobody waits for it any more.
+void asks_lost(const Session* s) {
+    edits.lost(s);
+    questions.lost(s);
 }
 
 // The program asking (the askpass's parent: git, ssh, sudo, gpg-agent), for blit to say.
@@ -2254,14 +2207,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 reply(*cl, id, out, true);
             });
         }
-        case kEdited: {
-            const uint32_t number = r.u32();
-            if (const auto it = editing.find(number); it != editing.end()) {
-                edit_answer(it->second.fd, "done\n");
-                editing.erase(it);
-            }
-            return;
-        }
+        case kEdited: return edits.answer(s, r.u32(), "done\n");
         case kAnswer: {
             const uint32_t number = r.u32();
             const uint8_t how = r.u8();
@@ -2614,8 +2560,8 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const uint8_t flags = r.n > 0 ? r.u8() : 0;
             // (EDITOR: this agent, asking the session's blit to open the files; where blit has not set one.)
             const bool has_editor = std::ranges::any_of(env, [](const std::string& e) { return e.starts_with("EDITOR=") || e.starts_with("VISUAL="); });
-            if (!has_editor && !s.name.empty() && edit_server())
-                env.insert(env.end(), {"EDITOR=" + edit_program, "VISUAL=" + edit_program, "BLIT_EDIT_SOCKET=" + edit_path, "BLIT_EDIT_SESSION=" + s.name});
+            if (!has_editor && !s.name.empty() && edits.serve(edit_linked))
+                env.insert(env.end(), {"EDITOR=" + edit_program, "VISUAL=" + edit_program, "BLIT_EDIT_SOCKET=" + edits.path, "BLIT_EDIT_SESSION=" + s.name});
             if (flags & kAskpass) give_askpass(s, env);
             blit::Pty p;
             std::string err;
@@ -2862,7 +2808,7 @@ void run(std::shared_ptr<Client> first) {
         // (Each askpass waiting for its answer: its end closing is its program gone.)
         const size_t asks_at = fds.size();
         std::vector<uint32_t> asked;
-        for (const auto& [id, a] : asking) fds.push_back({a.fd, POLLIN, 0}), asked.push_back(id);
+        for (const auto& [id, a] : questions.waiting) fds.push_back({a.fd, POLLIN, 0}), asked.push_back(id);
         // How long to wait: for ever (what comes wakes it: a blit, a
         // program's output or end, a thread's answer through the wake pipe),
         // but while something has a time of its own: programs ending, what
@@ -2889,8 +2835,11 @@ void run(std::shared_ptr<Client> first) {
         if (::poll(fds.data(), fds.size(), wait_ms) < 0 && errno != EINTR) return;
         if (fds[0].revents & POLLIN)
             while (::read(wake_r, buf, sizeof buf) > 0) {}
-        edit_hand_on();
-        ask_hand_on();
+        edits.hand_on(kEdit, [](Writer& w, const EditAsk& a) {
+            w.u32(static_cast<uint32_t>(a.files.size()));
+            for (const std::string& f : a.files) w.str(f);
+        });
+        questions.hand_on(kAsk, [](Writer& w, const AskReq& a) { w.str(a.prompt).str(a.who).u8(a.flags); });
         if (listening && listens && fds.size() > first_client && fds[first_client].fd == listen_fd && (fds[first_client].revents & POLLIN)) {
             for (;;) {
                 const int c = ::accept(listen_fd, nullptr, nullptr);
@@ -2937,8 +2886,8 @@ void run(std::shared_ptr<Client> first) {
         }
         for (size_t i = 0; i < asked.size(); ++i)  // (one answered meanwhile is not there any more)
             if (fds[asks_at + i].revents) {
-                const auto it = asking.find(asked[i]);
-                if (it != asking.end() && it->second.fd == fds[asks_at + i].fd) ask_gone(asked[i]);
+                const auto it = questions.waiting.find(asked[i]);
+                if (it != questions.waiting.end() && it->second.fd == fds[asks_at + i].fd) ask_gone(asked[i]);
             }
         for (const std::shared_ptr<Client>& c : clients) watch_tell(*c);
         for (size_t i = 0; children_at + i < watches_at; ++i) {
@@ -3109,8 +3058,8 @@ int serve_here() {
         ::fcntl(1, F_SETFL, ::fcntl(1, F_GETFL) & ~O_NONBLOCK);
         cl->flush();
     }
-    edit_end();
-    ask_end();
+    edits.end();
+    questions.end();
     wave_files_gone(nullptr);
     std::_Exit(0);  // (no waiting for the finder's threads)
 }
@@ -3143,8 +3092,8 @@ int serve(const std::string& path) {
     sock_path = path, listen_fd = fd, lock_fd = lock;
     run(nullptr);
     stop_listening();  // (before the lock goes: a new one makes its own)
-    edit_end();
-    ask_end();
+    edits.end();
+    questions.end();
     wave_files_gone(nullptr);
     std::_Exit(0);
 }

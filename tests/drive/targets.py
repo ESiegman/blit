@@ -134,6 +134,23 @@ def test_fixtures_and_scratch_are_not_targets(t):
     t.check("its own kernels still are, a macro's attribute not taken for one", ["saxpy" in gpu[0], "__attribute__" in gpu[0]] if gpu else gpu, [True, False])
 
 
+def test_the_toolbar_before_the_folder_is_looked_through(t):
+    # The toolbar has the Targets window's list and no other: this machine
+    # alone until the folder has been looked through, then what was found.
+    t.write("board/CMakeLists.txt", CMAKE)
+    t.write("board/tests/stm32/blink.c", STM)
+    t.write("board/kernels/saxpy.hip", HIP)
+    b = t.blit(size="1400x900")
+
+    def listed(script):
+        line = [l for l in b(script + ";studiodump") if l.startswith("task: ")][-1]
+        return line.split(" | targets: ")[1].split(" | ")[0].replace("My Mac", "This machine")
+
+    at_once = listed("workdir:%s;frame" % t.path("board"))  # (a quick machine may have looked it through by then)
+    t.check("at once: this machine, and nothing the scan does not find", at_once if at_once != "This machine HIP kernels" else "This machine", "This machine")
+    t.check("then its targets, no fixture's among them", listed("buildsettle;frame"), "This machine HIP kernels")
+
+
 def test_build_folder_is_the_one_built(t):
     # Of several configured build folders, the one whose program was built
     # last (not whichever the folder's listing gives first).

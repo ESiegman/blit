@@ -8,8 +8,8 @@
 // run again (its failed jobs) or cancelled, each asked first. Its
 // artefacts are listed under its jobs: Enter on one downloads it (asked
 // first) into the cache, a folder, and what blit reads in it is read: SARIF
-// into the Problems tab, JUnit reports into the Tests tab, lcov as
-// coverage; its tab lists its files, which Enter opens.
+// into the Problems tab, JUnit reports into the Tests tab, coverage
+// files as coverage; its tab lists its files, which Enter opens.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -226,8 +226,8 @@ void CiFeature::artefact(i64 run, const std::string& title, const CiArtefact& a)
 }
 
 // An artefact's folder: what blit reads in it, read (SARIF and other
-// problem reports into the Problems tab, JUnit into the Tests tab, lcov as
-// coverage), the runner's paths in them taken as the repository's here; and
+// problem reports into the Problems tab, JUnit into the Tests tab, coverage
+// files as coverage), the runner's paths in them taken as the repository's here; and
 // a tab of what it holds, each file a line Enter opens.
 void CiFeature::artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir) {
     const std::string root = workspace_.git_root();
@@ -262,9 +262,9 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
         const std::string base = f.substr(f.find_last_of('/') + 1);
         const bool sarif = lower_end(f, ".sarif") || lower_end(f, ".sarif.json");
         const bool xml = lower_end(f, ".xml");
-        const bool lcov = lower_end(f, ".info") || lower_end(f, ".lcov") || base.starts_with("lcov");
+        const bool report = xml || lower_end(f, ".json") || lower_end(f, ".gcov") || lower_end(f, ".info") || lower_end(f, ".lcov") || base.starts_with("lcov");  // (coverage of any kind, told by its text)
         std::string body;
-        if ((sarif || xml || lcov) && fs_read(f, &body, 256u << 20)) {
+        if ((sarif || report) && fs_read(f, &body, 256u << 20)) {
             if (sarif) {
                 std::string kind;
                 std::vector<BuildProblem> found;
@@ -280,8 +280,8 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
                     o.from = f.starts_with(dir + "/") ? f.substr(dir.size() + 1) : f;  // (which build folder, where the artefact keeps their names)
                     outcomes.push_back(std::move(o));
                 }
-            } else if (lcov && body.find("SF:") != std::string::npos) {
-                std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(server().ci_here(body, root), root);
+            } else if (const CoverageKind kind = coverage_kind(body); kind != CoverageKind::kNone) {
+                std::vector<std::pair<std::string, FileCoverage>> got = parse_coverage(kind, server().ci_here(body, root), root);
                 as = "coverage of " + std::to_string(got.size()) + (got.size() == 1 ? " file" : " files");
                 for (auto& c : got) coverage.push_back(std::move(c));
             }
@@ -304,7 +304,7 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
     }
     std::string summary;
     for (const std::string& s : told) summary += (summary.empty() ? "" : "; ") + s;
-    put(summary.empty() ? "Nothing in it that blit reads (SARIF, JUnit, lcov)" : summary, 0, {});
+    put(summary.empty() ? "Nothing in it that blit reads (SARIF, JUnit, coverage)" : summary, 0, {});
     if (failed) {
         put("", 0, {});
         for (const TestOutcome& o : outcomes)

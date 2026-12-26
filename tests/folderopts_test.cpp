@@ -45,6 +45,8 @@ int main() {
     check("a setting read back as this script set it", read("blit.opt.lsp.servers.a = {cmd = 'a'}\nif blit.opt.lsp.servers.a.cmd == 'a' then blit.opt.lsp.servers.b = {cmd = 'b'} end\n"),
           "lsp.servers.a.cmd=\"a\"@/p/.blit/init.lua:1 | lsp.servers.b.cmd=\"b\"@/p/.blit/init.lua:2");
     check("a setting not set reads nil", read("if blit.opt.lsp.enabled == nil then blit.opt.lsp.enabled = true end"), "lsp.enabled=true@/p/.blit/init.lua:1");
+    check("a section that is none: nil, as blit's own scripts have it", read("blit.opt.lsp.enabled = (blit.opt.nothing == nil and blit.opt.lsp.server == nil and blit.opt.lsp.servers ~= nil)"),
+          "lsp.enabled=true@/p/.blit/init.lua:1");
     check("the rest of blit is a stub that does nothing",
           read("blit.keys['Show Build'] = '<C-y>'\nblit.command('Mine', function() end)\nblit.on('save', print)\nlocal x = blit.ui.panel.thing\nblit.build.add('X', {})\nblit.opt.lsp.enabled = false\n"),
           "lsp.enabled=false@/p/.blit/init.lua:6");

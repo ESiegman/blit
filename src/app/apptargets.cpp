@@ -1321,20 +1321,23 @@ int App::lab_target_of(const std::string& file) const {
 
 std::vector<App::TargetChoice> App::lab_choices() const {
     std::vector<TargetChoice> out;
-    if (!lab_) return out;
+    const auto host = [&](const std::string& detail) {
+        // (A remote project's host is the machine it runs on, not this one.)
+        std::string name, there;
+        if (!lab_ || !split_remote(lab_->root, &name, &there)) {
+#if defined(__APPLE__)
+            name = "My Mac";
+#else
+            name = "This machine";
+#endif
+        }
+        out.push_back({static_cast<u8>(LabTarget::kHost), name, detail});
+    };
+    if (!lab_ || !lab_->scanned) return host("looking\xE2\x80\xA6"), out;  // (the machine is one whatever is found)
     for (const LabTarget& t : lab_->targets) {
         if (t.kind == LabTarget::kAdd) continue;
         if (t.kind == LabTarget::kHost) {
-            // (A remote project's host is the machine it runs on, not this one.)
-            if (std::string host, there; split_remote(lab_->root, &host, &there)) {
-                out.push_back({static_cast<u8>(t.kind), host, t.name});
-                continue;
-            }
-#if defined(__APPLE__)
-            out.push_back({static_cast<u8>(t.kind), "My Mac", t.name});
-#else
-            out.push_back({static_cast<u8>(t.kind), "This machine", t.name});
-#endif
+            host(t.name);
         } else {
             out.push_back({static_cast<u8>(t.kind), t.name, usable(t, lab_->usb) ? t.sub : "not set up \xC2\xB7 no " + t.missing + " here"});
         }

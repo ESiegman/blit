@@ -222,6 +222,94 @@ int hover_done(lua_State* L);
 // c.plain (src/editor/luaapi.cpp).
 int preview_done(lua_State* L);
 int snippet_plain(lua_State* L);
+// ------------------------------------------------ blit.opt
+// Its names, sections and tables, as the scripts set them (luaapi.cpp) and
+// as a folder's own settings are read (folderopts.cpp): one reading of both.
+
+// The sections of blit.opt whose names are the user's own, and what each
+// name in them is set to, as lua-language-server's types say it.
+inline constexpr struct {
+    std::string_view name;
+    const char* type;
+} kOpenSections[] = {
+    {"themes", "table<string, table>"},
+    {"lsp.servers", "table<string, table>"},
+    {"syntax.grammars", "table<string, table>"},
+    {"syntax.styles", "table<string, string>"},
+    {"format.programs", "table<string, string|string[]>"},
+    {"remote.hosts", "table<string, table>"},
+    {"remote.ports", "table<string, table>"},
+    {"paths.map", "table<string, string>"},
+    {"git.forges", "table<string, string>"},
+    {"git.forge_urls", "table<string, string>"},
+};
+
+inline bool opt_is_key(std::string_view key) {
+    return std::ranges::any_of(config_keys(), [&](const char* k) { return key == k; });
+}
+
+// Whether names go on from this one: some setting's do, or it is an open section's or in one.
+inline bool opt_is_section(std::string_view key) {
+    const auto under = [](std::string_view name, std::string_view section) { return name.size() > section.size() && name.starts_with(section) && name[section.size()] == '.'; };
+    return std::ranges::any_of(config_keys(), [&](const char* k) { return under(k, key); }) ||
+           std::ranges::any_of(kOpenSections, [&](const auto& open) { return key == open.name || under(key, open.name); });
+}
+
+// A section's table, on the stack: each of the two functions has the
+// section's name as its upvalue (opt_name).
+inline void opt_section(lua_State* L, std::string_view prefix, lua_CFunction index, lua_CFunction newindex) {
+    lua_newtable(L);
+    lua_createtable(L, 0, 2);
+    lua_pushlstring(L, prefix.data(), prefix.size());
+    lua_pushcclosure(L, index, 1);
+    lua_setfield(L, -2, "__index");
+    lua_pushlstring(L, prefix.data(), prefix.size());
+    lua_pushcclosure(L, newindex, 1);
+    lua_setfield(L, -2, "__newindex");
+    lua_setmetatable(L, -2);
+}
+
+// The setting's whole name: the section's (the upvalue), a dot, the field's.
+inline std::string opt_name(lua_State* L, int field) {
+    const std::string_view prefix = str_at(L, lua_upvalueindex(1));
+    lua_pushvalue(L, field);  // (a copy: a number made a string in place would not do)
+    std::string name = (prefix.empty() ? std::string() : std::string(prefix) + ".") + std::string(str_at(L, -1));
+    lua_pop(L, 1);
+    return name;
+}
+
+// A setting set to the value at `value`: `set` is given its name, where the
+// value is and the value as TOML has it. A table of fields (not a list) sets
+// each by its name under this one. False once `set` says so, or where the
+// value is no setting's: *why says it (for the caller to raise once nothing
+// of C++'s is left to unwind).
+template <class Set>
+bool opt_each(lua_State* L, const std::string& key, int value, std::string* why, const Set& set, int depth = 0) {
+    if (depth > 16 || !lua_checkstack(L, 8)) return *why = key + ": settings are nested too deeply", false;
+    value = lua_absindex(L, value);
+    if (lua_istable(L, value)) {
+        const bool list = lua_rawgeti(L, value, 1) != LUA_TNIL;
+        lua_pop(L, 1);
+        lua_pushnil(L);
+        const bool any = lua_next(L, value);
+        if (any) lua_pop(L, 2);
+        if (!list && any) {
+            lua_pushnil(L);
+            while (lua_next(L, value)) {
+                lua_pushvalue(L, -2);
+                const std::string sub = key + "." + std::string(str_at(L, -1));
+                lua_pop(L, 1);
+                if (!opt_each(L, sub, -1, why, set, depth + 1)) return false;
+                lua_pop(L, 1);
+            }
+            return true;
+        }
+    }
+    std::string text;
+    if (!toml_of(L, value, &text)) return *why = key + ": a setting is true or false, a number, a string or a list of strings", false;
+    return set(key, value, text);
+}
+
 }  // namespace script
 using namespace script;
 

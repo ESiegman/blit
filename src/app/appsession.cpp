@@ -1583,7 +1583,7 @@ std::vector<std::string> held_files(const std::string& dir) {
         bool hooks = false;
         std::string own, common;  // (a linked worktree's .git is a file that names them)
         if (!git_dirs(top, &own, &common)) return out;
-        for (const DirEntry& e : list_dir(common + "/hooks")) hooks |= !e.dir && !e.name.ends_with(".sample");
+        for (const FsEntry& e : fs_list(common + "/hooks", FsLinks::kWorking)) hooks |= !e.dir && !e.name.ends_with(".sample");
         bool runs = false;
         for (const std::string& file : {common + "/config", own + "/config.worktree"}) {
             std::string config;

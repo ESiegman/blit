@@ -6,7 +6,6 @@
 #include <SDL3/SDL_events.h>
 
 #include <functional>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,9 +31,7 @@ struct FrameDesc;
 class PrFeature {
 public:
     PrFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, ForgeAccess& forge, LspAccess& code,
-              ScriptAccess& scripts, FrameAccess& frame, InputAccess& input, SessionAccess& session)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), forge_(forge), code_(code), scripts_(scripts),
-          frame_(frame), input_(input), session_(session) {}
+              ScriptAccess& scripts, FrameAccess& frame, InputAccess& input, SessionAccess& session);
     void list();
     void marks(FrameDesc& fd, Font& font);  // (each frame) the comments on a file's lines, after them
     void tab(i64 n);
@@ -66,12 +63,11 @@ private:
     Workspace& workspace_;
     GitAccess& repo_;
     ForgeAccess& forge_;
-    LspAccess& code_;
     ScriptAccess& scripts_;
     FrameAccess& frame_;
     InputAccess& input_;
     SessionAccess& session_;
-    std::map<i64, u64> tabs_;  // (each pull request's tab, by its number)
+    std::shared_ptr<class ForgeTabs> tabs_;
     struct PrBranch {
         std::string key, state;  // (root and branch, as last asked; what the server said)
         u64 at_ns = 0;

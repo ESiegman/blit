@@ -20,6 +20,7 @@ add_library(blit_base STATIC
   rpc.cpp
   sha256.cpp
   shell.cpp
+  sockets.cpp
   squarify.cpp
   strutil.cpp
   toml.cpp
