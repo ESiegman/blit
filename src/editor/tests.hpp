@@ -102,6 +102,12 @@ struct TestAdapter {
     // Listing them runs the project's own code (Bazel's rules): not before the
     // folder is trusted (trust.hpp).
     bool trusted = false;
+    // What the debugger is given in the environment beside what `built` says ("NAME=value").
+    std::vector<std::string> debug_env = {};
+    // A project of its kind in another one's folder is listed by itself,
+    // unless the one around it has this file (Go's go.work: a workspace's
+    // modules are listed with it); "": it is always in the other's list.
+    const char* apart_unless = "";
 };
 // The adapter whose tests a source file has, by its name (null: none).
 const TestAdapter* test_adapter_for(std::string_view path);

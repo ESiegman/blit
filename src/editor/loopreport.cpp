@@ -589,18 +589,37 @@ struct LoopFinder {
     void keep(size_t from, size_t to) {
         if (to > from && to <= tokens.size()) found.emplace_back(tokens[from].s, tokens[to - 1].e);
     }
+    void all() {
+        CodeLexer lex(text, code_style("cpp"));
+        for (CodeToken k = lex.next(); k.kind != CodeToken::kEnd; k = lex.next())
+            if (!k.blank() && !k.comment()) tokens.push_back(k);
+        for (size_t i = 0; i < tokens.size();) i = statement(i, 0);
+    }
 };
+
+// Where each line starts.
+std::vector<u64> line_starts(std::string_view text) {
+    std::vector<u64> starts{0};
+    for (size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1)) starts.push_back(at + 1);
+    return starts;
+}
 
 }  // namespace
 
+std::vector<std::pair<u32, u32>> source_loops(std::string_view text) {
+    LoopFinder f{text, {}, {}};
+    f.all();
+    const std::vector<u64> starts = line_starts(text);
+    const auto line_of = [&](u64 at) { return static_cast<u32>(std::ranges::upper_bound(starts, at) - starts.begin()); };
+    std::vector<std::pair<u32, u32>> out;
+    for (const auto& [from, to] : f.found) out.emplace_back(line_of(from), line_of(to > from ? to - 1 : from));
+    return out;
+}
+
 void drop_outer_loops(std::string_view text, std::vector<SourceLoop>* loops) {
     LoopFinder f{text, {}, {}};
-    CodeLexer lex(text, code_style("cpp"));
-    for (CodeToken k = lex.next(); k.kind != CodeToken::kEnd; k = lex.next())
-        if (!k.blank() && !k.comment()) f.tokens.push_back(k);
-    for (size_t i = 0; i < f.tokens.size();) i = f.statement(i, 0);
-    std::vector<u64> starts{0};
-    for (size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1)) starts.push_back(at + 1);
+    f.all();
+    const std::vector<u64> starts = line_starts(text);
     // Each one's own statement: the smallest around its place.
     std::vector<std::pair<u64, u64>> of;
     for (const SourceLoop& l : *loops) {

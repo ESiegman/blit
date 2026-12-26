@@ -84,6 +84,7 @@ target_sources(blit PRIVATE
   boards.cpp
   build.cpp
   builds.cpp
+  buildtargets.cpp
   buildkeep.cpp
   buildlist.cpp
   bundle.cpp
@@ -96,6 +97,7 @@ target_sources(blit PRIVATE
   excost.cpp
   fft.cpp
   loopreport.cpp
+  remarkheat.cpp
   objcode.cpp
   vtables.cpp
   zephyrproj.cpp
@@ -282,6 +284,7 @@ target_sources(blit PRIVATE
   gitmail.cpp
   gitpanel.cpp
   gittree.cpp
+  gotests.cpp
   rangediff.cpp
   vcs.cpp
   gfxcapture.cpp

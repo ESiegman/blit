@@ -65,6 +65,7 @@ struct BuildProblem {
     u32 group = 0, seq = 0;  // (the editor's: its file, by the order the files came in, and its own place in that order)
     std::vector<BuildFix> fixes;   // the compiler's fixes for it (and for its notes), to make with a key
     u64 out_line = 0;              // the output's line it was said on (from 1; 0: not known)
+    u64 heat = 0;                  // (an optimisation remark's: how much a profile has at its place; 0: nothing, or no profile)
 };
 
 inline constexpr std::string_view kStressResult = "blit-stress";  // (a TestResult's framework)
@@ -137,6 +138,11 @@ private:
     void test_end(bool ended);
     bool rust_line(std::string_view text);        // buildrust.cpp: Rust's test programs, a panic's place
     void rust_panic_end();
+    bool go_line(std::string_view text);          // buildgo.cpp: go test's results, a panic's place
+    void go_end(std::string_view package, bool failed);
+    std::string go_file(std::string_view package, const std::string& file);
+    struct GoTest;
+    GoTest& go_test(std::string_view name);
     bool hdlgen_line(std::string_view text);      // buildhdlgen.cpp: Veryl's errors and tests, SpinalHDL's, sbt's and mill's
     void hdlgen_flush();
     void hdlgen_end();
@@ -259,6 +265,29 @@ private:
     std::string rust_program_, rust_test_, rust_path_, rust_message_;
     u32 rust_line_ = 0, rust_col_ = 0, rust_lines_ = 0;
     bool rust_panic_ = false;
+    // buildgo.cpp:
+    // A package's tests (and theirs) so far, each with the last lines it
+    // logged; the one whose lines come now (-1: none), how far in the line
+    // being read was (npos: none), whether a panic's trace goes on, an
+    // example's text being read (1 got, 2 wanted).
+    struct GoLog {
+        std::string file;  // (as printed: its name alone; "" for none)
+        u32 line = 0;
+        std::string text;
+        u64 out_line = 0;
+    };
+    struct GoTest {
+        std::string name;
+        u8 result = 0;  // (TestResult's)
+        double seconds = 0;
+        std::vector<GoLog> logs;
+    };
+    std::vector<GoTest> go_tests_;
+    std::unordered_map<std::string, size_t> go_index_;  // (by name)
+    int go_at_ = -1;
+    size_t go_log_ = std::string::npos;
+    bool go_trace_ = false;
+    u8 go_example_ = 0;
     // buildhdlgen.cpp:
     // An error being read with the diagram under it (its path as written),
     // the source line the diagram is at; the name said of it before; a
@@ -392,13 +421,13 @@ public:
     // Or how far "Stress the test" is (stressrun.hpp's run.sh), as framework
     // kStressResult, its counts the name.
     struct TestResult {
-        std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest", "Rust")
+        std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest", "Rust", "Go")
         u8 result = 0;                // 1 passed, 2 failed, 3 skipped
         std::string message;          // a failure's, or why it was skipped
         std::string path;             // (pytest's, from blit's plugin: where it failed, and how long it took)
         u32 line = 0;
         double seconds = 0;
-        std::string program = {};     // (Rust's: the test program it is in, cargo_program_name's or nextest's id: names are a program's own)
+        std::string program = {};     // (Rust's: the test program it is in, cargo_program_name's or nextest's id; Go's: its package: names are a program's own)
         std::string dir = {};         // (the build folder CTest said it runs, where one did: "Test project DIR")
     };
     // A size the output gave: a memory region's, as the linker's
@@ -416,6 +445,7 @@ public:
         std::vector<SizeUsed> sizes;
         std::string timing;
         std::string sim_end;  // a simulation's end, as its simulator said it: "$finish at 100 ns", "$fatal at 40 ns"
+        std::string gpu;      // compute-sanitizer's count: "5 GPU errors"
     };
     std::vector<TestResult>& test_results() { return results_; }  // (since last emptied: the caller takes them)
     const Outcome& outcome() const { return outcome_; }
@@ -525,6 +555,12 @@ bool output_names_file(std::string_view output, std::string_view name);
 // unittests src/lib.rs (target/debug/deps/app-0f3c)"): its source and its
 // file's name, "src/lib.rs app-0f3c" ("": not such a line).
 std::string cargo_program_name(std::string_view running);
+
+// `go test`'s "--- FAIL: TestAdds/one (0.00s)": the test, how it went (a
+// TestResult's result) and how long it took; and its line at a package's
+// end ("ok  \tPACKAGE\t0.002s", "FAIL\t...", "?   \t..."). False: another line.
+bool go_test_ended(std::string_view text, std::string_view* name, u8* result, double* seconds);
+bool go_package_ended(std::string_view text, std::string_view* package, bool* failed);
 
 // "a/./b/../c" as "a/c"; a leading "/" kept.
 std::string tidy_path(std::string_view path);

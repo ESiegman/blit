@@ -15,6 +15,7 @@
 #include "cargotests.hpp"
 #include "cpptests.hpp"
 #include "entities.hpp"
+#include "gotests.hpp"
 #include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
@@ -332,6 +333,8 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
         // its settings; every program built, then asked for its tests.)
         {"Cargo", {"Cargo.toml"}, "", cargo_test_list(), "", "", "", "", ".config/nextest.toml", &cargo_test_adapter()},
         {"nextest", {".config/nextest.toml"}, "", nextest_test_list(), "", "", "", "", "", &nextest_adapter()},
+        // (Go's: every package's, built and asked.)
+        {"Go", {"go.mod", "go.work"}, "", go_test_list(), "", "", "", "", "", &go_test_adapter()},
         // (Bazel's: each test target a test, of any language its rules have.)
         {"Bazel", {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"}, "", bazel_test_list(), "", "", "", "", "", &bazel_test_adapter()},
         // (Compilers' test suites, found by the project's builds.)

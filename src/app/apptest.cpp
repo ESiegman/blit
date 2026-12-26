@@ -844,7 +844,10 @@ void TestsFeature::find(bool built) {
             }
             for (const TestRunner& r : runners) {
                 if (r.adapter && r.adapter->suite) continue;  // (below)
-                if (r.adapter && d != root && std::ranges::any_of(whole, [&](const TestAdapter* a) { return a->extension == std::string_view(r.adapter->extension); })) continue;
+                if (r.adapter && d != root && std::ranges::any_of(whole, [&](const TestAdapter* a) {
+                        return a->extension == std::string_view(r.adapter->extension) && (!*a->apart_unless || fs_kind(root + "/" + a->apart_unless) == 1);
+                    }))
+                    continue;
                 if (!r.unless.empty() && fs_kind(d + "/" + r.unless) == 1) continue;
                 if (r.adapter) {
                     if (std::ranges::none_of(r.detect, [&](const std::string& g) { return fs_kind(d + "/" + g) == 1; })) continue;
@@ -3272,7 +3275,7 @@ void TestsFeature::debug(size_t i, const TestSeed* seed) {
     if (t.adapter) return debug_adapted(i, seed);
     if (t.runner == TestCase::kSuite) return debug_suite(i, seed);
     if (t.runner == TestCase::kHardware) return status_.notify("A hardware test cannot be debugged: t:log says a value as it runs, and Debug runs the board's program");
-    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Vitest's, Jest's and a test program's own tests can be debugged");
+    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Go's, Vitest's, Jest's and a test program's own tests can be debugged");
     debug_program(t, seed);
 }
 
@@ -3343,6 +3346,7 @@ void TestsFeature::debug_adapted(size_t i, const TestSeed* seed) {
         std::vector<std::string> env;
         if (const BuildTask* c = build_.run_config()) env = c->env;
         env.insert(env.end(), more.begin(), more.end());
+        env.insert(env.end(), t.adapter->debug_env.begin(), t.adapter->debug_env.end());
         const std::string program = t.adapter->built(t, out, &env);
         if (status != 0 || program.empty()) return status_.notify("Cannot debug " + t.name + ", its program does not build: " + runner_said_line(err.empty() ? out : err), 1);
         std::string args;

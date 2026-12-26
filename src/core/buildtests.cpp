@@ -10,7 +10,8 @@
 // over "TEST CASE:  name", "path:line: ERROR: CHECK( x ) is NOT correct!"
 // (and "path(line):", as it writes it for MSVC) with its values, and its
 // count. Unity: "path:line:test:PASS", ":FAIL: message", ":IGNORE" and "3
-// Tests 1 Failures 1 Ignored". CTest's own lines ("1/3 Test #1: adds ...
+// Tests 1 Failures 1 Ignored". pytest: its count ("== 1 failed, 2 passed in
+// 0.12s =="). CTest's own lines ("1/3 Test #1: adds ...
 // Passed"), when it runs them: its count is the run's, not theirs added up.
 //
 // Sizes: size's table ("text data bss dec hex filename", GNU's and
@@ -55,6 +56,30 @@ std::string_view word(std::string_view* s) {
 }
 
 bool all_digits(std::string_view s) { return !s.empty() && std::ranges::all_of(s, digit); }
+
+// pytest's last line, "===== 1 failed, 2 passed, 1 skipped in 0.12s =====", the
+// same with -q but for the rules: how many passed, failed (an error in what a
+// test needs is one more) and were skipped (one expected to fail that did is
+// one). False: another line, or one that counts no test ("no tests ran in 0.01s").
+bool pytest_count(std::string_view text, u32 (&n)[3]) {
+    n[0] = n[1] = n[2] = 0;
+    text = str_trim(text, "= ");
+    const size_t in = text.rfind(" in ");
+    if (in == std::string_view::npos || !digit(text[0]) || in + 4 >= text.size() || !digit(text[in + 4])) return false;
+    const std::string_view took = text.substr(in + 4), after = took.substr(std::min(took.find_first_not_of("0123456789."), took.size()));
+    if (after != "s" && !(after.starts_with("s (") && after.ends_with(')'))) return false;  // ("75.02s (0:01:15)")
+    bool any = false;
+    for (std::string_view part : str_split(text.substr(0, in), ',')) {
+        part = trim(part);
+        const size_t sp = part.find(' ');
+        if (sp == std::string_view::npos || !all_digits(part.substr(0, sp))) return false;
+        const std::string_view what = part.substr(sp + 1);
+        const bool passed = what == "passed" || what == "xpassed", failed = what == "failed" || what == "error" || what == "errors", skipped = what == "skipped" || what == "xfailed";
+        if (passed || failed || skipped) n[passed ? 0 : failed ? 1 : 2] += number(part), any = true;
+        else if (what.find(' ') != std::string_view::npos) return false;  // ("2 warnings", "1 deselected" count no test)
+    }
+    return any;
+}
 
 bool decimal(std::string_view s, double* out) {
     if (s.empty() || s.size() > 32) return false;
@@ -142,6 +167,7 @@ std::string BuildScan::summary_of(const Outcome& o, const std::vector<SizeUsed>*
         if (o.skipped) t += ", " + std::to_string(o.skipped) + " skipped";
         parts.push_back(std::move(t));
     }
+    if (!o.gpu.empty()) parts.push_back(o.gpu);
     // The memory regions where the linker gave them, else size's sections.
     const bool regions = std::ranges::any_of(o.sizes, [](const SizeUsed& s) { return s.total > 0; });
     std::string sizes;
@@ -313,6 +339,10 @@ bool BuildScan::test_line(std::string_view text) {
     switch (text[0]) {
         case '[': return gtest_line(text);
         case '=':
+            if (u32 n[3]; pytest_count(text, n)) {  // pytest's
+                tests_counted(n[0], n[1], n[2]);
+                return true;
+            }
             if (rule(text, '=')) test_case_end();  // (doctest's between its test cases, Catch2's over its count)
             break;
         case '-':
@@ -369,6 +399,10 @@ bool BuildScan::test_line(std::string_view text) {
             } else {
                 test_result("Catch2", name, 1);
             }
+            return true;
+        }
+        if (u32 n[3]; pytest_count(t, n)) {  // (with -q)
+            tests_counted(n[0], n[1], n[2]);
             return true;
         }
         // Unity's count: "3 Tests 1 Failures 1 Ignored".

@@ -8,6 +8,7 @@ add_library(blit_core STATIC
   amdtools.cpp
   askhistory.cpp
   boardactions.cpp
+  buildgo.cpp
   buildgpu.cpp
   buildhdlgen.cpp
   buildmatch.cpp

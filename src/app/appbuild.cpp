@@ -52,6 +52,7 @@
 #include "termtabs.hpp"
 #include "trust.hpp"
 #include "builds.hpp"
+#include "remarkheat.hpp"
 #include "flash.hpp"
 #include "fpgaresults.hpp"
 #include "remote.hpp"
@@ -136,6 +137,11 @@ struct App::BuildUi final : Builds::Host {
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) override {
         app.script_build_event(done, name, kind, command, status, errors, warnings, stopped, seconds);
         if (done) app.testing().task_ended(name, status, stopped);
+    }
+    std::function<void(std::vector<BuildProblem>*)> remarks_order() override {
+        return [heat = line_heat(app.profiling().prof_shown())](std::vector<BuildProblem>* found) {
+            remarks_by_heat(found, heat.get(), [](const std::string& file, std::string* text) { return fs_read(file, text, u64{64} << 20); });
+        };
     }
     void config_taken(const BuildTask& t, const std::string& cwd) override {
         // (where it is written, for the Debug tab: "inventory (run.json)")
@@ -551,6 +557,7 @@ BLIT_COMMANDS(Build, 1200) {
     cmds.own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
     cmds.renamed("Run the build task", "Run the chosen task");  // (it runs a run configuration too, once one is chosen)
     cmds.own("Build the project", {}, [this] { builds().build_default(); });
+    cmds.own("Build the target of the file in front", {}, [this] { builds().build_of_file(); });
     cmds.own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     cmds.own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { builds().build_stop(); });
     cmds.own("Stop a running task\xE2\x80\xA6", {}, [this] { builds().build_stop_pick(); });

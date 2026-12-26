@@ -118,6 +118,8 @@ public:
         virtual void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) = 0;
         virtual std::vector<std::string> script_hidden_builds() = 0;
         virtual void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) = 0;
+        // What puts optimisation remarks read from files in order, by the profile on show (run on the worker that read them).
+        virtual std::function<void(std::vector<BuildProblem>*)> remarks_order() { return {}; }
         // The others a run concerns.
         virtual void config_taken(const BuildTask& t, const std::string& cwd) = 0;  // the run configuration Debug and Profile take
         // The words that run the Python of a folder's project; false: not known
@@ -207,6 +209,7 @@ public:
     const RunEnvironment* run_environment() const;
     i64 run_config_pid();
     void build_option(int row);
+    void build_of_file();  // (the target the file in front is built into, built)
 
     // Runs.
     u64 build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems = {}, const BuildTask* task = nullptr);
@@ -314,7 +317,9 @@ private:
     // `go` given the command. False: nothing to ask.
     bool ask_first(const BuildTask& t, std::function<void(const std::string& cmd)> go);
     std::string file_command(const BuildTask& t) const;  // (a file of no project's: loosefile.hpp)
-    std::string task_command(const BuildTask& t);  // (CMake's build type and target in it)
+    std::string with_choices(const BuildTask& t, const std::string& cmd, const std::string* type = nullptr, const std::string* target = nullptr) const;
+    void build_of_file_take();
+    std::string task_command(const BuildTask& t);  // (CMake's and Meson's build type and target in it)
     bool may_run(const BuildTask& t, const std::string& chosen = {});  // (what it needs is there, its folder trusted, hardware armed: else said)
     // The services a task needs started and waited for, then `go` with the
     // line that runs the rest of what it needs, to stand before its command.

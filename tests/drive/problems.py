@@ -460,3 +460,20 @@ def test_optimisation_remarks(t):
     got = run(t, R, "open:%s/build/a.opt.yaml;command:Read the optimisation remarks…;buildwait;settle;tablewait;frame;tabledump" % R)
     t.check("the command, on a remarks file in front: that file's", got.split(" | cursor")[0], "a.opt.yaml remarks.tsv 2 rows 7 cols tab")
 
+
+def test_remarks_by_heat(t):
+    # With a profile on show, the remarks at its hottest lines first: a loop's
+    # at its first line has what all of its lines do.
+    setup(t)
+    R = t.path("rem")
+    t.write("rem/src/a.cpp", "void foo(float* a, int n) {\n    int k = 0;\n\n\n    k = bar();\n\n\n\n\n\n\n    for (int i = 0; i < n; ++i)\n        a[i] += k;\n}\n")
+    t.write("rem/build/a.opt.yaml", REMARKS)
+    t.write("rem/build/b.opt.yaml", DEVICE_REMARKS)
+    t.write("rem/p.json", json.dumps({"blit_profile": 1, "program": "a", "backend": "perf", "when": "00:00", "unit": "ns", "weight": 1000, "samples": 10, "threads": 1,
+                                      "funcs": [["foo", "a", R + "/src/a.cpp", 1, 1000, 1000, 1]], "nodes": [[0, -1, 1000, 0], [0, 0, 1000, 1000]],
+                                      "lines": {R + "/src/a.cpp": [[5, 40, 900], [12, 100, 860], [13, 760, 760]]}}))
+    out = lines(t, "workdir:%s;frame;profopen:%s/p.json;frame;remarksread:%s/build;buildwait;settle;tablewait;frame;buildproblemsdump" % (R, R, R))
+    t.check("the loop's first, with its share", [re.sub(r"^W ~/rem/src/a.cpp:(\d+).* \u00b7 ", r"\1 ", p) for p in out[-1].split(" | ")], ["12 86% of the profile", "5 4.0% of the profile"])
+    with open(t.path("cache/remarks/build remarks.tsv")) as f:
+        rows = [l.split("\t") for l in f.read().splitlines()]
+    t.check("and in the table", [[r[0], r[2]] for r in rows], [["Profile", "Pass"], ["86%", "loop-unroll"], ["4.0%", "inline"], ["", "loop-vectorize"]])
