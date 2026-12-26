@@ -312,6 +312,7 @@ def test_a_real_octave(t):
     t.check("its workspace", got[-1].split(" | rows ")[-1].split(",")[:3], ["1:x", "1x3", "double"])
     t.write("p/parts.m", "%% One\nfprintf('%d\\n', half(8))\n%% Two\nz = 1;\nfunction r = half(v)\n  r = v / 2;\nend\n")
     got = said(t, "workdir:%s;frame;matlabwait;command:Run the MATLAB section;matlabanswered;settle;frame;nbdump" % P, P + "/parts.m", env=SESSION)
-    t.check("a section that calls a function of the script's end", got[-1], "2: 4")
+    # (What the section took is shown on its first line.)
+    t.check("a section that calls a function of the script's end", re.sub(r"^1: [\d.]+ (µs|ms|s) \| ", "", got[-1]), "2: 4")
     got = debugged(t, P)
     t.check("debugged", [re.sub(r"output:.*", "", l) for l in got[1:]], ["stopped (breakpoint); stack: twice@2 main@2; vars: x=4", "stopped (step); stack: twice@3 main@2; vars: x=4 z=8", "idle; "])

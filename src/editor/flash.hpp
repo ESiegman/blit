@@ -4,8 +4,8 @@
 // how each tool is run (a table, data, in flash.cpp: esptool, OpenOCD,
 // probe-rs, J-Link Commander, picotool, dfu-util, pyOCD,
 // STM32CubeProgrammer, openFPGALoader, Vivado, iceprog, ecpprog, Lattice's
-// pgrcmd; and the copy of a .uf2 to an RP2040's or RP2350's boot ROM
-// volume), what its image is (an ELF, ESP-IDF's flasher_args.json, a .uf2,
+// pgrcmd; and the copy of a .uf2 to a UF2 bootloader's volume, an
+// RP2040's or RP2350's boot ROM's or another's), what its image is (an ELF, ESP-IDF's flasher_args.json, a .uf2,
 // a bitstream) and a hash of what it loads, so that a flash of an image
 // that has not changed is not run again.
 // appflash.cpp runs a flash as a task of the Build tab.
@@ -216,18 +216,20 @@ std::string newest_made(const std::string& root, const std::vector<std::string>&
 // (A worker's call: folders are listed, there through the agent.)
 std::string vivado_installed(const std::string& there);
 
-// A Raspberry Pi boot ROM's volume (BOOTSEL), as mounted: its path, and
-// its INFO_UF2.TXT's Board-ID ("RPI-RP2" an RP2040's, "RP2350").
-struct RpVolume {
+// A UF2 bootloader's volume, as mounted: its path, and its INFO_UF2.TXT's
+// Board-ID ("RPI-RP2" an RP2040's boot ROM in BOOTSEL, "RP2350"; another
+// bootloader's own: "SAMD51G19A-Feather-v0", "" where it says none).
+struct Uf2Volume {
     std::string path, board;
+    bool rp2 = false;  // (a Raspberry Pi boot ROM's)
 };
 // Those mounted on the machine whose paths start with `there` ("" here,
 // "ssh://host" there): each folder in /Volumes, /media, /media/USER,
-// /run/media/USER whose INFO_UF2.TXT a Raspberry Pi boot ROM wrote
+// /run/media/USER whose INFO_UF2.TXT a UF2 bootloader wrote
 // (BLIT_UF2_VOLUMES, folders split by ':', in their place, for the tests).
 // A worker's call: folders are listed, there through the agent.
-std::vector<RpVolume> rp_volumes(const std::string& there);
-// Why the boot ROM whose Board-ID is `board` would not take this .uf2 ("":
+std::vector<Uf2Volume> uf2_volumes(const std::string& there);
+// Why the bootloader whose Board-ID is `board` would not take this .uf2 ("":
 // it would): it is not a UF2, or (an RP2040's) its blocks are not for the
 // RP2040's family; and the bytes it would write into flash (the blocks'
 // payloads it takes, half the file's as the Pico SDK writes them).

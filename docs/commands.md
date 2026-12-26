@@ -1486,6 +1486,7 @@ are show.
 | Record the board's current with a PPK2… | `\hPr` |  |  | Records the board's current with Nordic's Power Profiler Kit II. |
 | Stop recording the PPK2 | `\hPs` |  |  | Ends the current recording and keeps what it has. |
 | Show the energy per region (the PPK2's logic inputs) | `\hPe` |  |  | Shows the energy used in each region that the PPK2's logic inputs mark. |
+| Save the PPK2 recording as CSV… | `\hPc` |  |  | Saves the last recording's current and logic inputs as a CSV file. |
 | Show sleep, wakes and battery life | `\hPw` |  |  | Works out from a current recording when the board slept, what woke it and how long a battery lasts. |
 | Open a current recording… | `\hPo` |  |  | Opens a power tool's recording of a board's current, a CSV or VCD file, as waves. |
 | Edit the sleep states and the battery | `\hPb` |  |  | Opens .blit/power.json, with the chip's sleep currents, what wakes it, and the battery. |
@@ -1667,6 +1668,7 @@ are show.
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
 | Send the lines to the serial port | `\his` |  |  | Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |
+| Send a file to the serial port a line at a time… | `\hip` |  |  | Sends a text file's lines, each ended as Return is, with a wait or the device's prompt between them. |
 | Stop sending the file to the serial port | `\hiF` |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Turn the port's DTR on or off | `\hid` |  |  | Switches the serial port's DTR line. |
 | Turn the port's RTS on or off | `\hiR` |  |  | Switches the serial port's RTS line. |

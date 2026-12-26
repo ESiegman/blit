@@ -91,6 +91,15 @@ def test_energy_per_region(t):
             ["| radio send | D0 | N | 165.0 \u00b5J | T | E | S | 5000.0 \u00b5A |", "| (in no region) | | | | T | E | S | 1000.0 \u00b5A |"],
         )
         t.check("at 3.3 V, the recording's", "At 3.30 V, over" in text and "(assumed" not in text, True)
+        # The same recording as CSV: a column an input, D0's under the board's name.
+        said = b("command:Save the PPK2 recording as CSV\u2026;key:ctrl+u;text:%s;key:Return;settle;toastdump" % t.path("proj/p.csv"))
+        with open(t.path("proj/p.csv")) as f:
+            head, *rows = [l.split(",") for l in f.read().splitlines()]
+        t.check("as CSV: its columns", head, ["seconds", "current_uA", "lowest_uA", "highest_uA", "radio send"] + ["D%d" % k for k in range(1, 8)])
+        currents = [r for r in rows if r[1]]
+        t.check("each sample's current, D0 as it was then: 5 mA while it is high, 1 mA else", (len(currents) > 10000, {(float(r[1]), r[4]) for r in currents}), (True, {(5000.0, "1"), (1000.0, "0")}))
+        t.check("in seconds, going up", all(float(a[0]) < float(b[0]) for a, b in zip(rows, rows[1:])) and 1 < float(rows[-1][0]) < 60, True)
+        t.check("how many, said", any("Saved %d samples to" % len(currents) in l for l in said) or said, True)
     finally:
         b.close()
 

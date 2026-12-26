@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "amount.hpp"
+#include "csv.hpp"
 
 namespace blit {
 
@@ -25,23 +26,44 @@ std::string energy_words(double uj) {
     return fixed(uj, 1) + " \xC2\xB5J";
 }
 
+// The words of a `$var real 64 a current_uA $end` line.
+std::vector<std::string_view> words_of(std::string_view line) {
+    std::vector<std::string_view> w;
+    for (size_t i = 0; i < line.size();) {
+        while (i < line.size() && line[i] == ' ') ++i;
+        size_t e = i;
+        while (e < line.size() && line[e] != ' ') ++e;
+        if (e > i) w.push_back(line.substr(i, e - i));
+        i = e;
+    }
+    return w;
+}
+
+// Each whole line of what has come given to `take`, a part of one kept in `rest`.
+template <class Take>
+void lines_of(std::string_view part, std::string& rest, const Take& take) {
+    while (!part.empty()) {
+        const size_t nl = part.find('\n');
+        if (nl == std::string_view::npos) return void(rest += part);
+        if (rest.empty()) {
+            if (!take(part.substr(0, nl))) return;
+        } else {
+            rest += part.substr(0, nl);
+            const bool on = take(rest);
+            rest.clear();
+            if (!on) return;
+        }
+        part.remove_prefix(nl + 1);
+    }
+}
+
 }  // namespace
 
 EnergyReader::EnergyReader(double mv, std::array<std::string, 8> names) : names_(std::move(names)) { r_.mv = mv; }
 
 bool EnergyReader::feed(std::string_view part) {
-    while (!part.empty() && r_.why.empty()) {
-        const size_t nl = part.find('\n');
-        if (nl == std::string_view::npos) return rest_ += part, true;
-        if (rest_.empty()) {
-            take(part.substr(0, nl));
-        } else {
-            rest_ += part.substr(0, nl);
-            take(rest_);
-            rest_.clear();
-        }
-        part.remove_prefix(nl + 1);
-    }
+    if (!r_.why.empty()) return false;
+    lines_of(part, rest_, [this](std::string_view line) { return take(line), r_.why.empty(); });
     return r_.why.empty();
 }
 
@@ -55,14 +77,7 @@ void EnergyReader::take(std::string_view line) {
                 if (said > 0) r_.mv = said, r_.mv_said = true;
             }
         } else if (line.starts_with("$var")) {  // $var real 64 a current_uA $end
-            std::vector<std::string_view> w;
-            for (size_t i = 0; i < line.size();) {
-                while (i < line.size() && line[i] == ' ') ++i;
-                size_t e = i;
-                while (e < line.size() && line[e] != ' ') ++e;
-                if (e > i) w.push_back(line.substr(i, e - i));
-                i = e;
-            }
+            const std::vector<std::string_view> w = words_of(line);
             if (w.size() >= 5) {
                 if (w[4] == "current_uA") current_ = std::string(w[3]);
                 else if (w[4].size() == 2 && w[4][0] == 'D' && w[4][1] >= '0' && w[4][1] <= '7') ids_[static_cast<size_t>(w[4][1] - '0')] = std::string(w[3]);
@@ -194,6 +209,60 @@ std::string energy_markdown(const EnergyReport& r, const std::string& what) {
     if (md.back() == ';') md.back() = '.';
     md += "\n";
     return md;
+}
+
+bool EnergyCsv::feed(std::string_view part, std::string* out) {
+    if (!bad_) lines_of(part, rest_, [&](std::string_view line) { return take(line, out), !bad_; });
+    return !bad_;
+}
+
+void EnergyCsv::row(std::string* out) {
+    if (!any_) return;
+    any_ = false;
+    const double us = std::atof(time_.c_str());
+    *out += fixed(us / 1e6, 6);
+    if (!values_[0].empty()) ++samples_;
+    for (size_t k = 0; k < values_.size(); ++k) {
+        if (k >= 3 && ids_[k].empty()) continue;
+        *out += ',';
+        *out += values_[k];
+        if (k < 3) values_[k].clear();
+    }
+    *out += '\n';
+}
+
+void EnergyCsv::take(std::string_view line, std::string* out) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+    if (line.empty()) return;
+    if (header_) {
+        static constexpr std::string_view kNames[] = {"current_uA", "lowest_uA", "highest_uA", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"};
+        if (line.starts_with("$var")) {
+            const std::vector<std::string_view> w = words_of(line);
+            for (size_t k = 0; w.size() >= 5 && k < ids_.size(); ++k)
+                if (w[4] == kNames[k]) ids_[k] = std::string(w[3]);
+        } else if (line.starts_with("$enddefinitions")) {
+            header_ = false;
+            if (ids_[0].empty()) return void(bad_ = true);
+            *out += "seconds,current_uA,lowest_uA,highest_uA";
+            for (size_t k = 3; k < ids_.size(); ++k)
+                if (!ids_[k].empty()) *out += "," + csv_field(names_[k - 3].empty() ? std::string(kNames[k]) : names_[k - 3]);
+            *out += '\n';
+        }
+        return;
+    }
+    const auto set = [&](std::string_view id, std::string_view value) {
+        for (size_t k = 0; k < ids_.size(); ++k)
+            if (!ids_[k].empty() && ids_[k] == id) values_[k] = std::string(value), any_ = true;
+    };
+    if (line[0] == '#') {
+        if (line.substr(1) == time_) return;  // (an input that changed at a sample: one line)
+        row(out);
+        time_ = std::string(line.substr(1));
+    } else if (line[0] == 'r' || line[0] == 'R') {
+        if (const size_t sp = line.find(' '); sp != std::string_view::npos) set(line.substr(sp + 1), line.substr(1, sp - 1));
+    } else if (line[0] == '0' || line[0] == '1') {
+        set(line.substr(1), line.substr(0, 1));
+    }
 }
 
 }  // namespace blit

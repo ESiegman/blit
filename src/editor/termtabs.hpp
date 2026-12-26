@@ -37,6 +37,7 @@ enum class SerialReturn : u8;
 struct BuildMatchers;
 struct FrameDesc;
 struct KeptInfo;
+struct LineWait;
 struct LinkSpec;
 struct SerialConfig;
 struct SerialPortId;
@@ -215,6 +216,7 @@ public:
     // What it is asked.
     void send(TermView& v, std::string_view bytes);  // bytes to its program, as typed (the view back at the screen)
     static void send_file(TermView& v, std::string_view bytes);  // a file to a serial port's device: what is typed meanwhile goes before the rest of it
+    static bool send_lines(TermView& v, const std::string& name, std::string_view text, const LineWait& wait);  // a text file (called `name`) a line at a time, each ended as Return is (false: one is being sent)
     static size_t file_stop(TermView& v);                        // the rest of it not sent: how many bytes
     void stop(TermView& v, bool hard);               // its program ended (hard: killed), its tab and text kept
     void python_code(TermView& v, const std::string& code);  // code to the console, as a paste, and run (kept until it can take one)

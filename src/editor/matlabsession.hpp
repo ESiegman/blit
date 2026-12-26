@@ -7,6 +7,7 @@
 //
 //   \1B ID            the request ID has started
 //   \1X ID            the lines after it, to the next mark, are its error's report
+//   \1P ID LINE NAME|FILE  before X: a place of the error's stack, the innermost first
 //   \1F ID PATH       a figure it drew (or changed), as a picture at PATH
 //   \1L ID PATH       the same while it still runs (a drawnow or pause of its loop)
 //   \1E ID STATUS     it has ended: 0 ran, 1 an error, 130 interrupted
@@ -26,12 +27,20 @@
 
 namespace blit {
 
+// A place an error came through, as the error itself has it: the function
+// (or, for a file that cannot be read, its name), its file, the line.
+struct MatlabPlace {
+    std::string name, file;
+    u32 line = 0;
+};
+
 struct MatlabSaid {
     enum Kind : u8 { kText, kBegin, kError, kFigure, kLive, kEnd, kPrompt } kind = kText;
     std::string id;     // kBegin, kError, kFigure, kLive, kEnd: the request's; kText: the request it is of ("" between requests)
     std::string text;   // kText: what was printed (lines, with their newlines); kError: the report; kFigure and kLive: the picture's path
     int status = 0;     // kEnd: 0 ran, 1 an error, 130 interrupted
     bool stopped = false;  // kPrompt: K>> (in the debugger), else >>
+    std::vector<MatlabPlace> places = {};  // kError: where
 };
 
 class MatlabStream {
@@ -52,7 +61,14 @@ private:
     std::string id_;     // between B and E
     bool error_ = false;  // after X
     std::string report_;
+    std::vector<MatlabPlace> places_;  // (the next error's)
 };
+
+// Where each line of an error's report goes ("FILE:LINE", "" nowhere): the
+// lines that name a place ("Error in solve (line 4)", "Error using ...",
+// "Error: File: solve.m Line: 4 Column: 2", Octave's "    solve at line 4
+// column 2"), each with the place of the stack it is.
+std::vector<std::string> matlab_report_links(std::string_view report, const std::vector<MatlabPlace>& places);
 
 // A MATLAB string literal: 'text', a ' doubled.
 std::string matlab_quote(std::string_view s);

@@ -222,6 +222,51 @@ def test_what_comes_and_goes(t):
         dev.stop()
 
 
+def test_a_file_by_lines(t):
+    # "Send a file to the serial port a line at a time...": each line ended as
+    # Return is, whatever ends it in the file, after a wait or once the
+    # device shows its prompt again.
+    dev = setup(t)
+    t.write("proj/cmds.txt", b"led on\r\nver\n\nbye")
+    by_lines = "command:Send a file to the serial port a line at a time\u2026;text:cmds.txt;key:Return;key:ctrl+u;text:%s;key:Return"
+    o = opened(dev)
+    sent = lambda: open(dev.heard_at, "rb").read() if os.path.exists(dev.heard_at) else b""
+    until = lambda what: lambda: drive.wait_for(lambda: sent() == what)
+    try:
+        run(t, dev, o + ";" + by_lines % "20 ms", until(b"led on\rver\r\rbye\r"))
+        t.check("a wait after each: every line, each with Return's ending", sent(), b"led on\rver\r\rbye\r")
+        times = []
+
+        def timed():
+            drive.wait_for(lambda: b"led on\r" in sent())
+            times.append(time.monotonic())
+            drive.wait_for(lambda: b"bye\r" in sent())
+            times.append(time.monotonic())
+
+        run(t, dev, o + ";" + by_lines % "0.3 s", timed)
+        t.check("three waits of 0.3 s between four lines", times[1] - times[0] > 0.8, True)
+        # A prompt: no line but the first until it is back; what is typed
+        # meanwhile goes at once; the echo of a line with it in its middle is
+        # no prompt.
+        crlf = t.write("init-crlf.lua", INIT + 'blit.opt.serial.line_end = "crlf"\n')
+        got = []
+        said = run(t, dev, o + ";" + by_lines % "$", until(b"led on\r\n"), "text:x;fake:say led $ on\\r\\n;termwait:led $ on", lambda: got.append(sent()),
+                   "fake:say uart:~$", until(b"led on\r\nxver\r\n"), "fake:say uart:~$", until(b"led on\r\nxver\r\n\r\n"), "fake:say uart:~$",
+                   until(b"led on\r\nxver\r\n\r\nbye\r\n"), "messagewait:Sent cmds.txt: 4 lines;toastdump", init=crlf, lines=3)
+        t.check("until its prompt is back: the first line alone, and what is typed", got, [b"led on\r\nx"])
+        t.check("then each line at a prompt of its own", sent(), b"led on\r\nxver\r\n\r\nbye\r\n")
+        t.check("its end said", "Sent cmds.txt: 4 lines" in said or said, True)
+        # Given up while it waits; and one at a time.
+        said = run(t, dev, o + ";" + by_lines % "$" + ";" + by_lines % "$" + ";toastdump;command:Stop sending the file to the serial port;toastdump;fake:say uart:~$;termwait:uart;text:Y", until(b"led on\rY"), lines=30)
+        t.check("a second one meanwhile: said", "A file is being sent to the port already" in said or said, True)
+        t.check("stopped: what is left of it said, and none of it sent at the next prompt", ("Stopped sending the file: 8 bytes of it not sent" in said or said, sent()), (True, b"led on\rY"))
+        t.write("proj/cmds.txt", b"a\0b\n")
+        said = run(t, dev, o + ";command:Send a file to the serial port a line at a time\u2026;text:cmds.txt;key:Return;toastdump", lines=30)
+        t.check("a file that is no text: said", "cmds.txt is not a text file" in said or said, True)
+    finally:
+        dev.stop()
+
+
 def test_broadcast_from_a_script(t):
     # What a script types in a shell whose typing goes to the port's tab too
     # reaches the board only once hardware is armed for scripts.
@@ -640,6 +685,14 @@ def test_a_port_on_another_machine(t):
         t.write("proj/ff.bin", b"a\xffb\r")
         run(t, dev, far + ";text:xy;key:Return;command:Send a file to the serial port…;text:ff.bin;key:Return")
         t.check("typing and a file go to the board, a 0xFF byte as it is", dev.heard("x y \\r a 377 b \\r"), "x y \\r a 377 b \\r")
+        # Line by line there: a wait after each, then at each prompt.
+        t.write("proj/far.txt", b"one\ntwo\n")
+        by_lines = ";command:Send a file to the serial port a line at a time\u2026;text:far.txt;key:Return;key:ctrl+u;text:%s;key:Return"
+        heard = lambda: open(dev.heard_at, "rb").read() if os.path.exists(dev.heard_at) else b""
+        run(t, dev, far + by_lines % "20 ms", lambda: drive.wait_for(lambda: heard().endswith(b"one\rtwo\r")))
+        t.check("a file by lines there", heard()[-8:], b"one\rtwo\r")
+        run(t, dev, far + by_lines % "$", lambda: drive.wait_for(lambda: heard().endswith(b"one\r")), "text:x;fake:say uart:~$", lambda: drive.wait_for(lambda: heard().endswith(b"two\r")))
+        t.check("at its prompt there", heard()[-9:], b"one\rxtwo\r")
         t.check(
             "hung up there and back at another path: found by its serial number, one line marking the gap",
             run(t, dev, far + ";fake:ticks 2;termwait:tick 2;fake:hangup;serialstate:gone;fake:back ttyACM10;serialstate:open;fake:ticks 1;termlast:tick 1;termdump"),

@@ -18,6 +18,7 @@ namespace blit {
 
 struct Doc;
 struct KeptInfo;
+struct LineWait;
 struct TermLit;
 class LinkTab;
 
@@ -51,6 +52,8 @@ public:
     // A file to a serial tab's device, what is typed meanwhile before the
     // rest of it; and the rest of it not sent: how many bytes that was.
     virtual void term_send_file(const Doc& d, std::string_view bytes) = 0;
+    // A text file (called `name`) the same way, a line at a time (linepace.hpp); false: a file is being sent there already.
+    virtual bool term_send_paced(const Doc& d, const std::string& name, std::string_view text, const LineWait& wait) = 0;
     virtual size_t term_file_stop(const Doc& d) = 0;
     virtual void term_sync() = 0;
 

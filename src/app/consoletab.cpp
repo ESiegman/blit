@@ -124,6 +124,18 @@ void ConsoleTab::replace(size_t from, const std::string& text) {
     show_line();
 }
 
+void ConsoleTab::offer(size_t from, const std::vector<std::string>& all, const std::string& after) {
+    if (all.empty() || from > at_) return;
+    if (all.size() == 1) return replace(from, all[0] + after);
+    std::string common = all[0];
+    for (const std::string& c : all)
+        while (!c.starts_with(common)) common.pop_back();
+    if (common.size() > at_ - from) return replace(from, common);
+    status_.choose("Complete", all, [this, all, from](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size() && from <= at_) replace(from, all[static_cast<size_t>(i)]);
+    });
+}
+
 void ConsoleTab::insert(const std::string& text) {
     typed_.insert(at_, text);
     at_ += text.size();

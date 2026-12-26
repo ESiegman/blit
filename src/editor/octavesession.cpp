@@ -36,14 +36,16 @@ constexpr const char* kPrepare = R"M(function varargout = blit_prepare(what)
 % blit_prepare(CODE): the functions written after a script's code, in CODE
 % or in a script it names, are made first, as MATLAB has them there from
 % the start; an installed package that has a function they call is loaded.
-% blit_prepare(ERR): what an error says, with the functions it was in.
+% blit_prepare(ERR): what an error says, with the functions it was in; and
+% those with their files ("LINE NAME|FILE" each).
 persistent seen made
 if isempty(seen)
     seen = struct();
     made = struct();
 end
 if ~ischar(what)
-    varargout{1} = report(what, made);
+    [text, places] = report(what, made);
+    varargout = {text, places};
     return
 end
 if isempty(what)
@@ -117,7 +119,8 @@ for k = 1:numel(found)
 end
 end
 
-function out = report(err, made)
+function [out, places] = report(err, made)
+places = {};
 out = sprintf('error: %s\n', err.message);
 frames = '';
 for k = 1:numel(err.stack)
@@ -127,14 +130,17 @@ for k = 1:numel(err.stack)
     end
     name = f.name;
     line = f.line;
+    file = f.file;
     if isfield(made, name)
         line = line + made.(name){2};
+        file = made.(name){1};
         [~, script] = fileparts(made.(name){1});
         if ~isempty(script)
             name = [script '>' name];
         end
     end
     frames = [frames sprintf('    %s at line %d column %d\n', name, line, max(f.column, 1))];
+    places{end + 1} = sprintf('%d %s|%s', line, name, file);
 end
 if ~isempty(frames)
     out = [out sprintf('error: called from\n') frames];
@@ -177,7 +183,11 @@ switch varargin{1}
         status = 0;
         if ~isnumeric(varargin{2})
             status = 1;
-            fprintf('\001X%s\n%s\n', s.id, blit_prepare(varargin{2}));
+            [text, places] = blit_prepare(varargin{2});
+            for k = 1:numel(places)
+                fprintf('\001P%s %s\n', s.id, places{k});
+            end
+            fprintf('\001X%s\n%s\n', s.id, text);
         end
         id = s.id;
         export_figures(s, id, s.marks, 'F');
@@ -202,7 +212,13 @@ switch varargin{1}
         status = 0;
         try
             here = struct('names', {{}}, 'values', {{}});
-            if any(strcmp(what, {'vars', 'value', 'children', 'copy', 'filters'}))
+            if strcmp(what, 'complete')  % (WORD: the names there are; what WORD's own names are looked for in)
+                here.names = evalin('caller', 'who');
+                base = strtok(args{1}, '.');
+                if any(args{1} == '.') && any(strcmp(here.names, base))
+                    here.values = {evalin('caller', base)};
+                end
+            elseif any(strcmp(what, {'vars', 'value', 'children', 'copy', 'filters'}))
                 if any(strcmp(what, {'vars', 'filters'}))
                     names = evalin('caller', 'who');
                     here.names = names(~strncmp(names, 'blit_', 5));
@@ -293,6 +309,37 @@ if nargout > 0
 end
 end
 
+% The names that go on from what is typed: a variable's, or whatever Octave
+% itself completes; a field's of the struct or object before the last point.
+function found = completions(typed, here)
+found = {};
+parts = strsplit(typed, '.');
+last = parts{end};
+if ~isempty(here.values)
+    v = here.values{1};
+    for k = 2:numel(parts) - 1
+        if ~(isscalar(v) && (isstruct(v) || isobject(v)))
+            return
+        end
+        v = v.(parts{k});
+    end
+    if isstruct(v)
+        found = fieldnames(v);
+    elseif isobject(v)
+        found = properties(v);
+    end
+elseif numel(parts) == 1
+    found = [reshape(here.names, 1, []), reshape(cellstr(completion_matches(typed)), 1, [])];
+end
+found = unique(reshape(found, 1, []));
+keep = cellfun(@isvarname, found) & ~strncmp(found, 'blit_', 5) & ~strncmp(found, '__', 2);
+if ~isempty(last)
+    keep = keep & strncmp(found, last, numel(last));
+end
+found = found(keep);
+found = found(1:min(end, 1000));
+end
+
 function ask(s, id, what, args, here)
 answer = fullfile(s.folder, [id '.json']);
 switch what
@@ -310,6 +357,8 @@ switch what
             rows{k} = r;
         end
         write_text(answer, list_json(rows));
+    case 'complete'
+        write_text(answer, jsonencode(completions(args{1}, here)));
     case 'copy'
         S = struct();
         for k = 1:numel(here.names)
