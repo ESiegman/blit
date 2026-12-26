@@ -232,6 +232,7 @@ struct GitFeature::Ui final : GitPanel::Host {
     void view_toggle() override { git.view_toggle(); }
     void stage_here(bool stage) override { git.stage_here(stage); }
     void bisect_pick() override { git.bisect_pick(); }
+    void remote_add(const std::string& then) override { git.repo_.git_remote_add(then); }
     void blame_toggle() override {
         Doc& d = *git.docs_.front_doc();
         d.blame_on = !d.blame_on;

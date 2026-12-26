@@ -546,7 +546,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitclone.cpp, gitclone.hpp`: Where a repository is cloned from and to, worked out from what was typed ("Git: Clone a repository…")
 - `giteaapi.cpp, giteaapi.hpp`: Gitea's and Forgejo's API (/api/v1), the same but for the runs of their actions, where each has its own names
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
+- `gitmail.cpp, gitmail.hpp`: Patches sent by mail with `git send-email` ("Git: Send patches by mail…", src/app/appgitmail.cpp)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
+- `gitremotes.cpp, gitremotes.hpp`: A repository's remotes, as `git remote -v` and `jj git remote list` print them, and the words that add one, rename it, change its address or take it out, in...
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
@@ -1306,7 +1308,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgithub.cpp, appgithub.hpp`: GitHub as a ForgeServer
 - `appgithunk.cpp`: A hunk edited before it is staged, in a tab of its own (git add -p's e), and a patch file's headings counted again as it is saved
 - `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
+- `appgitmail.cpp, appgitmail.hpp`: "Git: Send patches by mail…" (appgitmail.cpp)
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
+- `appgitremotes.cpp, appgitremotes.hpp`: "Git: Remotes…" and "Git
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpucheck.cpp, appgpucheck.hpp`: "Check a GPU program for memory errors and races…" (appgpucheck.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)

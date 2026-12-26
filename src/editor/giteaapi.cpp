@@ -183,6 +183,7 @@ std::vector<PrInfo> gitea_prs_read(std::string_view json) {
         i.branch = text(p["head"]["ref"]);
         i.base = text(p["base"]["ref"]);
         i.draft = p["draft"].boolean();
+        i.url = text(p["html_url"]);
         out.push_back(std::move(i));
     }
     return out;
@@ -198,6 +199,7 @@ bool gitea_pr_read(std::string_view json, PrView* out, std::string* head_sha) {
     out->author = text(p["user"]["login"]);
     out->head = text(p["head"]["ref"]);
     out->base = text(p["base"]["ref"]);
+    out->url = text(p["html_url"]);
     out->additions = p["additions"].integer();
     out->deletions = p["deletions"].integer();
     *head_sha = text(p["head"]["sha"]);
@@ -333,6 +335,7 @@ bool gitea_run_read(std::string_view json, CiRunView* out) {
     out->branch = f.branch;
     out->sha = f.sha;
     out->event = text(r["event"]);
+    out->url = text(r["html_url"]);
     state_words(r["status"].str(), r["conclusion"].str(), &out->status, &out->conclusion);
     return true;
 }

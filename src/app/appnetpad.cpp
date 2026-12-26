@@ -185,9 +185,9 @@ void NetPadFeature::secret_ask(const NetSecret& s, std::function<void()> then) {
     asked_ = s.name + " for " + s.origin;
     status_.ask_hidden("The secret \"" + s.name + "\"", [this, s, then = std::move(then)](const std::string& typed) {
         if (typed.empty()) return status_.notify("Nothing given: no secret kept");
-        tasks_.job([this, s, then, value = typed](std::stop_token) mutable -> std::function<void()> {
+        tasks_.job([this, s, then, value = typed](std::stop_token stop) mutable -> std::function<void()> {
             std::string why;
-            const bool kept = secret_set(s.key(), value, &why);
+            const bool kept = secret_set(s.key(), value, &why, stop);
             wipe(&value);
             return [this, s, then, kept, why] {
                 if (!kept) return status_.notify("Not kept in the keychain: " + why, 1);
@@ -225,9 +225,9 @@ void NetPadFeature::secret_keep() {
 
 void NetPadFeature::secret_forget() {
     secret_pick("Forget which secret", [this](const NetSecret& s) {
-        tasks_.job([this, s](std::stop_token) -> std::function<void()> {
+        tasks_.job([this, s](std::stop_token stop) -> std::function<void()> {
             std::string why;
-            const bool gone = secret_delete(s.key(), &why);
+            const bool gone = secret_delete(s.key(), &why, stop);
             return [this, s, gone, why] {
                 if (gone) status_.notify("\"" + s.name + "\" for " + s.origin + " is no longer in the keychain");
                 else status_.notify("Not forgotten: " + why, 1);

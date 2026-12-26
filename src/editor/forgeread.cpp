@@ -7,6 +7,7 @@
 
 #include "escapes.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -23,6 +24,7 @@ std::vector<PrInfo> pr_list_read(std::string_view text) {
         i.base = std::string(p["baseRefName"].str());
         i.draft = p["isDraft"].boolean();
         i.decision = std::string(p["reviewDecision"].str());
+        i.url = std::string(p["url"].str());
         out.push_back(std::move(i));
     }
     return out;
@@ -64,6 +66,7 @@ bool pr_view_read(std::string_view text, PrView* out) {
     out->state = v["isDraft"].boolean() ? "draft" : lower_words(v["state"].str());
     out->decision = lower_words(v["reviewDecision"].str());
     if (const std::string_view m = v["mergeable"].str(); m != "UNKNOWN") out->merges = lower_words(m);
+    out->url = std::string(v["url"].str());
     out->additions = v["additions"].integer();
     out->deletions = v["deletions"].integer();
     for (const json::Value c : v["statusCheckRollup"]) {
@@ -171,7 +174,7 @@ bool ci_run_read(std::string_view text, CiRunView* out) {
     if (!doc.parse(std::string(text))) return false;
     const json::Value v = doc.root();
     *out = {std::string(v["displayTitle"].str()), std::string(v["status"].str()), std::string(v["conclusion"].str()), std::string(v["headBranch"].str()),
-            std::string(v["headSha"].str()), std::string(v["event"].str()), {}};
+            std::string(v["headSha"].str()), std::string(v["event"].str()), {}, std::string(v["url"].str())};
     for (const json::Value j : v["jobs"]) {
         CiJob job{j["databaseId"].integer(), std::string(j["name"].str()), std::string(j["status"].str()), std::string(j["conclusion"].str()), {}};
         for (const json::Value s : j["steps"]) job.steps.push_back({std::string(s["name"].str()), std::string(s["status"].str()), std::string(s["conclusion"].str())});
@@ -292,11 +295,18 @@ std::vector<IssueRow> issues_read(std::string_view text) {
     json::Doc doc;
     if (!doc.parse(std::string(text))) return out;
     for (const json::Value i : doc.root()) {
-        IssueRow r{i["number"].integer(), std::string(i["title"].str()), std::string(i["author"]["login"].str()), {}, i["comments"].size()};
+        IssueRow r{i["number"].integer(), std::string(i["title"].str()), std::string(i["author"]["login"].str()), {}, i["comments"].size(), i["stateReason"].str() == "NOT_PLANNED"};
         for (const json::Value l : i["labels"]) r.labels += (r.labels.empty() ? "" : ", ") + std::string(l["name"].str());
         out.push_back(std::move(r));
     }
     return out;
+}
+
+i64 issue_number(std::string_view typed) {
+    typed = str_trim(typed);
+    if (typed.starts_with('#')) typed.remove_prefix(1);
+    if (typed.empty() || typed.size() > 12 || typed.find_first_not_of("0123456789") != std::string_view::npos) return 0;
+    return std::atoll(std::string(typed).c_str());
 }
 
 std::vector<GitLabMr> gitlab_mrs_read(std::string_view text) {
@@ -305,7 +315,8 @@ std::vector<GitLabMr> gitlab_mrs_read(std::string_view text) {
     if (!doc.parse(std::string(text))) return out;
     for (const json::Value m : doc.root())
         out.push_back({m["iid"].integer(), std::string(m["title"].str()), std::string(m["author"]["username"].str()), std::string(m["source_branch"].str()),
-                       std::string(m["target_branch"].str()), std::string(m["web_url"].str()), m["draft"].boolean() || m["work_in_progress"].boolean()});
+                       std::string(m["target_branch"].str()), std::string(m["web_url"].str()), m["draft"].boolean() || m["work_in_progress"].boolean(),
+                       m["source_project_id"].integer() != m["target_project_id"].integer()});
     return out;
 }
 
@@ -327,8 +338,18 @@ std::vector<GitLabPipelineRow> gitlab_pipelines_read(std::string_view text) {
     json::Doc doc;
     if (!doc.parse(std::string(text))) return out;
     for (const json::Value p : doc.root())
-        out.push_back({p["id"].integer(), std::string(p["status"].str()), std::string(p["ref"].str()), std::string(p["source"].str()), std::string(p["created_at"].str())});
+        out.push_back({p["id"].integer(), std::string(p["status"].str()), std::string(p["ref"].str()), std::string(p["source"].str()), std::string(p["created_at"].str()), std::string(p["web_url"].str())});
     return out;
+}
+
+std::string gitlab_branch_said(i64 mr, std::string_view status) {
+    const char* mark = status == "success"                                                          ? "\xE2\x9C\x93"
+                       : status == "failed"                                                         ? "\xE2\x9C\x97"
+                       : status == "canceled" || status == "canceling" || status == "skipped"       ? "\xE2\x8A\x98"
+                       : status == "manual" || status == "scheduled"                                ? "\xE2\x97\x8B"
+                                                                                                    : "\xE2\x97\x8F";
+    if (status.empty()) return mr ? "!" + std::to_string(mr) : std::string();
+    return (mr ? "!" + std::to_string(mr) : std::string("CI")) + " " + mark;
 }
 
 bool gitlab_jobs_read(std::string_view text, std::vector<GitLabJob>* out) {

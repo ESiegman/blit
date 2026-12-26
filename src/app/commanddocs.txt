@@ -65,6 +65,7 @@ Build the project -- Builds the project with the active configuration.
 Build with profile-guided optimization (PGO, BOLT) -- Builds the program with a profile of its own run (PGO, then BOLT) and times it against the plain build.
 CI: Cancel the run -- Stops the CI run in front.
 CI: Check the workflows (actionlint) -- Checks the workflow files with `actionlint` and lists what it finds in Problems.
+CI: Open the run in the browser -- Opens the page of the CI run in front, or of the GitLab pipeline, in the browser.
 CI: Run a workflow's job here (act)… -- Runs one job of a workflow on this machine, in a container, with `act`.
 CI: Show the runs -- Lists the repository's latest CI runs and how each went.
 Calculator… -- Works out an expression with units, number bases and bit operations.
@@ -336,6 +337,7 @@ Generate the system's HDL from its blocks -- Writes the AXI interconnect, the wr
 Git: Abort the merge, rebase or cherry-pick -- Gives up the merge, rebase or cherry-pick under way and goes back to where it started.
 Git: Absorb staged fixes into their commits… -- Puts each staged change into the earlier commit it belongs to.
 Git: Add a line comment to the pending review… -- Keeps a comment on the cursor's line for the review you have not sent yet.
+Git: Add a remote… -- Asks for a remote's name and its address, and adds it to the repository.
 Git: Amend the last commit -- Changes the last commit: its message, and what is staged goes into it.
 Git: Apply a patch or a mailbox… -- Applies a patch file, or commits the patches of a mailbox.
 Git: Apply a stash… -- Makes a stash's changes again and keeps the stash.
@@ -352,6 +354,7 @@ Git: Browse the files of a commit… -- Opens a commit, branch or tag as a folde
 Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one.
 Git: Clone a repository… -- Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it.
 Git: Close the issue… -- Closes the issue, as completed or as not planned.
+Git: Closed issues… -- Lists the repository's closed GitHub issues, the most lately changed first; choosing one opens it in a tab.
 Git: Comment on the issue… -- Writes a comment on the issue in front.
 Git: Comment on the pull request… -- Writes a comment on the pull request in front.
 Git: Commit -- Commits what is staged, with a message you write.
@@ -389,7 +392,10 @@ Git: New branch… -- Makes a branch and switches to it.
 Git: New issue… -- Opens a new issue with a title and description you write.
 Git: New tag… -- Makes a tag at the current commit.
 Git: New worktree… -- Checks another branch out in a folder of its own.
+Git: Open an issue by number… -- Asks for a GitHub issue's number and opens the issue in a tab, open or closed.
 Git: Open the issue again -- Opens a closed issue again.
+Git: Open the issue in the browser -- Opens the page of the issue in front in the browser.
+Git: Open the pull request in the browser -- Opens the page of the pull request in front, or else of the branch's own, in the browser.
 Git: Pop a stash… -- Makes a stash's changes again and deletes the stash.
 Git: Pop the latest stash -- Makes the newest stash's changes again and deletes the stash.
 Git: Pull -- Fetches the branch's new commits from the server and takes them in.
@@ -399,6 +405,7 @@ Git: Re-stage the hook's fixes and commit again -- Stages what the commit hook c
 Git: Read the failed CI jobs' logs into Problems -- Reads the errors in the logs of the branch's failed CI jobs into the Problems tab.
 Git: Rebase interactively onto… -- Lists the commits to rebase as text, to reorder, squash, reword or drop them.
 Git: Rebase onto branch… -- Moves the branch's commits onto another branch.
+Git: Remotes… -- Lists the repository's remotes and their addresses, to fetch, change, rename or remove one, or add another.
 Git: Resolve the simple conflicts -- Takes each side's changes in the conflicts where the two do not contradict each other.
 Git: Revert a commit… -- Takes a commit back with a new one: one chosen from History, or typed.
 Git: Revert the change at the cursor -- Puts the change at the cursor back as the last commit has it.
@@ -407,6 +414,7 @@ Git: Save commits as patches… -- Writes commits as patch files that can be mai
 Git: Scan the changes for secrets -- Looks for passwords, keys and tokens in what is staged, or in every change.
 Git: Search in files at a revision… -- Finds text in the project's files as they were at a commit.
 Git: Search the history… -- Finds commits by their message, author or a file they changed.
+Git: Send patches by mail… -- Sends the patches in a folder with `git send-email`: it asks who to, and shows who would get them before anything goes.
 Git: Send the pending review… -- Sends the comments kept for the review, with a verdict.
 Git: Show a stash… -- Shows what a stash holds as a diff.
 Git: Show all the changes -- Shows every change not committed in one diff.

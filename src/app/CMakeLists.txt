@@ -147,6 +147,8 @@ add_executable(blit
   appgitlab.cpp
   appgitabsorb.cpp
   appgitclone.cpp
+  appgitremotes.cpp
+  appgitmail.cpp
   appgitmore.cpp
   apprangediff.cpp
   appgpu.cpp

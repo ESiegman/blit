@@ -9,12 +9,15 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
+#include "common.hpp"
 #include "process.hpp"
 #include "threadstart.hpp"
 
@@ -75,10 +78,6 @@ bool tool_like() {
 #endif
 }
 
-// Held as a secret is kept or taken out: one kept anew is not lost to the
-// last one still being taken out on a thread.
-std::mutex changing;
-
 // Whether a keyring that gave nothing for the key has it all the same, in a
 // collection that stayed locked (its question closed): `lookup` says no more
 // of that than of none kept, `search` lists it, without its secret.
@@ -89,6 +88,9 @@ bool kept_locked(const std::string& key, const std::stop_token& stop) {
     std::ranges::fill(out, '\0');  // (unlocked meanwhile, it has the secret)
     return listed;
 }
+
+// What the main thread says of one it waited for in vain.
+constexpr const char* kNotYet = "the keychain has not answered yet (it may be asking you in a window of its own: answer there, then try again)";
 
 // A look-up waited for only so long (secret_get_soon), going on on a thread
 // of its own; kept by its key until its answer is taken. (Never taken down:
@@ -115,9 +117,63 @@ void look_dropped(const std::string& key) {
     all.by_key.erase(key);
 }
 
+// The changes of each secret, in the order they were asked for: one kept
+// anew is not lost to the last one still being taken out on a thread.
+struct Line {
+    std::mutex mu;
+    std::condition_variable_any moved;
+    std::map<std::string, std::deque<u64>> by_key;
+    u64 next = 0;
+};
+Line& line() {
+    static Line* const all = new Line;
+    return *all;
+}
+// A change's place in it, taken as it is asked for and given up with it.
+class Turn {
+public:
+    explicit Turn(std::string key) : key_(std::move(key)) {
+        Line& all = line();
+        {
+            const std::lock_guard lock(all.mu);
+            all.by_key[key_].push_back(place_ = all.next++);
+        }
+        look_dropped(key_);
+    }
+    ~Turn() {
+        Line& all = line();
+        {
+            const std::lock_guard lock(all.mu);
+            const auto at = all.by_key.find(key_);
+            std::erase(at->second, place_);
+            if (at->second.empty()) all.by_key.erase(at);
+        }
+        all.moved.notify_all();
+    }
+    Turn(const Turn&) = delete;
+    Turn& operator=(const Turn&) = delete;
+    // Until those before it are done: false when stopped.
+    bool wait(const std::stop_token& stop) const {
+        Line& all = line();
+        std::unique_lock lock(all.mu);
+        return all.moved.wait(lock, stop, [&] { return all.by_key[key_].front() == place_; });
+    }
+
+private:
+    std::string key_;
+    u64 place_ = 0;
+};
+// Until no change of it is going on: false when stopped.
+bool changes_over(const std::string& key, const std::stop_token& stop) {
+    Line& all = line();
+    std::unique_lock lock(all.mu);
+    return all.moved.wait(lock, stop, [&] { return !all.by_key.contains(key); });
+}
+
 }  // namespace
 
 bool secret_get(const std::string& key, std::string* value, std::string* why, std::stop_token stop) {
+    if (!changes_over(key, stop)) return *why = "it was stopped", false;
     std::string out, err;
     const bool tool = tool_like();
     const int code = tool ? run({secret_program(), "lookup", "service", "blit", "account", key}, {}, &out, &err, stop)
@@ -162,7 +218,7 @@ bool secret_get_soon(const std::string& key, std::string* value, std::string* wh
     {
         std::unique_lock lock(look->mu);
         if (!look->cv.wait_until(lock, look->began + std::chrono::milliseconds(kSecretSoonMs), [&] { return look->done; }))
-            return *why = "the keychain has not answered yet (it may be asking you in a window of its own: answer there, then try again)", false;
+            return *why = kNotYet, false;
         *value = look->value, *why = look->why;
     }
     const std::lock_guard lock(all.mu);
@@ -176,13 +232,14 @@ bool secret_looking(const std::string& key) {
     return all.by_key.contains(key);
 }
 
-bool secret_set(const std::string& key, const std::string& value, std::string* why) {
-    look_dropped(key);
-    const std::lock_guard lock(changing);
+namespace {
+
+bool set_in_turn(const Turn& turn, const std::string& key, const std::string& value, std::string* why, const std::stop_token& stop) {
+    if (!turn.wait(stop)) return *why = "it was stopped", false;
     std::string out, err;
     int code;
     if (tool_like()) {
-        code = run({secret_program(), "store", "--label=blit: " + key, "service", "blit", "account", key}, value, &out, &err);
+        code = run({secret_program(), "store", "--label=blit: " + key, "service", "blit", "account", key}, value, &out, &err, stop);
     } else {
         // (-U: one there already is replaced. Said to `security -i` on its
         // standard input, not as an argument, which any program could see in
@@ -198,17 +255,17 @@ bool secret_set(const std::string& key, const std::string& value, std::string* w
             }
             return q + "\"";
         };
-        code = run({"security", "-i"}, "add-generic-password -U -s blit -a " + quoted(key) + " -w " + quoted(value) + "\n", &out, &err);
+        code = run({"security", "-i"}, "add-generic-password -U -s blit -a " + quoted(key) + " -w " + quoted(value) + "\n", &out, &err, stop);
         if (code == 0 && !err.empty()) code = 1;  // (-i says what went wrong, and leaves 0)
     }
+    if (code == kProcessKilled) return *why = "it was stopped", false;
     if (code < 0) return *why = std::string(secret_program()) + " is not installed here", false;
     if (code != 0) return *why = first_line(err.empty() ? out : err), false;
     return true;
 }
 
-bool secret_delete(const std::string& key, std::string* why, std::stop_token stop) {
-    look_dropped(key);
-    const std::lock_guard lock(changing);
+bool delete_in_turn(const Turn& turn, const std::string& key, std::string* why, const std::stop_token& stop) {
+    if (!turn.wait(stop)) return *why = "it was stopped", false;
     std::string out, err;
     int code;
     if (tool_like()) {
@@ -221,6 +278,77 @@ bool secret_delete(const std::string& key, std::string* why, std::stop_token sto
     if (code < 0) return *why = std::string(secret_program()) + " is not installed here", false;
     if (code != 0) return *why = first_line(err.empty() ? out : err), false;
     return true;
+}
+
+// A change waited for only so long, going on on a thread of its own (and
+// never taken down, as a Look is not).
+struct Change {
+    std::optional<std::string> value;  // (none: taken out)
+    std::mutex mu;
+    std::condition_variable cv;
+    bool done = false, made = false;
+    std::string why;
+    std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+};
+struct Changes {
+    std::mutex mu;
+    std::map<std::string, std::shared_ptr<Change>> by_key;  // (the last one asked for of each, while it goes on)
+};
+Changes& changes() {
+    static Changes* const all = new Changes;
+    return *all;
+}
+
+bool change_soon(const std::string& key, std::optional<std::string> value, std::string* why) {
+    Changes& all = changes();
+    std::shared_ptr<Change> change;
+    {
+        const std::lock_guard lock(all.mu);
+        std::shared_ptr<Change>& at = all.by_key[key];
+        if (!at || at->value != value) {
+            at = std::make_shared<Change>();
+            at->value = std::move(value);
+            // (Its place taken here, not on the thread: the order is this one's.)
+            thread_start([key, change = at, turn = std::make_shared<Turn>(key)]() mutable {
+                std::string whynot;
+                const bool made = change->value ? set_in_turn(*turn, key, *change->value, &whynot, {}) : delete_in_turn(*turn, key, &whynot, {});
+                turn.reset();
+                {
+                    Changes& those = changes();
+                    const std::lock_guard l(those.mu);
+                    if (const auto it = those.by_key.find(key); it != those.by_key.end() && it->second == change) those.by_key.erase(it);
+                    if (change->value) std::ranges::fill(*change->value, '\0');
+                }
+                {
+                    const std::lock_guard l(change->mu);
+                    change->done = true, change->made = made, change->why = std::move(whynot);
+                }
+                change->cv.notify_all();
+            }).detach();
+        }
+        change = at;
+    }
+    std::unique_lock lock(change->mu);
+    if (!change->cv.wait_until(lock, change->began + std::chrono::milliseconds(kSecretSoonMs), [&] { return change->done; })) return *why = kNotYet, false;
+    if (!change->made) *why = change->why;
+    return change->made;
+}
+
+}  // namespace
+
+bool secret_set(const std::string& key, const std::string& value, std::string* why, std::stop_token stop) {
+    return set_in_turn(Turn(key), key, value, why, stop);
+}
+
+bool secret_delete(const std::string& key, std::string* why, std::stop_token stop) { return delete_in_turn(Turn(key), key, why, stop); }
+
+bool secret_set_soon(const std::string& key, const std::string& value, std::string* why) { return change_soon(key, value, why); }
+bool secret_delete_soon(const std::string& key, std::string* why) { return change_soon(key, std::nullopt, why); }
+
+bool secret_changing(const std::string& key) {
+    Changes& all = changes();
+    const std::lock_guard lock(all.mu);
+    return all.by_key.contains(key);
 }
 
 }  // namespace blit
