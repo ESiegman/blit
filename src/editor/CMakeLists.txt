@@ -694,6 +694,7 @@ target_sources(blit PRIVATE
   secretscan.cpp
   sequence.cpp
   seqtrace.cpp
+  linepace.cpp
   serialtab.cpp
   servicewait.cpp
   stopjson.cpp

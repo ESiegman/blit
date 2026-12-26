@@ -1112,6 +1112,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hPr", "record current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
     cmd("hPs", "stop recording", "Stop recording the PPK2");
     cmd("hPe", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
+    cmd("hPc", "recording as CSV\xE2\x80\xA6", "Save the PPK2 recording as CSV\xE2\x80\xA6");
     cmd("hPw", "sleep, wakes, battery life", "Show sleep, wakes and battery life");
     cmd("hPo", "open a recording\xE2\x80\xA6", "Open a current recording\xE2\x80\xA6");
     cmd("hPb", "sleep states, battery", "Edit the sleep states and the battery");
@@ -1308,6 +1309,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hiL", "stop logging", "Stop logging the serial port");
     cmd("his", "send the lines", "Send the lines to the serial port");
     cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");
+    cmd("hip", "send a file by lines\xE2\x80\xA6", "Send a file to the serial port a line at a time\xE2\x80\xA6");
     cmd("hiF", "stop sending", "Stop sending the file to the serial port");
     cmd("hid", "DTR on / off", "Turn the port's DTR on or off");
     cmd("hiR", "RTS on / off", "Turn the port's RTS on or off");

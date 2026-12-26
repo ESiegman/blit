@@ -79,6 +79,7 @@ public:
     // (hard: killed), its tab and text kept.
     void send(const Doc& d, std::string_view bytes);
     void send_file(const Doc& d, std::string_view bytes);  // (a serial tab's: typing goes before the rest of it)
+    bool send_paced(const Doc& d, const std::string& name, std::string_view text, const LineWait& wait);  // (a text file a line at a time; false: one is being sent)
     size_t file_stop(const Doc& d);                        // the rest of it not sent: how many bytes
     static bool hardware_tab(const TermView& v);  // (a serial port, a board stream, a device link)
     i64 pid(u64 doc);

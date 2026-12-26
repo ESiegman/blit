@@ -4,7 +4,9 @@
 // numbers in its lines plotted, the ports let go of while a board is
 // flashed, and the picker docked along the bottom: a feature of its own,
 // through the parts of AppCore it takes.
+#include <functional>
 #include <memory>
+#include <string>
 
 #include "boardaccess.hpp"
 #include "bufferaccess.hpp"
@@ -56,6 +58,7 @@ public:
     void plot_save();  // as CSV
     void plot_news(const Doc& d);
     void send_pick();
+    void send_paced_pick();  // (a line at a time)
     void send_stop();  // the file being sent given up
     void send_lines();  // the editor's selection, or its cursor's line, to the serial or RTT tab
     void line(bool dtr);
@@ -83,6 +86,8 @@ private:
     void show(u64 doc);  // (an open one's tab shown, its port taken again if it was let go of)
     static DeviceClaim claim_of(const SerialPortId& id, const std::string& device);  // its port, at the desk
     std::shared_ptr<SerialTab> tab_of(u64 doc);
+    Doc* port_doc(u64 doc);
+    void file_pick(const std::string& what, std::function<void(Doc& to, const std::string& path, std::string bytes)> send);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -96,6 +101,7 @@ private:
     DeviceAccess& devices_;
     InputAccess& input_;
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
+    std::string line_wait_ = "20";        // (what was last waited for after each line of a file)
 };
 
 }  // namespace blit

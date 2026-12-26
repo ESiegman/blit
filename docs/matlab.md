@@ -230,7 +230,14 @@ a tab of MATLAB at its prompt, in the terminals' split: a line typed after
 `>>` runs when Enter is pressed, in MATLAB's workspace, which stays from
 one command to the next; what it prints comes under it, an error's report
 in red, and a figure it draws goes to the Plots tab (Enter on its line
-there shows it). Up and Down go through the lines typed before, as
+there shows it). Enter on a line of the report that names a place in the
+code (`Error in solve (line 7)`, `Error using ...`, or a file with a
+syntax error) opens the file there, as it does on the line that says
+where the debugger stopped. Tab completes the name before the cursor: a
+variable's, a function's or package's on MATLAB's path or in its folder,
+or, after a point, a field's of a struct, a table's column or an object's
+property; where several go on from it, as far as they are alike, then
+from a list. Up and Down go through the lines typed before, as
 MATLAB's own window does: only those that start with what is typed (type
 `plo`, then Up, for the last line that started with `plo`). The history is
 kept in blit's cache, for the next blit too. Ctrl+C interrupts what runs

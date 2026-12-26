@@ -26,6 +26,7 @@
 #include "doc.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
+#include "linepace.hpp"
 #include "linktab.hpp"
 #include "plotcsv.hpp"
 #include "portrows.hpp"
@@ -419,20 +420,17 @@ void SerialFeature::plot_news(const Doc& d) {
     if (p && p->take_written()) panels_.waves_changed(p->path());
 }
 
-void SerialFeature::send_pick() {
+// A file chosen and read whole, given to `send` with the port's tab: "Send a
+// file to the serial port…", and the same a line at a time.
+void SerialFeature::file_pick(const std::string& what, std::function<void(Doc& to, const std::string& path, std::string bytes)> send) {
     if (!status_.hardware_armed("send a file to the serial port")) return;
     Doc* d = nullptr;
     const std::shared_ptr<SerialTab> s = here(&d);
     if (!s || !d) return;
     std::string start = workspace_.build_root();
     if (start.empty() || is_remote(start)) start = workspace_.default_workdir();
-    const u64 doc = d->id;
-    status_.ask_file("Send to the port", start + "/", [this, doc](const std::string& path) {
-        Doc* to = docs_.find_doc(doc);
-        if (!to) {
-            for (const auto& [h, tab] : board_.serial_tabs())
-                if (h->id == doc) to = h;
-        }
+    status_.ask_file(what, start + "/", [this, doc = d->id, send = std::move(send)](const std::string& path) {
+        Doc* const to = port_doc(doc);
         const std::shared_ptr<SerialTab> port = to ? serial_of(*to) : nullptr;
         if (!port || path.empty()) return;
         if (is_remote(path)) return status_.notify("Only a file here can be sent to the port", 1);
@@ -441,8 +439,43 @@ void SerialFeature::send_pick() {
         // (Whole or not at all: the start of a firmware image is worse than none.)
         if (!fs_read_whole(path, &bytes, &why, 64u << 20, {})) return status_.notify("Cannot send " + path + ": " + why, 1);
         if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
-        terms_.term_send_file(*to, bytes);
-        status_.notify("Sending " + base_name(path) + " (" + size_text(bytes.size()) + ") to " + base_name(port->device()));
+        send(*to, path, std::move(bytes));
+    });
+}
+
+// A serial tab's document by its number, one in the hidden terminals' split too.
+Doc* SerialFeature::port_doc(u64 doc) {
+    if (Doc* d = docs_.find_doc(doc)) return d;
+    for (const auto& [d, tab] : board_.serial_tabs())
+        if (d->id == doc) return d;
+    return nullptr;
+}
+
+void SerialFeature::send_pick() {
+    file_pick("Send to the port", [this](Doc& to, const std::string& path, const std::string& bytes) {
+        terms_.term_send_file(to, bytes);
+        status_.notify("Sending " + base_name(path) + " (" + size_text(bytes.size()) + ") to " + base_name(serial_of(to)->device()));
+    });
+}
+
+// "Send a file to the serial port a line at a time…": each line ended as
+// Return is, then the wait typed, or until the prompt typed comes back.
+void SerialFeature::send_paced_pick() {
+    file_pick("Send to the port, a line at a time", [this](const Doc& to, const std::string& path, const std::string& bytes) {
+        if (bytes.find('\0') != std::string::npos) return status_.notify(base_name(path) + " is not a text file: \"Send a file to the serial port\u2026\" sends its bytes as they are", 1);
+        if (bytes.empty()) return status_.notify(base_name(path) + " is empty", 1);
+        status_.ask("Line wait: ms or prompt", line_wait_, [this, doc = to.id, name = base_name(path), bytes](const std::string& typed) {
+            LineWait wait;
+            if (typed.empty()) return;
+            if (!line_wait_parse(typed, &wait)) return status_.notify("Not a wait of up to a minute, nor a prompt: " + typed, 1);
+            Doc* const at = port_doc(doc);
+            const std::shared_ptr<SerialTab> port = at ? serial_of(*at) : nullptr;
+            if (!port) return;
+            if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+            line_wait_ = typed;
+            if (!terms_.term_send_paced(*at, name, bytes, wait)) return status_.notify("A file is being sent to the port already (\"Stop sending the file to the serial port\" ends it)", 1);
+            status_.notify("Sending " + name + " to " + base_name(port->device()) + " a line at a time, each ended with " + serial_return_name(port->return_mode()));
+        });
     });
 }
 

@@ -109,6 +109,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); }).needs |= kNeedMcu;
     cmds.own("Stop recording the PPK2", {}, [this] { ppk2().stop(); }).needs |= kNeedMcu;
     cmds.own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); }).needs |= kNeedMcu;
+    cmds.own("Save the PPK2 recording as CSV\xE2\x80\xA6", {}, [this] { ppk2().save_csv(); }).needs |= kNeedMcu;
     cmds.own("Show sleep, wakes and battery life", {}, [this] { power().show(); });
     cmds.own("Open a current recording\xE2\x80\xA6", {}, [this] { power().open(); });
     cmds.own("Edit the sleep states and the battery", {}, [this] { power().edit(); }).needs |= kNeedMcu;
@@ -146,6 +147,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); }).needs |= kNeedStream;
     cmds.own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); }).needs |= kNeedStream;
     cmds.own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); }).needs |= kNeedSerial;
+    cmds.own("Send a file to the serial port a line at a time\xE2\x80\xA6", {}, [this] { serial_mon().send_paced_pick(); }).needs |= kNeedSerial;
     cmds.own("Stop sending the file to the serial port", {}, [this] { serial_mon().send_stop(); }).needs |= kNeedSerial;
     cmds.own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); }).needs |= kNeedSerial;
     cmds.own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); }).needs |= kNeedSerial;

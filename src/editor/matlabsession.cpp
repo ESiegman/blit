@@ -110,15 +110,22 @@ void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
             if (!error_) return;
             error_ = false;
             while (!report_.empty() && (report_.back() == '\n' || report_.back() == ' ')) report_.pop_back();
-            out->push_back({MatlabSaid::kError, id_, std::move(report_), 0, false});
+            out->push_back({MatlabSaid::kError, id_, std::move(report_), 0, false, std::exchange(places_, {})});
             report_.clear();
         };
         switch (k) {
             case 'B':
                 flush_report();
                 id_ = id;
+                places_.clear();
                 out->push_back({MatlabSaid::kBegin, id, {}, 0, false});
                 return;
+            case 'P': {
+                const size_t name = more.find(' '), bar = more.find('|');
+                if (name == std::string_view::npos || bar == std::string_view::npos || bar < name) return;
+                places_.push_back({std::string(more.substr(name + 1, bar - name - 1)), std::string(more.substr(bar + 1)), static_cast<u32>(std::max(0, std::atoi(std::string(more.substr(0, name)).c_str())))});
+                return;
+            }
             case 'X':
                 flush_report();
                 error_ = true;
@@ -145,6 +152,44 @@ void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
     text += '\n';
     if (!out->empty() && out->back().kind == MatlabSaid::kText && out->back().id == id_) out->back().text += text;
     else out->push_back({MatlabSaid::kText, id_, std::move(text), 0, false});
+}
+
+std::vector<std::string> matlab_report_links(std::string_view report, const std::vector<MatlabPlace>& places) {
+    std::vector<std::string> out;
+    size_t next = 0;  // (the report has them in the stack's order)
+    // The last part of a name: the report has "Shape/area" and "solve>helper" where the stack may have "Shape.area" and "helper".
+    const auto last_part = [](std::string_view n) { return n.substr(n.find_last_of("./>") == std::string_view::npos ? 0 : n.find_last_of("./>") + 1); };
+    for (size_t at = 0; at <= report.size();) {
+        const size_t nl = std::min(report.find('\n', at), report.size());
+        const std::string_view line = report.substr(at, nl - at), words = trim(line);
+        at = nl + 1;
+        out.emplace_back();
+        std::string_view name, number;
+        bool file = false;
+        if (words.starts_with("Error: File: ")) {
+            const size_t l = words.find(" Line: ");
+            if (l == std::string_view::npos) continue;
+            name = words.substr(13, l - 13), number = words.substr(l + 7), file = true;
+        } else if (words.starts_with("Error in ") || words.starts_with("Error using ")) {
+            const size_t l = words.rfind(" (line ");
+            if (l == std::string_view::npos) continue;
+            const size_t from = words.starts_with("Error in ") ? 9 : 12;
+            name = words.substr(from, l - from), number = words.substr(l + 7);
+        } else if (const size_t l = words.find(" at line "); line.starts_with("    ") && l != std::string_view::npos && words.contains(" column ")) {
+            name = words.substr(0, l), number = words.substr(l + 9);
+        } else {
+            continue;
+        }
+        const u32 n = static_cast<u32>(std::max(0, std::atoi(std::string(number.substr(0, 9)).c_str())));
+        for (size_t k = next; k < places.size(); ++k) {
+            const MatlabPlace& p = places[k];
+            if (p.line != n || p.file.empty() || (file ? p.name != name : last_part(p.name) != last_part(name))) continue;
+            out.back() = p.file + ":" + std::to_string(p.line);
+            next = k + 1;
+            break;
+        }
+    }
+    return out;
 }
 
 void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
@@ -624,6 +669,17 @@ switch varargin{1}
         status = 0;
         if isa(varargin{2}, 'MException')
             status = 1;
+            said = regexp(varargin{2}.message, '^File: (.+?) Line: (\d+) ', 'tokens', 'once');  % (a file that cannot be read: not in the stack)
+            if ~isempty(said)
+                file = which(said{1});
+                if isempty(file)
+                    file = said{1};
+                end
+                fprintf('\001P%s %s %s|%s\n', s.id, said{2}, said{1}, file);
+            end
+            for at = reshape(varargin{2}.stack, 1, [])
+                fprintf('\001P%s %d %s|%s\n', s.id, at.line, at.name, at.file);
+            end
             fprintf('\001X%s\n%s\n', s.id, getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
         end
         try
@@ -641,7 +697,13 @@ switch varargin{1}
         try
             % (What is where the prompt is, the caller's: read here, not in a function below.)
             here = struct('names', {{}}, 'values', {{}});
-            if any(strcmp(what, {'vars', 'value', 'children', 'copy', 'filters'}))
+            if strcmp(what, 'complete')  % (WORD: the names there are; what WORD's own names are looked for in)
+                here.names = evalin('caller', 'who');
+                base = strtok(args{1}, '.');
+                if any(args{1} == '.') && any(strcmp(here.names, base))
+                    here.values = {evalin('caller', base)};
+                end
+            elseif any(strcmp(what, {'vars', 'value', 'children', 'copy', 'filters'}))
                 if any(strcmp(what, {'vars', 'filters'}))
                     here.names = evalin('caller', 'who');
                 elseif strcmp(what, 'copy')
@@ -701,6 +763,55 @@ switch varargin{1}
 end
 end
 
+% The names that go on from what is typed: a variable's or a function's (each
+% folder of the path looked in, a package's folders in it), a field's of the
+% struct, table or object before the last point.
+function found = completions(typed, here)
+found = {};
+parts = strsplit(typed, '.');
+last = parts{end};
+if ~isempty(here.values)
+    v = here.values{1};
+    for k = 2:numel(parts) - 1
+        if ~(isscalar(v) && (isstruct(v) || isobject(v)))
+            return
+        end
+        v = v.(parts{k});
+    end
+    if isstruct(v)
+        found = fieldnames(v);
+    elseif istable(v) || istimetable(v)
+        found = v.Properties.VariableNames;
+    elseif isobject(v)
+        found = properties(v);
+    end
+else
+    inside = '';
+    if isscalar(parts)
+        found = here.names;
+    else
+        inside = strjoin(strcat('+', parts(1:end - 1)), filesep);
+    end
+    found = reshape(found, 1, []);
+    ends = {'.m', '.mlx', '.p', '.mlapp', ['.' mexext]};
+    folders = [{pwd}, strsplit(path, pathsep)];
+    for k = 1:numel(folders)
+        files = [dir(fullfile(folders{k}, inside, [last '*'])); dir(fullfile(folders{k}, inside, ['+' last '*']))];
+        for j = 1:numel(files)
+            [~, name, e] = fileparts(files(j).name);
+            if files(j).isdir && startsWith(name, '+')
+                found{end + 1} = name(2:end); %#ok<AGROW>
+            elseif ~files(j).isdir && any(strcmp(e, ends)) && ~strcmp(name, 'Contents')
+                found{end + 1} = name; %#ok<AGROW>
+            end
+        end
+    end
+end
+found = unique(reshape(found, 1, []));
+found = found(startsWith(found, last) & ~startsWith(found, 'blit_') & cellfun(@isvarname, found));
+found = found(1:min(end, 1000));
+end
+
 function ask(s, id, what, args, here)
 answer = fullfile(s.folder, [id '.json']);
 switch what
@@ -718,6 +829,8 @@ switch what
             rows{k} = r;
         end
         write_text(answer, jsonencode(rows));
+    case 'complete'
+        write_text(answer, jsonencode(completions(args{1}, here)));
     case 'copy'
         S = struct();
         for k = 1:numel(here.names)

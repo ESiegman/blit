@@ -688,6 +688,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
 - `linecache.hpp`: What was worked out for some lines of a text, kept by line
 - `linecontend.cpp, linecontend.hpp`: Cache lines that CPUs took from each other while a program ran, as `perf c2c` counted them, put on the fields of the program's structs
+- `linepace.cpp, linepace.hpp`: A file sent to a serial port's device a line at a time, for one that takes them no faster (a bootloader's or a shell's prompt, a G-code sender's machine, a d...
 - `lineplaces.hpp`: The places in the sources that each line of a compiler's output is of (its assembly's in asm.hpp, an IR's in ir.hpp)
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
@@ -1442,7 +1443,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)
 - `apppower.cpp, apppower.hpp`: "Show sleep, wakes and battery life", "Open a current recording…" and "Edit the sleep states and the battery" (apppower.cpp)
 - `apppoweract.cpp, apppoweract.hpp`: "Estimate power from activity" (apppoweract.cpp)
-- `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
+- `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2", "Show the energy per region (the PPK2's logic inputs)" and "Save the PPK2 recording as...
 - `apppr.cpp, apppr.hpp`: Pull requests, of the server origin is on (forgeserver.hpp)
 - `appprecision.cpp, appprecision.hpp`: "Find the lines that lose precision" (appprecision.cpp, over precision.hpp)
 - `apppreview.cpp`: A file's preview: beside it, in a split to its right, or in place of it, over the file in its own split and gone again with the same key or Esc.

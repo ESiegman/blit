@@ -67,6 +67,10 @@ public:
     std::string take();                                   // the line typed, now empty
     std::string_view before_cursor() const { return std::string_view(typed_).substr(0, at_); }
     void replace(size_t from, const std::string& text);  // from there to the cursor (a word completed)
+    // A word completed by one of `all` (each starts with what is typed of it,
+    // from `from` to the cursor): the one there is, with `after` it; as far as
+    // they are alike; else one of them chosen.
+    void offer(size_t from, const std::vector<std::string>& all, const std::string& after = {});
     // The lines sent before, the oldest first; sent: the newest now (false: as the last was).
     const std::vector<std::string>& history() const { return history_; }
     void history_is(std::vector<std::string> h) { history_ = std::move(h), recalled_ = history_.size(); }

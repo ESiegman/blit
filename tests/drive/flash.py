@@ -108,6 +108,7 @@ FLASHER_ARGS = """{
     }
 }
 """
+OTHER = "UF2 Bootloader v1.0\nModel: Some Other Board\nBoard-ID: OTHER-1\n"
 RPI_RP2 = "UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n"
 
 
@@ -192,7 +193,7 @@ def pico_build(t):
 def volumes(t):
     """The boot ROMs' volumes: an RP2040's, another board's, and an RP2350's folder (no INFO_UF2.TXT yet)."""
     t.write("volumes/RPI-RP2/INFO_UF2.TXT", RPI_RP2)
-    t.write("volumes/Other/INFO_UF2.TXT", "UF2 Bootloader v1.0\nModel: Some Other Board\nBoard-ID: OTHER-1\n")
+    t.write("volumes/Other/INFO_UF2.TXT", OTHER)
     os.makedirs(t.path("volumes/RP2350"))
     t.env["BLIT_UF2_VOLUMES"] = t.path("none") + os.pathsep + t.path("volumes")
 
@@ -282,13 +283,13 @@ def without(t, d, *programs):
     subprocess.run(["sh", "-c", '. "$1/without.sh" && d=$2 && shift 2 && without "$d" "$@"', "sh", t.here, d] + list(programs), check=True)
 
 
-def restarts(t, vol):
+def restarts(t, vol, name="blinky.uf2"):
     """The board taking the copy and restarting, as the copy finishes: once
-    vol/blinky.uf2 is whole, its INFO_UF2.TXT taken away."""
+    vol/NAME is whole, its INFO_UF2.TXT taken away."""
 
     def whole():
         try:
-            return os.path.getsize(os.path.join(vol, "blinky.uf2")) == 8192
+            return os.path.getsize(os.path.join(vol, name)) == 8192
         except OSError:
             return False
 
@@ -828,6 +829,32 @@ problems: 0""",
         "two: said",
         flash(t, "picotool", F),
         "blit: 2 RP2 boot ROM volumes are mounted on %s (~/volumes/RP2350, ~/volumes/RPI-RP2): which is the board's is not known" % t.machine,
+    )
+    # Another board's UF2 bootloader (by its INFO_UF2.TXT: any that says it is
+    # one, TinyUF2 too), its own family's blocks: copied to its volume, not
+    # to a Raspberry Pi's; with no such volume, or two, said.
+    samd = '{"chip": "ATSAMD51G19", "flash": "uf2", "elf": "build/samd.uf2"}'
+    mkuf2(t, P + "/build/samd.uf2", 16, 0x55114460)
+    picoboard(t, samd)
+    restarts(t, V + "/Other", "samd.uf2")
+    t.check(
+        "a SAMD51's UF2 bootloader: the copy to its volume",
+        flash(t, "picotool", F + ";buildwait;progressdump;scandump"),
+        """button: ▶ blinky · Flashed 4 KB in N s | row: done · Flashed 4 KB in N s
+problems: 0""",
+    )
+    t.check("(the copy, whole)", filecmp.cmp(P + "/build/samd.uf2", V + "/Other/samd.uf2", shallow=False), True)
+    t.check(
+        "none there but a Raspberry Pi's: said",
+        flash(t, "picotool", F),
+        "blit: No UF2 bootloader volume is mounted on %s: start the board in its bootloader (on most, two quick presses of its reset button)" % t.machine,
+    )
+    t.write("volumes/Other/INFO_UF2.TXT", OTHER)
+    t.write("volumes/S3BOOT/INFO_UF2.TXT", "TinyUF2 Bootloader 0.18.2 - tinyusb (0.16.0)\r\nModel: Espressif Saola 1R WROVER\r\nBoard-ID: ESP32S2-Saola1R-v1.2\r\n")
+    t.check(
+        "two such: said",
+        flash(t, "picotool", F),
+        "blit: 2 UF2 bootloader volumes are mounted on %s (~/volumes/Other, ~/volumes/S3BOOT): which is the board's is not known" % t.machine,
     )
 
 

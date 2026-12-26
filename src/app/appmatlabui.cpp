@@ -27,6 +27,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 
@@ -179,7 +181,16 @@ void MatlabFeature::command(const std::string& line, bool shown, std::function<v
         MatlabUi& m = ui();
         switch (e.kind) {
             case MatlabSaid::kText: console_said(e.text, 0); break;
-            case MatlabSaid::kError: console_said(e.text, 2); break;
+            case MatlabSaid::kError: {  // (each line that names a place goes there: Enter on it)
+                const std::vector<std::string> links = matlab_report_links(e.text, e.places);
+                size_t from = 0;
+                for (const std::string& link : links) {
+                    const size_t nl = std::min(e.text.find('\n', from), e.text.size());
+                    console_said(e.text.substr(from, nl - from), 2, link);
+                    from = nl + 1;
+                }
+                break;
+            }
             case MatlabSaid::kFigure: {
                 std::string title;
                 fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
@@ -213,21 +224,60 @@ void MatlabFeature::console_enter(const std::string& typed) {
 }
 
 // Keys in the command window: on the line typed on, they edit it; Enter on
-// a figure's line shows it.
+// a figure's line shows it, on a line that names a place in the code (an
+// error's, where the debugger stopped) goes there.
 bool MatlabFeature::console_key(const SDL_KeyboardEvent& k) {
     if (!matlabui_) return false;
     ConsoleTab& con = matlabui_->con;
     switch (con.key(k, workspace_.config().modal)) {
         case ConsoleTab::Key::kNotMine: return false;
-        case ConsoleTab::Key::kDone:
-        case ConsoleTab::Key::kTab: break;
+        case ConsoleTab::Key::kDone: break;
+        case ConsoleTab::Key::kTab: complete(); break;
         case ConsoleTab::Key::kEnter: console_enter(con.take()); break;
         case ConsoleTab::Key::kInterrupt: interrupt(); break;
-        case ConsoleTab::Key::kLink:
-            if (const std::string link = con.at_link().link; link.ends_with(".png")) docs_.open_file(link.c_str());
+        case ConsoleTab::Key::kLink: {
+            const std::string link = con.at_link().link;
+            if (link.ends_with(".png")) docs_.open_file(link.c_str());
+            else place_go(link);
             break;
+        }
     }
     return true;
+}
+
+// "FILE:LINE", as MATLAB names it, gone to beside the command window.
+void MatlabFeature::place_go(const std::string& place) {
+    const size_t colon = place.rfind(':');
+    const std::string file = here(place.substr(0, colon));
+    if (colon == std::string::npos || file.empty()) return;
+    if (fs_kind(file) != 1) return status_.notify("No such file: " + file, 1);
+    main_pane();
+    docs_.go_to(file, static_cast<u32>(std::max(1, std::atoi(place.c_str() + colon + 1))), 0);
+}
+
+// Tab: the name before the cursor completed from MATLAB's workspace and
+// functions, or the fields of what is before its last point. (Asked of
+// MATLAB, and dropped if the line has changed by the time it answers.)
+void MatlabFeature::complete() {
+    MatlabUi& u = ui();
+    const std::string typed(u.con.before_cursor());
+    size_t at = typed.size();
+    while (at > 0 && (std::isalnum(static_cast<unsigned char>(typed[at - 1])) || typed[at - 1] == '_' || typed[at - 1] == '.')) --at;
+    const std::string word = typed.substr(at);
+    if (word.empty() || !std::isalpha(static_cast<unsigned char>(word[0]))) return;
+    if (!u.ready) status_.notify(std::string(runner().name()) + " is starting: the name is completed once it is ready");
+    else if (!u.running.empty() && !u.debugging && !u.running.back().code.empty()) status_.notify(std::string(u.name()) + " is busy: the name is completed once it is done");
+    const size_t from = at + (word.rfind('.') == std::string::npos ? 0 : word.rfind('.') + 1);
+    question("complete", {word}, [this, typed, from](const std::string& json, const std::string& why) {
+        MatlabUi& m = ui();
+        if (!why.empty()) return status_.notify("Not completed: " + why, 1);
+        json::Doc doc;
+        if (m.con.before_cursor() != typed || !doc.parse(json)) return;
+        std::vector<std::string> all;
+        for (const json::Value v : doc.root()) all.emplace_back(v.str());
+        if (all.empty()) return status_.notify("No name goes on from " + typed.substr(from));
+        m.con.offer(from, all);
+    });
 }
 
 bool MatlabFeature::console_text(const char* text) { return matlabui_ && matlabui_->con.text(text, workspace_.config().modal); }

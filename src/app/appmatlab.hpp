@@ -122,6 +122,8 @@ private:
     void console_state();
     void console_said(const std::string& text, u8 style, const std::string& link = {});
     void main_pane();
+    void place_go(const std::string& place);
+    void complete();
     static void read_history(MatlabUi& u);
     void workspace_shown(const std::string& json);
     void value(const std::string& name, const std::string& slice = {});
