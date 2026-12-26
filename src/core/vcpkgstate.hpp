@@ -24,6 +24,14 @@ std::vector<VcpkgInstalled> vcpkg_status(std::string_view text);
 // another), its installed version for each triplet. TSV, with its header.
 std::string vcpkg_state_tsv(std::string_view manifest, const std::vector<VcpkgInstalled>& installed);
 
+// vcpkg.json's text with `port` added to its dependencies, all else in it
+// as it was; `manifest` empty: a new one, of the project `name` (made one
+// of vcpkg's), at `baseline` (a commit; "" none). Empty, with why, where it
+// asks for that port already, or is not a manifest.
+std::string vcpkg_with_port(std::string_view manifest, const std::string& name, const std::string& baseline, const std::string& port, std::string* why);
+// vcpkg's name for a project: lower case letters and digits, in words joined by -.
+std::string vcpkg_name(std::string_view name);
+
 // The triplet a toolchain file is for, by its CMAKE_SYSTEM_NAME and
 // CMAKE_SYSTEM_PROCESSOR ("arm64-linux"); empty where vcpkg has none for it
 // (a bare-metal one's Generic), with why.

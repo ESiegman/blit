@@ -1014,7 +1014,7 @@ if(BLIT_DEV)
   add_executable(blit_framepace_test tests/framepace_test.cpp src/editor/framepace.cpp)
   target_link_libraries(blit_framepace_test PRIVATE blit_core)
   add_test(NAME framepace COMMAND blit_framepace_test)
-  # Firmware libraries: the registries' searches read, the commands that add one (tests/fwlibs_test.cpp).
+  # Libraries added to a project: the registries' searches read, the commands that add one, vcpkg.json changed (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
   add_test(NAME fwlibs COMMAND blit_fwlibs_test)
@@ -2005,6 +2005,10 @@ if(BLIT_DEV)
   add_executable(blit_testmatch_test tests/testmatch_test.cpp src/editor/testmatch.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_testmatch_test PRIVATE blit_core)
   add_test(NAME testmatch COMMAND blit_testmatch_test)
+  # unittest's tests listed where pytest is not installed (tests/unittests_test.cpp).
+  add_executable(blit_unittests_test tests/unittests_test.cpp src/editor/unittests.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_unittests_test PRIVATE blit_core)
+  add_test(NAME unittests COMMAND blit_unittests_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)

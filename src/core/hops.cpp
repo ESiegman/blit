@@ -133,6 +133,8 @@ const HopKind* hop_scheme(std::string_view path) {
     return k && path.substr(k->scheme.size()).starts_with("://") ? k : nullptr;
 }
 
+bool throwaway_path(std::string_view path) { return hop_scheme(path) && path.substr(path.find("://") + 3).starts_with(kThrowawayName); }
+
 std::string hop_name(std::string_view path) { return percent_encoded(path, "-._"); }
 
 std::string hop_label(std::string_view host) {

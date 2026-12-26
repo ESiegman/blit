@@ -17,7 +17,8 @@ make (with its targets), autotools and Ninja for C, C++ and HIP,
 [ESP-IDF and PlatformIO](embedded.md#esp-idf-and-platformio) for firmware, and uv
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
 for a package with a `__main__`, and `uv run --script` for a script with
-PEP 723's `# /// script` block, which names its own dependencies), and
+PEP 723's `# /// script` block, which names its own dependencies; one
+with no environment of its own has [a task that makes it](python.md#the-projects-packages)), and
 [Cargo](rust.md#building-and-running) for Rust, [Bazel](#bazel) for any
 language its rules have, the [Spack environment](#spack-environments) all of
 them run in, and the tasks of two task
@@ -117,9 +118,11 @@ it depends on is something blit does not see. `blit.opt.build.provenance
 
 ### Recent runs and what changed
 
-Every run from blit on this machine (builds, flashes, simulations,
-benchmarks, tests and other tasks) is kept as it ends in the project's
-state folder, whether it went well, failed or was stopped. Each is kept
+Every run from blit (builds, flashes, simulations, benchmarks, tests and
+other tasks) is kept as it ends in the project's state folder, whether it
+went well, failed or was stopped. A project on another machine has its
+runs kept too, on this machine: nothing is written there. (Those in a
+throwaway container are not kept.) Each is kept
 with its kind, its command, the git commit and branch checked out, when
 it started, how long it took, how it ended (its errors and warnings
 counted) and the last 64 KB of its output. The last 2,000 runs are kept.
@@ -131,6 +134,12 @@ still open, else the output kept, under a heading that says what ran,
 where, at which commit and how it ended. **k** shows one kind of run at a
 time in turn (build, flash, sim, bench, test, run, then all again) and
 **r** reads the list again.
+
+**Shift+R** runs the chosen one again: the same command, in the folder it
+ran in, whatever its task says now (the Build tab runs the task as it is).
+Tests are run again the same way, by the names they had. A command longer
+than 32 KB is not kept, and the runs of an older blit that were no task's
+have none: those say so.
 
 Numbers are kept at each commit as well, the last 50,000 of them: each
 build's time, warnings and errors, and the size of the program a build
@@ -148,8 +157,8 @@ the first time). "What changed since a commit…" (`\` r G) lists the other
 commits kept, with their branch, their runs and when, to set the commit
 checked out against the one you choose. In the Runs tab, **d** and **D**
 do the same.
-The commit is read from git's own files, so nothing is run for it. Runs
-in a folder on another machine are not kept.
+The commit is read from git's own files, so nothing is run for it, on
+another machine either. The size of a program made there is not kept.
 
 ### What makes the build slow
 
@@ -1128,6 +1137,14 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
+Where the project's Python has no pytest, its **unittest** tests are
+listed instead, under a heading that ends in "(unittest)": those in
+`test*.py` files, looked for by unittest's own loader. They run with that
+Python alone, one, some or all, are marked as each ends, debugged, and
+run with coverage, as pytest's are. A file that cannot be imported is
+said, with why. What pytest itself does (fixtures shown as a graph,
+replayed properties, `blit.opt.python.pytest_args`) needs pytest.
+
 ![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
 Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
@@ -1704,6 +1721,21 @@ used`). On another machine all of this is that machine's: its vcpkg,
 ROCm, GPUs, uv and pkg-config.
 
 ### vcpkg in a project
+
+"Add a library to the project…" (`\` h +) in a CMake project lists
+vcpkg's ports (vcpkg is found as above; on another machine, that one's).
+On an `#include` line the search starts with the header's folder or name
+(`fmt` for `#include <fmt/core.h>`). A header the compiler did not find
+offers "Add a library for fmt/core.h to the project…" among its fixes
+(Option+Enter). The one chosen goes into the
+dependencies of the `vcpkg.json` beside `CMakeLists.txt`, the rest of
+which stays as it is. Where there is none it is made, with vcpkg's
+commit as its baseline. "Undo the last change to files" takes it back.
+A page then shows what to write in `CMakeLists.txt`, from the port's usage
+notes, for the program the project makes. vcpkg installs the library at
+the next configure, through its toolchain. The CMake tasks give `cmake`
+that toolchain where there is a `vcpkg.json` and `VCPKG_ROOT` is set. A
+build folder configured before without it is to be made again.
 
 "Show vcpkg's state" opens a table of what
 `vcpkg.json` asks for (each port's version constraint or override, its

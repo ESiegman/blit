@@ -1585,7 +1585,7 @@ private:
     std::string pipe_mark_, pipe_mark_from_;  // the selection marked to compare, and whose it was
     std::string pipe_struct_last_;
     void hex_unlay();  // the struct no longer drawn over the bytes
-    // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
+    // "Add a library to the project…" for PlatformIO, Arduino, ESP-IDF and CMake with vcpkg (appfwlibs.cpp).
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).

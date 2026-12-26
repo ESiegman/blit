@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -214,12 +215,16 @@ std::string blit_state_note() {
     return std::exchange(g_note, {});
 }
 
-std::shared_ptr<StateDb> project_state_db(const std::string& root) {
-    if (root.empty() || is_remote(root)) return nullptr;
+std::shared_ptr<StateDb> project_state_db(const std::string& root) { return is_remote(root) ? nullptr : project_runs_db(root); }
+
+std::shared_ptr<StateDb> project_runs_db(const std::string& root) {
+    if (root.empty() || throwaway_path(root)) return nullptr;
+    const auto file = [&](std::string_view what) { return is_remote(root) ? project_state_here(root, what) : project_state(root, what); };
     std::lock_guard lock(g_mu);
     if (auto it = g_projects.find(root); it != g_projects.end()) return it->second;
     std::string why;
-    std::shared_ptr<StateDb> db = StateDb::open(project_state(root, "state.db"), project_state_schema(project_state(root, "runs") + "/runs.jsonl"), &why);
+    std::shared_ptr<StateDb> db;
+    if (const std::string at = file("state.db"); !at.empty()) db = StateDb::open(at, project_state_schema(file("runs") + "/runs.jsonl"), &why);
     g_projects[root] = db;  // (null too: not tried again)
     return db;
 }
