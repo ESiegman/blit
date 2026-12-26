@@ -245,6 +245,12 @@ def domain_table():
     return of, twice
 
 
+# What only the Debug build has (src/app/CMakeLists.txt's `if(BLIT_DEV)`): a
+# file put there by mistake is missing from every release, and the Debug build
+# that the tests take links all the same.
+DEV_ONLY = {"appbench.cpp", "appdrive.cpp", "appmanual.cpp", "appsoak.cpp"}
+
+
 def main(argv):
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     src = os.path.join(top, "src")
@@ -302,6 +308,9 @@ def main(argv):
     for (name, dep), why in EXCEPTIONS.items():
         if (name, dep) not in seen:
             bad.append(f"EXCEPTIONS: {name} no longer includes {dep} ({why})")
+    dev = re.search(r"if\(BLIT_DEV\)\s*target_sources\(blit PRIVATE([^)]*)\)", open(os.path.join(src, "app", "CMakeLists.txt")).read())
+    for name in sorted(DEV_ONLY.symmetric_difference(dev.group(1).split() if dev else ())):
+        bad.append(f"src/app/CMakeLists.txt: {name} is in only one of its if(BLIT_DEV) list and DEV_ONLY here")
     for b in bad:
         print(b)
     print(f"{len(bad)} include(s) across the editor's domains or file(s) not in one")
