@@ -817,7 +817,8 @@ blit.
 #### Code variants
 
 "Wrap the lines in variants" (`\` n u) turns the
-lines chosen in a Python or MATLAB script into a block of two variants.
+lines chosen into a block of two variants, in any language that has line
+comments (`%` in MATLAB, `//` in C++).
 The second is a commented copy to change:
 
 ```python

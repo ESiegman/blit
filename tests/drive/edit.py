@@ -8,6 +8,8 @@ import re
 import shutil
 import sys
 
+import drive
+
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
 SNIPS = r'''blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
 blit.snippet("pair", "${1:a} = ${1:a} + ${2|one,two|};")
@@ -336,6 +338,8 @@ def test_spelling(t):
     # before "://" or a "mailto:" among them; a colon before a space keeps
     # the word.
     t.check("the words checked: none of an address", last("frame;spellwords:see http://example.com/teh_page and mailto:someone, Note: this works"), "see and Note this works")
+    # Past ASCII: a word ends at a curly quote, a dash or an ellipsis; one with a letter there is left alone, and a curly apostrophe is an apostrophe.
+    t.check("the words checked: those beside signs past ASCII", last("frame;spellwords:\u201cquoted\u201d one\u2014two so\u2026 caf\u00e9s na\u00efve doesn\u2019t hy\u00adphen great\U0001f389"), "quoted one two doesn\u2019t great")
     got = last("frame;spelldump")
     if got == "no checker":
         print("spelling skipped: no English checker here")
@@ -372,6 +376,14 @@ def test_spelling(t):
         # checks the words, whatever this machine has.
         own = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": os.path.join(os.path.dirname(t.binary), "hunspell")}
         t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs")  # (a string's words not checked, as above)
+        t.write("curly.md", "It doesn\u2019t matter \u2014 \u201crecieved\u201d\u2026\n")
+        t.check("words beside curly quotes checked, a curly apostrophe right", last("frame;spelldump", t.path("curly.md"), env=own), "recieved")
+        # Two folders with a dictionary: the first one's is used (the system's, before blit's own).
+        os.makedirs(t.path("first-dict"), exist_ok=True)
+        t.write("first-dict/en_US.aff", "SET UTF-8\n")
+        t.write("first-dict/en_US.dic", "2\nfuncton\nnumbrs\n")
+        got = last("frame;spelldump", env=dict(own, BLIT_HUNSPELL_DIRS=t.path("first-dict") + ":" + own["BLIT_HUNSPELL_DIRS"]))
+        t.check("two dictionaries: the first folder's", "%s, %s" % ("functon" in got, "adds" in got), "False, True")
 
 
 LONG = "This paragraph goes on for a good while so that it has to wrap onto the rows under it when the view is narrower than it is, which it will be here, more than once."
@@ -1204,6 +1216,9 @@ def test_values_decoded(t):
     t.check("K: a half's parts, its bytes swapped", hover[-1].split(" / ")[-2:], ["f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\u00d71)", "bytes swapped: 0x003c"])
     t.check("the mouse resting on it", got("mouse:@0,3;wait:900;frame;hoverdump:text", "0x3C00\n")[-1], hover[-1])
     t.check("and on a word", got("mouse:@0,3;wait:900;frame;hoverdump:text", "plain words\n")[-1], "no hover")
+    bar = drive.xy(drive.Layout(got("layoutdump", "0x3C00\n")).splits[0].tab("v.txt"))
+    t.check("gone on to the tabs before it was due: nothing", got("mouse:@0,3;mouse:%s;wait:900;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
+    t.check("and once it is shown: it goes", got("mouse:@0,3;wait:900;frame;mouse:%s;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
     row = len(hover[-1].split(" / ")) - 1
     t.check("its row clicked: the parts typed anew", got("text:K;frame;hoverclick:%d;frame;finddump;text:0 16 0;key:Return;frame;lsptext" % row, "0x3C00\n")[-1], "0x4000 / ")
     out = got("%s;finddump;text:f32;key:Return;frame;text:2.5;key:Return;frame;lsptext;key:Escape;text:u;frame;lsptext" % pick, "x = 0x3FC00000;\n".replace("x = ", ""))

@@ -24,6 +24,7 @@
 #include "missing.hpp"
 #include "qos.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 extern char** environ;
 #endif
 #if defined(__APPLE__)
@@ -188,6 +189,60 @@ std::string grammar_parser(const std::vector<GrammarSource>& list, std::string_v
         at = g->parser;
     }
     return at;
+}
+
+namespace {
+
+// The languages the list above gives no comment for (Neovim's
+// 'commentstring' for each).
+CommentMarks known_marks(std::string_view lang) {
+    static const struct {
+        const char* left;
+        const char* right;
+        const char* langs;  // names between spaces
+    } table[] = {
+        {"// ", "", " c cpp cuda hip rust go zig java kotlin swift c_sharp javascript typescript tsx json5 scss php glsl hlsl wgsl slang metal "
+                    "systemverilog verilog veryl scala devicetree "},
+        {"# ", "", " python ruby bash toml yaml cmake make graphql tcl kconfig r julia "},
+        {"-- ", "", " lua sql "},
+        {"<!-- ", " -->", " html xml markdown vue svelte astro dtd "},
+        {"/* ", " */", " css linkerscript asm "},  // (GNU as reads /* */ on every machine, and so does the C preprocessor before it)
+        {"% ", "", " matlab "},
+        {"\" ", "", " vim "},
+        {"; ", "", " query "},
+    };
+    if (lang.empty()) return {};
+    const std::string name = " " + std::string(lang) + " ";
+    for (const auto& t : table)
+        if (std::string_view(t.langs).find(name) != std::string_view::npos) return {t.left, t.right};
+    return {};
+}
+
+// The marks a grammar's `comment` gives: "/* %s */" both ends, as Vim's
+// 'commentstring' writes them; "//" only what starts one.
+CommentMarks given_marks(std::string_view given) {
+    const size_t at = given.find("%s");
+    CommentMarks m{std::string(given.substr(0, at)), at == std::string_view::npos ? std::string() : std::string(given.substr(at + 2))};
+    if (at == std::string_view::npos && !m.left.ends_with(' ')) m.left += ' ';
+    return m;
+}
+
+}  // namespace
+
+CommentMarks comment_marks(const std::vector<GrammarSource>& from_settings, std::string_view lang) {
+    const std::vector<GrammarSource> list = grammar_list(from_settings);
+    const GrammarSource* g = find_grammar(list, lang);
+    CommentMarks m = g && !g->comment.empty() ? given_marks(g->comment) : known_marks(lang);
+    if (m.left.empty())
+        if (const std::string parser = grammar_parser(list, lang); parser != lang) m = known_marks(parser);
+    return m;
+}
+
+std::string line_comment(const std::vector<GrammarSource>& from_settings, std::string_view lang) {
+    CommentMarks m = comment_marks(from_settings, lang);
+    if (!m.right.empty()) return {};
+    while (m.left.ends_with(' ')) m.left.pop_back();
+    return m.left;
 }
 
 std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vector<GrammarSource>& list) {
@@ -571,6 +626,13 @@ GrammarState grammar_state(const GrammarSource& g) {
     return carried == GrammarState::kInstalled ? carried : own;
 }
 
+bool grammar_superseded(const std::vector<GrammarSource>& from_settings, const std::string& name) {
+    // (The settings' are filled in from the built-in ones: a whole list made, so only where they have this one.)
+    const std::vector<GrammarSource> asked = find_grammar(from_settings, name) ? grammar_list(from_settings) : std::vector<GrammarSource>();
+    const GrammarSource* g = find_grammar(asked.empty() ? builtin_grammars() : asked, name);
+    return g && grammar_state_in(grammar_dir(), *g) == GrammarState::kOutdated && grammar_state_in(bundled_grammar_dir(), *g) == GrammarState::kInstalled;
+}
+
 bool install_grammar(const std::vector<GrammarSource>& list, const std::string& name, std::string* err,
                      const std::function<void(const std::string&)>& say) {
     std::string local;
@@ -693,7 +755,7 @@ void GrammarInstaller::request(const std::vector<GrammarSource>& list, const std
     s_->queue.push_back({list, name});
     if (!s_->running) {
         s_->running = true;
-        std::thread(State::work, s_).detach();
+        thread_start(State::work, s_).detach();
     }
 }
 

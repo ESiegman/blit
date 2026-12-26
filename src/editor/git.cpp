@@ -27,6 +27,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "uri.hpp"
 #include "utf8.hpp"
 #include "vfs.hpp"
@@ -2694,7 +2695,7 @@ struct Git::Worker {
         Ran refs, log, stashes, worktrees, ign;
         std::vector<GitCommit> found;
         bool more = false;
-        std::jthread refs_thread([&] {
+        std::jthread refs_thread = jthread_start([&] {
             refs = run_git(refs_child, L.program, L.root,
                            {"for-each-ref", "--format=%(HEAD)%09%(refname)%09%(objectname)", "refs/heads", "refs/remotes", "refs/tags", "refs/stash", "refs/bisect"}, {});
             const std::string key = refs.out + "\x1f" + head_file + "\x1f" + of + "\x1f" + find + "\x1f" + most_s + (bisecting ? "\x1f" "bisect" : "");
@@ -2738,7 +2739,7 @@ struct Git::Worker {
             }
             if (refs.code == 0 && log.code == 0) log_kept = Kept{key, true, log, found, more};
         });
-        std::jthread stash_thread([&] {
+        std::jthread stash_thread = jthread_start([&] {
             if (stash_stamp == "-") return;  // (no stash)
             if (stash_kept.have && stash_kept.key == stash_stamp && stash_stamp != "?") {
                 stashes = stash_kept.ran;
@@ -2748,10 +2749,10 @@ struct Git::Worker {
             if (stashes.code == 0) stash_kept = Kept{stash_stamp, true, stashes, {}, false};
         });
         // (The working trees, where there is more than this one; and what is ignored, when it is to be listed.)
-        std::jthread tree_thread([&] {
+        std::jthread tree_thread = jthread_start([&] {
             if (trees) worktrees = run_git(tree_child, L.program, L.root, {"worktree", "list", "--porcelain"}, {});
         });
-        std::jthread ign_thread([&] {
+        std::jthread ign_thread = jthread_start([&] {
             if (list_ignored) ign = run_git(ign_child, L.program, L.root, {"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"}, {});
         });
         const Ran st = git(L, {"status", "--porcelain=v2", "--branch", "-z"});

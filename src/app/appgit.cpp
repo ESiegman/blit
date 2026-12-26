@@ -805,10 +805,7 @@ void GitFeature::colour_code(Doc& d, std::vector<GitCode> codes, std::vector<Git
         const u64 from = d.marks->at(i), to = i + 1 < d.marks->size() ? d.marks->at(i + 1) : base.size();
         std::fill(base.begin() + static_cast<i64>(std::min<u64>(from, base.size())), base.begin() + static_cast<i64>(std::min<u64>(to, base.size())), d.marks->style[i]);
     }
-    SyntaxOptions so;
-    so.parser_dirs = cfg().parser_dirs;
-    so.query_dirs = cfg().query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg().grammars));
+    SyntaxOptions so = syntax_options(cfg());
     so.max_bytes = static_cast<u64>(cfg().syntax_max_mb * 1048576.0f);
     std::vector<GrammarSource> own = cfg().grammars;
     ui_->colour.post([job, codes = std::move(codes), runs = std::move(runs), base = std::move(base), so, own, all, path](const CancelToken& tok) mutable {

@@ -17,6 +17,7 @@
 #include "engine.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -139,7 +140,7 @@ ServiceWait::ServiceWait(ServiceReady ready, std::string root, std::vector<std::
     s_->root = std::move(root);
     s_->vars = std::move(vars);
     s_->notify = std::move(notify);
-    std::thread([s = s_] { s->run(); }).detach();
+    thread_start([s = s_] { s->run(); }).detach();
 }
 
 ServiceWait::~ServiceWait() {

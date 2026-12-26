@@ -58,6 +58,7 @@
 #include "redact.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 #include "uri.hpp"
 #include "windowshost.hpp"
 #include "render.hpp"
@@ -467,7 +468,7 @@ struct TermView {
         if (conn && proc.id && !ended) {
             // The program there is reaped, on a thread of its own: the connection keeps a record
             // and descriptors for it until it is, and it may be slow to end.
-            std::thread([c = conn, id = proc.id] {
+            thread_start([c = conn, id = proc.id] {
                 c->end(id, 0, 2000);
             }).detach();
         }
@@ -1471,7 +1472,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
         if (!s.hint.empty()) v->term.feed("\x1b[2m" + s.hint + "\x1b[0m\r\n");  // (before the reader: the shell's first line comes after it)
     }
     TermView* raw = v.get();
-    v->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    v->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     return v;
 }
 
@@ -1504,7 +1505,7 @@ std::shared_ptr<TermView> TermTabs::open_kept(const KeptInfo& k, const Start& s)
         v->term.set_cell_px(static_cast<u32>(tl.font->cell_w()), static_cast<u32>(tl.font->cell_h()));
     }
     TermView* raw = v.get();
-    v->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    v->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     return v;
 }
 
@@ -1569,7 +1570,7 @@ std::shared_ptr<TermView> TermTabs::open_serial(const std::string& dir, const Se
         v->term.resize(80, 24);
         v->term.set_cell_px(static_cast<u32>(tl.font->cell_w()), static_cast<u32>(tl.font->cell_h()));
     }
-    v->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    v->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     return v;
 }
 

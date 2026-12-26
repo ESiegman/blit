@@ -10,6 +10,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 #if !defined(__APPLE__) && !defined(_WIN32)
 #include <unistd.h>
@@ -19,14 +20,38 @@
 
 namespace blit {
 
+namespace {
+
+// A word as dictionaries have it: its apostrophes straight.
+std::string straight(std::string_view word) {
+    std::string w(word);
+    for (size_t at = 0; (at = w.find("\xE2\x80\x99", at)) != std::string::npos; ++at) w.replace(at, 3, "'");
+    return w;
+}
+
+}  // namespace
+
 std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
     std::vector<std::pair<u32, u32>> out;
-    auto letter = [](unsigned char c) { return std::isalpha(c) || c >= 0x80; };
+    // How many bytes the letter at `at` takes: 0 if there is none (a sign, a
+    // blank, a digit; past ASCII a curly quote, a dash, an ellipsis, an emoji).
+    auto letter = [&](size_t at) -> size_t {
+        if (at >= t.size()) return 0;
+        const unsigned char c = static_cast<unsigned char>(t[at]);
+        if (c < 0x80) return std::isalpha(c) ? 1 : 0;
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(t.data()) + at, t.size() - at);
+        // (In words, though word_class has them as signs: the feminine and
+        // masculine ordinals, a soft hyphen, a micro sign, joiners.)
+        const bool in_words = d.cp == 0xAA || d.cp == 0xAD || d.cp == 0xB5 || d.cp == 0xBA || (d.cp >= 0x200C && d.cp <= 0x200D) || d.cp == 0x2060;
+        return in_words || (word_class(d.cp) >= 2 && !cp_pictographic(d.cp)) ? std::max<size_t>(d.len, 1) : 0;
+    };
+    // An apostrophe, straight or curly: its bytes.
+    auto apostrophe = [&](size_t at) -> size_t { return t[at] == '\'' ? 1 : t.substr(at).starts_with("\xE2\x80\x99") ? 3 : 0; };
     size_t i = 0;
     while (i < t.size()) {
         const unsigned char c = static_cast<unsigned char>(t[i]);
-        if (!letter(c) && !std::isdigit(c) && c != '_') {
-            ++i;
+        if (!letter(i) && !std::isdigit(c) && c != '_') {
+            i += c < 0x80 ? 1 : std::max<size_t>(decode_utf8(reinterpret_cast<const u8*>(t.data()) + i, t.size() - i).len, 1);
             continue;
         }
         // A run of what names are made of; it counts only if it is a word.
@@ -34,15 +59,15 @@ std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
         bool code = false, high = false;
         while (e < t.size()) {
             const unsigned char d = static_cast<unsigned char>(t[e]);
-            if (letter(d)) {
+            if (const size_t n = letter(e)) {
                 if (d >= 0x80) high = true;
                 if (std::isupper(d) && e > i) code = true;
-                ++e;
+                e += n;
             } else if (std::isdigit(d) || d == '_') {
                 code = true;
                 ++e;
-            } else if (d == '\'' && e + 1 < t.size() && letter(static_cast<unsigned char>(t[e + 1])) && e > i) {
-                ++e;
+            } else if (const size_t a = apostrophe(e); a && letter(e + a) && e > i) {
+                e += a;
             } else {
                 break;
             }
@@ -104,7 +129,8 @@ bool open_it(Hun& x) {
             l = colon == std::string_view::npos ? std::string_view{} : l.substr(colon + 1);
         }
     }
-    for (const std::string& dir : dirs)
+    for (const std::string& dir : dirs) {  // (the first one found, the system's before blit's own)
+        if (x.h) break;
         for (const char* name : {"en_US", "en_GB", "en"}) {
             const std::string aff = dir + "/" + name + ".aff", dic = dir + "/" + name + ".dic";
             if (FILE* f = std::fopen(dic.c_str(), "rb")) {
@@ -113,6 +139,7 @@ bool open_it(Hun& x) {
                 if (x.h) break;
             }
         }
+    }
     if (!x.h) return x.why = "there is no English dictionary (en_US, en_GB or en) for Hunspell on " + machine_name({}), false;
     if (FILE* f = std::fopen(words_file().c_str(), "rb")) {  // (the words added before)
         char line[256];
@@ -143,7 +170,7 @@ std::string spell_missing() {
 bool spell_ok(std::string_view word) {
     Hun& x = hun();
     std::lock_guard lock(x.mu);
-    return !open_it(x) || Hunspell_spell(x.h, std::string(word).c_str()) != 0;
+    return !open_it(x) || Hunspell_spell(x.h, straight(word).c_str()) != 0;
 }
 
 std::vector<std::string> spell_suggest(std::string_view word) {
@@ -152,7 +179,7 @@ std::vector<std::string> spell_suggest(std::string_view word) {
     std::vector<std::string> out;
     if (!open_it(x)) return out;
     char** list = nullptr;
-    const int n = Hunspell_suggest(x.h, &list, std::string(word).c_str());
+    const int n = Hunspell_suggest(x.h, &list, straight(word).c_str());
     for (int i = 0; i < n && i < 12; ++i) out.emplace_back(list[i]);
     if (list) Hunspell_free_list(x.h, &list, n);
     return out;
@@ -162,7 +189,7 @@ void spell_learn(std::string_view word) {
     Hun& x = hun();
     std::lock_guard lock(x.mu);
     if (!open_it(x)) return;
-    const std::string w(word);
+    const std::string w = straight(word);
     Hunspell_add(x.h, w.c_str());
     if (FILE* f = std::fopen(words_file().c_str(), "ab")) {
         std::fprintf(f, "%s\n", w.c_str());
@@ -242,7 +269,7 @@ bool spell_technical(std::string_view word) {
         "texels", "rasterize", "rasterizer", "framebuffer", "framebuffers", "swapchain", "dispatch", "dispatches", "dispatched", "subgroup", "subgroups",
         "coalesced", "uncoalesced", "coalescing", "workgroup", "workgroups", "covergroup", "covergroups", "coverpoint", "coverpoints", "loopback", "loopbacks",
     };
-    std::string low(word);
+    std::string low = straight(word);
     for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (kWords.contains(low)) return true;
     if (low.size() > 3 && low.back() == 's' && kWords.contains(std::string_view(low).substr(0, low.size() - 1))) return true;  // (a plural)
@@ -255,7 +282,7 @@ bool spell_british(std::string_view word) {
         {"isation", "ization"}, {"isations", "izations"}, {"ising", "izing"}, {"ised", "ized"}, {"ise", "ize"}, {"ises", "izes"}, {"yse", "yze"},
         {"ysed", "yzed"}, {"ysing", "yzing"}, {"our", "or"}, {"ours", "ors"}, {"oured", "ored"}, {"ouring", "oring"}, {"ourite", "orite"}, {"tre", "ter"},
         {"tres", "ters"}, {"ogue", "og"}, {"ogues", "ogs"}, {"lled", "led"}, {"lling", "ling"}, {"ence", "ense"}, {"ae", "e"}};
-    const std::string w(word);
+    const std::string w = straight(word);
     for (const auto& [gb, us] : kEnds) {
         if (w.size() <= gb.size() + 1 || !w.ends_with(gb)) continue;
         if (spell_ok(w.substr(0, w.size() - gb.size()) + std::string(us))) return true;

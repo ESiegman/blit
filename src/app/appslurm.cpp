@@ -20,6 +20,7 @@
 #include "scripthooks.hpp"
 #include "remote.hpp"
 #include "slurm.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -105,7 +106,7 @@ void SlurmFeature::jobs_start() {
     ui_ = std::make_shared<JobsUi>();
     JobsUi* u = ui_.get();
     u->poll_ms = static_cast<int>(workspace_.config().slurm_poll * 1000);
-    u->watcher = std::jthread([u](std::stop_token stop) {
+    u->watcher = jthread_start([u](std::stop_token stop) {
         std::unique_lock lock(u->mu);
         while (!stop.stop_requested()) {
             const bool any = std::ranges::any_of(u->jobs, [](const JobsUi::Job& j) { return j.live; });

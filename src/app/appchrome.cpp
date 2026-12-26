@@ -217,7 +217,7 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
         } else {
             ink = theme_.palette[file_icon(std::string_view(name).substr(name.find_last_of('/') + 1), false, false).ink];
         }
-        const int is = pt(14);
+        const int is = std::min(pt(14), cw * 9 / 4);  // (its room before the name is in cells)
         // A tab on another machine: that machine's colour in a rule along
         // its foot (remote.host_colors).
         if (float rgb[4] = {0, 0, 0, 1}; remote().host_rgb(RemoteFeature::doc_host(d), rgb)) ui.rect(a + pt(4), y0 + bar - pt(3), b - a - pt(8), pt(2), rgb, static_cast<float>(pt(1)));
@@ -233,7 +233,8 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
     // The "+" after the last tab.
     {
         const int px = col_x(t.plus) + cw / 2;
-        if (t.hover == static_cast<int>(t.spans.size())) ui.rect(px - pt(11), y0 + (bar - pt(22)) / 2, pt(22), pt(22), c.hover, pt(5));
+        const int half = t.spans.empty() ? pt(11) : std::clamp(px - col_x(t.spans.back().x1), 0, pt(11));  // (not over the last tab)
+        if (t.hover == static_cast<int>(t.spans.size())) ui.rect(px - half, y0 + (bar - pt(22)) / 2, 2 * half, pt(22), c.hover, pt(5));
         ui.icon(UiIcon::kPlus, px - pt(6), y0 + (bar - pt(12)) / 2, pt(12), c.muted);
     }
     ui.unclip();

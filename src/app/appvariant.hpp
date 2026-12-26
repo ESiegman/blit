@@ -58,6 +58,8 @@ private:
     static std::shared_ptr<const BenchFile> bench_file(const std::string& path);
     void bench_compare_files(const std::shared_ptr<const BenchFile>& b, const std::string& now_path);
     std::function<void()> bench_compared(const BenchFile& b, const BenchFile& n, u32 nth);
+    // What starts a comment in the code at the cursor ("": nothing does, said).
+    std::string comment_here();
     std::string variants_active(const std::string& path);
     BufferAccess& docs_;
     PanelHost& panels_;

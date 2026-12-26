@@ -17,6 +17,7 @@
 #include "picture.h"
 #include "picturestore.hpp"
 #include "render.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -54,7 +55,7 @@ bool inspect_read(const std::string& path, TextureData* out, std::string* why) {
 // values, and each channel's range (for one channel shown alone).
 std::shared_ptr<Inspect::Read> Inspect::start_read(const std::string& path) {
     auto read = std::make_shared<Read>();
-    std::thread([r = read, path] {
+    thread_start([r = read, path] {
         if (inspect_read(path, &r->t, &r->why)) {
             r->ok = true;
             const int n = r->t.channels;
@@ -152,6 +153,7 @@ bool Inspect::sync() {
         } else {
             error_ = (comparing() ? name_a_ + ": " : std::string()) + a_.read->why;
             state_ = a_.data ? kReady : kFailed;
+            compared_ = true;  // (nothing more to wait for)
         }
         a_.read.reset();
     }
@@ -182,7 +184,7 @@ bool Inspect::sync() {
 // the largest, how many pixels differ in any channel.
 void Inspect::diff() {
     diff_ = std::make_shared<Diff>();
-    std::thread([d = diff_, a = a_.data, b = b_.data, na = name_a_, nb = name_b_] {
+    thread_start([d = diff_, a = a_.data, b = b_.data, na = name_a_, nb = name_b_] {
         if (a->w != b->w || a->h != b->h || a->channels != b->channels) {
             auto size = [](const TextureData& t) { return std::to_string(t.w) + " × " + std::to_string(t.h) + " × " + std::to_string(t.channels); };
             d->why = na + " is " + size(*a) + " and " + nb + " " + size(*b) + ": not compared";
@@ -386,14 +388,16 @@ int Inspect::first_shown() const {
     return show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : show_ == kThreshold && can_threshold() ? 3 : 0;
 }
 
+// The channel shown of a picture: the one chosen, where it has it (B may
+// have fewer than A), its only one, or -1 for the colour ones together.
+int Inspect::channel_of(const TextureData& t) const { return t.channels == 1 ? 0 : view_.channel < t.channels ? view_.channel : -1; }
+
 // One channel over its range; the colour ones as they are (scaled by the
 // exposure), or over the range on show; a difference over its own (0 to the
 // largest, or that each way).
 TextureView Inspect::view_of(int which) const {
     TextureView tv = view_;
-    const int first = first_shown();
-    const bool one = view_.channel >= 0 || shown_data(first == 3 ? 0 : first)->channels == 1;
-    const int ch0 = one ? std::max(0, view_.channel) : 0;
+    tv.channel = channel_of(*shown_data(which));
     const float* lo = which == 1 ? b_.lo : a_.lo;
     const float* hi = which == 1 ? b_.hi : a_.hi;
     if (which == 2) {
@@ -402,10 +406,10 @@ TextureView Inspect::view_of(int which) const {
         tv.auto_range = false;
         tv.lo = range_ == kShownRange ? shown_lo_ : show_ == kAbsolute ? 0 : -most;
         tv.hi = range_ == kShownRange ? shown_hi_ : most;
-    } else if (one) {
+    } else if (tv.channel >= 0) {
         tv.auto_range = false;
-        tv.lo = range_ == kShownRange ? shown_lo_ : lo[ch0];
-        tv.hi = range_ == kShownRange ? shown_hi_ : hi[ch0];
+        tv.lo = range_ == kShownRange ? shown_lo_ : lo[tv.channel];
+        tv.hi = range_ == kShownRange ? shown_hi_ : hi[tv.channel];
     } else {
         tv.auto_range = range_ == kDataRange;
         tv.lo = shown_lo_, tv.hi = shown_hi_;
@@ -443,15 +447,14 @@ std::function<void(std::vector<u8>*, int*, int*)> Inspect::whole() const {
         w = b.at + b.t->w, h = std::max(h, b.t->h);
         parts.push_back(std::move(b));
     }
-    const bool one = view_.channel >= 0 || parts[0].t->channels == 1;
-    return [parts = std::move(parts), diff = diff_, threshold = threshold_, one, w, h](std::vector<u8>* rgba, int* rw, int* rh) {
+    return [parts = std::move(parts), diff = diff_, threshold = threshold_, w, h](std::vector<u8>* rgba, int* rw, int* rh) {
         *rw = w, *rh = h;
         rgba->assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0);
         std::vector<u8> px;
         for (const Part& p : parts) {
             const int wide = p.to - p.from;
             if (wide <= 0) continue;
-            pixels_of(*p.t, p.view, !one && p.t->channels == 4, p.marked ? &diff->d : nullptr, threshold, p.from, 0, wide, p.t->h, 1, &px);
+            pixels_of(*p.t, p.view, p.view.channel < 0 && p.t->channels == 4, p.marked ? &diff->d : nullptr, threshold, p.from, 0, wide, p.t->h, 1, &px);
             for (int y = 0; y < p.t->h; ++y)
                 std::copy_n(px.data() + static_cast<size_t>(y) * static_cast<size_t>(wide) * 4, static_cast<size_t>(wide) * 4, rgba->data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(p.at)) * 4);
         }
@@ -496,8 +499,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         return step;
     };
     step_ = step_of(layers[nlayers - 1].scale);
-    const bool one = view_.channel >= 0 || first.channels == 1;
-    const int ch0 = one ? std::max(0, view_.channel) : 0, ch1 = one ? ch0 + 1 : std::min(3, first.channels);
+    const int shown = channel_of(first), ch0 = std::max(0, shown), ch1 = shown >= 0 ? shown + 1 : std::min(3, first.channels);
 
     // The range of what is on show (for `r`): every step'th pixel of it, the
     // channel shown (or the colour ones), no more than about a million.
@@ -532,7 +534,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         const Layer& L = layers[li];
         const TextureData& t = *shown_data(L.which == 3 ? 0 : L.which);
         const TextureView tv = view_of(L.which == 3 || L.which == 4 ? 0 : L.which);
-        const bool alpha = !one && t.channels == 4;
+        const bool alpha = tv.channel < 0 && t.channels == 4;
         const double lx = L.left, ly = L.top, ls = L.scale;
         const int step = step_of(ls), span = InspectTiles::kTile * step;
         const Span sp = shown_span(t, ls, lx, ly, L.clip);
@@ -575,7 +577,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         const u64 t0 = now_ns();
         if (threads > 1) {
             std::vector<std::thread> pool;
-            for (size_t i = 1; i < threads; ++i) pool.emplace_back(work, i, threads);
+            for (size_t i = 1; i < threads; ++i) pool.push_back(thread_start(work, i, threads));
             work(0, threads);
             for (std::thread& th : pool) th.join();
         } else {
@@ -667,19 +669,21 @@ std::string Inspect::under() const {
 
 std::string Inspect::status() const {
     if (!a_.data) return {};
-    const TextureData& t = *a_.data;
+    const int first = first_shown();
+    const TextureData& t = *shown_data(first == 3 ? 0 : first);
     static constexpr const char* kNames[4] = {"R", "G", "B", "A"};
-    const bool one = view_.channel >= 0 || t.channels == 1;
+    const int channel = channel_of(t);
+    const bool one = channel >= 0;
     std::string s;
     if (comparing()) {
         s = show_ == kB ? name_b_ : show_ == kAbsolute ? "|" + name_b_ + " − " + name_a_ + "|" : show_ == kSigned ? name_b_ + " − " + name_a_ : show_ == kSwipe ? name_a_ + " | " + name_b_ : show_ == kSide ? name_a_ + " ‖ " + name_b_ : show_ == kThreshold ? name_a_ + ", past " + num(threshold_) + " marked" : name_a_;
         s += "   ";
     }
-    s += view_.channel >= 0 ? kNames[view_.channel] : t.channels == 1 ? "grey" : "RGB";
+    s += t.channels == 1 ? "grey" : one ? kNames[channel] : "RGB";
     if (view_.exposure != 0) s += std::string("   exposure ") + (view_.exposure > 0 ? "+" : "") + num(view_.exposure);
     const bool diffs = (show_ == kAbsolute || show_ == kSigned) && shown_data(2);
     if (one || range_ == kShownRange || diffs) {
-        const int c = std::max(0, view_.channel);
+        const int c = std::max(0, channel);
         const float* lo = show_ == kB && b_.data ? b_.lo : a_.lo;
         const float* hi = show_ == kB && b_.data ? b_.hi : a_.hi;
         float l = lo[c], h = hi[c];

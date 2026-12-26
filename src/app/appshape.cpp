@@ -232,8 +232,8 @@ int App::crumbs_px(const Pane& p) const {
     if (!cfg_.breadcrumbs || !font_ || !p.doc || focus_mode_) return 0;
     const Doc& d = *p.doc;
     if (d.drawn_over() || d.marks || d.ed.path.empty()) return 0;
-    const int ch = font_->cell_h();
-    return ch + ch / 4;
+    const int ch = font_->cell_h(), bar = ch + ch / 4;
+    return studio_on() ? std::max(bar, pt(16)) : bar;  // (its words are in points: studio_crumbs)
 }
 
 namespace {

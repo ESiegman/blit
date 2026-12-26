@@ -297,6 +297,7 @@
 #include "appliterate.hpp"
 #include "linktab.hpp"
 #include "crashscan.hpp"
+#include "threadstart.hpp"
 #include "uipaint.hpp"
 #include "buildscan.hpp"
 #include "debugger.hpp"
@@ -353,7 +354,7 @@ std::stop_source App::cpp_job_telling(std::function<std::function<void(App&)>(st
     CppWork* w = cpp_.get();
     const u64 id = ++w->last;
     std::jthread& t = w->threads[id];
-    t = std::jthread([w, id, asked = user_asked_, job = std::move(job)](std::stop_token stop) {
+    t = jthread_start([w, id, asked = user_asked_, job = std::move(job)](std::stop_token stop) {
         const auto leave = [&](u64 of, std::function<void(App&)> then) {
             if (then && asked)  // (what the user asked for: so is what is said of it)
                 then = [then = std::move(then)](App& a) {
@@ -1298,6 +1299,7 @@ struct App::Lent final : AppCore {
     bool panel_narrowed() override { return app.panel_narrowed(); }
     bool git_switched_here() override { return app.git().switched_here(); }
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
+    void state_merge(std::string file, std::function<std::string(std::string_view)> with) override { app.state_merge(std::move(file), std::move(with)); }
     void state_run(std::function<void()> f) override { app.state_run(std::move(f)); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }

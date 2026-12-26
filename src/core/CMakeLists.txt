@@ -69,10 +69,12 @@ add_library(blit_core STATIC
   rtos.cpp
   rustname.cpp
   sizemap.cpp
+  snippet.cpp
   stackdepth.cpp
   streamplot.cpp
   structedit.cpp
   threads.cpp
+  threadstart.cpp
   treehost.cpp
   undo.cpp
   vcpkgstate.cpp

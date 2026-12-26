@@ -26,6 +26,65 @@ std::string_view unquote(std::string_view s) {
     return s;
 }
 
+// Past a cell in double quotes that starts at `at` ("" in it is one quote);
+// `at` itself if none starts there, or it is not closed.
+size_t past_quoted(std::string_view line, size_t at) {
+    if (at >= line.size() || line[at] != '"') return at;
+    for (size_t i = at + 1; i < line.size(); ++i) {
+        if (line[i] != '"') continue;
+        if (i + 1 >= line.size() || line[i + 1] != '"') return i + 1;
+        ++i;
+    }
+    return at;
+}
+
+// The first `delim` after the cell that starts at `at`; npos if it is the last.
+size_t cell_end(std::string_view line, size_t at, char delim) {
+    size_t q = at;
+    while (q < line.size() && line[q] == ' ') ++q;
+    const size_t past = past_quoted(line, q);
+    return line.find(delim, past > q ? past : at);
+}
+
+// A cell's words, for a column's name.
+std::string cell_name(std::string_view cell) {
+    std::string name(unquote(cell));
+    if (trim(cell).starts_with('"'))
+        for (size_t at = 0; (at = name.find("\"\"", at)) != std::string::npos; ++at) name.erase(at, 1);
+    return name;
+}
+
+// Whether a cell's commas can only be thousands' ("1,234", "12,345,678.9"),
+// or could not be ("1,5", "0,125").
+bool thousands(std::string_view s) {
+    if (s.starts_with('-') || s.starts_with('+')) s.remove_prefix(1);
+    const size_t dot = std::min(s.find('.'), s.size());
+    size_t digits = 0, groups = 0;
+    for (size_t i = 0; i < dot; ++i) {
+        if (s[i] == ',') {
+            if (groups ? digits != 3 : digits < 1 || digits > 3 || s[0] == '0') return false;
+            ++groups, digits = 0;
+        } else {
+            ++digits;
+        }
+    }
+    return groups > 0 && digits == 3;
+}
+
+// A number written with commas, where they are not what is between the cells.
+bool comma_number(std::string_view cell, bool decimal, double* out) {
+    std::string s(unquote(cell));
+    if (s.find(',') == std::string::npos) return false;
+    if (decimal) {
+        if (std::ranges::count(s, ',') != 1 || s.find('.') != std::string::npos) return false;
+        s[s.find(',')] = '.';
+    } else {
+        if (!thousands(s)) return false;
+        std::erase(s, ',');
+    }
+    return pipe_number(s, out);
+}
+
 std::vector<std::string_view> cells_of(std::string_view line, char delim) {
     std::vector<std::string_view> out;
     if (delim == ' ') {
@@ -33,13 +92,14 @@ std::vector<std::string_view> cells_of(std::string_view line, char delim) {
         while (i < line.size()) {
             while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) ++i;
             const size_t from = i;
+            i = past_quoted(line, i);
             while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r') ++i;
             if (i > from) out.push_back(line.substr(from, i - from));
         }
         return out;
     }
     for (size_t at = 0;;) {
-        const size_t e = line.find(delim, at);
+        const size_t e = cell_end(line, at, delim);
         out.push_back(line.substr(at, e == std::string_view::npos ? std::string_view::npos : e - at));
         if (e == std::string_view::npos) break;
         at = e + 1;
@@ -87,12 +147,21 @@ bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why, con
         return false;
     }
     // The delimiter most lines have (at least half of them), else spaces.
+    // (Of two that as many have, the comma last: it is in the numbers then, "1,5;2,5".)
     char delim = ' ';
     size_t best = 0;
-    for (const char d : {',', '\t', ';'}) {
-        const size_t n = static_cast<size_t>(std::ranges::count_if(lines, [d](std::string_view l) { return l.find(d) != std::string_view::npos; }));
+    for (const char d : {'\t', ';', ','}) {
+        const size_t n = static_cast<size_t>(std::ranges::count_if(lines, [d](std::string_view l) { return cell_end(l, 0, d) != std::string_view::npos; }));
         if (n > best && n * 2 >= lines.size()) best = n, delim = d;
     }
+    // Commas in the cells, then: decimal ones, unless every number apart by tabs has them where thousands go.
+    bool decimal = delim == ';';
+    if (delim == '\t')
+        for (const std::string_view l : lines) {
+            for (const std::string_view c : cells_of(l, delim))
+                if (double v = 0; comma_number(c, true, &v) && !thousands(unquote(c))) decimal = true;
+            if (decimal) break;
+        }
     const double nan = std::numeric_limits<double>::quiet_NaN();
     std::vector<std::string> header;
     std::unordered_map<std::string, size_t> keys;
@@ -112,7 +181,7 @@ bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why, con
         std::vector<std::pair<size_t, double>> got;
         for (size_t k = 0; k < cells.size(); ++k) {
             double v = 0;
-            if (pipe_number(cells[k], &v)) {
+            if (pipe_number(cells[k], &v) || (delim != ',' && comma_number(cells[k], decimal, &v))) {
                 const std::string name = k < header.size() && !header[k].empty() ? header[k] : "column " + std::to_string(k + 1);
                 got.emplace_back(column("#" + std::to_string(k), name), v);
                 continue;
@@ -129,7 +198,7 @@ bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why, con
         if (got.empty()) {
             if (out->rows.empty()) {  // (words before the numbers: the columns' names)
                 header.clear();
-                for (const std::string_view c : cells) header.emplace_back(unquote(c));
+                for (const std::string_view c : cells) header.push_back(cell_name(c));
             }
             continue;
         }

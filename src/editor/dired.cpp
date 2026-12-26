@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 
 #include "remote.hpp"
@@ -24,13 +25,13 @@ std::string trimmed(std::string line) {
     return line.erase(0, lead);
 }
 
-// The text's lines, a name each ("" for an empty one).
+// The text's lines as they are.
 std::vector<std::string> lines_of(const std::string& text) {
     std::vector<std::string> out;
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string::npos) nl = text.size();
-        out.push_back(trimmed(text.substr(at, nl - at)));
+        out.push_back(text.substr(at, nl - at));
         at = nl + 1;
     }
     return out;
@@ -70,7 +71,13 @@ std::string dired_text(const std::vector<FsEntry>& entries) {
 
 bool dired_plan(const std::vector<DirLine>& was, const std::string& now, std::vector<DirOp>* ops, std::string* why) {
     ops->clear();
-    const std::vector<std::string> lines = lines_of(now);
+    std::vector<std::string> lines = lines_of(now);
+    // (A line that is a listed entry's name to the letter is that entry, blanks
+    // at its ends and all; around what was typed, they are nothing.)
+    std::set<std::string, std::less<>> listed;
+    for (const DirLine& w : was) listed.insert(w.name);
+    for (std::string& l : lines)
+        if (!listed.contains(l)) l = trimmed(std::move(l));
     std::set<std::string> seen;
     for (const std::string& n : lines) {
         if (n.empty()) continue;
@@ -116,22 +123,23 @@ bool dired_plan(const std::vector<DirLine>& was, const std::string& now, std::ve
     // Renames in an order where each name is free when it is taken: one whose
     // new name is another's old one goes after that one (names that change
     // places are not done: there is no order for them).
+    // (A name is one entry's old one at most, and one's new one at most: each
+    // rename waits for one other, so each run of them is followed to its end.)
+    std::map<std::string, size_t> leaves;  // (an old name: the rename that frees it)
+    for (size_t i = 0; i < rename.size(); ++i) leaves.emplace(bare(rename[i].from), i);
     std::vector<DirOp> ordered;
     std::vector<bool> done(rename.size(), false);
-    for (size_t left = rename.size(); left > 0;) {
-        bool moved = false;
-        for (size_t i = 0; i < rename.size(); ++i) {
-            if (done[i]) continue;
-            bool waits = false;
-            for (size_t k = 0; k < rename.size(); ++k)
-                if (!done[k] && k != i && bare(rename[k].from) == bare(rename[i].to)) waits = true;
-            if (waits) continue;
-            ordered.push_back(rename[i]);
-            done[i] = true;
-            --left;
-            moved = true;
+    std::vector<size_t> run;
+    for (size_t i = 0; i < rename.size(); ++i) {
+        run.clear();
+        for (size_t at = i; !done[at];) {
+            if (run.size() > rename.size()) return *why = "names that change places are not done here: rename one to a name not in use first", false;
+            run.push_back(at);
+            const auto it = leaves.find(bare(rename[at].to));
+            if (it == leaves.end() || it->second == at) break;
+            at = it->second;
         }
-        if (!moved) return *why = "names that change places are not done here: rename one to a name not in use first", false;
+        for (size_t k = run.size(); k-- > 0;) ordered.push_back(rename[run[k]]), done[run[k]] = true;
     }
     *ops = std::move(trash);
     ops->insert(ops->end(), ordered.begin(), ordered.end());
@@ -145,7 +153,7 @@ void DirMarks::take(Editor* ed, const std::string& text) {
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string::npos) nl = text.size();
-        std::string name = trimmed(text.substr(at, nl - at));
+        std::string name = text.substr(at, nl - at);
         if (!name.empty()) marks_.push_back({std::move(name), at, false});
         at = nl + 1;
     }

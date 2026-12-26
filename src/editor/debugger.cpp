@@ -84,6 +84,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 #include "windowshost.hpp"
 #include "trust.hpp"
 #include "render.hpp"
@@ -1924,7 +1925,7 @@ void Debugger::debug_sanitized_look() {
     u.sanitized = -1;
     auto look = std::make_shared<State::SanitizedLook>();
     u.sanitized_look = look;
-    std::thread([look, dir = host_.default_workdir(), program = u.there(full_path(u.program))] {
+    thread_start([look, dir = host_.default_workdir(), program = u.there(full_path(u.program))] {
         const bool yes = sanitizer_in(dir, program);
         {
             std::lock_guard lock(look->mu);
@@ -3545,7 +3546,7 @@ bool Debugger::debug_mix_stopped(const json::Value& b) {
     auto job = std::make_shared<DebugSession::PyDump>();
     u.py_job = job;
     const std::string cmd = sh_path_with_installs() + "py-spy dump --json --nonblocking --pid " + std::to_string(u.mixed_pid) + " 2>&1";
-    std::thread([job, cmd, dir = host_.default_workdir()] {
+    thread_start([job, cmd, dir = host_.default_workdir()] {
         job->ran = fs_run(dir, cmd, &job->out, 15000);
         job->done = true;
         wake();
@@ -5370,7 +5371,7 @@ void Debugger::debug_fault_names(const std::vector<u64>& addrs) {
         job->done = true;
         return debug_fault_take();
     }
-    std::thread([job, elf = u.elf, addrs] {
+    thread_start([job, elf = u.elf, addrs] {
         std::string why;
         std::map<u64, SourceFrame> where;
         if (const std::shared_ptr<const AddrSource> src = elf_source(elf, &why))
@@ -10951,7 +10952,7 @@ void Debugger::debug_live_start(const BoardStreams& s) {
         p->regs = regs_spans(u.regs_want);
         p->jobs = u.live_jobs;
         LivePoller* raw = p.get();
-        p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
+        p->thread = jthread_start([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
         u.live_poller = std::move(p);
     }
     debug_live_refill();

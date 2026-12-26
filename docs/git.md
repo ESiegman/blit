@@ -914,7 +914,8 @@ branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
 to this branch's working set (on or off)" (`\bWn`) shows only those files
 and the folders that hold them (every file, on a branch nothing was
 visited on yet), and "Git: Forget this branch's working
-set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
+set" (`\bWf`) starts it again. Two blits open on one repository keep the
+visits of both. `blit.opt.git.working_set = false` keeps
 none.
 
 ## blit's own configuration

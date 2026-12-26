@@ -2,9 +2,15 @@
 // semver's order, GitHub's answers read, a channel's newest, the versions
 // skipped, the kept blit's note. The swaps themselves are run by
 // tests/drive/update.py.
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
+#include "process.hpp"
+#include "scratch.hpp"
 #include "updatekeep.hpp"
 
 using namespace blit;
@@ -43,6 +49,24 @@ int main() {
     KeptBlit k;
     check("the note read back", kept_read(kept_text({"1.0.0", "/a b/x=y.app", "1.1.0"}), &k) && k.version == "1.0.0" && k.of == "/a b/x=y.app" && k.now == "1.1.0");
     check("half a note: none", !kept_read("version=1.0.0\n", &k) && !kept_read("", &k));
+
+    check("a bundle", bundle_of("/Applications/blit.app/Contents/Resources/") == "/Applications/blit.app" && bundle_of("/A/my blit 2.app/Contents/MacOS/") == "/A/my blit 2.app");
+    check("one in another's, or in a folder named like one: its own", bundle_of("/Users/x/old.app/blit.app/Contents/Resources/") == "/Users/x/old.app/blit.app" && bundle_of("/A/Host.app/Contents/Helpers/blit.app/Contents/Resources/") == "/A/Host.app/Contents/Helpers/blit.app");
+    check("no bundle", bundle_of("/Users/x/dev.app/blit/build/").empty() && bundle_of("/usr/local/bin/").empty() && bundle_of("/x/.app/Contents/").empty() && bundle_of("").empty());
+    {  // (another program's app where blit's was to be: left as it is)
+        std::string name = scratch_name("blit-updatekeep-XXXXXX");
+        if (::mkdtemp(name.data())) {
+            const std::string app = name + "/other.app";
+            const std::string kept = "mkdir -p '" + app + "/Contents/MacOS' && : >'" + app + "/Contents/MacOS/other'";
+            check("an app made", std::system(kept.c_str()) == 0);
+            ProcessSpec spec;
+            spec.argv = update_install_argv(app, name + "/none.zip", "", {});
+            spec.err = Stdio::kPipe;
+            std::string out, err;
+            check("not replaced, and why", process_run(std::move(spec), &out, 10000, {}, {}, &err) != 0 && err.find("not blit's own app") != std::string::npos && ::access((app + "/Contents/MacOS/other").c_str(), F_OK) == 0);
+            std::filesystem::remove_all(name);
+        }
+    }
 
     std::printf("%s\n", failed ? "failed" : "ok");
     return failed ? 1 : 0;

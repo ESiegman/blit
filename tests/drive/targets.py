@@ -12,6 +12,8 @@ import shutil
 CMAKE = "cmake_minimum_required(VERSION 3.20)\nproject(app LANGUAGES CXX)\nadd_executable(app main.cpp)\n"
 STM = '#include "stm32h7xx.h"\n// Nucleo-H743ZI\nint main(void) { for (;;) {} }\n'
 XDC = "set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]\ncreate_clock -period 10.00 -name sys_clk [get_ports clk]\n"
+ARTY = ("set_property PACKAGE_PIN H5 [get_ports {led[0]}]\nset_property PACKAGE_PIN E3 [get_ports clk]\n"
+        "set_property PACKAGE_PIN A8 [get_ports {sw[0]}]\n")
 SV = "module top(input logic clk, output logic led);\n  always_ff @(posedge clk) led <= ~led;\nendmodule\n"
 HIP = "#include <hip/hip_runtime.h>\n__global__ void saxpy(float a, const float* x, float* y) { y[0] += a * x[0]; }\n"
 
@@ -294,3 +296,276 @@ def test_the_inspectors_program(t):
     t.check("a Mach-O program's function", got[:1] + [l.split(" at ")[0] for l in got[1:]], ["In the program", "section | __TEXT,__text"])
     t.check("one that is not in it", [l[:9] for l in said("prog", "not_built")], ["In the pr", "Not in it"])
     t.check("a program that cannot be read: said", [l[:34] for l in said("bad", "start")], ["In the program", "Whether it is in it is not known: "])
+
+
+def test_a_program_named_by_a_variable(t):
+    # add_executable(${PROJECT_NAME} ...): the program, and the folder it is built in.
+    d = t.path("var")
+    t.write("var/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo LANGUAGES CXX)\nadd_executable(${PROJECT_NAME} main.cpp)\n")
+    t.write("var/main.cpp", "int main() {}\n")
+    t.write("var/build/CMakeCache.txt", "CMAKE_BUILD_TYPE:STRING=Release\n")
+    t.write("var/build-new/CMakeCache.txt", "CMAKE_BUILD_TYPE:STRING=Debug\n")
+    t.write("var/build-new/demo", "built", 0o755)
+    mine = [l[2:].split(" | ") for l in scan(t, d) if l[2:].startswith("demo |")]
+    t.check("the program's name, and where it was built", [f for f in sum(mine, []) if f.startswith(("program:", "folder:"))], ["program: demo", "folder: build-new/"])
+
+
+def test_the_fpgas_top(t):
+    # The module whose ports the constraints name, not the first found.
+    d = t.path("tops")
+    t.write("tops/a_blink.sv", "module a_blink(input logic clk, output logic q);\nendmodule\n")
+    t.write("tops/z_board.sv", "module z_board(input logic clk, input logic [1:0] sw, output logic [1:0] led);\n  a_blink u(.clk(clk), .q(led[0]));\nendmodule\n")
+    t.write("tops/Arty-A7-35-Master.xdc", ARTY)
+    mine = [l[2:].split(" | ") for l in scan(t, d) if "Arty" in l]
+    t.check("the design's top", [f for f in sum(mine, []) if f.startswith("top:")], ["top: z_board \u00b7 3 pins placed"])
+
+
+def test_rocm_elsewhere(t):
+    # ROCm where ROCM_PATH says, with no hipcc on the PATH.
+    d = t.path("gpu2")
+    t.write("gpu2/saxpy.hip", HIP)
+    os.makedirs(t.path("rocm/lib/cmake"))
+    out = t.once("workdir:%s;frame;buildsettle;frame;targets" % d, size="1400x900", env={"ROCM_PATH": t.path("rocm")})
+    t.check("found", [f for l in out if l[2:].startswith("HIP kernels") for f in l.split(" | ") if f.startswith("device:")], ["device: ROCm on this machine"])
+
+
+def test_a_remote_projects_target(t):
+    # A project on another machine: that machine is its target, not this one.
+    t.write("there/proj/main.c", "int main(void) { return 0; }\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    b = t.blit(size="1400x900")
+    b("workdir:ssh://fake/proj;frame;settle;buildsettle;frame")
+    t.check("its card", [l[2:].split(" | ")[:2] for l in b("targets") if l.startswith("* ")], [["proj", "fake"]])
+    said = [l for l in b("frame;studiodump") if l.startswith("task: ")]
+    t.check("the toolbar's chooser", [f for f in said[-1].split(" | ") if f.startswith("target:")] if said else said, ["target: fake"])
+
+
+def many(t):
+    """A blit with a project of a target of each kind, more than its short window shows."""
+    t.write("many/CMakeLists.txt", CMAKE)
+    t.write("many/main.cpp", "int main() {}\n")
+    t.write("many/fw/blink.c", STM)
+    t.write("many/hdl/top.sv", SV)
+    t.write("many/hdl/basys3.xdc", XDC)
+    t.write("many/gpu/saxpy.hip", HIP)
+    t.init("blit.opt.editor.modal = false\n")
+    b = t.blit(size="1200x560")
+    b("workdir:%s;frame;buildsettle;frame;command:Show Targets;frame" % t.path("many"))
+    return b
+
+
+def test_cards_scroll(t):
+    b = many(t)
+    t.check("the last card is below", b.last("targets:at:HIP kernels"), "none on show")
+    at = b.last("targets:at:app")
+    b("mouse:%s;wheel:-60;frame" % at)
+    t.check("the wheel brings it on show", b.last("targets:at:HIP kernels") != "none on show", True)
+    t.check("the first is above then", b.last("targets:at:app"), "none on show")
+    b("wheel:60;frame")
+    t.check("and back", b.last("targets:at:app"), at)
+
+
+def test_cards_follow_the_keys(t):
+    b = many(t)
+    cards = names(b("targets"))
+    last = cards.index("HIP kernels")
+    b("click:%s;frame" % b.last("targets:at:app"))  # (the keyboard in the list)
+    b(";".join(["key:j"] * last) + ";frame")
+    t.check("the card the keys move to is on show", b.last("targets:at:HIP kernels") != "none on show", True)
+    b(";".join(["key:k"] * last) + ";frame")
+    t.check("and the first again", b.last("targets:at:app") != "none on show", True)
+
+
+def inspecting(t, folder, file, *flags, **kw):
+    """A blit with a folder's file in front and the Inspector open, the fake language server behind it."""
+    t.init('blit.opt.lsp.servers.fake = { command = { "%s"%s }, languages = { "c", "cpp", "hip" }, roots = { "main.c" } }\n'
+           "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+           % (os.path.join(os.path.dirname(t.binary), "blit_fakelsp"), "".join(', "%s"' % f for f in flags)))
+    b = t.blit(t.path(folder, file), size=kw.pop("size", "1500x1000"), **kw)
+    b("workdir:%s;frame;buildsettle;ready;lspsettle;command:Show or hide the Inspector;frame" % t.path(folder))
+    return b
+
+
+def rows(b, *leads):
+    return [l for l in b("frame;lspsettle;settle;frame;targets:inspector") if l.startswith(leads)]
+
+
+def test_inspector_word_being_typed(t):
+    # The word at the cursor as it is now, not as it was when the cursor came to it.
+    t.grammar("c")
+    t.write("w/main.c", "int body(int a) {\n    return a;\n}\n")
+    b = inspecting(t, "w", "main.c", "--functions")
+    b("click:@0,8;frame;wait:500")
+    t.check("the word at the cursor", rows(b, "body"), ["body"])
+    b("text:guard;frame;wait:500")
+    t.check("typed on: the word it is now", rows(b, "body"), ["bodyguard"])
+
+
+CLANG = """#!/bin/sh
+echo run >> "%s"
+cat <<'END'
+*** Dumping AST Record Layout
+         0 | struct Body
+         0 |   int x
+         4 |   int y
+           | [sizeof=8, dsize=8, align=4,
+           |  nvsize=8, nvalign=4]
+END
+"""
+
+
+def test_inspector_layouts(t):
+    # A HIP source's records have a layout too; and Clang is run once the
+    # typing stops, not at each letter.
+    t.grammar("cuda")
+    log = t.path("clang.log")
+    t.write("bin/clang++", CLANG % log, 0o755)
+    t.write("lay/main.c", "\n")
+    t.write("lay/k.hip", "struct Body { int x; int y; };\nint z;\n")
+    b = inspecting(t, "lay", "k.hip", "--structs", env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    b("click:@0,8;frame;wait:600")
+    t.check("a .hip file's struct", rows(b, "size"), ["size | 8 bytes \u00b7 align 4"])
+
+    def runs():
+        with open(log) as f:
+            return len(f.read().split())
+    b("click:@0,11;frame;wait:600;settle")
+    was = runs()
+    b(";".join("text:%s;frame;settle;frame;settle" % c for c in "xyz"))
+    b("wait:600;frame;settle")
+    t.check("a name typed: run once at most", runs() - was <= 1, True)
+
+
+def test_inspector_links(t):
+    # The place a name is defined: a server counts its column in UTF-16
+    # units, past letters outside ASCII.
+    t.grammar("c")
+    t.write("lk/main.c", "/* \u00e9\u00e9\u00e9\u00e9 */ int body(int a);\n\n\nint main(void) { return body(1); }\n")
+    b = inspecting(t, "lk", "main.c", "--functions")
+    b("click:@3,26;frame;wait:500;lspsettle;frame;settle;frame")
+    b("click:%s;frame" % b.last("targets:at:defined"))
+    b("text:X;command:Save;settle")
+    with open(t.path("lk/main.c")) as f:
+        said = f.readline().rstrip()
+    t.check("the name's first letter", said, "/* \u00e9\u00e9\u00e9\u00e9 */ int Xbody(int a);")
+
+
+def test_inspector_rows_under_the_heading(t):
+    # A row scrolled half under the heading takes a click only where it is seen.
+    t.grammar("c")
+    t.write("hd/main.c", "int body(int a);\n\n\nint main(void) { return body(1); }\n")
+    b = inspecting(t, "hd", "main.c", "--functions", size="1500x420")
+    b("click:@3,26;frame;wait:500;lspsettle;frame;settle;frame;release")
+    at = b.last("targets:at:defined")
+    t.check("the row is on show", at != "none on show", True)
+    b("mouse:%s;frame" % at)
+    seen = []
+    while at != "none on show" and len(seen) < 400:
+        seen.append(int(at.split(",")[1]))
+        b("wheel:-0.05;frame")
+        at = b.last("targets:at:defined")
+    t.check("scrolled away in the end", at, "none on show")
+    t.check("never on the heading (to 72)", [y for y in seen if y < 72], [])
+
+
+def test_inspector_imports_with_no_git(t):
+    # A project not in git: its imports read again when a file is saved.
+    t.grammar("python")
+    t.write("py/a.py", "X = 1\n\nprint(X)\n")
+    t.write("py/b.py", "Y = 1\n")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    b = t.blit(t.path("py/a.py"), size="1500x1000")
+    b("workdir:%s;frame;command:Show or hide the Inspector;frame;settle" % t.path("py"))
+    t.check("none yet", rows(b, "imports ("), [])
+    b("click:@1,0;text:import b;command:Save;settle;frame")
+    t.check("read again once saved", rows(b, "imports ("), ["imports (1)"])
+
+
+def test_inspector_after_configuring(t):
+    # The compile commands: read when they appear, and again when they change.
+    t.grammar("c")
+    t.write("cc/main.c", "int main(void) {\n    return 0;\n}\n")
+    b = inspecting(t, "cc", "main.c", "--functions")
+    b("click:@0,5;frame;wait:500")
+    t.check("none yet", rows(b, "standard"), [])
+    line = '[{"directory": "%s", "command": "cc -std=%s -O2 -c main.c", "file": "%s"}]%s'
+    t.write("cc/build/compile_commands.json", line % (t.path("cc"), "c11", t.path("cc/main.c"), ""))
+    b("click:@1,5;frame")
+    t.check("written by a configure", rows(b, "standard"), ["standard | c11"])
+    t.write("cc/build/compile_commands.json", line % (t.path("cc"), "c23", t.path("cc/main.c"), "\n"))
+    b("click:@0,5;frame")
+    t.check("written again", rows(b, "standard"), ["standard | c23"])
+
+
+def test_inspector_notes_inside(t):
+    # The notes in a function, as "Show the TODOs" reads them: in a comment, a word of its own.
+    t.grammar("c")
+    t.write("td/main.c", 'int body(int kHACKED) {\n    const char* s = "TODO: no";\n    // FIXME: yes\n    return kHACKED + (s != 0);\n}\n')
+    b = inspecting(t, "td", "main.c", "--functions")
+    b("click:@0,5;frame;wait:500")
+    t.check("the comment's alone", [l for l in rows(b, "") if "line " in l and ("FIXME" in l or "HACK" in l or "TODO" in l)], ["FIXME: yes | line 3"])
+
+
+def test_inspector_pins(t):
+    # A constraint file's own pins, named as on the board it is for.
+    t.write("xd/Arty-A7-35-Master.xdc", ARTY)
+    t.write("xd/basys3.xdc", "set_property PACKAGE_PIN U16 [get_ports blue]\n")
+
+    def said(file, line):
+        out = t.once("workdir:%s;frame;buildsettle;command:Show or hide the Inspector;click:@%d,30;frame;settle;frame;targets:inspector"
+                     % (t.path("xd"), line), t.path("xd", file), size="1500x900")
+        out = out[out.index("Pin"):]
+        return out[:out.index("Target")]
+
+    t.check("an Arty's LED, and its file's pins", said("Arty-A7-35-Master.xdc", 0),
+            ["Pin", "led[0]", "package | H5", "board | led[0] \u00b7 user LED", "Pins in this file", "clk", "led[0]", "sw[0]"])
+    t.check("the second file: its own, a Basys 3's LED", said("basys3.xdc", 0),
+            ["Pin", "blue", "package | U16", "board | led[0] \u00b7 user LED", "Pins in this file", "blue"])
+
+
+REMARKS = """--- !Passed
+Pass:            inline
+Name:            Inlined
+DebugLoc:        { File: main.c, Line: 4, Column: 12 }
+Function:        main
+Args:
+  - String:          ''''
+  - Callee:          body
+  - String:          ''' inlined into '''
+  - Caller:          main
+  - String:          ''''
+...
+--- !Missed
+Pass:            inline
+Name:            NoDefinition
+DebugLoc:        { File: main.c, Line: 5, Column: 12 }
+Function:        main
+Args:
+  - Callee:          other
+  - String:          ' will not be inlined into '
+  - Caller:          main
+  - String:          ' because its definition is unavailable'
+...
+--- !Analysis
+Pass:            prologepilog
+Name:            StackSize
+DebugLoc:        { File: main.c, Line: 1, Column: 0 }
+Function:        body
+Args:
+  - NumStackBytes:   '48'
+  - String:          ' stack bytes in function'
+...
+"""
+
+
+def test_inspector_remarks(t):
+    # What the optimiser did with a function: the remarks of it and of the calls to it.
+    t.grammar("c")
+    t.write("rm/main.c", "int body(int a) { return a; }\nint other(int a);\nint main(void) {\n    return body(1) +\n           other(2);\n}\n")
+    t.write("rm/build/main.opt.yaml", REMARKS)
+    b = inspecting(t, "rm", "main.c", "--functions", size="2200x1000")  # (room beside the Problems it opens)
+    b("remarksread:%s;buildwait;settle;frame;open:%s;frame" % (t.path("rm/build"), t.path("rm/main.c")))
+    b("click:@0,5;frame;wait:500")
+    t.check("a function whose call was inlined", rows(b, "own frame", "calls to it"), ["own frame | 48 bytes", "calls to it | 1 inlined"])
+    b("click:@1,5;frame;wait:500")
+    t.check("one whose call was not", rows(b, "own frame", "calls to it"), ["calls to it | 0 inlined \u00b7 1 not"])

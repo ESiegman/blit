@@ -33,6 +33,7 @@
 #include "packetlink.hpp"
 #include "packetrun.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "trust.hpp"
 #include "vfs.hpp"
 #include "wake.hpp"
@@ -530,7 +531,7 @@ void PacketsFeature::pump() {
     if (!u.run && !waiting) {
         u.ticking = false;
     } else if (!u.ticking.exchange(true)) {
-        u.ticker = std::jthread([&on = u.ticking](std::stop_token stop) {
+        u.ticker = jthread_start([&on = u.ticking](std::stop_token stop) {
             while (!stop.stop_requested() && on) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 post_wake(Wake::kPackets);

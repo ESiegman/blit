@@ -22,6 +22,7 @@
 #include "remote.hpp"
 #include "rtt.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 
@@ -84,7 +85,7 @@ void KconfigFeature::open() {
         return status_.notify("Cannot start idf.py confserver: " + why, 1);
     }
     KcUi* raw = &ui;
-    ui.reader = std::jthread([raw](std::stop_token stop) {
+    ui.reader = jthread_start([raw](std::stop_token stop) {
         LineCut lines;
         const auto say = [raw](std::string_view text) {  // (mu)
             raw->said.append(text);

@@ -9,6 +9,7 @@
 // on a screen where nothing moves is never. So while a window is made, a
 // thread asks the compositor for an answer every 20 ms, which ends that wait.
 #include "windowmake.hpp"
+#include "threadstart.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -42,7 +43,7 @@ public:
         roundtrip_ = reinterpret_cast<int (*)(void*, void*)>(dlsym(lib_, "wl_display_roundtrip_queue"));
         end_queue_ = reinterpret_cast<void (*)(void*)>(dlsym(lib_, "wl_event_queue_destroy"));
         if (!make_queue_ || !roundtrip_ || !end_queue_) return;
-        thread_.emplace([this](const std::stop_token& stop) { run(stop); });
+        thread_ = jthread_start([this](const std::stop_token& stop) { run(stop); });
     }
     ~Nudge() {
         thread_.reset();  // (told to stop, and waited for)

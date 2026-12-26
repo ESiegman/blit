@@ -19,6 +19,7 @@
 
 #include "missing.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 
 extern char** environ;
 
@@ -87,7 +88,7 @@ u64 Jobs::start(JobSpec spec, bool now) {
 #endif
     ++running_;
     if (held_ && !now) j->held = std::move(spec);
-    else j->thread = std::jthread([this, j, s = std::move(spec)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
+    else j->thread = jthread_start([this, j, s = std::move(spec)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
     jobs_.push_back(std::move(job));
     return j->id;
 }
@@ -111,7 +112,7 @@ void Jobs::release() {
             else push(std::move(e));
             continue;
         }
-        j->thread = std::jthread([this, j, s = std::move(*j->held)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
+        j->thread = jthread_start([this, j, s = std::move(*j->held)](std::stop_token st) mutable { run(j, std::move(s), std::move(st)); });
         j->held.reset();
     }
 }

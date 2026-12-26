@@ -625,6 +625,13 @@ void App::focus_towards(Edge edge) {
     }
 }
 
+bool App::tab_held(const Pane& p, u64* doc, bool* moving) const {
+    if (!drag_ || drag_->kind != kDragTab || drag_->pane != p.id) return false;
+    if (doc) *doc = drag_->doc;
+    if (moving) *moving = drag_->moving;
+    return true;
+}
+
 bool App::divider_held() const { return drag_ && drag_->kind == kDragDivider; }
 
 SplitNode* App::divider_under(int px, int py) {
@@ -640,7 +647,7 @@ bool App::splits_key(const SDL_KeyboardEvent& k) {
         drag_->kind = kDragNone;
         drag_->moving = drag_->away = false;
         drag_->over = 0;
-        for (const std::unique_ptr<Pane>& p : panes_) p->bar->drop = -1, p->bar->pressed = p->bar->dragging = false;
+        for (const std::unique_ptr<Pane>& p : panes_) p->bar->drop = -1;
         dirty_ = true;
         return true;
     }

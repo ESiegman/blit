@@ -119,6 +119,14 @@ int main() {
     }(), "small");
     check("counted once", std::to_string(w.nodes[0].files), "3");  // (small, link, big or hard)
     check("the big one in all", w.nodes[0].size >= 256 * 1024 && w.nodes[0].size < 2 * 256 * 1024 ? "yes" : std::to_string(w.nodes[0].size), "yes");
+    {
+        const std::string at = dir + "-link";
+        check("a link to it made", ::symlink(dir.c_str(), at.c_str()) == 0 ? "yes" : "no", "yes");
+        DiskTree l;
+        check("a folder asked for through a link: walked", disk_scan(at, go.get_token(), &l, &why) ? "yes" : why, "yes");
+        check("as large as it is", std::to_string(l.nodes[0].size), std::to_string(w.nodes[0].size));
+        ::unlink(at.c_str());
+    }
     std::stop_source stopped;
     stopped.request_stop();
     check("stopped", disk_scan(dir, stopped.get_token(), &w, &why) ? "walked" : why, "stopped");

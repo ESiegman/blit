@@ -62,6 +62,7 @@
 #include "serialtab.hpp"
 #include "rtt.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -287,7 +288,7 @@ struct RttServer {
             for (const int fd : {rproc.in, rproc.out, rproc.err})
                 if (fd >= 0) ::close(fd);
             if (!ended) {  // (reaped on a thread of its own: it may be slow to end)
-                std::thread([c = conn, id = rproc.id] {
+                thread_start([c = conn, id = rproc.id] {
                     c->end(id, 0, 1000);
                 }).detach();
             }
@@ -461,7 +462,7 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
             if (news) wake();
         };
         d->link = std::make_unique<Loopback>(std::move(o), std::move(e));
-        d->ticker = std::jthread([raw](std::stop_token stop) {
+        d->ticker = jthread_start([raw](std::stop_token stop) {
             while (!stop.stop_requested()) {
                 raw->tick();
                 SDL_Delay(raw->close() ? 3 : 50);
@@ -751,7 +752,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
         if (!srv->conn) return status_.notify("Cannot start " + tool + " on " + hop_label(host) + ": " + remote_error(root), 1);
         if (!srv->conn->spawn({"/bin/sh", "-c", sh}, there, {}, &srv->rproc, &why)) return status_.notify("Cannot start " + tool + " on " + hop_label(host) + ": " + why, 1);
         RttServer* raw = srv.get();
-        srv->reader = std::jthread([raw](std::stop_token stop) {
+        srv->reader = jthread_start([raw](std::stop_token stop) {
             char buf[4096];
             bool out = true, err = true;
             while (!stop.stop_requested() && (out || err)) {
@@ -786,7 +787,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
     srv->proc = spawn_piped({"/bin/sh", "-c", sh}, root, false, false, true, &why);
     if (srv->proc.pid < 0) return status_.notify("Cannot start " + tool + ": " + why, 1);
     RttServer* raw = srv.get();
-    srv->reader = std::jthread([raw](std::stop_token stop) {
+    srv->reader = jthread_start([raw](std::stop_token stop) {
         char buf[4096];
         while (!stop.stop_requested()) {
             pollfd p{raw->proc.err, POLLIN, 0};
@@ -967,7 +968,7 @@ void RttFeature::sync() {
                 p.sysview = name == "SysView";  // (the target starts it itself here: SEGGER_SYSVIEW_Start())
                 u64 doc = 0;
                 for (const auto& [d, t] : terms_.term_links())
-                    if (t->is(c->name, p.kind, p.channel)) doc = d->id, t->rename(p.name), t->push_back();
+                    if (t->is(c->name, p.kind, p.channel)) doc = d->id, t->retarget(p), t->rename(p.name), t->push_back();
                 if (!doc) {
                     LinkSpec spec;
                     spec.board = c->name;

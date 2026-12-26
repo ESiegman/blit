@@ -56,45 +56,6 @@ bool vim_takes_ctrl(SDL_Keycode key, bool insert) {
 
 namespace {
 
-// What makes a comment of a line in a language (Neovim's 'commentstring'
-// for it), for gc. Nothing for a language without comments, or one not known.
-void comment_marks(const std::string& lang, std::string* left, std::string* right) {
-    static const struct {
-        const char* left;
-        const char* right;
-        const char* langs;  // names between spaces
-    } table[] = {
-        {"// ", "", " c cpp cuda hip rust go zig java kotlin swift c_sharp javascript typescript tsx json5 scss php glsl hlsl wgsl slang metal "
-                    "systemverilog verilog veryl scala devicetree "},
-        {"# ", "", " python ruby bash toml yaml cmake make graphql tcl kconfig "},
-        {"-- ", "", " lua sql "},
-        {"<!-- ", " -->", " html xml markdown vue svelte astro dtd "},
-        {"/* ", " */", " css linkerscript asm "},  // (GNU as reads /* */ on every machine, and so does the C preprocessor before it)
-        {"% ", "", " matlab "},
-        {"\" ", "", " vim "},
-        {"; ", "", " query "},
-    };
-    left->clear();
-    right->clear();
-    if (lang.empty()) return;
-    const std::string name = " " + lang + " ";
-    for (const auto& t : table)
-        if (std::strstr(t.langs, name.c_str())) {
-            *left = t.left;
-            *right = t.right;
-            return;
-        }
-}
-
-// The comment markers a grammar's `comment` gives: "/* %s */" both ends,
-// as Vim's 'commentstring' writes them; "//" only what starts one.
-void comment_from(std::string_view given, std::string* left, std::string* right) {
-    const size_t at = given.find("%s");
-    *left = given.substr(0, at);
-    *right = at == std::string_view::npos ? std::string() : std::string(given.substr(at + 2));
-    if (at == std::string_view::npos && !left->ends_with(' ')) *left += ' ';
-}
-
 // How a language's lines indent, beside its comment markers: the first
 // column of its structure (what opens a level and what closes one), for
 // Enter, o and a closer typed. None for a language not known, or prose:
@@ -314,15 +275,11 @@ void VimFeature::language() {
         u.comment_path = d.ed.path;
         u.comment_lang = d.lang;
         u.comment_cell = cell_lang;
-        // (The settings' comment for the language first; for an alias, what
-        // the language whose grammar it uses has, where it has none.)
         const std::string lang = docs_.code_language();
         const std::vector<GrammarSource> list = grammar_list(workspace_.config().grammars);
-        const GrammarSource* g = find_grammar(list, lang);
         const std::string parser = grammar_parser(list, lang);
-        if (g && !g->comment.empty()) comment_from(g->comment, &vim().comment_left, &vim().comment_right);
-        else comment_marks(lang, &vim().comment_left, &vim().comment_right);
-        if (vim().comment_left.empty() && parser != lang) comment_marks(parser, &vim().comment_left, &vim().comment_right);
+        CommentMarks marks = comment_marks(workspace_.config().grammars, lang);
+        vim().comment_left = std::move(marks.left), vim().comment_right = std::move(marks.right);
         vim().indent_rules = indent_rules(lang);
         if (!vim().indent_rules) vim().indent_rules = indent_rules(parser);
         vim().code = &code_style(lang);

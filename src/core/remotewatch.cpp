@@ -16,6 +16,7 @@
 #include "fnv.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -208,7 +209,7 @@ RemoteWatch::RemoteWatch() : impl_(std::make_unique<Impl>()) {
             if (!dirs.empty() || (flags & blit_wire::kChangedAll)) m.tell();
         });
     });
-    impl_->th = std::jthread([m = impl_.get()](std::stop_token st) { m->run(st); });
+    impl_->th = jthread_start([m = impl_.get()](std::stop_token st) { m->run(st); });
 }
 
 RemoteWatch::~RemoteWatch() {

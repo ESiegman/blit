@@ -160,10 +160,10 @@ void ArchiveFeature::extract_go(const std::shared_ptr<const Archive>& a, const s
                 n += ok;
             }
         }
-        return [this, dir, ok, n, why, kept = leave.size()] {
+        return [this, dir, ok, n, why, out = archive_left_out(*a, inner), kept = leave.size()] {
             status_.unnotify("Extracting to " + dir + "\xE2\x80\xA6");
             if (!ok) return status_.notify("Could not extract to " + dir, 2, why);
-            status_.notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (kept ? " (" + std::to_string(kept) + " there already kept)" : ""));
+            status_.notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (kept ? " (" + std::to_string(kept) + " there already kept)" : "") + (out.empty() ? "" : "; " + out), out.empty() ? 0 : 1);
             panels_.panel_refresh();
         };
     });

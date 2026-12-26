@@ -464,6 +464,7 @@ private:
         bool ok = true;
         bool linewise = false;
         bool inclusive = false;
+        bool line_end = false;     // $ and g_: on an empty line they end at its end, not before its start (exclusive_trim)
         bool keep_column = false;  // an up or down move: the column wanted stays as it was
         bool jump = false;         // a long way: where it started is worth going back to (<C-o>)
     };
@@ -516,6 +517,10 @@ private:
     // as a line number from 1 (0: before the first). False: none there;
     // *error then says if it was one that could not be found.
     bool ex_address(Editor& ed, const std::string& line, size_t* at, u64 here, i64* out, std::string* error);
+    // The range a command line starts with at line[*at] ("%", "2,5", "/a/;+3"),
+    // as its first and last line; with none (false), the cursor's line twice.
+    // *error says so if an address in it could not be found.
+    bool ex_range(Editor& ed, const std::string& line, size_t* at, u64* line0, u64* line1, std::string* error);
     // What is typed as a search, by 'ignorecase' and 'smartcase'.
     Pattern typed_pattern(std::string_view typed, bool smart = true) const;
     std::string visual_area_atoms(const Editor& ed, std::string_view typed) const;
@@ -600,6 +605,7 @@ private:
     u64 insert_from_ = 0;
     bool insert_plain_ = true;  // nothing but typing so far: the text can be repeated for a count
     u8 insert_once_ = 0;        // <C-o>: one Normal command, then back (2: just asked for, 1: the command is under way)
+    Mode once_mode_ = kInsert;  // the mode <C-o> goes back to (Insert or Replace)
     bool once_eol_ = false;     // <C-o> was pressed with the cursor after the end of line once_line_
     u64 once_line_ = 0;
     std::string insert_prefix_; // o and O with a count: what starts each further line

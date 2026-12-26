@@ -25,10 +25,6 @@ struct TabBar {
     int hover = -1;      // the tab the mouse is over (the number of tabs: the "+"); -1: none
     u64 drawn = 0;       // what the cells were made from (see tabs_layout)
     float tones[8][4] = {};  // (the bar's Popup::tones: each machine's colour behind its tabs' icons, from 1)
-    // A press on a tab, which becomes a drag once the mouse has moved.
-    bool pressed = false, dragging = false;
-    u64 held = 0;       // the document being held
-    float press_x = 0;
 
     // The line numbers.
     TextBox gutter;

@@ -17,6 +17,7 @@
 #include "paths.hpp"
 #include "process.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -263,7 +264,7 @@ std::shared_ptr<const AbiReport> abi_check(const AbiChecker& c, const AbiSide& w
     const std::string dumps[] = {folder.path + "/was.dump", folder.path + "/now.dump"};
     std::string words[2];
     {
-        std::jthread other([&] { run(c.dump(was.path, dumps[0]), &words[0]); });
+        std::jthread other = jthread_start([&] { run(c.dump(was.path, dumps[0]), &words[0]); });
         run(c.dump(now.path, dumps[1]), &words[1]);
     }
     if (stop.stop_requested()) return *why = "stopped", nullptr;

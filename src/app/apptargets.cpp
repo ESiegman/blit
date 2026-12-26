@@ -34,10 +34,12 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -65,6 +67,7 @@
 #include "appstack.hpp"
 #include "apphdl.hpp"
 #include "apphls.hpp"
+#include "hdlindex.hpp"
 #include "hlsschedule.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
@@ -84,9 +87,12 @@
 #include "vcs.hpp"
 #include "isa.hpp"
 #include "look.hpp"
+#include "libraries.hpp"
 #include "lsp.hpp"
 #include "pins.hpp"
 #include "profile.hpp"
+#include "profnames.hpp"
+#include "project.hpp"
 #include "pyimports.hpp"
 #include "remarks.hpp"
 #include "svd.hpp"
@@ -94,11 +100,14 @@
 #include "remote.hpp"
 #include "stackdepth.hpp"
 #include "tests.hpp"
+#include "todos.hpp"
 #include "uipaint.hpp"
 #include "usb.hpp"
 #include "utf8.hpp"
 
 namespace blit {
+
+std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
 
 namespace {
 
@@ -132,6 +141,7 @@ struct LabTarget {
     std::string host;       // another machine's name
     // An FPGA's pins: each port's package pin (from the constraints).
     std::map<std::string, std::string> pins;
+    const FpgaBoard* board = nullptr;  // (the one its constraints are for, where they say it)
     // An HDL target's constraints file, and a GPU target's kernels.
     std::vector<std::string> names;
     // Whether what it needs is on this machine (or one connected): the
@@ -147,29 +157,12 @@ constexpr const char* kThisMachine = "this Mac";
 constexpr const char* kThisMachine = "this machine";
 #endif
 
-// The Basys 3's pins as Digilent's master constraints name them: what each
-// package pin is wired to on the board.
-const std::map<std::string, std::string>& basys3_pins() {
-    static const std::map<std::string, std::string> m = [] {
-        std::map<std::string, std::string> p = {
-            {"W5", "CLK100MHZ \xC2\xB7 100 MHz oscillator"},
-            {"U18", "btnC \xC2\xB7 centre push button"}, {"T18", "btnU \xC2\xB7 up push button"}, {"W19", "btnL \xC2\xB7 left push button"},
-            {"T17", "btnR \xC2\xB7 right push button"}, {"U17", "btnD \xC2\xB7 down push button"},
-            {"B18", "RsRx \xC2\xB7 USB-UART, to the FPGA"}, {"A18", "RsTx \xC2\xB7 USB-UART, from the FPGA"},
-            {"W7", "seg[0] \xC2\xB7 7-segment CA"}, {"W6", "seg[1] \xC2\xB7 7-segment CB"}, {"U8", "seg[2] \xC2\xB7 7-segment CC"},
-            {"V8", "seg[3] \xC2\xB7 7-segment CD"}, {"U5", "seg[4] \xC2\xB7 7-segment CE"}, {"V5", "seg[5] \xC2\xB7 7-segment CF"},
-            {"U7", "seg[6] \xC2\xB7 7-segment CG"}, {"V7", "dp \xC2\xB7 7-segment point"},
-            {"U2", "an[0] \xC2\xB7 digit 0 anode"}, {"U4", "an[1] \xC2\xB7 digit 1 anode"}, {"V4", "an[2] \xC2\xB7 digit 2 anode"}, {"W4", "an[3] \xC2\xB7 digit 3 anode"},
-        };
-        const char* sw[] = {"V17", "V16", "W16", "W17", "W15", "V15", "W14", "W13", "V2", "T3", "T2", "R3", "W2", "U1", "T1", "R2"};
-        const char* led[] = {"U16", "E19", "U19", "V19", "W18", "U15", "U14", "V14", "V13", "V3", "W3", "U3", "P3", "N3", "P1", "L1"};
-        for (int i = 0; i < 16; ++i) {
-            p[sw[i]] = "sw[" + std::to_string(i) + "] \xC2\xB7 slide switch";
-            p[led[i]] = "led[" + std::to_string(i) + "] \xC2\xB7 user LED";
-        }
-        return p;
-    }();
-    return m;
+// A board's short name for what a package pin is wired to ("led[0]"), "" for none.
+std::string pin_name(const FpgaBoard* board, const std::string& pin) {
+    if (!board) return {};
+    const auto& names = fpga_pin_names(*board);
+    const auto it = names.find(pin);
+    return it == names.end() ? std::string() : it->second.substr(0, it->second.find(" \xC2\xB7"));
 }
 
 // An STM32H7's peripherals: base address and bus (RM0433); and a GPIO
@@ -452,9 +445,8 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             LabTarget t;
             t.kind = LabTarget::kHost;
             std::smatch m;
-            std::string project = root.filename().string(), exe;
-            if (std::regex_search(cm, m, std::regex(R"(project\s*\(\s*([A-Za-z0-9_\-]+))"))) project = m[1];
-            if (std::regex_search(cm, m, std::regex(R"(add_executable\s*\(\s*([A-Za-z0-9_\-]+))"))) exe = m[1];
+            std::string project = root.filename().string();
+            const std::string exe = cmake_program(cm, &project);
             t.name = project;
             std::string langs = "C++";
             if (std::regex_search(cm, m, std::regex(R"(LANGUAGES\s+([A-Z ]+)\))"))) {
@@ -597,14 +589,12 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         if (ext(f) != ".xdc") continue;
         LabTarget t;
         t.kind = LabTarget::kFpga;
-        const std::string stem = str_lower(f.stem().string());
-        std::string part;
-        if (stem.find("basys") != std::string::npos) t.name = "Basys 3", part = "xc7a35tcpg236-1";
-        else if (stem.find("arty") != std::string::npos) t.name = "Arty A7", part = "xc7a35ticsg324-1L";
-        else if (stem.find("nexys") != std::string::npos) t.name = "Nexys A7", part = "xc7a100tcsg324-1";
-        else t.name = f.stem().string();
-        t.sub = "Artix-7" + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 Vivado";
         const std::string xdc = read_head(f, 1 << 18);
+        t.board = fpga_board_in(f.stem().string(), xdc);
+        const std::string part = t.board ? t.board->part : "";
+        t.name = t.board ? t.board->name : f.stem().string();
+        if (const size_t size = t.name.rfind('-'); t.board && size != std::string::npos) t.name.resize(size);  // ("Arty A7-35T": the constraints are the same for each size)
+        t.sub = std::string(t.board && t.board->zynq ? "Zynq-7000" : "Artix-7") + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 Vivado";
         for (const PinSetting& s : pins_read(f.string(), xdc))
             if (s.prop == "pin") t.pins[s.name] = s.value;
         std::string clocks;
@@ -615,17 +605,26 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         }
         // The design's top: the module (not a test bench's) whose ports the constraints name.
         std::string top, top_file;
+        std::set<std::string> ports;
+        for (const auto& [port, _] : t.pins) ports.insert(port.substr(0, port.find('[')));
+        std::vector<std::pair<std::string, std::string>> naming;  // (the sources that have one of those names)
         int sources = 0;
         for (const fs::path& h : files) {
             const std::string e = ext(h);
-            if (e != ".sv" && e != ".v" && e != ".vhd") continue;
+            if (stop.stop_requested()) return out;
+            if (e != ".sv" && e != ".v" && e != ".vhd" && e != ".vhdl") continue;
             ++sources;
             const std::string name = h.filename().string();
             if (name.find("_tb") != std::string::npos || name.starts_with("tb_") || h.parent_path().filename() == "tb") continue;
+            std::string text = read_head(h, 1 << 16);
+            const std::string low = e.starts_with(".vh") ? str_lower(text) : std::string();
+            if (std::ranges::any_of(ports, [&](const std::string& p) { return low.empty() ? text.find(p) != std::string::npos : low.find(str_lower(p)) != std::string::npos; })) naming.emplace_back(h.string(), text);
+            static const std::regex kUnit(R"(\b(?:module|entity)\s+(\w+))", std::regex::icase);
             std::smatch m;
-            const std::string text = read_head(h, 1 << 16);
-            if (top.empty() && std::regex_search(text, m, std::regex(R"(\bmodule\s+(\w+))"))) top = m[1], top_file = h.string();
+            if (top.empty() && std::regex_search(text, m, kUnit)) top = m[1], top_file = h.string();  // (the first of all, where the constraints name none's ports)
         }
+        const HdlIndex design = hdl_index(naming);
+        if (const HdlModule* most = hdl_module_with_ports(design, ports)) top = most->name, top_file = most->at.file;
         t.file = top_file.empty() ? f.string() : top_file;
         t.names = {f.string()};
         t.facts.push_back({"top", (top.empty() ? std::string("\xE2\x80\x94") : top) + " \xC2\xB7 " + std::to_string(t.pins.size()) + " pins placed"});
@@ -658,7 +657,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         }
         if (hip + cuda > 0) {
             t.name = hip ? "HIP kernels" : "CUDA kernels";
-            const bool rocm = hip ? fs::exists("/opt/rocm") || program_here("hipcc") : program_here("nvcc");
+            const bool rocm = hip ? !rocm_root("").empty() || program_here("hipcc") : program_here("nvcc");
             std::string there;  // (a machine connected that has it)
             if (!rocm)
                 for (const std::string& h : hosts)
@@ -864,6 +863,7 @@ struct ILine {
     Tint ta = kTText, tb = kTText, tc = kTMuted;
     bool bold = false;
     u64 line = 0, col = 0;  // (kLink, kItem: where in d to go, from 1)
+    bool utf16 = false;     // (col as a language server that counts UTF-16 units gave it)
     // (kCode, kKvCode: its code's colours as the editor has them, each run's end in bytes; none: one colour.)
     std::vector<std::pair<u32, std::array<float, 4>>> runs = {};
     // (kBar: each stretch's start and end, as shares of the record, and what
@@ -881,8 +881,47 @@ struct BinSym {
 struct BinTable {
     std::string path, machine, why;
     std::vector<BinSym> syms;
-    std::unordered_map<std::string, std::vector<u32>> by_last;  // the last part of each one's name (last_name): which they are
+    std::unordered_map<std::string, std::vector<u32>> by_last;  // the last part of each one's name (symbol_last_name): which they are
 };
+
+// The compiler's remarks by what the Inspector looks for in them: which are
+// of each function (its name's last part), in each file (its name without
+// its folder), and of a call to each function that was or was not inlined;
+// and each one's problem's code, "pass/name".
+struct RemarkIndex {
+    std::unordered_map<std::string, std::vector<u32>> function, file, callee;
+    std::set<std::string> codes;
+    static const std::vector<u32>& of(const std::unordered_map<std::string, std::vector<u32>>& by, const std::string& name) {
+        static const std::vector<u32> none;
+        const auto it = by.find(name);
+        return it == by.end() ? none : it->second;
+    }
+};
+RemarkIndex remarks_index(const std::vector<std::pair<std::string, Remark>>& all) {
+    RemarkIndex ix;
+    std::unordered_map<std::string, std::string> last;  // (many remarks are of one function)
+    auto last_of = [&](const std::string& name) -> const std::string& {
+        const auto [it, fresh] = last.try_emplace(name);
+        if (fresh) it->second = symbol_last_name(name);
+        return it->second;
+    };
+    for (u32 k = 0; k < all.size(); ++k) {
+        const Remark& r = all[k].second;
+        if (!r.function.empty()) ix.function[last_of(r.function)].push_back(k);
+        if (!r.file.empty()) ix.file[std::string(path_base(r.file))].push_back(k);
+        ix.codes.insert(r.pass + "/" + r.name);
+        // ("'Body::step(double)' inlined into 'main' ...", "'step()' will not be inlined into ...";
+        // some of Clang's versions write no quotes.)
+        const std::string_view said = r.message;
+        const size_t into = r.pass == "inline" ? said.find("inlined into") : std::string_view::npos;
+        if (into == std::string_view::npos) continue;
+        std::string_view name = said.substr(0, into);
+        if (name.starts_with('\'')) name = name.substr(1, name.find('\'', 1) - 1);
+        else name = name.substr(0, std::min(name.find(" will not be "), name.find(" not ")));
+        ix.callee[last_of(std::string(str_trim(name)))].push_back(k);
+    }
+    return ix;
+}
 
 }  // namespace
 
@@ -895,7 +934,7 @@ struct App::LabFound {
 
 struct App::LabUi {
     bool looking = false;  // (a folder is being looked through)
-    std::string root = "\x01";  // the folder the targets were looked for in
+    std::string root = "\x01";  // the folder the targets were looked for in (another machine's too, though it is not looked through)
     bool scanning = false, scanned = false;
     LabSeen seen;          // what else the folder has
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
@@ -918,10 +957,18 @@ struct App::LabUi {
         int x0, y0, x1, y1;
         size_t card;
         std::string command;  // "" the card itself; "\x01" its menu; "\x02" the Inspector's hide
+        std::string says;     // (the tests': the words drawn there)
     };
     std::vector<Spot> spots;
+    // One of a list that scrolls, cut to the rows on show (`top` to
+    // `bottom`): what is scrolled under a heading takes no click there.
+    void spot(Spot s, int top, int bottom) {
+        s.y0 = std::max(s.y0, top), s.y1 = std::min(s.y1, bottom);
+        if (s.y0 < s.y1) spots.push_back(std::move(s));
+    }
     int hover = -1;
-    int scroll = 0;
+    int scroll = 0, content = 0, room = 0;  // (the cards: scrolled by, their height, the room for them, px)
+    bool reveal = false;                    // (the card picked is to be brought into view)
     // The Inspector.
     bool inspector = false;
     u64 insp_key = 0;
@@ -936,6 +983,11 @@ struct App::LabUi {
     u64 insp_key_shown = ~0ull;  // (the Inspector's text: scrolled by, its height, the room for it, px)
     std::string layout_key, layout_why;
     bool layout_busy = false;
+    // (The one to ask for next: not before layout_due, a while after the
+    // last edit, so that typing does not run Clang at each letter.)
+    std::string layout_want;
+    u64 layout_due = 0, layout_doc = 0, layout_rev = 0;
+    bool layout_waits() const { return inspector && !layout_busy && !layout_want.empty() && layout_want != layout_key; }
     std::vector<RecordLayout> layouts;
     u64 hover_gen = 0;
     // The Inspector's other sections' (App::inspector_symbol_more): what
@@ -958,16 +1010,26 @@ struct App::LabUi {
     bool svd_busy = false;
     std::shared_ptr<const Svd> svd;
     App::CompileFacts ctx;
+    std::string ctx_db;  // (the compile_commands.json it is from, "" none there, and when that was written)
+    i64 ctx_time = 0;
     std::string bin_path;
     i64 bin_time = 0;
     bool bin_busy = false;
     std::shared_ptr<const BinTable> bin;
     std::string deps_root;
-    u64 deps_git = ~0ull, deps_ns = 0;
+    u64 deps_git = ~0ull, deps_ns = 0;  // (deps_ns 0: to be read again)
+    u64 deps_doc = 0, deps_rev = 0;     // (the file in front as last seen on disk: saved since, its imports are read again)
     bool deps_busy = false;
     std::shared_ptr<const std::vector<ArchDep>> deps;
     std::string eco_path, eco_title;
+    // (The constraint file in front, read as it stands: its pins, and the board it is for.)
+    u64 xdc_doc = 0, xdc_rev = ~0ull;
+    const FpgaBoard* xdc_board = nullptr;
+    std::map<std::string, std::string> xdc_pins;
     std::vector<std::pair<std::string, std::string>> eco_rows;
+    // (The optimiser's remarks, as last loaded: App::remarks_kept_, indexed once.)
+    std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks;
+    RemarkIndex remark_index;
     // What happens: a build's end, the debugger's stop.
     u64 ev_overs = 0;
     bool ev_stopped = false, by_stop = false;
@@ -1030,7 +1092,7 @@ void App::lab_follow() {
             if (rc->board.set)
                 for (size_t i = 0; i < u.targets.size(); ++i)
                     if (kind_of(u.targets[i].kind).needs & kNeedMcu) {
-                        u.sel = i, ++u.gen, dirty_ = true;
+                        u.sel = i, u.reveal = true, ++u.gen, dirty_ = true;
                         break;
                     }
         }
@@ -1040,11 +1102,10 @@ void App::lab_follow() {
     const std::string* root = panel_root();
     const bool unnamed = pane_ && pane_->doc && pane_->doc->ed.path.empty();
     std::string want = root ? *root : pane_ && pane_->doc && !unnamed ? default_workdir() : unnamed && u.root != "\x01" ? u.root : std::string();
-    if (is_remote(want)) want.clear();
     if (want != u.root) {
         const bool same = u.root == "\x01";
         u.root = want;
-        if (!same) u.sel = 0, u.targets.clear(), u.scanned = false, u.built_at = 0, u.built_failed = false, u.failed_errors = 0;  // (another folder: nothing known of it yet, nor built)
+        if (!same) u.sel = 0, u.scroll = 0, u.targets.clear(), u.scanned = false, u.built_at = 0, u.built_failed = false, u.failed_errors = 0;  // (another folder: nothing known of it yet, nor built)
         ++u.gen;
         u.scanning = true;
         if (!u.looking) lab_look();  // (else once that one is done: lab_looked)
@@ -1071,7 +1132,7 @@ void App::lab_look() {
     cpp_job([root = u.root, hosts = std::move(hosts)](const std::stop_token& stop) -> std::function<void(App&)> {
         const auto found = std::make_shared<LabFound>();
         found->root = root;
-        if (!root.empty()) found->targets = lab_scan(root, &found->seen, hosts, stop);
+        if (!root.empty() && !is_remote(root)) found->targets = lab_scan(root, &found->seen, hosts, stop);
         return [found](App& app) { app.lab_looked(*found); };
     });
 }
@@ -1096,7 +1157,8 @@ void App::lab_looked(LabFound& found) {
         std::string dir = u.root;
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
         t.name = u.root.empty() ? std::string("No project") : dir.substr(dir.find_last_of('/') + 1);
-        t.sub = kThisMachine;
+        std::string host, there;
+        t.sub = split_remote(u.root, &host, &there) ? host : std::string(kThisMachine);
         u.targets.insert(u.targets.begin(), std::move(t));
     }
     // The machines it runs on: those named in the settings, and those connected.
@@ -1185,9 +1247,14 @@ int App::lab_wait_ms() {
     if (!lab_) return -1;
     const LabUi& u = *lab_;
     int ms = -1;
+    if (u.layout_waits()) {
+        const u64 now = now_ns();
+        ms = now >= u.layout_due ? 0 : static_cast<int>((u.layout_due - now) / 1'000'000) + 1;
+    }
     if (lab_can_ask()) {
         const u64 due = u.word_ns + 350'000'000ull, now = now_ns();
-        ms = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
+        const int m = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
+        if (ms < 0 || m < ms) ms = m;
     }
     if (lab_watch_usb() && !u.usb_busy && on_screen()) {  // (not while the window cannot be seen: looked at again as it can)
         const u64 due = u.usb_ns + 5'000'000'000ull, now = now_ns();
@@ -1207,6 +1274,10 @@ void App::lab_tick() {
         cpp_job([](const std::stop_token&) -> std::function<void(App&)> {
             return [found = usb_list()](App& app) mutable { app.lab_usb(std::move(found)); };
         });
+    }
+    if (u.layout_waits() && now >= u.layout_due) {  // (a layout is due: asked for as the lines are made)
+        ++u.hover_gen;
+        dirty_ = true;
     }
     // The symbol at the cursor: the language servers asked about it once it
     // has rested there (on a channel of their own: the mouse's hover and F12
@@ -1275,7 +1346,7 @@ size_t App::lab_selected() const { return lab_ ? lab_->sel : 0; }
 
 void App::lab_select(size_t i) {
     lab_ensure();
-    if (i < lab_->targets.size()) lab_->sel = i;
+    if (i < lab_->targets.size()) lab_->sel = i, lab_->reveal = true;
     ++lab_->gen;
     dirty_ = true;
 }
@@ -1328,11 +1399,20 @@ std::string App::lab_dump() {
 std::string App::inspector_dump() {
     if (!lab_ || !lab_->inspector) return "no Inspector\n";
     frame();
-    settle_until([&] { return !lab_->bin_busy && !lab_->svd_busy && !lab_->layout_busy; }, 20'000);
+    settle_until([&] { return !lab_->bin_busy && !lab_->svd_busy && !lab_->layout_busy && !lab_->layout_waits() && !lab_->deps_busy; }, 20'000);
     frame();
     std::string out;
     for (const ILine& l : lab_->lines) out += l.a + (l.a.empty() || l.b.empty() ? "" : " | ") + l.b + "\n";
     return out;
+}
+
+std::string App::lab_spot(std::string_view says) {
+    frame();
+    if (lab_)
+        for (const LabUi::Spot& s : lab_->spots)
+            if (!s.says.empty() && std::string_view(s.says).starts_with(says))
+                return std::to_string(static_cast<int>(static_cast<float>(s.x0 + s.x1) / 2 / density_)) + "," + std::to_string(static_cast<int>(static_cast<float>(s.y0 + s.y1) / 2 / density_));
+    return "none on show";
 }
 
 // ---------------------------------------------------------------- what the project has
@@ -1509,27 +1589,25 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
     card[3] = 1;
     const std::vector<BuildGroup>& groups = builds().build_groups();
     (void)groups;
-    // A heading: how many, and how many boards are plugged in.
-    {
-        int boards = 0, plugged = 0;
-        for (const LabTarget& t : u.targets)
-            if (on_usb(t.kind)) ++boards, plugged += probe_for(u.usb, t.kind) != nullptr;
-        std::string head = std::to_string(u.targets.size()) + (u.targets.size() == 1 ? " target" : " targets");
-        if (boards) head += " \xC2\xB7 " + std::to_string(plugged) + " of " + std::to_string(boards) + (boards == 1 ? " board connected" : " boards connected");
-        ui.text(cx + pt(2), y + pt(6), pt(20), head, 11.5f, c.muted);
-    }
-    // The picked card kept in view.
-    int at = y + pt(32) - u.scroll;
+    // What each card says, and so how tall it is.
+    enum Lamp { kGood, kLook, kBad, kOff, kBusy };
+    struct Fact {
+        std::string k, v;
+        Tint in;
+    };
+    struct Card {
+        Lamp lamp = kOff;
+        std::string state;
+        std::vector<Fact> facts;
+        std::vector<LabAction> acts;
+        size_t shown = 0;  // (its first facts, all of them on the card picked)
+        int h = 0;
+    };
+    const int fh = pt(19), top = pt(12), head = pt(36), bh = pt(26);
+    std::vector<Card> cards(u.targets.size());
     for (size_t ti = 0; ti < u.targets.size(); ++ti) {
         const LabTarget& t = u.targets[ti];
-        const bool picked = ti == u.sel;
-        enum Lamp { kGood, kLook, kBad, kOff, kBusy } lamp = kOff;
-        std::string state;
-        struct Fact {
-            std::string k, v;
-            Tint in;
-        };
-        std::vector<Fact> facts;
+        auto& [lamp, state, facts, acts, shown, card_h] = cards[ti];
         auto fact = [&](std::string k, std::string v, Tint in = kTText) { facts.push_back({std::move(k), std::move(v), in}); };
         const UsbDevice* probe = probe_for(u.usb, t.kind);
         switch (t.kind) {
@@ -1584,11 +1662,38 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
             }
             case LabTarget::kAdd: break;
         }
+        shown = ti == u.sel ? facts.size() : std::min<size_t>(facts.size(), 2);
+        acts = card_actions(u.targets, u.usb, ti);
+        card_h = top + head + pt(6) + static_cast<int>(shown) * fh + pt(10) + bh + pt(12);
+    }
+    // Scrolled by the wheel when they are taller than the room; the card
+    // picked by a key, or elsewhere, brought into view.
+    const int first = pt(32);
+    u.room = h;
+    u.content = first + (focused ? pt(30) : 0);
+    for (size_t ti = 0; ti < cards.size(); ++ti) {
+        if (ti == u.sel && std::exchange(u.reveal, false)) {
+            const int from = u.content - (focused ? pt(30) : 0), to = from + cards[ti].h + pt(10);
+            u.scroll = std::max(0, std::min(std::max(u.scroll, to - h), ti == 0 ? 0 : from - pt(10)));
+        }
+        u.content += cards[ti].h + pt(10);
+    }
+    u.scroll = std::clamp(u.scroll, 0, std::max(0, u.content - u.room));
+    // A heading: how many, and how many boards are plugged in.
+    {
+        int boards = 0, plugged = 0;
+        for (const LabTarget& t : u.targets)
+            if (on_usb(t.kind)) ++boards, plugged += probe_for(u.usb, t.kind) != nullptr;
+        std::string many = std::to_string(u.targets.size()) + (u.targets.size() == 1 ? " target" : " targets");
+        if (boards) many += " \xC2\xB7 " + std::to_string(plugged) + " of " + std::to_string(boards) + (boards == 1 ? " board connected" : " boards connected");
+        ui.text(cx + pt(2), y + pt(6) - u.scroll, pt(20), many, 11.5f, c.muted);
+    }
+    int at = y + first - u.scroll;
+    for (size_t ti = 0; ti < u.targets.size(); ++ti) {
+        const LabTarget& t = u.targets[ti];
+        const bool picked = ti == u.sel;
+        const auto& [lamp, state, facts, acts, shown, card_h] = cards[ti];
         const float* lamp_ink = lamp == kGood ? c.green : lamp == kBad ? c.red : lamp == kLook || lamp == kBusy ? c.amber : c.faint;
-        const size_t shown = picked ? facts.size() : std::min<size_t>(facts.size(), 2);
-        const std::vector<LabAction> acts = card_actions(u.targets, u.usb, ti);
-        const int fh = pt(19), top = pt(12), head = pt(36), bh = pt(26);
-        const int card_h = top + head + pt(6) + static_cast<int>(shown) * fh + pt(10) + bh + pt(12);
         if (at + card_h > y && at < y + h) {
             const int line = picked ? std::max(1, pt(1.5f)) : std::max(1, pt(1));
             ui.frame(cx, at, cwid, card_h, picked ? (focused ? c.accent : c.faint) : c.line, card, static_cast<float>(pt(3)), line);
@@ -1640,7 +1745,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                     ui.frame(bx, by, bw, bh, c.line, hot ? c.hover : card, static_cast<float>(pt(6)), std::max(1, pt(1)));
                     ui.text_mid(bx + bw / 2, by, bh, a.label, 11.5f, c.text, false);
                 }
-                u.spots.push_back({bx, by, bx + bw, by + bh, ti, a.command});
+                u.spot({bx, by, bx + bw, by + bh, ti, a.command, a.label}, y, y + h);
                 bx += bw + pt(6);
             }
             {
@@ -1648,9 +1753,9 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 const int si = static_cast<int>(u.spots.size());
                 if (u.hover == si) ui.rect(mx, by, bh, bh, c.hover, static_cast<float>(pt(6)));
                 ui.icon(UiIcon::kMore, mx + (bh - pt(15)) / 2, by + (bh - pt(15)) / 2, pt(15), c.muted);
-                u.spots.push_back({mx, by, mx + bh, by + bh, ti, "\x01"});
+                u.spot({mx, by, mx + bh, by + bh, ti, "\x01", {}}, y, y + h);
             }
-            u.spots.push_back({cx, at, cx + cwid, at + card_h, ti, ""});
+            u.spot({cx, at, cx + cwid, at + card_h, ti, "", t.name}, y, y + h);
         }
         at += card_h + pt(10);
     }
@@ -1681,6 +1786,13 @@ bool App::lab_targets_click(int px, int py, int clicks) {
     return false;
 }
 
+void App::lab_targets_wheel(float dy) {
+    lab_ensure();
+    LabUi& u = *lab_;
+    u.scroll = std::clamp(u.scroll - static_cast<int>(std::lround(dy * static_cast<float>(pt(19)) * 3)), 0, std::max(0, u.content - u.room));
+    dirty_ = true;
+}
+
 bool App::lab_targets_key(const SDL_KeyboardEvent& k) {
     lab_ensure();
     LabUi& u = *lab_;
@@ -1689,6 +1801,7 @@ bool App::lab_targets_key(const SDL_KeyboardEvent& k) {
     const size_t n = u.targets.size();
     auto moved = [&] {
         ++u.gen;
+        u.reveal = true;
         dirty_ = true;
         return true;
     };
@@ -1765,50 +1878,8 @@ int App::right_px() { return chrome_here() ? rstrip_px() + inspector_px() : 0; }
 
 namespace {
 
-// A function's name as a profiler, a symbol table or a remark writes it,
-// without its parameters and template arguments ("Body::step(double) const"
-// is "Body::step"); and its last part ("step").
-std::string qualified_name(std::string_view q) {
-    std::string out;
-    int angle = 0;
-    for (size_t i = 0; i < q.size(); ++i) {
-        const char ch = q[i];
-        if (ch == '(' && angle == 0 && !(out.ends_with("operator") || out.ends_with("operator("))) break;
-        if (ch == '<' && !out.ends_with("operator")) {
-            ++angle;
-            continue;
-        }
-        if (ch == '>' && angle > 0) {
-            --angle;
-            continue;
-        }
-        if (angle == 0) out += ch;
-    }
-    while (!out.empty() && out.back() == ' ') out.pop_back();
-    if (const size_t sp = out.rfind(' '); sp != std::string::npos && out.find("operator") == std::string::npos) out.erase(0, sp + 1);  // ("int main": a return type)
-    return out;
-}
-// Its last part, in any language: "Body::step", "crate::body::step::h0123456789abcdef"
-// (Rust's hash), "main.(*Body).step" (Go's), "orbits.Body.step" (Java's,
-// Python's), "Body#step" (Ruby's), "__body_MOD_step" (Fortran's), "step.cold"
-// (GCC's clones) are each "step".
-std::string last_name(std::string_view q) {
-    std::string s = qualified_name(q);
-    if (s.find('.') != std::string::npos) {  // (seldom: a regular expression for each of a program's 100,000 symbols takes a second)
-        static const std::regex clone(R"((\.(cold|part|constprop|isra|lto_priv|clone|localalias)(\.\d+)*)+$)");
-        s = std::regex_replace(s, clone, "");
-    }
-    if (const size_t h = s.rfind("::h"); h != std::string::npos && s.size() - h == 19 && s.find_first_not_of("0123456789abcdef", h + 3) == std::string::npos) s.resize(h);
-    if (const size_t m = s.find("_MOD_"); m != std::string::npos) s = s.substr(m + 5);
-    size_t after = 0;
-    for (const char* sep : {"::", ".", "#", ":", "/", "$", "'"})
-        if (const size_t at = s.rfind(sep); at != std::string::npos && at + std::strlen(sep) < s.size()) after = std::max(after, at + std::strlen(sep));
-    s = s.substr(after);
-    while (!s.empty() && (s.back() == ')' || s.back() == '*')) s.pop_back();  // ("main.(*Body)": the receiver's)
-    return s;
-}
 // Whether it is `word` (looked for first: of thousands of names, few have it).
-bool last_is(std::string_view q, const std::string& word) { return q.find(word) != std::string_view::npos && last_name(q) == word; }
+bool last_is(std::string_view q, const std::string& word) { return q.find(word) != std::string_view::npos && symbol_last_name(q) == word; }
 // A server's kind for a declaration that its hover gives only as code:
 // pyright's "(function) def step", TypeScript's "(method) Body.step" or
 // "function step", gopls's "func step", rust-analyzer's "pub fn step".
@@ -2079,7 +2150,7 @@ void ecosystem_facts(const std::string& path, const std::string& root, std::stri
         if (has("package.json")) {
             std::string ts;
             const bool typed = fs_read(dir + "/tsconfig.json", &ts, 1u << 20);
-            *title = typed ? "npm Â· TypeScript" : "npm";
+            *title = typed ? "npm \xC2\xB7 TypeScript" : "npm";
             add("package", first(text, R"x("name"\s*:\s*"([^"]+)")x"));
             add("modules", first(text, R"x("type"\s*:\s*"([^"]+)")x"));
             add("node", first(text, R"x("node"\s*:\s*"([^"]+)")x"));
@@ -2113,7 +2184,7 @@ void ecosystem_facts(const std::string& path, const std::string& root, std::stri
         }
         for (const FsEntry& fe : fs_list(dir))
             if (!fe.dir && fe.name.ends_with(".csproj") && fs_read(dir + "/" + fe.name, &text, 1u << 20)) {
-                *title = ".NET Â· " + fe.name;
+                *title = ".NET \xC2\xB7 " + fe.name;
                 add("framework", first(text, R"x(<TargetFrameworks?>([^<]+)<)x"));
                 add("C#", first(text, R"x(<LangVersion>([^<]+)<)x"));
                 add("nullable", first(text, R"x(<Nullable>([^<]+)<)x"));
@@ -2289,18 +2360,18 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         while (w0 > 0 && ed.cursor() - w0 < 120 && ed.buf.read(w0 - 1, &ch, 1) == 1 && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_')) --w0;
         while (w1 < ed.buf.size() && w1 - ed.cursor() < 120 && ed.buf.read(w1, &ch, 1) == 1 && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_')) ++w1;
     }
-    if (d.id != u.word_doc || (w1 > w0 ? w0 : ~0ull) != u.word_off) {
+    if (std::string word = w1 > w0 ? ed.buf.text(w0, w1 - w0) : std::string(); d.id != u.word_doc || (w1 > w0 ? w0 : ~0ull) != u.word_off || word != u.word) {
         u.word_doc = d.id;
         u.word_off = w1 > w0 ? w0 : ~0ull;
         u.word_ns = now_ns();
         u.asked_off = ~0ull;
-        u.word = w1 > w0 ? ed.buf.text(w0, w1 - w0) : std::string();
+        u.word = std::move(word);
         if (u.insp.offset != ~0ull) u.insp = {}, ++u.hover_gen;
     }
     const u64 line = src->cur_line;
     u64 key = kFnvStart;
     auto mixk = [&](u64 v) { key = fnv1a_step(key, v); };
-    for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git().gen(),
+    for (u64 v : {d.id, ed.revision(), u64{ed.modified()}, line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git().gen(),
                   build_counts_.prob_gen, lsp_->diagnostics_generation()})
         mixk(v);
     // (What the other sections are made from: the profile, the stack depths, the
@@ -2316,6 +2387,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         u.insp_key = key;
         std::vector<ILine>& L = u.lines;
         L.clear();
+        const std::string layout_wanted = std::exchange(u.layout_want, {});  // (what it was for the lines before)
         const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
         const std::string e = str_lower(fs::path(path).extension().string());
         auto heading = [&](const std::string& title, const std::string& right = {}) { L.push_back({ILine::kHead, title, {}, right, {}}); };
@@ -2356,18 +2428,24 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         if (e == ".xdc") {
             static const std::regex kPackagePin(R"(PACKAGE_PIN\s+(\w+))"), kIoStandard(R"(IOSTANDARD\s+(\w+))"),
                 kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
+            if (u.xdc_doc != d.id || u.xdc_rev != ed.revision()) {  // (this file's own, as it is being edited)
+                const std::string all = ed.buf.text(0, std::min<u64>(ed.buf.size(), 1 << 20));
+                u.xdc_doc = d.id, u.xdc_rev = ed.revision();
+                u.xdc_board = fpga_board_in(fs::path(path).stem().string(), all);
+                u.xdc_pins.clear();
+                for (const PinSetting& s : pins_read(path, all))
+                    if (s.prop == "pin") u.xdc_pins[s.name] = s.value;
+            }
             std::string pin, port, iostd;
             if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
             if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
             if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
             if (!pin.empty()) {
                 heading("Pin", pin);
-                const auto& board = basys3_pins();
-                const auto it = board.find(pin);
                 title_line(port.empty() ? pin : port);
                 kv("package", pin);
                 if (!iostd.empty()) kv("standard", iostd + (iostd == "LVCMOS33" ? " \xC2\xB7 3.3 V" : ""));
-                if (it != board.end()) kv("board", it->second, kTAccent);
+                if (u.xdc_board && fpga_pin_names(*u.xdc_board).contains(pin)) kv("board", fpga_pin_names(*u.xdc_board).at(pin), kTAccent);
                 said = true;
             } else if (std::regex_search(text_line, m, kCreateClock)) {
                 heading("Clock", std::string(m[2]));
@@ -2377,11 +2455,10 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 kv("frequency", f, kTAccent);
                 said = true;
             }
-            if (fpga && !fpga->pins.empty()) {
-                heading("Pins in this file", std::to_string(fpga->pins.size()));
-                for (const auto& [p, pk] : fpga->pins) {
-                    const auto it = basys3_pins().find(pk);
-                    ILine l{ILine::kPort, "", p, it != basys3_pins().end() ? it->second.substr(0, it->second.find(" \xC2\xB7")) : std::string(), pk};
+            if (!u.xdc_pins.empty()) {
+                heading("Pins in this file", std::to_string(u.xdc_pins.size()));
+                for (const auto& [p, pk] : u.xdc_pins) {
+                    ILine l{ILine::kPort, "", p, pin_name(u.xdc_board, pk), pk};
                     l.bold = p == port;
                     l.tb = p == port ? kTAccent : kTText;
                     l.tc = kTMuted;
@@ -2429,8 +2506,8 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     if (fpga) {
                         const auto pk = fpga->pins.find(p[2]);
                         if (pk != fpga->pins.end()) {
-                            const auto bp = basys3_pins().find(pk->second);
-                            l.c = pk->second + (bp != basys3_pins().end() ? " " + bp->second.substr(0, bp->second.find(" \xC2\xB7")) : std::string());
+                            const std::string wired = pin_name(fpga->board, pk->second);
+                            l.c = pk->second + (wired.empty() ? "" : " " + wired);
                             l.tc = kTAccent;
                         } else {
                             l.c = "unplaced";
@@ -2696,7 +2773,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             const LayoutRow* mine = nullptr;     // (the field at the cursor in it, or the variable's own)
             u64 lay_size = 0;
             {
-                const bool cxx = lang == "cpp" || lang == "c" || lang == "cuda" || lang == "objc";
+                const bool cxx = c_family(lang);
                 const bool record = kind == "struct" || kind == "class" || kind == "union";
                 const bool field = kind == "field";
                 const bool var = kind == "variable" || kind == "param" || kind == "parameter";
@@ -2716,7 +2793,13 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     std::string lk = std::to_string(d.id) + "\x1f" + std::to_string(ed.revision()) + "\x1f";
                     for (const std::string& n : names) lk += n + "\x1f";
                     for (const std::string& t : types) lk += t + "\x1f";
-                    if (lk != u.layout_key && !u.layout_busy) {
+                    if (lk != layout_wanted) {
+                        const bool typed = u.layout_doc == d.id && u.layout_rev != ed.revision();
+                        u.layout_doc = d.id, u.layout_rev = ed.revision();
+                        u.layout_due = typed ? now_ns() + 350'000'000ull : 0;
+                    }
+                    u.layout_want = lk;
+                    if (lk != u.layout_key && !u.layout_busy && now_ns() >= u.layout_due) {
                         u.layout_key = lk;
                         u.layouts.clear();
                         u.layout_why.clear();
@@ -2809,7 +2892,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 std::string shown = fs::path(at.path).filename().string() + ":" + std::to_string(at.line + 1);
                 if (here) shown += "  (here)";
                 ILine l{ILine::kLink, label, shown, {}, at.path, kTMuted, here ? kTMuted : kTAccent};
-                l.line = at.line + 1, l.col = at.character + 1;
+                l.line = at.line + 1, l.col = at.character + 1, l.utf16 = lsp_->counts_utf16();
                 L.push_back(std::move(l));
             };
             if (in.def.valid() || in.decl.valid() || in.type.valid() || in.refs >= 0 || in.impls > 0) {
@@ -2830,7 +2913,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     for (size_t k = 0; k < by_file.size() && k < 8; ++k) {
                         const LspLocation& first = *by_file[k].second.front();
                         ILine l{ILine::kItem, fs::path(first.path).filename().string(), by_file[k].second.size() == 1 ? "line " + std::to_string(first.line + 1) : std::to_string(by_file[k].second.size()) + " here, first at " + std::to_string(first.line + 1), "file", first.path};
-                        l.line = first.line + 1, l.col = first.character + 1;
+                        l.line = first.line + 1, l.col = first.character + 1, l.utf16 = lsp_->counts_utf16();
                         L.push_back(std::move(l));
                     }
                     if (by_file.size() > 8) prose("and in " + std::to_string(by_file.size() - 8) + " more files", kTMuted, 1);
@@ -2852,7 +2935,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 for (size_t k = 0; k < list.size() && k < 12; ++k) {
                     const LspHierItem& item = list[k];
                     ILine l{ILine::kItem, item.name, fs::path(item.at.path).filename().string() + ":" + std::to_string(item.at.line + 1), {}, item.at.path};
-                    l.line = item.at.line + 1, l.col = item.at.character + 1;
+                    l.line = item.at.line + 1, l.col = item.at.character + 1, l.utf16 = lsp_->counts_utf16();
                     L.push_back(std::move(l));
                 }
                 if (list.size() > 12) prose("and " + std::to_string(list.size() - 12) + " more", kTMuted, 1);
@@ -3036,7 +3119,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) < u.spots.size() && u.spots[static_cast<size_t>(u.hover)].command == "\x02";
         if (hot) ui.rect(bx, by, b, b, c.hover, static_cast<float>(pt(5)));
         ui.icon(UiIcon::kMinus, bx + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
-        u.spots.push_back({bx, by, bx + b, by + b, 0, "\x02"});
+        u.spots.push_back({bx, by, bx + b, by + b, 0, "\x02", {}});
     }
     ui.rect(x0, y0 + hh - 1, width, 1, c.line);
     ui.clip(x0 + pt(1), y0 + hh, x0 + width, y1);
@@ -3051,6 +3134,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const int lh = pt(19);
     // (The places to go to, as last drawn: a click on one opens it.)
     u.spots.erase(std::remove_if(u.spots.begin(), u.spots.end(), [](const LabUi::Spot& s) { return s.command.starts_with("\x05") || s.command.starts_with("\x06"); }), u.spots.end());
+    auto place_of = [](const ILine& l) { return "\x05" + std::to_string(l.line) + (l.utf16 ? ":u" : ":") + std::to_string(l.col) + ":" + l.d; };
     // A code well's colour: a little of the way from the panel to the text.
     float well[4];
     for (int k = 0; k < 3; ++k) well[k] = c.chrome[k] + (c.text[k] - c.chrome[k]) * (c.dark ? 0.06f : 0.045f);
@@ -3221,7 +3305,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 if (l.c == "file" || l.c == "command") ui.text(lx + pt(8), y, lh, l.a, 11.5f, c.accent, false, lr - lx - pt(16) - loc_w);
                 else ui.code(lx + pt(8), y, lh, l.a, 11, c.accent, lr - lx - pt(16) - loc_w);
                 if (!l.b.empty()) ui.text_end(lr, y, lh, l.b, 10.5f, l.tb == kTText ? c.muted : tint(c, l.tb));
-                u.spots.push_back({lx - pt(4), y, lr + pt(4), y + lh, 0, l.c == "command" ? "\x06" + l.d : "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
+                u.spot({lx - pt(4), y, lr + pt(4), y + lh, 0, l.c == "command" ? "\x06" + l.d : place_of(l), l.a}, y0 + hh, y1);
                 y += lh;
                 break;
             }
@@ -3233,7 +3317,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     const size_t me = u.spots.size();
                     const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) == me;
                     if (hot) ui.rect(lx + pt(84), y + lh - pt(3), tw, std::max(1, pt(1)), c.accent);
-                    u.spots.push_back({lx + pt(84) - pt(2), y, lx + pt(84) + tw + pt(2), y + lh, 0, "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
+                    u.spot({lx + pt(84) - pt(2), y, lx + pt(84) + tw + pt(2), y + lh, 0, place_of(l), l.a}, y0 + hh, y1);
                 }
                 y += lh;
                 break;
@@ -3312,9 +3396,13 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "imports") py_imports().show();
             break;
         }
-        if (s.command.starts_with("\x05")) {  // a place the symbol is: "\x05LINE:COL:PATH"
+        if (s.command.starts_with("\x05")) {  // a place the symbol is: "\x05LINE:COL:PATH" (COL "u5": in UTF-16 units)
             const size_t a = s.command.find(':'), b = s.command.find(':', a + 1);
-            if (a != std::string::npos && b != std::string::npos) {
+            if (a != std::string::npos && b != std::string::npos && s.command[a + 1] == 'u') {
+                const std::string place = s.command;  // (going there may draw the Inspector again, and its rows)
+                jump_record();
+                lsp().lsp_go_place(place.substr(b + 1), static_cast<u32>(std::strtoul(place.c_str() + 1, nullptr, 10) - 1), static_cast<u32>(std::strtoul(place.c_str() + a + 2, nullptr, 10) - 1), true);
+            } else if (a != std::string::npos && b != std::string::npos) {
                 const OpenAsk at{s.command.substr(b + 1), std::strtoull(s.command.c_str() + 1, nullptr, 10), std::strtoull(s.command.c_str() + a + 1, nullptr, 10)};
                 jump_record();  // (Ctrl+- comes back here)
                 open_place(at);
@@ -3354,7 +3442,7 @@ void App::inspector_bin_ask(const std::string& image) {
                 b.value = s.value, b.size = s.size, b.type = s.type, b.bind = s.bind;
                 if (s.shndx < elf->sections().size()) b.section = std::string(elf->sections()[s.shndx].name);
                 b.file = std::string(s.file);
-                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
+                tab->by_last[symbol_last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
                 tab->syms.push_back(std::move(b));
             }
         } else {
@@ -3383,7 +3471,7 @@ void App::inspector_bin_ask(const std::string& image) {
                 b.type = s.kind == BinSymbol::kFunction ? 2 : 1, b.bind = s.bind == BinSymbol::kLocal ? 0 : s.bind == BinSymbol::kWeak ? 2 : 1;
                 if (s.section < file->sections.size()) b.section = file->sections[s.section].name;
                 b.file = file->places[s.source ? s.source : s.from];
-                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
+                tab->by_last[symbol_last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
                 tab->syms.push_back(std::move(b));
             }
             if (file) tab->machine = file->machine;
@@ -3433,7 +3521,7 @@ const Svd* App::inspector_svd() {
 void App::inspector_deps_ask(const std::string& root) {
     LabUi& u = *lab_;
     if (root.empty() || is_remote(root) || u.deps_busy) return;
-    if (u.deps_root == root && (u.deps_git == git().gen() || now_ns() - u.deps_ns < 30'000'000'000ull)) return;
+    if (u.deps_root == root && u.deps_git == git().gen() && u.deps_ns && now_ns() - u.deps_ns < 30'000'000'000ull) return;
     u.deps_busy = true;
     u.deps_root = root, u.deps_git = git().gen(), u.deps_ns = now_ns();
     cpp_job([root](std::stop_token stop) -> std::function<void(App&)> {
@@ -3450,10 +3538,14 @@ void App::inspector_deps_ask(const std::string& root) {
 }
 
 // How the file is compiled (its compile_commands.json's command), worked
-// out once for each file.
+// out once for each file, and again once there is another database or it
+// has changed (the project configured).
 const App::CompileFacts* App::compile_facts(const std::string& path) {
     CompileFacts& kept = lab_->ctx;
-    if (kept.path == path) return kept.ok ? &kept : nullptr;
+    const std::string db = compile_database_path(path, build_root());
+    const i64 written = db.empty() ? 0 : file_stamp(db);
+    if (kept.path == path && lab_->ctx_db == db && lab_->ctx_time == written) return kept.ok ? &kept : nullptr;
+    lab_->ctx_db = db, lab_->ctx_time = written;
     kept = {};
     kept.path = path;
     ClangFeature::CppCommand c;
@@ -3512,19 +3604,25 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // (How well a name somewhere else fits the symbol: its last part must
     // be the word; its file and scope make it likelier.)
     auto fit = [&](const std::string& qualified, const std::string& file) {
-        const std::string ln = last_name(qualified);
+        const std::string ln = symbol_last_name(qualified);
         if (ln != f.word && ln != f.word + "_") return -1;  // (Fortran's: "step_")
         int score = 1;
         if (!file.empty() && leaf_of(file) == leaf_of(f.path)) score += 4;
-        if (!scope_last.empty() && qualified_name(qualified).find(scope_last + "::" + f.word) != std::string::npos) score += 2;
+        if (!scope_last.empty() && symbol_scoped_name(qualified).find(scope_last + "::" + f.word) != std::string::npos) score += 2;
         return score;
     };
 
     // (What the compiler's remarks count of the function: its instructions, its stack frame.)
     i64 remark_insns = -1, remark_frame = -1;
+    if (u.remarks != remarks_kept_) {
+        u.remarks = remarks_kept_;
+        u.remark_index = remarks_kept_ ? remarks_index(*remarks_kept_) : RemarkIndex();
+    }
+    const RemarkIndex& remarks = u.remark_index;
     if (remarks_kept_ && f.callable)
-        for (const auto& [tgt, r] : *remarks_kept_) {
-            if (r.function.empty() || !last_is(r.function, f.word) || (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path))) continue;
+        for (const u32 k : RemarkIndex::of(remarks.function, f.word)) {
+            const Remark& r = (*remarks_kept_)[k].second;
+            if (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path)) continue;
             const char* digits = r.message.c_str();
             if (!std::isdigit(static_cast<unsigned char>(*digits))) continue;
             const i64 n = std::strtoll(digits, nullptr, 10);
@@ -3658,7 +3756,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             f.head("Stack", "worst case");
             f.kv("own frame", fn.known ? std::to_string(fn.frame) + " bytes" + (fn.dynamic ? (fn.bounded ? " + bounded dynamic" : " + dynamic") : "") : "not known", fn.dynamic && !fn.bounded ? kTAmber : kTText);
             f.kv("deepest", std::to_string(fn.depth) + " bytes from here", fn.flags ? kTAmber : kTText);
-            auto shown = [](const std::string& n) { return last_name(demangled(n)); };  // ("void step(std::vector<Body>&, double)", "_Znwm": "step", "operator new")
+            auto shown = [](const std::string& n) { return symbol_last_name(demangled(n)); };  // ("void step(std::vector<Body>&, double)", "_Znwm": "step", "operator new")
             std::string chain = shown(fn.name);
             u32 at = fn.worst;
             for (int k = 0; at != ~0u && at < fns.size() && k < 8; ++k, at = fns[at].worst) chain += " \xE2\x86\x92 " + shown(fns[at].name);
@@ -3697,7 +3795,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         const KernelResources* kr = nullptr;
         if (const std::vector<KernelResources>* res = assembly().isa_resources_of(f.path))
             for (const KernelResources& r : *res)
-                if (last_name(demangled(r.name)) == f.word) kr = &r;
+                if (symbol_last_name(demangled(r.name)) == f.word) kr = &r;
         f.head("Generated code", insns ? "from the assembly tab" : remark_insns >= 0 ? "from the remarks" : "");
         if (insns) f.kv("instructions", std::to_string(insns));
         else if (remark_insns >= 0) f.kv("instructions", std::to_string(remark_insns));
@@ -3732,8 +3830,9 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 f.kv("size", hit->size ? std::to_string(hit->size) + " bytes" : std::string("not said"), kTText);
                 f.kv("section", hit->section + " at " + addr);
                 std::string place, why, region;
-                if (binary().symbol(hit->raw, hit->nice, &place, &why, &region)) {
-                    if (!region.empty()) f.kv("region", region, region.find(" 9") != std::string::npos ? kTAmber : kTText);
+                double full = 0;
+                if (binary().symbol(hit->raw, hit->nice, &place, &why, &region, &full)) {
+                    if (!region.empty()) f.kv("region", region, full >= 0.9 ? kTAmber : kTText);
                     if (!place.empty()) f.note(place, kTMuted, 2);
                     if (!why.empty()) f.kv("pulled in by", why);
                 }
@@ -3765,17 +3864,14 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     if (remarks_kept_ && !remarks_kept_->empty()) {
         std::vector<const Remark*> here, inside;
         u32 inlined = 0, kept_call = 0;
-        const std::string as_callee = "'" + f.word + "'", as_member = "::" + f.word + "'";
-        for (const auto& [tgt, r] : *remarks_kept_) {
-            const bool same = !r.file.empty() && (r.file == f.path || (leaf_of(r.file) == leaf_of(f.path) && f.path.ends_with(r.file)));
-            if (same && r.line == f.line + 1) here.push_back(&r);
-            else if (same && body && r.line >= ext.first && r.line <= ext.second) inside.push_back(&r);
-            if (f.callable && r.pass == "inline" && (r.message.starts_with(as_callee) || r.message.find(as_member) != std::string::npos)) {
-                const size_t into = r.message.find("inlined into");
-                const size_t name_at = r.message.find(f.word);
-                if (into != std::string::npos && name_at < into) (r.kind == "Passed" ? inlined : kept_call) += 1;
-            }
+        for (const u32 k : RemarkIndex::of(remarks.file, leaf_of(f.path))) {
+            const Remark& r = (*remarks_kept_)[k].second;
+            if (r.file != f.path && !f.path.ends_with(r.file)) continue;
+            if (r.line == f.line + 1) here.push_back(&r);
+            else if (body && r.line >= ext.first && r.line <= ext.second) inside.push_back(&r);
         }
+        if (f.callable)
+            for (const u32 k : RemarkIndex::of(remarks.callee, f.word)) ((*remarks_kept_)[k].second.kind == "Passed" ? inlined : kept_call) += 1;
         if (!here.empty() || !inside.empty() || inlined || kept_call) {
             f.head("Optimiser", std::to_string(here.size() + inside.size()) + (here.size() + inside.size() == 1 ? " remark" : " remarks"));
             if (inlined || kept_call)
@@ -3860,23 +3956,18 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 if (l >= ext.first && l <= ext.second && x.severity <= 2) found.push_back({l, x.severity, x.message, x.source});
             }
         // (Not the optimiser's remarks, which have their section: their problems' codes are "pass/name".)
-        std::set<std::string> remark_codes;
-        if (remarks_kept_)
-            for (const auto& [tgt, r] : *remarks_kept_) remark_codes.insert(r.pass + "/" + r.name);
         for (const BuildProblem& bp : builds().build_problems())
-            if (bp.path == f.path && bp.line >= ext.first && bp.line <= ext.second && !remark_codes.contains(bp.code) &&
+            if (bp.path == f.path && bp.line >= ext.first && bp.line <= ext.second && !remarks.codes.contains(bp.code) &&
                 std::ranges::none_of(found, [&](const Found& x) { return x.line == bp.line && x.text == bp.message; }))
                 found.push_back({bp.line, bp.severity, bp.message, bp.code});
         for (u32 l = ext.first; l <= ext.second && l - ext.first < 4000; ++l) {
             const u64 s0 = f.d.ed.buf.line_start(l - 1);
             const std::string t = f.d.ed.buf.text(s0, std::min<u64>(f.d.ed.line_end(l - 1) - s0, 400));
-            for (const char* tag : {"TODO", "FIXME", "HACK", "XXX"})
-                if (const size_t at = t.find(tag); at != std::string::npos) {
-                    std::string rest = t.substr(at);
-                    while (!rest.empty() && (rest.back() == ' ' || rest.back() == '/' || rest.back() == '*')) rest.pop_back();
-                    found.push_back({l, 3, rest, {}});
-                    break;
-                }
+            if (const std::optional<TodoItem> todo = todo_on(t)) {
+                std::string rest = t.substr(todo->col);
+                while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\r' || rest.back() == '/' || rest.back() == '*')) rest.pop_back();
+                found.push_back({l, 3, rest, {}});
+            }
         }
         if (!found.empty()) {
             std::ranges::stable_sort(found, [](const Found& a, const Found& b) { return a.severity < b.severity || (a.severity == b.severity && a.line < b.line); });
@@ -3959,6 +4050,10 @@ void App::inspector_file_more(InspectorFacts& f) {
     const std::string* rootp = panel_root();
     const std::string root = rootp ? *rootp : std::string();
     const std::string rel = !root.empty() && f.path.starts_with(root + "/") ? f.path.substr(root.size() + 1) : std::string();
+    if (!f.d.ed.modified()) {
+        if (std::exchange(u.deps_rev, f.d.ed.revision()) != f.d.ed.revision() && u.deps_doc == f.d.id) u.deps_ns = 0;
+        u.deps_doc = f.d.id;
+    }
     if (c_family(f.lang)) {
         const CompileFacts* cf = compile_facts(f.path);
         f.head("Compiled", cf ? leaf_of(cf->compiler) : std::string());
@@ -4054,6 +4149,7 @@ BLIT_PANEL(Targets, 800) {
         if (b.button == SDL_BUTTON_LEFT) lab_targets_click(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_), b.clicks);
         return true;
     };
+    tab.wheel = [this](float dy) { lab_targets_wheel(dy); };
     tab.paint = [this](int x, int y, int w, int h, bool focus) { lab_targets_paint(x, y, w, h, focus); };
 }
 

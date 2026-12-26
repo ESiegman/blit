@@ -13,6 +13,7 @@
 #include "fsio.hpp"
 #include "pathwatch.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -170,7 +171,7 @@ TaskWatch::TaskWatch(std::string root, std::vector<std::string> globs, std::func
     s_->globs = std::move(globs);
     s_->notify = std::move(notify);
     // (On its own: another machine may take its time to answer, and nobody waits for it.)
-    std::thread([s = s_] { s->run(s); }).detach();
+    thread_start([s = s_] { s->run(s); }).detach();
 }
 
 TaskWatch::~TaskWatch() {

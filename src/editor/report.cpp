@@ -30,6 +30,26 @@ std::vector<std::string> cells(std::string_view l, char sep) {
     return out;
 }
 
+// Whether it is a number, as reports write them ("7680", "20,800", "3.5").
+bool number(std::string_view s) {
+    return !s.empty() && std::isdigit(static_cast<unsigned char>(s.front())) && s.find_first_not_of("0123456789.,") == std::string_view::npos;
+}
+
+// "35/ 7680     0%": what is used, what there is, and how much of it that
+// is; false for any other value with a slash in it (a formula, a date, a unit).
+bool used_of(std::string_view v, std::vector<std::string>* row) {
+    const size_t sl = v.find('/');
+    if (sl == std::string_view::npos) return false;
+    const std::string used = trim(v.substr(0, sl)), rest = trim(v.substr(sl + 1));
+    const size_t sp = rest.find_first_of(" \t");
+    const std::string avail = rest.substr(0, sp);
+    std::string pct = sp == std::string::npos ? std::string() : trim(std::string_view(rest).substr(sp));
+    while (!pct.empty() && pct.back() == '%') pct.pop_back();
+    if (!number(used) || !number(avail) || !(pct.empty() || number(pct))) return false;
+    row->insert(row->end(), {used, avail, pct});
+    return true;
+}
+
 // "Number of LUTs:  7 out of 20800 (0%)" as its four cells, else "".
 bool out_of(const std::string& v, std::vector<std::string>* row) {
     const size_t o = v.find(" out of ");
@@ -118,10 +138,16 @@ Report report_read(std::string_view text) {
                 }
                 if (u.empty() || u.front() != sep) break;
                 std::vector<std::string> c = cells(u, sep);
-                if (tab.header.empty() && borders == 1) tab.header = std::move(c);
+                // (Titles have a border under them. A table with none under
+                // its first row has no titles: Vivado's power summary.)
+                if (tab.header.empty() && borders == 1 && tab.rows.empty() && j + 1 < n && trim(lines[j + 1]).starts_with("+")) tab.header = std::move(c);
                 else tab.rows.push_back(std::move(c));
             }
             tab.last = j - 1;
+            if (tab.header.empty() && !tab.rows.empty()) {
+                if (tab.rows.front().size() == 2) tab.header = {"name", "value"};
+                else tab.header.resize(tab.rows.front().size());
+            }
             if (!tab.header.empty()) r.tables.push_back(std::move(tab));
             i = j - 1;
             continue;
@@ -186,14 +212,7 @@ Report report_read(std::string_view text) {
             u32 j = i;
             for (; j < n && kv(lines[j], &k, &v); ++j) {
                 std::vector<std::string> row{k};
-                if (out_of(v, &row)) {
-                    util = true;
-                } else if (const size_t sl = v.find('/'); sl != std::string::npos && std::isdigit(static_cast<unsigned char>(v[0]))) {
-                    const std::string used = trim(std::string_view(v).substr(0, sl)), rest = trim(std::string_view(v).substr(sl + 1));
-                    const size_t sp = rest.find(' ');
-                    std::string pct = sp == std::string::npos ? std::string() : trim(std::string_view(rest).substr(sp));
-                    while (!pct.empty() && pct.back() == '%') pct.pop_back();
-                    row.insert(row.end(), {used, rest.substr(0, sp), pct});
+                if (out_of(v, &row) || used_of(v, &row)) {
                     util = true;
                 } else {
                     row.push_back(v);

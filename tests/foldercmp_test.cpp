@@ -118,6 +118,9 @@ int main() {
                                                    "/a", "/b"))
         got += std::to_string(r.kind) + " " + r.rel + "|";
     check("diff -rq", got, "2 new dir|1 sub/old.txt|0 x and y.c|3 z|");
+    got.clear();
+    for (const FolderDiffRow& r : folder_diff_read("Only in /w/a: b: gone\nOnly in /w/a: b/sub: x\nOnly in /w/a: new: odd\n", "/w/a: b", "/w/a")) got += std::to_string(r.kind) + " " + r.rel + "|";
+    check("a folder with \": \" in its path", got, "1 gone|2 new: odd|1 sub/x|");
     const std::vector<FolderDiffRow> none, one = {{0, "x"}};
     check("the same", folder_diff_why(0, "", "", none), "");
     check("they differ", folder_diff_why(1, "Files /a/x and /b/x differ\n", "", one), "");

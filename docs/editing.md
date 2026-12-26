@@ -229,7 +229,7 @@ message that says it is missing has an **Install** button, each time it
 is needed again. "Install a missing program…" in the command search lists
 every one found missing so far. Choosing one asks the machine what it
 installs with (pacman, apt, dnf or yum, zypper, apk, Homebrew or MacPorts,
-and uv for Python's tools) and whether its package lists have the program,
+and uv for Python's tools, Meson and Conan among them) and whether its package lists have the program,
 then asks you first, saying where it comes from and how much it fetches
 with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
 (1.2 MB, 5 packages with what they need)"). blit installs only through
@@ -243,7 +243,10 @@ find (rocprof-compute's analyze step) gets a venv of blit's own,
 Python 3.12) and else with the newest `python3.N` there; blit runs that
 program with it from then on. ROCm's tools come from AMD's repository
 where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
-rocprof-compute), so they match the ROCm there. What it ran and printed
+rocprof-compute), so they match the ROCm there. While one is being
+installed, its message has a **Stop** button (and "Install a missing
+program…" lists it first, to stop it): the package manager is ended, as
+root too, and what it had done by then may be there. What it ran and printed
 is in `:messages`.
 
 A message (bottom right) wraps to as many lines as it has, twelve at
@@ -315,13 +318,16 @@ in Visual mode look for what is selected, `@` in Visual Line mode runs a
 macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
 and in binary after `0b`, and keep zeros in front (`007` to `008`). On a
 selection they change the first number of each line selected (in a block,
-the first in its columns), and `g Ctrl-A` counts up line by line: `VGg`
-Ctrl-A on lines of zeros makes them 1, 2, 3 and so on.
+the first in its columns; of a number partly selected, the digits that
+are), and `g Ctrl-A` counts up line by line: `VGg` Ctrl-A on lines of zeros
+makes them 1, 2, 3 and so on.
 
 **Counts and registers** come first, as in Vim: `3dw`, `d3w`, `"ayy`, `"Ayy`
 (append), `"_dd` (to nowhere), `"+y` and `"+p` (the system clipboard; `"*`
 is the same). Yanks also go to `"0`; deleted lines go to `"1` and push what
 was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
+`"1p` and then `.` `.` puts back the last deleted lines, then those before
+them: `.` takes the next numbered register each time.
 `".` is what was last typed, `"/` the last search, `":` the last command.
 
 ### Motions
@@ -895,7 +901,10 @@ under `\E>` in the command menu:
   columns, which open in the table view with each column plotted against
   the rows' places. A line's numbers may be apart by commas, tabs,
   semicolons or spaces (whichever most lines use), each alone or as
-  `name=value` or `name:value` (a column per name). A line of words before
+  `name=value` or `name:value` (a column per name). A cell in double quotes
+  may hold any of them, and between tabs or semicolons a comma in a number
+  is its decimal comma (`1,5`), or a thousands one between tabs where every
+  number has them so (`1,234`). A line of words before
   the first line of numbers names the columns, a cell that is not a number
   is left empty, and a column with no numbers at all is dropped. One line
   of several numbers is plotted as one column. The CSV is kept in blit's
@@ -1043,7 +1052,7 @@ The windows:
     derives from and those that derive from it, and how many overrides it
     has. Each is a link to go to. How often this file names it, and how
     many of those read or write it.
-  - In C and C++, where it is in memory as Clang lays it out: a record's
+  - In C, C++, CUDA and HIP, where it is in memory as Clang lays it out: a record's
     size, alignment and padding, drawn as a bar of its bytes with the holes
     hatched; a field's offset, bits and size; a variable's size. A macro's
     expansion at the cursor, and the `-D` that sets it.
@@ -1067,7 +1076,8 @@ The windows:
   - The problems and TODO, FIXME, HACK and XXX notes inside it; the
     server's lenses on its line, and its fixes as buttons; who changed its
     lines last (a click shows the commit), and their history.
-  - A pin or clock of a CubeMX project, an HDL module and its ports, a
+  - A pin or clock of a CubeMX project, the pins of a constraint file (by
+    the names of the board it is for), an HDL module and its ports, a
     peripheral's registers (as the SVD the run configuration names has
     them; without one, an STM32H7's from blit's own table), and, while the
     board is stopped, a register's value and each of its fields.
@@ -1637,7 +1647,10 @@ the tools of the strip on the right cannot be in it.
 Drag a tab out of the window and let go: it gets a
 window of its own there, one that can go to another screen (let go over
 another of blit's windows, it joins the split under the pointer there; Alt
-while dragging takes the split's whole group of tabs). The toolbar's
+while dragging takes the split's whole group of tabs; on Wayland, which
+tells a program neither where its windows are nor, while a button is held,
+which one the pointer is over, blit waits a quarter of a second for the
+pointer to come into one of them). The toolbar's
 monitor button, a tab's right-click menu and "Move the tab to a new
 window" (Cmd+Shift+P) do the same without the mouse: waves on one monitor
 and the code on the other, say. It is the same blit (one GPU device draws

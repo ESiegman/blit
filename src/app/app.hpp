@@ -638,6 +638,7 @@ struct AppWindow {
     // in place of the first window's while it is laid out or handled.
     float scale = 0;
     std::unique_ptr<Font> font;
+    float no_font_px = 0;        // the size such a font could not be made at (not tried again until the size or the font is another)
     // Drawn again: something in it, or something it shows, has changed
     // since (windows_draw; not on every frame of the first window).
     bool dirty = true;
@@ -978,6 +979,7 @@ private:
     // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
     void open_link_outside(const std::string& url);  // the same, asked first unless a web page's or mail's
+    u32 gutter_sign(const Doc& d, u64 line, Font& font, bool* script = nullptr);  // the sign beside a line of the split in front, of all there may be (0: none)
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen();              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
@@ -1018,7 +1020,6 @@ private:
     bool tabs_key(const SDL_KeyboardEvent& k);
     bool tabs_mouse_down(const SDL_MouseButtonEvent& b);
     bool tabs_mouse_motion(const SDL_MouseMotionEvent& m);
-    void tabs_mouse_up();
     bool tabs_wheel(const SDL_MouseWheelEvent& w);
     void tabs_layout(int w, int h, FrameDesc& fd, bool focused);
     std::vector<std::string> tab_labels(const Pane& p) const;
@@ -1900,6 +1901,7 @@ private:
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
     void state_write(std::string file, std::string text);  // (a state file written there)
+    void state_merge(std::string file, std::function<std::string(std::string_view was)> with);  // (one that another blit may write too: read again and written there, one blit at a time)
     u64 undo_trimmed_ns_ = 0;  // (when the undo table was last kept under its cap: once a minute at most)
     std::vector<u64> undo_later_;  // (a session's tabs whose undo histories are read once the window is up)
     void undo_later_take();
@@ -2749,6 +2751,10 @@ private:
     bool window_event(const SDL_Event& e);       // another window's own (closed, focused): handled
     void window_new();          // the tab in front, moved to a window of its own
     void window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y);  // a tab (or all a split's) to a window of its own, or let go over another window: into it
+    bool window_take(Pane* from, size_t index, bool group, u32 id, int px, int py);              // into another window's split there
+    void window_fresh(Pane* from, size_t index, bool group, bool placed, int x, int y);          // to a new window
+    void window_landed(const SDL_Event* e);  // where a tab let go out of its window is, once known (Wayland)
+    int landing_wait_ms() const;
     void window_tab_home();     // the tab in front, moved to the first window
     void window_close(u32 id);  // its tabs to the first window, and it goes
     void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
@@ -2775,6 +2781,10 @@ private:
         std::string tool{};  // (a tool tab docked from another window: the keyboard to this side panel tab)
     };
     std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
+    static constexpr u64 kLandingNs = 250'000'000;
+    bool pointer_late_ = false;             // (Wayland: the window under the pointer is known only once a drag's button is up)
+    std::optional<WindowAsk> landing_;      // (a tab let go out of its window there, until its next motion says over which)
+    u64 landing_due_ns_ = 0;
 
     // Tool tabs and the reference slot (appreference.cpp): a side panel tab
     // shown as a split's tab (and so in a window of its own, torn off), and
@@ -2820,6 +2830,7 @@ private:
     struct Layouts;
     void layouts_create();
     void layout_run(u64 key);       // the change being made is one of a run, one step together (0: not)
+    bool tab_held(const Pane& p, u64* doc = nullptr, bool* moving = nullptr) const;  // a tab of that split is under the mouse, its button down
     bool divider_held() const;      // (a divider under the mouse: one step, once it is let go)
     void layout_tick();             // between events: what changed in a window's arrangement noted, a step to undo
     void layout_step(bool redo);    // one step back, or forward again
@@ -3031,8 +3042,10 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
     std::string lab_dump();
     std::string inspector_dump();
+    std::string lab_spot(std::string_view says);  // (tests) where on the window the card's button, or the Inspector's row, that says that is: "X,Y"
     void lab_targets_paint(int x, int y, int w, int h, bool focused);
     bool lab_targets_click(int px, int py, int clicks);
+    void lab_targets_wheel(float dy);
     bool lab_targets_key(const SDL_KeyboardEvent& k);
     bool lab_hover(int px, int py);
     bool lab_inspector_on() const;
@@ -3156,7 +3169,7 @@ private:
     bool script_ensure();  // a Lua state, made now if there is none (for :lua)
     void script_start();   // at startup: init.lua and the plugins, if there are any
     void script_started(bool fresh);
-    void script_shutdown();
+    void script_shutdown(bool again);
     void script_restart();
     void script_stop();    // at the end: VimLeavePre, then everything goes
     // (budget_ms: a shorter time than script.timeout_ms for this call, one
@@ -3234,6 +3247,8 @@ private:
     void right_focus(bool on);
     bool right_has_keyboard() const;
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    void plugin_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    void native_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool plugins);
     void plug_install();
     void plug_update();
     void plug_update_detached(const std::string& name, const std::string& dir, const std::string& rev, std::function<void(const std::string&)> moved);

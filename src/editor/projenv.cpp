@@ -1,5 +1,6 @@
 #include "projenv.hpp"
 
+#include "threadstart.hpp"
 #include "trust.hpp"
 
 #include <sys/stat.h>
@@ -128,7 +129,7 @@ std::chrono::milliseconds retry_after(unsigned failed) {
 
 void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::string& setup, bool slow, unsigned failed = 0) {
     // (Told again once what waits for it may go on without it.)
-    if (!failed) std::thread([wait_ms] {
+    if (!failed) thread_start([wait_ms] {
         std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms + 50));
         std::function<void()> tell;
         {
@@ -137,7 +138,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
         }
         if (tell) tell();
     }).detach();
-    std::thread([root, gen, setup, slow, failed] {
+    thread_start([root, gen, setup, slow, failed] {
         std::string host, folder = root;
         split_remote(root, &host, &folder);
         EngineSpec es;

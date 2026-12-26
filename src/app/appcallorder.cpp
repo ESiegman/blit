@@ -158,10 +158,7 @@ void CallOrderFeature::show(const std::string& rev) {
             if (!ok2) return status_.notify("Review in call order: git cannot compare with " + rev, 1);
             const std::map<std::string, std::set<u32>> changed = diff_changed_lines(diff);
             if (changed.empty()) return status_.notify("Review in call order: nothing changed since " + rev, 1);
-            SyntaxOptions so;
-            so.parser_dirs = workspace_.config().parser_dirs;
-            so.query_dirs = workspace_.config().query_dirs;
-            so.parsers = grammar_parsers(grammar_list(workspace_.config().grammars));
+            SyntaxOptions so = syntax_options(workspace_.config());
             so.max_bytes = ~0ull;
             // The files read and parsed on a worker: there may be many.
             tasks_.job([this, rev, base, root, branch, changed, so, own = workspace_.config().grammars](std::stop_token stop) -> std::function<void()> {

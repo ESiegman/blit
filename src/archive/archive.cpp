@@ -140,9 +140,10 @@ std::string_view tar_text(std::string_view f) { return f.substr(0, std::min(f.si
 bool read_tar(Archive* a, std::string* why) {
     const std::string& b = a->bytes;
     std::string long_name;  // (the next entry's, from the one before it)
+    bool ended = false;     // (the blocks of nothing at a tar's end are there)
     for (u64 at = 0; at + 512 <= b.size();) {
         const std::string_view h(b.data() + at, 512);
-        if (h.find_first_not_of('\0') == std::string_view::npos) break;  // (the end: blocks of nothing)
+        if (ended = h.find_first_not_of('\0') == std::string_view::npos; ended) break;  // (the end: blocks of nothing)
         u64 sum = 0;
         for (size_t i = 0; i < 512; ++i) sum += i >= 148 && i < 156 ? ' ' : static_cast<u8>(h[i]);
         if (sum != tar_number(h.substr(148, 8))) return *why = a->entries.empty() ? "not a tar" : "damaged after " + a->entries.back().path, false;
@@ -183,6 +184,9 @@ bool read_tar(Archive* a, std::string* why) {
         e.size = size, e.packed = size, e.at = data;
         a->entries.push_back(std::move(e));
     }
+    // (A part of a header left, or a name whose file is not there. One that
+    // stops right after a whole entry is taken as it is: some leave the end out.)
+    if (!ended && (b.size() % 512 != 0 || !long_name.empty())) return *why = "cut short" + (a->entries.empty() ? std::string() : " after " + a->entries.back().path), false;
     return true;
 }
 
@@ -191,8 +195,9 @@ bool unzstd(const std::string& in, std::string* out, u64 most, std::string* why)
     if (!z) return *why = "zstd could not start", false;
     ZSTD_inBuffer src{in.data(), in.size(), 0};
     std::string buf(ZSTD_DStreamOutSize(), '\0');
-    size_t r = 1;
-    while (src.pos < src.size) {
+    size_t r = 1;       // (0: a frame ended, and all of it is out)
+    bool more = false;  // (the buffer was filled: there may be more of what is read already)
+    while (src.pos < src.size || more) {
         ZSTD_outBuffer dst{buf.data(), buf.size(), 0};
         r = ZSTD_decompressStream(z, &dst, &src);
         if (ZSTD_isError(r)) {
@@ -204,9 +209,10 @@ bool unzstd(const std::string& in, std::string* out, u64 most, std::string* why)
             ZSTD_freeDStream(z);
             return *why = "larger than blit unpacks", false;
         }
-        if (dst.pos == 0 && r != 0 && src.pos == src.size) break;
+        more = r != 0 && dst.pos == dst.size;
     }
     ZSTD_freeDStream(z);
+    if (r != 0) return *why = "its zstd is cut short", false;
     return true;
 }
 
@@ -296,21 +302,31 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     return true;
 }
 
-std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under) {
+std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under, std::vector<std::string>* left_out) {
     std::vector<std::pair<const ArchiveEntry*, std::string>> out;
     const size_t slash = under.rfind('/');
     const size_t cut = under.empty() ? 0 : slash == std::string_view::npos ? 0 : slash + 1;  // (what is above it: not kept)
     for (const ArchiveEntry& e : a.entries) {
         if (!e.link.empty()) continue;
         if (!under.empty() && e.path != under && !(e.path.size() > under.size() && e.path.starts_with(under) && e.path[under.size()] == '/')) continue;
-        // (Nothing that would land outside the folder.)
-        const std::string_view p = e.path;
-        if (p.starts_with("../") || p == ".." || p.find("/../") != std::string_view::npos || p.ends_with("/..") || p.find(':') != std::string_view::npos ||
-            p.find('\\') != std::string_view::npos)
+        // (Nothing that would land outside the folder. A ':' further on, as
+        // in a time, is a part of the name.)
+        const std::string_view p = e.path, to = p.substr(cut);
+        const bool drive = to.size() >= 2 && to[1] == ':' && ((to[0] >= 'a' && to[0] <= 'z') || (to[0] >= 'A' && to[0] <= 'Z')) && (to.size() == 2 || to[2] == '/');
+        if (drive || p.starts_with("../") || p == ".." || p.find("/../") != std::string_view::npos || p.ends_with("/..") || p.find('\\') != std::string_view::npos) {
+            if (left_out && !e.dir) left_out->push_back(e.path);
             continue;
-        out.emplace_back(&e, std::string(p.substr(cut)));
+        }
+        out.emplace_back(&e, std::string(to));
     }
     return out;
+}
+
+std::string archive_left_out(const Archive& a, std::string_view under) {
+    std::vector<std::string> names;
+    (void)archive_part(a, under, &names);
+    if (names.empty()) return {};
+    return std::to_string(names.size()) + (names.size() == 1 ? " file" : " files") + " left out, named outside the folder (" + names[0] + (names.size() > 1 ? ", \xE2\x80\xA6)" : ")");
 }
 
 namespace {

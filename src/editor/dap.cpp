@@ -14,6 +14,7 @@
 #include "childlink.hpp"
 #include "pty.hpp"
 #include "rpc.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -131,7 +132,7 @@ bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, st
         if (std::string why; !l->child.start(spec, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
     }
     Link* raw = l.get();  // (alive until end() has joined the reader)
-    l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    l->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
     return true;
 }
@@ -383,7 +384,7 @@ std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms, 
     // With no time to end of itself, it is told to at once, from here (a
     // thread just started may not run before blit itself has gone).
     if (grace_ms <= 0 && !l->ended) l->child.kill(SIGTERM);
-    std::thread([l = std::move(l), grace_ms, ending_ms, gone, after = std::move(after)] {
+    thread_start([l = std::move(l), grace_ms, ending_ms, gone, after = std::move(after)] {
         l->end(grace_ms, ending_ms);
         if (after) after();
         *gone = true;
