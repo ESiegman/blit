@@ -59,6 +59,7 @@
 #include "apparch.hpp"
 #include "grammars.hpp"
 #include "picturestore.hpp"
+#include "threadstart.hpp"
 #include "uipaint.hpp"
 #include "fsio.hpp"
 #include "diagram.hpp"
@@ -437,7 +438,7 @@ struct MarkdownFeature::Worker {
     std::jthread worker;
 
     Worker() {
-        worker = std::jthread([this](std::stop_token st) { run(st); });
+        worker = jthread_start([this](std::stop_token st) { run(st); });
     }
     ~Worker() {
         worker.request_stop();

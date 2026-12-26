@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "process.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -294,7 +295,7 @@ HwLink::HwLink(HwLinkSpec spec) : s_(std::make_shared<Shared>()) {
     if (pipe_cloexec(s_->wake))
         for (const int fd : s_->wake) ::fcntl(fd, F_SETFL, O_NONBLOCK);
     ++g_threads;
-    std::thread([s = s_] {
+    thread_start([s = s_] {
         for (;;) {
             {
                 std::unique_lock l(s->mu);

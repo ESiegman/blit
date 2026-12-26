@@ -21,6 +21,7 @@
 #include "shaderbox.hpp"
 #include "shadergpu.h"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -78,7 +79,7 @@ std::string from_hex(std::string_view s) {
 
 int shader_run_main() {
     ::signal(SIGPIPE, SIG_IGN);
-    std::thread([parent = ::getppid()] {
+    thread_start([parent = ::getppid()] {
         while (::getppid() == parent) ::sleep(1);
         ::_exit(1);
     }).detach();

@@ -49,6 +49,11 @@ struct KeptBlit {
 bool kept_read(std::string_view about, KeptBlit* out);  // (false: not one)
 std::string kept_text(const KeptBlit& k);
 
+// The bundle a program with this base folder (SDL_GetBasePath's:
+// X.app/Contents/Resources/) is in: the innermost, as a folder further up
+// may be another program's app, or only named like one. Empty: none.
+std::string bundle_of(std::string_view base);
+
 // The programs that put the one in place of the other:
 //
 // `file` (a release's, checked) at `where`, what was there kept in

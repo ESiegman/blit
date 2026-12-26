@@ -16,6 +16,7 @@
 #include "paths.hpp"
 #include "remote.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -106,7 +107,7 @@ bool notify_and_listen(const std::string& gdbus, const std::string& title, const
     const std::string want = "uint32 " + std::to_string(id) + ",";
     pid_t monitor = 0;
     std::atomic<bool> over{false};
-    std::thread watchdog([&] {  // (an hour, at most: nobody clicks a notification that old)
+    std::thread watchdog = thread_start([&] {  // (an hour, at most: nobody clicks a notification that old)
         for (int s = 0; s < 3600 && !over.load(); ++s) std::this_thread::sleep_for(std::chrono::seconds(1));
         if (!over.load() && monitor > 0) ::kill(monitor, SIGTERM);
     });
@@ -164,7 +165,7 @@ std::string notify_missing() {
 
 void system_notify(const std::string& title, const std::string& body, u64 focus) {
     ++g_handing;
-    std::thread([title, body, focus] {
+    thread_start([title, body, focus] {
 #if defined(__APPLE__)
         if (blit_mac_notify_for(title.c_str(), body.c_str(), static_cast<unsigned long long>(focus))) {  // (blit.app: its own, under its name and icon)
             --g_handing;

@@ -8,6 +8,7 @@
 #include "diagram.hpp"
 #include "qos.hpp"
 #include "threads.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -449,7 +450,7 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
 
 WavePainter::WavePainter(std::function<void()> wake, unsigned threads) : wake_(std::move(wake)) {
     const unsigned n = threads ? threads : std::clamp(cores() / 2, 2u, 4u);
-    for (unsigned k = 0; k < n; ++k) threads_.emplace_back([this](std::stop_token st) { run(st); });
+    for (unsigned k = 0; k < n; ++k) threads_.push_back(jthread_start([this](std::stop_token st) { run(st); }));
 }
 
 WavePainter::~WavePainter() {

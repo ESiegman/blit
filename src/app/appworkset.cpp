@@ -37,10 +37,22 @@ struct WorksetFeature::WorkSetUi {
         file = project_state(at, "git") + "/working-sets.txt";
         std::string text;
         if (fs_read(file, &text)) sets = workset_parse(text);
+        written->ours = written->all = sets;
     }
     // (Written on the session's writer, beside itself and then in its
-    // place: a tab switched to does not wait for the disk.)
-    void save(SessionAccess& session) const { session.state_write(file, workset_text(sets)); }
+    // place: a tab switched to does not wait for the disk. With what
+    // another blit on the repository has written since.)
+    struct Written {
+        WorkSets ours, all;  // (as last read or written: the writer's own, workset_merge)
+    };
+    std::shared_ptr<Written> written = std::make_shared<Written>();
+    void save(SessionAccess& session) const {
+        session.state_merge(file, [w = written, ours = sets](std::string_view there) {
+            w->all = workset_merge(w->ours, w->all, ours, workset_parse(there));
+            w->ours = ours;
+            return workset_text(w->all);
+        });
+    }
 };
 
 namespace {

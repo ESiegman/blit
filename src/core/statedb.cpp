@@ -175,6 +175,10 @@ bool StateDb::migrate(std::string* why) {
             *why = "cannot bring " + path_ + " up to version " + std::to_string(m.version) + ": " + err;
             return false;
         }
+        // (Out of the WAL, whose last commits a power cut may lose. Where that
+        // cannot be done now, another blit reading it, the old files stay.)
+        if (!m.then) continue;
+        if (const std::optional<StateValue> busy = one("PRAGMA wal_checkpoint(FULL)"); busy && busy->integer() == 0) m.then();
     }
     return true;
 }

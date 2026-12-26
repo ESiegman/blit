@@ -15,6 +15,7 @@
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "picture.h"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -135,7 +136,7 @@ std::string query_of(const std::string& typed, bool prefix_last) {
 
 DocLibrary::DocLibrary(std::string db_path) : db_path_(std::move(db_path)) {
     if (db_path_.empty()) return;
-    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 DocLibrary::~DocLibrary() {

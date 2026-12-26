@@ -8,6 +8,7 @@
 #include "remote.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -56,7 +57,7 @@ WrittenCore::~WrittenCore() {
         return;
     }
     // (There, by a thread of its own: nothing here waits for that machine.)
-    std::thread([dir = path.substr(0, path.rfind('/')), there] {
+    thread_start([dir = path.substr(0, path.rfind('/')), there] {
         std::string said;
         fs_run(dir, "rm -f -- " + sh_word(there), &said, 10'000);
     }).detach();

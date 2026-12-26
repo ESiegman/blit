@@ -32,6 +32,7 @@
 #include "runfeed.hpp"
 #include "simrun.hpp"
 #include "termtabs.hpp"
+#include "threadstart.hpp"
 #include "timingpaths.hpp"
 #include "wake.hpp"
 
@@ -184,7 +185,7 @@ struct FpgaResultsFeature::FpgaUi {
     std::jthread worker;  // (last: it stops first)
 
     FpgaUi() {
-        worker = std::jthread([this](std::stop_token st) {
+        worker = jthread_start([this](std::stop_token st) {
             std::map<u64, std::pair<i64, SourceState>> began;  // (by its terminal: when, and its sources then)
             for (;;) {
                 FpgaLook l;

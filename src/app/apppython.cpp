@@ -58,6 +58,7 @@
 #include "remote.hpp"
 #include "process.hpp"
 #include "shell.hpp"
+#include "threadstart.hpp"
 #include "trust.hpp"
 #include "uri.hpp"
 #include "wake.hpp"
@@ -508,8 +509,8 @@ std::shared_ptr<PythonFeature::PyUi>& PythonFeature::ui() {
         pyui_ = std::make_shared<PyUi>();
         PyUi* u = pyui_.get();  // (alive until its workers have been joined)
         u->pin = workspace_.config().python_interpreter;
-        u->here_worker = std::jthread([u](std::stop_token stop) { u->work(u->local, stop); });
-        u->there_worker = std::jthread([u](std::stop_token stop) { u->work(u->others, stop); });
+        u->here_worker = jthread_start([u](std::stop_token stop) { u->work(u->local, stop); });
+        u->there_worker = jthread_start([u](std::stop_token stop) { u->work(u->others, stop); });
     }
     return pyui_;
 }

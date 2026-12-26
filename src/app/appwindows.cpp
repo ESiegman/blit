@@ -27,6 +27,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdesktop.hpp"
+#include "applsp.hpp"
 #include "fnv.hpp"
 #include "render.hpp"
 #include "windowmake.hpp"
@@ -186,6 +187,7 @@ bool App::window_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_MOUSE_LEAVE: {
             WindowScope s(*this, win);
             hover_update(-1, -1);
+            lsp().lsp_mouse_away(-1, -1);
             break;
         }
         default: break;
@@ -206,6 +208,9 @@ void App::window_new() {
 // own; `placed`: with its top left near the screen's point x, y (where a
 // tab dragged out of its window was let go), else beside the first window.
 // Let go over another of blit's windows: into that window's split there.
+// (Wayland does not say where a window or the pointer is on the screen, only
+// which window the pointer is in once the button is up: waited for, the
+// first motion in another of them, window_landed.)
 void App::window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y) {
     if (scoped_) {  // (from a key or a click: once it has been taken)
         windows_later_.push_back({pane, doc, group, placed, x, y});
@@ -219,39 +224,86 @@ void App::window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y) 
     for (size_t i = 0; i < from->docs.size(); ++i)
         if (from->docs[i]->id == doc) index = i;
     if (!group && index >= from->docs.size()) return;
-    const bool whole = group || from->docs.size() == 1;
     // Let go over another window of blit's: into its split under the point.
+    if (placed && pointer_late_ && !windows_.empty()) {
+        landing_ = WindowAsk{pane, doc, group, placed, x, y};
+        landing_due_ns_ = now_ns() + kLandingNs;
+        return;
+    }
     if (placed && win_) {
         auto into = [&](SDL_Window* sw, u32 id) -> bool {
             int wx = 0, wy = 0, ww = 0, wh = 0;
             if (!sw || id == from->win || !SDL_GetWindowPosition(sw, &wx, &wy) || !SDL_GetWindowSize(sw, &ww, &wh)) return false;
             if (x < wx || y < wy || x >= wx + ww || y >= wy + wh) return false;
             const float dens = std::max(1.0f, SDL_GetWindowPixelDensity(sw));
-            const int px = static_cast<int>((x - wx) * dens), py = static_cast<int>((y - wy) * dens);
-            Pane *to = nullptr, *last = nullptr;  // (the split under the point; else the one last focused there)
-            for (const std::unique_ptr<Pane>& p : panes_) {
-                if (p->win != id || !p->doc || p->floating) continue;
-                if (px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y1) to = p.get();
-                if (!last || p->focused_ns > last->focused_ns) last = p.get();
-            }
-            if (!to) to = last;
-            if (!to) return false;
-            const u64 to_id = to->id;
-            if (group) {
-                for (size_t n = from->docs.size(); n > 0; --n) move_doc(from, 0, to, to->docs.size());  // (the last lets go of it)
-            } else {
-                move_doc(from, index, to, to->docs.size());
-            }
-            for (const std::unique_ptr<Pane>& p : panes_)
-                if (p->id == to_id) focus_pane(p.get());
-            SDL_RaiseWindow(sw);
-            dirty_ = true;
-            return true;
+            return window_take(from, index, group, id, static_cast<int>((x - wx) * dens), static_cast<int>((y - wy) * dens));
         };
         if (into(win_, 0)) return;
         for (size_t i = 0; i < windows_.size(); ++i)
             if (into(windows_[i]->sdl, windows_[i]->id)) return;
     }
+    window_fresh(from, index, group, placed, x, y);
+}
+
+// A tab of `from` (all its tabs: `group`) into window `id`: into its split
+// under the point px, py of that window, else the one last focused there.
+bool App::window_take(Pane* from, size_t index, bool group, u32 id, int px, int py) {
+    Pane *to = nullptr, *last = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_) {
+        if (p->win != id || !p->doc || p->floating) continue;
+        if (px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y1) to = p.get();
+        if (!last || p->focused_ns > last->focused_ns) last = p.get();
+    }
+    if (!to) to = last;
+    if (!to) return false;
+    const u64 to_id = to->id;
+    if (group) {
+        for (size_t n = from->docs.size(); n > 0; --n) move_doc(from, 0, to, to->docs.size());  // (the last lets go of it)
+    } else {
+        move_doc(from, index, to, to->docs.size());
+    }
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->id == to_id) focus_pane(p.get());
+    const AppWindow* const w = window_of(id);
+    if (SDL_Window* const sw = w ? w->sdl : win_) SDL_RaiseWindow(sw);
+    dirty_ = true;
+    return true;
+}
+
+// A tab let go outside its window, on a desktop that says where only with
+// the pointer's next motion: `e` is one, in another of blit's windows, or
+// the time for one is up (null) and the tab gets a window of its own.
+void App::window_landed(const SDL_Event* e) {
+    if (!landing_ || scoped_) return;
+    Pane* from = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->id == landing_->pane) from = p.get();
+    size_t index = 0;
+    while (from && index < from->docs.size() && from->docs[index]->id != landing_->doc) ++index;
+    if (!from || !from->doc || (!landing_->group && index >= from->docs.size())) return landing_.reset();  // (closed meanwhile)
+    if (e) {
+        const int win = event_window(*e);
+        if (win < 0 || static_cast<u32>(win) == from->win) return;
+        const AppWindow* const w = window_of(static_cast<u32>(win));
+        const float dens = w ? w->density : density_;
+        const WindowAsk ask = *std::exchange(landing_, std::nullopt);
+        if (window_take(from, index, ask.group, static_cast<u32>(win), static_cast<int>(e->motion.x * dens), static_cast<int>(e->motion.y * dens))) return;
+        return window_fresh(from, index, ask.group, true, ask.x, ask.y);
+    }
+    if (now_ns() < landing_due_ns_) return;
+    const WindowAsk ask = *std::exchange(landing_, std::nullopt);
+    window_fresh(from, index, ask.group, true, ask.x, ask.y);
+}
+
+int App::landing_wait_ms() const {
+    if (!landing_) return -1;
+    const u64 now = now_ns();
+    return now >= landing_due_ns_ ? 0 : static_cast<int>((landing_due_ns_ - now) / 1'000'000 + 1);
+}
+
+// A tab of `from` (all its tabs: `group`) in a new window (window_tear).
+void App::window_fresh(Pane* from, size_t index, bool group, bool placed, int x, int y) {
+    const bool whole = group || from->docs.size() == 1;
     if (from->win == 0 && whole && split_ && split_->pane == from)
         return notify("The first window keeps at least one tab: open another file first", 1);
     if (whole && from->win && tree_of(from) && tree_of(from)->pane == from && !group && from->docs.size() == 1 && placed) {
@@ -414,6 +466,7 @@ void App::windows_tick() {
         else if (ask.home) window_tab_home();
         else window_tear(ask.pane, ask.doc, ask.group, ask.placed, ask.x, ask.y);
     }
+    window_landed(nullptr);
     std::vector<u32> closing;
     closing.swap(windows_closing_);
     for (const u32 id : closing) window_close(id);
@@ -445,6 +498,7 @@ Font* App::window_font(AppWindow& w) {
     }
     const float px = pt_ * w.scale;
     if (w.font && w.font->px() == px) return w.font.get();
+    if (w.no_font_px == px) return nullptr;  // (tried at this size already, and it could not be had)
     FontSpec s = font_spec(w.scale);
     s.px = px;
     s.colour = false;  // (colour glyphs are the atlas font's: the first window's)
@@ -456,16 +510,19 @@ Font* App::window_font(AppWindow& w) {
     f->set_gamma(text_gamma_);
     if (!f->init(s, &err)) {
         std::fprintf(stderr, "blit: a window on a display of scale %g draws at the first window's: %s\n", static_cast<double>(w.scale), err.c_str());
-        w.scale = scale_;
+        w.font.reset();  // (one of another size is not for this display)
+        w.no_font_px = px;
+        zoom_sync(false);
         return nullptr;
     }
     w.font = std::move(f);
     if (!zoom_sync(false)) {  // (no room in the atlas for its page: drawn at the first window's)
         w.font.reset();
-        w.scale = scale_;
+        w.no_font_px = px;
         zoom_sync(false);
         return nullptr;
     }
+    w.no_font_px = 0;
     w.dirty = true;
     zoom_fit();  // (its zoomed splits at its scale)
     return w.font.get();

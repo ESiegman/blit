@@ -46,6 +46,7 @@
 #include "sql.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -344,7 +345,7 @@ public:
         const std::shared_ptr<LetGo> all = let_go();
         std::lock_guard started(all->mu);
         const u64 id = ++all->last;
-        thread_ = std::jthread([sh = std::shared_ptr<TableShared>(sh), on = on_, run = ++run_, all, id, fn = std::move(fn)](std::stop_token stop) mutable {
+        thread_ = jthread_start([sh = std::shared_ptr<TableShared>(sh), on = on_, run = ++run_, all, id, fn = std::move(fn)](std::stop_token stop) mutable {
             TableDone d;
             d.run = run;
             fn(stop, d);

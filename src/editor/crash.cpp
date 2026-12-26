@@ -16,6 +16,7 @@
 #include "fsio.hpp"
 #include "perfhud.hpp"
 #include "profile.hpp"
+#include "threadstart.hpp"
 
 #if !defined(_WIN32)
 #include <dlfcn.h>
@@ -375,12 +376,24 @@ std::string crash_report_readable(const std::string& path, std::string* why, std
     return readable;
 }
 
+namespace {
+
+// (Calls itself until the stack is used up.)
+int deeper(int n) {
+    volatile char room[4096];
+    room[static_cast<size_t>(n) % sizeof room] = static_cast<char>(n);
+    return n > 0 ? deeper(n % 1000 + 1) + room[0] : 0;
+}
+
+}  // namespace
+
 [[noreturn]] void crash_now(std::string_view how) {
     if (how == "abort") std::abort();
     if (how == "throw") {  // (the library's throw: blit has no exceptions of its own)
         std::vector<int> none;
         (void)none.at(static_cast<size_t>(std::rand() % 2 + 1));
     }
+    if (how == "overflow") thread_start([] { (void)deeper(1); }).join();
     volatile int* nowhere = nullptr;
     *nowhere = 1;
     std::abort();

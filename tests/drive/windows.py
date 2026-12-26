@@ -123,6 +123,40 @@ def test_a_tab_dragged_out_of_the_window(t):
     t.check("the first window's last tab stays", b.last("windowdump"), "windows: >0: [*b.txt] | 1: [*c.txt] | 2: [*a.txt]")
 
 
+def test_let_go_where_the_screen_is_not_known(t):
+    # As on Wayland: which window the pointer is over is known only with its
+    # next motion, once the button is up.
+    T, three = setup(t)
+    b = t.blit(t.path("work/a.txt"), size=SIZE)
+    b(three + ";windowlate:1;" + NEW)
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("b.txt")
+    out = "click:%s;drag:%d,%d;drag:-40,-30;release" % (drive.xy(tab), tab[0] + 10, tab[1] + 10)
+    b(out)
+    t.check("let go outside the window: nothing yet", b.last("windowdump"), "windows: >0: [a.txt *b.txt] | 1: [*c.txt]")
+    b("window:1;mouse:300,300;frame")
+    t.check("the pointer comes into another window: into that one", b.last("windowdump"), "windows: 0: [*a.txt] | >1: [c.txt *b.txt]")
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("c.txt")
+    b("click:%s;drag:%d,%d;drag:-40,-30;release;wait:400;frame" % (drive.xy(tab), tab[0] + 10, tab[1] + 10))
+    t.check("into none: a window of its own", b.last("windowdump"), "windows: 0: [*a.txt] | 1: [*b.txt] | >2: [*c.txt]")
+
+
+def test_a_drag_ended_by_another_program(t):
+    # The keyboard goes to another program with a tab held: it is let go, and
+    # does not follow the mouse once that is back.
+    T, three = setup(t)
+    b = t.blit(t.path("work/a.txt"), size=SIZE)
+    b(three)
+    sp = drive.Layout(b("layoutdump")).splits[0]
+    a, c = sp.tab("a.txt"), sp.tab("c.txt")
+    held = "click:%s;drag:%d,%d" % (drive.xy(c), c[0] - 10, c[1])
+    b(held + ";blur;mouse:%s;frame" % drive.xy(a))
+    t.check("the tabs as they were", b.last("tabsdump"), "a.txt | b.txt | c.txt")
+    b(held + ";drag:%d,%d;release;frame" % (a[0] - 20, a[1]))
+    t.check("held all the way: first", b.last("tabsdump"), "c.txt | a.txt | b.txt")
+
+
 def test_a_tabs_menu(t):
     T, three = setup(t)
     b = t.blit(t.path("work/a.txt"), size=SIZE)

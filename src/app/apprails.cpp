@@ -29,6 +29,7 @@
 #include "mainqueue.hpp"
 #include "scpi.hpp"
 #include "supplyrails.hpp"
+#include "threadstart.hpp"
 #include "trust.hpp"
 
 namespace blit {
@@ -208,7 +209,7 @@ bool RailsFeature::open(const std::string& what) {
     u->said = "Reading .blit/rails.csv\xE2\x80\xA6";
     panels_.view_open(&tab_, "Supply rails");
     fill();
-    u->th = std::thread([this, u] {
+    u->th = thread_start([this, u] {
         std::string csv, no;
         const std::string path = file_of(u->root);
         if (!fs_read(path, &csv)) u->bad = "none";

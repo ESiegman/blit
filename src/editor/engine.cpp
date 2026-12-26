@@ -15,6 +15,7 @@
 #include "lsp.hpp"
 #include "pty.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -90,7 +91,7 @@ std::shared_ptr<Engine> Engine::run(EngineSpec spec, LineFn on_line, ExitFn on_e
     e->json_ = spec.json;
     if (spec.timeout_ms) e->deadline_ns_ = now_ns() + static_cast<u64>(spec.timeout_ms) * 1'000'000;
     Engine* raw = e.get();
-    e->thread_ = std::jthread([raw, s = std::move(spec)]() mutable { raw->work(std::move(s)); });
+    e->thread_ = jthread_start([raw, s = std::move(spec)]() mutable { raw->work(std::move(s)); });
     return e;
 }
 

@@ -19,6 +19,7 @@
 #include "hops.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -38,7 +39,7 @@ std::shared_ptr<Forward> Forward::open(const std::string& host, const std::strin
     }
     f->port_ = pump_port_of(f->fds_[0] >= 0 ? f->fds_[0] : f->fds_[1]);
     Forward* raw = f.get();
-    f->listener_ = std::jthread([raw](std::stop_token stop) { raw->listen_loop(stop); });
+    f->listener_ = jthread_start([raw](std::stop_token stop) { raw->listen_loop(stop); });
     return f;
 }
 
@@ -90,7 +91,7 @@ void Forward::listen_loop(std::stop_token stop) {
             const int one = 1;
             ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
             Conn& c = conns_.emplace_back();
-            c.thread = std::jthread([this, s, &c](std::stop_token st) {
+            c.thread = jthread_start([this, s, &c](std::stop_token st) {
                 serve(s, st);
                 c.done = true;
                 waker_.poke();
@@ -185,7 +186,7 @@ LoopbackDial forward_dial(const std::string& host) {
         // (Reaped on a thread of its own once it ends: when the link closes
         // its pipes, or now, when it could not connect.)
         auto reap = [c, p](bool now) {
-            std::thread([c, p, now] {
+            thread_start([c, p, now] {
                 if (now) {
                     ::close(p.in);
                     ::close(p.out);
@@ -222,7 +223,7 @@ std::shared_ptr<Reverse> Reverse::open(const std::string& host, u16 there, const
     std::shared_ptr<Reverse> r(new Reverse());
     r->host_ = host, r->there_ = there, r->target_ = target, r->told_ = std::move(told);
     Reverse* raw = r.get();
-    r->thread_ = std::jthread([raw](std::stop_token stop) { raw->run(stop); });
+    r->thread_ = jthread_start([raw](std::stop_token stop) { raw->run(stop); });
     return r;
 }
 
@@ -310,7 +311,7 @@ void Reverse::run(std::stop_token stop) {
         }
         bound_ = static_cast<u16>(std::atoi(first.c_str() + 10));
         set_state("listening");
-        std::thread drain([fd = p.err] {  // (what else it says: nothing it is asked for)
+        std::thread drain = thread_start([fd = p.err] {  // (what else it says: nothing it is asked for)
             char sink[512];
             while (::read(fd, sink, sizeof sink) > 0) {}
         });

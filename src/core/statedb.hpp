@@ -53,12 +53,14 @@ class StateDb;
 
 // One step of the schema: `sql` run, then `also` (data moved in from the
 // files kept before), all in one transaction that sets user_version to
-// `version`. Steps are numbered from 1, in order, never changed once
-// released: a change is a new step.
+// `version`. `then` is run once that is kept, on the disk too: what `also`
+// moved in is taken away there, never before. Steps are numbered from 1, in
+// order, never changed once released: a change is a new step.
 struct StateMigration {
     int version = 0;
     std::string sql;
     std::function<bool(StateDb&, std::string* why)> also;
+    std::function<void()> then = {};
 };
 
 // A table kept small: its oldest rows (by `oldest`, then rowid) dropped

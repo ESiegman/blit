@@ -278,7 +278,7 @@ void App::hover_update(int px, int py) {
     for (const std::unique_ptr<Pane>& p : panes_) {
         TabBar& t = *p->bar;
         int hover = -1;
-        if (bar && !carrying && !t.pressed && px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y0 + bar) {
+        if (bar && !carrying && !tab_held(*p) && px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y0 + bar) {
             const int col = static_cast<int>(std::floor(static_cast<double>(px - p->x0 - look().edge) / cw)) + t.scroll;  // (the tab bar's text starts at the edge)
             for (size_t i = 0; i < t.spans.size(); ++i)
                 if (col >= t.spans[i].x0 && col < t.spans[i].x1) hover = static_cast<int>(i);

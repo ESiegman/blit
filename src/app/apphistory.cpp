@@ -25,6 +25,7 @@
 #include "grammars.hpp"
 #include "history.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 #include "throwaway.hpp"
 #include "wake.hpp"
 
@@ -54,7 +55,7 @@ struct HistoryWork {
     std::jthread thread;  // (last: it ends before what it reads goes)
 
     HistoryWork() {
-        thread = std::jthread([this] {
+        thread = jthread_start([this] {
             for (;;) {
                 Job j;
                 {

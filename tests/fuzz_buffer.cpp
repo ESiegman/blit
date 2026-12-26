@@ -33,6 +33,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <zstd.h>
 
 #include "scratch.hpp"
 #include "addrsrc.hpp"
@@ -9478,6 +9479,37 @@ void git_test(int seeds) {
                   "Cobertura: each class's file from the source, its lines");
             std::string kind;
             check(parse_coverage_file(cob, "/r", &kind).size() == 2 && kind == "Cobertura", "Cobertura: known as such");
+        }
+        {
+            // A tar cut off: said, not shown as if it were all of it; one
+            // without its two empty blocks at the end is whole.
+            const std::string whole = tar(files);
+            std::string why;
+            Archive a;
+            size_t end = whole.size();
+            while (end >= 512 && whole.substr(end - 512, 512).find_first_not_of('\0') == std::string::npos) end -= 512;
+            check(archive_read(whole.substr(0, end), "a.tar", &a, &why) && a.entries.size() == 3, ("archives: a tar with no end marked, read: " + why).c_str());
+            check(!archive_read(whole.substr(0, end + 100), "a.tar", &a, &why) && why.starts_with("cut short"), ("archives: a tar cut in a block: " + why).c_str());
+            const size_t second = whole.find("deep.txt") / 512 * 512;
+            check(!archive_read(whole.substr(0, second + 200), "a.tar", &a, &why) && why.starts_with("cut short"), ("archives: a tar cut in a header: " + why).c_str());
+            // The same packed by zstd, its last bytes gone.
+            std::string packed(ZSTD_compressBound(whole.size()), '\0');
+            packed.resize(ZSTD_compress(packed.data(), packed.size(), whole.data(), whole.size(), 3));
+            check(archive_read(packed, "a.tar.zst", &a, &why) && a.entries.size() == 3, ("archives: a .tar.zst read: " + why).c_str());
+            for (const size_t less : {size_t{1}, size_t{3}, packed.size() / 2}) {
+                why.clear();
+                check(!archive_read(packed.substr(0, packed.size() - less), "a.tar.zst", &a, &why) && why.find("cut short") != std::string::npos, ("archives: a .tar.zst cut short: " + why).c_str());
+            }
+            // Names with a colon in them are taken out; a drive's is not, and is said.
+            Archive c;
+            check(archive_read(tar({{"logs/12:30.txt", "x"}, {"a: b.txt", "y"}, {"C:/win.txt", "z"}, {"c:up.txt", "w"}}), "c.tar", &c, &why), ("archives: names with colons read: " + why).c_str());
+            std::string lands;
+            std::vector<std::string> left;
+            for (const auto& [e, to] : archive_part(c, "", &left))
+                if (!e->dir) lands += to + "|";
+            check(lands == "logs/12:30.txt|a: b.txt|c:up.txt|", ("archives: names with colons: " + lands).c_str());
+            check(!left.empty() && std::ranges::find(left, std::string("C:/win.txt")) != left.end() && archive_left_out(c, "").find("left out") != std::string::npos && archive_left_out(a, "").empty(),
+                  ("archives: what is left out said: " + archive_left_out(c, "")).c_str());
         }
         check(is_archive_name("x.TAR.GZ") && is_archive_name("p.pack") && is_archive_name("w.whl") && !is_archive_name("x.gz") && !is_archive_name("tar"), "archives: by name");
     }

@@ -38,6 +38,7 @@
 #include "missing.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 #include "windowshost.hpp"
 #include "process.hpp"
 
@@ -2694,7 +2695,7 @@ ProfileJob::ProfileJob(ProfileRequest r, std::function<void()> notify) : req_(st
     impl_->check = req_.check;
     Impl* m = impl_.get();
     const ProfileRequest* req = &req_;
-    impl_->thread = std::jthread([m, req] {
+    impl_->thread = jthread_start([m, req] {
         m->work(*req);
         m->ended = true;
     });
