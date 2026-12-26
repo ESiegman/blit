@@ -195,7 +195,7 @@ jobs:
   fuzz:
     if: github.event.schedule != '41 9 * * 0'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: The image
@@ -214,7 +214,8 @@ jobs:
           else
             echo "no corpus kept yet: from the seeds"
           fi
-      # (Each fuzz_* target fuzz/CMakeLists.txt builds, for 300 s: fuzz/run.sh.
+      # (Each fuzz_* target fuzz/CMakeLists.txt builds, for 300 s, one on
+      # each CPU: fuzz/run.sh.
       # The inputs that crashed one before are in fuzz/corpus, checked first.)
       - name: Build and fuzz
         run: >
@@ -224,8 +225,9 @@ jobs:
           cmake -S fuzz -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang &&
           cmake --build build-fuzz -j "$(nproc)" &&
           fuzz/run.sh build-fuzz 300 build-fuzz-out'
+      # (Out of time too, which counts as cancelled.)
       - name: Keep the corpus
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-corpus
@@ -233,7 +235,7 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
       - name: Keep what crashed
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-crashes
