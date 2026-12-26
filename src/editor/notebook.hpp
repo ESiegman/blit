@@ -128,6 +128,18 @@ std::string notebook_write_cells(std::string_view original, const std::vector<No
 // Jupyter would show it (its HTML as it is, scripts and all; a picture;
 // SVG; else its text), streams and errors as text. "" when it has none.
 std::string notebook_outputs_html(std::string_view outputs, std::string_view title);
+// The same one by one, for a page of a whole notebook (notebookhtml.hpp):
+// what stands for each output, as HTML, or as Markdown where it is that. A
+// widget is its line of `widgets` (notebook_widgets), LaTeX what `latex`
+// makes Markdown of it (nbview.hpp's nb_latex) says; null: as text.
+struct NotebookShown {
+    std::string text;
+    bool markdown = false;
+};
+std::vector<NotebookShown> notebook_outputs_shown(std::string_view outputs, const std::map<std::string, std::string>* widgets = nullptr, std::string (*latex)(std::string_view) = nullptr);
+// The pictures each of these cells keeps in the notebook `original`
+// ("attachments", JSON; "" none), matched as notebook_match has it.
+std::vector<std::string> notebook_attachments(std::string_view original, const std::vector<NotebookCell>& cells);
 // The line (from 0) of each cell's "# %%" in a script, and where each ends
 // (the line after its last), for the cells notebook_cells finds; and so the
 // cell a line is in.

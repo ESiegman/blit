@@ -126,6 +126,7 @@
 #include "appnoteprops.hpp"
 #include "appnotequeries.hpp"
 #include "appcellpins.hpp"
+#include "appcellinput.hpp"
 #include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "apprunbook.hpp"
@@ -2637,6 +2638,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                     std::fprintf(stderr, "cellswait: timed out\n");
                 frame();
             }
+        } else if (verb == "inputwait") {  // until a cell asks for a line to be typed (60 s at most), and what each asks; inputdump: as it is now (appcellinput.cpp)
+            python().settle();
+            if (!settle_until([&] { return cell_inputs().tick(), cell_inputs().any(); }, 60'000)) std::fprintf(stderr, "inputwait: timed out\n");
+            frame();
+            std::fprintf(stderr, "inputs:\n%s", cell_inputs().dump().c_str());
+        } else if (verb == "inputdump") {
+            cell_inputs().tick();
+            frame();
+            std::fprintf(stderr, "inputs:\n%s", cell_inputs().dump().c_str());
         } else if (verb == "slidersdump") {  // the sliders on show: LINE NAME=VALUE, and where in the window its ends are (appcellslider.cpp)
             frame();
             std::fprintf(stderr, "sliders:\n%s", cell_sliders().dump().c_str());

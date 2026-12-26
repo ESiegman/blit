@@ -95,7 +95,23 @@ These are in the `\` leader's **y** (python) group and the command palette:
   `pylock.toml`, `requirements.lock`, else `requirements.txt`'s `==`
   pins): *differs* where they do not agree, `-` where the lock does not
   have it, and those locked but not installed at the foot. Asked again,
-  it reads them again.
+  or on **r**, it reads them again.
+- **Remove the Python package** (`\` y x) takes the package on the
+  cursor's line in that tab out of the project, after asking: `uv
+  remove`, `poetry remove` or `pixi remove`, from its dependencies (a
+  development dependency's group too) and its environment, else `pip
+  uninstall`. One the lock file does not have is only uninstalled. A
+  `requirements.txt` or a `pylock.toml` that still names the package is
+  said, and left to you. A package that is there only because another
+  needs it is not in the project's list, which `uv remove` says in the
+  task's terminal.
+- **Install the locked Python packages** (`\` y u) puts right what
+  *differs* or is missing: `uv sync --frozen --inexact`, `poetry
+  install`, `pixi install --frozen`, else `pip install -r` of the
+  requirements file (`uv pip install -r` for a `pylock.toml`, and for a
+  venv without pip). The lock file is not changed, and what it does not
+  have stays installed. Both run as a task in the Build tab, and the tab
+  is read again after them. In the tab, **x** and **i** do the same.
 - **Add the import's package to the project** (`\` y a) adds the package
   of the `import` or `from` on the line to the project, the project's way:
   `uv add` for a uv project, `poetry add`, `pixi add --pypi`, else `pip
@@ -668,6 +684,16 @@ traceback. A widget needs its kernel and is not drawn there either. The
 page is the output as the notebook has it now: run the cell again and
 open it again for a new one.
 
+"Save the notebook as an HTML page" (`\` n h) writes the whole notebook,
+or a script with `# %%` cells, as one file beside it, `NAME.html`, to send
+or to keep: each Markdown cell laid out (its attached pictures, its
+formulas and its links from cell to cell too), each code cell in its
+colours with its number, and the outputs under it, as above. Everything
+is in the file but what an output itself fetches from the web; Plotly's,
+Bokeh's and Altair's plots are live in it. Nothing is run: a cell that has
+no outputs yet has none in the page. The text is the one in the tab, saved
+or not. A `NAME.html` blit did not write is only replaced once you say so.
+
 Before each cell, the kernel imports again the modules from the
 notebook's folder that have changed since they were imported (as
 IPython's `%autoreload 2`), so a change to a helper module is in the next
@@ -837,8 +863,18 @@ variants it ran with ("→ 42 · variant fast"). Benchmark results a task
 keeps note them in their `.meta` file. Each kept run notes them too
 ([where a file came from](build-and-test.md#building)).
 
+A cell that calls `input()`, `getpass.getpass()` or reads `sys.stdin`
+gets a box under it, with the prompt, to type the line in. The box has
+the keyboard as it comes, unless you have typed something since you ran
+the cell: then a click on it, or "Answer the cell's input()" (`\` n q),
+goes to it, from another tab too. **Return** sends the line, **Escape**
+goes back to the code and leaves the question open, and **Ctrl+D** with
+nothing typed ends the input (`EOFError`). A password is shown as dots,
+and is in no output. The kernels of Jupyter that ask for a line do it in
+the same box, and so do a note's cells.
+
 "Interrupt the kernel" stops the cell running (Ctrl+C in it:
-`KeyboardInterrupt`). "Restart the kernel" ends it, with what it was
+`KeyboardInterrupt`; one that waits for a line too). "Restart the kernel" ends it, with what it was
 running and what was waiting (their outputs so far stay), and starts it
 again, its counts from 1. None of the three has a key of its own; map
 them in init.lua.

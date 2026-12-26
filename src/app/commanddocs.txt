@@ -35,6 +35,7 @@ Align this tab's time with the shared cursor -- Lines this tab's time up with th
 Allow editing this vendored file -- Lets you change a file of a vendor folder, which opens read only.
 Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`.
 Annotate the Cython file (cython -a) -- Shows which lines of the Cython file call into Python, and the C code made of each.
+Answer the cell's input() -- Puts the keyboard in the box where the cell that is running asks for a line.
 Apply the compiler's fix -- Applies the fix the compiler suggested for the problem at the cursor or chosen in Problems.
 Archive the task or section -- Moves what is at the cursor to the note's archive, and mends the links to it.
 Arm hardware for scripts -- Lets Lua scripts write to hardware for some minutes.
@@ -535,6 +536,7 @@ Install a MATLAB toolbox… -- Installs a MathWorks product by its name, with MA
 Install a missing program… -- Lists the programs blit looked for and did not find, and installs one.
 Install the Conan dependencies -- Runs `conan install` for the project.
 Install the grammar for this file's language -- Installs the grammar that colours the file's language.
+Install the locked Python packages -- Installs the versions the project's lock file has.
 Interrupt MATLAB -- Stops what MATLAB is running.
 Interrupt the Tcl command -- Stops the command running in the Tcl console and keeps its session.
 Interrupt the kernel -- Stops the cell that is running.
@@ -828,6 +830,7 @@ Reject this expected change -- Keeps the expected file as it was.
 Remove a folder added beside the project… -- Takes a folder opened beside the project out of the window.
 Remove a setting of this workspace… -- Takes back a setting that holds only in this workspace.
 Remove every breakpoint -- Takes away all breakpoints.
+Remove the Python package -- Takes the package on the cursor's line in the Packages tab out of the project.
 Remove the block around the cursor, keeping its lines -- Takes away the block around the cursor and moves its lines out by one step.
 Remove the bookmark on this line -- Takes the bookmark off the cursor's line.
 Remove the compiler from the comparison -- Takes a compiler's column out of the assembly comparison.
@@ -908,6 +911,7 @@ Run the logpoint over the whole recording -- Reads the logpoint's expressions at
 Run the pipeline again from its start -- Runs every step again, as after its files changed.
 Run the pipeline's next step -- Runs the step that waits, as it may do more than read.
 Run the program under Valgrind's memcheck -- Runs the program under Valgrind and lists its memory errors and leaks in Problems.
+Run the program under a Valgrind tool… -- Asks which of Valgrind's tools looks for errors: memcheck, helgrind or DRD.
 Run the program with a live heap map… -- Runs a program with blit's allocator and draws every block it holds, by address, while it runs.
 Run the shader live -- Draws the shader in a tab beside it, again at each save, with a line for each of its inputs.
 Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
@@ -939,6 +943,7 @@ Save the diagram as a picture or text… -- Saves the diagram or schematic on sh
 Save the failing case as an example -- Writes the failing case above the Hypothesis test as an @example, so that every run tries it.
 Save the live script as plain text (.m)… -- Writes the live script in front as a plain-text one that git can compare.
 Save the memory shown… -- Writes the memory on show to a file.
+Save the notebook as an HTML page -- Writes every cell and its outputs to one HTML file beside the notebook.
 Save the plot's numbers as CSV… -- Saves the numbers plotted from the port as a CSV file.
 Save the rows shown as CSV… -- Saves a table's rows as they are sorted and filtered, without its hidden columns.
 Save the schematic as a picture… -- Saves the schematic or netlist on show as an SVG or a PNG.

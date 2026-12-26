@@ -93,6 +93,7 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     cmds.own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
     cmds.own("Run the program under Valgrind's memcheck", {}, [this] { py_tools().valgrind_run(); });
+    cmds.own("Run the program under a Valgrind tool\xE2\x80\xA6", {}, [this] { py_tools().valgrind_choose(); });
     cmds.own("Show what this process is doing\xE2\x80\xA6", {}, [this] { dbg().debug_pyspy_pick(); });
     cmds.own("Debug each MPI rank", {}, [this] { dbg().debug_ranks(); });
     cmds.own("Compare a variable across the MPI ranks\xE2\x80\xA6", {}, [this] { mpi_values().ask(); });

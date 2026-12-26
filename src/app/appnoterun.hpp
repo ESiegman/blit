@@ -80,6 +80,14 @@ public:
     bool in_cell(Doc& d, u64 line);
     bool rerun(Doc& d, u64 line);
     bool busy(Doc& d, u64 line = kAnyLine);
+    // Its cells that wait for a line to be typed (one a kernel), each with the
+    // last line it has there; what one is given (as NotebookFeature's).
+    struct Asking {
+        KernelAsk ask;
+        u64 line = 0;
+    };
+    std::vector<Asking> asks(Doc& d);
+    void answer(Doc& d, u64 key, const std::string& text, bool end);
     std::string picture_file(const Doc& d, const std::string& name) const;
     void value_at_cursor(bool picture);  // the name at the cursor, in its cell's kernel; in a SQL cell, all the rows it gave
 

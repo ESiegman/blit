@@ -65,21 +65,30 @@ class Specs:
 class Client:
     def __init__(self, name):
         self.name, self.names, self.count, self.stop = name, {}, 0, threading.Event()
-        self.iopub, self.shell, self.asked = queue.Queue(), queue.Queue(), queue.Queue()
-        self.session = self.shell_channel = self
+        self.iopub, self.shell, self.asked, self.stdin, self.typed = (queue.Queue() for _ in range(5))
+        self.session = self.shell_channel = self.stdin_channel = self
         threading.Thread(target=self.work, daemon=True).start()
 
     def msg(self, kind, content):
         return {"header": {"msg_id": uuid.uuid4().hex, "msg_type": kind}, "content": content}
 
     def send(self, msg):
-        self.asked.put(msg)
+        (self.typed if msg["header"]["msg_type"] == "input_reply" else self.asked).put(msg)
 
     def get_iopub_msg(self, timeout=None):
         return self.iopub.get(timeout=timeout)
 
     def get_shell_msg(self, timeout=None):
         return self.shell.get(timeout=timeout)
+
+    def get_stdin_msg(self, timeout=None):
+        return self.stdin.get(timeout=timeout)
+
+    def read(self, m, prompt):  # (readline(prompt), as a kernel asks its client for it)
+        if not m["content"].get("allow_stdin"):
+            raise RuntimeError("no input here")
+        self.stdin.put({"msg_type": "input_request", "header": {"msg_type": "input_request"}, "parent_header": {"msg_id": m["header"]["msg_id"]}, "content": {"prompt": prompt, "password": False}})
+        return self.typed.get()["content"]["value"]
 
     def work(self):
         while True:
@@ -100,7 +109,7 @@ class Client:
                     for line in filter(None, code.split("\n")):
                         if " <- " in line:
                             name, value = line.split(" <- ")
-                            self.names[name] = eval(value, {}, self.names)
+                            self.names[name] = eval(value, {"readline": lambda p: self.read(m, p)}, self.names)
                         else:
                             eval(line, {"say": lambda v: tell("stream", {"name": "stdout", "text": "%s says %s\n" % (self.name, v)}), "sleep": self.sleep,
                                         "table": lambda: tell("display_data", {"data": {"text/plain": "a b", "text/html": "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>two</td></tr></table>"}, "metadata": {}})},
@@ -243,6 +252,15 @@ def test_two_jupyter_languages(t):
     t.check("Python", cell(text, "python", 1), "```output run:X\n1\n```\n")
     t.check("their kernels", kernels(out), ["julia PID idle julia-1.11 (julia) jupyter:julia-1.11", "python PID idle " + kernels(out)[1].split("idle ")[-1], "r PID idle ir (R) jupyter:ir"])
     t.check("R's variables in a table", [l.split("| rows ")[-1] for l in out if "Variables" in l and "rows" in l][-1:], ["1:a,numeric,,3"])
+
+
+def test_a_jupyter_kernel_asks(t):
+    # A cell of a Jupyter kernel that asks for a line: the same box, its
+    # answer the kernel's; interrupted at one, the question goes.
+    p = setup(t, "```r\na <- readline('Who? ')\nsay(a)\n```\n")
+    out = run(t, "%s;command:Run the cell and stay;inputwait;inputdump;text:Ada;key:Return;noterunwait;inputdump;save" % at(2), p, env=jupyter(t))
+    t.check("asked, and answered", [re.sub(r" at .*", "", l) for l in out if "Who?" in l], ["4 Who?{}"] * 2)
+    t.check("what it read", cell(read(p), "r", 0), "```output run:X\nir says Ada\n```\n")
 
 
 def test_keys(t):

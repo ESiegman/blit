@@ -162,6 +162,8 @@ struct NoteRunFeature::Runner {
     std::string what;          // "Python 3.13.1", "bash 5.2.21(1)-release"
     std::string lost;          // the machine whose connection it went with
     std::shared_ptr<Run> running;
+    std::optional<KernelAsk> asks;    // (it waits for a line to be typed)
+    u64 answered = 0;                 // (when it was last given one)
     std::map<u64, std::string> ran;   // the code each cell last ran in it
     std::map<i64, u64> counts;        // which cell ran as [N]
     u64 values = 0, vars_doc = 0;
@@ -691,6 +693,7 @@ std::string NoteRunFeature::runs_in(const Note& n, const std::string& kernel) { 
 // The run a kernel has let go of, a SQL cell's as much as its own.
 std::shared_ptr<NoteRunFeature::Run> NoteRunFeature::let_go(Note& n, Runner& r) {
     std::shared_ptr<Run> run = std::exchange(r.running, nullptr);
+    r.asks.reset();
     if (run)
         for (auto& [name, other] : n.runners)
             if (other.running == run) other.running = nullptr;
@@ -1090,6 +1093,32 @@ Kernel* NoteRunFeature::idle_kernel(u64 line) {
     return nullptr;
 }
 
+std::vector<NoteRunFeature::Asking> NoteRunFeature::asks(Doc& d) {
+    std::vector<Asking> out;
+    Note* const n = known(d.id);
+    if (!n || std::ranges::none_of(n->runners, [](const auto& r) { return r.second.asks.has_value(); })) return out;
+    const At at = aligned(d, *n);
+    for (const auto& [name, r] : n->runners) {
+        if (!r.asks || !r.kernel) continue;
+        const size_t k = at.find(r.asks->key);
+        const u64 end = k == kNoCell ? d.ed.buf.line_count() : std::max(at.cells[k].end, at.cells[k].cell.line + 1);
+        out.push_back({*r.asks, end - 1});
+    }
+    return out;
+}
+
+void NoteRunFeature::answer(Doc& d, u64 key, const std::string& text, bool end) {
+    Note* const n = known(d.id);
+    if (!n) return;
+    for (auto& [name, r] : n->runners) {
+        if (!r.asks || r.asks->key != key || !r.kernel) continue;
+        r.kernel->answer(r.asks->number, text, end);
+        r.answered = now_ns();
+        r.asks.reset();
+        return;
+    }
+}
+
 void NoteRunFeature::interrupt() {
     Doc* const d = front();
     Note* const n = d ? known(d->id) : nullptr;
@@ -1385,6 +1414,12 @@ void NoteRunFeature::event(Doc& d, Note& n, Runner& r, const Kernel::Event& e) {
             if (!run) break;
             if (e.flag) run->clear_next = true;
             else run->outs.clear(), run->due = true;
+            break;
+        case Kernel::Event::kAsks:
+            if (run) r.asks = KernelAsk{run->key, e.count, e.text, e.flag, r.past ? 0 : std::max(run->began, r.answered)};
+            break;
+        case Kernel::Event::kAsksNoMore:
+            if (r.asks && r.asks->number == e.count) r.asks.reset();
             break;
         case Kernel::Event::kValue: {
             if (e.cell == r.vars_asked) r.vars_asked = 0;
@@ -1764,6 +1799,7 @@ std::string NoteRunFeature::status(const Doc& d, bool* lost) const {
         if (!r.lost.empty()) one = "kernel lost with " + r.lost, *lost = true;
         else if (!r.up()) continue;
         else if (r.what.empty()) one = said_language(name) + " starting\xE2\x80\xA6";
+        else if (r.asks) one = said_language(name) + " waits for input";
         else one = (r.jupyter.empty() ? std::string(str_trim(r.what.substr(0, r.what.find('(')))) : said_language(name)) + (r.jupyter.empty() ? "" : r.jupyter.starts_with("http") ? " on the server" : "") + (r.running ? " \xC2\xB7 busy" : " \xC2\xB7 idle");
         out += (out.empty() ? "" : ", ") + one;
     }

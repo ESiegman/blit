@@ -794,6 +794,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `noteblocks.cpp, noteblocks.hpp`: A note's code blocks as parts of each other, as noweb has it
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notebookhtml.cpp, notebookhtml.hpp`: A whole notebook as one HTML file (over dochtml.hpp)
 - `notebooknote.cpp, notebooknote.hpp`: A Jupyter notebook (.ipynb) as a note to go on with, and a note as a notebook to give away.
 - `notecards.cpp, notecards.hpp`: Cards in notes, to learn by being asked
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
@@ -1203,6 +1204,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
 - `appcelldebug.cpp, appcelldebug.hpp`: A notebook's cell, a note's or a script's "# %%" one debugged in the kernel it runs in, with what the cells before it defined
+- `appcellinput.cpp, appcellinput.hpp`: A line typed for a cell that asks for one (Python's input(), getpass())
 - `appcellpins.cpp, appcellpins.hpp`: Pinned outputs (cellpins.hpp)
 - `appcellslider.cpp, appcellslider.hpp`: Sliders in cells (cellslider.hpp)
 - `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
@@ -1458,7 +1460,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppyenv.cpp, apppyenv.hpp`: "Check the Python environment" (pyenvcheck.hpp), "Time a Python import…" (importtime.hpp) and "Check the project's types" (typecheck.hpp) (apppyenv.cpp)
 - `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
-- `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
+- `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's tools, and a commit its pre-commit hoo...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `appqueues.cpp, appqueues.hpp`: Models of queues (appqueues.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)

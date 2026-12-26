@@ -4,8 +4,10 @@
 // its pictures, diagrams and math, written beside it as NAME.pdf and shown
 // in a split. "Export with a profile…": the same as one of the document's
 // own profiles has it (exportprofile.hpp), to a PDF or to one file of HTML
-// (dochtml.hpp), or all of them, or a new one. A feature of its own,
-// through the parts of AppCore it takes.
+// (dochtml.hpp), or all of them, or a new one. "Save the notebook as an
+// HTML page": a notebook's cells and all they gave (notebookhtml.hpp),
+// written the same way. A feature of its own, through the parts of AppCore
+// it takes.
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -15,6 +17,7 @@
 #include "bufferaccess.hpp"
 #include "exportprofile.hpp"
 #include "frameaccess.hpp"
+#include "notebookaccess.hpp"
 #include "panelhost.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
@@ -25,17 +28,19 @@ namespace blit {
 
 class CiteFeature;
 class MarkdownFeature;
+class NotebookFeature;
 class NoteLinksFeature;
 class NotesFeature;
 class PdfFeature;
 
 class ExportFeature {
 public:
-    ExportFeature(CiteFeature& cites, NotesFeature& notes, NoteLinksFeature& links, MarkdownFeature& previews, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
+    ExportFeature(CiteFeature& cites, NotesFeature& notes, NoteLinksFeature& links, MarkdownFeature& previews, NotebookFeature& notebooks, NotebookAccess& views, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
                   FrameAccess& frame, Workspace& workspace, SessionAccess& session, PanelHost& panels)
-        : cites_(cites), notes_(notes), links_(links), previews_(previews), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace), session_(session), panels_(panels) {}
+        : cites_(cites), notes_(notes), links_(links), previews_(previews), notebooks_(notebooks), views_(views), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace), session_(session), panels_(panels) {}
     void to_pdf();
     void with_profile();
+    void notebook();
     bool busy() const { return under_way_; }  // (the tests)
 
 private:
@@ -60,6 +65,8 @@ private:
     NotesFeature& notes_;
     NoteLinksFeature& links_;
     MarkdownFeature& previews_;
+    NotebookFeature& notebooks_;
+    NotebookAccess& views_;
     PdfFeature& pdfs_;
     BufferAccess& docs_;
     Status& status_;

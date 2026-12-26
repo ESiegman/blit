@@ -9,6 +9,7 @@
 #include "../gpu/picture.h"
 #include "appcite.hpp"
 #include "appmarkdown.hpp"
+#include "appnotebook.hpp"
 #include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "apppdf.hpp"
@@ -18,6 +19,7 @@
 #include "docpdf.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
+#include "notebookhtml.hpp"
 #include "noteembed.hpp"
 #include "notefiles.hpp"
 #include "notequeryrun.hpp"
@@ -31,6 +33,7 @@
 #include "strutil.hpp"
 #include "uri.hpp"
 #include "vfs.hpp"
+#include "webplots.hpp"
 
 namespace blit {
 
@@ -104,6 +107,8 @@ struct ExportFeature::Work {
     bool web = false, colour = false;
     SyntaxOptions syntax;
     std::vector<GrammarSource> grammars;
+    std::shared_ptr<NotebookPage> cells;  // (a notebook's, in place of the text)
+    std::string python_in, python;        // and the project's Python with its folder, which makes the plots in it live ("": there are none)
 };
 struct ExportFeature::Made {
     size_t pages = 0;  // (a PDF's)
@@ -152,6 +157,30 @@ std::shared_ptr<ExportFeature::Work> ExportFeature::work_of(const Doc& d) {
 
 void ExportFeature::to_pdf() {
     if (const Doc* const d = front()) go({work_of(*d)});
+}
+
+// The notebook in front (or whose view is), or a script's "# %%" cells: all
+// of them, with what they gave.
+void ExportFeature::notebook() {
+    Doc* d = docs_.front_doc();
+    if (d)
+        if (Doc* const nb = views_.nb_of(*d)) d = nb;
+    if (d && d->loading) return status_.notify("The file is still being read", 1);
+    auto page = std::make_shared<NotebookPage>();
+    if (!d || !notebooks_.page_of(*d, page.get())) return status_.notify("Not a notebook, nor a script with # %% cells", 1);
+    if (d->ed.path.empty()) return status_.notify("Save the notebook first: its page goes beside it", 1);
+    if (under_way_) return status_.notify("A document is still being exported", 1);
+    const std::shared_ptr<Work> w = work_of(*d);
+    w->text.clear();
+    w->to = w->path.substr(0, w->path.size() - path_base(w->path).size()) + std::string(path_base(w->path).substr(0, path_base(w->path).rfind('.'))) + ".html";
+    w->profile.format = "html";
+    w->cells = std::move(page);
+    if (std::ranges::none_of(w->cells->cells, [](const NotebookCell& c) { return c.outputs && web_plots_in(*c.outputs); })) return go({w});
+    notebooks_.with_python(*d, [this, w](const std::string& folder, const std::string& python) {
+        w->python_in = folder, w->python = python;
+        if (under_way_) return status_.notify("A document is still being exported", 1);
+        go({w});
+    });
 }
 
 void ExportFeature::go(std::vector<std::shared_ptr<Work>> all) {
@@ -303,7 +332,13 @@ void ExportFeature::make(Work& w, Made* made, std::stop_token stop) {
             return picture_bytes(src, &bytes) && picture_for_web(std::move(bytes), out, mime);
         };
         DocHtmlMade page;
-        if (!doc_html(text, look, &page)) made->failed = "stopped";
+        if (w.cells && !w.python.empty()) {
+            const std::string live = NotebookFeature::live_outputs(w.python_in, w.python, notebook_outputs_joined(w.cells->cells), stop, &made->wrong, &why);
+            if (!live.empty()) (void)notebook_outputs_parted(live, &w.cells->cells);
+            else if (!why.empty()) made->wrong.push_back("the plots are pictures: " + why);
+            why.clear();
+        }
+        if (!(w.cells ? notebook_html(*w.cells, look, &page) : doc_html(text, look, &page))) made->failed = "stopped";
         else output(page.bytes, page.wrong);
         return;
     }

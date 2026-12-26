@@ -6,6 +6,8 @@ runs through. The kernels are the test's own plain Python.
 Which lines have a slider and what is written for one is
 tests/cellslider_test.cpp, the file pins are kept in and the page that
 compares them tests/cellpins_test.cpp, LaTeX read tests/noteoutput_test.cpp.
+A line typed for a cell that asks for one (input(), getpass(), sys.stdin)
+too: the box under it.
 """
 
 import glob
@@ -282,3 +284,127 @@ def test_latex_is_drawn(t):
         text = "\n".join(out)
         t.check(kind + ": drawn", len(re.findall(r"math: \S+.* \d+x\d+$", text, re.M)), 1)
         t.check(kind + ": as text where it cannot be", "so x is \\nosuchcommand" in text, True)
+
+
+# ------------------------------------------------------------ a line typed for a cell that asks for one
+
+
+def inputs(out, last=True):
+    """What the cells ask, as inputwait and inputdump print it: the last of them, or all."""
+    got, k = [], 0
+    while k < len(out):
+        if out[k] == "inputs:":
+            got.append([])
+            while k + 1 < len(out) and re.match(r"\d+ .* at (hidden|[\d.]+ [\d.]+)$", out[k + 1]):
+                k += 1
+                got[-1].append(re.sub(r" at (hidden|[\d.]+ [\d.]+)$", "", out[k]))
+        k += 1
+    return got[-1] if last else got
+
+
+# (What a cell read, written where a test finds it in every kind of file.)
+SAY = "\ndef say(*what): open('said', 'a').write(repr(what) + chr(10))\n"
+
+
+def said(t):
+    path = t.path("work", "said")
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        got = f.read().splitlines()
+    os.remove(path)
+    return got
+
+
+def shown(path, kind):
+    """What the cells gave as text, as the file saved has it (a script's file has none: null)."""
+    with open(path) as f:
+        text = f.read()
+    if kind == "py":
+        return None
+    if kind == "md":
+        return "".join(re.findall(r"^`{3,}output.*\n([\s\S]*?)^`{3,}$", text, re.M))
+    return "".join("".join(o["text"]) for c in json.loads(text)["cells"] for o in c.get("outputs", []) if o["output_type"] == "stream")
+
+
+def asked(t, kind, line, wait="inputwait"):
+    return ran(t, kind, line, wait=wait).rsplit(";", 2)[0]  # (the cursor stays where the run left it)
+
+
+def asks(out):
+    """The same without the lines they are under (a note's go down as it is given what they gave)."""
+    return [[re.sub(r"^\d+ ", "", l) for l in one] for one in inputs(out, False)]
+
+
+END = ";cellswait;save;settle:200"
+
+
+def test_input_is_typed_under_the_cell(t):
+    # The box has the keyboard as it comes: what is typed goes there, not in
+    # the code; Return sends it, and the cell's next question comes after it.
+    setup(t)
+    for kind in KINDS:
+        path, (one,) = make(t, kind, ["a = input('Name? ')\nb = input()" + SAY + "say(a, b)"])
+        was = code(path, kind)
+        out = run(t, path, asked(t, kind, one) + ";statusdump;text:Adaa;key:Backspace;text: L;key:Home;text:_;inputdump;key:Return;settle:300;inputwait;text:x y;key:Return" + END)
+        t.check(kind + ": asked, typed, asked again", asks(out), [["Name?{}"], ["Name?{_Ada L}"], ["{}"]])
+        if kind != "md":
+            t.check(kind + ": under the cell's last line", inputs(out, False)[0], ["%d Name?{}" % (one + 3)])
+        t.check(kind + ": the status bar", any("waits for input" in l for l in out), True)
+        t.check(kind + ": what it read", said(t), ["('_Ada L', 'x y')"])
+        t.check(kind + ": in its output", shown(path, kind), None if kind == "py" else "Name? _Ada L\nx y\n")
+        t.check(kind + ": nothing typed in the code", was.strip() in code(path, kind), True)
+
+
+def test_a_password_is_not_shown(t):
+    setup(t)
+    for kind in KINDS:
+        path, (one,) = make(t, kind, ["import getpass\np = getpass.getpass('Key: ')" + SAY + "say(p)"])
+        out = run(t, path, asked(t, kind, one) + ";text:h\u00e9llo;inputdump;key:Return" + END)
+        t.check(kind + ": dots", asks(out)[-1], ["Key:{\u2022\u2022\u2022\u2022\u2022} secret"])
+        t.check(kind + ": it had it", said(t), ["('h\u00e9llo',)"])
+        t.check(kind + ": its output says nothing of it, nor how long it is", shown(path, kind), None if kind == "py" else "Key: " + 8 * "\u00b7" + "\n")
+
+
+def test_the_input_ends_and_is_interrupted(t):
+    # Ctrl+D where nothing is typed: EOFError, and the end of sys.stdin. An
+    # interrupt takes the question away, and the kernel goes on.
+    setup(t)
+    for kind in KINDS:
+        first = "import sys" + SAY + "lines = [l for l in sys.stdin]\ntry:\n    input()\nexcept EOFError:\n    say(lines, 'end')"
+        path, (one, two) = make(t, kind, [first, SAY.strip() + "\ntry:\n    input('stuck')\nexcept KeyboardInterrupt:\n    say('stopped')"])
+        out = run(t, path, asked(t, kind, one) + ";text:p;key:Return;settle:300;inputwait;text:q;key:ctrl+D;inputdump;key:Return;settle:300;inputwait;key:ctrl+D;settle:300;inputwait;key:ctrl+D" + END)
+        t.check(kind + ": Ctrl+D with something typed ends nothing", asks(out)[2], ["{q}"])
+        t.check(kind + ": the lines, then the end", said(t), ["(['p\\n', 'q\\n'], 'end')"])
+        path, (one, two) = make(t, kind, [first, SAY.strip() + "\ntry:\n    input('stuck')\nexcept KeyboardInterrupt:\n    say('stopped')"])
+        out = run(t, path, asked(t, kind, two) + ";command:Interrupt the kernel;cellswait;inputdump")
+        t.check(kind + ": interrupted", (asks(out), said(t)), ([["stuck{}"], []], ["('stopped',)"]))
+
+
+def test_who_has_the_keyboard(t):
+    # Escape gives it back to the code, the command (or a click) takes it to
+    # the box; something typed since the cell was run keeps it in the code.
+    setup(t)
+    for kind in KINDS:
+        path, (one, two) = make(t, kind, ["import time\ntime.sleep(1)\nx = input('Go? ')", "y = 1"])
+        head = asked(t, kind, one, "settle:100")
+        out = run(t, path, head + ";" + at(t, two) + ";text:zz;inputwait;text:z;inputdump;command:Answer the cell's input();text:ok;inputdump;key:Escape;text:q;inputdump;command:Answer the cell's input();key:Return;cellswait;inputdump;save;settle:200")
+        t.check(kind + ": who has it", asks(out), [["Go?[]"], ["Go?[]"], ["Go?{ok}"], ["Go?[ok]"], []])
+        t.check(kind + ": typed in the code meanwhile", len(re.findall("z", code(path, kind))) >= 3 and "q" in code(path, kind), True)
+        out = run(t, path, asked(t, kind, one) + ";key:Escape;inputdump")
+        at_x, at_y = re.search(r" at ([\d.]+) ([\d.]+)$", next(l for l in reversed(out) if " at " in l and "Go?" in l)).groups()
+        out = run(t, path, asked(t, kind, one) + ";key:Escape;click:%s,%s;text:c;inputdump" % (at_x, at_y))
+        t.check(kind + ": a click", re.sub(r"^\d+ ", "", inputs(out)[0]), "Go?{c}")
+
+
+def test_input_asked_in_another_tab(t):
+    # Said with a button; the command goes there. The box is on show wherever its cell is.
+    setup(t)
+    other = t.write("work/other.txt", "text\n")
+    for kind in KINDS:
+        path, (one, two) = make(t, kind, ["import time\ntime.sleep(1)\nx = input('Go? ')" + SAY + "say(x)", "\n".join("a%d = 1" % k for k in range(200))])
+        out = run(t, path, asked(t, kind, one, "settle:100") + ";open:%s;inputwait;toastdump;command:Answer the cell's input();inputdump;%s;inputdump;text:there;key:Return" % (other, at(t, two + 150)) + END)
+        t.check(kind + ": said", any("cells.%s: a cell waits for input: Go?" % kind in l for l in out), True)
+        t.check(kind + ": and gone to", asks(out), [["Go?[]"], ["Go?{}"], ["Go?{}"]])
+        t.check(kind + ": on show with its cell out of sight", ["hidden" in l for l in out if l.count("Go?") and " at " in l][1:], [False, False])
+        t.check(kind + ": answered", said(t), ["('there',)"])
