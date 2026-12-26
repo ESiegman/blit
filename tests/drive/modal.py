@@ -438,7 +438,8 @@ def test_command_line_preview_and_completion(t):
     t.check("Tab after :b: a tab's name", run(t, tabs + "text:b fa;key:Tab;vimdump").split(" | ")[1], ":b far.txt")
     t.check("a piece of its path: as much of it as names it alone", run(t, tabs + "text:sb ep/b;key:Tab;vimdump").split(" | ")[1], ":sb deep/b.txt")
     t.check("and Enter goes there", run(t, tabs + "text:b b.t;key:Tab;key:Tab;key:Return;frame;vimdump").split(" | ")[3], "in deep")
-    t.check("no tab has it: as typed", run(t, tabs + "text:b zz;key:Tab;vimdump").split(" | ")[1], ":b zz")
+    # (A comma: the letters alone can be in the test's folder, whose name is random.)
+    t.check("no tab has it: as typed", run(t, tabs + "text:b z,z;key:Tab;vimdump").split(" | ")[1], ":b z,z")
     t.check("and on into it", run(t, "workdir:%s;frame;text::;text:e sub/;key:Tab;vimdump" % d), "COMMAND | :e sub/inner.txt | 1:1 | hello world")
 
 
