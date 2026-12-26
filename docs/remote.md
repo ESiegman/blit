@@ -69,7 +69,9 @@ over the one ssh connection:
   the one in front), and a click there stops it, as closing a file's tab
   does. No message from the agent is larger than a few MB.
   Writing goes through a temporary file and keeps the
-  file's permissions. A file changed there (a `git pull` in a terminal on
+  file's permissions. One you may not write there can be saved with that
+  machine's sudo ([Saving files that are not yours](install.md#saving-files-that-are-not-yours)).
+  A file changed there (a `git pull` in a terminal on
   that machine) is read again when blit's window comes back to the front,
   as a local one is; under unsaved changes it is left alone, as a local
   one is, and saving asks first. The agent there watches the working

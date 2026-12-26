@@ -1126,6 +1126,13 @@ def test_a_paste_of_lines(t):
     t.check("terminal.paste_confirm = false: pasted at once", run(t, "lua:blit.opt.terminal.paste_confirm = false;%s;%s;finddump" % (two, yank)), "closed")
 
 
+def test_text_dropped_on_a_terminal(t):
+    setup(t)
+    at = r"term;frame;termwait:$;"
+    t.check("typed there as a paste, not run", run(t, at + "droptext:echo hi|1|1;termwait:$ echo hi;termlast:$ echo hi;termdump").split(" @")[0], "$ echo hi")
+    t.check("several lines: asked about first", run(t, at + "droptext:echo a\necho b|1|1;finddump"), "pick [] 3 : >Paste the 2 lines Paste them as one line Cancel")
+
+
 def test_the_middle_button(t):
     # On Linux what is selected in a terminal is PRIMARY, as in any terminal
     # there, and the middle button pastes it; the right button pastes the

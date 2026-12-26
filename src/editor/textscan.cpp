@@ -7,6 +7,8 @@
 
 namespace blit {
 
+u64 invisible_bytes(u32 cp) { return cp < 0x800 ? 2 : 3; }
+
 bool bidi_control(u32 cp) { return (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069); }
 
 bool invisible_char(u32 cp, bool start) {
@@ -50,6 +52,7 @@ void TextScanner::hit(u32 cp, u64 at) {
         s_.first_cp = cp;
     }
     s_.bidi = s_.bidi || bidi_control(cp);
+    if (every_) every_(at, cp);
 }
 
 void TextScanner::feed(std::string_view bytes) {

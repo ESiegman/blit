@@ -247,6 +247,7 @@ std::vector<Leaf> leader_tree() {
     cmd("EE", "shrink selection", "Shrink the selection");
     cmd("Ek", "move lines up", "Move the lines up");
     cmd("Ej", "move lines down", "Move the lines down");
+    cmd("ED", "delete lines", "Delete the lines");
     cmd("EK", "copy lines up", "Copy the lines up");
     cmd("EJ", "copy lines down", "Copy the lines down");
     cmd("En", "caret on next match", "Add the next match to the carets");
@@ -1744,6 +1745,7 @@ std::vector<Leaf> leader_tree() {
     cmd("uh", "highlight large file", "Highlight this large file anyway");
     cmd("uH", "large file: server and wrap", "Use the language server and soft wrap in this large file");
     cmd("uI", "next invisible character", "Go to the next invisible character");
+    cmd("uX", "remove invisible characters", "Remove the invisible characters");
     cmd("ui", "inspector", "Show or hide the Inspector");
 
     group("H", "help");

@@ -58,6 +58,22 @@ int main() {
     check("a path", t.rel(app) + " " + t.path(app), "src/app/app.hpp /w/src/app/app.hpp");
     check("the root's path", t.rel(0) + "|" + t.path(0), "|/w");
 
+    // One taken out (moved to the Trash): the folders above it smaller, in order again.
+    {
+        DiskTree less = t;
+        u32 blit = 0, src = 0;
+        for (u32 i = 0; i < less.nodes.size(); ++i) {
+            if (less.nodes[i].name == "blit") blit = i;
+            if (less.nodes[i].name == "src") src = i;
+        }
+        less.take_out(blit);
+        check("a file out: its folder last but one to nothing", tree(less), "src/ 652 (3)| app/ 602 (2)|  app.cpp 300|  app.hpp 300| main.cpp 50|README.md 10|empty/ 1 (0)|build/ 0 (0)|");
+        less.take_out(blit);
+        less.take_out(0);
+        less.take_out(src);
+        check("a folder out, and out again: once", tree(less) + std::to_string(less.nodes[0].size) + " " + std::to_string(less.nodes[0].files), "README.md 10|empty/ 1 (0)|build/ 0 (0)|15 1");
+    }
+
     // Its treemap: the root's children, and theirs inside each folder.
     std::string got;
     for (const DiskBox& b : disk_treemap(t, 0, 0, 0, 200, 100, 2, 2, 10)) {

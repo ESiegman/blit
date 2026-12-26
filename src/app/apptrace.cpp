@@ -47,6 +47,12 @@ struct TraceTab {
     u64 key = 0, gen = 1;
     int x = 0, y = 0, pad_x = 0, pad_y = 0;
     u32 cols = 0, rows = 0;
+    // The left button held since a press in the tracks or on the minimap.
+    bool dragging = false;
+    bool drag_range = false;  // the range is a drag's (a click then lets it go; one made with v, a click moves the end of)
+    bool drag_moved = false;  // this press has moved off its cell
+    double drag_from = 0;     // the time it began at
+    u32 drag_row = 0, drag_col = 0;
     bool g_pending = false;   // (g typed: d next goes to the source)
     bool loading = true;
     int percent = 0;          // (how much of it is read, where its reader says)
@@ -581,7 +587,7 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_C: trace_calls_pick(); return true;
         case SDLK_M: v.mark = v.cursor; break;
-        case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor; break;
+        case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor, t.drag_range = false; break;
         case SDLK_G: t.g_pending = !shift; return true;
         case SDLK_D:
             if (!g) return true;
@@ -645,12 +651,44 @@ bool ProfileFeature::trace_mouse_down(const SDL_MouseButtonEvent& b) {
     input_.keys_back(pane);
     TraceTab& t = *doc->trace;
     if (b.button == SDL_BUTTON_LEFT && t.v.ix) {
+        if (std::exchange(t.drag_range, false)) t.v.range0 = -1;
         t.v.at_cell(row, col);
+        t.dragging = col >= t.v.lane_col && b.clicks < 2 && (row == t.v.mini_row || row + 1 >= t.v.lane_row) && row < t.v.lane_row + t.v.lane_rows;
+        t.drag_moved = false, t.drag_from = t.v.cursor, t.drag_row = row, t.drag_col = col;
         if (b.clicks >= 2) trace_go_source(t);
         ++t.gen;
     }
     status_.redraw();
     return true;
+}
+
+bool ProfileFeature::trace_mouse_motion(const SDL_MouseMotionEvent& m) {
+    for (const auto& [p, d] : layout_.front_splits()) {
+        if (!d->trace || !d->trace->dragging) continue;
+        TraceTab& t = *d->trace;
+        if (!t.v.ix || !(m.state & SDL_BUTTON_LMASK)) {  // (let go where blit did not hear of it)
+            t.dragging = false;
+            continue;
+        }
+        // (Past either end of the tracks: that end. The line chosen stays the one pressed on.)
+        const int cell = (static_cast<int>(m.x * frame_.density()) - t.x - t.pad_x) / std::max(1, frame_.font().cell_w());
+        const u32 col = static_cast<u32>(std::clamp(cell, static_cast<int>(t.v.lane_col), static_cast<int>(t.v.lane_col + t.v.lanes) - 1));
+        if (col == t.drag_col) return true;
+        t.drag_col = col;
+        const bool minimap = t.drag_row == t.v.mini_row;
+        if (!std::exchange(t.drag_moved, true) && !minimap) t.v.range0 = std::clamp(t.drag_from, 0.0, t.v.length()), t.drag_range = true;
+        t.v.at_cell(minimap ? t.v.mini_row : t.v.lane_row - 1, col);
+        t.v.cursor = std::clamp(t.v.cursor, 0.0, t.v.length());  // (the window begins a little before the trace, and ends after it)
+        ++t.gen;
+        status_.redraw();
+        return true;
+    }
+    return false;
+}
+
+void ProfileFeature::trace_mouse_up() {
+    for (const auto& [p, d] : layout_.front_splits())
+        if (d->trace) d->trace->dragging = false;
 }
 
 bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {

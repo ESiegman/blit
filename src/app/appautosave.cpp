@@ -64,10 +64,12 @@ bool App::autosave_wants(Doc& d) {
 }
 
 bool App::autosave_conflict(Doc& d) {
-    if (!autosave_ || !autosave_->sent.erase(d.id)) return false;
+    if (!autosave_sent(d)) return false;
     disk_changed_under(d);
     return true;
 }
+
+bool App::autosave_sent(const Doc& d) { return autosave_ && autosave_->sent.erase(d.id) > 0; }
 
 void App::autosave_note() {
     if (cfg_.autosave == "off") return void(autosave_.reset());

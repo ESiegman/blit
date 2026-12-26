@@ -215,6 +215,10 @@ public:
     virtual void history_before_save(Doc& d, bool over) = 0;
     virtual void history_saved_over(Doc& d, std::string was, std::string now) = 0;  // (another machine's: HistoryFeature::saved_over)
     virtual void saved_as_root(Doc& d) = 0;
+    // A save on another machine refused (why: what it said; over: it was to
+    // be written whatever is there): saving as root offered. False: that was
+    // not why, it was saved by itself, or a box is open.
+    virtual bool save_denied(Doc& d, bool over, const std::string& why) = 0;
     virtual void save_named(const std::string& path, u64 doc) = 0;
 
     // The tab in front to a window of its own.

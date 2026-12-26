@@ -8,7 +8,8 @@
 // clicking a folder's box shows that folder, a file's opens the file, and
 // a right click shows it in the file tree. In the list, Enter does what a
 // click does, Backspace (or -) goes up, r shows the line's file or folder
-// in the file tree, g walks the folder again, and Escape stops a walk.
+// in the file tree, d moves it to the Trash (asked first), g walks the
+// folder again, and Escape stops a walk.
 #include "appdiskuse.hpp"
 
 #include <SDL3/SDL.h>
@@ -25,6 +26,7 @@
 #include "frame.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "tree.hpp"
 #include "uipaint.hpp"
 
 namespace blit {
@@ -54,7 +56,7 @@ std::string share(u64 part, u64 whole) {
 struct DiskFeature::DiskUi {
     u64 doc = 0;
     std::string root;
-    std::shared_ptr<const DiskTree> tree;
+    std::shared_ptr<DiskTree> tree;
     std::string why;
     bool scanning = false;
     u64 scans = 0;  // (walks finished, for the tests)
@@ -190,7 +192,7 @@ void DiskFeature::fill(i64 at) {
     if (rest_n) put("            and " + count_words(rest_n, "more", "more") + ", " + size_text(rest) + " in all", 4);
     if (z.kids.empty()) put("            (empty)", 4);
     put("", 0);
-    put("Enter: a folder shown, a file opened \xC2\xB7 Backspace: up \xC2\xB7 r: in the file tree \xC2\xB7 g: walk again \xC2\xB7 the mouse: the same on the treemap", 4);
+    put("Enter: a folder shown, a file opened \xC2\xB7 Backspace: up \xC2\xB7 r: in the file tree \xC2\xB7 d: to the Trash \xC2\xB7 g: walk again \xC2\xB7 the mouse: the same on the treemap", 4);
     panels_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
@@ -208,6 +210,30 @@ void DiskFeature::act(u32 node) {
     const DiskNode& x = ui.tree->nodes[node];
     if (x.dir) return zoom_to(node);
     docs_.open_file(ui.tree->path(node), true);
+}
+
+// The line's file or folder to the Trash, asked first; "Undo the last
+// change to files" takes it back. The tree goes on without it, no walk
+// needed (a walk under way, which may have seen it, begins again).
+void DiskFeature::trash(u32 node) {
+    DiskUi& ui = *ui_;
+    const std::shared_ptr<DiskTree> tree = ui.tree;
+    const std::string path = ui.tree->path(node), rel = ui.tree->rel(node), size = size_text(ui.tree->nodes[node].size);
+    const bool bin = FileTree::has_trash(), dir = ui.tree->nodes[node].dir;
+    const std::string what = (bin ? "Move " : "Delete ") + rel + (dir ? "/ and all in it" : "") + " (" + size + ")" + (bin ? " to the Trash?" : "? This cannot be undone.");
+    if (!status_.confirm(what, bin ? "Move to Trash" : "Delete")) return;
+    FilesChange c;
+    c.tx.what = "the move to the Trash from the disk use list";
+    c.tx.steps.push_back({FileStep::kTrash, path, {}, {}, {}});
+    if (!session_.files_apply(c)) return status_.notify("Not moved to the Trash, " + c.why, 1);
+    const u64 line = docs_.front_cursor_line();
+    tree->take_out(node);  // (of a walk that ended while it was asked: see below)
+    ui.hits.clear(), ui.hovered = kNone;
+    panels_.panel_refresh();
+    status_.notify((bin ? "Moved " : "Deleted ") + rel + (bin ? " to the Trash" : "") + ", " + size + (bin ? " (the room is free once the Trash is emptied)" : ""));
+    if (ui.scanning || ui.tree != tree) scan();
+    fill(static_cast<i64>(line));
+    status_.redraw();
 }
 
 void DiskFeature::hover(u32 node) {
@@ -245,6 +271,11 @@ bool DiskFeature::key(const SDL_KeyboardEvent& k) {
     if ((k.key == SDLK_BACKSPACE || k.key == SDLK_MINUS) && !shift) {
         panels_.key_taken();
         if (ui.zoom) zoom_to(ui.tree->nodes[ui.zoom].parent);
+        return true;
+    }
+    if ((k.key == SDLK_D || k.key == SDLK_DELETE) && !shift) {  // (Delete, as in the files panel)
+        panels_.key_taken();
+        if (n != kNone && n != ui.zoom) trash(n);
         return true;
     }
     if (k.key == SDLK_R && !shift) {
