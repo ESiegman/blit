@@ -1681,7 +1681,7 @@ size that runs fastest: the grid and the command typed as
 `BLOCK=64,128,256 N=1000..100000*10 : ./bench -n {N}` (each parameter a
 name and its values, a range as `1..8` or `1..8+2` counting, `64..1024*2`
 doubling; `{NAME}` in the command its value, and each also in the run's
-environment as `$NAME`), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+environment as `$NAME`; at most 10,000 points), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
 for a number to read from each run's output (`GB/s: ([%d.]+)`, its last
 line that has it; empty for the time alone). Each point runs in turn, in
 the project's folder on its machine with the project's environment, and

@@ -63,6 +63,7 @@ enum class Wake : std::int32_t {
     kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
     kMenu = 143,        // an item of the menu bar has been clicked (appcommands.cpp)
     kUpdate = 145,      // an hour has passed: time to look for a newer release again, if a day has (appupdate.cpp)
+    kGpuLook = 150,     // the GPUs' figures are to be looked at again (appgpu.cpp)
     kHistory = 149,     // a version of a file has been written to its local history (apphistory.cpp: the History tool reads it again)
     kDesktop = 232,     // a system dialog has been answered (appdesktop.cpp)
     kShare = 241,       // a shared session: a guest has come, a message, a connection gone (appshare.cpp)

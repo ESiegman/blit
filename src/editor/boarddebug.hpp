@@ -90,6 +90,10 @@ std::string board_missing(std::string_view names, std::string_view host);
 // machines whose memory has them.
 std::string qemu_map_check(const std::string& machine, const std::string& elf);
 
+// An awk program that finds a USB device of these ids (four hex digits
+// each) in a Mac's `ioreg -p IOUSB -l`, given to it: exit 0 when it is there.
+std::string ioreg_device_awk(const std::string& vid, const std::string& pid);
+
 // Whether a probe is to be found for a board before it is flashed or
 // debugged: it names none, and what flashes it needs one.
 bool board_wants_probe(const Board& b);

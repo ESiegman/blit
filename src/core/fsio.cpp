@@ -405,6 +405,22 @@ bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, st
     return true;
 }
 
+bool fs_read_tail(const std::string& path, u64 most, std::string* bytes, std::string* why, std::stop_token stop, u64* left_out) {
+    u64 size = 0;
+    if (is_remote(path)) {
+        std::string there;
+        std::shared_ptr<Remote> r;
+        for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+        if (RemoteStat st; r && r->stat(there, &st)) size = st.size;
+    } else {
+        std::error_code ec;
+        size = std::filesystem::file_size(path, ec);
+        if (ec) size = 0;  // (none there: the read says so)
+    }
+    *left_out = size > most ? size - most : 0;
+    return fs_read_range(path, *left_out, most, most, bytes, why, stop);
+}
+
 int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop) {
     bytes->clear();
     std::string there;

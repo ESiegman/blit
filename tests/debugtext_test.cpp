@@ -32,6 +32,15 @@ int main() {
     check("not a number", value_in("{...}", 1), "{...}");
     check("address", std::to_string(address_of(" 0x1F")), "31");
     check("pointer, cast", std::to_string(pointer_value("(Item *) 0x10")), "16");
+    check("a const pointer, cast", std::to_string(pointer_value("(int * const) 0x10")), "16");
+    check("a function pointer's", std::to_string(pointer_value("(void (*)(int)) 0x40 <f>")), "64");
+    check("a const one's", std::to_string(pointer_value("(void (* const)(int)) 0x40 <f>")), "64");
+    check("a number, cast", std::to_string(pointer_value("(int) 0x10")), "0");
+    auto points = [](std::string_view t) { return std::string(pointer_type(t) ? "yes" : "no"); };
+    check("a pointer's type, const or not, and what is none",
+          points("Item *") + " " + points("Item * const") + " " + points("char *const volatile") + " " + points("int") + " " + points("Item &") + " " + points("void (*)(int)"), "yes yes yes no no no");
+    check("a type's plain name", plain_type("struct ring") + " " + plain_type("Ring * const") + " " + plain_type("const struct ring *const *") + " " + plain_type("volatile Ring &") + " " + plain_type("constant_t *"),
+          "ring Ring ring Ring constant_t");
     check("no pointer", std::to_string(pointer_value("42")), "0");
     check("a pointer's memory: what it points at, not where it is kept", std::to_string(memory_named("0x0000000000001000 \"\\x01\"", "0x7000")), "4096");
     check("an array's: where it is", std::to_string(memory_named("{...}", "0x7000")), "28672");

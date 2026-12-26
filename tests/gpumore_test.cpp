@@ -77,6 +77,20 @@ int main() {
     const std::string md = array_compare_markdown("a.npy", a, "b.npy", b, ArrayTolerance{}, same);
     check("the report: all agree", md.find("**All 12 values agree.**") != std::string::npos ? "yes" : md, "yes");
 
+    {
+        // Two arrays apart everywhere: the worst twenty of them all, alike ones in their order.
+        NumArray p, q;
+        p.shape = q.shape = {5000};
+        p.v.assign(5000, 0), q.v.assign(5000, 1);
+        for (int i = 0; i < 18; ++i) p.v[static_cast<size_t>(4000 - 100 * i)] = -1 - i;
+        p.v[4999] = NAN;
+        ArrayDiff u;
+        array_compare(p, q, ArrayTolerance{0, 0, 0}, &u, &why);
+        std::string at;
+        for (const u64 i : u.worst) at += (at.empty() ? "" : " ") + std::to_string(i);
+        check("the worst twenty of 5000", std::to_string(u.differ) + ": " + at, "5000: 4999 2300 2400 2500 2600 2700 2800 2900 3000 3100 3200 3300 3400 3500 3600 3700 3800 3900 4000 0");
+    }
+
     // ---- a kernel tuning sweep's run
     const std::string out = std::string("rate 12.5\n") + kSweepKernelsMark + "\n"
                             "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Stream_Id\",\"Thread_Id\",\"Dispatch_Id\",\"Kernel_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\",\"LDS_Block_Size\",\"Scratch_Size\",\"VGPR_Count\",\"Accum_VGPR_Count\",\"SGPR_Count\",\"Workgroup_Size_X\",\"Workgroup_Size_Y\",\"Workgroup_Size_Z\",\"Grid_Size_X\",\"Grid_Size_Y\",\"Grid_Size_Z\"\n"

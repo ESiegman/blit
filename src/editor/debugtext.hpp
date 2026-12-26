@@ -70,9 +70,19 @@ u64 address_of(std::string_view s);
 std::string value_in(const std::string& v, u8 fmt);
 
 // A pointer's value as the debuggers write it: "0x00005555...",
-// "(Item *) 0x5555...", "0x5555... \"text\"" (a char *); 0 where the value is
+// "(Item *) 0x5555...", "(void (* const)(int)) 0x5555... <f>",
+// "0x5555... \"text\"" (a char *); 0 where the value is
 // no pointer (a number, a struct's "{...}") or is NULL.
 u64 pointer_value(std::string_view v);
+
+// Is it the type of a pointer to a value? "Item *", "Item * const"; not a
+// function pointer's.
+bool pointer_type(std::string_view t);
+
+// A type's name as a view is given it: no const, volatile, struct, class,
+// union or enum, and no * or & after it ("const struct ring * const" is
+// "ring").
+std::string plain_type(std::string t);
 
 // The address of the memory an expression names, from what evaluating it
 // said and the memory reference given with it: what a pointer points at,

@@ -55,8 +55,8 @@ folders too (`$ROCM_PATH/bin`, `/opt/rocm/bin`). The architecture is
 `blit.opt.gpu.arch` in init.lua where it names one, else the first of
 those chosen to build for (below), else the command's first; a command
 that names none is compiled for `native`, clang's own look at the
-machine's GPU, and on a machine with none the tab says so and what to
-set. As with the assembly, it is made again each time the file is saved,
+machine's GPU, which the tab is then named for; on a machine with none
+the tab says so and what to set. As with the assembly, it is made again each time the file is saved,
 and its lines and the file's are linked both ways.
 
 Of a built program (or a code object, or a library), the code objects are
@@ -326,6 +326,8 @@ line such as `gfx90a vgpr=128 agpr=0 sgpr=40 lds=16k group=256`,
 already filled in with the kernel at the cursor of an ISA tab (or of a
 HIP file with its labels) and its architecture; any of it can be changed
 to ask "what if" (fewer VGPRs, another work-group size, another GPU).
+Where the architecture is `native` and nothing is compiled yet to say
+which GPU that is, the GPU is chosen from a list first.
 Its answer, in an *Occupancy* tab: how many waves a SIMD and work-groups
 a CU (a WGP on RDNA) run at once, which resource limits them (VGPRs,
 SGPRs, LDS or the waves themselves), each resource's own limit and what

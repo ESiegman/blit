@@ -282,6 +282,20 @@ def test_memory_chart(t):
         t.check(why + ": block 3 as a table", run(t, "tablewait;tabledump:chart", q), "no memory chart: Block 3 as a table: " + why)
 
 
+def test_no_tables(t):
+    # An analysis with a roofline and a memory chart and not one metric: its
+    # pictures, and no block's table asked for.
+    t.init(INIT)
+    p = make_analysis(t.path("pictures.db"))
+    db = sqlite3.connect(p)
+    for table in ("compute_metric_definition", "compute_kernel_metric_value", "compute_workload_metric_value"):
+        db.execute("DELETE FROM " + table)
+    db.commit()
+    db.close()
+    got = run(t, "tablewait;frame;tabledump:blocks;key:Tab;key:j;key:y;key:shift+K;key:t;key:shift+G;key:Return;frame;tabledump", p)
+    t.check("its pictures alone, walked over", [got.split(" ;; ")[0], got.split(" | ")[-1]], ["3 Memory Chart | 4 Roofline", "at the roofline"])
+
+
 def test_schema_2_2(t):
     # (rocprof-compute 3.9.0, ROCm 10.1: schema 2.2.0, no short_name, no
     # memory chart layout, no Percent of Peak stored: worked out from Avg and Peak)

@@ -23,6 +23,9 @@ GpuListing amd_read(const GpuOutput& o) {
     // Each kernel's resources: the remarks (with their places), then the metadata's counts.
     l.res = read_resource_remarks(o.err);
     merge_resources(&l.res, read_amdgpu_metadata(o.out));
+    // (Which GPU `native` was: its name, without the features after it, "gfx90a:sramecc+".)
+    l.arch = code_object_arch(o.out);
+    l.arch.resize(std::min(l.arch.size(), l.arch.find_first_of(":'\"")));
     return l;
 }
 

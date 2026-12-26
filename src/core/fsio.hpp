@@ -100,6 +100,9 @@ bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // asked for. False, and why, if it cannot be read, is too big, or was stopped.
 [[nodiscard]] bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
                    const std::function<void(u64 done, u64 total)>& progress = {}, i64* modified = nullptr);
+// The end of a file, no more than `most` bytes of it, as fs_read_range reads
+// a part (a worker's call); *left_out, the bytes before what was read.
+[[nodiscard]] bool fs_read_tail(const std::string& path, u64 most, std::string* bytes, std::string* why, std::stop_token stop, u64* left_out);
 // Another machine's dump read there by blit's agent (Remote::wave_read:
 // VCD, FST or an ILA capture's CSV, under `most` bytes of memory there),
 // and its lanes fetched here as a file is (in parts, on the bottom row), up

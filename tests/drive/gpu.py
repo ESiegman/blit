@@ -101,6 +101,13 @@ def test_rocgdb_read(t):
         t.write("whole.txt", f.read().replace(" at k.hip:", " at /work/proj/src/k.hip:"))
     got = run_tool(b, "waves", t.path("whole.txt"), "", "/work/proj").splitlines()
     t.check("a whole path: shown from the project's folder", got[0], "6|7 GPU waves in 1 dispatch · stopped: wave (0,0,0)/0 at src/k.hip:8 (thread 6)")
+    # A dispatch's number typed without its last colon: 1:1:1 is not 1:1:10.
+    with open(rocgdb(t, "info-threads.txt")) as f:
+        text = f.read()
+    t.write("ten.txt", text + "".join(l.replace("Wave 1:1:1:", "Wave 1:1:10:").replace("*", " ") + "\n" for l in text.splitlines() if "Wave 1:1:1:7" in l).replace("  12 ", "  13 "))
+    t.check("the waves of two dispatches; of one alone", [[l.split("|", 1)[1] for l in run_tool(b, "waves", t.path("ten.txt"), f).splitlines() if "Dispatch" in l or "only " in l] for f in ("", "1:1:1", "1:1:10")],
+            [["Dispatch 1:1:1 · vadd · 7 waves", "Dispatch 1:1:10 · vadd · 1 wave"], ["only dispatch 1:1:1's waves (/ and nothing: all)", "Dispatch 1:1:1 · vadd · 7 waves"],
+             ["only dispatch 1:1:10's waves (/ and nothing: all)", "Dispatch 1:1:10 · vadd · 1 wave"]])
     lanes = run_tool(b, "lanes", rocgdb(t, "info-lanes-partial.txt")).splitlines()
     t.check("info lanes: active and not, the current one", [lanes[0], lanes[7], lanes[8], len(lanes)], ["*0 A [0,0,0]", "7 A [7,0,0]", "8 I [8,0,0]", 32])
     t.check("exec as the lane row: eight to a group", run_tool(b, "lanecells", "0xff", "32").splitlines()[0], "████████ ········ ········ ········")
@@ -153,6 +160,13 @@ def test_a_dump_opened(t):
     t.check("Enter on a group: its place", got[-1], "> |line 11")
     got = t.once(pick + ";key:Down;key:Down;key:Down;key:Return;frame;docdump:0")
     t.check("Enter on a wave: its block", got[-1], "> |wave_7: pc=0x7f044899df10 (kernel_code_entry=0x7f044899dc00 <bad(float*, int)>, kernargs=0x7f0438a00080) (stopped, reason: MEMORY_VIOLATION)")
+    # One of more than 64 MB (a hole before the dump's text): its end is read, and that said.
+    with open(t.path("proj/dump.txt"), "wb") as f:
+        f.seek(70 << 20)
+        f.write(b"\n" + dump.encode())
+    got = [l for l in t.once(pick + ";docdump:6") if not l.startswith("blit: ")]
+    t.check("a dump of 70 MB: its last 64 MB, said", got[1:4], ["> |2 waves in dump.txt (rocr-debug-agent; its last 64 MB only) \u00b7 Enter: a group's place, a wave's registers", "  ",
+                                                          "  bad(float*, int) \u00b7 MEMORY_VIOLATION \u00b7 k_fault.hip:11 \u00b7 2 waves"])
 
 
 # A kernel that hangs, as rocr-debug-agent would have it: the agent's
@@ -416,6 +430,7 @@ def test_the_gpu_machines_report(t):
     # report, bad pages and ECC counts, and the driver's lines in the
     # kernel's log, in a tab.
     t.write("rocm/.info/version", "7.14.0-25\n")
+    t.write("rocm/bin/hipcc", "", 0o755)
     t.write("bin/rocminfo", "#!/bin/sh\necho '  Name:                    AMD EPYC 9474F'\necho '  Name:                    gfx942'\necho '  Name:                    gfx942'\n", mode=0o755)
     t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in version) echo "AMDSMI Tool: 27.1.0+abc | AMDSMI Library version: 26.1.0 | ROCm version: 7.14.0";; '
             'static) printf "GPU: 0\\n    ASIC:\\n        MARKET_NAME: AMD Instinct MI300X VF\\n";; bad-pages) echo "GPU: 0";; metric) printf "GPU: 0\\n    ECC:\\n        TOTAL_CORRECTABLE_COUNT: 0\\n";; esac\n', mode=0o755)
@@ -424,7 +439,7 @@ def test_the_gpu_machines_report(t):
     i = next(k for k, l in enumerate(got) if l.startswith("GPU report: "))
     t.check("ROCm, the agents counted, amd-smi's version, then its reports", got[i + 1:i + 15], [
         "> |GPU machine: " + got[i + 1].split("GPU machine: ", 1)[-1],
-        "  ROCm      7.14.0-25",
+        "  ROCm      7.14.0-25  \u00b7 " + t.path("rocm"),
         "  Agents    gfx942 × 2",
         "  amd-smi   AMDSMI Tool: 27.1.0+abc | AMDSMI Library version: 26.1.0 | ROCm version: 7.14.0",
         "  ",
@@ -438,6 +453,17 @@ def test_the_gpu_machines_report(t):
         "  ",
         "  Errors corrected and not (amd-smi metric --ecc)",
     ])
+    # No ROCM_PATH and no "rocm" among the installs: the newest of them.
+    for v in ("7.2.0", "10.0.0", "9.1.0"):
+        t.write("opt/rocm-%s/bin/hipcc" % v, "", 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "ROCM_PATH": None, "BLIT_ROCM_OPT": t.path("opt")}
+    got = t.once("command:Show the GPU machine's report;settle;frame;docdump:2", env=env)
+    t.check("the newest install, by its number", [l for l in got if l.startswith("  ROCm ")], ["  ROCm      10.0.0  \u00b7 " + t.path("opt/rocm-10.0.0")])
+    # One pinned for the project is the project's, in the report as in its builds.
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    got = t.once("workdir:%s;command:Choose the project's ROCm\u2026;luawait;settle;frame;text:7.2;key:Return;gpukitdump:choices;command:Show the GPU machine's report;settle;frame;docdump:2" % p, env=env)
+    t.check("the one the project is given", [l for l in got if l.startswith("  ROCm ")], ["  ROCm      7.2.0  \u00b7 " + t.path("opt/rocm-7.2.0")])
 
 
 def test_the_projects_rocm_and_architectures(t):
@@ -516,6 +542,8 @@ def test_hipify_shown_first(t):
     t.check("the file not changed yet", open(t.path("port/k.cu")).read().startswith("#include <cuda_runtime.h>"), True)
     got = t.once(script + ";key:a;problemswait:warp;frame;docdump:1;problemsdump", env=env)
     t.check("a: applied to the file's text (not saved)", [l for l in got if "hip_runtime" in l][:1], ["> |#include <hip/hip_runtime.h>"])
+    changed = t.once(script + ";key:ctrl+Tab;vim:gg;vim:O// mine<Esc>;key:ctrl+Tab;key:a;frame;tabsdump;docdump:1", env=env)
+    t.check("the file changed since: not applied over it", [l for l in changed if "hipify ported" in l], ["blit: k.cu has changed since hipify ported it: port it again to apply that"])
     t.check("what it leaves: problems", "W 3:" in got[-1] and "__shfl_down_sync with a width of 32" in got[-1] and "a mask of 32 lanes" in got[-1], True)
     t.write("port/ok.hip", "__global__ void k(float* a) { a[threadIdx.x % warpSize] = 1; }\n")
     got = t.once("workdir:%s;open:%s;command:Look for CUDA's assumptions in the file (porting lint)" % (p, t.path("port/ok.hip")), env=env)
@@ -533,9 +561,23 @@ def test_a_parameter_sweep(t):
     t.check("the grid: a range doubling, values listed", run_tool(b, "sweep", "BLOCK=64..256*2 N=1,2 : ./bench -b {BLOCK} -n {N}"),
             "64,1 | ./bench -b 64 -n 1\n64,2 | ./bench -b 64 -n 2\n128,1 | ./bench -b 128 -n 1\n128,2 | ./bench -b 128 -n 2\n256,1 | ./bench -b 256 -n 1\n256,2 | ./bench -b 256 -n 2\n")
     t.check("no command: said", run_tool(b, "sweep", "N=1,2"), "no: No command: the parameters, then \" : \", then the command (BLOCK=64,128 N=1000,10000 : ./bench -n {N})\n")
+    lines = lambda *a: run_tool(b, "sweep", *a).splitlines()
+    got = lines("N=1..5000 : x {N}")
+    t.check("a long range: all of it", [len(got), got[-1]], [5000, "5000 | x 5000"])
+    t.check("the most, and one more", [len(lines("N=1..10000 : x")), lines("N=1..10001 : x")], [10000, ["no: N has more than 10,000 values: a sweep has at most 10,000 points"]])
+    t.check("points past counting", lines(" ".join("%s=1..2048" % c for c in "ABCDEF") + " : x"), ["no: More than 10,000 points: a sweep has at most that many"])
+    t.check("a value that is its own name in braces", lines("N={N},2 : echo {N}{N}"), ["{N} | echo {N}{N}", "2 | echo 22"])
+    t.write("said.txt", "9$ a run\n87%\n50% done\n")
+    t.check("a pattern that ends in a percent at the end, one in a dollar", [lines("N=1 : x", t.path("said.txt"), pat)[-1] for pat in ("%d+%%$", "%d+%$")], ["metric: 87%", "metric: 9$"])
     p = t.path("proj")
     t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
     t.init(INIT)
+    # Where its table can't be kept: said, and it is over all the same.
+    t.write("proj/.blit/sweeps", "a file, not a folder\n")
+    got = t.once("workdir:%s;command:Sweep a command over parameters…;text:N=1,2 : echo {N};key:Return;key:Return;sweepwait;gpukitdump:sweep;settle;frame;docdump:4" % p)
+    t.check("a sweep whose table can't be written: over, and why said", got[:4],
+            ["blit: The sweep's table could not be written: Not a directory", "done 2 ", "Sweep", "> |Sweep: echo {N}  \u00b7 2 of 2 points"])
+    os.remove(t.path("proj/.blit/sweeps"))
     got = t.once("workdir:%s;command:Sweep a command over parameters…;text:N=1,2,3 M=x : echo \"rate {N}$N $M\";key:Return;text:rate (%%d+);key:Return;sweepwait;gpukitdump:sweep;settle;frame;tabsdump" % p)
     done = [l for l in got if l.startswith("done ")]
     t.check("each point run", done[:1] and done[0].split(" ")[:2], ["done", "3"])
