@@ -174,7 +174,10 @@ line is in it once, and walking back from the end first notes where the
 cursor is, for forward to come back to.
 
 In a profile's tab: Up/Down choose a function, Enter opens its source,
-Space zooms the flame graph into it (again: back out), Esc zooms out. In a
+Space zooms the flame graph into it (again: back out), Esc zooms out, `/`
+finds functions by name, `f` merges every path to the chosen one, `v`
+chooses a stretch of the time (Left and Right move its start, `o` its end).
+In a trace's, `m` marks a moment and `M` goes back to it. In a
 terminal: Cmd+A selects all of it, history included, for Cmd+C (on Linux
 Ctrl+Shift+A and Ctrl+Shift+C: Ctrl alone is the program's there).
 

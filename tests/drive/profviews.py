@@ -149,6 +149,93 @@ def test_the_timeline(t):
     t.check("Esc: all of it again", run(t, "profopen:%s;frame;proftime:0.15,0.25;frame;key:Escape;frame;profdump" % a), "zoom all")
 
 
+def test_a_stretch_from_the_keyboard(t):
+    # v chooses all of the time, Left and Right move its start (Shift: ten
+    # columns), o makes it the end they move; v again, or Esc, lets it go.
+    setup(t)
+    a = t.path("a.perf")
+
+    def after(keys):
+        got = run(t, "profopen:%s;frame;%s;frame;profdump" % (a, ";frame;".join("key:" + k for k in keys)))
+        m = re.search(r"stretch ([0-9.]+)-([0-9.]+): (\d+) samples", got)
+        return (float(m.group(1)), float(m.group(2)), int(m.group(3))) if m else got
+
+    t.check("v: all of it", after(["v"]), (0.0, 0.3, 4))
+    start = after(["v"] + ["shift+Right"] * 2)
+    t.check("Right: its start later, what ran before it left out", 0 < start[0] < 0.1 and start[1:] == (0.3, 3), True)
+    one = after(["v"] + ["shift+Right"] * 2 + ["Left"])
+    t.check("Left: a column back", start[0] - 0.01 <= one[0] <= start[0], True)
+    end = after(["v", "o", "shift+Left"])
+    t.check("o, then Left: its end earlier", end[0] == 0 and 0.2 < end[1] < 0.3 and end[2] == 3, True)
+    t.check("the start never goes before the first sample", after(["v", "Left"]), (0.0, 0.3, 4))
+    t.check("nor past the end: its last sample is left", after(["v"] + ["shift+Right"] * 40), (0.3, 0.3, 1))
+    t.check("v again: let go of", after(["v", "Right", "v"]), "zoom all")
+    t.check("Esc too", after(["v", "Right", "Escape"]), "zoom all")
+    t.write("still.folded", "main;f 3\nmain;g 4\n")
+    t.check("no timeline: said", "This profile has no timeline to choose a stretch of" in " ".join(t.once("profopen:%s;frame;key:v;frame;toastdump" % t.path("still.folded"), size="1600x900")), True)
+
+
+def test_functions_by_name(t):
+    # /: the list's functions with what is typed in their names; Esc, or one
+    # the filter leaves out chosen, gives all of them back.
+    setup(t)
+    a = t.path("a.perf")
+    find = "profopen:%s;frame;key:/;text:%%s;key:Return;frame;" % a
+    t.check("those with it", run(t, find % "LEAF" + "profdump"), 'zoom all, with "LEAF" (2 of 6): leaf_b leaf_a')
+    t.check("Down, and what it calls", run(t, find % "leaf" + "key:Down;key:c;frame;profdump"), 'zoom all, with "leaf" (2 of 6): leaf_b leaf_a, of leaf_a: callers other=20% mid=10% | callees')
+    t.check("a caller chosen that it leaves out: all of them", run(t, find % "leaf" + "key:c;frame;key:Return;frame;profdump"), "zoom all, of worker: callers | callees leaf_b=40%")
+    t.check("Esc: all of them", run(t, find % "leaf" + "key:Escape;frame;profdump"), "zoom all")
+    t.check("none has it: the list as it was, and said", 'No function has "nope" in its name' in " ".join(t.once(find % "nope" + "toastdump;profdump", size="1600x900")), True)
+    t.check("kept in a stretch of the time", run(t, find % "leaf" + "proftime:0.15,0.25;frame;profdump"), 'zoom all, stretch 0.15-0.25: 1 samples, heaviest leaf_a, with "leaf" (2 of 6): leaf_a leaf_b')
+    compare = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;" % (a, t.path("b.perf"))
+    t.check("of two compared", run(t, compare + "key:/;text:leaf;key:Return;frame;profdump"), "zoom all, compared with 00:00 (100 ns → 100 ns (+0.0%)) by time: leaf_b 70 ns→10 ns leaf_a 30 ns→50 ns, frames: main=1")
+
+
+def test_every_path_merged(t):
+    # f: the chosen function with the paths to it merged, whoever called it;
+    # turned over, in a stretch, and let go of.
+    setup(t)
+    a = t.path("a.perf")
+    leaf_a = "profopen:%s;frame;key:Down;frame;" % a
+    t.write("m.perf", sample(100, "1.000", 10, "x", "solve", "a", "main") + sample(100, "1.100", 30, "y", "solve", "b", "main") + sample(100, "1.200", 20, "x", "solve", "b", "main") + sample(100, "1.300", 40, "z", "main"))
+    m = "profopen:%s;frame;key:/;text:solve;key:Return;key:f;frame;" % t.path("m.perf")
+    t.check("a function two others call", run(t, m + "key:Escape;frame;profdump"), "zoom all, every path to solve=60%: x=30% y=30%")
+    t.check("bottom-up: where its time went", run(t, m + "key:Escape;key:b;frame;profdump"), "zoom all, bottom-up: x=30% y=30%, every path to solve")
+    t.check("in a stretch of the time", run(t, m + "key:Escape;proftime:0.05,0.15;frame;profdump"), "zoom all, stretch 0.05-0.15: 1 samples, heaviest y, every path to solve=100%: y=100%")
+    t.check("f again: the whole graph", run(t, leaf_a + "key:f;frame;key:f;frame;profdump"), "zoom all")
+    t.check("Esc: the whole graph", run(t, leaf_a + "key:f;frame;key:Escape;frame;profdump"), "zoom all")
+
+
+def test_an_input_file(t):
+    # The Profile tab's input file: what the program reads as its stdin,
+    # recorded (blit's own sampler here), counted, and measured five times.
+    setup(t)
+    t.write("in put.txt", "one\ntwo\n")
+    t.write("reads.c", '#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n  char *p = malloc(1 << 20); int n = 0;\n  while (fgets(p, 100, stdin)) ++n;\n  FILE *f = fopen("%s", "a"); fprintf(f, "%%d\\n", n); fclose(f);\n  free(p);\n}\n' % t.path("lines"))
+    subprocess.run(["cc", "-g", "-o", t.path("reads"), t.path("reads.c")], check=True)
+    given = "prof:program=%s;prof:input=%s;" % (t.path("reads"), t.path("in put.txt"))
+
+    def lines():
+        with open(t.path("lines")) as f:
+            got = f.read().split()
+        os.remove(t.path("lines"))
+        return got
+
+    t.once(given + "prof:kind=allocations;profrecord;profwait", env={"BLIT_ALLOC_RATE": "1"})
+    t.check("recorded: it read the file", lines(), ["2"])
+    out = " ".join(t.once("prof:program=%s;prof:input=%s;prof:kind=allocations;profrecord;profwait;toastdump;profdump" % (t.path("reads"), t.path("gone")), size="1600x900"))
+    t.check("one that is not there: said, and nothing run", "Cannot read the input file" in out and not os.path.exists(t.path("lines")), True)
+    if t.mac:
+        return
+    t.write("fakebin/perf", '#!/bin/sh\nn=1\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = -r ] && n=$2; shift; done\nshift\nwhile [ $n -gt 0 ]; do "$@"; n=$((n-1)); done\n', 0o755)
+    t.write("rapl/energy-pkg", "event=0x02\n")
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "BLIT_RAPL_EVENTS": t.path("rapl")}
+    t.once(given + "command:Count the Profile tab's program's events (perf stat);settle", env=env)
+    t.check("its events counted: the same", lines(), ["2"])
+    t.once(given + "command:Measure the Profile tab's program's energy (RAPL);settle", env=env)
+    t.check("its energy, five runs: each read all of it", lines(), ["2"] * 5)
+
+
 def test_every_allocation(t):
     # Every allocation: tests/profile/allocs.c, whose make_big allocates most of
     # the bytes and keeps half of them to the end, make_small many small blocks

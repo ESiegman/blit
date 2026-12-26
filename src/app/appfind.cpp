@@ -3433,7 +3433,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // In the UI face but for what is typed, the lines found (paths and
         // code) and the preview: those in the code font.
         f.code_from.assign(rows, 0xFFFF);
-        for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(label_w + 2, 0xFFFE));
+        // (A label longer than half of it is cut: what is typed starts there.)
+        for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(std::min(label_w, std::max<u32>(cols / 2, 8)) + 2, 0xFFFE));
         for (u32 r = fields; r < rows - 1; ++r) {
             if (text || (under && r >= fields + f.list_rows)) f.code_from[r] = 0;
             else if (f.pv_beside) f.code_from[r] = static_cast<u16>(lc);

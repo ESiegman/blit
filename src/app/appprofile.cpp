@@ -155,6 +155,10 @@ struct ProfView {
     std::shared_ptr<Profile> orig;  // the profile, top-down (whose weights the list has)
     std::shared_ptr<Profile> flipped;  // turned over (invert_profile), made when first asked for
     bool bottom_up = false;
+    // The function whose every path is merged into one tree (focus_profile;
+    // ~0: none), and that tree, which is then what is shown or turned over.
+    u32 focus = ~0u;
+    std::shared_ptr<Profile> focused;
     // In place of the list of functions: the chosen one's callers and
     // callees (counted in orig, under the thread shown), each with its weight.
     bool relations = false;
@@ -170,13 +174,16 @@ struct ProfView {
     // Compared with an earlier profile (base): the difference, and the row
     // of its list chosen.
     std::shared_ptr<Profile> base;
-    std::shared_ptr<ProfileDiff> diff;
+    std::shared_ptr<ProfileDiff> diff;      // (the changes listed: those the filter keeps)
+    std::shared_ptr<ProfileDiff> diff_all;  // (every one)
     u32 dsel = 0, dtop = 0;
     // The timeline: all of the profile (orig is a stretch of it while one is
     // chosen), the stretch chosen (t0 < 0: none), a drag across it under way;
     // where its lanes are, the thread each is, and the seconds it spans.
     std::shared_ptr<Profile> full;
     double t0 = -1, t1 = -1;
+    bool move_end = false;    // Left and Right move the stretch's end, not its start (o: the other)
+    bool narrow_due = false;  // (moved by a key: narrowed as it is next drawn, once for a run of them)
     bool tl_drag = false;
     double tl_anchor = 0;
     u32 tl_row = 0, tl_rows = 0, tl_col = 0, tl_cols = 0;
@@ -197,7 +204,28 @@ struct ProfView {
     std::vector<u16> depth;  // of each node (a thread's root is at 0)
     std::vector<bool> is_root;  // (the roots: of all threads, and of each)
     u16 deepest = 0;
-    std::vector<u32> order;  // the functions, the heaviest by their own time first
+    std::vector<u32> order;  // the functions, the heaviest by their own time first: those the filter keeps
+    std::string filter;      // what is typed for their names to have ("": every one is listed)
+    size_t unfiltered = 0;   // how many there are without it
+    u64 heaviest = 0;        // the most any spent itself, listed or not
+    void keep_named() {  // (order just made: the filter's taken out of it)
+        unfiltered = order.size();
+        heaviest = order.empty() ? 0 : self(order[0]);
+        if (!filter.empty()) std::erase_if(order, [&](u32 f) { return !symbol_name_has(p->funcs[f].name, filter); });
+    }
+    void keep_changed() {  // (the same of what is compared)
+        diff = diff_all;
+        if (filter.empty() || !diff_all) return;
+        diff = std::make_shared<ProfileDiff>(*diff_all);
+        std::erase_if(diff->rows, [&](const ProfileDiff::Row& r) { return !symbol_name_has(r.name, filter); });
+    }
+    u32 chosen() const { return sel < order.size() ? order[sel] : ~0u; }
+    // A function chosen in the list. False: it is not in it.
+    bool choose(u32 func) {
+        const auto it = std::ranges::find(order, func);
+        if (it != order.end()) sel = static_cast<u32>(it - order.begin());
+        return it != order.end();
+    }
     // The thread whose graph it is (-1: all of them): its root, the weight
     // of all it ran, and (one thread's) each function's weight in it.
     int thread = -1;
@@ -301,6 +329,7 @@ struct ProfileFeature::ProfUi {
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's)
     // (Each set by hand: a run configuration blit chose by itself leaves it.)
+    std::string input;  // the file the program reads as its stdin ("": none)
     bool program_given = false, args_given = false, cwd_given = false;
     std::string matlab;            // a MATLAB run configuration's statement (program: its matlab): MATLAB's profiler records it
     u32 frequency = 999;
@@ -351,7 +380,7 @@ struct ProfileFeature::ProfUi {
     Kept kept;
     std::string opening;  // a kept one being read
     // The panel: what each row does, and the row chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kRecord, kStop, kDwarf, kAnnotate, kOpen, kOpenKept, kThread, kKind };
+    enum Act : u8 { kNone, kProgram, kArgs, kInput, kCwd, kRecord, kStop, kDwarf, kAnnotate, kOpen, kOpenKept, kThread, kKind };
     struct Row {
         Act act = kNone;
         u32 index = 0;
@@ -383,7 +412,7 @@ void ProfileFeature::prof_start() { profui_ = std::make_shared<ProfUi>(); }
 void ProfileFeature::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen) {
     ProfUi& u = *profui_;
     if (u.program_given && !chosen) return;
-    if (chosen) u.program_given = u.args_given = u.cwd_given = false;
+    if (chosen) u.program_given = u.args_given = u.cwd_given = false, u.input.clear();
     u.program = program;
     u.matlab = matlab;
     if (!u.args_given) u.args = args;
@@ -402,7 +431,7 @@ void ProfileFeature::folder_left(const std::string& was, const std::string& now)
 
 std::string ProfileFeature::prof_target() const {
     const ProfUi& u = *profui_;
-    std::string out = std::string(path_base(u.program)) + (u.args.empty() ? "" : " " + u.args) + " in " + std::string(path_base(u.cwd));
+    std::string out = std::string(path_base(u.program)) + (u.args.empty() ? "" : " " + u.args) + (u.input.empty() ? "" : " < " + short_path(u.input)) + " in " + std::string(path_base(u.cwd));
     for (const std::string& e : u.env) out += " " + e;
     return out;
 }
@@ -485,6 +514,7 @@ void ProfileFeature::prof_record(bool built) {
     std::string program = u.program;
     if (u.job || u.finding_python || program.empty()) return;
     if (!built && !build_.run_config_trusted()) return;
+    if (std::string there; u.matlab.empty() && !prof_input(program, &there)) return;
     if (!built) return build_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
@@ -548,6 +578,7 @@ void ProfileFeature::prof_record(bool built) {
         if (!kept.empty() && kremote == remote && kh == host) r.keep = (kremote ? kthere : kept) + "/gpu";
     }
     r.args = command_words(u.args);
+    r.input = u.input;
     u.error.clear();
     u.job_folder = prof_kept_folder();
     r.check = unoptimised_build;
@@ -675,6 +706,18 @@ std::string MeasureRun::command() const {
     return s + sh_word(there);
 }
 
+bool ProfileFeature::prof_input(const std::string& program, std::string* there) {
+    const std::string& input = profui_->input;
+    there->clear();
+    if (input.empty()) return true;
+    std::string host, on, ignore, file = input;
+    const bool remote = split_remote(program, &host, &ignore), far = split_remote(input, &on, &file);
+    if (remote != far || host != on) return status_.notify("The input file has to be on the program's own machine: " + tilde_path(input), 1), false;
+    if (!far && (fs_kind(file) != 1 || ::access(file.c_str(), R_OK) != 0)) return status_.notify("Cannot read the input file " + tilde_path(input), 1), false;
+    *there = file;
+    return true;
+}
+
 bool ProfileFeature::measure_run(MeasureRun* r) {
     const ProfUi& u = *profui_;
     r->program = prof_program();
@@ -684,6 +727,9 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
     const bool remote = split_remote(r->program, &r->host, &r->there);
     r->name = r->there.substr(r->there.find_last_of('/') + 1);
     r->args = sh_join(command_words(u.args));  // (the words Record gives it, for sh)
+    std::string input;
+    if (!prof_input(r->program, &input)) return false;
+    if (!input.empty()) r->reads = true, r->args += (r->args.empty() ? "< " : " < ") + sh_word(input);
     r->env = u.env;
     r->dir = u.cwd.empty() ? (remote ? std::string() : parent_of(r->program)) : u.cwd;
     if (remote && !r->dir.starts_with("ssh://")) r->dir = "ssh://" + r->host + (r->dir.empty() ? parent_of(r->there) : r->dir);
@@ -1197,17 +1243,24 @@ void ProfileFeature::prof_python_report(const std::string& said, const std::stri
 // The graph and the list as they were in the stretch of time chosen (all
 // of it, with none chosen); the function chosen stays chosen.
 void ProfileFeature::prof_narrow(ProfView& v) {
-    const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
+    v.narrow_due = false;
     v.orig = v.t0 < 0 ? v.full : std::make_shared<Profile>(narrow_profile(*v.full, v.t0, v.t1));
-    v.flipped = v.bottom_up ? std::make_shared<Profile>(invert_profile(*v.orig)) : nullptr;
-    v.p = v.bottom_up ? v.flipped : v.orig;
+    v.flipped = v.focused = nullptr;
+    prof_regrow(v);
+    v.rel_of = ~0u;  // (counted again)
+}
+
+// The tree shown made again from the profile's: of the function focused, if
+// one is, and turned over, if it is. The thread and the function chosen stay.
+void ProfileFeature::prof_regrow(ProfView& v) {
+    const u32 func = v.chosen();
+    if (v.focus != ~0u && !v.focused) v.focused = std::make_shared<Profile>(focus_profile(*v.orig, v.focus));
+    const std::shared_ptr<Profile>& tree = v.focus != ~0u ? v.focused : v.orig;
+    if (v.bottom_up && !v.flipped) v.flipped = std::make_shared<Profile>(invert_profile(*tree));
+    v.p = v.bottom_up ? v.flipped : tree;
     prof_view_init(v);
     prof_thread(v, v.thread);
-    for (u32 k = 0; k < v.order.size(); ++k)
-        if (v.order[k] == focus) v.sel = k;
-    v.rel_of = ~0u;  // (counted again)
-    v.key = 0;
-    status_.redraw();
+    (void)v.choose(func);  // (not one the filter leaves out)
 }
 
 // The profile tab in front narrowed to a stretch of time (t0 < 0: all of it). For the tests.
@@ -1241,7 +1294,7 @@ void ProfileFeature::prof_compare(std::shared_ptr<Profile> before, std::shared_p
     auto v = std::make_shared<ProfView>();
     v->p = v->orig = v->full = after;
     v->base = std::move(before);
-    v->diff = std::make_shared<ProfileDiff>(diff_profiles(*v->base, *after));
+    v->diff = v->diff_all = std::make_shared<ProfileDiff>(diff_profiles(*v->base, *after));
     prof_view_init(*v);
     if (!v->diff->rows.empty())  // (the function chosen is the list's first, the one that moved most)
         for (u32 j = 0; j < v->order.size(); ++j)
@@ -1427,6 +1480,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     }
     field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram, made, made == debugged ? "\xC2\xB7 the Debug tab's" : "\xC2\xB7 the build's");
     field("Arguments", u.program.empty() && !made.empty() && made == debugged && !u.args_given ? debug_args : u.args, "None", ProfUi::kArgs);  // (the Debug tab's, with its program)
+    if (!matlab) field("Input file", u.input, "None", ProfUi::kInput);  // (matlab -batch reads none)
     field("Working directory", u.cwd, "The program's folder", ProfUi::kCwd);
     if (r < rows) {  // what is recorded: chosen in turn
         u.rows[r] = {ProfUi::kKind, 0};
@@ -1536,7 +1590,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     }
     if (u.sel < rows && u.rows[u.sel].act != ProfUi::kNone) {
         const ProfUi::Act a = u.rows[u.sel].act;
-        const bool a_field = a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kCwd;
+        const bool a_field = a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kInput || a == ProfUi::kCwd;
         for (u32 k = 0; k < rows; ++k)  // (a field's value, not its heading: one row lit)
             if (a_field ? k > 0 && u.rows[k].act == a && u.rows[k - 1].act == a : k == u.sel) light_row(box, k, focused);
     }
@@ -1576,6 +1630,17 @@ void ProfileFeature::prof_do(u32 row) {
                 status_.redraw();
             });
             break;
+        case ProfUi::kInput: {
+            const std::string shown = prof_program();
+            const std::string start = !u.input.empty() ? u.input : (!u.cwd.empty() ? u.cwd : !workspace_.build_root().empty() ? workspace_.build_root() : shown.empty() ? workspace_.default_workdir() : parent_of(shown)) + "/";
+            status_.ask_file("Input file: what the program reads as its standard input", tilde_path(start), [this](const std::string& path) {
+                profui_->input = path;
+                perf_.profile_changed();
+                status_.redraw();
+            });
+            if (!u.input.empty()) status_.find_ask_footer("Backspace on its row in the Profile tab: none again");
+            break;
+        }
         case ProfUi::kCwd: {
             std::string start = u.cwd.empty() ? (u.program.empty() ? workspace_.default_workdir() : parent_of(u.program)) + "/" : u.cwd + "/";
             start = tilde_path(start);
@@ -1673,6 +1738,11 @@ bool ProfileFeature::prof_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
         case SDLK_SPACE: prof_do(u.sel); return true;
+        case SDLK_BACKSPACE:  // the Input file row: none again
+        case SDLK_DELETE:
+            if (u.sel >= n || u.rows[u.sel].act != ProfUi::kInput) return false;
+            u.input.clear();
+            break;
         case SDLK_D:  // the Call stack row: frame pointers or DWARF (a profile whose stacks are cut short says to)
             if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
             u.dwarf = !u.dwarf;
@@ -1710,19 +1780,14 @@ void ProfileFeature::prof_view_init(ProfView& v) {
     }
     v.order = v.orig->by_self();
     v.whole = v.orig->weight;
+    v.keep_named();
 }
 
 // The graph turned over (bottom-up), or back; the thread and the function
 // chosen stay as they were.
 void ProfileFeature::prof_flip(ProfView& v) {
-    const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
     v.bottom_up = !v.bottom_up;
-    if (v.bottom_up && !v.flipped) v.flipped = std::make_shared<Profile>(invert_profile(*v.orig));
-    v.p = v.bottom_up ? v.flipped : v.orig;
-    prof_view_init(v);
-    prof_thread(v, v.thread);
-    for (u32 k = 0; k < v.order.size(); ++k)
-        if (v.order[k] == focus) v.sel = k;
+    prof_regrow(v);
 }
 
 // The chosen function's callers and callees, with their weights: each place
@@ -1730,7 +1795,7 @@ void ProfileFeature::prof_flip(ProfView& v) {
 // there and what it called, as much as they weighed there.
 void ProfileFeature::prof_relations(ProfView& v) {
     const Profile& o = *v.orig;
-    const u32 focus = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
+    const u32 focus = v.chosen();
     v.rel_of = focus;
     v.rel_thread = v.thread;
     v.rel.clear();
@@ -1784,6 +1849,7 @@ void ProfileFeature::prof_thread(ProfView& v, int i) {
             if (v.total_w[f]) v.order.push_back(f);
         std::ranges::sort(v.order, [&](u32 a, u32 b) { return v.self_w[a] != v.self_w[b] ? v.self_w[a] > v.self_w[b] : v.total_w[a] > v.total_w[b]; });
     }
+    v.keep_named();
     v.key = 0;
     perf_.profile_changed();
     status_.redraw();
@@ -2007,6 +2073,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
     for (const auto& [pane, doc] : layout_.front_splits()) {
         if (!doc->prof || fd.popup_count >= std::size(fd.popups)) continue;
         ProfView& v = *doc->prof;
+        if (v.narrow_due) prof_narrow(v);
         const Profile& p = *v.p;
         const SplitBox sb = layout_.split_box(pane);
         const int x = sb.x0, y = sb.text_y, w = sb.x1 - sb.x0, h = sb.y1 - sb.text_y;
@@ -2016,12 +2083,12 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
         v.pad_x = (w - static_cast<int>(cols) * cw) / 2;
         v.pad_y = (h - static_cast<int>(rows) * ch) / 2;
 
-        if (v.relations && (v.rel_of != (v.sel < v.order.size() ? v.order[v.sel] : ~0u) || v.rel_thread != v.thread)) prof_relations(v);
+        if (v.relations && (v.rel_of != v.chosen() || v.rel_thread != v.thread)) prof_relations(v);
         u64 key = kFnvStart;
         auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(v.zoom), mix(static_cast<u64>(v.hover + 1)), mix(v.sel), mix(v.top), mix(v.shift), mix(static_cast<u64>(v.thread + 1));
         mix(v.bottom_up), mix(v.relations), mix(v.rel_sel), mix(v.rel_top), mix(v.rel_of), mix(v.dsel), mix(v.dtop);
-        mix(std::bit_cast<u64>(v.t0)), mix(std::bit_cast<u64>(v.t1));
+        mix(std::bit_cast<u64>(v.t0)), mix(std::bit_cast<u64>(v.t1)), mix(v.move_end), mix(v.focus);
         const bool paint = ui && ui->ok();  // (the graph, the lanes and the bars drawn in pixels, over the cells: prof_paint)
         mix(paint);
         if (key != v.key) {
@@ -2085,6 +2152,8 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 char stretch[96];
                 std::snprintf(stretch, sizeof stretch, " \xC2\xB7 %.2f\xE2\x80\x93%.2f s of %.2f", v.t0, v.t1, v.full->seconds);
                 c = say(1, c, stretch, 0);
+                const char* const keys = v.move_end ? " (\xE2\x86\x90 \xE2\x86\x92 move its end, o its start)" : " (\xE2\x86\x90 \xE2\x86\x92 move its start, o its end)";
+                if (c + width_of(keys) + 1 < cols) c = say(1, c, keys, kInkMuted);
             }
             if (v.base) {
                 c = say(1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
@@ -2156,7 +2225,9 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 std::string crumbs = v.root_name();
                 for (size_t k = path.size(); k-- > 0;) crumbs += " \xE2\x80\xBA " + std::string(short_name(p, p.funcs[p.nodes[path[k]].func]));
                 c = say(crumb_row, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
+                if (v.focus != ~0u) c = say(crumb_row, c, clip(" \xC2\xB7 every path to " + short_name(p, p.funcs[v.focus]) + ", merged", cols / 2), 0);
                 if (v.zoom != v.root) say(crumb_row, c + 2, "Esc: zoom out", kInkMuted);
+                else if (v.focus != ~0u) say(crumb_row, c + 2, "Esc: the whole graph", kInkMuted);
             }
 
             // The flame graph: the root at the bottom, each function above
@@ -2212,7 +2283,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             }
             const u32 bottom = v.flame_row + v.flame_rows - 1;  // the row of depth 0 (scrolled: shift levels pushed off the top)
             const u32 zoom_depth = v.depth[v.zoom];
-            const u32 focus_func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
+            const u32 focus_func = v.chosen();
             std::vector<u32> last_end(rows, ~0u), last_layer(rows, ~0u);
             auto put_frame = [&](u32 node, u32 depth, u32 c0, u32 c1, bool ancestor, double fx0, double fx1) {
                 const i64 row = static_cast<i64>(bottom) - static_cast<i64>(depth) + static_cast<i64>(v.shift);
@@ -2272,6 +2343,8 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             const u32 src_w = std::min<u32>(36, cols / 4), name_col = 16;
             // (The source column given up before a function's name is cut short: a narrow tab, a split.)
             const u32 src_col = cols > src_w + name_col + 26 ? cols - src_w - 1 : cols;
+            // (Filtered: what by, and how many of them are listed.)
+            const auto filtered = [&](size_t of) { return v.filter.empty() ? std::string("Function") : std::format("{} of {} with \xE2\x80\x9C{}\xE2\x80\x9D (Esc: all)", v.diff ? v.diff->rows.size() : v.order.size(), of, v.filter); };
             if (v.diff) {  // compared: each function's own time (or share) before and after, the most changed first
                 const ProfileDiff& df = *v.diff;
                 const std::vector<ProfileDiff::Row>& dr = df.rows;
@@ -2284,7 +2357,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     say(head, 1, "Before", kInkMuted);
                     say(head, colw + 2, "After", kInkMuted);
                     say(head, 2 * colw + 3, "Change", kInkMuted);
-                    const u32 fc = say(head, 3 * colw + 5, "Function", kInkMuted);
+                    const u32 fc = say(head, 3 * colw + 5, filtered(v.diff_all->rows.size()), kInkMuted);
                     const std::string how = df.by_share ? "each one's share of its whole" + std::string(df.comparable ? " (s: by time)" : "") : "by time (s: by share)";
                     if (fc + width_of(how) + 4 < cols) say(head, cols - width_of(how) - 1, how, kInkMuted, 0, true);
                 }
@@ -2334,10 +2407,10 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             if (!v.relations && !v.diff && head < rows) {
                 say(head, 2, "Self", kInkMuted, 0, true);
                 say(head, 9, "Total", kInkMuted, 0, true);
-                say(head, fn_col, "Function", kInkMuted);
+                say(head, fn_col, clip(filtered(v.unfiltered), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), kInkMuted);
                 if (src_col < cols) say(head, src_col, "Source", kInkMuted);
             }
-            const u64 heaviest = n ? std::max<u64>(1, v.self(v.order[0])) : 1;
+            const u64 heaviest = std::max<u64>(1, v.heaviest);
             for (u32 k = 0; !v.relations && !v.diff && k < v.list_rows && v.top + k < n; ++k) {
                 const u32 r = v.list_row + k;
                 const u32 fi = v.order[v.top + k];
@@ -2501,8 +2574,12 @@ bool ProfileFeature::prof_mouse_down(const SDL_MouseButtonEvent& b) {
             // its function is chosen in the list; twice opens its source.
             v.zoom = h.node;
             const u32 func = p.nodes[h.node].func;
-            for (u32 k = 0; k < v.order.size(); ++k)
-                if (v.order[k] == func) v.sel = k;
+            if (func != 0 && !v.choose(func) && !v.filter.empty() && !v.diff) {  // (one the filter leaves out: it goes)
+                const u32 zoom = v.zoom;
+                prof_filter(v, {});
+                v.zoom = zoom;
+                (void)v.choose(func);
+            }
             if (v.diff)
                 for (u32 k = 0; k < v.diff->rows.size(); ++k)
                     if (v.diff->rows[k].func == func) v.dsel = k;
@@ -2523,8 +2600,7 @@ bool ProfileFeature::prof_mouse_down(const SDL_MouseButtonEvent& b) {
         if (k < v.rel.size() && v.rel[k].kind != 0) {
             v.rel_sel = k;
             if (b.clicks >= 2)
-                for (u32 j = 0; j < v.order.size(); ++j)
-                    if (v.order[j] == v.rel[k].func) v.sel = j;
+                prof_relate(v, v.rel[k].func);
         }
         v.key = 0;
         return true;
@@ -2565,6 +2641,93 @@ bool ProfileFeature::prof_wheel(const SDL_MouseWheelEvent& w) {
     return true;
 }
 
+// The names listed narrowed to those with what is typed in them; the
+// function chosen stays chosen if it is one.
+void ProfileFeature::prof_filter(ProfView& v, const std::string& typed) {
+    const u32 func = v.chosen(), zoom = v.zoom;
+    v.filter = typed;
+    if (v.diff) {
+        v.keep_changed();
+        v.dsel = v.dtop = 0;
+    } else {
+        prof_thread(v, v.thread);
+        v.zoom = zoom;
+        (void)v.choose(func);
+    }
+    v.key = 0;
+    status_.redraw();
+}
+
+void ProfileFeature::prof_filter_ask(u64 tab) {
+    const Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->prof) return;
+    status_.ask("Functions with", d->prof->filter, [this, tab](const std::string& typed) {
+        Doc* const now = docs_.find_doc(tab);
+        if (!now || !now->prof) return;
+        ProfView& v = *now->prof;
+        const std::string was = v.filter;
+        prof_filter(v, std::string(str_trim(typed)));
+        if (v.diff) v.pick_changed();
+        else v.relations = false;  // (the list is what is asked for)
+        if (v.diff ? !v.diff->rows.empty() : !v.order.empty()) return;
+        status_.notify("No function has \"" + v.filter + "\" in its name");
+        prof_filter(v, was);
+    });
+    status_.find_ask_footer("Every word, in any case; nothing: all of them");
+}
+
+// A caller or a callee made the function shown (one the filter leaves out: the filter goes).
+void ProfileFeature::prof_relate(ProfView& v, u32 func) {
+    if (v.choose(func)) return;
+    if (v.filter.empty()) return;
+    prof_filter(v, {});
+    (void)v.choose(func);
+}
+
+// b: the graph turned over; f: every path to the chosen function merged; v,
+// o, Left and Right: a stretch of the timeline chosen; /: the list filtered.
+bool ProfileFeature::prof_view_key(ProfView& v, const SDL_KeyboardEvent& k) {
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    switch (k.key) {
+        case SDLK_B:
+            if (shift) return false;
+            prof_flip(v);
+            return true;
+        case SDLK_F: {
+            if (shift) return false;
+            const u32 func = v.chosen();
+            if (func == ~0u) return true;
+            v.focus = v.focus == func ? ~0u : func;  // (again: the whole graph)
+            v.focused = v.flipped = nullptr;
+            prof_regrow(v);
+            return true;
+        }
+        case SDLK_SLASH: prof_filter_ask(docs_.front_doc()->id); return true;
+        case SDLK_V:  // all of it, to be made smaller from its start; again: let go of
+            if (shift) return false;
+            if (v.t0 < 0 && (!v.tl_rows || v.tl_span <= 0)) return status_.notify(v.tl_span > 0 ? "No room for the timeline here: a taller split shows it" : "This profile has no timeline to choose a stretch of"), true;
+            v.move_end = false;
+            if (v.t0 < 0) v.t0 = 0, v.t1 = v.tl_span;
+            else v.t0 = v.t1 = -1;
+            v.narrow_due = true;
+            return true;
+        case SDLK_O:
+            if (shift || v.t0 < 0) return false;
+            v.move_end = !v.move_end;
+            return true;
+        case SDLK_LEFT:
+        case SDLK_RIGHT: {
+            if (v.t0 < 0 || !v.tl_cols || v.tl_span <= 0) return false;
+            const double column = v.tl_span / static_cast<double>(v.tl_cols), by = (k.key == SDLK_LEFT ? -1 : 1) * (shift ? 10 : 1) * column;
+            if (v.move_end) v.t1 = std::clamp(v.t1 + by, std::min(v.t0 + column, v.tl_span), v.tl_span);
+            else v.t0 = std::clamp(v.t0 + by, 0.0, std::max(0.0, v.t1 - column));
+            v.narrow_due = true;
+            return true;
+        }
+        default: return false;
+    }
+}
+
 bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
     if (!docs_.front_doc()->prof || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     ProfView& v = *docs_.front_doc()->prof;
@@ -2582,14 +2745,20 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
             case SDLK_KP_ENTER:
                 if (v.dsel < nd && v.diff->rows[v.dsel].func != ~0u) prof_go_to(p, v.diff->rows[v.dsel].func);
                 break;
+            case SDLK_SLASH: prof_filter_ask(docs_.front_doc()->id); return true;
             case SDLK_ESCAPE:
+                if (!v.filter.empty()) {
+                    prof_filter(v, {});
+                    break;
+                }
                 if (v.zoom == v.root) return false;
                 v.zoom = p.nodes[v.zoom].parent;
                 break;
             case SDLK_SPACE: pick(); goto zoom;  // (below)
             case SDLK_S:  // by time, or by share
                 if (!v.diff->comparable) return false;
-                v.diff = std::make_shared<ProfileDiff>(diff_profiles(*v.base, *v.orig, !v.diff->by_share));
+                v.diff_all = std::make_shared<ProfileDiff>(diff_profiles(*v.base, *v.orig, !v.diff->by_share));
+                v.keep_changed();
                 v.key = 0;
                 break;
             default: return false;
@@ -2597,8 +2766,7 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
         status_.redraw();
         return true;
     }
-    if (k.key == SDLK_B && !(k.mod & SDL_KMOD_SHIFT)) {  // the graph bottom-up, or top-down again
-        prof_flip(v);
+    if (prof_view_key(v, k)) {
         status_.redraw();
         return true;
     }
@@ -2631,8 +2799,7 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
             case SDLK_RETURN:
             case SDLK_KP_ENTER:  // that one chosen: its callers and callees
                 if (v.rel_sel < nr && v.rel[v.rel_sel].kind != 0)
-                    for (u32 j = 0; j < n; ++j)
-                        if (v.order[j] == v.rel[v.rel_sel].func) v.sel = j;
+                    prof_relate(v, v.rel[v.rel_sel].func);
                 break;
             case SDLK_ESCAPE:
                 if (v.zoom != v.root) {
@@ -2660,7 +2827,17 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
             if (v.sel < n) prof_go_to(p, v.order[v.sel]);
             break;
         case SDLK_ESCAPE:
+            if (!v.filter.empty()) {
+                prof_filter(v, {});
+                break;
+            }
             if (v.zoom == v.root) {
+                if (v.focus != ~0u) {  // (the function focused let go of: the whole graph)
+                    v.focus = ~0u;
+                    v.focused = v.flipped = nullptr;
+                    prof_regrow(v);
+                    break;
+                }
                 if (v.t0 < 0) return false;
                 v.t0 = v.t1 = -1;  // (the stretch of time chosen let go of: all of it again)
                 prof_narrow(v);
@@ -2881,12 +3058,8 @@ void ProfileFeature::prof_show_func(u32 func) {
     ProfView* v = docs_.front_doc()->prof.get();
     if (!v) return;
     v->relations = false;
-    for (u32 k = 0; k < v->order.size(); ++k)
-        if (v->order[k] == func) {
-            v->sel = k;
-            if (v->sel < v->top || v->sel >= v->top + 8) v->top = v->sel > 2 ? v->sel - 2 : 0;
-            break;
-        }
+    prof_relate(*v, func);
+    if (v->sel < v->top || v->sel >= v->top + 8) v->top = v->sel > 2 ? v->sel - 2 : 0;
     perf_.profile_changed();
     status_.redraw();
 }
@@ -2899,6 +3072,7 @@ void ProfileFeature::prof_set(const std::string& what, const std::string& value)
     ProfUi& u = *profui_;
     if (what == "program") u.program = full_path(value), u.matlab.clear(), u.program_given = true;
     else if (what == "args") u.args = value, u.args_given = true;
+    else if (what == "input") u.input = value.empty() ? value : full_path(value);
     else if (what == "cwd") u.cwd = full_path(value), u.cwd_given = true;
     else if (what == "dwarf") u.dwarf = value == "on";
     else if (what == "annotate") u.annotate = value != "off";
@@ -3016,6 +3190,18 @@ std::string ProfileFeature::prof_dump() {
             out += ", bottom-up:";
             for (const u32 kid : v.p->nodes[v.root].kids) out += " " + short_name(*v.p, v.p->funcs[v.p->nodes[kid].func]) + "=" + percent(v.p->nodes[kid].total, v.whole);
         }
+        if (v.focus != ~0u) {  // (the function focused, and what it calls, each with its share)
+            out += ", every path to " + short_name(*v.p, v.p->funcs[v.focus]);
+            if (!v.bottom_up)
+                for (const u32 top : v.p->nodes[v.root].kids) {
+                    out += "=" + percent(v.p->nodes[top].total, v.whole) + ":";
+                    for (const u32 kid : v.p->nodes[top].kids) out += " " + short_name(*v.p, v.p->funcs[v.p->nodes[kid].func]) + "=" + percent(v.p->nodes[kid].total, v.whole);
+                }
+        }
+        if (!v.filter.empty() && !v.diff) {
+            out += std::format(", with \"{}\" ({} of {}):", v.filter, v.order.size(), v.unfiltered);
+            for (size_t f = 0; f < v.order.size() && f < 4; ++f) out += " " + short_name(*v.p, v.p->funcs[v.order[f]]);
+        }
         if (v.relations) {
             out += ", of " + (v.rel_of < v.p->funcs.size() ? short_name(*v.p, v.p->funcs[v.rel_of]) : std::string("?")) + ":";
             for (const ProfView::Rel& rx : v.rel)
@@ -3055,7 +3241,8 @@ void ProfileFeature::prof_energy() {
     if (r.host.empty()) return status_.notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
 #endif
     constexpr int kRuns = 5;
-    const std::string cmd = rapl_script(sh_word(r.there), r.args, kRuns);
+    // (With an input file, through a shell of each run's own: it would be at its end after the first.)
+    const std::string cmd = r.reads ? rapl_script("/bin/sh -c " + sh_word("exec " + sh_word(r.there) + " " + r.args), {}, kRuns) : rapl_script(sh_word(r.there), r.args, kRuns);
     const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(r.program)) + ".json";
     const std::string doing = "Measuring " + r.name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6";
     measure(doing, "measuring " + r.name + "'s energy", [this, cmd, dir = r.dir, name = r.name, last, doing](std::stop_token stop) -> std::function<void()> {
