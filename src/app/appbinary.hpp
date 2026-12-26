@@ -45,7 +45,8 @@ public:
     // A file in its inspector: its tab, if it has one, read again; then
     // `then` with it.
     using Then = std::function<void(BinView&)>;
-    bool open(const std::string& path, Then then = {});
+    // (`unread`: what to do in place of saying why, when it cannot be read.)
+    bool open(const std::string& path, Then then = {}, std::function<void()> unread = {});
     // Bytes that are no file of this machine (an archive's member, a flash
     // read back).
     void open_read(const std::string& name, std::shared_ptr<const BinFile> file, Then then = {});
@@ -87,7 +88,7 @@ private:
     BinView* front_view(std::string* path = nullptr);  // (null: none, or not read yet)
     Tab* tab_of(const std::string& path);
     std::shared_ptr<Tab> make(const std::string& path, const std::string& name);
-    void read(const std::shared_ptr<Tab>& t, Then then);
+    void read(const std::shared_ptr<Tab>& t, Then then, std::function<void()> unread = {});
     void shown(Tab& t, std::shared_ptr<const BinFile> file, const Then& then);
     void open_behind(const std::string& path, Then then);  // read again where its tab is, not brought to the front (none: opened)
     void job(std::function<std::function<void()>(std::stop_token)> work);

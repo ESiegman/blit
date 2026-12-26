@@ -46,6 +46,7 @@ seed htmldoc
 seed sphinxinv
 seed wire
 seed fwimage "$top"/tests/elf/*.elf
+seed binfile "$top"/tests/binaries/*.* "$top"/tests/elf/*.elf "$top"/tests/sizemap/*.map "$top"/fuzz/seeds/fwimage/*
 seed mcuboot
 seed fsimage
 seed smp

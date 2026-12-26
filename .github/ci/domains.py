@@ -108,8 +108,8 @@ DOMAINS = {
         embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",
     # A program, library, object file, archive, firmware image or linker map
     # read into one model (an adapter for each format: binelf, binmacho,
-    # binarchive, binimage) and looked into, a tab for each question.
-    "binary": """linecontend binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
+    # binarchive, binimage, binnested) and looked into, a tab for each question.
+    "binary": """linecontend binfile binelf binmacho binarchive binimage binnested bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         objcode coroframe vtables excost cxxobject appcxxlayout
         bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree

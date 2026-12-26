@@ -188,6 +188,28 @@ void sizes() {
     const std::vector<std::string> from = bin_map_objects(*rv, t);
     for (size_t i = 0; i < rv->symbols.size(); ++i)
         if (rv->symbols[i].name == "help") check("the object a symbol is from", from[i] == "rv-help.o", from[i]);
+    // A Mach-O program's, by Apple's ld: an archive's member, what the linker made itself, a C++ name, what was left out.
+    const auto mac = open("prog-mac.macho");
+    const std::string path = dir + "/binaries/prog-mac.macho";
+    check("a Mach-O's map beside it is its own", bin_map_of(path, *mac, &t, &name, {}) && name == "prog-mac.map" && t.from == "Mach-O linker map", name + " " + t.from);
+    const auto has_node = [&](const std::string& at, u64 size, SizeNode::Kind kind) {
+        bool got = false;
+        for (u32 i = 0; i < t.nodes.size(); ++i) got = got || (t.path(i) == at && t.nodes[i].size == size && t.nodes[i].kind == kind);
+        check(at.c_str(), got);
+    };
+    has_node("__TEXT/__text/mac-prog.o/add_up", 0x30, SizeNode::kSymbol);
+    has_node("__TEXT/__text/libmac.a(mac-help.o)/help", 0x14, SizeNode::kSymbol);
+    has_node("__TEXT/__text/mac-cxx.o/sum(shape::Square const*, unsigned int)", 0x2c, SizeNode::kSymbol);
+    has_node("__TEXT/__unwind_info/(the linker's)/compact unwind info", 0x60, SizeNode::kSymbol);
+    has_node("__DATA/__common/mac-prog.o/zeroed", 4096, SizeNode::kSymbol);
+    has_node("Discarded input sections/mac-cxx.o/shape::Square::area() const", 12, SizeNode::kSymbol);
+    const std::vector<std::string> mac_from = bin_map_objects(*mac, t);
+    for (size_t i = 0; i < mac->symbols.size(); ++i)
+        if (mac->name_of(i) == "help") check("the object a Mach-O's symbol is from", mac_from[i] == "libmac.a(mac-help.o)", mac_from[i]);
+    check("nor a Mach-O's for another", !bin_map_of(dir + "/binaries/prog-arm64.macho", *open("prog-arm64.macho"), &t, &name, {}));
+    check("an object has none", !bin_map_of(dir + "/binaries/prog-mac.macho", *open("help-armv7m.macho.o"), &t, &name, {}));
+    const auto mac_map = open("prog-mac.map");
+    check("a Mach-O linker's map by itself", mac_map->tree && mac_map->format == "Mach-O linker map" && mac_map->kind == "linker map", mac_map->format);
     check("another program's map is not taken", !bin_map_of(dir + "/binaries/prog-x64.elf", *open("prog-x64.elf"), &t, &name, {}));
 }
 

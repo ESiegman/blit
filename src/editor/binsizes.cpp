@@ -106,16 +106,19 @@ std::string bin_map_beside(const std::string& program) {
     return best;
 }
 
+// Whether a linker made it, so that a map can be of it: not an object, a
+// library of them, or bytes alone.
+static bool linked(const BinFile& f) { return f.kind != "object" && !f.ranges && f.parts.empty() && !f.sections.empty(); }
+
 bool bin_map_of(const std::string& program, const BinFile& f, SizeTree* t, std::string* name, std::stop_token stop) {
-    if (program.empty() || is_remote(program) || !f.elf || f.kind == "object") return false;
+    if (program.empty() || is_remote(program) || !linked(f)) return false;
     const std::string map = bin_map_beside(program), base(path_base(program));
     std::string text, why;
     if (map.empty() || !fs_read_whole(map, &text, &why, u64{1} << 30, stop)) return false;
     const std::string_view of = path_base(map);
     const size_t dot = base.rfind('.');
     if (of != base + ".map" && of != base.substr(0, dot) + ".map") {
-        const size_t at = text.rfind("OUTPUT(");
-        if (at == std::string::npos || path_base(std::string_view(text).substr(at + 7, text.find_first_of(" )", at + 7) - at - 7)) != base) return false;
+        if (path_base(size_map_program(text)) != base) return false;
     }
     *name = of;
     return size_from_map(text, f.elf.get(), t, &why);

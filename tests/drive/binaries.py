@@ -181,6 +181,16 @@ def test_the_commands(t):
         f.write(b"\x7fELF" + bytes(12))
     out = t.once("settle;bindump;command:Open the file as hex;frame;tabsdump", p + "/broken.elf", size="1600x900")
     t.check("a damaged file: why, then its bytes", (out[-2], out[-1].split(" | ")[-1]), ("broken.elf: not an ELF this reads (its class or byte order)", "Hex: broken.elf"))
+    # (One in front as text, written over since by what says it is an ELF and cannot be read as one: its bytes at once.)
+    late = t.write("p/late.elf", "text\n")
+    b = t.blit(late, size="1600x900", cwd=p)
+    try:
+        with open(late, "wb") as f:
+            f.write(b"\x7fELF" + bytes(12))
+        out = b.one("command:Open the file as hex;settle;frame;tabsdump")
+        t.check("a damaged file in front as text: its bytes", out.split(" | "), ["late.elf", "Hex: late.elf"])
+    finally:
+        b.close()
     # (A program given on the command line, in place of the empty tab.)
     out = t.once("settle;binwait:Sections;tabsdump;bindump", p + "/prog-x64.elf", size="1600x900")
     t.check("blit prog-x64.elf", (out[0], out[1].split("|")[3].split(" \u00b7 ")[0]), ("prog-x64.elf", "prog-x64.elf"))
