@@ -254,11 +254,7 @@ struct ScriptApi::Area<HardwareLua> : ScriptApi {
             ask.source = field_bool(L, 1, "source", false);
             ask.mv = static_cast<int>(field_int(L, 1, "mv", 3300));
             ask.rate = static_cast<int>(field_int(L, 1, "rate", 0));
-            bool absent = false;
-            if (!ppk2_command(ask, &spec.argv, &why, &absent)) {
-                if (absent) missing_note("blit-ppk2:python", "");
-                return no(why);
-            }
+            if (!ppk2_command(ask, &spec.argv, &why)) return no(why);
             claim.device.kind = "ppk2";
             if (!ask.port.empty()) claim.device.ports.push_back(ask.port);
             claim.busy = "it is measuring the current";

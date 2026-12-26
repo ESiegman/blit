@@ -127,8 +127,8 @@ EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, const Engine
 bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, const std::stop_token& stop, const std::function<void(std::string_view line)>& on_line, std::string* why);
 // The same with what it said in the caller's own strings (null: not wanted):
 // false if it could not start or took too long (and why), or was stopped
-// (why empty). *code: its exit status.
+// (why empty). *code: its exit status. `most`: EngineHear's.
 [[nodiscard]] bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, const std::stop_token& stop, std::string* out,
-                                  std::string* err, int* code, std::string* why);
+                                  std::string* err, int* code, std::string* why, size_t most = EngineHear{}.most);
 
 }  // namespace blit

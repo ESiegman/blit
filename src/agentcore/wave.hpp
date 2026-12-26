@@ -16,6 +16,7 @@
 // a way to stop it. A dump still being written is read as far as it goes
 // and then followed: what is added to it is read as it comes.
 #include <atomic>
+#include <charconv>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -39,6 +40,23 @@ enum class ScopeKind : u8 {
     kGenerate, kStruct, kUnion, kClass, kInterface, kPackage, kProgram,
     kOther,
 };
+
+// A number written in full in a dump's text, in decimal; false for anything else in it.
+template <class T>
+bool dump_number(std::string_view s, T* out) {
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
+    return !s.empty() && r.ec == std::errc() && r.ptr == s.data() + s.size();
+}
+// A declared range, "[7:0]" or "[3]".
+inline bool dump_range(std::string_view s, i32* msb, i32* lsb) {
+    if (s.size() < 3 || s.front() != '[' || s.back() != ']') return false;
+    s = s.substr(1, s.size() - 2);
+    const size_t colon = s.find(':');
+    if (colon != std::string_view::npos) return dump_number(s.substr(0, colon), msb) && dump_number(s.substr(colon + 1), lsb);
+    if (!dump_number(s, msb)) return false;
+    *lsb = *msb;
+    return true;
+}
 
 // The radix a dump asks a variable be shown in (an ILA capture's CSV says
 // it for each probe), else kNone.

@@ -27,6 +27,7 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "linktab.hpp"
+#include "plotcsv.hpp"
 #include "portrows.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
@@ -408,25 +409,7 @@ void SerialFeature::plot_save() {
     if (!s) return;
     const std::shared_ptr<StreamPlot> p = s->plot();
     if (!p) return status_.notify("The tab's numbers are not being plotted", 1);
-    std::string dir = workspace_.build_root();
-    if (dir.empty() || is_remote(dir)) dir = workspace_.default_workdir();
-    std::string name = s->name();
-    for (char& c : name)
-        if (c == ' ' || c == ':' || c == '/') c = '-';
-    const time_t now = std::time(nullptr);
-    tm t{};
-    ::localtime_r(&now, &t);
-    char when[32];
-    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", &t);
-    std::weak_ptr<StreamPlot> w = p;
-    status_.ask("Save the plot's numbers to", dir + "/plot-" + name + "-" + when + ".csv", [this, w](const std::string& typed) {
-        const std::shared_ptr<StreamPlot> plot = w.lock();
-        if (!plot || typed.empty()) return;
-        const std::string path = full_path(typed);
-        std::string why;
-        if (!fs_write(path, plot->csv(), &why)) return status_.notify("Not saved: " + why, 1);
-        status_.notify("Saved " + std::to_string(plot->lines()) + " lines of numbers to " + path);
-    });
+    plot_csv_ask(workspace_, status_, s->name(), p);
 }
 
 // A plot written to since: the wave tab following it told (read on when it is on show).

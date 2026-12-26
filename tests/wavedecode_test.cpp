@@ -675,7 +675,18 @@ static void test_virtual_wide() {
     check("a bit that is not there", made("no = a[0]"), "a has no [0]: it is [9:2]");
 }
 
+// A dump's declared ranges, read the same way by each of its readers.
+void test_ranges() {
+    const auto read = [](std::string_view s) {
+        i32 msb = 0, lsb = 0;
+        return dump_range(s, &msb, &lsb) ? std::to_string(msb) + ":" + std::to_string(lsb) : std::string("none");
+    };
+    check("a range", read("[7:0]") + " " + read("[0:31]") + " " + read("[3]") + " " + read("[3:-4]"), "7:0 0:31 3:3 3:-4");
+    check("not one", read("") + " " + read("[]") + " " + read("[7:]") + " " + read("[7:0") + " " + read("[a:0]") + " " + read("[99999999999:0]"), "none none none none none none");
+}
+
 int main(int argc, char** argv) {
+    test_ranges();
     test_virtual_wide();
     test_stopped();
     test_virtual_escaped();

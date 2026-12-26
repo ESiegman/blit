@@ -99,6 +99,7 @@ if(NOT WIN32)
     filetx.cpp
     fsio.cpp
     package.cpp
+    pyhelper.cpp
     history.cpp
     openmp.cpp
     profile.cpp

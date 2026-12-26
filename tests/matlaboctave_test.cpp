@@ -187,6 +187,21 @@ static void exits() {
     std::filesystem::remove_all(folder);
 }
 
+// A figure's name is worked out in one place: the pictures blit shows and
+// the ones it exports are both called what it says.
+static void titles() {
+    const auto times = [](std::string_view in, std::string_view what) {
+        size_t n = 0;
+        for (size_t at = in.find(what); at != std::string_view::npos; at = in.find(what, at + 1)) ++n;
+        return std::to_string(n);
+    };
+    const std::string_view helper = matlab_session_helper(), picture = matlab_picture_function();
+    check("figure_title is with the pictures", times(picture, "function called = figure_title(f)"), "1");
+    check("and in the session's helper once", times(helper, "function called = figure_title(f)"), "1");
+    check("a group's title (sgtitle) is in it", times(picture, "subplottext") == "0" ? "no" : "yes", "yes");
+    check("and nowhere else", times(helper, "subplottext"), times(picture, "subplottext"));
+}
+
 static void section() {
     const std::string script = "%% A\nx = f(1);\n%% B\ny = 2;\nfunction r = f(v)\n  r = v;\nend\n";
     check("a section, with the script's functions at their lines", matlab_section("x = f(1);", script), "x = f(1);\n\n\n\n%blit-function function r = f(v)\n%blit-function   r = v;\n%blit-function end\n");
@@ -241,6 +256,7 @@ int main() {
     prompts_in_output();
     which();
     exits();
+    titles();
     section();
     cells();
     started();

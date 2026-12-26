@@ -20,9 +20,8 @@ struct Ppk2Ask {
     int rate = 0;           // samples a second (0: its own, 10,000)
 };
 // The helper written to ~/.local/share/blit/ppk2 and the command that runs
-// it. False, and why; `missing`: because its Python packages are not
-// installed ("blit-ppk2:python", missing.hpp).
-bool ppk2_command(const Ppk2Ask& ask, std::vector<std::string>* argv, std::string* why, bool* missing);
+// it. False, and why (py_helper).
+bool ppk2_command(const Ppk2Ask& ask, std::vector<std::string>* argv, std::string* why);
 
 // Samples over one stretch of time, as numbers: what a script measures.
 struct PowerWindow {

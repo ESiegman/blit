@@ -78,25 +78,11 @@ ProbesFound list_for(const std::string& root, bool fpga) {
     f.root = root;
     f.fpga = fpga;
     std::string host, there;
-    if (!split_remote(root, &host, &there)) {
-        f.rows = probe_rows(usb_list());
-        if (fpga) f.rows = ofl_merge(f.rows, fpga_boards({}, f.rows, 15'000, &f.missing));  // (the Boards view: what openFPGALoader sees, where it is installed)
-        return f;
-    }
-    const std::shared_ptr<Remote> r = remote_for(root, &there, kRemoteWaitMs);
-    const std::string agent = r ? r->agent_path() : std::string();
-    if (agent.empty()) {
-        f.why = "No connection to " + host;
-        return f;
-    }
-    std::string out;
+    split_remote(root, &host, &there);
     std::vector<UsbDevice> devices;
-    if (!fs_run(root, sh_word(agent) + " --usb", &out, 20'000) || !usb_parse(out, &devices)) {
-        f.why = "Cannot list the USB devices on " + host;
-        return f;
-    }
+    if (!usb_list_at(root, &devices, &f.why)) return f;
     f.rows = probe_rows(devices, host);
-    if (fpga) f.rows = ofl_merge(f.rows, fpga_boards(host, f.rows, 15'000, &f.missing));
+    if (fpga) f.rows = ofl_merge(f.rows, fpga_boards(host, f.rows, 15'000, &f.missing));  // (the Boards view: what openFPGALoader sees, where it is installed)
     return f;
 }
 

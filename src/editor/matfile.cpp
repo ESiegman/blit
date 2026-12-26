@@ -36,6 +36,7 @@ struct Reader {
     std::string_view b;
     bool swap = false;
     u64* left = nullptr;
+    bool parts = false;  // some arrays have their size alone (mat_read_objects)
     u32 u32_at(size_t at) const {
         u32 v;
         std::memcpy(&v, b.data() + at, 4);
@@ -178,7 +179,7 @@ bool value(const Reader& r, const Element& e, MatValue* v, int depth, u64 most, 
     // (The unpacked bytes count while they are read, and are given back after.)
     const u64 held = out.size();
     if (!r.take(held)) return *why = "the file holds more than can be read here", false;
-    Reader inner{out, r.swap, r.left};
+    Reader inner{out, r.swap, r.left, r.parts};
     Element ie;
     bool ok = element(inner, 0, &ie, why);
     if (ok && ie.type != miMATRIX) ok = (*why = "a compressed value holds no matrix", false);
@@ -195,7 +196,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         return true;
     }
     // The element's own bytes as a reader of their own (offsets from 0).
-    const Reader in{body, r.swap, r.left};
+    const Reader in{body, r.swap, r.left, r.parts};
     Element flags, dims, name;
     if (!element(in, 0, &flags, why) || !element(in, flags.next, &dims, why) || !element(in, dims.next, &name, why)) return false;
     if (flags.data.size() < 8) return *why = "a value's flags are damaged", false;
@@ -242,7 +243,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
     if (v->name.empty()) v->name = text_of(name.data);
     size_t at = name.next;
     const u64 n = v->count();
-    if (n > (most / 8) && v->cls != mxSPARSE) return *why = "a value is larger than can be read here", false;
+    if (n > (most / 8) && v->cls != mxSPARSE && !in.parts) return *why = "a value is larger than can be read here", false;
     switch (v->cls) {
         case mxDOUBLE: case mxSINGLE: case mxINT8: case mxUINT8: case mxINT16: case mxUINT16: case mxINT32: case mxUINT32:
         case mxINT64: case mxUINT64: case mxCHAR: {
@@ -260,6 +261,10 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
                 }
                 if (!in.take(n * 8)) return *why = "the file holds more than can be read here", false;
                 v->re.resize(n, ' ');
+                return true;
+            }
+            if (in.parts && n && re.data.empty()) {
+                v->left_out = true;
                 return true;
             }
             const bool exact = v->cls == mxINT64 || v->cls == mxUINT64;
@@ -646,16 +651,17 @@ private:
     std::vector<std::string> said_;
 };
 
-std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& file, const MatValue& v) {
+// (`alone`: a single string or datetime too, whose row says it all otherwise)
+std::unique_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& file, const MatValue& v, bool alone = false) {
     if (!v.note.empty()) return nullptr;
-    if (texty(v)) return v.count() > 1 ? std::make_shared<MatTexts>(file, &v) : nullptr;
-    if (is_table(v)) return std::make_shared<MatTableOf>(file, &v);
-    if (v.cls == mxSPARSE) return std::make_shared<MatSparse>(file, &v);
-    if (numeric(v) || v.cls == mxCHAR) return v.count() > (v.cls == mxCHAR ? 0u : 1u) ? std::make_shared<MatMatrix>(file, &v) : nullptr;  // (a number alone: its row says it)
+    if (texty(v)) return v.count() > (alone ? 0u : 1u) ? std::make_unique<MatTexts>(file, &v) : nullptr;
+    if (is_table(v)) return std::make_unique<MatTableOf>(file, &v);
+    if (v.cls == mxSPARSE) return std::make_unique<MatSparse>(file, &v);
+    if (numeric(v) || v.cls == mxCHAR) return v.count() > (v.cls == mxCHAR ? 0u : 1u) ? std::make_unique<MatMatrix>(file, &v) : nullptr;  // (a number alone: its row says it)
     if (v.cls == mxCELL) {
         std::vector<const MatValue*> items;
         for (const MatValue& k : v.kids) items.push_back(&k);
-        return std::make_shared<MatList>(file, std::move(items));
+        return std::make_unique<MatList>(file, std::move(items));
     }
     if (v.cls == mxSTRUCT || v.cls == mxOBJECT) {
         const size_t nf = v.fields.size();
@@ -663,9 +669,9 @@ std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& fi
         if (n == 1 || nf == 0) {  // (one element: its fields)
             std::vector<const MatValue*> items;
             for (size_t f = 0; f < nf && f < v.kids.size(); ++f) items.push_back(&v.kids[f]);
-            return std::make_shared<MatList>(file, std::move(items));
+            return std::make_unique<MatList>(file, std::move(items));
         }
-        return std::make_shared<MatElements>(file, &v);  // (a struct array: its elements)
+        return std::make_unique<MatElements>(file, &v);  // (a struct array: its elements)
     }
     return nullptr;
 }
@@ -673,7 +679,7 @@ std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& fi
 std::shared_ptr<TableSource> MatList::open_row(u64 r, std::string* where) const {
     if (r >= items_.size()) return nullptr;
     const MatValue& v = *items_[r];
-    auto src = open_value(file_, v);
+    std::shared_ptr<TableSource> src = open_value(file_, v);
     if (src && where) *where = v.name;
     return src;
 }
@@ -1323,6 +1329,7 @@ struct Met {
     std::vector<std::string> first;  // by object: where it was first met ("list.head"; empty: not yet)
     std::vector<u8> open;            // by object: being shown now, around this one
     std::string at;                  // the name of what is being made
+    std::vector<u32>* left_out = nullptr;  // the subsystem's cells read that have an array left out
     u64 room = u64{4} << 20;         // values that objects met again may still take
 };
 
@@ -1332,6 +1339,8 @@ u64 size_of(const MatValue& v, u64 most) {
     for (size_t i = 0; i < v.kids.size() && n < most; ++i) n += size_of(v.kids[i], most - n);
     return n;
 }
+
+bool has_left_out(const MatValue& v) { return v.left_out || std::ranges::any_of(v.kids, has_left_out); }
 
 void decode(const Mcos& m, MatValue& v, int depth, Met& met);
 
@@ -1376,8 +1385,10 @@ void decode(const Mcos& m, MatValue& v, int depth, Met& met) {
     if (block)
         for (const Mcos::Prop& p : *block) {
             MatValue val;
-            if (p.flag == 1 && m.cells && p.value + 2 < m.cells->size()) val = (*m.cells)[p.value + 2];
-            else if (p.flag == 0) {  // (a name: its text)
+            if (p.flag == 1 && m.cells && p.value + 2 < m.cells->size()) {
+                val = (*m.cells)[p.value + 2];
+                if (met.left_out && has_left_out(val) && !std::ranges::contains(*met.left_out, p.value + 2)) met.left_out->push_back(p.value + 2);
+            } else if (p.flag == 0) {  // (a name: its text)
                 const std::string s = m.name(p.value);
                 val.cls = mxCHAR, val.dims = {1, s.size()};
                 for (const char c : s) val.re.push_back(static_cast<unsigned char>(c));
@@ -1508,6 +1519,20 @@ void decode(const Mcos& m, MatValue& v, int depth, Met& met) {
     }
 }
 
+// Every object in the variables made what it holds, from the subsystem's cells.
+void read_objects(MatFile* out, const std::vector<MatValue>& cells, std::vector<u32>* left_out = nullptr) {
+    Mcos m;
+    if (cells.empty() || !m.read(cells[0])) return;
+    m.cells = &cells;
+    const MatValue& defaults = cells.back();
+    for (const MatValue& d : defaults.kids) m.defaults.push_back(d.cls == mxSTRUCT && d.count() == 1 ? &d : nullptr);
+    Met met;
+    met.first.resize(m.objects.size());
+    met.open.resize(m.objects.size());
+    met.left_out = left_out;
+    for (MatValue& v : out->vars) decode_all(m, v, 0, met);
+}
+
 // The file's subsystem read, and every object in its variables made what it holds.
 void read_objects(MatFile* out, bool swap, u64 most) {
     auto sub = std::find_if(out->vars.begin(), out->vars.end(), [](const MatValue& v) { return v.name.empty() && v.cls == mxUINT8; });
@@ -1528,17 +1553,7 @@ void read_objects(MatFile* out, bool swap, u64 most) {
     const MatValue* fw = nullptr;
     for (size_t f = 0; f < wrap.fields.size() && f < wrap.kids.size(); ++f)
         if (wrap.fields[f] == "MCOS") fw = &wrap.kids[f];
-    if (!fw || fw->kids.empty() || fw->kids[0].cls != mxCELL || fw->kids[0].kids.empty()) return;
-    const std::vector<MatValue>& cells = fw->kids[0].kids;
-    Mcos m;
-    if (!m.read(cells[0])) return;
-    m.cells = &cells;
-    const MatValue& defaults = cells.back();
-    for (const MatValue& d : defaults.kids) m.defaults.push_back(d.cls == mxSTRUCT && d.count() == 1 ? &d : nullptr);
-    Met met;
-    met.first.resize(m.objects.size());
-    met.open.resize(m.objects.size());
-    for (MatValue& v : out->vars) decode_all(m, v, 0, met);
+    if (fw && !fw->kids.empty() && fw->kids[0].cls == mxCELL) read_objects(out, fw->kids[0].kids);
 }
 
 }  // namespace
@@ -1572,6 +1587,24 @@ bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most) 
         at = e.next;
     }
     read_objects(out, r.swap, most);
+    return true;
+}
+
+bool mat_read_objects(std::string_view elements, MatFile* out, std::vector<u32>* left_out, std::string* why, u64 most) {
+    out->vars.clear();
+    u64 left = most;
+    const Reader r{elements, __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__, &left, true};
+    Element e;
+    MatValue cells;
+    if (!element(r, 0, &e, why)) return false;
+    std::string none;  // (the subsystem damaged: each object says that its values could not be read)
+    if (!value(r, e, &cells, 0, most, &none)) cells.kids.clear();
+    for (size_t at = e.next; at + 8 <= elements.size(); at = e.next) {
+        MatValue v;
+        if (!element(r, at, &e, why) || !value(r, e, &v, 0, most, why)) return false;
+        out->vars.push_back(std::move(v));
+    }
+    read_objects(out, cells.kids, left_out);
     return true;
 }
 
@@ -1643,6 +1676,12 @@ std::unique_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file) {
     std::vector<const MatValue*> items;
     for (const MatValue& v : file->vars) items.push_back(&v);
     return std::make_unique<MatList>(std::move(file), std::move(items));
+}
+
+std::unique_ptr<TableSource> mat_value_table(const std::shared_ptr<const MatFile>& file, size_t var) {
+    const MatValue& v = file->vars[var];
+    auto t = open_value(file, v, true);
+    return t && !t->columns().empty() ? std::move(t) : nullptr;
 }
 
 }  // namespace blit

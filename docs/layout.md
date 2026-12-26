@@ -157,6 +157,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...
 - `profilematch.cpp, profilematch.hpp`: Which theme and font profiles apply (overrides.hpp's SettingsProfile)
+- `pyhelper.cpp, pyhelper.hpp`: blit's own helpers written in Python (blit_ble.py, blit_ppk2.py)
 - `remarks.cpp, remarks.hpp`: Optimisation remarks
 - `remote.cpp, remote.hpp`: Working on another machine's files, over ssh.
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
@@ -1577,6 +1578,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `boardaccess.hpp`: BoardAccess: the board as the embedded tools see it
 - `bufferaccess.hpp`: BufferAccess: the documents open in tabs (doc.hpp) and the file in front.
 - `buildaccess.hpp`: BuildAccess: the build as a feature sees it.
+- `consoletab.cpp, consoletab.hpp`: The tab of a console whose program blit talks to itself, a line at a time (MATLAB's command window, appmatlabui.cpp; the Tcl console, apptcl.cpp)
 - `debugaccess.hpp`: DebugAccess: the debugger as a feature sees it
 - `deviceaccess.hpp`: DeviceAccess: the hardware shared between the features that use it
 - `docsaccess.hpp`: DocsAccess: documentation
@@ -1595,6 +1597,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `notebookaccess.hpp`: NotebookAccess: notebooks and their kernels
 - `panelhost.hpp`: PanelHost: what the window shows besides the text being edited.
 - `perfaccess.hpp`: PerfAccess: performance work
+- `plotcsv.cpp, plotcsv.hpp`: A device's plotted numbers (streamplot.hpp) saved as CSV
 - `pythonaccess.hpp`: PythonAccess: the project's Python
 - `refactoraccess.hpp`: RefactorAccess: a change to many files looked over before it is made (apprefactor.hpp)
 - `scriptaccess.hpp`: ScriptAccess: init.lua and the plugins

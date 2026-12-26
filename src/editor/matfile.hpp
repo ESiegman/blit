@@ -9,7 +9,8 @@
 // a struct array's elements as one of those each, a sparse matrix as its
 // rows, columns and values. MATLAB 4's files (save -v4: numbers, text and
 // sparse matrices) are read too. A v7.3 file (HDF5) is not read here: the
-// table view reads it as HDF5 (datafile.hpp). MATLAB's newer objects
+// table view reads it as HDF5 (datafile.hpp), but for its newer objects,
+// which are handed here (mat_read_objects). MATLAB's newer objects
 // (string, datetime, duration, categorical, table: each a reference into
 // the file's subsystem, MATLAB's own part, where each object's class and
 // properties are) are read from there and shown as MATLAB shows them: a
@@ -44,6 +45,7 @@ struct MatValue {
     std::string note;            // what could not be read of it, said
     std::vector<u32> object;     // a newer object's reference into the subsystem: its objects' numbers, then its class's
     std::vector<std::string> texts;  // a string's, datetime's, categorical's or duration's elements as MATLAB shows them, column by column; a table's row names
+    bool left_out = false;       // its numbers were not sent (mat_read_objects)
     u64 count() const;           // its elements (the product of its dims)
 };
 
@@ -62,6 +64,15 @@ bool mat_is_hdf5(std::string_view head);
 // cells and fields) takes at most about as much: a damaged or hostile
 // file's sizes are refused, not allocated.
 bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most = 1ull << 31);
+
+// The newer objects of a v7.3 file, whose HDF5 reader (data_helper_py) sends
+// them as this format has them, one element after another, little-endian:
+// first the subsystem's cells (#subsystem#/MCOS) as one cell array, then each
+// object, a reference into them. out->vars: the objects, read as mat_read
+// reads them (one whose cells are not there: said in its note). A large
+// array may come with its size alone: *left_out, if given, gets the places
+// of the cells an object needs that have one. False, and why, if damaged.
+bool mat_read_objects(std::string_view elements, MatFile* out, std::vector<u32>* left_out, std::string* why, u64 most = 1ull << 32);
 
 // MATLAB's name for a value's class ("double", "struct", "cell", "char",
 // "logical", "int32", "sparse", an object's own).
@@ -87,5 +98,8 @@ std::string mat_duration_text(double ms, std::string_view format);
 // the file it is in. Each row: Name, Class, Size, Value. Rows that open
 // into another table: open_row.
 std::unique_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file);
+// The table one of its variables opens into, a single string or datetime's
+// too: null where it has none to show (its note says why, or it is empty).
+std::unique_ptr<TableSource> mat_value_table(const std::shared_ptr<const MatFile>& file, size_t var);
 
 }  // namespace blit

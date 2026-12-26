@@ -113,6 +113,6 @@ bool engine_member_npy(const std::string& host, const std::string& there, const 
 // was missing ("blit-missing NAME" in its errors, exit 3) or what it said
 // itself ("blit-why ..."); `what`: the files it is for ("HDF5 files").
 [[nodiscard]] bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out,
-                   std::string* why, const std::string& what);
+                   std::string* why, const std::string& what, size_t most = EngineHear{}.most);
 
 }  // namespace blit

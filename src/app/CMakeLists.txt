@@ -324,6 +324,8 @@ add_executable(blit
   secretlook.cpp
   toolreport.cpp
   appserial.cpp
+  plotcsv.cpp
+  consoletab.cpp
   appsession.cpp
   appsettings.cpp
   appshader.cpp

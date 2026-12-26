@@ -119,7 +119,6 @@ private:
     void raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
     void stopped();  // (it has stopped in its debugger: where, said)
     void console_fill(bool to_input);
-    void console_line();
     void console_state();
     void console_said(const std::string& text, u8 style, const std::string& link = {});
     void main_pane();

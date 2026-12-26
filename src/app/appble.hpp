@@ -14,7 +14,7 @@
 namespace blit {
 
 class BleEnding;  // (bleending.hpp)
-struct BleHelperAt;
+struct PyHelperAt;
 
 class BleFeature {
 public:
@@ -28,7 +28,7 @@ public:
 
 private:
     struct BleUi;
-    bool helper_ready(BleHelperAt* at);
+    bool helper_ready(PyHelperAt* at);
     void connect(const std::string& addr, const std::string& name);
     DeviceClaim claim(const std::string& addr, const std::string& name) const;
     void fill();
