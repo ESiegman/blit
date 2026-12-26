@@ -60,6 +60,9 @@ int main() {
     check("apple clang", version_in("Apple clang version 17.0.0 (clang-1700.0.13.5)"), "17.0.0");
     check("gcc", version_in("g++-16 (Homebrew GCC 16.1.0) 16.1.0"), "16.1.0");
     check("ubuntu gcc", version_in("gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0"), "13.2.0");
+    check("arm gcc", version_in("arm-none-eabi-gcc (Arm GNU Toolchain 12.3.Rel1 (Build arm-12.35)) 12.3.1 20230626"), "12.3.1");
+    check("a release before its version", version_in("clang 12.3.Rel1 (x) 12.3.1"), "12.3.1");
+    check("nothing but a bracket's", version_in("tool (built from 4.5.6)"), "4.5.6");
     check("python", version_in("Python 3.12.4"), "3.12.4");
     check("go", version_in("go version go1.23.1 darwin/arm64"), "1.23.1");
     check("node", version_in("v22.3.0"), "22.3.0");

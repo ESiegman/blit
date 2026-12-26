@@ -14,6 +14,7 @@ their text as it is written.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -166,6 +167,24 @@ def test_a_section_among_many_pages(t):
     busy = ["RCC_CFGR RCC_CFGR RCC_CFGR"]
     pdf(os.path.join(d, "BIG.pdf"), [busy] * 260 + [["6.3.3 RCC clock configuration register (RCC_CFGR)"] + ["Bits %d are kept at their reset value and other words follow here" % k for k in range(40)]] + [busy] * 20)
     t.check("its section", lines(t.once("librarywait;librarydump:name:RCC_CFGR"), "library ")[-1].split(" | ")[0], "BIG p261")
+
+
+def test_a_long_document_read(t):
+    # A long document's text is read some pages at a time, each once, so
+    # that a page wanted meanwhile is not kept waiting for all of it.
+    # (Linux: poppler's pdftotext, its runs written down.)
+    if sys.platform == "darwin":
+        t.skip("PDFKit reads a page at a time there")
+    d = setup(t)
+    pdf(os.path.join(d, "LONG.pdf"), [["Page word%d" % k] for k in range(1, 201)])
+    t.write("bin/pdftotext", "#!/bin/sh\necho \"$@\" >>%s\nexec %s \"$@\"\n" % (t.path("runs"), shutil.which("pdftotext")), 0o755)
+    got = lines(t.once("librarywait;librarydump:docs;librarydump:find:word137;librarydump:find:word200", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}), "library ")
+    t.check("all of it read", ("LONG 200" in got[0], [re.findall(r"(\S+ p\d+):", g) for g in got[1:3]]), (True, [["LONG p137"], ["LONG p200"]]))
+    with open(t.path("runs")) as f:
+        runs = [(int(a), int(b)) for a, b in re.findall(r"-f (\d+) -l (\d+)", f.read())]
+    # (The other two documents are shorter than a run.)
+    long = [r for r in runs if r[1] > 4 or r == (1, 16)]
+    t.check("in runs, one after another", (len(long) > 2, long[0][0], long[-1][1], all(a[1] + 1 == b[0] for a, b in zip(long, long[1:]))), (True, 1, 200, True))
 
 
 def test_finding_in_a_pdf(t):

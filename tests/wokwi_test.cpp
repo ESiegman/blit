@@ -17,6 +17,7 @@ static void check(const char* what, const std::string& got, const std::string& w
 int main() {
     const WokwiToml t = wokwi_toml("# made by wokwi-cli init\n[wokwi]\nversion = 1\nfirmware = 'build/hello.bin'\nelf = \"build/hello.elf\"  # the ELF\ngdbServerPort = 3333\n\n[[sdcard]]\nelf = 'no'\n");
     check("wokwi.toml", std::string(t.ok ? "ok " : "no ") + t.firmware + " " + t.elf + " " + std::to_string(t.gdb_port), "ok build/hello.bin build/hello.elf 3333");
+    check("a comment after [wokwi]", wokwi_toml("[wokwi] # the board\nfirmware = 'x.bin'\n[other]#c\nelf = 'no'\n").firmware + wokwi_toml("[ wokwi ]#c\nelf = 'x.elf'\n").elf, "x.binx.elf");
     check("no [wokwi]", wokwi_toml("firmware = 'x.bin'\n").ok ? "ok" : "no", "no");
     check("the serial port in a terminal", wokwi_command({}), "wokwi-cli --interactive --timeout 0 .");
     WokwiRun r;

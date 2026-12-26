@@ -559,6 +559,17 @@ void lane_test(int seeds) {
     Lane e(LaneKind::kEvent, 1);
     for (const u64 t : {5, 5, 9, 9, 12}) e.add_event(t);
     check(e.size() == 3 && e.time(2) == 12, "lane: events, one a time");
+    {
+        // A lane that says it has more changes than it has blocks for is not taken.
+        std::string sent;
+        Lane(LaneKind::kEvent, 1).encode(&sent);
+        std::string_view in = sent;
+        Lane l;
+        check(l.decode(&in) && in.empty() && l.size() == 0, "lane: an empty one sent");
+        std::fill(sent.begin() + 5, sent.begin() + 13, '\xff');
+        in = sent;
+        check(!l.decode(&in), "lane: more changes than blocks for them");
+    }
     check(e.same_next(0, 0, 0) == ~0ull && e.same_prev(2, 0, 0) == ~0ull, "lane: an event has no value to find again");
     Lane r(LaneKind::kReal, 64);
     for (const double d : {1.5, 1.5, 2.0}) r.add_real(3, d);

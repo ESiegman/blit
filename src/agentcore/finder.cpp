@@ -275,6 +275,11 @@ void FindScope::parse(std::string_view typed, std::vector<std::string>* include,
     }
 }
 
+void FindScope::leave_out(const std::vector<std::string>& rules) {
+    for (const std::string& rule : rules)
+        if (!rule.empty() && rule[0] != '#' && rule[0] != '!') exclude.push_back(rule);
+}
+
 bool FindScope::lets_in(std::string_view rel) const {
     if (!folder.empty() && !rel.starts_with(folder)) return false;
     if (!filters.empty() && fuzzy_path_score(filters, rel) < 0) return false;

@@ -129,6 +129,10 @@ root all 56
     std::string regions;
     for (const SizeRegion& r : gnu.regions) regions += r.name + " " + std::to_string(r.used) + " of " + std::to_string(r.length) + "; ";
     check("the memory's regions", regions, "FLASH 44 of 524288; RAM 260 of 131072; ");
+    std::string pulled;
+    for (const SizeNode& n : gnu.nodes)
+        if (!n.why.empty()) pulled += n.name + ": " + n.why + "; ";
+    check("why an archive's member is in, said beside its name", pulled.substr(0, pulled.find(';')), "libhelp.a(b.o): a.o (helper)");
     std::string boxes;
     for (const SizeBox& b : size_treemap(gnu, 0, 400, 100, 1)) {
         char at[96];

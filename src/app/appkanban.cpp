@@ -46,7 +46,7 @@ std::string counted(size_t n, const char* one, const char* more) { return std::t
 // What is read of a project, on its way through the workers.
 struct KanbanFeature::Read {
     std::string root, project, today;
-    std::vector<std::string> skip;            // (search.vendor's: code that is not the project's own)
+    FindScope skip;                           // (leaves out search.vendor's, code that is not the project's own, and search.ignore's)
     std::map<std::string, std::string> open;  // the files with changes not saved: their text
     std::vector<KanbanCard> comments;
     std::vector<KanbanText> texts;
@@ -60,7 +60,7 @@ struct KanbanFeature::Read {
         return fs_read_whole(path, out, &why, kMostText, stop);
     }
     bool skipped(const std::string& rel) const {
-        return std::ranges::any_of(skip, [&](const std::string& g) { return FindScope::matches(g, rel); });
+        return !skip.lets_in(rel);
     }
     void read_project(const std::string& said, std::stop_token stop);
     void read_decisions(std::stop_token stop);
@@ -138,7 +138,8 @@ void KanbanFeature::read() {
     const u64 asked = ++asked_;
     const auto r = std::make_shared<Read>();
     r->root = root_, r->project = std::string(path_base(root_)), r->today = note_today();
-    r->skip = workspace_.config().vendor_globs;
+    r->skip.exclude = workspace_.config().vendor_globs;
+    r->skip.leave_out(workspace_.config().search_ignore);
     for (Doc* d : docs_.open_docs())
         if (d->title.empty() && !d->ed.path.empty() && d->ed.modified() && d->has_own_text() && d->ed.buf.size() < kMostText) r->open[is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path)] = d->ed.buf.text(0, d->ed.buf.size());
     // (On a worker, or where another machine's files are read.)

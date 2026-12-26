@@ -1168,18 +1168,21 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
                 bind(BLIT_PIPE_POPUP_BLEND);
                 push(pu);
                 draw(ox0, oy0, ox1, oy1);
-            } else if (p.pill <= 0 || p.pill_dy < 0 || p.rows < 2) {
-                bind(p.pill > 0 ? BLIT_PIPE_POPUP_FX : BLIT_PIPE_POPUP);
+            } else if (p.pill > 0 && (p.pill_dy < 0 || p.rows < 2)) {
+                bind(BLIT_PIPE_POPUP_FX);
                 push(pu);
                 draw(ix0, iy0, ix1, iy1);
             } else {
                 // A tall box with rounded runs (the side panel): most of its
                 // rows have nothing lit in them, and those are drawn by the
-                // plain shader. Rows are taken in bands of one kind.
+                // plain shader. Rows are taken in bands of one kind. With
+                // square corners the plain one draws what is selected too,
+                // and only rows under the mouse are not its own.
                 const u32* box = cells + base;
+                const u32 lights = p.pill > 0 ? kCellSelected | kCellHover : kCellHover;
                 lit_rows_.assign(p.rows, 0);
                 for (u32 r = 0; r < p.rows; ++r)
-                    for (u32 c = 0; c < p.cols && !lit_rows_[r]; ++c) lit_rows_[r] = (box[static_cast<size_t>(r) * p.cols + c] & (kCellSelected | kCellHover)) != 0;
+                    for (u32 c = 0; c < p.cols && !lit_rows_[r]; ++c) lit_rows_[r] = (box[static_cast<size_t>(r) * p.cols + c] & lights) != 0;
                 const int ch = static_cast<int>(pu.cell[1]);
                 for (u32 r = 0; r < p.rows;) {
                     u32 e = r + 1;
