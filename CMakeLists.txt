@@ -643,11 +643,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_docpdf_test PRIVATE blit_view blit_microtex)
   add_test(NAME docpdf COMMAND blit_docpdf_test)
   # Markdown as one file of HTML: its elements closed, its text escaped, nothing in it that runs or is fetched (tests/dochtml_test.cpp).
-  add_executable(blit_dochtml_test tests/dochtml_test.cpp src/editor/dochtml.cpp src/editor/diagramsave.cpp src/editor/exportprofile.cpp src/editor/frontput.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/docpdf.cpp src/editor/pdfwrite.cpp src/editor/pngwrite.cpp src/editor/bibtex.cpp src/editor/citations.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp src/editor/look.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_dochtml_test tests/dochtml_test.cpp src/editor/dochtml.cpp src/editor/diagramsave.cpp src/editor/exportprofile.cpp src/editor/mdcontents.cpp src/editor/frontput.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/docpdf.cpp src/editor/pdfwrite.cpp src/editor/pngwrite.cpp src/editor/bibtex.cpp src/editor/citations.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp src/editor/look.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_dochtml_test PRIVATE blit_view blit_microtex)
   add_test(NAME dochtml COMMAND blit_dochtml_test)
   # A document's export profiles in its front matter, the parts they leave out, templates filled in (tests/exportprofile_test.cpp).
-  add_executable(blit_exportprofile_test tests/exportprofile_test.cpp src/editor/exportprofile.cpp src/editor/frontput.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_exportprofile_test tests/exportprofile_test.cpp src/editor/exportprofile.cpp src/editor/mdcontents.cpp src/editor/frontput.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_exportprofile_test PRIVATE blit_core blit_microtex)
   add_test(NAME exportprofile COMMAND blit_exportprofile_test)
   # A runbook's steps and what became of each, a run of it begun and written (tests/runbook_test.cpp).
@@ -2145,6 +2145,14 @@ if(BLIT_DEV)
   add_executable(blit_mdtext_test tests/mdtext_test.cpp src/editor/markdown.cpp src/editor/look.cpp fuzz/nodiagram.cpp)
   target_link_libraries(blit_mdtext_test PRIVATE blit_core)
   add_test(NAME mdtext COMMAND blit_mdtext_test)
+  # Tables of contents and links to headings in Markdown (tests/mdcontents_test.cpp).
+  add_executable(blit_mdcontents_test tests/mdcontents_test.cpp src/editor/mdcontents.cpp src/editor/markdown.cpp src/editor/look.cpp fuzz/nodiagram.cpp)
+  target_link_libraries(blit_mdcontents_test PRIVATE blit_core)
+  add_test(NAME mdcontents COMMAND blit_mdcontents_test)
+  # A "# %%" script's cells as an outline (tests/celloutline_test.cpp).
+  add_executable(blit_celloutline_test tests/celloutline_test.cpp src/editor/celloutline.cpp src/editor/mdcontents.cpp src/editor/notebook.cpp src/editor/markdown.cpp src/editor/look.cpp fuzz/nodiagram.cpp)
+  target_link_libraries(blit_celloutline_test PRIVATE blit_core)
+  add_test(NAME celloutline COMMAND blit_celloutline_test)
   # Files fetched for blit itself, kept whole or not at all (tests/webget_test.cpp).
   add_executable(blit_webget_test tests/webget_test.cpp)
   target_link_libraries(blit_webget_test PRIVATE blit_core)

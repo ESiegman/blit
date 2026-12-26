@@ -200,6 +200,7 @@ made); on a Mac, every folder under it.
   page where it was left; `K` on `name(3)` opens that man page in it.
   With no server to answer (or nothing from it), `K` looks the word up by
   the file's language: C's and C++'s in the man pages' sections 3 then 2,
+  after the Sphinx documentation `blit.opt.docs.sphinx` names (below);
   a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
   with `pydoc` and the project's Python. ([Search the documentation…](#documentation-searched-all-at-once)
   finds a page among them all.)
@@ -223,6 +224,11 @@ made); on a Mac, every folder under it.
   `"package=address"`) opens the name's page there (the inventory fetched
   once, then kept); in a notebook whose kernel is running, `K` documents
   the value the name has there (pydoc's, from the kernel); else pydoc's.
+- **C and C++ libraries' documentation**: `K` on a C or C++ name looks in
+  each inventory `blit.opt.docs.sphinx` names, in their order, as
+  `"libuv=https://docs.libuv.org/en/v1.x/"` (the name before the `=` is
+  yours to choose), and opens the name's page. The DevDocs sets and docsets
+  come before it, the man pages after.
 - **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
   `docs.json`) and downloads the one chosen into blit's cache (only then:
   nothing is fetched otherwise). From then on, with no network, its

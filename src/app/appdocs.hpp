@@ -21,6 +21,7 @@
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
+#include "sphinxinv.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -50,6 +51,9 @@ public:
     bool lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (false: none is looked for)
     bool busy() const { return !man_jobs_.empty(); }
     bool markdown_outline();  // gO in Markdown with no server's outline: its headings
+    void cells_outline();     // "Go to a cell…": the cells of the script or notebook in front, and its Markdown cells' headings
+    void contents_put();      // "Insert or update the table of contents" of the Markdown file in front
+    void heading_link();      // "Copy a link to this heading"
 
 private:
     struct ManJob;
@@ -57,7 +61,13 @@ private:
     void run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a worker)
     void fetch(const std::shared_ptr<ManJob>& job, std::function<void(ManJob& j, const std::stop_token& stop)> get);
     void man_done(ManJob& j);
+    // A name's page in an inventory: found (and opened), not in it, on its
+    // way (the lookup goes on once it is here: man_done), or not to be had.
+    enum class Sphinx : u8 { kFound, kNone, kComing, kFailed };
+    Doc* markdown_front();  // (null: another kind of file, and that is said)
+    Sphinx sphinx_in(const std::string& base, const std::string& name, const std::string& lang);
     bool sphinx_lookup(const std::string& name);
+    void c_lookup(const std::string& name, const std::string& lang);
     void pydoc_open(const std::string& name);
     void matlab_help(const std::string& name);
 
@@ -83,7 +93,8 @@ private:
 
     TaskRunner& tasks_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
-    std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)
+    std::map<std::string, SphinxNames> sphinx_;  // each inventory's entries, by its base address (read when first asked)
+    std::map<std::string, u64> sphinx_failed_;   // (those that could not be fetched, and when: C's names, of any of them, do not ask again at once)
     std::string man_host_;  // (where the Docs tab's last man page came from)
 };
 

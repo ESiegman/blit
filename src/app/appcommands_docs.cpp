@@ -116,6 +116,8 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
     });
+    cmds.own("Insert or update the table of contents", {}, [this] { docs().contents_put(); }).needs |= kNeedText;
+    cmds.own("Copy a link to this heading", {}, [this] { docs().heading_link(); }).needs |= kNeedText;
     cmds.own("Insert a citation\xE2\x80\xA6", {}, [this] { cites().insert(); }).needs |= kNeedText;
     cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
     cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
