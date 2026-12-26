@@ -28,7 +28,7 @@ static void check(const char* what, bool got, bool want) { check(what, std::stri
 
 static void put(std::string* s, size_t at, u64 v, int bytes) {
     if (s->size() < at + static_cast<size_t>(bytes)) s->resize(at + static_cast<size_t>(bytes));
-    for (int i = 0; i < bytes; ++i) (*s)[at + static_cast<size_t>(i)] = static_cast<char>(v >> (8 * i));
+    for (int i = 0; i < bytes; ++i) (*s)[at + static_cast<size_t>(i)] = i < 8 ? static_cast<char>(v >> (8 * i)) : char{};
 }
 
 static std::string at;  // (the test's folder)
