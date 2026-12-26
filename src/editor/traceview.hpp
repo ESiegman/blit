@@ -56,7 +56,7 @@ struct TraceView {
     u32 line = 0, top = 0;  // the line chosen, and the first shown
     std::set<u32> folded, hidden;  // tracks
     std::string find;
-    std::vector<u32> found;  // the names found (TraceIndex::name_of's), and how many spans have one
+    TraceFound found;       // the spans it found, and how many
     u64 hits = 0;
     double mark = -1;       // the ruler's mark (m), -1 none
     double range0 = -1;     // a range's other end (v; the cursor the end that moves), -1 none

@@ -37,6 +37,7 @@ struct ResultReplace {
     VimPattern pattern;
     std::string with;
     bool rules = false;
+    std::string passed_over;  // (and with no replace too) what the search did not look in: "1 file over 8 MB not searched"
 };
 
 // What a list's owner shows of the row chosen (a script's picker): a file
@@ -133,6 +134,9 @@ struct FindBox {
     // Search in files' marked lines as a search's answer (null: none marked):
     // what F4, the quickfix list and a results tab then have.
     std::shared_ptr<const FindResults> marked_hits() const;
+    // Search in files: what a search passed over for its size, in words
+    // ("2 files over 8 MB not searched"; "" nothing).
+    std::string too_big_said(const FindResults& r) const;
 
     // What is typed, read (fuzzy.hpp): the filters in it, which the footer
     // says; and for Search in files, the text to look for without them.

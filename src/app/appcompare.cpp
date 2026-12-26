@@ -5,13 +5,16 @@
 // A folder compare is `diff -rq` over the two (where they are, another
 // machine too), in a tab: the files that differ, those only in A and those
 // only in B. Enter on a file that differs compares the two; on one only on
-// one side, opens it. r runs it again. With one of them in a commit or an
+// one side, opens it. b copies the row's file (or folder) from A to B, a from B
+// to A. r runs it again. With one of them in a commit or an
 // image (treehost.hpp), blit compares them itself (foldercmp.hpp).
 
 #include <memory>
 
 #include "appcompare.hpp"
+#include "carry.hpp"
 #include "doc.hpp"
+#include "filetx.hpp"
 #include "foldercmp.hpp"
 #include "fsio.hpp"
 #include "strutil.hpp"
@@ -28,6 +31,7 @@ struct FolderCompare {
     std::vector<i64> row_of_line;  // (each line of the tab's: its row, or -1)
     bool running = false;
     std::string why;  // (why the rows, if any, are not all)
+    std::vector<std::string> copying;  // the rows' names being copied to the other side
 };
 
 namespace {
@@ -51,6 +55,49 @@ bool tracked_files(const std::string& folder, std::vector<std::string>* files, s
 }
 
 }  // namespace
+
+// A copy from one side to the other, and what came of it.
+struct FolderCompareFeature::Copy {
+    // The largest file kept as it was, for "Undo the last change to files":
+    // one that takes the place of a larger one is asked about instead.
+    static constexpr u64 kKept = 64u << 20;
+    u64 tab = 0;
+    std::string rel, from, to;
+    std::string side;     // "A" or "B": where it goes
+    bool there = false;   // a file is there already: what is in it is replaced
+    bool unsaved = false; // its tab has changes, which are not copied
+    bool large = false;   // (the answer: too large to be kept, nothing done yet)
+    FileTx tx;            // what was written over, to be undone
+    size_t left_out = 0;  // of a commit's or an image's folder: links to folders and the like, not copied
+    std::string why;      // "": it was copied
+
+    void run(bool sure, std::stop_token stop) {
+        if (!there) {
+            int kind = 0;
+            Carried done;
+            if (!carry_there(to, &kind, &why, stop)) return;
+            if (kind) why = "there is one of that name in " + side + " now (r compares again)";
+            else if (tree_address(from) && carry(from, to, &done, &why, stop)) left_out = done.left_out;
+            return;
+        }
+        if (sure) return (void)fs_copy(from, to, &why, stop);
+        std::string now, was;
+        if (!fs_read_whole(from, &now, &why, kKept, stop) || !fs_read_whole(to, &was, &why, kKept, stop)) {
+            const auto over = [&](const std::string& path) {
+                std::string past, none;  // (a byte past the most kept)
+                return fs_read_range(path, kKept, 1, 1, &past, &none, stop) && !past.empty();
+            };
+            if (!stop.stop_requested() && (over(from) || over(to))) large = true, why.clear();
+            return;
+        }
+        if (now == was) return;
+        tx = FileTx{"the copy to " + side, 0, {}};
+        tx.steps.push_back({FileStep::kText, to, {}, std::move(was), std::move(now)});
+        FileDisk disk;
+        std::vector<std::string> failed;
+        if (!filetx_run(tx, TxWay::kDo, disk, &failed)) why = failed.empty() ? "it could not be written" : failed.front();
+    }
+};
 
 // "Compare two folders…": the first folder, then the second.
 void FolderCompareFeature::ask() {
@@ -120,7 +167,78 @@ u64 FolderCompareFeature::compare(const std::string& a_in, const std::string& b_
     return id;
 }
 
-void FolderCompareFeature::fill(Doc& d) {
+void FolderCompareFeature::copy(u64 tab, FolderCompare& fc, size_t row, bool to_b) {
+    const FolderCompare::Row& r = fc.rows[row];
+    Copy c;
+    c.tab = tab, c.rel = r.rel, c.side = to_b ? "B" : "A";
+    c.from = (to_b ? fc.a : fc.b) + "/" + r.rel, c.to = (to_b ? fc.b : fc.a) + "/" + r.rel;
+    if (r.kind == 3) return status_.notify(r.rel + " is a file on one side and a folder on the other: neither is copied over the other", 1);
+    if (r.kind == (to_b ? 2 : 1)) return status_.notify(r.rel + " is only in " + c.side + ": there is nothing to copy there", 1);
+    if (tree_address(c.to)) return status_.notify(c.side + " is only to read: nothing is copied there", 1);
+    if (std::ranges::find(fc.copying, r.rel) != fc.copying.end()) return;
+    // (An open file's own changes are not lost for it, and what is copied is what is on disk.)
+    if (const Doc* d = session_.edit_doc(c.to); d && d->ed.modified()) return status_.notify(r.rel + " in " + c.side + " has changes that are not saved: nothing is copied over it", 1);
+    if (const Doc* d = session_.edit_doc(c.from); d && d->ed.modified()) c.unsaved = true;
+    c.there = r.kind == 0;
+    fc.copying.push_back(r.rel);
+    tasks_.job([this, c = std::move(c)](std::stop_token stop) mutable -> std::function<void()> {
+        c.run(false, stop);
+        return [this, done = std::move(c)] { copy_new(done); };
+    });
+}
+
+// One only on one side, and not in a commit or an image: cp copies it, where
+// both are, so that what may be run still may be, and a link is a link.
+void FolderCompareFeature::copy_new(const Copy& c) {
+    if (c.there || !c.why.empty() || tree_address(c.from)) return copied(c);
+    std::string host, from = c.from, to = c.to;
+    split_remote(c.from, &host, &from);
+    split_remote(c.to, &host, &to);
+    tasks_.host_run(host, {"cp", "-R", from, to}, std::string(), [this, c](int code, const std::string&, const std::string& err) {
+        Copy done = c;
+        if (code != 0) {
+            done.why = std::string(str_trim(std::string_view(err).substr(0, err.find('\n'))));
+            if (done.why.empty()) done.why = "cp ended with status " + std::to_string(code);
+        }
+        copied(done);
+    });
+}
+
+void FolderCompareFeature::copied(const Copy& c) {
+    if (c.large && status_.confirm(c.rel + " is over " + std::to_string(Copy::kKept >> 20) + " MB: the one in " + c.side + " cannot be brought back once it is written over.", "Write over it")) {
+        Copy again = c;
+        again.large = false;
+        tasks_.job([this, again = std::move(again)](std::stop_token stop) mutable -> std::function<void()> {
+            again.run(true, stop);
+            return [this, done = std::move(again)] { copied(done); };
+        });
+        return;
+    }
+    const auto it = cmps_.find(c.tab);
+    if (it != cmps_.end()) std::erase(it->second->copying, c.rel);
+    if (c.large) return;
+    if (!c.why.empty()) return status_.notify(c.rel + " was not copied to " + c.side + ": " + c.why, 2);
+    if (!c.tx.empty()) {
+        FilesChange change;
+        change.tx = c.tx, change.written = true;
+        (void)session_.files_apply(change);
+        panels_.report_written(c.to, c.tx.steps.front().after);  // (its tab, if it has one, shows it)
+    } else if (c.there) {
+        session_.reload_changed();
+    }
+    status_.notify("Copied " + c.rel + " to " + c.side + (c.unsaved ? " as it was last saved" : "") +
+                   (c.left_out ? ", but for " + std::to_string(c.left_out) + (c.left_out == 1 ? " link or file" : " links or files") + " of a kind that is not copied" : ""));
+    // The same on both sides now: its row goes, and the cursor is on the next.
+    Doc* tab = docs_.find_doc(c.tab);
+    if (it == cmps_.end() || !tab || c.left_out) return;
+    FolderCompare& fc = *it->second;
+    std::erase_if(fc.rows, [&](const FolderCompare::Row& r) { return r.rel == c.rel; });
+    const i64 line = static_cast<i64>(tab->ed.buf.line_of(tab->ed.cursor()));
+    fill(*tab, line);
+    status_.redraw();
+}
+
+void FolderCompareFeature::fill(Doc& d, i64 at) {
     const auto it = cmps_.find(d.id);
     if (it == cmps_.end()) return;
     FolderCompare& fc = *it->second;
@@ -141,11 +259,12 @@ void FolderCompareFeature::fill(Doc& d) {
     if (fc.running) line("comparing\xE2\x80\xA6", 4, -1);
     else if (!fc.why.empty()) line(fc.why, 0, -1);
     else if (fc.rows.empty()) line("The two folders are the same", 0, -1);
-    if (!fc.running && !fc.rows.empty())
+    if (!fc.running && !fc.rows.empty()) {
         line(std::to_string(n[0]) + " differ, " + std::to_string(n[1]) + " only in A, " + std::to_string(n[2]) + " only in B" +
-                 (n[3] ? ", " + std::to_string(n[3]) + " a file on one side and a folder on the other" : std::string()) +
-                 "  \xC2\xB7 Enter compares or opens, r again",
+                 (n[3] ? ", " + std::to_string(n[3]) + " a file on one side and a folder on the other" : std::string()),
              4, -1);
+        line("Enter compares or opens, b copies to B, a to A, r again", 4, -1);
+    }
     static const char* const kHead[] = {"Differ", "Only in A", "Only in B", "A file and a folder"};
     for (int k : {0, 1, 2, 3}) {
         if (!n[k]) continue;
@@ -157,7 +276,13 @@ void FolderCompareFeature::fill(Doc& d) {
     i64 first = -1;
     for (size_t l = 0; l < fc.row_of_line.size() && first < 0; ++l)
         if (fc.row_of_line[l] >= 0) first = static_cast<i64>(l);
-    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), d.ed.cursor() == 0 ? first : -1, 2);
+    // (Asked to stay on a line, it goes to a row: that one, or the nearest above it.)
+    if (at >= 0) {
+        at = std::min(at, static_cast<i64>(fc.row_of_line.size()) - 1);
+        while (at > 0 && fc.row_of_line[static_cast<size_t>(at)] < 0) --at;
+        if (at == 0) at = first;
+    }
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at >= 0 ? at : d.ed.cursor() == 0 ? first : -1, 2);
 }
 
 bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
@@ -181,6 +306,11 @@ bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
             }
             return true;
         }
+        case SDLK_B:
+        case SDLK_A:
+            panels_.key_taken();
+            if (row >= 0) copy(it->first, *fc, static_cast<size_t>(row), k.key == SDLK_B);
+            return true;
         case SDLK_R:
             compare(fc->a, fc->b);
             panels_.key_taken();
@@ -189,12 +319,19 @@ bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
     }
 }
 
-// (The tests.) The folder compare in front: its rows, each "kind rel".
-std::string FolderCompareFeature::dump() {
+// (The tests.) The folder compare in front: its rows, each "kind rel"
+// (go:REL: the cursor on that one first).
+std::string FolderCompareFeature::dump(const std::string& what) {
     const auto it = cmps_.find(docs_.front_doc()->id);
     if (it == cmps_.end()) return "no folder compare";
+    if (what.starts_with("go:"))
+        for (size_t l = 0; l < it->second->row_of_line.size(); ++l)
+            if (const i64 r = it->second->row_of_line[l]; r >= 0 && it->second->rows[static_cast<size_t>(r)].rel == what.substr(3)) {
+                fill(*docs_.front_doc(), static_cast<i64>(l));
+                break;
+            }
     static const char* const kKind[] = {"differ", "a-only", "b-only", "kind"};
-    std::string out = it->second->running ? "running" : it->second->why;
+    std::string out = it->second->running || !it->second->copying.empty() ? "running" : it->second->why;
     for (const FolderCompare::Row& r : it->second->rows) out += (out.empty() ? "" : " | ") + std::string(kKind[r.kind]) + " " + r.rel;
     return out.empty() ? "same" : out;
 }

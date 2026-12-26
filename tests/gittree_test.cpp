@@ -76,15 +76,17 @@ std::string text_of(TreeHost& t, const std::string& path) {
     return r == kReadOk ? out : "read says " + std::to_string(r);
 }
 
-std::string hits_of(TreeHost& t, const std::string& typed, bool no_generated = false) {
+std::string hits_of(TreeHost& t, const std::string& typed, bool no_generated = false, u64 most = 1u << 20) {
     FileIndex ix;
     std::vector<u32> files, hit_files;
     std::vector<FindHit> hits;
     bool capped = false;
+    u64 too_big = 0;
     t.walk("/", {}, &ix, &files);
-    t.grep(files, nullptr, typed, 1u << 20, 1000, no_generated, &hits, &hit_files, &capped, [] { return false; });
+    t.grep(files, nullptr, typed, most, 1000, no_generated, &hits, &hit_files, &capped, &too_big, [] { return false; });
     std::string out;
     for (const FindHit& h : hits) out += t.entries()[files[h.file]].path + ":" + std::to_string(h.line + 1) + "|";
+    if (too_big) out += std::to_string(too_big) + " too big";
     return out;
 }
 
@@ -121,6 +123,7 @@ void a_repository() {
     check("two on a line, in any order", hits_of(*t, "two needle"), "src/app.cpp:2|");
     check("letters outside ASCII", hits_of(*t, "\xC3\xA9t\xC3\xA9"), "caf\xC3\xA9.txt:1|");
     check("what is not there", hits_of(*t, "haystack"), "");
+    check("a file over the most: counted, not read", hits_of(*t, "needle", false, 20), "README.md:2|caf\xC3\xA9.txt:1|1 too big");
     const std::shared_ptr<TreeHost> head = tree_of(repo, "HEAD", &why);
     check("HEAD's", head && text_of(*head, "/README.md") == "# Another title\n" && text_of(*head, "/src/deep/x y.h") == "read says " + std::to_string(kReadNone), why);
 

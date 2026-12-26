@@ -538,6 +538,11 @@ struct App::Find : FindBox {
     static void open_marked(App& a);
 };
 
+std::string FindBox::too_big_said(const FindResults& r) const {
+    if (!r.text || !r.too_big) return {};
+    return std::to_string(r.too_big) + (r.too_big == 1 ? " file" : " files") + " over " + std::to_string(walked_opt.max_file_bytes >> 20) + " MB not searched";
+}
+
 std::shared_ptr<const FindResults> FindBox::marked_hits() const {
     if (marks.empty() || !shown || !shown->index) return nullptr;
     auto ix = std::make_shared<FileIndex>();
@@ -3325,6 +3330,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // Before it, how many rows are marked and what the filters typed let in.
         std::string narrowed = f.marks.empty() || f.asking ? std::string() : std::to_string(f.marks.size()) + " marked";
         if (const std::string said = f.asking ? std::string() : filters_said(f.filters); !said.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + said;
+        // (And what the search did not look in, for its size: a match in there is not among these.)
+        const std::string passed_over = text && f.shown && !f.asking && !f.pattern.bad() ? f.too_big_said(*f.shown) : std::string();
+        if (!passed_over.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + passed_over;
         if (!narrowed.empty()) where = narrowed + (where.empty() ? "" : "  \xC2\xB7 " + where);
         f.foot = where;
 
@@ -3733,10 +3741,10 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
         const u32 foot = rows - 1;
-        // (A question needs its room more than the keys do: the last of them make way where that shows it whole.)
+        // (A question, and files not searched, need their room more than the keys do: the last of them make way where that shows it whole.)
         std::vector<Hint> shown = fit_hints(hints, cols, font);
-        if (where_ink.ink == ink::kAccentStrong.ink || where_ink.ink == ink::kWarning.ink)
-            if (const u32 whole = width_of(where); whole <= cols)
+        if (where_ink.ink == ink::kAccentStrong.ink || where_ink.ink == ink::kWarning.ink || !passed_over.empty())
+            if (const u32 whole = width_of(passed_over.empty() ? where : narrowed); whole <= cols)
                 while (!shown.empty() && whole + hints_width(shown, font) + 3 > cols) shown.pop_back();
         const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
@@ -3957,6 +3965,7 @@ std::string App::find_dump() {
         else out += f.entries[i].kind == Find::Entry::kNew ? "+" + f.entries[i].name : f.entries[i].name + (f.entries[i].dir ? "/" : "");
     }
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.count() == 0 && !f.shown->note.empty()) out += " (" + f.shown->note + ")";  // (why there is nothing)
+    if (f.mode == kFindText && f.shown && f.shown->too_big) out += " (" + f.too_big_said(*f.shown) + ")";
     if (f.mode == kFindCommand && f.chord_query && !f.chord_note.empty()) out += " (" + f.chord_note + ")";  // (keys looked up that are Vim's here)
     return out;
 }

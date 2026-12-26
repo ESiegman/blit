@@ -1798,10 +1798,11 @@ is looked for in the folder you work in, by the end of its path. On another
 machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
-`/` finds functions by name, `n` and `N` go through their calls, `v` and
-then Enter makes a profile of a range: each function's own time in it.
-Dragging the mouse over the tracks makes a range too (a click lets it go),
-and dragging over the map of the whole trace above them moves the window. A
+`/` finds functions by name, or by their arguments or source, `n` and `N` go
+through their calls, `v` and then Enter makes a profile of a range: each
+function's own time in it. Dragging the mouse over the tracks makes a range
+too (a click lets it go), and dragging over the map of the whole trace above
+them moves the window. A
 recording of gigabytes opens too, the tab saying how far it is: 1 GB
 (33 million calls) takes about 4 seconds and 2 GB of memory, and moves as a
 small one does.
@@ -1814,7 +1815,8 @@ trace when it ends: a group for each process, a track for each of its
 threads, and each system call a span as long as the call took, named by
 the call (`openat`) and, where it failed, by its error (`openat ENOENT`:
 `/` finds them). The call's whole line (its arguments and result) is in
-its fields (`K`). Signals and exits are instants.
+its fields (`K`), which `/` looks in too (a file by its path). Signals and
+exits are instants.
 
 - On Linux, the command runs under `strace -f -ttt -T -yy`, its
   children followed. A process is named by the programs it ran (`sh →

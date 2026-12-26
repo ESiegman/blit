@@ -45,7 +45,8 @@ enum Op : uint8_t {
     kGrep,       // u32 walk, u32 n (0: every file), n * u32 file, str typed, u64 most bytes, u32 most lines, [u8 flags]
                  //   -> u8 capped, u32 n, n * (u32 file, u32 line, u32 column, str text), u32 files, * u32 file (those with a line),
                  //   u8 gone (1: the agent no longer has that walk, of which it keeps the last few, and searched
-                 //   nothing: blit walks again. An older blit reads no further than the files)
+                 //   nothing: blit walks again. An older blit reads no further than the files), u32 too big (how many
+                 //   text files it passed over for being larger than most bytes; an older agent does not say)
                  //   (flags, from agent 17: kNoGenerated, not in files whose first lines say they were generated)
     kSpawn,      // u32 process, str folder, u32 argc, * str, u32 envc, * str "NAME=value", [u8 flags, [str done]] -> u8 ok, str error
                  //   (flags, from agent 2: kQuiet, what it writes as errors goes to /dev/null there; an older agent

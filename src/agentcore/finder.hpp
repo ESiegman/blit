@@ -2,8 +2,8 @@
 // Finding files by name and lines by what is in them, under one folder.
 //
 // The folder is read once into a list of paths (in the background; files a
-// .gitignore leaves out are left out here too, and so are the usual build
-// folders). A search for names ranks that list with the fuzzy matcher; a
+// .gitignore or .git/info/exclude leaves out are left out here too, and so
+// are the usual build folders). A search for names ranks that list with the fuzzy matcher; a
 // search for text reads the files, several at a time, and reports the lines
 // that have every word typed in them. Both run on the job queue
 // (jobqueue.hpp) and can be overtaken: a new search drops the one under way. Nothing here knows about
@@ -27,7 +27,7 @@ namespace blit {
 struct FinderOptions {
     // More to leave out, in .gitignore's own syntax ("*.log", "/dist/").
     std::vector<std::string> ignore;
-    bool gitignore = true;           // leave out what .gitignore files say
+    bool gitignore = true;           // leave out what .gitignore files, and a repository's own .git/info/exclude, say
     bool hidden = true;              // show files and folders whose names start with a dot
     u32 max_files = 500000;          // a folder with more is listed this far
     u64 max_file_bytes = 8u << 20;   // a search for text passes over larger files
@@ -157,9 +157,10 @@ struct FinderHooks {
     // Another machine's listed files (ix.remote_walk) searched there for
     // the lines with `asked` in them (among: only these): false, and why,
     // when there was no answer; `stopped` says when it is no longer wanted.
-    // no_generated: not in files that say they were generated.
+    // no_generated: not in files that say they were generated. too_big: how
+    // many it passed over for their size.
     bool (*grep_elsewhere)(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, bool no_generated, std::vector<FindHit>* hits,
-                           std::vector<u32>* files, bool* capped, const std::function<bool()>& stopped, std::string* why) = nullptr;
+                           std::vector<u32>* files, bool* capped, u64* too_big, const std::function<bool()>& stopped, std::string* why) = nullptr;
 };
 
 struct FindResults {
@@ -167,6 +168,7 @@ struct FindResults {
     std::vector<FindHit> hits;  // names: best first; text: in the order of the files
     u64 matched = 0;            // how many there are in all (hits holds only so many)
     u64 files_hit = 0;          // text: in how many files
+    u64 too_big = 0;            // text, once made to the end: how many files were passed over for their size (FinderOptions::max_file_bytes)
     bool text = false;          // these answer a search for text
     bool indexing = false;      // the folder is still being read
     bool searching = false;     // the search is still under way: these are the hits so far
@@ -230,6 +232,10 @@ public:
                            std::span<const int> boost = {});
     // Lines of `text` that have every term in them, appended to `out` (at most `room` of them). Returns false for a binary file.
     static bool grep(std::string_view text, std::span<const FuzzyTerm> terms, u32 file, size_t room, std::vector<FindHit>* out);
+    // Whether a file a search for text did not read was passed over for its
+    // size alone: larger than that, and text by its first bytes (and, with
+    // no_generated, not one that says it was generated).
+    static bool too_big(const std::string& path, u64 max_bytes, bool no_generated);
 
 private:
     void post_search(bool supersede);
@@ -282,6 +288,7 @@ private:
         std::shared_ptr<const FileIndex> index;
         std::vector<u32> files;
         u64 when_ns = 0;  // text: when every file was last looked through
+        u64 too_big = 0;  // (and how many were passed over then for their size)
     };
     struct Bases {
         std::vector<Base> kept;  // shortest first

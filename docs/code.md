@@ -1738,11 +1738,13 @@ the last change to files" puts them all back. Without
 ast-grep on the PATH it says so, and how to get it.
 
 Both look under the working directory (the folder the [side
-panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
-and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
+panel](#side-panel) shows). Files a `.gitignore` leaves out are left out, as
+are those a repository's own `.git/info/exclude` does (a linked working tree's
+is its repository's), and so, whatever these say, are `.git`, `node_modules`, `target`,
 `build`, `build-*` and compiled files; `blit.opt.search.ignore` adds more, in
 `.gitignore`'s syntax. A search for text also passes over files that are
-not text and files over 8 MB. UTF-16 with a byte order mark is text: it is
+not text and files over 8 MB: how many text files were too large is said in the
+box's footer ("1 file over 8 MB not searched"). UTF-16 with a byte order mark is text: it is
 searched, and replaced in, as any other, and written back as UTF-16. The folder is read again in the background
 when the box opens, if the last reading is more than 2 seconds old, the
 window has come back to the front since, or the file tree has seen a
@@ -1846,7 +1848,7 @@ left out, and so are files `blit.opt.search.ignore` names (on the board too).
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
-blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
+blit.opt.search.gitignore = true                -- false: .gitignore files and .git/info/exclude are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
 blit.opt.search.preview = true                  -- false: no preview of the file chosen
 blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
