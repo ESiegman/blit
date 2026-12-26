@@ -144,6 +144,7 @@ struct NoteRunFeature::Run {
     bool again = false;     // and, once it has ended, from its start once more
     bool stopped = false;   // an interrupt was asked for
     bool due = false;       // more has come since it was last put there
+    u64 asked = 0;          // when it was asked for (0: before this blit was here)
     u64 began = 0, next_put = 0;
     u32 at = 0;          // its place among the note's cells, as it was asked for
     bool saved = false;  // (one run before blit started: what it gave is in the file)
@@ -518,7 +519,7 @@ bool NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
         const u64 key = at.keys[k];
         if (std::ranges::any_of(n.waiting, [&](const auto& w) { return w->key == key; })) continue;  // (it waits already)
         auto r = std::make_shared<Run>();
-        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->files = at.cells[k].files, r->batch = batch, r->debug = debug, r->at = static_cast<u32>(k);
+        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->files = at.cells[k].files, r->batch = batch, r->debug = debug, r->at = static_cast<u32>(k), r->asked = now_ns();
         n.waiting.push_back(std::move(r));
         n.wrong.erase(key);
         Runner& of = n.runners[at.cells[k].kernel];
@@ -1416,7 +1417,7 @@ void NoteRunFeature::event(Doc& d, Note& n, Runner& r, const Kernel::Event& e) {
             else run->outs.clear(), run->due = true;
             break;
         case Kernel::Event::kAsks:
-            if (run) r.asks = KernelAsk{run->key, e.count, e.text, e.flag, r.past ? 0 : std::max(run->began, r.answered)};
+            if (run) r.asks = KernelAsk{run->key, e.count, e.text, e.flag, r.past ? 0 : std::max(run->asked, r.answered)};
             break;
         case Kernel::Event::kAsksNoMore:
             if (r.asks && r.asks->number == e.count) r.asks.reset();

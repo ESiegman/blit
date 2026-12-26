@@ -383,12 +383,16 @@ def test_the_input_ends_and_is_interrupted(t):
 
 def test_who_has_the_keyboard(t):
     # Escape gives it back to the code, the command (or a click) takes it to
-    # the box; something typed since the cell was run keeps it in the code.
+    # the box; something typed since the cell was run keeps it in the code,
+    # while its Python is still looked for and started too (a slow one).
     setup(t)
+    python = '#!/bin/sh\n%sexec python3 -S "$@"\n'
     for kind in KINDS:
         path, (one, two) = make(t, kind, ["import time\ntime.sleep(1)\nx = input('Go? ')", "y = 1"])
-        head = asked(t, kind, one, "settle:100")
+        head = asked(t, kind, one, "frame")
+        t.write("work/.venv/bin/python", python % "sleep 1\n", 0o755)
         out = run(t, path, head + ";" + at(t, two) + ";text:zz;inputwait;text:z;inputdump;command:Answer the cell's input();text:ok;inputdump;key:Escape;text:q;inputdump;command:Answer the cell's input();key:Return;cellswait;inputdump;save;settle:200")
+        t.write("work/.venv/bin/python", python % "", 0o755)
         t.check(kind + ": who has it", asks(out), [["Go?[]"], ["Go?[]"], ["Go?{ok}"], ["Go?[ok]"], []])
         t.check(kind + ": typed in the code meanwhile", len(re.findall("z", code(path, kind))) >= 3 and "q" in code(path, kind), True)
         out = run(t, path, asked(t, kind, one) + ";key:Escape;inputdump")
