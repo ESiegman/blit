@@ -194,10 +194,11 @@ def test_a_start_timed(t):
         {"path": "/home/me/Documents/MATLAB/startup.m", "seconds": 6.5, "error": "", "lines": [{"line": 3, "seconds": 6.1, "code": "addpath(genpath('/net/tools'))"}]}],
         "folders": 210, "slow": [{"path": "/net/tools/big", "seconds": 1.5}], "missing": ["/home/me/gone"], "prefs": "/home/me/.matlab/R2099a", "prefs_seconds": 0.01,
         "license": ["27000@licences"], "inuse": ["matlab"], "products": 3}))
-    t.write("start/start.timing", "")
+    t.write("start/start.timing", "    MATLAB Startup Performance Metrics (In Seconds)\n\ntotal   item     gap      description\n 0.85   0.85    0.00   MATLAB script\n10.83   9.98    0.00   Startup File\n")
     go = "workdir:%s;frame;command:Show what slows MATLAB's startup;settle;frame;" % P
     got = said(t, go + "mdwait;docdump:400", P + "/main.m", env={"FAKE_MATLAB_START_DIR": t.path("start")})
     t.check("said", any(l.startswith("MATLAB starts in 21.5 s: ") and l.endswith(" things to look at") for l in got), True)
+    t.check("MATLAB's own steps, their file in the home folder gone", ("Startup File" in " / ".join(got), [f for f in os.listdir(t.env.get("HOME") or os.path.expanduser("~")) if f.startswith("timing_log.")]), (True, []))
     t.check("the page", [w for w in ("startup.m", "genpath", "/net/tools/big", "/home/me/gone", "27000@licences") if w not in " / ".join(got)], [])
     os.remove(t.path("bin/matlab"))
     got = said(t, go + "mdwait;docdump:400", P + "/main.m")

@@ -1,6 +1,9 @@
 // What MATLAB's checker prints (mlcheck.hpp): its messages, the fixes it
 // writes, several made at once, and a message held back by a comment.
+#include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "mlcheck.hpp"
@@ -22,19 +25,33 @@ static std::string shown(const std::vector<MlFinding>& found, std::string_view t
     return s;
 }
 
+static std::string slurp(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+static i64 lines_of(const std::string& text, std::string_view start) {
+    std::istringstream in(text);
+    i64 n = 0;
+    for (std::string l; std::getline(in, l);) n += l.starts_with(start);
+    return n;
+}
+
 int main() {
     const std::string text = "function y = f(x)\n  y = 0\n  if x == 1 | y\n    z = 3;\n  end\n  s = '\xC3\xA9\xF0\x9F\x99\x82' + x\nend\n";
     const std::string said =
         "L 2 (C 5): NOPRT: ML1: Terminate statement with semicolon to suppress output (in functions). (CAN FIX)\n"
         "----FIX MESSAGE<NOPRT>  <Add a semicolon>\n"
-        "----CHANGE MESSAGE L 2 (C 7);  L 2 (C 7):  <;>\n"
+        "----CHANGE MESSAGE L 2 (C 7);  L 2 (C 6):  <;>\n"
         "L 3 (C 13): OR2: ML0: Use || instead of |. (CAN FIX)\r\n"
         "----FIX MESSAGE<OR2>  <Replace | with ||>\r\n"
         "----CHANGE MESSAGE L 3 (C 6);  L 3 (C 15):  <x > 0 || y>\r\n"
         "L 4 (C 5): NASGU: ML1: The value assigned to variable 'z' might be unused.\n"
         "L 6 (C 15): NOPRT: ML1: Terminate statement with semicolon to suppress output (in functions). (CAN FIX)\n"
         "----FIX MESSAGE<NOPRT>  <Add a semicolon>\n"
-        "----CHANGE MESSAGE L 6 (C 15);  L 6 (C 15):  <;>\n"
+        "----CHANGE MESSAGE L 6 (C 15);  L 6 (C 14):  <;>\n"
         "L 7 (C 1-3): ENDCT: ML3: An END might be missing, possibly matching FUNCTION.\n"
         "something else it says\n";
     const std::vector<MlFinding> found = matlab_check_read(said, text);
@@ -50,6 +67,18 @@ int main() {
     check("how many", std::to_string(n), "2");
     check("all fixed", apply_changes(text, matlab_fixes(found, "", &n)),
           "function y = f(x)\n  y = 0;\n  if x > 0 || y\n    z = 3;\n  end\n  s = '\xC3\xA9\xF0\x9F\x99\x82' + x;\nend\n");
+
+    // The real checker's words and fixes (tests/matlab/real/check): the
+    // same file as MATLAB's own fix(codeIssues(FILE), ID) made of it, message by message.
+    const std::string unfixed = slurp("tests/matlab/real/check/unfixed.m"), its = slurp("tests/matlab/real/check/unfixed.lint");
+    const std::vector<MlFinding> real = matlab_check_read(its, unfixed);
+    check("real: read", std::to_string(real.size()), std::to_string(std::ranges::count(its, '\n') - lines_of(its, "----")));
+    check("real: all fixed as MATLAB does", apply_changes(unfixed, matlab_fixes(real, "", &n)), slurp("tests/matlab/real/check/fixed.m"));
+    // (A character outside the BMP: two columns to the program, one to checkcode given a text.)
+    const std::string face = "e = '\xF0\x9F\x99\x82', k = 1\n", semi = "e = '\xF0\x9F\x99\x82'; k = 1\n";
+    const auto comma = [](const char* c) { return std::string("L 1 (C 3): NOPRT: ML0: m  (CAN FIX)\n----FIX MESSAGE<NOPRTg>  <Replace comma by semicolon.>\n----CHANGE MESSAGE L 1 (C ") + c + ");  L 1 (C " + c + "):   <;>\n"; };
+    check("real: the program's columns", apply_changes(face, matlab_fixes(matlab_check_read(comma("9"), face), "")), semi);
+    check("real: checkcode's", apply_changes(face, matlab_fixes(matlab_check_read(comma("8"), face, true), "")), semi);
 
     // A fix of several changes, one that takes a character out, and one over lines.
     const std::string t2 = "a = [1,];\nif (b)\n  c\nend\n";

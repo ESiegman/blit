@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -234,7 +235,7 @@ struct Line {
 };
 struct Para {
     std::string raw;
-    enum Kind : u8 { kText, kCode, kBreak, kOther } kind = kText;
+    enum Kind : u8 { kText, kCode, kBreak, kTable, kOther } kind = kText;
     std::string style, props;  // (its pStyle's name, its <w:pPr>)
     size_t lines = 0;
 };
@@ -244,6 +245,58 @@ struct Document {
     std::vector<Line> lines;
     Look look;
 };
+
+// A table's rows as live code has them between two "%[text:table]" lines:
+// "| A | B |", the line of dashes under the first. None: a table that a line
+// a row cannot say (a cell of several paragraphs, a list, a table in it).
+constexpr std::string_view kTableLine = "%[text:table]";
+
+std::vector<std::vector<const Node*>> table_cells(const Node& table) {
+    std::vector<std::vector<const Node*>> rows;
+    for (const Node& tr : table.kids) {
+        if (tr.name != "tr") continue;
+        rows.emplace_back();
+        for (const Node& tc : tr.kids)
+            if (tc.name == "tc") rows.back().push_back(&tc);
+    }
+    return rows;
+}
+
+std::vector<std::string> table_lines(const Node& table, Look* look) {
+    const std::vector<std::vector<const Node*>> rows = table_cells(table);
+    std::vector<std::string> out{std::string(kTableLine)};
+    Look marks = *look;
+    for (const std::vector<const Node*>& row : rows) {
+        if (row.empty() || row.size() != rows[0].size()) return {};
+        std::string line = "%[text] |";
+        for (const Node* tc : row) {
+            const Node* only = nullptr;
+            for (const Node& k : tc->kids) {
+                if (k.name.empty() || k.name == "tcPr") continue;
+                if (only || k.name != "p") return {};
+                only = &k;
+            }
+            std::string cell;
+            if (only) {
+                const Node* props = kid(*only, "pPr");
+                const Node* style = props ? kid(*props, "pStyle") : nullptr;
+                if (style && attr(style->tag, "val") != "text") return {};
+                for (const char c : inline_text(only->kids, &marks)) cell += c == '|' ? "\\|" : std::string(1, c);
+            }
+            if (cell.find('\n') != std::string::npos) return {};
+            line += " " + std::string(str_trim(cell, " \t")) + " |";
+        }
+        out.push_back(std::move(line));
+        if (out.size() == 2) {
+            out.push_back("%[text] |");
+            for (size_t i = 0; i < row.size(); ++i) out.back() += " --- |";
+        }
+    }
+    if (out.size() == 1) return {};
+    out.emplace_back(kTableLine);
+    *look = std::move(marks);
+    return out;
+}
 
 std::string heading_mark(std::string_view style) {
     if (style == "title") return "# ";
@@ -303,7 +356,10 @@ bool read_document(std::string_view xml, Document* d) {
             p.props = props->raw;
             if (const Node* s = kid(*props, "pStyle")) p.style = std::string(attr(s->tag, "val"));
         }
-        if (n.name != "p") {
+        if (std::vector<std::string> rows = n.name == "tbl" ? table_lines(n, &d->look) : std::vector<std::string>{}; !rows.empty()) {
+            p.kind = Para::kTable;
+            for (std::string& l : rows) d->lines.push_back({k, std::move(l), {}});
+        } else if (n.name != "p") {
             p.kind = Para::kOther;
             d->lines.push_back({k, "%[text] " + d->look.mark(n.name == "tbl" ? "table" : n.name, n.raw), {}});
         } else if (props && kid(*props, "sectPr") && p.style.empty()) {
@@ -495,6 +551,71 @@ std::string text_xml(std::string_view line, const Document& d, const Para* was) 
     return "<w:p>" + props + inline_xml(s, d.look) + "</w:p>";
 }
 
+// A row's cells, "| A | B |" ("\\|" is the character).
+std::vector<std::string> row_cells(std::string_view line) {
+    std::string_view s = str_trim(line.substr(7), " \t\r");
+    if (s.starts_with('|')) s.remove_prefix(1);
+    std::vector<std::string> out(1);
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '\\' && i + 1 < s.size()) {
+            if (s[i + 1] != '|') out.back() += s[i];
+            out.back() += s[++i];
+        } else if (s[i] == '|') {
+            out.emplace_back();
+        } else {
+            out.back() += s[i];
+        }
+    }
+    if (out.size() > 1 && str_trim(out.back(), " \t").empty()) out.pop_back();
+    for (std::string& c : out) c = std::string(str_trim(c, " \t"));
+    return out;
+}
+
+// The lines of a table (its two "%[text:table]" not) as one; `was`, the
+// table they stand in place of, lends its look, and the cells left alone.
+std::string table_xml(std::span<const std::string_view> lines, const Document& d, const Para* was) {
+    std::vector<Node> old;
+    size_t at = 0;
+    if (was) (void)nodes(was->raw, &at, 0, &old);
+    std::vector<std::vector<const Node*>> cells;
+    std::vector<std::vector<std::string>> said;
+    std::string look = "<w:tblPr/>";
+    if (!old.empty()) {
+        cells = table_cells(old[0]);
+        Look marks;
+        for (const std::string& l : table_lines(old[0], &marks))
+            if (l.starts_with("%[text] ")) said.push_back(row_cells(l));
+        if (said.size() > 1) said.erase(said.begin() + 1);  // (the dashes)
+        look.clear();
+        for (const Node& k : old[0].kids)
+            if (!k.name.empty() && k.name != "tr") look += k.raw;
+    }
+    std::vector<std::vector<std::string>> rows;
+    size_t width = 0;
+    for (const std::string_view l : lines) {
+        std::vector<std::string> row = row_cells(l);
+        if (rows.size() == 1 && std::ranges::all_of(row, [](const std::string& c) { return !c.empty() && c.find_first_not_of("-:") == std::string::npos; })) continue;
+        width = std::max(width, row.size());
+        rows.push_back(std::move(row));
+    }
+    std::string out = "<w:tbl>" + look;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        rows[r].resize(width);
+        out += "<w:tr>";
+        for (size_t c = 0; c < width; ++c) {
+            const Node* like = cells.empty() ? nullptr : cells[std::min(r, cells.size() - 1)][std::min(c, cells[0].size() - 1)];
+            if (r < cells.size() && c < cells[r].size() && r < said.size() && c < said[r].size() && said[r][c] == rows[r][c] && rows[r][c].find("](blit:") == std::string::npos) {
+                out += like->raw;
+                continue;
+            }
+            const Node *look_of = like ? kid(*like, "tcPr") : nullptr, *p = like ? kid(*like, "p") : nullptr, *props = p ? kid(*p, "pPr") : nullptr;
+            out += "<w:tc>" + std::string(look_of ? look_of->raw : std::string_view{}) + "<w:p>" + std::string(props ? props->raw : "<w:pPr><w:pStyle w:val=\"text\"/><w:jc w:val=\"left\"/></w:pPr>") + inline_xml(rows[r][c], d.look) + "</w:p></w:tc>";
+        }
+        out += "</w:tr>";
+    }
+    return out + "</w:tbl>";
+}
+
 std::string code_xml(std::string_view text) {
     std::string out = "<w:r><w:t><![CDATA[";
     for (size_t at = 0;;) {  // (a CDATA cannot hold its own end)
@@ -567,8 +688,31 @@ std::string mlx_edit_xml(std::string_view document_xml, std::string_view text) {
     Document d;
     if (!read_document(document_xml, &d)) (void)read_document(kEmptyDocument, &d);
     const std::vector<std::string_view> now = str_lines(text);
-    const std::vector<size_t> from = matched(d.lines, now);
+    std::vector<size_t> from = matched(d.lines, now);
     if (now.size() == d.lines.size() && std::ranges::none_of(from, [](size_t f) { return f == kNone; })) return std::string(document_xml);
+    // The tables: a line of the document's table is that table's only while all of its lines are there.
+    const auto table_end = [&](size_t j) {
+        if (!now[j].starts_with(kTableLine)) return j;
+        size_t k = j + 1;
+        while (k < now.size() && is_text(now[k]) && str_trim(now[k].substr(7), " \t").starts_with('|')) ++k;
+        return k > j + 1 && k < now.size() && now[k].starts_with(kTableLine) ? k : j;
+    };
+    std::map<size_t, std::pair<size_t, const Para*>> tables;  // (from its first line: its last, and the document's it stands in place of)
+    for (size_t j = 0; j < now.size(); ++j) {
+        const size_t end = table_end(j);
+        const auto table_of = [&](size_t k) { return from[k] != kNone && d.paras[d.lines[from[k]].para].kind == Para::kTable ? &d.paras[d.lines[from[k]].para] : nullptr; };
+        const Para* was = nullptr;
+        bool whole = end > j;
+        for (size_t k = j; k <= end; ++k) {
+            whole = whole && table_of(k) && from[k] == from[j] + (k - j);
+            if (!was) was = table_of(k);
+        }
+        whole = whole && was->lines == end + 1 - j;
+        for (size_t k = j; k <= end && !whole; ++k)
+            if (table_of(k)) from[k] = kNone;
+        if (end > j) tables[j] = {end, was};
+        j = end;
+    }
     std::string out = d.head;
     // The paragraph a changed text line stands in place of: the next of the
     // document's between the lines around it that are still there.
@@ -576,6 +720,13 @@ std::string mlx_edit_xml(std::string_view document_xml, std::string_view text) {
     const auto kind_of = [&](size_t j) { return from[j] != kNone ? d.paras[d.lines[from[j]].para].kind : is_break(now[j]) ? Para::kBreak : is_text(now[j]) ? Para::kText : Para::kCode; };
     for (size_t j = 0; j < now.size();) {
         const Para::Kind kind = kind_of(j);
+        if (const auto t = tables.find(j); t != tables.end()) {
+            const auto [end, was] = t->second;
+            out += from[j] != kNone ? was->raw : table_xml(std::span(now).subspan(j + 1, end - j - 1), d, was);
+            if (from[end] != kNone) next_was = from[end] + 1;
+            j = end + 1;
+            continue;
+        }
         if (kind != Para::kCode) {
             if (from[j] != kNone) {
                 out += d.paras[d.lines[from[j]].para].raw;
@@ -601,7 +752,7 @@ std::string mlx_edit_xml(std::string_view document_xml, std::string_view text) {
         // those of the paragraph before it (else after it).
         size_t end = j, para = kNone;
         bool whole = true;
-        for (; end < now.size() && kind_of(end) == Para::kCode; ++end) {
+        for (; end < now.size() && kind_of(end) == Para::kCode && !tables.contains(end); ++end) {
             if (from[end] == kNone) {
                 whole = false;
                 continue;

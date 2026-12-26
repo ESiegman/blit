@@ -67,6 +67,16 @@ void start() {
     s.steps = matlab_timing("==========\nMATLAB Startup Performance Metrics (In Seconds)\n\n    total    item     gap       description\n   0.18    0.18    0.00  MATLAB script\n"
                             "  60.78    0.00   60.60  Toolbox cache load Start\n 363.15    6.34    0.38  matlabpath\n----\nReady\n");
     check(s.steps.size() == 4 && s.steps[0].seconds > 60 && has(s.steps[0].name, "to Toolbox cache load Start") && s.steps[1].name == "matlabpath", "MATLAB's own steps");
+    // (R2026b's, in a file: as it says so, and as the file is.)
+    const std::string opening = "Opening timing log /home/you/timing_log.1708 ..\n";
+    check(matlab_timing_log(opening) == "/home/you/timing_log.1708" && matlab_timing_log("Opening timing log /home/a b/timing_log.7") == "/home/a b/timing_log.7", "where MATLAB put them");
+    for (const char* other : {"", "Ready\n", "Opening timing log ..\n", "Opening timing log /home/you/notes.txt ..\n", "Opening timing log /home/you/timing_log. ..\n", "Opening timing log /home/timing_log.1/x ..\n", "Opening timing log timing_log.12 ..\n"})
+        check(matlab_timing_log(other).empty(), other);
+    const std::vector<MatlabStart::Step> filed = matlab_timing("    MATLAB Startup Performance Metrics (In Seconds)\n\ntotal   item     gap      description\n=========================================================\n"
+                                                               " 0.85   0.85    0.00   MATLAB script                           \n 2.54   1.69    0.00   main                                    \n"
+                                                               " 3.26   0.00    0.71     Toolbox cache load Start              \n10.83   2.03    0.00   Startup File                            \n"
+                                                               "=========================================================\nItems shown account for 89.5% of total startup time\n\n");
+    check(filed.size() == 4 && filed[0].name == "Startup File" && filed[1].name == "main" && filed[3].name == "from main to Toolbox cache load Start", "the file's steps");
     s.total = 370;
     const std::vector<std::string> a = matlab_start_advice(s);
     check(a.size() == 5 && has(a[0], "rehash toolboxcache") && has(a[1], "genpath walks") && has(a[2], "2 folders on the path take 1.3 s") && has(a[3], "not there") && has(a[4], "2 licence servers"), "what to do, the most first");

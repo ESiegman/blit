@@ -4,7 +4,7 @@
 // section break, code as written), and what was typed put into the file's
 // document.xml. A paragraph whose lines were not changed is written with the
 // bytes it had, so what the text cannot say (a picture's size, a control on a
-// line of code, a table) outlives an edit beside it, and a script saved with
+// line of code) outlives an edit beside it, and a script saved with
 // nothing changed is the same document. The other parts of the package are
 // kept as they were; the saved outputs go only where the code changed (they
 // are of code that is no longer there; MATLAB makes them again).

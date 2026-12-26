@@ -248,6 +248,7 @@ int process_run(ProcessSpec spec, std::string* out, int ms, std::stop_token stop
     if (!process_start(spec, &p, nullptr)) return kProcessFailed;
     const i64 until = ms > 0 ? process_now_ms() + ms : INT64_MAX;
     size_t wrote = 0;
+    i64 ended = 0, heard = 0;  // (when it was seen to have ended, and when its output last said something since)
     if (p.in >= 0) ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
     bool late = false;
     while (p.in >= 0 || p.out >= 0 || p.err >= 0) {
@@ -256,12 +257,18 @@ int process_run(ProcessSpec spec, std::string* out, int ms, std::stop_token stop
             late = true;
             break;
         }
+        // Its output's end is that of every program that has it open, one it
+        // left running too (MATLAB's first since the Mac started leaves its
+        // service, for good). Once it has ended itself: what is still to be
+        // read, until half a second is quiet, three at most.
+        if (siginfo_t info{}; !ended && ::waitid(P_PID, static_cast<id_t>(p.pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid != 0) ended = heard = now;
+        if (ended && (now - heard >= 500 || now - ended >= 3000)) break;
         pollfd fds[3];
         int n = 0;
         if (p.in >= 0) fds[n++] = {p.in, POLLOUT, 0};
         if (p.out >= 0) fds[n++] = {p.out, POLLIN, 0};
         if (p.err >= 0) fds[n++] = {p.err, POLLIN, 0};
-        const int r = ::poll(fds, static_cast<nfds_t>(n), static_cast<int>(std::min<i64>(until - now + 1, stop.stop_possible() ? 200 : 1000)));
+        const int r = ::poll(fds, static_cast<nfds_t>(n), static_cast<int>(std::min<i64>(until - now + 1, 200)));
         if (r < 0 && errno != EINTR) break;
         if (r <= 0) continue;
         for (int k = 0; k < n; ++k) {
@@ -277,7 +284,7 @@ int process_run(ProcessSpec spec, std::string* out, int ms, std::stop_token stop
             std::string* to = is_out ? out : err;
             char buf[16384];
             const ssize_t got = ::read(fd, buf, sizeof buf);
-            if (got > 0) to->append(buf, static_cast<size_t>(got));
+            if (got > 0) to->append(buf, static_cast<size_t>(got)), heard = process_now_ms();
             if (got == 0 || (got < 0 && errno != EINTR && errno != EAGAIN) || to->size() > (64u << 20)) close_fd(fd);
         }
     }

@@ -31,6 +31,7 @@ void OutcomeNames::of(const TestOutcome& o, std::vector<size_t>* out) const {
     };
     add(o.name);
     if (!o.classname.empty()) add(o.classname + "." + o.name);  // (GoogleTest's suite.name, VUnit's lib.tb.test)
+    if (const size_t given = o.name.find('('); !o.classname.empty() && given != std::string::npos) add(o.classname + "." + o.name.substr(0, given));  // (matlab.unittest's "area(side=1)")
     if (const size_t slash = o.name.find('/'); slash != std::string::npos) add(o.name.substr(0, slash));  // (Catch2's "name/section")
     std::ranges::sort(*out);
     out->erase(std::ranges::unique(*out).begin(), out->end());
