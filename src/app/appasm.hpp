@@ -27,6 +27,7 @@
 namespace blit {
 
 struct AsmMade;
+struct GpuRegisters;  // (gpucode.hpp)
 struct GpuVendor;     // (gpucode.hpp)
 struct TritonKernel;  // (triton.hpp)
 
@@ -133,7 +134,7 @@ private:
     void gpu_access_show(const std::string& line);
     void gpu_specs_fill();
     void isa_made(u64 doc, const std::string& text);
-    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
+    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now, const GpuRegisters* now_written = nullptr);  // (now_written: how `now` writes its registers, where another vendor's)
     std::string isa_insn_doc(const Doc& d, const std::string& line, std::string* mnemonic);
     void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
     void sweep_start(const struct Sweep& sw, const std::string& pattern);

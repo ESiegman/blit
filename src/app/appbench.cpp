@@ -1007,7 +1007,7 @@ int App::run_bench() {
 //   tabsdump               print what the tabs of the split in front say, " | " between them
 //   share[:HOW]            share this session (port=N, unix, lan, ssh=HOST) and print the join string; sharejoin:JOIN
 //                          joins one; sharestop; sharewait[:TEXT] waits for sharedump to say it; sharedump; sharetext:NAME;
-//                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; sharehold:1/0; sharejoinstr; shareot:N
+//                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; shareguest:remove|read|edit:NAME; sharehold:1/0; sharejoinstr; shareot:N
 //                          (the transforms checked at random)
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
 //   crumbsclick:N          a click on the N-th of them (from 0)
@@ -2557,6 +2557,14 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             clip_put("");
             clip_own_picture_.clear();
             fs_read(arg, &clip_own_picture_, 64u << 20);
+        } else if (verb == "cliphtml") {  // cliphtml:PATH, the clipboard as a browser leaves it: a file's HTML, beside the text that is on it
+            clip_own_html_.clear();
+            fs_read(arg, &clip_own_html_, 64u << 20);
+        } else if (verb == "shareguest") {  // shareguest:ACT:NAME, at the host: that guest removed ("remove"), made to read only ("read") or let edit ("edit")
+            const size_t bar = arg.find(':');
+            const std::string act = arg.substr(0, bar), name = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
+            if (act == "remove") sharing().guest_remove(name);
+            else sharing().guest_read_only(name, act == "read");
         } else if (verb == "clippicturesave") {  // clippicturesave:PATH, the picture on the clipboard written to that file
             std::string why;
             if (const std::string png = clip_picture(); png.empty()) std::fprintf(stderr, "clippicturesave: no picture\n");

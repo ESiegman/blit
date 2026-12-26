@@ -7,6 +7,7 @@
 #include <set>
 #include <utility>
 
+#include "escapes.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -326,6 +327,7 @@ std::vector<TestOutcome> dejagnu_report(std::string_view text) {
         t.name = std::string(path_base(o.key));
         t.result = o.failed ? TestCase::kFailed : o.passed ? TestCase::kPassed : TestCase::kSkipped;
         if (o.failed) {
+            o.log = without_escapes(o.log);
             const std::vector<CheckFailure> c = dejagnu_checks(o.log, {}, {});
             if (!c.empty()) t.message = check_line(c[0]) + (c.size() > 1 ? " (+" + std::to_string(c.size() - 1) + " more)" : "");
             t.failure_output = std::move(o.log);

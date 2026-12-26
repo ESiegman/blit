@@ -305,7 +305,12 @@ answers here.
 listening on the project's machine (with the program, where it can be
 seen) and the ports reached from here, each way. Enter on a port reached
 opens it in the browser when it serves HTTP, and on one listening there
-reaches it; Delete stops reaching one; `a` reaches another. While a
+reaches it; Delete stops reaching one; `a` reaches another; `s` saves the
+port at the cursor under a name, as `remote.ports.NAME` in overrides.conf
+(below), so that "Reach a port…" offers it from then on. The ports reached
+are kept with the folder's session and reached again when it comes back, at
+the same port here, or at one the system gives, said, when that is taken by
+then. While a
 machine is connected blit looks every five seconds (on a thread) at the
 ports listening there, and one that starts listening after it first
 looked (a dev server, Jupyter, TensorBoard just started) is said with a
@@ -321,7 +326,8 @@ address in the browser here, its token kept:
 The box lists, as you type, what you have typed (when it is a port), the
 named ports that have it, and the ports listening on that machine, with
 the program listening where it can be seen (`ss -ltnp` on Linux, `lsof`
-on a Mac): Enter on one reaches it. Named ports are init.lua's:
+on a Mac): Enter on one reaches it. Named ports are those saved with `s` in
+the Ports tab, and init.lua's:
 
 ```lua
 blit.opt.remote.ports.jupyter = { host = "gpu", forward = "8888" }
@@ -902,6 +908,18 @@ there, ends it.
 (`\RSt`), with a terminal in front at the host, shows it to the guests as
 a read-only tab (`Terminal · ada`): what it prints, sent again whenever it
 changes. Nothing a guest types reaches it.
+
+#### Who may do what
+
+At the host, "Make a guest of the session read only, or let them edit…"
+(`\RSo`) chooses a guest who may from then on read the session's files but
+not change or save them: their copies turn read only, and the host takes
+nothing they send. Chosen again, the same guest may edit again. "Remove a
+guest from the session…" (`\RSr`) ends one guest's connection: they are told,
+and their copies stay as they were, read only. The token changes with it, so
+the join string they came with no longer works. The other guests stay, and
+"Copy the join string" copies the new one for anyone who joins later. A
+guest who joins again starts as one who may edit.
 
 #### Ending
 

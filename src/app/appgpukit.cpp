@@ -524,7 +524,7 @@ void AsmFeature::isa_made(u64 doc, const std::string& text) {
 
 // A comparison of two ISAs in a tab beside `from`'s, each normalized
 // (gpukit.hpp: registers and labels numbered afresh, comments left out).
-void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now) {
+void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now, const GpuRegisters* now_written) {
     std::string diff;
     std::vector<u32> doff;
     std::vector<u8> dstyle;
@@ -532,7 +532,7 @@ void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::st
     const Doc* const of = docs_.find_doc(from);
     if (!of || !of->asmv || !of->asmv->vendor) return;
     const GpuRegisters& written = of->asmv->vendor->registers;
-    diff_text(isa_normalized(was, written), isa_normalized(now, written), &diff, &doff, &dstyle, &first);
+    diff_text(isa_normalized(was, written), isa_normalized(now, now_written ? *now_written : written), &diff, &doff, &dstyle, &first);
     Pane* where = layout_.tab_split(from);
     if (!where) return;
     Pane* const keep = input_.keys_split();
@@ -586,26 +586,41 @@ void AsmFeature::isa_compare_before() {
     isa_diff_show(d->id, "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " before and now", it->second.second, it->second.first);
 }
 
-// "Compare two kernels of the ISA…": two of the tab's functions, chosen in turn.
+// "Compare two kernels of the ISA…": one of the tab's functions, then another
+// of it or one of any other ISA tab open (another file's, another build's).
 void AsmFeature::isa_compare_kernels() {
     Doc* d = docs_.front_doc();
     if (!d || !d->asmv || !d->asmv->vendor) return status_.notify(kNoIsa, 1);
     const std::vector<std::string> fns = isa_functions(d->asmv->made.text);
-    if (fns.size() < 2) return status_.notify("The ISA has " + std::string(fns.empty() ? "no kernels" : "one kernel") + ": nothing to compare it with", 1);
+    struct Kernel {
+        u64 tab = 0;
+        std::string name;
+    };
+    const auto file = [](const Doc& x) { return x.title.starts_with("ISA: ") ? x.title.substr(5) : x.title; };
+    std::vector<Kernel> against;
+    std::vector<std::string> rows;
+    for (const std::string& f : fns) against.push_back({d->id, f}), rows.push_back(f);
+    layout_.each_tab([&](Doc& x, bool) {
+        if (x.id == d->id || !x.asmv || !x.asmv->vendor || std::ranges::any_of(against, [&](const Kernel& k) { return k.tab == x.id; })) return;
+        for (const std::string& f : isa_functions(x.asmv->made.text)) against.push_back({x.id, f}), rows.push_back(f + "   " + file(x));
+    });
+    if (fns.empty()) return status_.notify("The ISA has no kernels: nothing to compare", 1);
+    if (against.size() < 2) return status_.notify("The ISA has one kernel, and no other ISA tab is open: nothing to compare it with", 1);
     const u64 id = d->id;
-    status_.choose("The first kernel", fns, [this, id, fns](int a) {
+    status_.choose("The first kernel", fns, [this, id, fns, against, rows, file](int a) {
         if (a < 0 || static_cast<size_t>(a) >= fns.size()) return;
-        status_.choose("Against", fns, [this, id, fns, a](int b) {
-            Doc* t = docs_.find_doc(id);
-            if (b < 0 || static_cast<size_t>(b) >= fns.size() || !t || !t->asmv) return;
-            const std::string& was = fns[static_cast<size_t>(a)];
-            const std::string& now = fns[static_cast<size_t>(b)];
+        status_.choose("Against", rows, [this, id, against, file, was = fns[static_cast<size_t>(a)]](int b) {
+            if (b < 0 || static_cast<size_t>(b) >= against.size()) return;
+            const Kernel& now = against[static_cast<size_t>(b)];
+            const Doc* const t = docs_.find_doc(id);
+            const Doc* const o = docs_.find_doc(now.tab);
+            if (!t || !t->asmv || !o || !o->asmv || !o->asmv->vendor) return;
             // (Their headings named alike, so that only their code differs.)
-            auto body = [&](const std::string& name) {
-                std::string text = isa_function_text(t->asmv->made.text, name);
+            auto body = [](const Doc& of, const std::string& name) {
+                const std::string text = isa_function_text(of.asmv->made.text, name);
                 return "kernel:" + text.substr(std::min(text.size(), name.size() + 1));
             };
-            isa_diff_show(id, "ISA: " + was.substr(0, 40) + " against " + now.substr(0, 40), body(was), body(now));
+            isa_diff_show(id, "ISA: " + was.substr(0, 40) + " against " + now.name.substr(0, 40) + (now.tab == id ? "" : " of " + file(*o)), body(*t, was), body(*o, now.name), &o->asmv->vendor->registers);
         });
     });
 }

@@ -57,6 +57,8 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Stop sharing, or leave the shared session", {}, [this] { sharing().stop(); });
     cmds.own("Follow someone in the session\xE2\x80\xA6", {}, [this] { sharing().follow_pick(); });
     cmds.own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
+    cmds.own("Make a guest of the session read only, or let them edit\xE2\x80\xA6", {}, [this] { sharing().guest_pick(false); });
+    cmds.own("Remove a guest from the session\xE2\x80\xA6", {}, [this] { sharing().guest_pick(true); });
     cmds.own("Copy the join string", {}, [this] { sharing().copy_join(); });
     cmds.own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
     // What a build there made, brought here (.blit/sync.toml: appartifacts.cpp).

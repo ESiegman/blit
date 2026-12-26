@@ -128,6 +128,19 @@ def test_paste_cycling(t):
     t.check("something typed since: said, nothing changed", "Nothing was just pasted" in " ".join(out(t, "frame;" + copies + ";key:cmd+v;text:!" + before + ";frame", p)), True)
 
 
+def test_paste_as_markdown(t):
+    setup(t, modal=False)
+    t.write("work/p.md", "\n")
+    t.write("work/copied.html", "<meta charset='utf-8'><h2>Setup</h2><p>Run <code>make</code>, then see <a href=\"https://example.invalid/a\">the guide</a>.</p><ul><li>one</li><li><b>two</b></li></ul>")
+    p, paste = t.path("work/p.md"), "command:Paste as Markdown;lsptext"
+    t.check("a copied page's piece as Markdown", out(t, "frame;cliphtml:%s;%s" % (t.path("work/copied.html"), paste), p)[-1],
+            "## Setup /  / Run `make`, then see [the guide](https://example.invalid/a). /  / - one / - **two** / ")
+    got = out(t, "frame;text:a *b*;key:shift+Home;key:cmd+c;key:End;%s" % paste, p)
+    t.check("plain text: as it is, and said", ("no formatting" in " ".join(got), got[-1]), (True, "a *b*a *b* / "))
+    got = out(t, "frame;cliphtml:%s;text:x;key:shift+Home;key:cmd+c;key:End;%s" % (t.path("work/copied.html"), paste), p)
+    t.check("text copied since: that, not the page before it", got[-1], "xx / ")
+
+
 def test_paste_cycling_in_vim(t):
     setup(t)
     t.write("work/v.txt", "one two\n    in\nlast\n")
