@@ -61,7 +61,7 @@ def test_settings(t):
     fresh(t)
     t.check("no init.lua, no plugins: no Lua at all", run(t, "luadump"), "no scripts")
     fresh(t)
-    t.check(":lua makes a Lua state when there is none", run(t, "text::lua print(1 + 1);key:Return;luadump"), "2 ; lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 0 | toasts 1")
+    t.check(":lua makes a Lua state when there is none", run(t, "text::lua print(1 + 1);key:Return;luadump"), "2 ; lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 0 | toasts 1")
     fresh(t)
     init(t, 'blit.opt.editor.tab_width = 2\nblit.opt["font.size"] = 20\nblit.opt.font.features = { "ss01", "zero" }\n')
     t.check("settings from init.lua", run(t, "lua:print(blit.opt.editor.tab_width, blit.opt.font.size, table.concat(blit.opt.font.features, ','))"), "2\t20\tss01,zero")
@@ -182,7 +182,7 @@ def test_keys(t):
     t.check(
         ":nnoremap and :nmap",
         run(t, "text::nnoremap Q dd;key:Return;text:Q;text::nmap;key:Return;luadump;vimdump"),
-        "lua | maps 1 | commands 8 | handlers 0 | timers 0 | floats 1 [n      Q              dd] | toasts 0 ; NORMAL |  | 1:1 | two",
+        "lua | maps 1 | commands 9 | handlers 0 | timers 0 | floats 1 [n      Q              dd] | toasts 0 ; NORMAL |  | 1:1 | two",
     )
     fresh(t)
     settings(t, "blit.opt.editor.modal = false")
@@ -450,12 +450,12 @@ end)
     t.check(
         "boxes: shut by Esc, never, by the clock",
         run(t, "text: f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
-        "lua | maps 1 | commands 8 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 8 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 8 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
+        "lua | maps 1 | commands 9 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 9 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 9 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
     )
     fresh(t)
     init(t, 'blit.ui.float({ "goes" }, { timeout = 30, close = "never" })\nblit.ui.float({ "moves" }, { close = "move" })\n')
     # (luawait:80: past the box's 30 ms, which is what is tested.)
-    t.check("a box with a time, and one that goes when the cursor moves", run(t, "luawait:80;text:j;luadump"), "lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 0 | toasts 0")
+    t.check("a box with a time, and one that goes when the cursor moves", run(t, "luawait:80;text:j;luadump"), "lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 0 | toasts 0")
     fresh(t)
     init(
         t,
@@ -471,7 +471,7 @@ blit.notify("a warning", "warn")
 blit.notify("an error", "error")
 """,
     )
-    t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 8 | handlers 1 | timers 0 | floats 0 | toasts 2")
+    t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 9 | handlers 1 | timers 0 | floats 0 | toasts 2")
     fresh(t)
     init(t, 'blit.ui.status("on the right")\n')
     t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 Spaces: 4 LF Plain text")
@@ -608,7 +608,7 @@ def test_modules_and_plugins(t):
     t.check(
         ":PlugList, :PlugInstall (from a folder), and once it is there",
         re.sub(r"\b[0-9a-f]{7}\b", "HASH", got),
-        "lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 1 [- repo  ~/repo.git] | toasts 0 ; installed and loaded ; Installed repo (HASH, locked) ; Every plugin named with blit.plug() is installed / repo",
+        "lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 1 [- repo  ~/repo.git] | toasts 0 ; installed and loaded ; Installed repo (HASH, locked) ; Every plugin named with blit.plug() is installed / repo",
     )
     # plugins.lock, beside init.lua: the commit installed. :PlugUpdate pulls a
     # newer one and locks it; :PlugRestore goes back to the one locked; a
@@ -681,6 +681,34 @@ def test_modules_and_plugins(t):
     init(t, 'blit.plug("%s")\nblit.plug({ "%s", rev = "dev" })\n' % (R, R))
     listed = lambda script: re.search(r"floats 1 \[(.*?)\]", run(t, script + "text::PlugList;key:Return;luadump")).group(1)
     t.check("listed once, also after :Reload", (listed("").count("repo  "), listed("text::Reload;key:Return;luawait;").count("repo  ")), (1, 1))
+    # One alone brought up to date; a name that is none of them is said.
+    git("-C", src, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "three")
+    git("-C", src, "push", "--quiet", R, "HEAD:refs/heads/main", "HEAD:refs/heads/dev")
+    shutil.copytree(repo, os.path.join(t.P, "other"))
+    three = head(src)
+    was = head(repo)
+    got = run(t, "text::PlugUpdate other;key:Return;luawait")
+    t.check(":PlugUpdate NAME: that one alone", (head(os.path.join(t.P, "other")), head(repo), "repo:" in got), (three, was, False))
+    os.makedirs(os.path.join(t.P, "byhand", "plugin"))
+    t.check("one that is not there, one not from git", [run(t, "text::PlugUpdate %s;key:Return;luawait" % n).split(" ; ")[-1] for n in ("nosuch", "byhand")],
+            ["No plugin nosuch", "byhand is not updated: its folder is not a git repository"])
+    # :PlugClean: what no blit.plug() names goes to the Trash, and from plugins.lock.
+    init(t, 'blit.plug("%s")\nerror("stop")\n' % R)
+    t.check(":PlugClean where init.lua failed: nothing", ("init.lua stopped at an error" in run(t, "text::PlugClean;key:Return;luawait"), sorted(os.listdir(t.P))), (True, ["byhand", "other", "repo"]))
+    init(t, 'blit.plug("%s")\n' % R)
+    t.check("the list says which", re.findall(r"(\w+)  \(not named", run(t, "text::PlugList;key:Return;floatdump")), ["byhand", "other"])
+    trash = t.path("trash")
+    os.makedirs(trash)
+    t.env["BLIT_TRASH_DIR"] = trash
+    clean = lambda script="": run(t, script + "text::PlugClean;key:Return;luawait;asked")
+    clean("answer:no;")
+    t.check("answered no: all there still", sorted(os.listdir(t.P)), ["byhand", "other", "repo"])
+    got = clean()
+    t.check("asked, naming each", "Move 2 plugins to the Trash?" in got and "byhand (not from git: put there by hand)" in got, True)
+    with open(lock) as f:
+        t.check("in the Trash, and out of plugins.lock", (sorted(os.listdir(t.P)), sorted(os.listdir(trash)), sorted(json.load(f))), (["repo"], ["byhand", "other"], ["repo"]))
+    t.check("nothing left to do", clean().count("Every plugin there is named with blit.plug()"), 1)
+    del t.env["BLIT_TRASH_DIR"]
 
 
 # ---------------------------------------------------------------- the UI plugins make
@@ -800,7 +828,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers S=stop a server… f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -838,14 +866,14 @@ def test_plugin_reload(t):
         run(t, "lua:blit.panel.show('demo');uidump;text::PlugReload demo;key:Return;uidump;paneldump:demo;luadump"),
         "shown ; panels: demo@demo(left,shown) | toolbar: demo@demo | status: demo=demo 1 | menu: x=+demo xd=demo panel | plugins: demo ; unloading demo ; shown ; Reloaded demo ; "
         "panels: demo@demo(left,shown) | toolbar: demo@demo | status: demo=demo 2 | menu: x=+demo xd=demo panel | plugins: demo ; demo left shown [Demo] | run 2 | #Machines | >alpha (up) | beta (off) | gamma ; "
-        "lua | maps 1 | commands 9 | handlers 1 | timers 1 | floats 0 | toasts 3",
+        "lua | maps 1 | commands 10 | handlers 1 | timers 1 | floats 0 | toasts 3",
     )
     fresh(t)
     demo(t)
     t.check(
         "unloaded: nothing of it left (maps, commands, handlers, timers, panel, buttons)",
         run(t, "lua:blit.panel.show('demo');text::PlugUnload demo;key:Return;uidump;luadump"),
-        "shown ; unloading demo ; Unloaded demo ; panels: | toolbar: | status: | menu: | plugins: demo(out) ; lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 0 | toasts 3",
+        "shown ; unloading demo ; Unloaded demo ; panels: | toolbar: | status: | menu: | plugins: demo(out) ; lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 0 | toasts 3",
     )
     fresh(t)
     demo(t)
@@ -905,13 +933,13 @@ def test_starting_again_and_failing(t):
     t.check(
         "a mapping that fails, one that types itself",
         run(t, "text:E;text:R;text::messages;key:Return;luadump"),
-        "mapping E: init.lua:1: on purpose ; mapping R: init.lua:2: blit.feed: mappings that type mappings, more than 20 deep ; lua | maps 2 | commands 8 | handlers 0 | timers 0 | floats 1 [mapping E: init.lua:1: on purpose] | toasts 2",
+        "mapping E: init.lua:1: on purpose ; mapping R: init.lua:2: blit.feed: mappings that type mappings, more than 20 deep ; lua | maps 2 | commands 9 | handlers 0 | timers 0 | floats 1 [mapping E: init.lua:1: on purpose] | toasts 2",
     )
     fresh(t)
     t.check(
         "Vim's own errors are kept for :messages too",
         run(t, "text::frobnicate;key:Return;text:/zzz;key:Return;lua:print(table.concat(blit.messages(), ' / '));text::messages;key:Return;luadump"),
-        "E492: Not an editor command: frobnicate / E486: Pattern not found: zzz ; lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 1 [E492: Not an editor command: frobnicate] | toasts 1",
+        "E492: Not an editor command: frobnicate / E486: Pattern not found: zzz ; lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 1 [E492: Not an editor command: frobnicate] | toasts 1",
     )
 
 

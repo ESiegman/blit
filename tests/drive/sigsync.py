@@ -179,6 +179,21 @@ def test_the_missing_one_written(t):
     t.check("that includes it", [read(m) for m in made], ['#include "shop/till.hpp"\n\nnamespace shop {\n\nTill::Coin Till::open(int by) {\n}\n\n}  // namespace shop\n'])
 
 
+def test_getters_and_setters(t):
+    # Written for the field at the cursor among the class's public functions, one undo taking them back.
+    P = setup(t)
+    ask = "command:Generate getters and setters\u2026;frame;"
+    made = HPP.replace("    void clear();\n", "    void clear();\n    int size() const { return size_; }\n    void set_size(int size) { size_ = size; }\n")
+    out = run(t, P, down(14) + ";" + ask + "finddump;key:Return;settle;frame;key:cmd+s;settle", "include/shop/cart.hpp")
+    t.check("the field here first, then each alone", [w in "\n".join(out) for w in ("size_: getter and setter", "size_: getter", "size_: setter")], [True] * 3)
+    t.check("written", read(P + "/include/shop/cart.hpp"), made)
+    t.write("proj/src/cart.cpp", '#include "shop/cart.hpp"\nint f(shop::Cart& c) { c.set_size(3); return c.size(); }\n')
+    t.check("and it compiles", compiles(t, P, "src/cart.cpp"), True)
+    t.check("in no class", said(run(t, P, ask))[-1], "No class at the cursor")
+    out = run(t, P, down(14) + ";" + ask, "include/shop/cart.hpp")
+    t.check("none lacks", said(out)[-1], "shop::Cart needs no getter or setter: each field has its own, or can have none")
+
+
 def test_defined_for_two_platforms(t):
     P = setup(t)
     t.write("proj/include/shop/clock.hpp", "#pragma once\nlong now(int zone);\n")

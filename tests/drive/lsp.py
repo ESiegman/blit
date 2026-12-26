@@ -1562,6 +1562,24 @@ def test_a_server_that_crashes(t):
     t.check("restarted by hand: said", "messagewait:" not in got and "lspdumpwait:" not in got, True)
 
 
+def test_a_server_stopped_by_hand(t):
+    # Stopped from the list, a server stays so, for files opened later too,
+    # until it is started again: from the list, the message or the status bar.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake))
+    t.write(".root", "")
+    t.write("a.cpp", "int main() { WARN }\n")
+    t.write("b.cpp", "int b;\n")
+    choose = "command:Stop or start a language server\u2026;frame;finddump;key:Return;frame;"
+    got = " ;; ".join(t.once("lspwait;frame;" + choose + "messagewait:fakec stopped for;statusdump;open:%s;frame;settle;frame;statusdump;" % t.path("b.cpp")
+                             + "command:Show the language servers;frame;lua:print(blit.text());" + choose + "messagewait:fakec started again;lspdumpwait:fakec", t.path("a.cpp")))
+    t.check("offered, and stopped", "Stop fakec (" in got and "until you start it again" in got, True)
+    t.check("so said on the status bar, for a file opened later too", got.count("\u00b7 fakec (stopped)"), 2)
+    t.check("in the servers' list", "stopped, until you start it again" in got, True)
+    t.check("then offered to start, and started", "Start fakec (" in got and "messagewait:" not in got and "lspdumpwait:" not in got, True)
+
+
 def test_watched_files(t):
     # A server that asks to hear of files changing on disk
     # (workspace/didChangeWatchedFiles) is told of those its patterns

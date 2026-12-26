@@ -259,6 +259,47 @@ static std::string plain(const std::string& md) {
     return out;
 }
 
+static void stopped_by_hand(const std::string& self) {
+    Case c("held", self);
+    LspServer lint = c.server("lint");
+    lint.roles = {"diagnostics"};
+    const std::vector<LspServer> servers = {c.server("main"), lint};
+    c.open("int a;\nint b;\n", servers);
+    c.until([&](u32) { return c.lsp.diagnostics().size() == 3; });
+    const std::string root = c.lsp.server_rows()[0].root;
+    const auto again = [&] {
+        const bool on = c.lsp.open(1, c.ed, c.dir + "/a.cpp", "cpp", servers);
+        c.lsp.follow(1);
+        return on;
+    };
+    const auto running = [&] {
+        std::string out;
+        for (const Lsp::ServerRow& r : c.lsp.server_rows()) out += (out.empty() ? "" : " ") + r.name;
+        return out;
+    };
+    // The one beside the file's own: the file keeps its own, and has the other back when it is started again.
+    check("one there", std::to_string(c.lsp.hold_server("lint", root)), "1");
+    check("the other goes on", running(), "main");
+    c.until([&](u32) { return c.lsp.diagnostics().size() == 1; });
+    check("what it said is gone", std::to_string(c.lsp.diagnostics().size()), "1");
+    c.lsp.close_doc(1);
+    again();
+    check("not started for a file opened later", running(), "main");
+    check("started by hand", std::to_string(c.lsp.restart_server("lint", root)), "1");
+    again();
+    check("both again", running(), "main lint");
+    check("and what it says", std::to_string(c.until([&](u32) { return c.lsp.diagnostics().size() == 3; })), "1");
+    // The file's own.
+    check("the file's own", std::to_string(c.lsp.hold_server("main", root)), "1");
+    check("the file has none", std::to_string(again()), "0");
+    const Lsp::Down* d = c.lsp.down_of(1);
+    check("and why", d ? d->why + (d->held && d->by_hand ? ", held" : "") : "nothing", "main was stopped, held");
+    check("nothing to wait for", std::to_string(c.lsp.next_tick_ns() == 0 || !c.lsp.tick()), "1");
+    check("no such server", std::to_string(c.lsp.hold_server("other", root)), "0");
+    check("restarted for the file", c.lsp.restart(1), "main");
+    check("on it again", std::to_string(again()), "1");
+}
+
 static void markdown() {
     check("a code span as it is written", plain("Returns `a * b *c` and `x[i](y)`"), "Returns a * b *c and x[i](y)");
     check("a pointer's star in one", plain("Takes `char **argv`, `__init__` and `a &lt; b`"), "Takes char **argv, __init__ and a &lt; b");
@@ -281,6 +322,7 @@ int main(int argc, char** argv) {
     questions_let_go(self);
     a_server_that_stops_reading(self);
     a_lua_library_kept(self);
+    stopped_by_hand(self);
     markdown();
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("lspclient: all passed\n");

@@ -277,6 +277,7 @@ struct ScriptUi {
     // Actions a script queued before the window was up, being done now (a
     // script's, for App::hardware_armed).
     bool replaying = false;
+    bool init_failed = false;  // init.lua stopped at an error: what it would have said after it is not known
     bool starting = false; // init.lua is running before the window is there: settings go straight in
     bool reload = false;   // a fresh start is wanted, once nothing is running
     bool announce = false; // and it is for init.lua saved: the bottom line says how it went

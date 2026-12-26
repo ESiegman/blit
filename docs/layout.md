@@ -260,6 +260,7 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views.
 
 - `a11y.hpp`: What a screen reader is told
+- `accessors.cpp, accessors.hpp`: Getters and setters for a C++ class's fields, read and written without a compiler
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archcycles.cpp, archcycles.hpp`: What to cut to break the cycles of a project's dependencies
 - `archlive.cpp, archlive.hpp`: A project's dependencies kept while it is edited, for the rules checked as one types (archrules.hpp)
@@ -694,11 +695,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
 - `luaapi_buffer.cpp`: blit.buffer and blit.plot
 - `luaapi_build.cpp`: blit.build, blit.tests and blit.project
+- `luaapi_clipboard.cpp`: blit.clipboard: the system's clipboard, read and set by a script.
 - `luaapi_debug.cpp`: blit.debug: views of a debug session a plugin adds.
 - `luaapi_embedded.cpp`: blit.serial and blit.vivado
 - `luaapi_fs.cpp`: blit.fs and blit.secret
 - `luaapi_git.cpp`: blit.git: the repository's status and branches, as a script reads them.
 - `luaapi_hardware.cpp`: blit.hardware: boards, serial ports, instruments, meters, buses and USB power for scripts, and the hardware tests written with them (*.hw.lua).
+- `luaapi_json.cpp`: blit.json: JSON as Lua's values and back, for scripts that talk to tools and servers.
 - `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace, blit.perspective and blit.profile
 - `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
 - `luaapi_marks.cpp`: blit.marks: what gives the marks (signs, notes, inline text, underlines) of the lines on show, asked for those lines only.

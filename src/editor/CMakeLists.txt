@@ -435,6 +435,8 @@ target_sources(blit PRIVATE
   luaapi_embedded.cpp
   luaapi_fs.cpp
   luaapi_git.cpp
+  luaapi_json.cpp
+  luaapi_clipboard.cpp
   luaapi_layout.cpp
   luaapi_lsp.cpp
   luaapi_marks.cpp
@@ -700,6 +702,7 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  accessors.cpp
   simboard.cpp
   simcompare.cpp
   simcomparerun.cpp

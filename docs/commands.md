@@ -872,6 +872,7 @@ are show.
 | Match this signature to the other side's… | `\cHt` |  |  | Changes the signature here to match the function's other side. |
 | Create the missing declaration or definition… | `\cHc` |  |  | Writes the declaration or the definition that the function at the cursor lacks. |
 | List the signatures that do not match… | `\cHl` |  |  | Lists the functions of the file whose declaration and definition differ. |
+| Generate getters and setters… | `\cHg` |  |  | Writes getters and setters for fields of the C++ class at the cursor. |
 | Preview: make the changes ticked | `\cNm` |  |  | Makes the changes that are ticked in the preview. |
 | Preview: tick the change, or untick it | `\cNt` |  |  | Ticks the change at the cursor, or takes its tick away. |
 | Preview: tick every change, or none | `\cNa` |  |  | Ticks every change of the preview, or none of them. |
@@ -1858,6 +1859,7 @@ are show.
 | Stop a background job… | `\xj` |  |  | Lists the work running in the background and stops one. |
 | Show the network log | `\xN` |  |  | Lists every request blit made to the network, with what asked for it. |
 | Show the language servers | `\xl` |  |  | Lists the running language servers with their state, project, files and errors. |
+| Stop or start a language server… | `\xS` |  |  | Stops a language server that is running, or starts one that stopped. |
 | Show the files the language servers could not read | `\xf` |  |  | Lists the files a language server gave up on, and why. |
 | Show the toolchains and PATH | `\xT` |  |  | Lists the compilers and build tools that blit would run, and where each comes from. |
 | Merge the build's and the language servers' problems, or keep them apart | `\xb` |  |  | Lists the build's and the language servers' problems together, or by where they came from. |

@@ -914,6 +914,10 @@ if(BLIT_DEV)
     add_executable(blit_signatures_test tests/signatures_test.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
     target_link_libraries(blit_signatures_test PRIVATE blit_lsp)
     add_test(NAME signatures COMMAND blit_signatures_test)
+    # Getters and setters for a class's fields: what each is called and takes, where they go.
+    add_executable(blit_accessors_test tests/accessors_test.cpp src/editor/accessors.cpp src/editor/signatures.cpp)
+    target_link_libraries(blit_accessors_test PRIVATE blit_lsp)
+    add_test(NAME accessors COMMAND blit_accessors_test)
     # The Recent Runs feed: its tables in a project's state.db, the commit
     # read from git's files, the "what changed" digest, an FPGA build's
     # numbers (tests/runfeed_test.cpp).
