@@ -18,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import textwrap
 import time
 import zipfile
 
@@ -128,6 +129,60 @@ def test_npz(t):
             "z.npz 2 rows 3 cols npz | cursor 1,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)"
             " ;; z.npz 2 rows 2 cols npy <i4 (2, 2) | cursor 1,1 | cols 0# 1# | rows 1:1,2 2:3,4 ;; opened: member b"
             " ;; z.npz 2 rows 3 cols npz | cursor 2,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)")
+
+
+def test_npz_picture(t):
+    """P on an .npz's array: written out and opened as a picture, off the main thread."""
+    t.init(INIT)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("b.npy", npy("<f4", (2, 2), struct.pack("<4f", 1, 2, 3, 4)))
+    p = t.write("z.npz", buf.getvalue())
+    t.check("in the list: what to do first, said", run(t, "tablewait;frame;frame;key:shift+P;frame;tabledump:widths", p).split("| ")[-1], "Open an array first (Enter)")
+    got = run(t, "tablewait;key:Return;tablewait;key:shift+P;tablewait;settle;frame;tabsdump", p)
+    t.check("the picture's tab", "z.npz-b" in got or got, True)
+
+
+def test_duration_digits(t):
+    """A MATLAB duration's digits past its milliseconds (the helper's own function, run as it is written: no h5py needed)."""
+    source = open(os.path.join(os.path.dirname(t.here), "src/editor/datafile.cpp"), encoding="utf-8").read()
+    at = source.index("    def mduration(ms, fmt):")
+    ns = {}
+    exec(textwrap.dedent(source[at:source.index("    def mdecode(", at)]), ns)
+    got = [ns["mduration"](ms, f) for ms, f in ((1234.5, "hh:mm:ss.SSSS"), (1234.5678, "mm:ss.SSSSSS"), (59999.96, "hh:mm:ss.S"), (-1500, "hh:mm:ss.SSS"), (5415000, "hh:mm:ss"), (5415000, "hh:mm"), (90061000, "dd:hh:mm:ss"))]
+    t.check("its digits, rounded and carried", got, ["00:00:01.2345", "00:01.234568", "00:01:00.0", "-00:00:01.500", "01:30:15", "01:30", "01:01:01:01"])
+
+
+def test_workbook_through_duckdb(t):
+    """No openpyxl, DuckDB there: a workbook's sheets listed from the file, each read by its name; one sheet shown at once."""
+    t.init(INIT)
+    log = t.path("duckdb.log")
+    t.write("bin/duckdb", "#!/bin/sh\nprintf '%%s\\n' \"$3\" >>%s\ncase \"$3\" in *\"sheet = 'P&L | 2'\"*) printf 'a | b | c,n\\nx;y,2\\n';; *) printf 'k\\n1\\n';; esac\n" % log, mode=0o755)
+    t.write("bin/python3", "#!/bin/sh\necho 'blit-missing openpyxl' >&2\nexit 3\n", mode=0o755)
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+
+    def book(name, sheets):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("xl/workbook.xml", '<?xml version="1.0"?><workbook xmlns="m" xmlns:r="r"><sheets>%s</sheets></workbook>' % "".join('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (s, i + 1, i + 1) for i, s in enumerate(sheets)))
+        return t.write(name, buf.getvalue())
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump", book("two.xlsx", ["one", "P&amp;L | 2"]), env=env)
+    t.check("its sheets, Enter one (its headers' own | no separator)", got,
+            "two.xlsx 2 rows 1 cols ',' | cursor 1,1 | cols sheetT | rows 1:one 2:P&L | 2 ;; two.xlsx 1 rows 2 cols ',' | cursor 1,1 | cols a | b | cT n# | rows 1:x;y,2")
+    t.check("the sheet asked for", "sheet = 'P&L | 2'" in open(log).read().splitlines()[-1], True)
+    got = run(t, "tablewait;frame;tabledump", book("one.xlsx", ["only"]), env=env)
+    t.check("one sheet: its rows", got, "one.xlsx 1 rows 1 cols ',' | cursor 1,1 | cols k# | rows 1:1")
+
+
+def test_arrow_stream(t):
+    """Arrow's stream format (no index at its end) in a file named .arrow."""
+    t.init(INIT)
+    if not has_module("pyarrow"):
+        t.skip("pyarrow not installed on " + t.machine)
+    p = t.path("s.arrow")
+    subprocess.run([shutil.which("python3"), "-c", "import pyarrow as pa, sys\nt = pa.table({'x': [1, 2], 'n': ['a', 'b']})\nwith pa.OSFile(sys.argv[1], 'wb') as f, pa.ipc.new_stream(f, t.schema) as w: w.write_table(t)", p], check=True)
+    t.check("read", run(t, "tablewait;frame;tabledump", p), "s.arrow 2 rows 2 cols ',' | cursor 1,1 | cols x# nT | rows 1:1,a 2:2,b")
 
 
 def test_parquet_through_duckdb(t):
@@ -511,8 +566,15 @@ def test_json_filter_and_table(t):
             ['JSON: j.json: >▾ .list[].n  · 2 results (ENGINE): […] 2 items|    [0]: "a"|    [1]: "b"',
              'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
              'JSON: j.json: >  .modules["x y"]  · 1 result (ENGINE): null'])
-    got = run(t, "command:Show as a tree;settle;key:Down;key:Down;key:Down;key:t;tablewait;frame;tabledump", p)
+    got = run(t, "command:Show as a tree;settle;key:Down;key:Down;key:Down;key:t;settle;tablewait;frame;tabledump", p)
     t.check("t: an array of objects as a table, their keys its columns", got, "j.json $.list 2 rows 3 cols json | cursor 1,1 | cols id# nT extra. | rows 1:1,a, 2:2,b,3.5")
+    # A filter slower than the one asked for after it, or than F: its answer is dropped.
+    t.write("bin/jq", "#!/bin/sh\ncat >/dev/null\ncase \"$2\" in .slow) trap '' TERM; sleep 2; echo '\"slow\"';; *) echo '\"fast\"';; esac\n", mode=0o755)
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "command:Show as a tree;settle;key:f;text:.slow;key:Return;key:f;text:.fast;key:Return;settle;resultsdump;key:shift+F;key:f;text:.slow;key:Return;key:shift+F;settle;resultsdump", p, env=env)
+    t.check("the last asked for stays, and F's whole file", tree(got),
+            ['JSON: j.json: >  .fast  \u00b7 1 result (ENGINE): "fast"', 'JSON: j.json: >\u25be j.json: {\u2026} 3 keys|    name: "blit"|  \u25b8 modules: {\u2026} 2 keys|  \u25b8 list: [\u2026] 2 items'])
     bad = t.write("bad.json", '{"a": [1, 2\n')
     got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad, said=True)
     t.check("a file that is not JSON: said", "bad.json is not JSON" in got, True)

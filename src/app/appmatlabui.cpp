@@ -502,7 +502,7 @@ void MatlabFeature::workspace_shown(const std::string& json) {
         for (const json::Value r : rows) each(r);
     const std::string name = "Workspace (" + std::to_string(n) + ")";
     auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
-        return CsvSource::from_bytes(csv, "workspace.csv", stop, {}, why);
+        return CsvSource::from_bytes(csv, "workspace.csv", stop, {}, why, ',');
     };
     auto enter = [this](const std::string& var) { value(var); };
     Doc* there = u.vars_doc ? docs_.find_doc(u.vars_doc) : nullptr;
@@ -573,7 +573,7 @@ void MatlabFeature::path() {
             ++n;
         }
         auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* reason) -> std::unique_ptr<TableSource> {
-            return CsvSource::from_bytes(csv, "path.csv", stop, {}, reason);
+            return CsvSource::from_bytes(csv, "path.csv", stop, {}, reason, ',');
         };
         auto enter = [this](const std::string& folder) {
             status_.choose(folder, {"Remove it from the path (rmpath)", "Move it to the top (addpath)", "Save the path in the project's startup.m"}, [this, folder](int i) {
@@ -666,7 +666,7 @@ void MatlabFeature::shadows() {
         if (n == 0) return status_.notify("None of the project's functions shadows another");
         status_.notify(std::to_string(n) + " of the project's functions shadow" + (n == 1 ? "s" : "") + " another of the same name", 1);
         auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* reason) -> std::unique_ptr<TableSource> {
-            return CsvSource::from_bytes(csv, "shadows.csv", stop, {}, reason);
+            return CsvSource::from_bytes(csv, "shadows.csv", stop, {}, reason, ',');
         };
         MatlabUi& u = ui();
         Doc* there = u.shadow_doc ? docs_.find_doc(u.shadow_doc) : nullptr;

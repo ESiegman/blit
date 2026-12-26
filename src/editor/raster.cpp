@@ -247,6 +247,12 @@ RasterLines raster_flatten(const RasterPath& path, float scale, float dx, float 
 // ---------------------------------------------------------------- dashes and strokes
 
 RasterLines raster_dash(const RasterLines& lines, const float* pattern, size_t n, float offset) {
+    std::vector<float> twice;
+    if (n % 2) {  // (an odd number of lengths, gone through twice: 4 is 4 on, 4 off; 5 3 2 is 5 on, 3 off, 2 on, 5 off, ...)
+        twice.assign(pattern, pattern + n);
+        twice.insert(twice.end(), pattern, pattern + n);
+        pattern = twice.data(), n = twice.size();
+    }
     double sum = 0;
     for (size_t k = 0; k < n; ++k) {
         if (!(pattern[k] >= 0) || !std::isfinite(pattern[k])) return lines;

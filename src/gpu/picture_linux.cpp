@@ -901,7 +901,7 @@ void blit_frames_free(BlitFrames* f) {
 // curl, in a process of its own: what it writes is the answer, what it says
 // on its error stream why there is none. (blit keeps what it fetches; curl
 // keeps nothing.)
-int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size) {
+int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, int (*stopped)(void*), void* with, char** data, size_t* size, char* err, size_t err_size) {
     *data = nullptr;
     *size = 0;
     const std::string_view u = url ? url : "";
@@ -917,7 +917,8 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
             got.append(part);
             return got.size() <= max_bytes;
         },
-        &said);
+        &said, [&] { return stopped && stopped(with); });
+    if (stopped && stopped(with)) return say(err, err_size, "stopped"), 0;
     if (rc == -1) return say(err, err_size, "cannot run curl to fetch it"), 0;
     if (rc == -2) return say(err, err_size, "the server took too long"), 0;
     if (rc == -3 || rc == 63) return say(err, err_size, "it is too large"), 0;

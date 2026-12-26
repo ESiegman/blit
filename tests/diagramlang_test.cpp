@@ -2,6 +2,7 @@
 // tests/diagrams (a file to each kind) and laid out; what is not drawn, and
 // mistakes, named at their lines; and broken sources, which must only ever
 // be mistakes. No font file: text is measured as a monospace font's would be.
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -9,6 +10,7 @@
 
 #include "diagram.hpp"
 #include "diagramlang.hpp"
+#include "raster.hpp"
 
 using namespace blit;
 
@@ -196,6 +198,19 @@ int main() {
             }
         }
     }
+
+    // stroke-dasharray: 4 is 4 on, 4 off, and 1 2 3 goes round twice, as SVG has it.
+    const auto dashes = [](std::vector<float> pattern) {
+        RasterLines line;
+        line.begin(false), line.add(0, 0), line.add(20, 0);
+        const RasterLines got = raster_dash(line, pattern.data(), pattern.size());
+        std::string out;
+        for (size_t f = 0; f < got.figures(); ++f) out += std::to_string(std::lround(got.pts[got.starts[f]].x)) + "-" + std::to_string(std::lround(got.pts[got.end_of(f) - 1].x)) + " ";
+        return out;
+    };
+    check("one length", dashes({4}), "0-4 8-12 16-20 ");
+    check("three", dashes({1, 2, 3}), "0-1 3-6 7-9 12-13 15-18 19-20 ");
+    check("two, as it was", dashes({6, 4}), "0-6 10-16 ");
 
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("diagram languages: ok\n");

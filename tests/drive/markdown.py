@@ -9,9 +9,11 @@ import glob
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import threading
+import time
 
 import workbench
 
@@ -1021,6 +1023,25 @@ def test_web_pictures(t):
     got = shown({"BLIT_INIT": on})
     kept = len(os.listdir(t.path("cache", "pictures"))) if os.path.isdir(t.path("cache", "pictures")) else 0
     t.check("the server gone: drawn from blit's cache", "%s, %d kept" % (got, kept), "picture: http://127.0.0.1:PORT/quad.png 8x4, 1 kept")
+
+
+def test_quit_while_a_web_picture_comes(t):
+    """A server that takes the request and never answers: blit ends at once, not when the fetch gives up (20 s)."""
+    setup(t)
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(8)
+    try:
+        web = t.write("slow.md", "# Web\n\n![from the web](http://127.0.0.1:%d/quad.png)\n" % s.getsockname()[1])
+        on = t.write("web.lua", INIT + "blit.opt.markdown.web_pictures = true\n")
+        t0 = time.monotonic()
+        once(t, "1600x1100", "frame;mdpreview;frame;wait:500;frame", web, env={"BLIT_INIT": on})
+        took = time.monotonic() - t0
+        s.settimeout(1)
+        s.accept()[0].close()  # (it was asked for)
+        t.check("ended well before the fetch's own limit", took < 15 or took, True)
+    finally:
+        s.close()
 
 
 def test_a_link_that_is_not_a_web_page(t):

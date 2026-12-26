@@ -91,6 +91,9 @@ struct EngineRead {
     std::string engine;  // which one read it ("duckdb", "python")
 };
 
+// The names of a workbook's sheets, from its bytes (an .xlsx), in its order; none where it is not one.
+std::vector<std::string> workbook_sheets(std::string bytes);
+
 // A file of those kinds read on `host` ("" this machine) at `there` (its
 // path on that machine): its listing, or its one table (up to `most` rows).
 // `python` is the Python to ask (the project's, or "python3").

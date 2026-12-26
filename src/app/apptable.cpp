@@ -20,7 +20,9 @@
 #include "hops.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
+#include "csv.hpp"
 #include "engine.hpp"
+#include "fnv.hpp"
 #include "install.hpp"
 #include "missing.hpp"
 #include "numbuf.hpp"
@@ -184,7 +186,10 @@ void TableFeature::tensorboard_open(const std::string& chosen) {
         std::string name = dir.substr(dir.find_last_of('/') + 1);
         for (char& c : name)
             if (c == '/' || c == ' ') c = '_';
-        const std::string out = cache_dir() + "/tensorboard/" + (name.empty() ? std::string("logs") : name) + ".csv";
+        // (In a folder of the logs' own: another project's "runs" is another table.)
+        char of[20];
+        std::snprintf(of, sizeof of, "%016llx", static_cast<unsigned long long>(fnv1a(dir)));
+        const std::string out = cache_dir() + "/tensorboard/" + of + "/" + (name.empty() ? std::string("logs") : name) + ".csv";
         bool wrote = false;
         if (!runs.empty()) {
             csv = tf_table_csv(runs);
@@ -515,8 +520,7 @@ void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared
     spec.argv = {"/bin/sh", "-c",
                  d.reports ? "for f in \"$1\"/*.ncu-rep \"$1\"/*.ncu-repz; do [ -f \"$f\" ] && echo \"$f|\"; done; true"
                            : "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
-                             "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
-                             "echo \"$d|$a\"; done; true",
+                             "echo \"$d|\"; head -n 2 \"$d/sysinfo.csv\" 2>/dev/null | cut -c1-60000 | sed 's/^/ /'; done; true",
                  "sh", d.dir};
     spec.timeout_ms = 30'000;
     auto lines = std::make_shared<std::vector<std::string>>();
@@ -532,8 +536,15 @@ void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared
         [keep, lines, mu, d](const EngineExit&) mutable {
             {
                 std::lock_guard lock(*mu);
+                std::vector<std::string> names;  // (a folder's line, then its sysinfo.csv's columns and their values, each after a space)
                 for (const std::string& l : *lines)
-                    if (const size_t bar = l.rfind('|'); bar != std::string::npos) d.folders.push_back({l.substr(0, bar), l.substr(bar + 1)});
+                    if (l.starts_with('/') && l.ends_with('|')) d.folders.push_back({l.substr(0, l.size() - 1), {}}), names.clear();
+                    else if (l.starts_with(' ') && names.empty()) names = csv_fields(std::string_view(l).substr(1));
+                    else if (l.starts_with(' ') && !d.folders.empty()) {
+                        const std::vector<std::string> values = csv_fields(std::string_view(l).substr(1));
+                        const size_t c = static_cast<size_t>(std::ranges::find(names, std::string("gpu_arch")) - names.begin());
+                        if (c < names.size() && c < values.size()) d.folders.back().second = values[c];
+                    }
             }
             {
                 std::lock_guard lock(keep->mu);
@@ -616,6 +627,7 @@ void TableFeature::compute_compare_done() {
             status_.notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + hop_label(d.host)), 1);
             continue;
         }
+        const bool compares = self_there || d.folders.empty();
         auto ctx = std::make_shared<CompareUi::Done>(std::move(d));
         status_.choose("Compare " + m.workload + " with", std::move(items), [this, ctx, choices, self_there](int i) {
             if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
@@ -680,7 +692,7 @@ void TableFeature::compute_compare_done() {
                     post_wake(Wake::kCompare);
                 }));
         });
-        status_.find_ask_footer(self_there || d.folders.empty() ? std::string() : "This database's own workload folder is not beside it");
+        status_.find_ask_footer(compares ? std::string() : "This database's own workload folder is not beside it");
     }
     status_.redraw();
 }

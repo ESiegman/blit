@@ -10,6 +10,7 @@
 #include "gfxframe.hpp"
 #include "gfxpage.hpp"
 #include "gfxpicture.hpp"
+#include "texdata.hpp"
 
 using namespace blit;
 
@@ -285,6 +286,22 @@ static void page() {
     check("pictures", !s.pictures().empty() && s.pictures()[0].rows == 6 && s.picture_at(s.pictures()[0].line) == s.pictures()[0].of);
 }
 
+// Two channels: the first is the grey; the second how opaque it is in a picture (a PNG's grey and alpha), nothing in an array.
+void two_channels() {
+    TextureData t;
+    t.w = t.h = 1, t.channels = 2, t.px = {0.2f, 0.6f};
+    TextureView v;
+    v.srgb = false;
+    for (const bool alpha : {false, true}) {
+        t.grey_alpha = alpha;
+        std::vector<u8> out;
+        texture_transform(t, v, 0, 0, 1, 1, 1, &out);
+        std::string got;
+        for (const u8 b : out) got += std::to_string(b) + " ";
+        check(alpha ? "grey and alpha" : "an array of two", got, alpha ? "51 51 51 153 " : "51 51 51 255 ");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     dir = argv[1];
@@ -295,6 +312,7 @@ int main(int argc, char** argv) {
     direct3d();
     formats();
     page();
+    two_channels();
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("graphics frames: ok\n");
 }

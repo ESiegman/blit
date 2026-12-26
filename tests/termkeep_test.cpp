@@ -202,7 +202,7 @@ void keepers(const std::string& dir) {
     std::string why;
     // A build: it waits for a file, blit goes, the file comes.
     KeepSpec s;
-    s.argv = {"/bin/sh", "-c", "echo started in $PWD as $WHO; while [ ! -e go ]; do sleep 0.05; done; echo built; read x; echo got $x; exit 3"};
+    s.argv = {"/bin/sh", "-c", "echo started in ${PWD##*/} as $WHO; while [ ! -e go ]; do sleep 0.05; done; echo built; read x; echo got $x; exit 3"};
     s.env = {"WHO=me"};
     s.cwd = dir;
     s.cols = 60, s.rows = 10;
@@ -214,7 +214,7 @@ void keepers(const std::string& dir) {
     if (!l) return;
     Term t = past(*l);
     check("its size", std::to_string(t.cols()) + "x" + std::to_string(t.rows()), "60x10");
-    check("its program's output, in its folder with its environment", read_until(*l, t, "as me") && read_until(*l, t, dir.substr(dir.rfind('/'))));
+    check("its program's output, in its folder with its environment", read_until(*l, t, "started in " + dir.substr(dir.rfind('/') + 1) + " as me"));  // (the folder's name alone: its whole path may wrap)
     check("another cannot join it meanwhile", KeptLink::join(id, &why) ? "joined" : why, "another blit window has it");
     l->resize(50, 12, 500, 240);
     l->belongs("/c", 60);
