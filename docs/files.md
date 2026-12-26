@@ -1892,7 +1892,9 @@ the busy and VRAM. A machine with no such GPU (a Mac) has no such section.
 (Tested with nvidia-smi's documented output, not on an NVIDIA GPU.)
 
 "Show the GPU machine's report" looks at the project's machine once, for
-telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+telling a changed machine from a regression: ROCm's version and where it
+is (the project's own, else `$ROCM_PATH`, else `/opt/rocm`, else the
+newest under `/opt`),
 the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
 `amd-smi static` (devices, partitions, driver and firmware), its bad
 pages, its ECC counts, and the driver's last lines in the kernel's log,

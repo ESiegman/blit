@@ -7614,8 +7614,7 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         u32 nodes = 1, left = 0;
         std::function<void(std::shared_ptr<ValueNode>, const std::string&)> done;
         static bool is_pointer(const std::string& type, const std::string& value) {
-            const std::string t = trimmed(type);
-            return (t.ends_with('*') || t.ends_with("* const")) && value.find("0x") != std::string::npos;
+            return pointer_type(type) && value.find("0x") != std::string::npos;
         }
         void open(const std::shared_ptr<ValueNode>& n, i64 ref, i64 named, u32 depth, bool through, i64 indexed = 0, i64 start = -1, i64 count = 0) {
             if (!d->s_->dap) return;

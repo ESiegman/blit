@@ -11,6 +11,7 @@
 
 #include "amount.hpp"
 #include "cxxtext.hpp"
+#include "sdkfind.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
@@ -315,17 +316,23 @@ std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
         const auto [it, fresh] = labels.emplace(std::string(name), static_cast<int>(labels.size()));
         return ".L" + std::to_string(it->second);
     };
-    auto reg = [&](std::string_view cls, int lo, int hi) {
-        auto& m = regs[cls];
-        int base;
-        if (const auto it = m.find(lo); it != m.end()) {
-            base = it->second;
-        } else {
-            base = next[cls];
-            m[lo] = base;
+    // (Each register of a tuple numbered by itself: one read alone later is
+    // then known as the element it is.)
+    auto reg = [&](std::string_view cls, int r) {
+        const auto [it, fresh] = regs[cls].try_emplace(r, next[cls]);
+        if (fresh) ++next[cls];
+        return it->second;
+    };
+    // A tuple as it is written now: "[2:5]", or its runs where its registers were met apart: "[0,3:5]".
+    auto tuple = [&](std::string_view cls, int lo, int hi) {
+        std::string s = "[";
+        for (int r = lo; r <= hi;) {
+            const int first = reg(cls, r);
+            int last = first;
+            while (++r <= hi && reg(cls, r) == last + 1) ++last;
+            s += (s.size() > 1 ? "," : "") + std::to_string(first) + (last > first || lo == hi ? ":" + std::to_string(last) : std::string());
         }
-        next[cls] = std::max(next[cls], base + (hi - lo) + 1);
-        return std::pair{base, base + (hi - lo)};
+        return s + "]";
     };
     auto digits = [](std::string_view s, size_t at) {
         size_t e = at;
@@ -339,15 +346,14 @@ std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
             const size_t n = cls.size();
             if (const size_t e = digits(s, n); e > n && (e == s.size() || !word_char(s[e]))) {
                 const int r = to_int(s.substr(n, e - n), 0);
-                return {std::string(cls) + std::to_string(reg(cls, r, r).first), e};
+                return {std::string(cls) + std::to_string(reg(cls, r)), e};
             }
             if (!written.ranges || n >= s.size() || s[n] != '[') continue;
             const size_t colon = s.find(':'), close = s.find(']');
             if (colon == std::string_view::npos || close == std::string_view::npos || colon > close) continue;
             const int lo = to_int(s.substr(n + 1, colon - n - 1)), hi = to_int(s.substr(colon + 1, close - colon - 1));
-            if (lo < 0 || hi < lo) continue;
-            const auto [b, x] = reg(cls, lo, hi);
-            return {std::string(cls) + "[" + std::to_string(b) + ":" + std::to_string(x) + "]", close + 1};
+            if (lo < 0 || hi < lo || hi - lo >= 1024) continue;
+            return {std::string(cls) + tuple(cls, lo, hi), close + 1};
         }
         return {{}, 0};
     };
@@ -640,7 +646,7 @@ bool read_occupancy_ask(std::string_view line, OccupancyAsk* out, std::string* w
 }
 
 std::string occupancy_ask_text(const OccupancyAsk& q) {
-    std::string s = q.arch + " vgpr=" + std::to_string(q.vgprs);
+    std::string s = (q.arch.empty() ? std::string() : q.arch + " ") + "vgpr=" + std::to_string(q.vgprs);
     if (q.agprs) s += " agpr=" + std::to_string(q.agprs);
     s += " sgpr=" + std::to_string(q.sgprs) + " lds=" + std::to_string(q.lds) + " group=" + std::to_string(q.group);
     if (q.wave) s += " wave=" + std::to_string(q.wave);
@@ -715,6 +721,17 @@ std::vector<RocmInstall> read_rocm_installs(std::string_view out) {
         if (std::none_of(list.begin(), list.end(), [&](const RocmInstall& x) { return x.path == r.path; })) list.push_back(std::move(r));
     });
     return list;
+}
+
+const RocmInstall* rocm_in_use(const std::vector<RocmInstall>& list, std::string_view rocm_path) {
+    while (rocm_path.size() > 1 && rocm_path.ends_with('/')) rocm_path.remove_suffix(1);
+    const RocmInstall* best = nullptr;
+    for (const RocmInstall& r : list) {
+        if (!rocm_path.empty() && r.path == rocm_path) return &r;
+        if (rocm_path.empty() && base_name(r.path) == "rocm") return &r;
+        if (!best || sdk::newer_version(r.version, best->version)) best = &r;
+    }
+    return rocm_path.empty() ? best : nullptr;
 }
 
 std::vector<std::string> gpu_project_vars(const std::string& rocm, const std::string& archs, const std::string& gpus) {
@@ -1106,7 +1123,10 @@ bool name_ok(std::string_view s) {
     return std::all_of(s.begin(), s.end(), [](char c) { return word_char(c); });
 }
 
+constexpr size_t kSweepMost = 10000;  // points of a sweep
+
 // "64..1024*2", "1..8", "1..9+2": the values; false if it is not a range.
+// (One of more than a sweep's points is left at one too many, for read_sweep to refuse.)
 bool range(std::string_view v, std::vector<std::string>* out) {
     const size_t dots = v.find("..");
     if (dots == std::string_view::npos) return false;
@@ -1121,7 +1141,7 @@ bool range(std::string_view v, std::vector<std::string>* out) {
     }
     const long lo = to_int(a, -1), hi = to_int(b, -1);
     if (lo < 0 || hi < lo || step <= 0 || (op == '*' && (step < 2 || lo == 0))) return false;
-    for (long x = lo; x <= hi && out->size() < 4096; x = op == '*' ? x * step : x + step) out->push_back(std::to_string(x));
+    for (long x = lo; x <= hi && out->size() <= kSweepMost; x = op == '*' ? x * step : x + step) out->push_back(std::to_string(x));
     return true;
 }
 
@@ -1148,12 +1168,13 @@ bool read_sweep(std::string_view line, Sweep* out, std::string* why) {
             if (!range(v, &values)) values.emplace_back(v);
         }
         if (values.empty()) return *why = w.substr(0, eq) + " has no values", false;
+        if (values.size() > kSweepMost) return *why = w.substr(0, eq) + " has more than 10,000 values: a sweep has at most 10,000 points", false;
         s.params.emplace_back(w.substr(0, eq), std::move(values));
     }
     if (s.params.empty()) return *why = "No parameters before \" : \"", false;
     size_t points = 1;
-    for (const auto& p : s.params) points *= p.second.size();
-    if (points > 10000) return *why = std::to_string(points) + " points: at most 10,000", false;
+    for (const auto& p : s.params)
+        if ((points *= p.second.size()) > kSweepMost) return *why = "More than 10,000 points: a sweep has at most that many", false;
     *out = std::move(s);
     return true;
 }
@@ -1176,7 +1197,8 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
     std::string c = s.command;
     for (size_t i = 0; i < s.params.size() && i < point.size(); ++i) {
         const std::string key = "{" + s.params[i].first + "}";
-        for (size_t at; (at = c.find(key)) != std::string::npos;) c.replace(at, key.size(), point[i]);
+        // (On from after the value put in: it may have the parameter's own {NAME} in it.)
+        for (size_t at = 0; (at = c.find(key, at)) != std::string::npos; at += point[i].size()) c.replace(at, key.size(), point[i]);
     }
     return c;
 }
@@ -1349,7 +1371,10 @@ std::string sweep_metric(std::string_view output, std::string_view pattern) {
     if (caps == 0) {
         // (The whole match: the pattern made a capture, inside its anchors.)
         const bool head = p.starts_with('^');
-        const bool tail = p.size() > 1 && p.ends_with('$') && p[p.size() - 2] != '%';
+        // ("%$" is a dollar, "%%$" a percent at the end: the '$' is escaped by an odd run of them.)
+        size_t percents = 0;
+        while (percents + 1 < p.size() && p[p.size() - 2 - percents] == '%') ++percents;
+        const bool tail = p.size() > 1 && p.ends_with('$') && percents % 2 == 0;
         p = std::string(head ? "^" : "") + "(" + p.substr(head ? 1 : 0, p.size() - (head ? 1 : 0) - (tail ? 1 : 0)) + ")" + (tail ? "$" : "");
     }
     std::vector<std::string_view> lines;

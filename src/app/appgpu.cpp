@@ -20,9 +20,9 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
+#include "gpukit.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
-#include "mainqueue.hpp"
 #include "hipify.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -48,8 +48,14 @@ struct GpuUi {
 namespace {
 
 constexpr Uint32 kGpuEveryMs = 2000;
+constexpr u64 kDumpMost = 64u << 20;  // of a GPU dump: more of it is not read
+constexpr const char* kDumpEnd = "its last 64 MB";
 
 }  // namespace
+
+GpuDumpFeature::~GpuDumpFeature() {
+    if (timer_) SDL_RemoveTimer(timer_);
+}
 
 bool GpuDumpFeature::asking() const { return stat_ && stat_->asking; }
 
@@ -67,6 +73,8 @@ std::string GpuDumpFeature::word() {
 }
 
 void GpuDumpFeature::tick() {
+    if (!stat_) return;
+    timer_ = 0;
     GpuUi& g = *stat_;
     if (!workspace_.config().gpu_status || !live()) {
         g.ticking = false;
@@ -86,14 +94,14 @@ void GpuDumpFeature::tick() {
             if (word != stat_->word) stat_->word = std::move(word), status_.redraw();
         });
     }
-    SDL_AddTimer(
+    // (On SDL's own thread: it wakes the main loop and touches nothing of the feature's, which may be gone.)
+    timer_ = SDL_AddTimer(
         kGpuEveryMs,
-        [](void* self, SDL_TimerID, Uint32) -> Uint32 {
-            GpuDumpFeature* f = static_cast<GpuDumpFeature*>(self);
-            f->tasks_.main_queue().post([f] { f->tick(); });
+        [](void*, SDL_TimerID, Uint32) -> Uint32 {
+            post_wake(Wake::kGpuLook);
             return 0;
         },
-        this);
+        nullptr);
 }
 
 static std::string dump_leaf(std::string_view path) { return std::string(path_base(path)); }
@@ -106,26 +114,28 @@ void GpuDumpFeature::dump_pick() {
 }
 
 // (Read and taken apart on a worker: a big kernel's dump is tens of
-// megabytes, and may be on another machine.)
+// megabytes, and may be on another machine. Of a larger file its end: a
+// job's log has them there, after all the job said.)
 void GpuDumpFeature::dump_open(const std::string& path, bool quiet) {
     const std::string reading = "Reading " + dump_leaf(path) + "\xE2\x80\xA6";
     if (!quiet) status_.notify(reading);
     tasks_.job([this, path, quiet, reading](std::stop_token stop) -> std::function<void()> {
         std::string text, why;
-        const bool read = fs_read_whole(path, &text, &why, 64u << 20, stop);
+        u64 before = 0;
+        const bool read = fs_read_tail(path, kDumpMost, &text, &why, stop, &before);
         if (stop.stop_requested()) return {};
         std::vector<GpuDumpWave> waves;
         if (read) waves = read_debug_agent_dump(text);
-        return [this, path, quiet, reading, read, waves = std::move(waves)] {
+        return [this, path, quiet, reading, read, why, cut = before > 0, waves = std::move(waves)] {
             if (!quiet) status_.unnotify(reading);
-            if (!waves.empty()) return dump_show(path, waves);
-            if (!quiet) status_.notify(read ? dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)" : "Could not read " + path, 1);
+            if (!waves.empty()) return dump_show(path, waves, cut);
+            if (!quiet) status_.notify(!read ? "Could not read " + path + ": " + why : dump_leaf(path) + " has no waves in " + (cut ? kDumpEnd : "it") + " (not a rocr-debug-agent dump?)", 1);
         };
     });
 }
 
 // A dump's tab: its waves by group, then each one's registers.
-void GpuDumpFeature::dump_show(const std::string& path, const std::vector<GpuDumpWave>& waves) {
+void GpuDumpFeature::dump_show(const std::string& path, const std::vector<GpuDumpWave>& waves, bool cut) {
     if (!stat_) stat_ = std::make_shared<GpuUi>();
     GpuUi& g = *stat_;
     std::erase_if(g.dumps, [&](const GpuUi::Dump& d) { return !docs_.find_doc(d.doc); });
@@ -162,7 +172,7 @@ void GpuDumpFeature::dump_show(const std::string& path, const std::vector<GpuDum
         dump.place.push_back(std::move(place));
         dump.to_line.push_back(to);
     };
-    line(std::to_string(waves.size()) + (waves.size() == 1 ? " wave" : " waves") + " in " + dump_leaf(path) + " (rocr-debug-agent) \xC2\xB7 Enter: a group's place, a wave's registers", 3);
+    line(std::to_string(waves.size()) + (waves.size() == 1 ? " wave" : " waves") + " in " + dump_leaf(path) + " (rocr-debug-agent" + (cut ? std::string("; ") + kDumpEnd + " only" : std::string()) + ") \xC2\xB7 Enter: a group's place, a wave's registers", 3);
     std::vector<size_t> wave_line(waves.size()), at_line;
     for (const Group& x : groups) {
         line("", 0);
@@ -282,16 +292,17 @@ void GpuDumpFeature::hipify_output(u64 term) {
 // static report (devices, partitions, driver and firmware), bad pages and
 // RAS errors, and the driver's last lines in the kernel's log, in a tab.
 void GpuDumpFeature::report() {
+    const std::string root = workspace_.build_root();
     std::string host, there;
-    if (const std::string* root = workspace_.open_folder()) split_remote(*root, &host, &there);
-    static constexpr const char* kScript =
-        "r=${ROCM_PATH:-/opt/rocm}; echo '== rocm'; if [ -r \"$r/.info/version\" ]; then cat \"$r/.info/version\"; else ls -d /opt/rocm-* 2>/dev/null | tail -n 1; fi; "
-        "echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
+    split_remote(root, &host, &there);
+    const char* opt = SDL_getenv("BLIT_ROCM_OPT");  // (the tests' /opt)
+    const std::string script = "echo '== rocm-path'; echo \"$ROCM_PATH\"; echo '== rocm'; " + rocm_installs_script(opt ? opt : "") +
+        "; echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
         "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
         "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
         "echo '== kernel'; { dmesg 2>/dev/null || journalctl -k -n 400 --no-pager 2>/dev/null; } | grep -i -E 'amdgpu|drm|kfd' | tail -n 20; true";
     status_.notify("Looking at the GPU machine\xE2\x80\xA6");
-    tasks_.host_run(host, {"sh", "-c", kScript}, "/", [this, host](int, const std::string& out, const std::string&) {
+    tasks_.host_run(host, project_gpu_sh(root, script), "/", [this, host](int, const std::string& out, const std::string&) {
         // Its parts, by their "== name" lines.
         std::vector<std::pair<std::string, std::string>> parts;
         for (size_t at = 0; at < out.size();) {
@@ -327,7 +338,12 @@ void GpuDumpFeature::report() {
                 else ++it->second;
             }
         }
-        std::string text, rocm = first_line(part("rocm"));
+        const std::string rocm_path = first_line(part("rocm-path"));
+        const std::vector<RocmInstall> installs = read_rocm_installs(part("rocm"));
+        const RocmInstall* const used = rocm_in_use(installs, rocm_path);
+        std::string text, rocm;
+        if (used) rocm = (used->version.empty() ? std::string("of a version it does not say") : used->version) + "  \xC2\xB7 " + used->path;
+        else rocm = rocm_path.empty() ? std::string("not found (no $ROCM_PATH, no /opt/rocm, no /opt/rocm-*)") : "not found in $ROCM_PATH, " + rocm_path;
         std::vector<u32> off;
         std::vector<u8> style;
         auto put = [&](const std::string& l, u8 st) {
@@ -336,7 +352,7 @@ void GpuDumpFeature::report() {
             text += l + "\n";
         };
         put("GPU machine: " + machine_name(host), 3);
-        put("ROCm      " + (rocm.empty() ? std::string("not found (no $ROCM_PATH/.info/version, no /opt/rocm-*)") : rocm), 0);
+        put("ROCm      " + rocm, 0);
         std::string ag;
         for (const auto& [n, k] : agents) ag += (ag.empty() ? "" : ", ") + n + (k > 1 ? " \xC3\x97 " + std::to_string(k) : std::string());
         put("Agents    " + (ag.empty() ? std::string("none (rocminfo is not there, or names no GPU)") : ag), 0);

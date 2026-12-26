@@ -30,6 +30,7 @@
 #include <stop_token>
 
 #include "appasm.hpp"
+#include "appgpu.hpp"
 #include "appcmake.hpp"
 #include "builds.hpp"
 #include "appmachine.hpp"
@@ -67,7 +68,7 @@ struct GpuKitUi {
     bool specs_asked = false;
     // hipify's preview: the file it ported and what it made of it.
     u64 port_source = 0;
-    std::string port_path, port_text;
+    std::string port_path, port_from, port_text;  // (port_from: the file's text that was ported)
     std::string occ_line;  // (the calculator's last line)
     u64 access_doc = 0;    // a memory access worked out: its tab, the last line typed and its GPU
     std::string access_line, access_gpu;
@@ -152,8 +153,9 @@ std::string AsmFeature::gpu_project_arch() const {
 
 // (A shell line on the project's machine, with the project's environment
 // and ROCm's programs found: rocminfo, hipify.)
-std::vector<std::string> AsmFeature::gpu_sh(const std::string& script, std::vector<std::string> args) {
-    const std::string root = workspace_.build_root();
+std::vector<std::string> AsmFeature::gpu_sh(const std::string& script, std::vector<std::string> args) { return project_gpu_sh(workspace_.build_root(), script, std::move(args)); }
+
+std::vector<std::string> project_gpu_sh(const std::string& root, const std::string& script, std::vector<std::string> args) {
     std::string exports = root.empty() ? std::string() : project_env_exports(project_env(root, 0).vars);
     std::vector<std::string> argv = {"sh", "-c", exports + script, "sh"};
     for (std::string& a : args) argv.push_back(std::move(a));
@@ -404,19 +406,29 @@ void AsmFeature::isa_occupancy() {
         auto count = [&](std::string_view what) { return static_cast<int>(std::max<i64>(0, r->count(what))); };
         q.vgprs = count("vgpr"), q.agprs = count("agpr"), q.sgprs = count("sgpr"), q.lds = count("lds");
         if (count("wave") > 0) q.wave = count("wave");
-        if (q.arch.empty() || q.arch == "native") q.arch = "gfx942";
+        if (q.arch == "native") q.arch.clear();  // (which GPU that is, nothing said: chosen below)
         line = occupancy_ask_text(q);
     } else {
-        line = u.occ_line.empty() ? (q.arch.empty() || q.arch == "native" ? std::string("gfx942") : q.arch) + " vgpr=64 sgpr=32 lds=0 group=256" : u.occ_line;
+        line = u.occ_line.empty() ? (q.arch.empty() ? "gfx942 " : q.arch == "native" ? std::string() : q.arch + " ") + "vgpr=64 sgpr=32 lds=0 group=256" : u.occ_line;
     }
-    status_.ask("Occupancy of (arch vgpr= agpr= sgpr= lds= group= wave=)", line, [this](const std::string& typed) { isa_occupancy_show(typed); });
+    auto ask = [this](const std::string& start) {
+        status_.ask("Occupancy of (arch vgpr= agpr= sgpr= lds= group= wave=)", start, [this](const std::string& typed) { isa_occupancy_show(typed); });
+    };
+    if (!line.starts_with("vgpr=")) return ask(line);
+    std::vector<std::string> archs;
+    for (const GpuArch& a : gpu_archs()) archs.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family);
+    status_.choose("Occupancy on which GPU?", std::move(archs), [ask, line](int i) { ask(std::string(gpu_archs()[static_cast<size_t>(i)].name) + " " + line); });
 }
 
 void AsmFeature::isa_occupancy_show(const std::string& line) {
     GpuKitUi& u = kit(gpukit_);
     OccupancyAsk q;
     std::string why;
-    if (!read_occupancy_ask(line, &q, &why)) return status_.notify(why, 1);
+    if (!read_occupancy_ask(line, &q, &why)) {
+        // (What is missing can be filled in: asked again.)
+        if (!line.empty()) status_.ask(why, line, [this](const std::string& typed) { isa_occupancy_show(typed); });
+        return;
+    }
     u.occ_line = occupancy_ask_text(q);
     const GpuArch& a = *gpu_arch(q.arch);
     std::string text = occupancy_text(a, q.vgprs, q.agprs, q.sgprs, q.lds, q.group, q.wave);
@@ -440,8 +452,9 @@ void AsmFeature::gpu_specs() {
         u.specs_asked = true;
         u.specs_host = host;
         u.specs_agents.clear();
-        tasks_.host_run(host, gpu_sh("rocminfo 2>&1 || echo 'blit: rocminfo failed'"), "/", [this](int code, const std::string& out, const std::string&) {
+        tasks_.host_run(host, gpu_sh("rocminfo 2>&1 || echo 'blit: rocminfo failed'"), "/", [this, host](int code, const std::string& out, const std::string&) {
             GpuKitUi& v = kit(gpukit_);
+            if (v.specs_host != host) return;  // (another machine's have been asked for since)
             v.specs_agents = out.empty() && code != 0 ? std::string("\x01") : out;
             if (v.specs_doc && panels_.tab_open(v.specs_doc)) gpu_specs_fill();
         });
@@ -631,8 +644,9 @@ void AsmFeature::hipify_preview() {
         "if command -v hipify-clang >/dev/null 2>&1; then t=$(mktemp -d) || exit 1; hipify-clang \"$f\" -o \"$t/out\" >&2; c=$?; "
         "[ $c = 0 ] && cat \"$t/out\"; rm -rf \"$t\"; exit $c; fi; echo 'blit: no hipify' >&2; exit 127";
     const u64 source = d->id;
+    std::string was = d->ed.buf.text(0, d->ed.buf.size());
     status_.notify("hipify: porting " + file_name(path) + "\xE2\x80\xA6");
-    tasks_.host_run(host, gpu_sh(kScript, {path}), parent_of(path), [this, source, host](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run(host, gpu_sh(kScript, {path}), parent_of(path), [this, source, host, was = std::move(was)](int code, const std::string& out, const std::string& err) {
         Doc* src = docs_.find_doc(source);
         if (!src) return;
         if (code == 127 || err.find("blit: no hipify") != std::string::npos) return status_.notify(not_installed("hipify-perl", host) + " (nor hipify-clang: ROCm's hipify package)", 1);
@@ -641,7 +655,7 @@ void AsmFeature::hipify_preview() {
         u.port_source = source;
         u.port_path = src->ed.path;
         u.port_text = out;
-        const std::string was = src->ed.buf.text(0, src->ed.buf.size());
+        u.port_from = was;
         std::string diff;
         std::vector<u32> off;
         std::vector<u8> style;
@@ -679,6 +693,8 @@ bool AsmFeature::gpukit_key(const SDL_KeyboardEvent& k) {
     }
     Doc* src = docs_.find_doc(u.port_source);
     if (!src) return status_.notify("The file is no longer open"), true;
+    if (src->ed.buf.text(0, src->ed.buf.size()) != u.port_from)
+        return status_.notify(file_name(u.port_path) + " has changed since hipify ported it: port it again to apply that", 1), true;
     const u64 was = src->ed.cursor();
     src->ed.replace(0, src->ed.buf.size(), u.port_text);
     src->ed.move_to(std::min<u64>(was, src->ed.buf.size()), false);  // (where it was, not at the end)
@@ -905,11 +921,12 @@ void AsmFeature::sweep_done() {
     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&now));
     const std::string dir = far ? cache_dir() + "/sweeps" : s->dir + "/.blit/sweeps";
     const std::string file = dir + "/sweep-" + stamp + ".csv";
-    if (!fs_mkdirs(dir, &why) || !fs_write(file, csv, &why)) {
+    const bool kept = fs_mkdirs(dir, &why) && fs_write(file, csv, &why);
+    if (kept) s->csv = file;
+    sweep_fill();
+    if (!kept) {
         status_.notify("The sweep's table could not be written: " + why, 1);
     } else {
-        s->csv = file;
-        if (gpukit_ && gpukit_->sweep == s) sweep_fill();
         const size_t failed = static_cast<size_t>(std::ranges::count_if(s->rows, [](const SweepRow& r) { return r.status != 0; }));
         // FPGA builds: their trade-offs, a scatter of the first resource against timing, the front marked.
         if (std::ranges::any_of(s->fpga, [](const ParetoPoint& p) { return p.built; }) && !far) {

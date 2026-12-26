@@ -124,6 +124,9 @@ struct RocmInstall {
 };
 std::string rocm_installs_script(const std::string& opt);
 std::vector<RocmInstall> read_rocm_installs(std::string_view out);
+// The one of them that is used: ROCM_PATH's (`rocm_path`, "" where it is not
+// set), else /opt/rocm, else the newest. Null: there is none.
+const RocmInstall* rocm_in_use(const std::vector<RocmInstall>& list, std::string_view rocm_path);
 // The variables blit sets for a project (projenv.hpp's overlay): those that
 // pin ROCm `rocm` (ROCM_PATH, HIP_PATH, HIPCXX, CMAKE_PREFIX_PATH and
 // PATH, its bin and llvm/bin first, as "NAME^=folders"), those that name

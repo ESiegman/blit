@@ -974,7 +974,9 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
         const u32 r = v.blocks_r0 + i, li = v.btop + i;
         const ComputeView::Line& l = v.lines[li];
         const bool note = l.kind == ComputeView::Line::kNoteTitle || l.kind == ComputeView::Line::kNote;
-        const ComputeTable& tb = m.tables[note ? 0 : l.table];
+        // (A report may have pictures or notes and no table: their lines are of none.)
+        static const ComputeTable kNone;
+        const ComputeTable& tb = !note && l.table < m.tables.size() ? m.tables[l.table] : kNone;
         switch (l.kind) {
             case ComputeView::Line::kGap: break;
             case ComputeView::Line::kNoteTitle: {

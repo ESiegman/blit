@@ -8,6 +8,8 @@
 //   imprecise              a Cortex-M3's store through its write buffer: IMPRECISERR
 //   imprecise-disdefwbuf   the same with ACTLR.DISDEFWBUF already set
 //   securefault            a Cortex-M33's non-secure call to secure memory with no SG: INVEP
+//   usage-stale            a Cortex-M4's UsageFault with an earlier MemManage's and BusFault's bits still set
+//   systick-stale          the same bits, in a handler that is no fault's
 //   m0-forced              a Cortex-M0's HardFault: no status registers, its stacked frame
 //   xtensa-rerun           an ESP32-S3 stopped at the breakpoint ESP-IDF's panic handler set
 //   xtensa-user-break      the same registers, at one of the user's own breakpoints: no fault
@@ -16,6 +18,7 @@
 //   xtensa-entry           stopped at xt_unhandled_exception's first instruction: its `frame`
 //                          not yet the argument (gdb read 0x3a there), the registers instead
 //   riscv-panic            an ESP32-C3 stopped in xt_unhandled_exception: its RvExcFrame
+//   riscv-pseudo           stopped in panicHandler: ESP-IDF's own cause, from an interrupt (its number in mcause)
 //   riscv-interrupt        a RISC-V stop in the trap handler for a timer interrupt: no fault
 //   riscv-rerun            an ESP32-C3 stopped at the breakpoint ESP-IDF had the debugger set (from
 //                          ESP-IDF's source: no RISC-V ESP32 here to check it on)
@@ -76,6 +79,21 @@ int main(int argc, char** argv) {
         f.sfsr = 1, f.sfar = 0;
         f.stacked = {0, 0, 0, 0, 0, 0x00200101, 0x10000800, 0x01000000};
         print(f, {});
+    } else if (c == "usage-stale" || c == "systick-stale") {
+        // A Cortex-M4 r0p1 (CPUID 0x410FC241) in UsageFault_Handler for a
+        // division by zero (CFSR bit 25), DACCVIOL and PRECISERR of faults it
+        // had handled before never cleared (ARMv7-M ARM B3.2.15: sticky, cleared
+        // by writing 1); HFSR's FORCED and VECTTBL left from before too.
+        f.arch = FaultFacts::kCortexM;
+        const bool usage = c == "usage-stale";
+        f.regs = {{"xpsr", usage ? 0x01000006 : 0x0100000F}, {"lr", 0xFFFFFFF9}, {"sp", 0x20001FE0}, {"msp", 0x20001FE0}, {"psp", 0}, {"pc", 0x08000210}};
+        f.frames = {usage ? "UsageFault_Handler" : "SysTick_Handler", "<signal handler called>", "average"};
+        f.ips = {0x08000210, 0xFFFFFFF9, 0x08001A40};
+        f.exc_sp_known = true, f.exc_sp = 0x20001FE0;
+        f.scb.assign(18, -1);
+        f.scb[0] = 0x410FC241, f.scb[9] = 0x00070000, f.scb[10] = 0x02008282, f.scb[11] = 0x40000002, f.scb[12] = 0, f.scb[13] = 0x20, f.scb[14] = 0x20, f.scb[15] = 0, f.scb[17] = 0x210;
+        f.stacked = {0x2A, 0, 0, 0, 0, 0x08001B03, 0x08001A40, 0x21000000};
+        print(f, names({{0x08001A40, {"average", "/p/stats.c", 9, 0, false}}}));
     } else if (c == "m0-forced") {
         // A Cortex-M0+ r0p1 (CPUID 0x410CC601) in HardFault_Handler, LR
         // pushed already (no EXC_RETURN there): gdb's frame for the exception.
@@ -124,17 +142,19 @@ int main(int argc, char** argv) {
         f.panic_frame = 0x3a;
         f.panic_words.assign(22, 0);
         print(f, names({{0x42009126, {"motor_step", "/tmp/m5-fault-esp/main/main.c", 10, 0, false}}}));
-    } else if (c == "riscv-panic") {
+    } else if (c == "riscv-panic" || c == "riscv-pseudo") {
         // An ESP32-C3 stopped in xt_unhandled_exception (vectors.S:18's
         // panic_from_exception): its RvExcFrame (rvruntime-frames.h:48-84): a
-        // store access fault (7) at 0x00000000.
+        // store access fault (7) at 0x00000000. Or in panicHandler (vectors.S's
+        // panic_from_isr): the interrupt's number, 7, and mtval what it was.
         f.arch = FaultFacts::kRiscV;
         f.regs = {{"pc", 0x40380a00}, {"mcause", 7}, {"mepc", 0x40380a00}, {"mtval", 0}, {"mtvec", 0x40380001}};
-        f.frames = {"panic_handler", "xt_unhandled_exception", "_panic_handler"};
+        f.pseudo = c == "riscv-pseudo";
+        f.frames = {"panic_handler", f.pseudo ? "panicHandler" : "xt_unhandled_exception", f.pseudo ? "panic_from_isr" : "_panic_handler"};
         f.ips = {0x40380a00, 0x40380b00, 0x40380c00};
         f.panic_frame = 0x3fc8e0a0, f.in_panic = true;
         f.panic_words.assign(36, 0);
-        f.panic_words[0] = 0x42005d6a, f.panic_words[1] = 0x42005d80, f.panic_words[2] = 0x3fc8e200, f.panic_words[32] = 0x1880, f.panic_words[33] = 0x40380001, f.panic_words[34] = 7, f.panic_words[35] = 0;
+        f.panic_words[0] = 0x42005d6a, f.panic_words[1] = 0x42005d80, f.panic_words[2] = 0x3fc8e200, f.panic_words[32] = 0x1880, f.panic_words[33] = 0x40380001, f.panic_words[34] = 7, f.panic_words[35] = f.pseudo ? 0x3c : 0;
         print(f, names({{0x42005d6a, {"motor_step", "/p/main/motor.c", 12, 0, false}}, {0x40380000, {"_vector_table", "", 0, 0, false}}}));
     } else if (c == "riscv-rerun" || c == "riscv-step") {
         // A load access fault (5) at 0x00000000 re-run: the PC is mepc,
