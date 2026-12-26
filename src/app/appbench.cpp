@@ -649,7 +649,7 @@ struct Bench {
                 return u64{1};  // (never told of)
             };
             const double one = static_cast<double>(a.pacer_.fastest_ns()) * 1e-6;
-            Series late_by, first_note, first_frame;
+            Series late_by, late_first, got_by, first_note, first_frame;
             int at_start = 0, later = 0, replaced = 0;
             std::string drops;
             for (size_t n = 0; n < scrolls.size(); ++n) {
@@ -668,7 +668,8 @@ struct Bench {
                     else {
                         if (before) lost = std::max(0, static_cast<int>(std::lround(static_cast<double>(at - before) * 1e-6 / one)) - 1);
                         before = at;
-                        if (f >= 10) late_by.add(static_cast<double>(at - v[f].begun) * 1e-6);
+                        if (f >= 10) late_by.add(static_cast<double>(at - v[f].begun) * 1e-6), got_by.add(static_cast<double>(v[f].got - v[f].begun) * 1e-6);
+                        if (!f) late_first.add(static_cast<double>(at - v[f].begun) * 1e-6);
                     }
                     if (lost > 0) (f < 12 ? at_start : later) += lost;
                     if (lost) drops += " " + std::to_string(n) + ":" + std::to_string(f) + (lost < 0 ? "r" : "x" + std::to_string(lost)), bad = bad || f < 12;
@@ -690,8 +691,8 @@ struct Bench {
                 }
 #endif
             }
-            std::fprintf(stderr, "TRY bits %d scrolls %zu | refreshes missed: first 12 frames %d, later %d | replaced %d | begun to shown p50 %.2f p99 %.2f | first frame p50 %.2f max %.2f | link start p50 %.2f max %.2f | drops (scroll:frame)%s\n",
-                         pace_try(), scrolls.size(), at_start, later, replaced, late_by.pct(0.5), late_by.pct(0.99), first_frame.pct(0.5), first_frame.pct(1.0), first_note.pct(0.5), first_note.pct(1.0), drops.c_str());
+            std::fprintf(stderr, "TRY bits %d scrolls %zu | refreshes missed: first 12 frames %d, later %d | replaced %d | begun to shown p50 %.2f p99 %.2f, first frame's %.2f | wait for an image p50 %.2f p99 %.2f | first frame p50 %.2f max %.2f | link start p50 %.2f max %.2f | drops (scroll:frame)%s\n",
+                         pace_try(), scrolls.size(), at_start, later, replaced, late_by.pct(0.5), late_by.pct(0.99), late_first.pct(0.5), got_by.pct(0.5), got_by.pct(0.99), first_frame.pct(0.5), first_frame.pct(1.0), first_note.pct(0.5), first_note.pct(1.0), drops.c_str());
         }
         const std::vector<double> in_order = gap.v;
         const double median = gap.pct(0.5);

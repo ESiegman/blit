@@ -774,7 +774,7 @@ void App::apply_present_mode() {
         if (pm == "mailbox") mode = Renderer::kMailbox;
     } else {
 #if defined(__APPLE__)
-        if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN)) mode = Renderer::kImmediate;
+        if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN) && !(pace_try() & 16)) mode = Renderer::kImmediate;
 #endif
     }
     if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(mode = Renderer::kVsync);
@@ -3038,7 +3038,7 @@ void App::motion_note() {
 // scrolls, then miss the display's pace now and then (up to a third of them
 // late in some runs). So: three while the view scrolls, two otherwise.
 void App::choose_images() {
-    if (win_ && !opt_.present) gpu_->set_images(animating_ ? 3 : 2);
+    if (win_ && !opt_.present) gpu_->set_images(animating_ && !(pace_try() & 8) ? 3 : 2);
 }
 
 bool App::on_screen() const {

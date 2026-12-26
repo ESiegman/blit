@@ -41,6 +41,10 @@ void FramePacer::refresh(u64 at_ns, u64 period_ns) {
     if (!at_ns || !period_ns) return;
     link_at_ns_ = at_ns;
     link_ns_ = period_ns;
+    // (The first ticks can lie some milliseconds off the refreshes that
+    // frames are shown at: moved to the nearest of those.)
+    if (pace_try() & 32 && last_shown_ns_ && last_shown_ns_ < at_ns + 100'000'000 && at_ns < last_shown_ns_ + 5'000'000'000)
+        link_at_ns_ = static_cast<u64>(static_cast<i64>(last_shown_ns_) + std::llround(static_cast<double>(since(at_ns, last_shown_ns_)) / static_cast<double>(period_ns)) * static_cast<i64>(period_ns));
 }
 
 void FramePacer::motion(Motion m) {
