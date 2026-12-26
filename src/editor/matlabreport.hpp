@@ -107,6 +107,9 @@ struct MatlabStart {
 bool matlab_start_read(std::string_view json, MatlabStart* out);
 // What `matlab -timing` prints: each step's own time (seconds).
 std::vector<MatlabStart::Step> matlab_timing(std::string_view said);
+// The file it is in instead ("Opening timing log /home/you/timing_log.1708 ..":
+// R2026b's writes one into the home folder at every such start; "": it said it itself).
+std::string matlab_timing_log(std::string_view said);
 // What would shorten the start, the most first.
 std::vector<std::string> matlab_start_advice(const MatlabStart& s);
 std::string matlab_start_page(const MatlabStart& s);

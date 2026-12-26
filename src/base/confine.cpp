@@ -124,7 +124,8 @@ bool confine(const std::vector<std::string>& folders, std::string* why) {
 
 }  // namespace
 
-std::vector<std::string> confined_argv([[maybe_unused]] const std::string& blit, const std::vector<std::string>& folders, const std::vector<std::string>& argv) {
+std::vector<std::string> confined_argv([[maybe_unused]] const std::string& blit, const std::vector<std::string>& folders, const std::vector<std::string>& argv,
+                                       [[maybe_unused]] const std::vector<std::string>& temporary) {
     std::vector<std::string> out;
 #if defined(__APPLE__)
     auto quoted = [](const std::string& s) {
@@ -139,6 +140,10 @@ std::vector<std::string> confined_argv([[maybe_unused]] const std::string& blit,
         "(version 1)(allow default)(deny file-write*)(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/ptmx\")"
         " (literal \"/dev/dtracehelper\") (regex #\"^/dev/ttys[0-9]+$\")";
     for (const std::string& f : folders) profile += " (subpath " + quoted(real(f)) + ")";
+    char system[PATH_MAX];
+    if (const size_t n = temporary.empty() ? 0 : ::confstr(_CS_DARWIN_USER_TEMP_DIR, system, sizeof system); n > 0 && n <= sizeof system)
+        for (const std::string& t : temporary)
+            if (!t.empty()) profile += " (prefix " + quoted(real(system) + "/" + t) + ")";
     out = {"/usr/bin/sandbox-exec", "-p", profile + ")"};
 #else
     out = {blit, "--confined"};

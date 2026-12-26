@@ -1,10 +1,16 @@
 // Which test a report's outcome, a command's output or a definition is
 // (src/editor/testmatch.cpp), two build folders and two files of the same
 // names among them; the coverage of one file from two reports.
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
+#include "process.hpp"
 #include "testmatch.hpp"
 #include "tests.hpp"
 
@@ -70,6 +76,82 @@ static std::string lines(const FileCoverage& c) {
     return out + ", " + std::to_string(static_cast<int>(c.percent));
 }
 
+// MATLAB's tests as its runner lists them (R2026b's own names, from
+// testsuite), and a report's outcome of one with parameters.
+static void matlab(const std::string& dir) {
+    const TestRunner* runner = nullptr;
+    for (const TestRunner& r : builtin_test_runners())
+        if (r.name == "MATLAB") runner = &r;
+    if (!runner) return check("a runner for MATLAB's", "none", "one");
+    TestRunner list = *runner;
+    list.run = list.list, list.some.clear();
+    static const struct {
+        const char *file, *text, *tests;
+    } kFiles[] = {
+        {"test_a.m", "% a header comment\nx = 3;\n%% Test 1: Is it 3? (yes)\nassert(x == 3)\n%%\nassert(x == 3)\n%%% not one\n%%not one either?\nassert(true)\n  %% indented Title here\nassert(true)\n%% adds\nassert(true)\n%% adds\nassert(true)\n%% 2nd thing_x \303\251-ok\nassert(true)\n%% for\nif true\n  %% inside a block\n  assert(true)\nend\n%% Copyright only\n% nothing here\n",
+         "test_a.Test1_IsIt3__yes_ test_a.test test_a.indentedTitleHere test_a.adds test_a.adds_1 test_a.test2ndThing_x__ok test_a.testFor test_a.CopyrightOnly"},
+        {"test_b.m", "assert(true)\n",
+         "test_b"},
+        {"test_c.m", "% only\n%% One\nassert(true)\n%% \nassert(true)\n",
+         "test_c.One test_c.test"},
+        {"test_d.m", "\n%% First Section\nx = 1;\n%% second\nassert(true)\n",
+         "test_d.FirstSection test_d.second"},
+        {"test_e.m", "x = 1;\n%%\nassert(true)\n%%\nassert(true)\n",
+         "test_e.test test_e.test_1"},
+        {"test_f.m", "%% single\nassert(true)\n",
+         "test_f.single"},
+        {"test_g.m", "%{\n%% in a comment\n%}\n%%\ttab title\nassert(true)\nfunction y = f(x)\n%% in a function\ny = x;\nend\n",
+         "test_g.tabTitle"},
+        {"test_h.m", "x = 1;\n%% last one\nassert(true)\n",
+         "test_h.lastOne"},
+        {"test_i.m", "%% Section with a very long title that goes on and on well past the sixty-three characters names have\nassert(true)\n%% while\nassert(true)\n%% x+y=z & \"q\" <b>\nassert(true)\n%% \303\274n\303\257 code\nassert(true)\n%% camelCase already Here\nassert(true)\n%% 1\nassert(true)\n%% _under\nassert(true)\n",
+         "test_i.SectionWithAVeryLongTitleThatGoesOnAndOnWellPastTheSixty_threeCharactersNamesHave test_i.testWhile test_i.x_y_z__q__b_ test_i.test_n_Code test_i.camelCaseAlreadyHere test_i.test1 test_i.test_under"},
+        {"test_a.m", "%% a\nassert(true)\n%%\n",
+         "test_a.a test_a.test"},
+        {"test_b.m", "%% a\n%% b\nassert(true)\n%% c\n\n\n",
+         "test_b.a test_b.b test_b.c"},
+        {"test_c.m", "%% \360\237\231\202 face\nassert(true)\n%% x\360\237\231\202\nassert(true)\n%% end\nassert(true)\n%% a\tb  c\nassert(true)\n%% A.b\nassert(true)\n%% test\nassert(true)\n%%\nassert(true)\n%% test\nassert(true)\n",
+         "test_c.test_Face test_c.x_ test_c.testEnd test_c.aBC test_c.A_b test_c.test test_c.test_2 test_c.test_1"},
+        {"test_d.m", "%% only words\n% and more\n",
+         "test_d.onlyWords"},
+        {"test_e.m", "% nothing\n",
+         "test_e"},
+        {"test_g.m", "%% One\r\nassert(true)\r\n%% two x\r\nassert(true)\r\n",
+         "test_g.One test_g.twoX"},
+        {"sidesTest.m", "classdef (SharedTestFixtures = {}) sidesTest < matlab.unittest.TestCase\n    properties (TestParameter)\n        side = {1, 2, 3};\n        kind = struct('small', 1, 'big', 100);\n    end\n    methods (TestClassSetup)\n        function prepare(tc), end\n    end\n    methods (TestMethodSetup)\n        function each(tc), end\n    end\n    methods(Test, ParameterCombination = 'sequential')\n        function area(tc, side)\n            tc.verifyLessThan(side, 2);\n        end\n    end\n    methods (Test)\n        function both(tc, side, kind)\n            tc.verifyGreaterThan(side * kind, 0);\n        end\n        function alone(tc)\n        end\n    end\n    methods (Access = private)\n        function helperTest(tc), end\n    end\n    methods (Test = true)\n        function on(tc), end\n    end\nend\n",
+         "sidesTest.area sidesTest.both sidesTest.alone sidesTest.on"},
+        {"testfun.m", "function tests = testfun\ntests = functiontests(localfunctions);\nend\nfunction testOne(tc)\nverifyEqual(tc, areaof(2), 4);\nend\nfunction testTwo(tc)\nverifyEqual(tc, areaof(3), 8, 'AbsTol', 0.1);\nend\n",
+         "testfun.testOne testfun.testTwo"},
+    };
+    for (const auto& f : kFiles) {
+        std::ofstream(dir + "/" + f.file) << f.text;
+        ProcessSpec spec;
+        spec.argv = {"/bin/sh", "-c", test_runner_command(list, {}, {}, "python3") + " 2>&1"};
+        spec.cwd = dir;
+        std::string out, got;
+        (void)process_run(spec, &out);
+        for (const std::string& t : parse_test_list(out)) got += (got.empty() ? "" : " ") + t;
+        check(std::string("MATLAB: ") + f.text, got, f.tests);
+        std::filesystem::remove(dir + "/" + f.file);
+    }
+    std::vector<TestCase> tests;
+    for (const char* const id : {"sidesTest.area", "sidesTest.areas", "test_a.adds", "test_b"}) {
+        tests.push_back(ctest(dir, id));
+        tests.back().runner = TestCase::kHdl;
+    }
+    const OutcomeNames names(tests);
+    const auto of = [&](const char* classname, const char* name) {
+        TestOutcome o;
+        o.classname = classname, o.name = name;
+        std::string s;
+        for (const size_t i : outcome_tests(tests, names, o)) s += tests[i].id + " ";
+        return s;
+    };
+    check("a test with parameters", of("sidesTest", "area(side=2,kind=a.b)"), "sidesTest.area ");
+    check("a script's section", of("test_a", "adds"), "test_a.adds ");
+    check("a script", of("test_b", "test_b"), "test_b ");
+}
+
 int main() {
     // Two build folders with the same tests, a program of the same test's name in one.
     const std::vector<TestCase> two = {ctest("/w/build", "math"), ctest("/w/build", "math_slow"), ctest("/w/build-asan", "math"), gtest("/w/build", "unit", "Add.Small"),
@@ -120,6 +202,11 @@ int main() {
     merge_coverage(&a, std::move(b));
     check("two reports of one file", lines(a), "1 2 3 5 / 4 7, 66");
 
+    std::string dir = (std::filesystem::temp_directory_path() / "blit-testmatch-XXXXXX").string();
+    if (::mkdtemp(dir.data())) {
+        matlab(dir);
+        std::filesystem::remove_all(dir);
+    }
     if (!failed) std::puts("testmatch_test: ok");
     return failed ? 1 : 0;
 }

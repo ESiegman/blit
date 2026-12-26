@@ -1058,7 +1058,7 @@ if(BLIT_DEV)
   add_test(NAME mlargs COMMAND blit_mlargs_test)
   add_executable(blit_mlcheck_test tests/mlcheck_test.cpp src/editor/mlcheck.cpp src/editor/mlargs.cpp)
   target_link_libraries(blit_mlcheck_test PRIVATE blit_core)
-  add_test(NAME mlcheck COMMAND blit_mlcheck_test)
+  add_test(NAME mlcheck COMMAND blit_mlcheck_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
   # SQL read: its statements, what writes, what may be typed next, an error's place (tests/sqltext_test.cpp).
   add_executable(blit_sqltext_test tests/sqltext_test.cpp src/editor/sqltext.cpp)
@@ -1419,6 +1419,10 @@ if(BLIT_DEV)
   add_executable(blit_matlaboctave_test tests/matlaboctave_test.cpp src/editor/octavesession.cpp src/editor/matlabsession.cpp)
   target_link_libraries(blit_matlaboctave_test PRIVATE blit_core)
   add_test(NAME matlaboctave COMMAND blit_matlaboctave_test)
+  # What the real MATLAB wrote at its prompt, read (tests/matlabsession_test.cpp).
+  add_executable(blit_matlabsession_test tests/matlabsession_test.cpp src/editor/matlabsession.cpp src/editor/matlivehelper.cpp)
+  target_link_libraries(blit_matlabsession_test PRIVATE blit_core)
+  add_test(NAME matlabsession COMMAND blit_matlabsession_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)

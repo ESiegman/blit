@@ -39,8 +39,10 @@ std::string mark(char what, const std::string& name) { return std::string("\x01"
 const std::vector<MatliveEngine>& matlive_engines() {
     static const std::vector<MatliveEngine> kEngines = {
         {.name = "MATLAB", .interrupts = true, .start_ms = 180'000, .grace_ms = 4'000, .args = {"-nodesktop", "-nosplash", "-r"},
-         .own = {".MathWorks", "Library/Application Support/MathWorks", "Library/Logs/MathWorks"}},
-        {.name = "Octave", .octave = true, .start_ms = 30'000, .args = {"-q"}, .own = {}},
+         .own = {".MathWorks", "Library/Application Support/MathWorks", "Library/Logs/MathWorks"},
+         // (What it draws figures with: kept from these, the first plot never ended.)
+         .temporary = {".org.cef.MATLABWindow.helper."}},
+        {.name = "Octave", .octave = true, .start_ms = 30'000, .args = {"-q"}, .own = {}, .temporary = {}},
     };
     return kEngines;
 }
@@ -147,7 +149,7 @@ bool MatliveRunner::start(std::stop_token stop, std::string* why) {
     argv.insert(argv.end(), e.args.begin(), e.args.end());
     if (!e.octave) argv.push_back(first);
     ProcessSpec spec;
-    spec.argv = confined_argv(blit_, folders, argv);
+    spec.argv = confined_argv(blit_, folders, argv, e.temporary);
     spec.cwd = cwd_;
     spec.env = &env;
     spec.in = spec.out = Stdio::kPipe;

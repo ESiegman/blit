@@ -527,23 +527,17 @@ folder = getenv('BLIT_PLOTS');
 if isempty(folder) || exist(folder, 'dir') ~= 7
     return
 end
-% blit_figures('start'), before the run's code: that timer (none where the
-% MATLAB blit keeps running has one going for the run).
+% blit_figures('start'), before the run's code: that timer, once there is a
+% figure (none where the MATLAB blit keeps running has its own for the run).
 if strcmp(mode, 'start')
-    try
-        if isempty(timerfindall('Name', 'blit_live'))
-            start(timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
-                'TimerFcn', @(~, ~) blit_figures('live')));
-        end
-    catch
+    if isempty(timerfindall('Name', 'blit_live')) && isempty(getappdata(groot, 'blit_create'))
+        live_start(@() blit_figures('live'));
+        warning('off', 'MATLAB:timer:deleterunning');  % (said as MATLAB ends by an error, with the timer still going)
     end
     return
 end
 if ~live
-    try
-        delete(timerfindall('Name', 'blit_live'));
-    catch
-    end
+    live_stop();
 end
 w = 800; h = 600; scale = 1;
 try

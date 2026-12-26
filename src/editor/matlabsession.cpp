@@ -97,9 +97,58 @@ size_t prompt_at(std::string_view l, bool octave) {
     return octave && l.starts_with("debug> ") ? 7 : l.starts_with("K>> ") ? 4 : l.starts_with(">> ") ? 3 : 0;
 }
 
+// A line as MATLAB's command window shows it: a backspace takes the
+// character before it. A program's counter that writes over itself, and
+// MATLAB's own marks around what it colours, "[\bWarning: ...]\b " and
+// "{\bError ...}\b ".
+std::string backspaced(std::string_view l) {
+    if (l.ends_with("]\b ") || l.ends_with("}\b ")) l.remove_suffix(1);
+    std::string out;
+    for (const char c : l) {
+        if (c != '\b') {
+            out += c;
+            continue;
+        }
+        while (!out.empty() && (static_cast<u8>(out.back()) & 0xC0) == 0x80) out.pop_back();  // (UTF-8: the whole character)
+        if (!out.empty()) out.pop_back();
+    }
+    return out;
+}
+
+std::string unspaced(std::string s) {
+    std::erase_if(s, [](char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; });
+    return s;
+}
+
+// "Error: File: PATH Line: 2 Column: 8" at the start of `report`, which
+// MATLAB wraps at a space, one of the path's too: how many lines it is (0:
+// it is not that), the path with its white space left out, the line.
+size_t syntax_place(std::string_view report, std::string* path, std::string_view* number) {
+    if (!report.starts_with("Error: File:")) return 0;
+    size_t end = 0;
+    for (size_t lines = 1; lines <= 6 && end < report.size(); ++lines) {
+        end = std::min(report.find('\n', end + (lines > 1)), report.size());
+        const std::string_view all = report.substr(0, end);
+        const size_t l = all.rfind("Line: ");
+        if (l == std::string_view::npos || l < 13 || !all.substr(l).contains("Column:")) continue;
+        *path = all.substr(12, l - 12);
+        *path = unspaced(*path);
+        *number = all.substr(l + 6);
+        return lines;
+    }
+    return 0;
+}
+
 }  // namespace
 
 void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
+    std::string shown;
+    if (l.find('\b') != std::string_view::npos) {
+        const std::string_view all = trim(l);
+        if (all == "]\b" || all == "}\b") return;  // (only the end of a colour)
+        shown = backspaced(l);
+        l = shown;
+    }
     if (!l.empty() && l.front() == '\x01' && l.size() >= 2) {
         const char k = l[1];
         std::string_view rest = trim(l.substr(2));
@@ -162,14 +211,14 @@ std::vector<std::string> matlab_report_links(std::string_view report, const std:
     for (size_t at = 0; at <= report.size();) {
         const size_t nl = std::min(report.find('\n', at), report.size());
         const std::string_view line = report.substr(at, nl - at), words = trim(line);
-        at = nl + 1;
-        out.emplace_back();
+        std::string path;
         std::string_view name, number;
-        bool file = false;
-        if (words.starts_with("Error: File: ")) {
-            const size_t l = words.find(" Line: ");
-            if (l == std::string_view::npos) continue;
-            name = words.substr(13, l - 13), number = words.substr(l + 7), file = true;
+        const size_t lines = syntax_place(report.substr(at), &path, &number);
+        for (size_t k = 1; k < lines; ++k) at = std::min(report.find('\n', at), report.size()) + 1;
+        at = std::min(report.find('\n', at), report.size()) + 1;
+        out.resize(out.size() + std::max<size_t>(lines, 1));
+        if (lines) {
+            // (the place found below)
         } else if (words.starts_with("Error in ") || words.starts_with("Error using ")) {
             const size_t l = words.rfind(" (line ");
             if (l == std::string_view::npos) continue;
@@ -183,8 +232,8 @@ std::vector<std::string> matlab_report_links(std::string_view report, const std:
         const u32 n = static_cast<u32>(std::max(0, std::atoi(std::string(number.substr(0, 9)).c_str())));
         for (size_t k = next; k < places.size(); ++k) {
             const MatlabPlace& p = places[k];
-            if (p.line != n || p.file.empty() || (file ? p.name != name : last_part(p.name) != last_part(name))) continue;
-            out.back() = p.file + ":" + std::to_string(p.line);
+            if (p.line != n || p.file.empty() || (lines ? unspaced(p.name) != path : last_part(p.name) != last_part(name))) continue;
+            std::fill(out.end() - static_cast<std::ptrdiff_t>(std::max<size_t>(lines, 1)), out.end(), p.file + ":" + std::to_string(p.line));
             next = k + 1;
             break;
         }
@@ -487,6 +536,7 @@ if rendered
     done = false;
     try
         f.Position(3:4) = [w h] / scale;
+        drawnow nocallbacks  % (its new size drawn: once an app's figure was printed, getframe waited for that for good)
         frame = getframe(f);
         imwrite(frame.cdata, png);
         done = true;
@@ -516,15 +566,20 @@ try
     end
 catch
 end
-ax = findobj(f, 'Type', 'axes');
+% (Polar and geographic axes and charts, a heatmap or a stacked plot, too: none is of the type axes.)
+ax = findobj(f, '-isa', 'matlab.graphics.axis.AbstractAxes', '-or', '-isa', 'matlab.graphics.chart.Chart');
 if ~isempty(ax)
     of{end + 1} = ax(end);  % (the first made: findobj lists the newest first)
 end
 for i = 1:numel(of)
     if isprop(of{i}, 'String')
         said = of{i}.String;
-    else
+    elseif ~isprop(of{i}, 'Title')
+        continue
+    elseif isobject(of{i}.Title) && isprop(of{i}.Title, 'String')
         said = of{i}.Title.String;
+    else
+        said = of{i}.Title;  % (a chart's own: text)
     end
     if iscell(said)
         said = strjoin(said, ' ');
@@ -535,6 +590,95 @@ for i = 1:numel(of)
     end
 end
 called = sprintf('Figure %d', max([0 double(f.Number)]));  % (an app's has none)
+end
+
+% The figures drawn as the code goes, by `draw`, which a timer calls at the
+% code's drawnow and pause calls. The timer starts with the first figure, and
+% not before MATLAB has drawn one: the first takes it seconds, in which it
+% runs timers, and a figure printed from one of them then never ended, nor
+% did the drawnow it was in (R2026b).
+function live_start(draw)
+live_stop();
+try
+    if ~isempty(getappdata(groot, 'blit_drawn')) && ~isempty(findall(groot, 'Type', 'figure'))
+        live_timer(draw);
+        return
+    end
+    was = [];
+    if isfield(get(groot, 'default'), 'defaultFigureCreateFcn')
+        was = get(groot, 'DefaultFigureCreateFcn');
+    end
+    setappdata(groot, 'blit_create', {was});
+    set(groot, 'DefaultFigureCreateFcn', @(f, e) live_first(f, e, draw));
+catch
+end
+end
+
+% The first figure is being made: one of blit's own drawn, out of sight, and
+% then the timer started.
+function live_first(f, e, draw)
+was = live_unhook();
+f.CreateFcn = was;
+try
+    if isempty(getappdata(groot, 'blit_drawn'))
+        own = figure('Visible', 'off', 'IntegerHandle', 'off', 'HandleVisibility', 'off', 'CreateFcn', '');
+        axes('Parent', own);
+        drawnow
+        delete(own);
+        setappdata(groot, 'blit_drawn', true);
+    end
+    live_timer(draw);
+catch
+end
+if ~isempty(was)
+    hgfeval(was, f, e);  % (the user's own default)
+end
+end
+
+function live_timer(draw)
+start(timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', 'TimerFcn', @(~, ~) live_draw(draw)));
+end
+
+% (It may come as MATLAB is making or clearing a plot, which then warns of a
+% scene that isn't whole: nothing the code did, and the next picture is right.)
+function live_draw(draw)
+[said, id] = lastwarn;
+was = warning('off', 'all');
+draw();
+warning(was);
+lastwarn(said, id);
+end
+
+% (Stopped before it is deleted: MATLAB warns of one deleted as it runs.)
+function live_stop()
+try
+    live_unhook();
+    t = timerfindall('Name', 'blit_live');
+    if ~isempty(t)
+        stop(t);
+        delete(t);
+    end
+catch
+end
+end
+
+% What a new figure calls as the user has it set, put back.
+function was = live_unhook()
+was = '';
+had = getappdata(groot, 'blit_create');
+if isempty(had)
+    return
+end
+rmappdata(groot, 'blit_create');
+now = get(groot, 'DefaultFigureCreateFcn');
+if ~isa(now, 'function_handle') || ~contains(func2str(now), 'live_first(')
+    was = now;  % (set by the code itself since)
+elseif isempty(had{1})
+    set(groot, 'DefaultFigureCreateFcn', 'remove');
+else
+    was = had{1};
+    set(groot, 'DefaultFigureCreateFcn', was);
+end
 end
 )M";
 
@@ -555,8 +699,9 @@ end
 //   functions that shadow MATLAB's, the call stack, figures' new limits,
 //   an export, publish, the parallel pool, a cluster's batch jobs)
 // Each of blit's framed by marks (char(1) and B, X, F or E, and its ID).
-constexpr const char* kBlitSession = R"M(function out = blit_session(varargin)
+constexpr const char* kBlitSession = R"M(function varargout = blit_session(varargin)
 %BLIT_SESSION blit's MATLAB, kept at its prompt for runs and blit's console (written by blit).
+varargout = {};  % (given only where it is asked for: else it would be the workspace's ans)
 out = '';
 s = getappdata(groot, 'blit_session');  % (where clear all does not reach)
 if nargin == 3 && strcmp(varargin{1}, 'start')  % (blit_session('start', FOLDER, OWNER): not a verb's ('done', 0) taken for it)
@@ -590,12 +735,7 @@ switch varargin{1}
         % runs at its drawnow and pause calls: an animation plays there, not
         % only its last frame.)
         if ~isempty(lines{2})
-            try
-                t = timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
-                    'TimerFcn', @(~, ~) live_figures());
-                start(t);
-            catch
-            end
+            live_start(@live_figures);
         end
         % (A statement that ends MATLAB, as a -batch run's exit(STATUS) does:
         % the run ends there with that status, and this MATLAB stays. It ended
@@ -620,8 +760,8 @@ switch varargin{1}
                 fprintf(2, '%s\n', getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
             end
         end
+        live_stop();
         try
-            delete(timerfindall('Name', 'blit_live'));
             figs = findall(groot, 'Type', 'figure');  % (a figure kept open: the next run's picture its own)
             for k = 1:numel(figs)
                 if isappdata(figs(k), 'blit_live')
@@ -656,12 +796,11 @@ switch varargin{1}
         cell_functions(fullfile(s.folder, 'cell'), out);
         % (Its figures drawn into the Plots tab as it goes, as a run's are;
         % not where MATLAB stops at errors that are caught, as the timer's are.)
+        live_stop();
         try
-            delete(timerfindall('Name', 'blit_live'));
             stops = dbstatus('-completenames');
             if ~any(strcmp({stops.cond}, 'caught error'))
-                start(timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
-                    'TimerFcn', @(~, ~) live_eval()));
+                live_start(@live_eval);
             end
         catch
         end
@@ -669,7 +808,7 @@ switch varargin{1}
         status = 0;
         if isa(varargin{2}, 'MException')
             status = 1;
-            said = regexp(varargin{2}.message, '^File: (.+?) Line: (\d+) ', 'tokens', 'once');  % (a file that cannot be read: not in the stack)
+            said = regexp(varargin{2}.message, '^(?:Error: )?File: (.+?)\s+Line: (\d+) ', 'tokens', 'once');  % (a file that cannot be read: not in the stack)
             if ~isempty(said)
                 file = which(said{1});
                 if isempty(file)
@@ -680,12 +819,13 @@ switch varargin{1}
             for at = reshape(varargin{2}.stack, 1, [])
                 fprintf('\001P%s %d %s|%s\n', s.id, at.line, at.name, at.file);
             end
-            fprintf('\001X%s\n%s\n', s.id, getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
+            said = getReport(varargin{2}, 'extended', 'hyperlinks', 'off');
+            if isempty(varargin{2}.stack)
+                said = regexprep(said, '^Error using eval\s*\n', '');  % (blit's eval: at MATLAB's own prompt there is none)
+            end
+            fprintf('\001X%s\n%s\n', s.id, said);
         end
-        try
-            delete(timerfindall('Name', 'blit_live'));
-        catch
-        end
+        live_stop();
         export_figures(s, s.id, s.marks, 'F');
         fprintf('\001E%s %d\n', s.id, status);
     case 'ask'
@@ -761,6 +901,9 @@ switch varargin{1}
         fprintf('%s\n', [text msg]);
         out = false;
 end
+if nargout > 0
+    varargout = {out};
+end
 end
 
 % The names that go on from what is typed: a variable's or a function's (each
@@ -773,7 +916,7 @@ last = parts{end};
 if ~isempty(here.values)
     v = here.values{1};
     for k = 2:numel(parts) - 1
-        if ~(isscalar(v) && (isstruct(v) || isobject(v)))
+        if ~(numel(v) == 1 && (isstruct(v) || isobject(v)))
             return
         end
         v = v.(parts{k});
@@ -788,7 +931,7 @@ if ~isempty(here.values)
 else
     inside = '';
     if isscalar(parts)
-        found = here.names;
+        found = [reshape(here.names, 1, []), builtins()];
     else
         inside = strjoin(strcat('+', parts(1:end - 1)), filesep);
     end
@@ -806,10 +949,49 @@ else
             end
         end
     end
+    if isempty(found) && ~isempty(inside)
+        found = package_names(strjoin(parts(1:end - 1), '.'));
+    end
 end
 found = unique(reshape(found, 1, []));
 found = found(startsWith(found, last) & ~startsWith(found, 'blit_') & cellfun(@isvarname, found));
 found = found(1:min(end, 1000));
+end
+
+% The functions that are MATLAB's own and in no file (plot, sort, zeros): the
+% names its folders' contents and signatures have that MATLAB says are
+% built in, looked for once.
+function names = builtins()
+names = getappdata(groot, 'blit_builtins');
+if ~isempty(names)
+    return
+end
+folders = strsplit(path, pathsep);
+folders = folders(startsWith(folders, fullfile(matlabroot, 'toolbox')));
+words = {};
+for k = 1:numel(folders)
+    for file = {fullfile(folders{k}, 'Contents.m'), fullfile(folders{k}, 'resources', 'functionSignatures.json')}
+        if isfile(file{1})
+            words = [words, unique(regexp(fileread(file{1}), '\<[a-zA-Z]\w*', 'match'))]; %#ok<AGROW>
+        end
+    end
+end
+words = unique(words);
+names = [{'containers'}, words(cellfun(@(w) exist(w, 'builtin') == 5, words))];
+setappdata(groot, 'blit_builtins', names);
+end
+
+% What is in a package that is in no folder (containers.Map).
+function names = package_names(package)
+names = {};
+try
+    p = meta.package.fromName(package);
+    if ~isempty(p)
+        names = [{p.ClassList.Name}, {p.FunctionList.Name}, {p.PackageList.Name}];
+        names = regexprep(names, '^.*\.', '');
+    end
+catch
+end
 end
 
 function ask(s, id, what, args, here)
@@ -901,7 +1083,7 @@ switch what
             for k = 1:min(numel(v), 100)
                 rows{end + 1} = kid(sprintf('{%d}', k), sprintf('%s{%d}', e, k), v{k}); %#ok<AGROW>
             end
-        elseif isobject(v) && isscalar(v)
+        elseif isobject(v) && numel(v) == 1
             p = properties(v);
             for k = 1:numel(p)
                 rows{end + 1} = kid(p{k}, [e '.' p{k}], v.(p{k})); %#ok<AGROW>
@@ -935,11 +1117,15 @@ switch what
         for k = 1:numel(files)
             [~, n] = fileparts(files(k).name);
             mine = fullfile(files(k).folder, files(k).name);
+            % (A package's, a class's and a private one hide none of that name, and no class's method is hidden.)
+            if ~isempty(regexp(mine(numel(root) + 1:end), '[\\/]([+@]|private[\\/])', 'once'))
+                continue
+            end
             w = which('-all', n);
             if numel(w) < 2
                 continue
             end
-            others = w(~startsWith(w, root) & ~strcmp(w, mine));
+            others = w(~startsWith(w, root) & ~strcmp(w, mine) & cellfun(@isempty, regexp(w, '[\\/](@|private[\\/])| is a ', 'once')));
             if ~isempty(others)
                 rows{end + 1} = struct('name', n, 'file', mine, 'shadows', {others(:)'}); %#ok<AGROW>
             end
@@ -1056,23 +1242,20 @@ switch what
             for m = info.Messages(:)'
                 r = struct('text', '', 'severity', '', 'file', '', 'line', 0);
                 r.text = char(m.Text);
-                r.severity = char(m.Severity);
+                r.severity = char(m.Type);
                 try
                     r.file = char(m.File.Path);
-                catch
-                end
-                try
-                    r.line = double(m.StartLine);
+                    of = char(m.File.Text);
+                    r.line = 1 + nnz(of(1:min(end, double(m.StartIndex) - 1)) == newline);
                 catch
                 end
                 msgs{end + 1} = r; %#ok<AGROW>
             end
         catch
         end
-        report = '';
-        try
-            report = char(info.Summary.ReportPath);
-        catch
+        report = fullfile(args{4}, 'html', 'report.mldatx');
+        if ~isfile(report)
+            report = '';
         end
         listed = [dir(fullfile(args{4}, '*.c')); dir(fullfile(args{4}, '*.h'))];
         write_text(answer, jsonencode(struct('folder', args{4}, 'error', failed, 'messages', {msgs}, 'files', {{listed.name}}, 'report', report)));
@@ -1094,12 +1277,20 @@ switch what
         code = code(~contains(rest, [filesep '.']));
         prods = [];
         failed = '';
-        try
-            if ~isempty(code)
-                [~, prods] = matlab.codetools.requiredFilesAndProducts(code(1:min(end, 2000)));
+        code = code(1:min(end, 2000));
+        while ~isempty(code)
+            try
+                [~, prods] = matlab.codetools.requiredFilesAndProducts(code);
+                break
+            catch err
+                % (One it cannot read, a syntax error's: the others' without it.)
+                bad = cellfun(@(c) contains(err.message, [ c ]), code);
+                if ~any(bad)
+                    failed = err.message;
+                    break
+                end
+                code = code(~bad);
             end
-        catch err
-            failed = err.message;
         end
         v = ver;
         here = cell(1, numel(v));
@@ -1613,7 +1804,7 @@ end
 
 function r = kid(name, e, v)
 r = struct('name', name, 'expr', e, 'class', class(v), 'size', size_text(v), 'value', glance(v), ...
-    'kids', (isstruct(v) || iscell(v) || (isobject(v) && isscalar(v))) && ~isempty(v));
+    'kids', (isstruct(v) || iscell(v) || (isobject(v) && numel(v) == 1 && ~isstring(v) && ~isenum(v))) && ~isempty(v));
 end
 
 function t = size_text(v)
@@ -1627,6 +1818,10 @@ try
         g = ['''' v ''''];
     elseif isstring(v) && isscalar(v)
         g = ['"' char(v) '"'];
+    elseif isenum(v)  % (before the numbers: one may be a kind of logical, on and off)
+        if isscalar(v)
+            g = char(string(v));
+        end
     elseif (isnumeric(v) || islogical(v)) && isscalar(v)
         g = num2str(v, 6);
     elseif (isnumeric(v) || islogical(v)) && isvector(v) && numel(v) <= 10 && ~issparse(v)
@@ -1645,7 +1840,8 @@ end
 
 % A value as the MAT-file blit reads can hold it: a string array as a
 % cell of character rows, a table (or timetable) as a struct of its
-% columns, a datetime, duration or categorical as text, another object as
+% columns, a datetime, duration, categorical or enumeration as text, a
+% dictionary (or containers.Map) as its keys and values, another object as
 % its properties; inside structs and cells too.
 function v = plain(v, depth)
 if depth > 4
@@ -1665,8 +1861,15 @@ elseif istable(v)
         t.RowNames = v.Properties.RowNames;
     end
     v = t;
-elseif isa(v, 'datetime') || isa(v, 'duration') || isa(v, 'calendarDuration') || isa(v, 'categorical')
+elseif isa(v, 'datetime') || isa(v, 'duration') || isa(v, 'calendarDuration') || isa(v, 'categorical') || isenum(v)
     v = cellstr(string(v));
+elseif isa(v, 'dictionary') || isa(v, 'containers.Map')
+    t = struct('keys', {{}}, 'values', {{}});
+    if ~isa(v, 'dictionary') || isConfigured(v)
+        t.keys = plain(reshape(keys(v), [], 1), depth + 1);
+        t.values = plain(reshape(values(v), [], 1), depth + 1);
+    end
+    v = t;
 elseif isstruct(v)
     f = fieldnames(v);
     for k = 1:numel(v)
@@ -1910,6 +2113,10 @@ try
         ch = flipud(ax(i).Children(:));
         for k = 1:numel(ch)
             try
+                % (Not a surface's or a picture's: their X and Y are a grid's sides, no points.)
+                if any(strcmp(ch(k).Type, {'surface', 'image', 'contour', 'functionsurface'}))
+                    continue
+                end
                 x = double(ch(k).XData);
                 y = double(ch(k).YData);
             catch
@@ -1940,14 +2147,18 @@ movefile(tmp, png);
 end
 
 % codegen, its report's information kept where it failed too (-reportinfo
-% names a variable of the workspace it is called from: this one's).
+% names a variable, which codegen makes in the base workspace).
 function [info, failed] = codegen_info(cfg, fn, inputs, folder)
 info = [];
 failed = '';
 try
-    codegen('-config', cfg, fn, '-args', inputs, '-d', folder, '-reportinfo', 'info');
+    codegen('-config', cfg, fn, '-args', inputs, '-d', folder, '-reportinfo', 'blit_codegen_info');
 catch err
     failed = err.message;
+end
+if evalin('base', 'exist(''blit_codegen_info'', ''var'')')
+    info = evalin('base', 'blit_codegen_info');
+    evalin('base', 'clear blit_codegen_info');
 end
 end
 
@@ -1966,7 +2177,7 @@ if isnumeric(v)
     end
     return
 end
-if ~(isstruct(v) || isobject(v)) || ~isscalar(v)
+if ~(isstruct(v) || isobject(v)) || numel(v) ~= 1  % (isscalar says no of a dfilt object)
     return
 end
 has = @(n) (isstruct(v) && isfield(v, n)) || (isobject(v) && isprop(v, n));

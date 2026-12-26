@@ -61,6 +61,8 @@ switch k
             pid = getpid();
         else
             pid = feature('getpid');
+            % (One figure drawn before anything is run: MATLAB's first takes seconds, all the time a run has.)
+            try, f = figure; axes('Parent', f); drawnow; delete(f); catch, end
         end
         f = fopen(fullfile(s.folder, 'pid'), 'w');
         fprintf(f, '%d\n', pid);

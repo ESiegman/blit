@@ -55,7 +55,7 @@ static std::string cdata(const std::string& code) { return "<w:r><w:t><![CDATA["
 int main(int argc, char** argv) {
     const std::string image = "<w:customXml w:element=\"image\"><w:customXmlPr><w:attr w:name=\"height\" w:val=\"120\"/><w:attr w:name=\"relationshipId\" w:val=\"rId1\"/></w:customXmlPr></w:customXml>";
     const std::string slider = "<w:customXml w:element=\"livecontrol\"><w:customXmlPr><w:attr w:name=\"context\" w:val=\"{}\"/></w:customXmlPr>" + run("5") + "</w:customXml>";
-    const std::string table = "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+    const std::string table = "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p><w:p><w:r><w:t>of two</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
     const std::string xml =
         kHead + para("title", run("Waves &amp; more")) +
         para("text", run("A ") + run("bold", "<w:b/>") + run(" and ", "") + run("code", "<w:rFonts w:cs=\"monospace\"/>") + run(" with x_1 * 2, ") +
@@ -104,6 +104,21 @@ int main(int argc, char** argv) {
     check("a CDATA's end in the code", mlx_edit_text(mlx_edit_xml(xml, "a = b[c[1]]>2;\n")), "a = b[c[1]]>2;\n");
     check("all of it gone", mlx_edit_xml(xml, ""), kHead + kTail);
     for (const char* bad : {"", "<w:body>", "<w:document><w:body><w:p></w:document>", "<w:body><w:p a=\">", "no xml"}) check("not a document", mlx_edit_text(bad), "");
+
+    // A table of a line a row, as live code has it (MATLAB R2026b opens these, its cells as they were).
+    const auto cell = [](const std::string& runs, const std::string& more = "") { return "<w:tc>" + more + para("text", runs) + "</w:tc>"; };
+    const auto typed = [](const std::string& code) { return "<w:p><w:pPr><w:pStyle w:val=\"code\"/></w:pPr>" + cdata(code) + "</w:p>"; };
+    const std::string rows = "%[text:table]\n%[text] | A | *b* |\n%[text] | --- | --- |\n%[text] | 1 \\| 2 |  |\n%[text:table]\n", look = "<w:tcPr><w:gridSpan w:val=\"1\"/></w:tcPr>";
+    const std::string grid = "<w:tbl><w:tblPr/><w:tr>" + cell(run("A"), look) + cell(run("b", "<w:i/>")) + "</w:tr><w:tr>" + cell(run("1 | 2")) + cell("") + "</w:tr></w:tbl>";
+    const std::string with = kHead + para("text", run("Before")) + grid + para("code", cdata("x = 1;")) + kTail, shown = "%[text] Before\n" + rows + "x = 1;\n";
+    check("a table's rows", mlx_edit_text(with), shown);
+    check("a table left alone", mlx_edit_xml(with, swapped(shown, "Before", "Above")), swapped(with, "Before", "Above"));
+    check("a cell changed", mlx_edit_xml(with, swapped(shown, "| A |", "| **C** |")), swapped(with, run("A"), run("C", "<w:b/>")));
+    check("a row added", mlx_edit_xml(with, swapped(shown, "2 |  |\n", "2 |  |\n%[text] | 3 |\n")), swapped(with, "</w:tr></w:tbl>", "</w:tr><w:tr>" + cell(run("3")) + cell("") + "</w:tr></w:tbl>"));
+    check("a table gone", mlx_edit_xml(with, swapped(shown, rows, "")), swapped(with, grid, ""));
+    check("a table's last line gone", mlx_edit_text(mlx_edit_xml(with, swapped(shown, " |  |\n%[text:table]\n", " |  |\n"))).substr(0, 29), "%[text] Before\n%[text:table]\n");
+    check("a new one", mlx_edit_xml(kHead + kTail, "x = 1;\n" + rows + "y = 2;\n"), kHead + typed("x = 1;") + swapped(grid, look, "") + typed("y = 2;") + kTail);
+    check("a table as live code", mlx_live_of_text(mlx_text_of_script(rows)).substr(0, rows.size()), rows);
 
     // The file: its other parts kept, its outputs only while the code is as it was.
     const std::vector<std::pair<std::string, std::string>> parts = {
