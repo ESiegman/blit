@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "shell.hpp"
+#include "simtools.hpp"
 
 namespace blit {
 
@@ -64,11 +65,14 @@ std::string_view sim_tool(std::string_view cmd) {
         if (words[i] == "--Mdir" && i + 1 < words.size()) mdir = words[i + 1];
         binary |= words[i] == "--binary";
     }
-    for (const std::string& w : words) {
+    for (size_t i = 0; i < words.size(); ++i) {
+        const std::string& w = words[i];
         const std::string_view b = base_of(w);
-        if (b == "iverilog" || b == "vvp") return "Icarus";
+        // (`vcs import`, `vcs pull`: vcstool, which looks after repositories.)
+        const bool vcstool = b == "vcs" && i + 1 < words.size() && !words[i + 1].empty() && std::ranges::all_of(words[i + 1], [](char c) { return (c >= 'a' && c <= 'z') || c == '-'; }) && words[i + 1][0] != '-';
+        for (const SimProgram& p : kSimPrograms)
+            if (p.simulates && p.name == b && !vcstool) return p.shown;
         if (b == "sby") return "SymbiYosys";
-        if (b == "xsim" || b == "xelab" || b == "xvlog") return "xsim";
         // (VHDL's: GHDL running a design, -r or --elab-run; nvc's -r.)
         if (b == "ghdl" && std::ranges::any_of(words, [](const std::string& x) { return x == "-r" || x == "--elab-run" || x == "run" || x == "elab-run"; })) return "GHDL";
         if (b == "nvc" && std::ranges::any_of(words, [](const std::string& x) { return x == "-r" || x == "--run"; })) return "nvc";
@@ -131,18 +135,24 @@ std::vector<std::string> sim_dumpfiles(std::string_view text) {
     return out;
 }
 
-std::string sim_choose(const std::vector<SimDump>& found, const std::vector<std::string>& said, const std::vector<std::string>& named) {
+std::string sim_choose(const std::vector<SimDump>& found, const std::vector<std::string>& said, const std::vector<std::string>& named, const std::vector<SimDump>& outside) {
     auto match = [](const std::string& path, std::string_view name) {
         while (name.starts_with("./")) name.remove_prefix(2);
         return path == name || (path.size() > name.size() && path.ends_with(name) && path[path.size() - name.size() - 1] == '/') ||
                (name.starts_with('/') && name.ends_with("/" + path));
     };
-    for (const std::string& s : said)
+    for (const std::string& s : said) {
+        for (const SimDump& o : outside)
+            if (o.path == s) return s;
         for (const SimDump& f : found)
             if (match(f.path, s)) return f.path;
-    for (const SimDump& f : found)
-        for (const std::string& n : named)
-            if (match(f.path, n)) return f.path;
+    }
+    // (Of those the command names, the newest.)
+    const SimDump* best = nullptr;
+    for (const std::vector<SimDump>* const all : {&found, &outside})
+        for (const SimDump& f : *all)
+            if ((!best || f.when > best->when) && std::ranges::any_of(named, [&](const std::string& n) { return match(f.path, n); })) best = &f;
+    if (best) return best->path;
     return found.empty() ? std::string() : found.front().path;
 }
 
@@ -169,6 +179,26 @@ std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool 
     out.reserve(found.size());
     for (auto& f : found) out.push_back(std::move(f.second));
     return out;
+}
+
+std::vector<SimDump> sim_named_here(const std::string& dir, i64 since, const std::vector<std::string>& names, const std::vector<SimDump>& found) {
+    std::vector<SimDump> out;
+    for (const std::string& n : names) {
+        struct stat st{};
+        if (::stat((n.starts_with('/') ? n : dir + "/" + n).c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_mtime < since) continue;
+        const bool had = std::ranges::any_of(found, [&](const SimDump& f) {
+            struct stat fs{};
+            return base_of(f.path) == base_of(n) && ::stat((dir + "/" + f.path).c_str(), &fs) == 0 && fs.st_dev == st.st_dev && fs.st_ino == st.st_ino;
+        });
+        if (!had) out.push_back({n, static_cast<i64>(st.st_mtime)});
+    }
+    return out;
+}
+
+std::string sim_named_command(const std::vector<std::string>& names) {
+    std::string which;
+    for (const std::string& n : names) which += " " + sh_quote(n);
+    return "date +%s; for f in" + which + "; do [ -f \"$f\" ] && { stat -c '%Y %n' \"$f\" 2>/dev/null || stat -f '%m %N' \"$f\"; }; done 2>/dev/null; true";
 }
 
 std::string sim_find_command(i64 ago) { return files_written_command(ago, {"*.vcd", "*.fst", "*.VCD", "*.FST"}); }

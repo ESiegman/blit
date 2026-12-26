@@ -223,6 +223,7 @@ bool decode_wave(In& in, bool first, Wave* into, std::string* why) {  // (first:
     if (!in.ok) return *why = "the waves blit's agent sent are cut short or damaged", false;
     // (Every number that names another thing names one that is there.)
     const size_t ns = w.scopes.size(), nv = w.vars.size(), nl = w.lanes.size();
+    if (w.unit_mult == 0) return *why = "the waves blit's agent sent are damaged", false;  // (times are divided by it)
     if (ns == 0) return *why = "the waves blit's agent sent have no root scope", false;
     for (const WaveScope& s : w.scopes) {
         if (s.parent >= ns) return *why = "the waves blit's agent sent are damaged", false;
@@ -231,8 +232,9 @@ bool decode_wave(In& in, bool first, Wave* into, std::string* why) {  // (first:
         for (const u32 k : s.vars)
             if (k >= nv) return *why = "the waves blit's agent sent are damaged", false;
     }
+    // (A variable of another width than its lane's is an alias declared so in the dump, which its reader notes and keeps.)
     for (const WaveVar& v : w.vars)
-        if (v.scope >= ns || v.lane >= nl || v.names > w.names.size() || v.src > w.sources.size() || (w.lanes[v.lane].kind() == LaneKind::kBits && w.lanes[v.lane].width() != std::max<u32>(v.width, 1)))
+        if (v.scope >= ns || v.lane >= nl || v.names > w.names.size() || v.src > w.sources.size())
             return *why = "the waves blit's agent sent are damaged", false;
     into->scopes = std::move(w.scopes);
     into->vars = std::move(w.vars);

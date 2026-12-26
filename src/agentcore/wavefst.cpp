@@ -416,6 +416,7 @@ struct Fst {
                 next_names = it == tables.end() ? 0 : it->second;
                 return;
             }
+            if (name.find(' ') == std::string::npos) return;  // (damaged: "NAME COUNT ..." is what libfst takes it to be, without looking)
             fstETab* et = fstUtilityExtractEnumTableFromString(name.c_str());
             if (!et) return;
             std::vector<std::pair<u64, std::string>> values;

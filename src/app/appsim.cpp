@@ -11,7 +11,6 @@
 // shown in the sources' gutters as a test run's with coverage is.
 #include <SDL3/SDL.h>
 #include <memory>
-#include <sys/stat.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -28,6 +27,7 @@
 #include "hdlindex.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "tests.hpp"
 #include "threadstart.hpp"
@@ -72,14 +72,14 @@ bool is_coverage(std::string_view name) {
 
 // The coverage a run wrote, read (a worker's call): its newest coverage
 // file, a .dat made an lcov tracefile by verilator_coverage there.
-std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std::string* from) {
+std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std::string* from, std::stop_token stop) {
     const i64 ago = std::max<i64>(0, wall_now() - l.started);
     std::string host, there;
     const bool remote = split_remote(l.dir, &host, &there);
     std::vector<SimDump> found;
     if (remote) {
         std::string out;
-        if (fs_run(l.dir, files_written_command(ago, {"*cov*.dat", "*cov*.info"}), &out, 20'000)) found = sim_find_read(out, ago);
+        if (fs_run(l.dir, files_written_command(ago, {"*cov*.dat", "*cov*.info"}), &out, 20'000, stop)) found = sim_find_read(out, ago);
     } else {
         found = files_written_here(l.dir, l.started - 2, is_coverage);
     }
@@ -87,8 +87,8 @@ std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std
     const std::string& f = found.front().path;
     std::string text;
     if (f.ends_with(".dat")) {
-        if (!fs_run(l.dir, "verilator_coverage --write-info /dev/stdout " + sh_quote(f), &text, 30'000) || text.find("SF:") == std::string::npos) return {};
-    } else if (!fs_read(l.dir + "/" + f, &text, 64u << 20)) {
+        if (!fs_run(l.dir, "verilator_coverage --write-info /dev/stdout " + sh_quote(f), &text, 30'000, stop) || text.find("SF:") == std::string::npos) return {};
+    } else if (std::string why; !fs_read_whole(l.dir + "/" + f, &text, &why, 64u << 20, stop)) {
         return {};
     }
     std::vector<std::pair<std::string, FileCoverage>> out = parse_lcov(text, remote ? there : l.dir);
@@ -103,7 +103,7 @@ std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std
 
 // What a look comes to: the dump's whole path, or "" (a worker's call:
 // files read, here or there).
-std::string look_for(const Seek& l) {
+std::string look_for(const Seek& l, std::stop_token stop) {
     // (How long ago the run started, as of now: the look may come well after
     // the run ended, on a busy machine.)
     const i64 ago = l.started < 0 ? -1 : std::max<i64>(0, wall_now() - l.started);
@@ -113,32 +113,30 @@ std::string look_for(const Seek& l) {
     std::vector<SimDump> found;
     if (remote) {
         std::string out;
-        if (!fs_run(l.dir, sim_find_command(ago), &out, 20'000)) return {};
+        if (!fs_run(l.dir, sim_find_command(ago), &out, 20'000, stop)) return {};
         found = sim_find_read(out, ago);
     } else {
         found = sim_find_here(l.dir, l.started >= 0 ? l.started - 2 : 0);
     }
     std::vector<std::string> named = l.named;
     for (const std::string& s : l.sources) {
-        std::string text;
-        if (fs_read(s.starts_with('/') ? prefix + s : l.dir + "/" + s, &text, 4u << 20))
+        std::string text, why;
+        if (fs_read_whole(s.starts_with('/') ? prefix + s : l.dir + "/" + s, &text, &why, 4u << 20, stop))
             for (std::string& n : sim_dumpfiles(text)) named.push_back(std::move(n));
     }
-    // (A dump named outside the folder, or in a hidden one of it, by its
-    // whole path: here, if it was written during the run.)
-    const auto written = [&](const std::vector<std::string>& paths) -> std::string {
-        for (const std::string& s : paths) {
-            struct stat st{};
-            if (!remote && s.starts_with('/') && ::stat(s.c_str(), &st) == 0 && (l.started < 0 || st.st_mtime >= l.started - 2)) return s;
-        }
-        return {};
-    };
-    if (l.said.empty())
-        if (std::string p = written(l.named); !p.empty()) return p;
-    const std::string chosen = sim_choose(found, l.said, named);
-    if (!chosen.empty()) return l.dir + "/" + chosen;
-    if (std::string p = written(l.said); !p.empty()) return p;
-    return written(l.named);
+    // (Those named by a path out of the folder, or into a hidden one of it: files too, if they were written during the run.)
+    std::vector<std::string> names = l.said;
+    names.insert(names.end(), named.begin(), named.end());
+    std::vector<SimDump> outside;
+    if (!names.empty() && remote) {
+        std::string out;
+        if (fs_run(l.dir, sim_named_command(names), &out, 20'000, stop)) outside = sim_find_read(out, ago);
+    } else if (!names.empty()) {
+        outside = sim_named_here(l.dir, l.started >= 0 ? l.started - 2 : 0, names, found);
+    }
+    const std::string chosen = sim_choose(found, l.said, named, outside);
+    if (chosen.empty()) return {};
+    return chosen.starts_with('/') ? prefix + chosen : full_path(l.dir + "/" + chosen);
 }
 
 }  // namespace
@@ -154,6 +152,7 @@ struct SimFeature::SimUi {
     // run again as an HDL source is saved, its waves kept first to compare.
     bool on_save = false;
     std::string last_dir, last_cmd;
+    std::string last_folder;  // (the folder open then: a save in another project's is not of this run)
     std::function<void()> again;  // (the last run was a feature's own: this runs it again)
     u32 reruns = 0;
     std::vector<std::pair<u64, Seek>> ended;  // runs ended, by their terminals, their output still to be read
@@ -171,8 +170,8 @@ struct SimFeature::SimUi {
                     seeks.pop_front();
                     busy = true;
                 }
-                Found f{look_for(l), l.chord, l.dir, {}, {}, l.text};
-                if (!l.chord) f.coverage = coverage_of(l, &f.cov_from);
+                Found f{look_for(l, st), l.chord, l.dir, {}, {}, l.text};
+                if (!l.chord) f.coverage = coverage_of(l, &f.cov_from, st);
                 {
                     std::lock_guard lock(mu);
                     found.push_back(std::move(f));
@@ -195,6 +194,9 @@ struct SimFeature::SimUi {
     }
 };
 
+// The project's folder open now ("" with none).
+std::string SimFeature::folder_now() const { return workspace_.open_folder() ? workspace_.build_root() : std::string(); }
+
 // A run of a task has ended (build_ended): a simulation's dump looked for,
 // once what its terminal says can be read (sim_sync: its terminal is
 // being looked at now).
@@ -205,6 +207,7 @@ void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd,
     sim_named(cmd, &l.named, &l.sources);
     l.started = started;
     simui_->last_dir = dir, simui_->last_cmd = again ? std::string() : cmd, simui_->again = std::move(again);
+    simui_->last_folder = folder_now();
     simui_->ended.emplace_back(term, std::move(l));
     wake();
 }
@@ -213,6 +216,7 @@ void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd,
 void SimFeature::again_by(std::function<void()> again, const std::string& waves) {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     simui_->again = std::move(again);
+    simui_->last_folder = folder_now();
     simui_->last = waves;
 }
 
@@ -283,6 +287,11 @@ void SimFeature::saved(const std::string& path) {
     if (!simui_ || !simui_->on_save || (simui_->last_cmd.empty() && !simui_->again)) return;
     if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || vhdl_source_name(path) || hdl_frontend_of(path))) return;  // (or one that Verilog is made from)
     SimUi& u = *simui_;
+    // (Another project's source, its folder opened since the run: nothing of this run's.)
+    if (folder_now() != u.last_folder) {
+        const std::string file = full_path(path);
+        if (!path_within(file, u.last_folder.empty() ? u.last_dir : u.last_folder)) return;
+    }
     for (WaveView* v : hdl_tools_.wave_views(false))
         if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
     ++u.reruns;
