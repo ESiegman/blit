@@ -203,12 +203,11 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
                         any = true;
                     };
                     // (Many changes in a column: their lowest and highest from the
-                    // lane's pyramid; a float's, some thousand of them looked at.)
+                    // lane's pyramid; with none, each looked at.)
                     if (double a, b; range && col.c.count > 1) {
                         if (range->span(of, col.c.first, col.c.first + col.c.count - 1, &a, &b)) take(a), take(b);
                     } else {
-                        const u64 step = col.c.count > 1024 ? col.c.count / 1024 : 1;
-                        for (u64 i = col.c.first; i + 1 < col.c.first + col.c.count; i += step)
+                        for (u64 i = col.c.first; i + 1 < col.c.first + col.c.count; ++i)
                             if (double x; wave_number(of, i, fmt, &x)) take(x);
                     }
                     have = wave_number(of, col.c.first + col.c.count - 1, fmt, &cur);

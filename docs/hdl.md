@@ -419,7 +419,8 @@ runs as that configuration says.
 **Rerun the simulation on each save** (`\ h u s`, again
 to turn it off) does the last simulation run again (a testbench's, a
 configuration's with its test and seed, or a task's that simulates) whenever
-a Verilog or VHDL source (or one that Verilog is made from) is saved. Just before,
+a Verilog or VHDL source (or one that Verilog is made from) is saved, but for
+one of another project, once its folder is opened. Just before,
 the run on show in its wave tab is kept to compare with (as **Waves:
 keep this run to compare** keeps it), so as the new dump is read in the
 same tab, with its view, cursor and markers, each signal that changed is
@@ -1482,8 +1483,8 @@ closed; a run of it again leaves the last run on show until then.
 
 #### Simulation runs
 
-As a task's run of Verilator, Icarus, SymbiYosys or
-xsim ends (or one of kind `simulation`, see [The folder's own
+As a task's run of Verilator, Icarus, SymbiYosys, xsim, Questa, VCS,
+Xcelium, GHDL or nvc ends (or one of kind `simulation`, see [The folder's own
 tasks](build-and-test.md#the-folders-own-tasks)), the dump it wrote opens in a wave tab
 beside the run's terminal, the keyboard staying where it was, or, open
 already, is read again. Which dump, best first: the one its output names
@@ -1493,6 +1494,7 @@ trace: X`); one its command names (a word ending `.vcd` or `.fst`, as
 `+dumpfile=x.vcd` or `'-DDUMP="x.vcd"'`, or `$dumpfile("x.vcd")` in a
 Verilog or SystemVerilog source it names); else the newest `.vcd` or
 `.fst` under the folder it ran in (six folders deep, not hidden ones).
+A name may be a path out of that folder (`../waves/tb.vcd`).
 Each only if it was written during the run: a run that wrote none opens
 nothing. On another machine the folder is looked through there.
 

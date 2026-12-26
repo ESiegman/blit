@@ -85,6 +85,7 @@ namespace {
 
 constexpr size_t kTileBudget = 128ull << 20;   // the tiles kept on the GPU, at most (the least lately drawn let go first)
 constexpr double kMostZoom = 1.0 / 64;         // time a device pixel, at the closest: 64 pixels a unit
+constexpr u64 kMostView = 64ull << 20;         // a kept view's file, at most (some hundred thousand rows)
 constexpr size_t kUndo = 100;                  // changes to the rows that u can undo
 constexpr u32 kRulerRows = 2, kBottomRows = 1;
 constexpr u32 kNamesLeast = 8;  // cells of the names column, at the narrowest
@@ -240,6 +241,27 @@ std::span<const WaveTabs::Command> WaveTabs::commands() {
     return all;
 }
 
+// Why another machine's dump could not be had: said on the load's thread, read on the UI's.
+class FetchError {
+public:
+    void set(const std::string& why) {
+        std::lock_guard l(mu_);
+        why_ = why;
+    }
+    std::string get() const {
+        std::lock_guard l(mu_);
+        return why_;
+    }
+    bool empty() const {
+        std::lock_guard l(mu_);
+        return why_.empty();
+    }
+
+private:
+    mutable std::mutex mu_;
+    std::string why_;
+};
+
 // A dump's tab.
 struct WaveView {
     u64 doc = 0;
@@ -247,7 +269,7 @@ struct WaveView {
     Renderer* gpu = nullptr;
     std::shared_ptr<Wave> wave = std::make_shared<Wave>();
     std::unique_ptr<WaveLoad> load;
-    std::shared_ptr<std::string> fetch_error = std::make_shared<std::string>();  // (another machine's dump: why it could not be had)
+    std::shared_ptr<FetchError> fetch_error = std::make_shared<FetchError>();  // (another machine's dump: why it could not be had)
     std::stop_source fetch_stop;
     std::string open_error;  // (it could not be opened at all)
     // How far it is read (as last seen: the load has the wave's lock now and then).
@@ -274,7 +296,7 @@ struct WaveView {
     struct Again {
         std::shared_ptr<Wave> wave;
         std::unique_ptr<WaveLoad> load;
-        std::shared_ptr<std::string> fetch_error = std::make_shared<std::string>();
+        std::shared_ptr<FetchError> fetch_error = std::make_shared<FetchError>();
         std::stop_source fetch_stop;
         ~Again() {
             fetch_stop.request_stop();
@@ -287,6 +309,9 @@ struct WaveView {
     // The kept view: asked for, and come (found or not).
     bool view_come = false;
     std::string view_text;
+    bool view_unread = false;  // (there is one that could not be read: left as it is)
+    bool view_filed = true;    // (view_text is the file's, or rows that began as the file's: not only this tab's own, kept over a reading again)
+    bool rows_kept = false;    // the rows are a kept view's, in the radixes it gives them
     bool started = false;  // the rows made (from the kept view, or the dump's scopes)
     u32 dropped = 0;       // (rows of the kept view the dump has no signal for)
     // The rows.
@@ -435,6 +460,7 @@ struct WaveView {
     std::vector<std::pair<TextPlace, std::string>> flags;
     u32 fail_row = 0;  // (1: they have a row of their own under the ruler, as laid out)
     std::string written;   // the view as last kept
+    u64 kept_key = 0;      // (what it was made from then: keep_view)
     u64 gen = 1;           // counts up with every change to what is shown
     // As laid out: the tab, its cells, and where the traces and rows are.
     int x = 0, y = 0, w = 0, h = 0, pad_x = 0, pad_y = 0;
@@ -563,6 +589,7 @@ struct WaveTabs::Impl {
         std::string text;
         bool stamp = false;
         i64 when = 0;
+        std::string unread;  // (why a view that is there could not be read)
     };
     std::mutex mu;
     std::condition_variable_any cv;
@@ -610,7 +637,11 @@ struct WaveTabs::Impl {
             } else if (op.stamp) {
                 r.when = fs_remote_stamp(op.path);
             } else {
-                if (!fs_read(op.path, &r.text, 1 << 20) && !op.before.empty()) fs_read(op.before, &r.text, 1 << 20);
+                std::string why;
+                if (!fs_read_whole(op.path, &r.text, &why, kMostView, st)) {
+                    if (!why.starts_with("there is no such file")) r.unread = why;
+                    else if (!op.before.empty()) (void)fs_read_whole(op.before, &r.text, &why, kMostView, st);
+                }
             }
             {
                 std::lock_guard l(mu);
@@ -705,7 +736,7 @@ namespace {
 // progress on the bottom row, where a click stops it); from an agent too
 // old to read it, the dump itself. Up to fetch_most bytes of either cross,
 // and the dump takes no more than `most` bytes of memory, as one here does.
-WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<std::string> said) {
+WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<FetchError> said) {
     return [path, most, fetch_most, clicked, said](std::stop_token stop, std::string* bytes, std::string* why) {
         std::stop_source either;  // (the load's end, or a click on the bottom row)
         const auto end = [&] { either.request_stop(); };  // (one type for both: deduced apart, two lambdas differ)
@@ -713,12 +744,12 @@ WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, s
         const std::string too_big = "waves larger than " + std::to_string(fetch_most >> 20) + " MB on another machine are not shown (wave.remote_fetch_mb)";
         const int there = fs_remote_wave(path, most, fetch_most, bytes, why, either.get_token());
         if (there == 0) return true;
-        if (there == 3) return *why = *said = too_big, false;
-        if (there == 2) return *said = *why, false;
+        if (there == 3) return said->set(*why = too_big), false;
+        if (there == 2) return said->set(*why), false;
         std::string err;
         if (fs_read_range(path, 0, ~0ull, fetch_most, bytes, &err, either.get_token())) return true;
         *why = err.starts_with("the file is too big") ? too_big : err;
-        *said = *why;
+        said->set(*why);
         return false;
     };
 }
@@ -727,7 +758,7 @@ WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, s
 // open, its header here first and then the lanes as they are wanted (those
 // on show first: WaveLoad::want), followed there as it grows; from an older
 // agent, all of it at once, as remote_dump has it.
-WaveSource remote_source(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<std::string> said) {
+WaveSource remote_source(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<FetchError> said) {
     struct Open {
         std::shared_ptr<Remote> r;
         u32 wave = 0;
@@ -738,10 +769,10 @@ WaveSource remote_source(const std::string& path, u64 most, u64 fetch_most, std:
     s.open = [o, path, most, fetch_most, clicked, said](std::stop_token stop, std::string* bytes, bool* whole, std::string* why) {
         std::string there;
         for (int waited = 0; !o->r && waited < 30000 && !stop.stop_requested(); waited += 200) o->r = remote_for(path, &there, 200);
-        if (!o->r) return *why = *said = remote_error(path), false;
+        if (!o->r) return said->set(*why = remote_error(path)), false;
         const int got = o->r->wave_open(there, most, &o->wave, bytes, why);
         if (got == 0) return o->open = true;
-        if (got == 2) return *said = *why, false;
+        if (got == 2) return said->set(*why), false;
         *whole = true;
         return remote_dump(path, most, fetch_most, clicked, said)(stop, bytes, why);
     };
@@ -858,7 +889,7 @@ WaveLoad::Fetch capture_dump(const std::string& path, u64 fetch_most, bool sr) {
 // reads it so), a VCD here from the file, followed as it is written while
 // the tab is open (`follow`). Null, and why, if it cannot be opened.
 std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr<Wave>& into, u64 most, u64 fetch_most, std::stop_token fetch_stop,
-                                  std::shared_ptr<std::string> fetch_error, WaveLoad::Follow follow, std::string* why) {
+                                  std::shared_ptr<FetchError> fetch_error, WaveLoad::Follow follow, std::string* why) {
     if (ext_is(full, ".wdb")) {
         *why = "a WDB is Vivado's own format, which nothing outside Vivado reads: have xsim write a VCD (open_vcd waves.vcd; log_vcd /*), as blit's own xsim runs do";
         return nullptr;
@@ -997,7 +1028,7 @@ void names_now(WaveView& v, WaveTabs::Host& host) {
     std::shared_lock lock(v.wave->mu, std::try_to_lock);
     if (!lock.owns_lock()) return;
     v.names_due = false;
-    if (!source_name(v, *v.wave, host, false)) return;
+    if (!source_name(v, *v.wave, host, v.rows_kept)) return;
     v.rows = wave_rows(v.items, *v.wave);
     ++v.gen;
 }
@@ -1014,6 +1045,7 @@ void start(WaveView& v, WaveTabs::Host& host) {
     if (w.done && w.vars.empty() && !w.error.empty()) return;  // (nothing in it to show: the bottom row says why)
     WaveSaved saved;
     const bool kept = !v.view_text.empty() && wave_view_parse(w, v.view_text, &saved, &v.dropped) && (!saved.items.empty() || v.dropped == 0);
+    v.rows_kept = kept && v.view_filed;
     if (kept) {
         v.items = std::move(saved.items);
         v.enums = std::move(saved.enums);
@@ -1818,6 +1850,7 @@ void put_in_place(WaveView& v) {
         same = v.started && same_signals(*v.wave, *a->wave);
     }
     if (!same) v.undo.clear();
+    if (v.started) v.view_filed = v.rows_kept;
     std::swap(v.fetch_stop, a->fetch_stop);  // (the last reading's fetch, if it is still going, stopped with `a`)
     v.wave = std::move(a->wave);
     v.load = std::move(a->load);
@@ -1914,6 +1947,8 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
             } else {
                 v.view_text = std::move(r.text);
                 v.view_come = true;
+                v.view_unread = !r.unread.empty();
+                if (v.view_unread) m.host.notify("The view kept of " + leaf_of(v.path) + " could not be read (" + r.unread + "): it is left as it is, and changes to the rows are not kept", 1);
             }
             ++v.gen;
         }
@@ -1933,7 +1968,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
                     ready = n.header && n.error.empty() && !n.writing;
                     failed = l.finished() && !ready;
                     writing = n.writing;
-                    why = !v.again->fetch_error->empty() ? *v.again->fetch_error : n.error;
+                    why = !v.again->fetch_error->empty() ? v.again->fetch_error->get() : n.error;
                 }
             }
             if (ready || (failed && !v.started)) {
@@ -2130,7 +2165,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
             const u32 bottom = rows - 1;
             const u32 vc = edge + v.name_cols + 1;
             u32 c = put(v.box, font, bottom, edge, leaf_of(v.path), ink::kStrong);
-            std::string err = !v.open_error.empty() ? v.open_error : !v.fetch_error->empty() ? *v.fetch_error : v.now.error;
+            std::string err = !v.open_error.empty() ? v.open_error : !v.fetch_error->empty() ? v.fetch_error->get() : v.now.error;
             const u32 room = cols > c + 3 + edge ? cols - c - 3 - edge : 1;
             if (v.now.writing && v.open_error.empty() && v.fetch_error->empty()) {
                 c = put(v.box, font, bottom, c + 3, fit_text("Still being written: shown once its writer closes it", room), ink::kMuted);
@@ -2351,13 +2386,13 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const bool progressed_done = v.now.done;
     std::shared_lock pyramid_lock(v.wave->mu, std::defer_lock);  // (the plots' pyramids carried on: if the load has the lock, next time)
     std::vector<u32> lanes_on_show;  // (another machine's dump: the lanes on show, had first)
-    // (A plot's pyramid, carried on to the lane's changes now: not for a float's bits.)
+    // (A plot's pyramid, carried on to the lane's changes now.)
     auto pyramid = [&](u32 lane, const WaveFormat& f) -> std::shared_ptr<const WaveRange> {
-        if (f.radix == WaveRadix::kFloat) return nullptr;
+        const bool real = f.radix == WaveRadix::kFloat;
         const bool sign = f.radix == WaveRadix::kSigned || (f.radix == WaveRadix::kFixed && f.sign);
         const u8 frac = f.radix == WaveRadix::kFixed ? f.frac : 0;
-        std::shared_ptr<const WaveRange>& py = v.pyramids[mix(mix(lane, sign ? 1 : 2), frac)];
-        if (!py) py = std::make_shared<const WaveRange>(sign, frac);
+        std::shared_ptr<const WaveRange>& py = v.pyramids[mix(mix(lane, real ? 3 : sign ? 1 : 2), frac)];
+        if (!py) py = std::make_shared<const WaveRange>(sign, frac, real);
         if (pyramid_lock.owns_lock() || pyramid_lock.try_lock())
             if (py->size() < wv.lanes[lane].size()) py = py->extended(py, wv.lanes[lane]);
         return py;
@@ -2486,25 +2521,33 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
         const double a = std::round(v.x_of(static_cast<double>(std::min(v.cursor, v.range_from)))), b = std::round(v.x_of(static_cast<double>(std::max(v.cursor, v.range_from))));
         picture(dot_of(gpu, dots, theme.sel), a, v.ry0, std::max(a + lw, b), v.ty1, all, 0.35f);
     }
+    // (A line down the traces at a time: one out of view, or where the last
+    // one is, takes no picture; nor do any the last few, the markers' and the
+    // cursor's.)
+    double last_px = -1;
+    const auto in_view = [&](double px) { return px + lw > v.tx0 && px < v.tx1; };
+    const auto line_at = [&](u32 ink, u64 t, float opacity) {
+        const double px = std::round(v.x_of(static_cast<double>(t)));
+        if (!in_view(px) || px == last_px || fd.picture_count + 32 > std::size(fd.pictures)) return;
+        picture(ink, last_px = px, v.ry0 + ch, px + lw, v.ty1, all, opacity);
+    };
     if (v.now.done) {  // (an ILA capture's windows, then its triggers)
         const u32 win = dot_of(gpu, dots, theme.palette[kInkMuted]), trig = dot_of(gpu, dots, theme.palette[kTriggerInk.ink]);
-        for (const u64 t : wv.windows) {
-            const double px = std::round(v.x_of(static_cast<double>(t)));
-            picture(win, px, v.ry0 + ch, px + lw, v.ty1, all, 0.6f);
-        }
-        for (const u64 t : wv.triggers) {
-            const double px = std::round(v.x_of(static_cast<double>(t)));
-            picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all);
-        }
+        for (const u64 t : wv.windows) line_at(win, t, 0.6f);
+        last_px = -1;
+        for (const u64 t : wv.triggers) line_at(trig, t, 1);
     }
     if (v.now.done || v.now.settled) {  // (the assertions' failures: a dump read to its end, or as far as it has been written)
         const u32 trig = dot_of(gpu, dots, theme.palette[kTriggerInk.ink]);
+        last_px = -1;
         for (const auto& [tp, name] : v.flags) {
             u64 t = 0;
             if (!wv.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) continue;
             const double px = std::round(v.x_of(static_cast<double>(t)));
+            if (!in_view(px) || px == last_px || fd.picture_count + 32 > std::size(fd.pictures)) continue;
+            last_px = px;
             picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all, 0.7f);
-            if (v.fail_row && px >= v.tx0 && px < v.tx1) {  // (and a block on the assertions' row, as wide as half a cell)
+            if (v.fail_row && px >= v.tx0) {  // (and a block on the assertions' row, as wide as half a cell)
                 const double top = v.ry0 + static_cast<double>(kRulerRows) * ch;
                 picture(trig, px - cw / 4.0, top + ch / 5.0, px + cw / 4.0 + lw, top + ch - ch / 5.0, all);
             }
@@ -2534,7 +2577,14 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
 }
 
 void WaveTabs::Impl::keep_view(WaveView& v) {
-    if (!v.touched || !v.started || !v.wave) return;
+    if (!v.touched || !v.started || !v.wave || v.view_unread) return;
+    // (Made only when something it says may have changed: `gen` counts the
+    // rows', the marks' and the names' changes, as it does for the cells.)
+    u64 key = mix(mix(mix(kFnvStart, v.gen), v.cursor), v.names_want);
+    key = mix(mix(key, std::bit_cast<u64>(v.left)), std::bit_cast<u64>(v.tpp));
+    key = mix(mix(key, static_cast<u64>(v.tx1 - v.tx0)), v.fit);
+    if (key == v.kept_key) return;
+    v.kept_key = key;
     std::string text = wave_view_json(*v.wave, saved_of(v));
     if (text != v.written) {
         v.written = text;
@@ -3515,6 +3565,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
     if (k.key == SDLK_ESCAPE) {
         if (!v.pending && !v.ranging && v.vrow < 0) return Key::kNotMine;
         v.pending = 0, v.ranging = false, v.vrow = -1;
+        if (v.drag == 2) v.drag = 0;  // (a stretch being dragged on the ruler: let go of, not zoomed to)
         return took();
     }
     // The second key of two: m{a-z} '{a-z} dd gG yy yv.
@@ -3599,7 +3650,7 @@ void WaveTabs::wheel(WaveView& v, const SDL_MouseWheelEvent& e, float mx, SDL_Ke
             v.clamp();
         }
         if (!across && e.y != 0) {
-            const i64 by = v.wheel.turn(precise ? -e.y * 10.0 * lk.scale / ch : -e.y * 3.0);
+            const i64 by = v.wheel.turn(precise ? -e.y * 10.0 * lk.scale / ch : -e.y * static_cast<double>(impl_->host.settings().scroll_lines));
             const i64 most = std::max<i64>(0, static_cast<i64>(v.rows.size()) - static_cast<i64>(v.lane_rows));
             v.top = static_cast<u32>(std::clamp<i64>(static_cast<i64>(v.top) + by, 0, most));
             if (v.sel < v.top) v.sel = v.top;
@@ -4094,7 +4145,7 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
     }
     // (And whether rows were made all the same: a ruler and a cursor over nothing.)
     if (!v.open_error.empty()) return leaf_of(v.path) + ": cannot show it: " + v.open_error + (v.started ? ", rows made" : "");
-    if (!v.fetch_error->empty()) return leaf_of(v.path) + ": cannot show it: " + *v.fetch_error + (v.started ? ", rows made" : "");
+    if (!v.fetch_error->empty()) return leaf_of(v.path) + ": cannot show it: " + v.fetch_error->get() + (v.started ? ", rows made" : "");
     if (w.writing) return leaf_of(v.path) + ": still being written" + (v.started ? ", rows made" : "");
     if (w.done && w.vars.empty() && !w.error.empty()) return leaf_of(v.path) + ": cannot show it: " + w.error + (v.started ? ", rows made" : "");
     if (!w.header && w.settled) return leaf_of(v.path) + ": nothing in it yet";

@@ -63,7 +63,7 @@ struct WaveTileRow {
     WaveFormat fmt;
     u8 colour = 0;
     u8 part = 0;
-    // (A plot's pyramid, for a column's lowest and highest: none for a float's bits.)
+    // (A plot's pyramid, for a column's lowest and highest.)
     std::shared_ptr<const WaveRange> range;
     double lo = 0, hi = 0;
     // (A plot's model: a lane of reals drawn behind it, a broad band the

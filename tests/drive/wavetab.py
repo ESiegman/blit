@@ -518,6 +518,59 @@ def test_slow_wheel(t):
     t.check("the rows turned, the chosen one with them", top(lines) > top(still), True)
 
 
+def test_the_wheels_lines(t):
+    # The wheel turns the rows by scroll.lines, as it does a file's.
+    W = setup(t)
+    top = lambda lines: next(i for i, l in enumerate(l for l in lines if re.match(r"^[ >]", l)) if l.startswith(">"))
+    at = {}
+    for n in (1, 6):
+        lua = t.write("wheel%d.lua" % n, PLAIN + "blit.opt.scroll.lines = %d\n" % n)
+        at[n] = top(run(t, "1600x350", "frame;wavewait;mouse:400,150;" + "wheel:-1;" * 2 + "wavedump", W + "/icarus.vcd", env={"BLIT_INIT": lua}))
+    t.check("further with more lines", at[6] > at[1], True)
+
+
+def test_esc_in_a_drag_along_the_ruler(t):
+    # Esc lets go of a stretch being dragged: letting the button up zooms to nothing.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    sp = drive.Layout(run(t, "1600x900", "frame;wavewait;frame;layoutdump", icarus)).splits[0]
+    x, y = sp.x0, sp.y0
+    lines = run(t, "1600x900", "frame;wavewait;click:%d,%d;drag:%d,%d;key:Escape;release;wavedump" % (x + 400, y + 31, x + 500, y + 31), icarus)
+    t.check("the view as it was", head1(lines).split(", ")[2], "view 0 ps to 2.772 us")
+
+
+def test_a_view_that_cannot_be_read(t):
+    # A kept view of over a megabyte is read whole; one that is there and
+    # cannot be read is said, and not written over.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    kept = t.wave_view(W, "icarus.vcd")
+    run(t, "1600x900", MARKS + ";key:r;frame", icarus)
+    with open(kept) as f:
+        text = f.read()
+    with open(kept, "w") as f:
+        f.write(" " * (2 << 20) + text)
+    t.check("over a megabyte: brought back", "markers a=" in head1(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)), True)
+    os.remove(kept)
+    os.mkdir(kept)
+    out = run(t, "1600x900", MARKS + ";frame;wavedump;toastdump", icarus, keep=True)
+    t.check("one that cannot be read: said, the waves shown", ("could not be read" in J(out), any(l.startswith("icarus.vcd: read") for l in out), os.path.isdir(kept)), (True, True, True))
+
+
+def test_a_capture_of_many_windows(t):
+    # A trigger every sample: the cursor is drawn over them all the same.
+    W = setup(t)
+    rows = ["Sample in Buffer,Sample in Window,TRIGGER,m,count[7:0]", "Radix - UNSIGNED,UNSIGNED,UNSIGNED,HEX,HEX"]
+    rows += ["%d,0,1,%d,%02x" % (i, 4000 <= i < 6000, i & 255) for i in range(8192)]
+    t.write("work/many.csv", "\n".join(rows) + "\n")
+    cursor = lambda script: [l for l in run(t, "1600x900", "frame;wavewait;key:0;" + script + "wavewait;wavedump;wavedump:at:1,4000,-1,0,4", W + "/many.csv") if l.startswith("at ")]
+    at = {}
+    for away in (False, True):
+        got = cursor("key:n;" * (2 if away else 1))
+        at[away] = got[0].split(" | ", 1)[1] if got else "none"
+    t.check("the cursor's line at sample 4000 is there", at[False] != at[True] and "none" not in at.values(), True)
+
+
 def test_colours(t):
     # Colours (c, a picker of the theme's colours by name): a row given one,
     # rows chosen (V) given one, a group's heading (its signals with none of

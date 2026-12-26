@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "shell.hpp"
+#include "simtools.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
@@ -60,26 +61,14 @@ std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
 
 std::string sim_tool_canon(std::string_view name) {
     const std::string n = str_lower(name);
-    if (n == "verilator") return "verilator";
-    if (n == "icarus" || n == "iverilog" || n == "vvp") return "icarus";
-    if (n == "questa" || n == "questasim" || n == "modelsim" || n == "vsim" || n == "vlog") return "questa";
-    if (n == "xcelium" || n == "xrun" || n == "ius" || n == "incisive") return "xcelium";
-    if (n == "vcs") return "vcs";
-    if (n == "xsim" || n == "vivado") return "xsim";
-    if (n == "ghdl") return "ghdl";
-    if (n == "nvc") return "nvc";
+    for (const SimProgram& p : kSimPrograms)
+        if (p.name == n) return std::string(p.tool);
     return {};
 }
 
 std::string_view sim_tool_name(std::string_view tool) {
-    if (tool == "verilator") return "Verilator";
-    if (tool == "icarus") return "Icarus";
-    if (tool == "questa") return "Questa";
-    if (tool == "xcelium") return "Xcelium";
-    if (tool == "vcs") return "VCS";
-    if (tool == "xsim") return "xsim";
-    if (tool == "ghdl") return "GHDL";
-    if (tool == "nvc") return "nvc";
+    for (const SimProgram& p : kSimPrograms)
+        if (p.tool == tool) return p.shown;
     return "a command";
 }
 

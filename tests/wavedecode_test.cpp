@@ -205,6 +205,25 @@ static void test_spi() {
     c.at(t += 50, "cs_n", 0);
     for (int k = 0; k < 8; ++k) c.at(t += 50, "mosi", k & 1), c.at(t += 50, "sck", 1), c.at(t += 50, "sck", 0);
     check("spi: a word cut short dropped", decoded(c.text(), "spi sclk=sck mosi=mosi cs=cs_n"), "spi:mosi: 600=0x55 1700=-");
+    // The chip's select a bit of a bus: the bus's other bits change in a
+    // word, which is none of its business; its own bit lets go of it.
+    Vcd b;
+    b.var("sck");
+    b.var("mosi");
+    b.var("cs", 4);
+    b.at(0, "sck", 0);
+    b.at(0, "mosi", 0);
+    b.at(0, "cs", 0b1111, 4);
+    t = 100;
+    b.at(t, "cs", 0b1101, 4);
+    for (int k = 0; k < 8; ++k) {
+        b.at(t += 50, "mosi", k & 1);
+        if (k == 3) b.at(t, "cs", 0b0101, 4);
+        b.at(t += 50, "sck", 1);
+        b.at(t += 50, "sck", 0);
+    }
+    b.at(t += 50, "cs", 0b0111, 4);
+    check("spi: cs a bit of a bus whose other bits change", decoded(b.text(), "spi sclk=sck mosi=mosi cs=cs[1]"), "spi:mosi: 200=0x55 1300=-");
 }
 
 // I2C: start, 7-bit address and R/W, ACK, data, NACK, stop; scl 100 ns high, 100 low.
@@ -462,6 +481,10 @@ static void test_tone() {
     // A 2nd harmonic 40 dB down: THD -40, SINAD 40, ENOB 6.4.
     check("tone: a harmonic", spectrum_tone(adc_samples(0.01, 12), 48000, &t, &why) ? tone_figures(t) : why, "997 Hz at 48000 Hz, SNR 74, THD -40, SINAD 40, SFDR 40, ENOB 6.4, 8192 points");
     check("tone: too few", spectrum_tone(std::vector<double>(40, 0.0), 48000, &t, &why) ? "ok" : why, "fewer than 64 evenly spaced samples");
+    // Five cycles of it in the stretch: its own skirts are the bins left out as DC's.
+    std::vector<double> slow(1024);
+    for (size_t i = 0; i < slow.size(); ++i) slow[i] = std::sin(2 * 3.14159265358979 * 5 * static_cast<double>(i) / static_cast<double>(slow.size()));
+    check("tone: too near 0 Hz", spectrum_tone(slow, 48000, &t, &why) ? tone_figures(t) : why, "the tone is too near 0 Hz (fewer than 9 cycles in the stretch)");
     // As a dump has them (a 4-bit ADC's: its values come again, which is
     // no change), every 20 us: the same figures as the samples themselves.
     const std::vector<double> s = adc_samples(0, 4);

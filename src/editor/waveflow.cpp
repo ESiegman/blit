@@ -296,6 +296,15 @@ bool clocking(std::string& s, std::string* clock, int* edge) {
     return true;
 }
 
+// Whether an expression has an operator: one that is a word, whole (a
+// signal may be named ack_within_window).
+bool has_operator(std::string_view s, std::string_view op) {
+    const bool word = word_char(op[0]);
+    for (size_t at = s.find(op); at != std::string_view::npos; at = s.find(op, at + 1))
+        if (!word || ((at == 0 || !word_char(s[at - 1])) && (at + op.size() >= s.size() || !word_char(s[at + op.size()])))) return true;
+    return false;
+}
+
 }  // namespace
 
 bool wave_property(std::string_view text_in, WaveProperty* out, std::string* why) {
@@ -367,8 +376,8 @@ bool wave_property(std::string_view text_in, WaveProperty* out, std::string* why
         out->delay += d;
         cons = trim(std::string_view(cons).substr(i));
     }
-    for (const std::string_view op : {"##", "throughout", "within", "intersect", "s_eventually", "until", "[*", "[->", "[="})
-        if (cons.find(op) != std::string::npos || out->ante.find(op) != std::string::npos)
+    for (const std::string_view op : {"##", "throughout", "within", "intersect", "s_eventually", "until", "until_with", "s_until", "s_until_with", "[*", "[->", "[="})
+        if (has_operator(cons, op) || has_operator(out->ante, op))
             return *why = "Only a ## delay before the consequent is explained yet, not " + std::string(op), false;
     out->cons = cons;
     if (!guard.empty()) out->ante = out->ante.empty() ? guard : "(" + guard + ") && (" + out->ante + ")";
@@ -535,8 +544,16 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
         const i64 e = s + p.delay;
         if (static_cast<size_t>(e) >= edges.size()) return true;
         if (!dis.empty() && eval(ed, e, &r) && r.any()) return true;
-        if (!eval(ec, e, &r)) return true;
-        return r.any();
+        if (!eval(ec, e, &r) || r.any()) return true;
+        // (Cancelled part way: seen last, as only an attempt that would fail needs it, and not one of the values it failed for.)
+        if (!dis.empty() && p.delay > 1) {
+            const std::set<Key> read = used;
+            bool off = false;
+            for (i64 c = s + 1; c < e && !off; ++c) off = eval(ed, c, &r) && r.any();
+            used = read;
+            return off;
+        }
+        return false;
     };
     // The last attempt to fail that ends at or before `at`.
     i64 last = -1;
