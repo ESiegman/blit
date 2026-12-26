@@ -39,6 +39,7 @@ private:
     void work(std::function<std::function<void()>()> make);   // on a worker, what it gives back then done here
     void to_place(std::vector<GenPlace> places);              // there, or asked which
     void run_twice(const std::string& path);
+    bool runs_here(const std::string& path);  // (else said: a model on another machine)
     void tables();
     void compared(const std::string& model, std::shared_ptr<SlxCompared> c);
 

@@ -197,10 +197,12 @@ void FwImageFeature::mcuboot_slots() {
 void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
     // (Each its address and its length.)
     const std::vector<std::pair<u64, u64>> pieces = {{a, 32}, {a + size - kMcubootTrailerTail, kMcubootTrailerTail}, {b, 32}, {b + size - kMcubootTrailerTail, kMcubootTrailerTail}};
-    auto show = [this, a, b, size](std::vector<std::string> got) {
+    const std::string* const folder = workspace_.open_folder();
+    const u32 align = folder && !is_remote(*folder) ? static_cast<u32>(std::strtoul(mcuboot_build_layout(*folder).align.c_str(), nullptr, 10)) : 0;
+    auto show = [this, a, b, size, align](std::vector<std::string> got) {
         if (got.size() != 4) return;
         const McubootImage pi = mcuboot_image(got[0], false), si = mcuboot_image(got[2], false);
-        const McubootTrailer pt = mcuboot_trailer(got[1]), st = mcuboot_trailer(got[3]);
+        const McubootTrailer pt = mcuboot_trailer(got[1], align), st = mcuboot_trailer(got[3], align);
         std::string md = "# MCUboot's slots\n\n" + mcuboot_swap_text(mcuboot_swap_type(pt, st)) + "\n\n";
         md += "| Slot | Address | Image | Size | Flags | Trailer | image_ok | copy_done |\n|---|---|---|---|---|---|---|---|\n";
         auto row = [&](const char* name, u64 at, const McubootImage& img, const McubootTrailer& t) {
@@ -210,7 +212,8 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         };
         row("primary", a, pi, pt);
         row("secondary", b, si, st);
-        md += "\nEach slot is " + hex_u64(size) + " bytes; its trailer is read from its last " + std::to_string(kMcubootTrailerTail) + " (MCUboot's BOOT_MAX_ALIGN of 8).\n";
+        md += "\nEach slot is " + hex_u64(size) + " bytes; its trailer is read from its last " + std::to_string(kMcubootTrailerTail) + ", a field in every " + std::to_string(pt.align) +
+              (st.align == pt.align ? std::string() : " (the primary's) and " + std::to_string(st.align) + " (the secondary's)") + " (MCUboot's BOOT_MAX_ALIGN).\n";
         panels_.open_page("MCUboot slots", md);
     };
     if (debug_.board_stopped()) {

@@ -556,6 +556,7 @@ struct Pane {
     bool floating = false;
     u64 host = 0;
     u64 peek_line = 0;
+    u64 peek_doc = 0;  // (the file the peek was asked from: its Doc::peek_from is the place)
     // Its files, in the order of their tabs, and the one in front. Never
     // empty while the pane is on show.
     std::vector<std::shared_ptr<Doc>> docs;  // (shared: one file can show in several splits, each with its own place in it)
@@ -1571,6 +1572,7 @@ private:
     // Peek (apppeek.cpp).
     void peek_show(LspLocation loc);  // (a copy: the client's own goes as the keyboard moves)
     void peek_place(Pane& p, Pane& host);
+    u64 peek_line(Pane& host);
     void peek_close();
     void peek_layout();
     bool peek_key(const SDL_KeyboardEvent& k);

@@ -11,8 +11,8 @@ namespace blit {
 std::string todo_command(bool git) {
     const char* re = "(TODO|FIXME|XXX|HACK|BUG)";
     // (Files not added yet too, but not what .gitignore leaves out; names as they are, not quoted.)
-    if (git) return std::string("git -c core.quotepath=off grep --untracked -n -I -E '") + re + "' -- . ':!*.min.js' ':!*.lock' 2>/dev/null";
-    return std::string("grep -rnIE '") + re + "' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=build --exclude-dir='build-*' --exclude-dir=.venv --exclude-dir=venv . 2>/dev/null | sed 's|^\\./||'";
+    if (git) return std::string("git -c core.quotepath=off grep --untracked -n -I -E '") + re + "' -- . ':!*.min.js' ':!*.lock'";
+    return std::string("grep -rnIE '") + re + "' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=build --exclude-dir='build-*' --exclude-dir=.venv --exclude-dir=venv .";
 }
 
 namespace {
@@ -138,7 +138,7 @@ std::vector<TodoItem> todo_read(std::string_view out) {
         const u32 line = static_cast<u32>(std::strtoul(std::string(l.substr(c1 + 1, c2 - c1 - 1)).c_str(), nullptr, 10));
         if (!line) continue;
         if (std::optional<TodoItem> t = todo_on(l.substr(c2 + 1))) {
-            t->path = std::string(l.substr(0, c1)), t->line = line;
+            t->path = std::string(l.substr(l.starts_with("./") ? 2 : 0, l.starts_with("./") ? c1 - 2 : c1)), t->line = line;  // (grep -r . has "./" before each)
             items.push_back(std::move(*t));
         }
     }

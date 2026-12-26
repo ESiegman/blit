@@ -7,6 +7,7 @@
 // the bootloader will do at the next reset from the two slots' trailers
 // (MCUboot's boot_swap_type table). Nothing here runs anything.
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,14 +41,22 @@ McubootImage mcuboot_image(std::string_view bytes, bool whole = true);
 std::string mcuboot_tlv_name(u16 type);
 std::string mcuboot_flags(u32 flags);  // "encrypted (AES-128), non-bootable"
 
-// A slot's trailer, read from its last bytes (BOOT_MAX_ALIGN 8).
+// A slot's trailer, read from its last bytes. Each of its fields takes one
+// write of the flash, 8 bytes at least: how much is MCUboot's BOOT_MAX_ALIGN,
+// which a bootloader with one above 8 says in its magic.
 struct McubootTrailer {
     bool magic = false;      // the good magic
     bool magic_erased = false;
     u8 image_ok = 0xFF, copy_done = 0xFF, swap_info = 0xFF;
+    u32 align = 8;           // what its fields were read by
 };
-constexpr size_t kMcubootTrailerTail = 48;  // (bytes to read from the slot's end)
-McubootTrailer mcuboot_trailer(std::string_view tail);  // (the slot's last bytes, at least 48)
+constexpr u32 kMcubootMostAlign = 32;  // (the largest blit reads a trailer of)
+// How many of the slot's last bytes the magic, those three and the swap's size take.
+constexpr size_t mcuboot_trailer_size(u32 align) { return size_t{std::max(align, 16u)} + size_t{4} * std::max(align, 8u); }
+constexpr size_t kMcubootTrailerTail = mcuboot_trailer_size(kMcubootMostAlign);  // (bytes to read from the slot's end, whatever the alignment)
+// `tail`: the slot's last bytes, that many (or fewer, for a smaller align).
+// `align`: the build's (0: not known, 8), for a trailer whose magic does not say.
+McubootTrailer mcuboot_trailer(std::string_view tail, u32 align = 0);
 
 // What MCUboot will do at the next reset: "none", "test", "perm" or
 // "revert", and that said plainly.

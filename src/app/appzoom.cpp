@@ -118,7 +118,7 @@ void App::zoom_tick() {
 // gets one that is, its view kept on its text; with no room for it in the
 // atlas, the window's size.
 void App::zoom_fit() {
-    bool changed = false;
+    std::vector<Pane*> fitted;
     for (Pane* p : all_panes()) {
         if (!p->font) continue;
         const float pt = pane_pt(*p), scale = pane_scale(*p);
@@ -129,16 +129,17 @@ void App::zoom_fit() {
         if (!f) p->zoom = 0;  // (as zoom_refont: the window's size)
         p->font = f;
         rescale_pane(*p, cw, ch);
-        changed = true;
+        fitted.push_back(p);
     }
-    if (!changed) return;
+    if (fitted.empty()) return;
     if (!zoom_sync(false) && !zoom_sync(true)) {
-        for (Pane* p : all_panes())
-            if (p->font && p->font->px() != pane_pt(*p) * pane_scale(*p)) {
-                const int cw = p->font->cell_w(), ch = p->font->cell_h();
-                p->zoom = 0, p->font = nullptr;
-                rescale_pane(*p, cw, ch);
-            }
+        // (Those given a new font above: each is at its scale now, and has no page.)
+        for (Pane* p : fitted) {
+            if (!p->font) continue;
+            const int cw = p->font->cell_w(), ch = p->font->cell_h();
+            p->zoom = 0, p->font = nullptr;
+            rescale_pane(*p, cw, ch);
+        }
         zoom_sync(true);
         notify("No room in the glyph atlas for a split's text size at this display's scale: it has the window's", 1);
     }

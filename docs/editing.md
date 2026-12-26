@@ -1957,7 +1957,9 @@ moved toward its text's colour until it does.
 
 `blit.opt.look.ui_scale` (0.75 to 2.5; 1 the
 usual) makes the bars, panels, menus and messages bigger or smaller, the
-text as it is (its own size is Cmd+= and Cmd+-). **Make the interface
+text as it is (its own size is Cmd+= and Cmd+-). The rows of lists and
+menus are as high as the text's, so their words grow only as far as they
+fit in one. **Make the interface
 bigger**, **Make the interface smaller** and **Reset the interface size**
 (`\ u L`, `\ u S`, `\ u R`) change it for the run.
 

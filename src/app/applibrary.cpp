@@ -11,6 +11,7 @@
 #include "doc.hpp"
 #include "doclib.hpp"
 #include "fsio.hpp"
+#include "mainqueue.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 
@@ -60,33 +61,26 @@ std::string LibraryFeature::database() const { return library_ && !library_->fol
 
 // "Search the document library…": its pages with every word typed (the
 // best first, each with its words in their place); with nothing typed, its
-// documents. One chosen opens at its page, the words found there.
+// documents. Looked for on a worker, for a large library takes a while: the
+// rows before stay until the answer to what is typed last has come. One
+// chosen opens at its page, the words found there.
+struct LibraryFeature::Box {
+    u64 asked = 0;  // (the last question; an answer to one before it is dropped)
+    std::string words;  // what the rows are for
+    std::vector<DocLibrary::Hit> hits;
+};
+
 void LibraryFeature::search() {
     if (!library_ || library_->folders().empty()) return status_.notify("No document library: docs.pdfs in Settings names its folders", 1);
-    auto hits = std::make_shared<std::vector<DocLibrary::Hit>>();
-    auto words = std::make_shared<std::string>();
+    if (!reader_) reader_ = std::make_shared<const DocLibraryReader>(cache_dir() + "/docs/library.db");
+    auto box = std::make_shared<Box>();
     status_.find_live_rows(
-        "Search the document library",
-        [this, hits, words](const std::string& typed) {
-            *words = typed;
-            hits->clear();
-            std::vector<std::string> rows;
-            if (typed.find_first_not_of(' ') == std::string::npos) {
-                for (const DocLibrary::Doc& d : library_->docs()) {
-                    hits->push_back({d.path, d.id, 0, {}});
-                    rows.push_back(d.id + "   " + std::to_string(d.pages) + (d.pages == 1 ? " page   " : " pages   ") + tilde_path(parent_of(d.path)));
-                }
-            } else {
-                *hits = library_->search(typed, 200);
-                for (const DocLibrary::Hit& h : *hits) rows.push_back(h.id + " p. " + std::to_string(h.page + 1) + "   " + h.snippet);
-            }
-            status_.find_set_items(std::move(rows));
-        },
-        [this, hits, words](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= hits->size()) return;
-            const DocLibrary::Hit h = (*hits)[static_cast<size_t>(i)];
+        "Search the document library", [this, box](const std::string& typed) { ask(box, typed); },
+        [this, box](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= box->hits.size()) return;
+            const DocLibrary::Hit h = box->hits[static_cast<size_t>(i)];
             std::string find, w;  // (its longest word found there: a page's words are seldom side by side as typed)
-            for (const char c : *words + " ") {
+            for (const char c : box->words + " ") {
                 if (c != ' ') w += c;
                 else if (w.size() > find.size()) find = std::exchange(w, {});
                 else w.clear();
@@ -94,6 +88,30 @@ void LibraryFeature::search() {
             open(h.path, h.page, find);
         });
     status_.find_ask_footer(library_->status());
+}
+
+void LibraryFeature::ask(const std::shared_ptr<Box>& box, const std::string& typed) {
+    asks_.post([this, typed, asked = ++box->asked, weak = std::weak_ptr<Box>(box), reader = reader_, main = tasks_.main_queue().handle()](const CancelToken& token) {
+        std::vector<DocLibrary::Hit> hits;
+        std::vector<std::string> rows;
+        if (typed.find_first_not_of(' ') == std::string::npos) {
+            for (const DocLibrary::Doc& d : reader->docs()) {
+                hits.push_back({d.path, d.id, 0, {}});
+                rows.push_back(d.id + "   " + std::to_string(d.pages) + (d.pages == 1 ? " page   " : " pages   ") + tilde_path(parent_of(d.path)));
+            }
+        } else {
+            hits = reader->search(typed, 200);
+            for (const DocLibrary::Hit& h : hits) rows.push_back(h.id + " p. " + std::to_string(h.page + 1) + "   " + h.snippet);
+        }
+        if (!token.current()) return;
+        main.post([this, typed, asked, weak, hits = std::move(hits), rows = std::move(rows)]() mutable {
+            const std::shared_ptr<Box> b = weak.lock();  // (the box may be shut by now)
+            if (!b || b->asked != asked) return;
+            b->words = typed;
+            b->hits = std::move(hits);
+            status_.find_set_items(std::move(rows));
+        });
+    });
 }
 
 // A document of the library at a page (from 0), what is looked for found

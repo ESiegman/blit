@@ -101,10 +101,12 @@ std::atomic<u32> g_generation{0};
 // ---------------------------------------------------------------- finding fonts
 
 // "Victor Mono", "VictorMono-Regular" and "victor_mono" all become "victormono".
+// (Letters outside ASCII stay as they are: a family may be named in those alone.)
 std::string squash(std::string_view s) {
     std::string out;
     for (char c : s)
-        if (std::isalnum(static_cast<unsigned char>(c))) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (static_cast<unsigned char>(c) >= 0x80) out += c;
+        else if (std::isalnum(static_cast<unsigned char>(c))) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return out;
 }
 
@@ -1227,7 +1229,7 @@ u32 Font::lookup(u32 cp) {
     if (slot == kNoSlot) return width == 2 ? tofu_wide_ | kWide : kTofu;  // (held, and no room: a box, not kept)
     if (colour) f = nullptr;
     const u32 packed = slot | (width == 2 ? kWide : 0) | (width == 0 || cp_regional(cp) ? kJoin : 0) | (cp_pictographic(cp) ? kPict : 0);
-    if (width > 0 && !colour) note_slot(packed, cp, 0);
+    if (width > 0) note_slot(packed, cp, 0);
     if (cp < 0x10000) {
         bmp_[cp] = static_cast<u16>(packed);
     } else {
@@ -1274,6 +1276,7 @@ u32 Font::sequence_glyph(const u32* cps, size_t n) {
         const u32 slot = alloc_colour(2);
         if (slot != kNoSlot) {
             colour_glyph(slot, 2, rgba);
+            note_slot(slot | kWide, cps[0], 0);  // (a font with no colour glyphs has the sequence's first)
             out = slot;
         }
     }
@@ -1403,8 +1406,7 @@ u32 Font::lookup_styled(u32 cp, u32 s) {
     if (full_) return glyph(cp);  // (held, and no room: as the regular face has it, or a box)
 
     u32 packed;
-    const bool drawn = (cp >= 0x2500 && cp <= 0x259F) || (cp >= 0xE0B0 && cp <= 0xE0B6);  // (draw_box's: the same in every style)
-    if (const u32 gid = drawn ? 0 : FT_Get_Char_Index(st.face, cp)) {
+    if (const u32 gid = draws_box(cp) ? 0 : FT_Get_Char_Index(st.face, cp)) {
         const u32 width = std::max(cp_width(cp), 1u), slot = alloc_slots(width);
         if (slot == kNoSlot) return width == 2 ? tofu_wide_ | kWide : kTofu;
         packed = slot | (width == 2 ? kWide : 0);
@@ -1528,6 +1530,10 @@ u32 Font::compose_mark(u32 base, u32 cp, u32 half) {
     return slot;
 }
 
+// What draw_box() draws, the same in every style: lines and blocks (U+2500 to
+// U+259F), braille, the powerline shapes and the sextants.
+bool Font::draws_box(u32 cp) { return (cp >= 0x2500 && cp <= 0x259F) || (cp >= 0x2800 && cp <= 0x28FF) || (cp >= 0xE0B0 && cp <= 0xE0B7) || (cp >= 0x1FB00 && cp <= 0x1FB3B); }
+
 bool Font::has(u32 cp) const { return FT_Get_Char_Index(face_, cp) != 0; }
 
 bool Font::can_draw(u32 cp) {
@@ -1571,7 +1577,7 @@ u32 Font::icon_at(u32 slot, bool* right) const {
 }
 
 u32 Font::translate(const Font& from, u32 cell) {
-    const u32 slot = cell & 0xFFFF, rest = cell & ~0xFFFFu;
+    const u32 slot = cell & (kPict - 1), rest = cell & ~0xFFFFu;  // (what glyph() says beside the slot may be there still)
     if (slot < 128 || slot == kTofu || &from == this) return cell;  // (ASCII: its own slot in every font)
     if (slot < kAsciiSlots && from.first_slot_ >= kAsciiSlots) {  // (a style's ASCII block)
         const u32 style = slot >> kStyleShift;
@@ -1581,7 +1587,12 @@ u32 Font::translate(const Font& from, u32 cell) {
     if (!c) {  // (an icon of blit's own: this font's drawing of it)
         bool right = false;
         const u32 id = from.icon_at(slot, &right);
-        if (id == kIconCount) return rest;
+        if (id == kIconCount) {  // (a mark over another cell: that one's glyph here, and the mark over it)
+            for (const MarkEnt& e : from.marks_)
+                if (e.key != kEmptyMark && e.slot == slot && (e.key & (kPict - 1)) != slot)
+                    return rest | mark(translate(from, static_cast<u32>(e.key & (kPict - 1))), static_cast<u32>(e.key >> 18), static_cast<u32>(e.key >> 16) & 3);
+            return rest;
+        }
         return rest | (icon(id) + (right ? 1 : 0));
     }
     const u32 cp = c & 0x1FFFFF;
@@ -1860,6 +1871,7 @@ std::vector<FontFile> font_fallbacks_for(u32 cp) {
 // ---------------------------------------------------------------- drawn characters
 
 bool Font::draw_box(u32 cp, u32 slot) {
+    if (!draws_box(cp)) return false;
     // Each line character's arms, up, right, down, left: 0 none, 1 light,
     // 2 heavy (U+250C to U+254B in order, four digits each).
     static constexpr const char* kArms = "0110021001200220001100120021002211001200210022001001100220012002111012102110112021202210122022201011101220111021202120121022202201110112021102120121012202210222110111021201120221012102220122021111111212111212211111212121211222111122122122121222212222212222";

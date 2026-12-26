@@ -653,9 +653,12 @@ def test_peek(t):
     # closes it and gives the keyboard back; what is typed there is the file's.
     setup(t)
     e = t.path("proj/e.cpp")
-    t.check("a peek: the definition, in a box inside the split, with the keyboard", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside")
+    t.check("a peek: the definition, in a box inside the split, with the keyboard", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside | under 3")
     t.check("Esc: gone, the keyboard back where it was", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;key:Escape;peekdump;vimdump", e), "NORMAL |  | 3:20 | int three = one + two;")
     t.check("typed in the box: the file's", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;vim:A // seen<Esc>;key:Escape;vim:2G;vimdump", e), "NORMAL |  | 2:22 | int two = one; // seen")
+    lines = "vim:3G;vim:fw;command:Peek the definition;peekdump;vim:O// zero<Esc>;vim:O// less<Esc>;peekdump"
+    t.check("lines added above, in the box: it stays under the line it was asked from", got(t, lines, e), "e.cpp:2 | // less | keyboard | inside | under 5")
+    t.check("and taken out again", got(t, lines + ";vim:2dd;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside | under 3")
 
 
 def test_reference_counts(t):

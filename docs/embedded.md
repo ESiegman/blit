@@ -2256,7 +2256,11 @@ the debugger while the board is stopped in a session, else OpenOCD, or
 esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
-confirms itself), a permanent one, or a revert of an unconfirmed test.
+confirms itself), a permanent one, or a revert of an unconfirmed test. A
+trailer's fields are as far apart as the bootloader's writes are long
+(`BOOT_MAX_ALIGN`: 8, 16 or 32), which its magic says when that is above 8;
+without a magic, it is the flash's `write-block-size` in the project's
+Zephyr build, or 8.
 
 ## Device updates
 
