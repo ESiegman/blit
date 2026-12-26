@@ -19,9 +19,11 @@ KernelTable::~KernelTable() {
     ask_("\"op\":\"table_close\",\"of\":" + std::to_string(grid_), &a, 0, {});
 }
 
+std::string KernelTable::of() const { return "\"of\":" + std::to_string(grid_) + ",\"order\":" + std::to_string(order_); }
+
 bool KernelTable::ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& /*some*/, const std::stop_token& stop) const {
     std::string a;
-    if (!ask_("\"op\":\"table_rows\",\"of\":" + std::to_string(grid_) + ",\"start\":" + std::to_string(start) + ",\"count\":" + std::to_string(count), &a, kWaitMs, stop)) return false;
+    if (!ask_("\"op\":\"table_rows\"," + of() + ",\"start\":" + std::to_string(start) + ",\"count\":" + std::to_string(count), &a, kWaitMs, stop)) return false;
     json::Doc doc;
     if (!doc.parse(std::move(a)) || !doc.root()["ok"].boolean()) return false;
     for (const json::Value n : doc.root()["numbers"]) out->numbers.push_back(static_cast<u64>(n.integer()));
@@ -34,7 +36,8 @@ bool KernelTable::ask_rows(u64 start, u64 count, Block* out, const std::function
 
 bool KernelTable::ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
     static const char* const ops[] = {"gt", "ge", "lt", "le", "eq", "ne", "match", "null", "notnull"};
-    std::string q = "\"op\":\"table_order\",\"of\":" + std::to_string(grid_) + ",\"keep\":" + std::to_string(keep) + ",\"sort\":[";
+    const u64 order = ++asked_;
+    std::string q = "\"op\":\"table_order\",\"of\":" + std::to_string(grid_) + ",\"order\":" + std::to_string(order) + ",\"was\":" + std::to_string(order_) + ",\"keep\":" + std::to_string(keep) + ",\"sort\":[";
     for (size_t i = 0; i < sort.size(); ++i) q += (i ? ",[" : "[") + std::to_string(sort[i].col) + (sort[i].asc ? ",true]" : ",false]");
     // (The first alone too: a kernel kept from an older blit knows no other.)
     q += "],\"col\":" + std::to_string(sort.empty() ? -1 : static_cast<i64>(sort[0].col)) + ",\"asc\":" + (sort.empty() || sort[0].asc ? "true" : "false") + ",\"filters\":[";
@@ -57,11 +60,12 @@ bool KernelTable::ask_order(const std::vector<TableFilter>& filters, const Table
     if (!v["ok"].boolean()) return *why = std::string(v["error"].str()), false;
     *kept = v["kept"].integer(-1);
     *rows = static_cast<u64>(v["rows"].integer());
+    order_ = order;
     return true;
 }
 
 i64 KernelTable::find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const {
-    std::string q = "\"op\":\"table_find\",\"of\":" + std::to_string(grid_) + ",\"from\":" + std::to_string(from) + ",\"col\":" + std::to_string(col) +
+    std::string q = "\"op\":\"table_find\"," + of() + ",\"from\":" + std::to_string(from) + ",\"col\":" + std::to_string(col) +
                     ",\"forward\":" + (forward ? "true" : "false") + ",\"needle\":";
     json::quote(q, needle);
     std::string a;
@@ -72,7 +76,7 @@ i64 KernelTable::find_there(u64 from, std::string_view needle, i64 col, bool for
 }
 
 bool KernelTable::group_there(const std::vector<u32>& by, const std::vector<u32>& sum, std::string* csv, std::string* why, const std::stop_token& stop) const {
-    std::string q = "\"op\":\"table_group\",\"of\":" + std::to_string(grid_) + ",\"most\":" + std::to_string(kTableGroupsMost);
+    std::string q = "\"op\":\"table_group\"," + of() + ",\"most\":" + std::to_string(kTableGroupsMost);
     TableGroups g;
     const auto say = [&](const char* name, const std::vector<u32>& of, std::vector<std::string>* names) {
         q += std::string(",\"") + name + "\":[";
@@ -109,7 +113,7 @@ TableStats KernelTable::stats_there(u32 col, const std::stop_token& stop) const 
     TableStats s;
     s.col = col;
     std::string a;
-    if (!ask_("\"op\":\"table_stats\",\"of\":" + std::to_string(grid_) + ",\"col\":" + std::to_string(col), &a, kWaitMs, stop)) return s;
+    if (!ask_("\"op\":\"table_stats\"," + of() + ",\"col\":" + std::to_string(col), &a, kWaitMs, stop)) return s;
     json::Doc doc;
     if (!doc.parse(std::move(a))) return s;
     const json::Value v = doc.root()["stats"];

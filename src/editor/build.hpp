@@ -433,4 +433,8 @@ struct BuildCounts {
     u32 errors = 0, warnings = 0;
 };
 
+// Whether the folder a shell is in is a uv project, as its test: a uv.lock,
+// or uv named in pyproject.toml (its build backend, or a [tool.uv] table).
+inline constexpr const char* kUvProjectSh = "{ [ -e uv.lock ] || grep -q -e uv_build -e '\\[tool\\.uv' pyproject.toml 2>/dev/null; }";
+
 }  // namespace blit

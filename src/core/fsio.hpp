@@ -144,6 +144,9 @@ i64 fs_stamp(const std::string& path);
 // The folder and those above it that are not there yet.
 // A file removed, wherever it is (one that is not there: nothing).
 void fs_forget(const std::string& path);
+// The same of a file made for one tab to show (Doc::made_file), with the
+// part of a picture that may be beside it (NAME-part.npy).
+void fs_forget_made(const std::string& path);
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.

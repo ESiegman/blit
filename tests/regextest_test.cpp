@@ -34,6 +34,8 @@ int main() {
     check("header", std::to_string(md.find("| line | match | 1 key | 2 |") != std::string::npos), "1");
     check("row 1", std::to_string(md.find("| [10](/p/f.txt#L10) | `` abc=1 `` | `` abc `` | `` 1 `` |") != std::string::npos), "1");
     check("row 2 (pipe escaped, a group not taking part)", std::to_string(md.find("| [11](/p/f.txt#L11) | `` xy=22\\|z `` | `` xy `` | \xE2\x80\x94 |") != std::string::npos), "1");
+    check("all of the text tried: nothing said of it", std::to_string(md.find("Only its first") != std::string::npos), "0");
+    check("only its start tried: said", std::to_string(regex_markdown(t, "x", text, "", 1, true).find("Only its first 8 MB") != std::string::npos), "1");
     const std::string emd = regex_markdown(e, "(a(b", "", "", 1);
     check("error page", std::to_string(emd.find("at 4:\n\n```\n(a(b\n   ^\n```") != std::string::npos), "1");
 

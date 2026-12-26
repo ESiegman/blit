@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <random>
 #include <unordered_map>
 
@@ -33,53 +34,52 @@ std::string source_of(json::Value cell) { return source_of_text(cell["source"]);
 
 std::string_view chomp(std::string_view s) { return str_trim_right(s, "\r\n"); }
 
-// The last line of a text with something in it.
+// The last line of a text with something in it, as a terminal leaves it:
+// what comes after its last carriage return (a progress bar's last frame).
 std::string last_line(std::string_view s) {
     s = chomp(s);
-    const size_t nl = s.find_last_of('\n');
-    std::string line(nl == std::string_view::npos ? s : s.substr(nl + 1));
-    std::erase(line, '\r');
-    return line;
+    return std::string(s.substr(s.find_last_of("\r\n") + 1));  // (npos + 1: all of it)
 }
 
-// A code cell's outputs in a line: what it printed last, or what it gave
-// (without the escapes that colour a terminal's text).
-std::string output_of(json::Value outputs) {
-    std::string out;
-    for (const json::Value o : outputs) {
-        const std::string_view type = o["output_type"].str();
-        if (type == "stream") {
-            const json::Value t = o["text"];
-            std::string text;
-            if (t.is_string()) text = t.str();
-            else
-                for (const json::Value l : t) text += l.str();
-            if (!chomp(text).empty()) out = last_line(text);
-        } else if (type == "error") {
-            out = std::string(o["ename"].str()) + ": " + std::string(o["evalue"].str());
-        } else if (type == "execute_result" || type == "display_data") {
-            const json::Value data = o["data"];
-            std::string pic;
-            for (const json::Value m : data)
-                if (m.key().starts_with("image/")) pic = "[" + std::string(m.key()) + "]";
-            if (!pic.empty()) {
-                out = pic;
-            } else if (const json::Value t = data["text/plain"]) {
-                std::string text;
-                if (t.is_string()) text = t.str();
-                else
-                    for (const json::Value l : t) text += l.str();
-                out = last_line(text);
-                // (A table's last line is its last row, which says little of it: unless
-                // it says its size, as pandas does of a long one, it is said to be one.)
-                if (source_of_text(data["text/html"]).find("<table") != std::string::npos && !out.starts_with('[')) out = "[table]";
-            }
+// An output in a line: what it printed last, or what it gave; nothing, if it
+// says nothing.
+std::optional<std::string> line_of(json::Value o) {
+    const std::string_view type = o["output_type"].str();
+    if (type == "stream") {
+        const std::string text = source_of_text(o["text"]);
+        if (!chomp(text).empty()) return last_line(text);
+    } else if (type == "error") {
+        return std::string(o["ename"].str()) + ": " + std::string(o["evalue"].str());
+    } else if (type == "execute_result" || type == "display_data") {
+        const json::Value data = o["data"];
+        std::string pic;
+        for (const json::Value m : data)
+            if (m.key().starts_with("image/")) pic = "[" + std::string(m.key()) + "]";
+        if (!pic.empty()) return pic;
+        if (const json::Value t = data["text/plain"]) {
+            std::string out = last_line(source_of_text(t));
+            // (A table's last line is its last row, which says little of it: unless
+            // it says its size, as pandas does of a long one, it is said to be one.)
+            if (source_of_text(data["text/html"]).find("<table") != std::string::npos && !out.starts_with('[')) out = "[table]";
+            return out;
         }
     }
-    out = without_escapes(out);
-    for (char& c : out)
-        if (c == '\t') c = ' ';
+    return std::nullopt;
+}
+
+// A cell's note: the line of its last output that has one, without the
+// escapes that colour a terminal's text.
+std::string note_of(const std::optional<std::string>& line) {
+    std::string out = without_escapes(line.value_or(std::string()));
+    std::ranges::replace(out, '\t', ' ');
     return out;
+}
+
+std::string output_of(json::Value outputs) {
+    std::optional<std::string> last;
+    for (const json::Value o : outputs)
+        if (std::optional<std::string> line = line_of(o)) last = std::move(line);
+    return note_of(last);
 }
 
 // A text's lines, each with what ends it, as Python's splitlines(True)
@@ -292,7 +292,7 @@ namespace {
 std::string html_text(std::string_view h) {
     std::string out;
     for (size_t i = 0; i < h.size(); ++i) {
-        if (h[i] == '<') {
+        if (html_tag_at(h, i)) {
             const size_t e = h.find('>', i);
             if (e == std::string_view::npos) break;
             i = e;
@@ -328,20 +328,53 @@ std::string scalar(json::Value v) {
 // A progress bar's value as tqdm draws it, in ten cells.
 std::string bar(double value, double lo, double hi) { return bar_text(hi > lo ? (value - lo) / (hi - lo) : 0, 10); }
 
-std::string widget_line(json::Value state, std::string_view id, int depth) {
-    const json::Value m = state[id];
-    if (!m.exists() || depth > 8) return "?";
+// Where a UTF-8 character starts, at or before `at`.
+size_t char_start(std::string_view s, size_t at) {
+    while (at > 0 && at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) --at;
+    return at;
+}
+
+// A notebook's widgets, each made a line once, however many boxes hold it
+// (one that holds itself: "?" there), and no line longer than kMost.
+class WidgetLines {
+public:
+    explicit WidgetLines(json::Value state) {
+        for (const json::Value m : state) models_.emplace(m.key(), m);
+    }
+    const std::string& line(std::string_view id, int depth = 0) {
+        static const std::string none = "?";
+        const auto m = models_.find(id);
+        if (m == models_.end() || depth > kDeep) return none;
+        if (const auto had = lines_.find(id); had != lines_.end()) return had->second;
+        std::string& at = lines_.emplace(m->first, none).first->second;
+        std::string made = make(m->second, depth);
+        if (made.size() > kMost) made.resize(char_start(made, kMost)), made += "\xE2\x80\xA6";
+        return at = std::move(made);
+    }
+
+private:
+    static constexpr size_t kMost = 1000;
+    static constexpr int kDeep = 64;
+    std::string make(json::Value m, int depth);
+    std::unordered_map<std::string_view, json::Value> models_;
+    std::unordered_map<std::string_view, std::string> lines_;
+};
+
+std::string WidgetLines::make(json::Value m, int depth) {
     const json::Value st = m["state"];
     std::string name(m["model_name"].str());
     if (name.ends_with("Model")) name.resize(name.size() - 5);
     const std::string desc(st["description"].str());
     if (name.ends_with("Box")) {
         std::vector<std::string> kids, kinds;
+        size_t size = 0;
         for (const json::Value c : st["children"]) {
             std::string_view k = c.str();
             if (k.starts_with("IPY_MODEL_")) k.remove_prefix(10);
-            kids.push_back(widget_line(state, k, depth + 1));
-            kinds.emplace_back(state[k]["model_name"].str());
+            kids.push_back(line(k, depth + 1));
+            const auto kid = models_.find(k);
+            kinds.emplace_back(kid == models_.end() ? std::string_view() : kid->second["model_name"].str());
+            if ((size += kids.back().size() + 2) > 4 * kMost) break;  // (more than is shown)
         }
         // tqdm's bar: its text, the bar, and its numbers.
         if (kids.size() == 3 && kinds[0] == "HTMLModel" && kinds[1].ends_with("ProgressModel") && kinds[2] == "HTMLModel") return kids[0] + "|" + kids[1] + "|" + kids[2];
@@ -369,7 +402,8 @@ std::map<std::string, std::string> notebook_widgets(std::string_view text) {
     json::Doc doc;
     if (!doc.parse(std::string(text))) return out;
     const json::Value state = doc.root()["metadata"]["widgets"]["application/vnd.jupyter.widget-state+json"]["state"];
-    for (const json::Value m : state) out.emplace(std::string(m.key()), widget_line(state, m.key(), 0));
+    WidgetLines lines(state);
+    for (const json::Value m : state) out.emplace(std::string(m.key()), lines.line(m.key()));
     return out;
 }
 
@@ -410,12 +444,6 @@ std::string overwritten(std::string_view text) {
     return kept;
 }
 
-// Where a UTF-8 character starts, at or before `at`.
-size_t char_start(std::string_view s, size_t at) {
-    while (at > 0 && at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) --at;
-    return at;
-}
-
 }  // namespace
 
 bool NotebookOutputs::add(std::string_view output, std::string_view drawn) {
@@ -425,7 +453,7 @@ bool NotebookOutputs::add(std::string_view output, std::string_view drawn) {
     if (o["output_type"].str() != "stream") {
         if (!drawn.empty())
             for (Out& had : outs_)
-                if (had.drawn == drawn) return had.json = output, true;
+                if (had.drawn == drawn) return had.json = output, had.shown.reset(), true;
         outs_.emplace_back();
         outs_.back().json = output;
         outs_.back().drawn = drawn;
@@ -451,43 +479,76 @@ bool NotebookOutputs::add(std::string_view output, std::string_view drawn) {
     return true;
 }
 
+// A stream's text as an output, cut if it is longer than `most`.
+std::string NotebookOutputs::stream_json(const Out& o, size_t most) {
+    std::string out = "{\"name\": ";
+    json::quote(out, o.stream);
+    out += ", \"output_type\": \"stream\", \"text\": ";
+    if (o.text.size() <= most) {
+        json::quote(out, o.text);
+        return out + "}";
+    }
+    // Its first lines (as many as a view shows, and some), and its last.
+    const std::string_view text = o.text, body = chomp(text);
+    size_t head = 0;
+    for (int k = 0; k < 64 && head < text.size(); ++k) {
+        const size_t nl = text.find('\n', head);
+        head = nl == std::string_view::npos ? text.size() : nl + 1;
+    }
+    if (head > most / 2) {  // (too long: as many whole lines as fit, else as much of the first)
+        const size_t nl = text.rfind('\n', most / 2 - 1);
+        head = nl != std::string_view::npos ? nl + 1 : char_start(text, most / 2);
+    }
+    const size_t last = body.find_last_of('\n') == std::string_view::npos ? 0 : body.find_last_of('\n') + 1;
+    const size_t tail = char_start(text, text.size() - most / 2);
+    std::string cut(text.substr(0, head));
+    if (last < head) cut += "\xE2\x80\xA6";  // (one line, cut in its middle: its start, and its end as it comes)
+    if (!cut.ends_with('\n')) cut += '\n';
+    cut += text.substr(last < head ? std::max(head, tail) : std::max(last, tail));
+    json::quote(out, cut);
+    const u64 after = static_cast<u64>(std::count(text.begin() + static_cast<std::ptrdiff_t>(body.size()), text.end(), '\n'));  // (the newlines it ends with)
+    return out + ", \"blit_lines\": " + std::to_string(o.lines - after) + "}";
+}
+
 std::string NotebookOutputs::list(size_t most) const {
     std::string out = "[";
     for (const Out& o : outs_) {
         if (out.size() > 1) out += ", ";
-        if (o.stream.empty()) {
-            out += o.json;
-            continue;
-        }
-        out += "{\"name\": ";
-        json::quote(out, o.stream);
-        out += ", \"output_type\": \"stream\", \"text\": ";
-        if (o.text.size() <= most) {
-            json::quote(out, o.text);
-            out += "}";
-            continue;
-        }
-        // Its first lines (as many as a view shows, and some), and its last.
-        const std::string_view text = o.text, body = chomp(text);
-        size_t head = 0;
-        for (int k = 0; k < 64 && head < text.size(); ++k) {
-            const size_t nl = text.find('\n', head);
-            head = nl == std::string_view::npos ? text.size() : nl + 1;
-        }
-        if (head > most / 2) {  // (too long: as many whole lines as fit, else as much of the first)
-            const size_t nl = text.rfind('\n', most / 2 - 1);
-            head = nl != std::string_view::npos ? nl + 1 : char_start(text, most / 2);
-        }
-        const size_t last = body.find_last_of('\n') == std::string_view::npos ? 0 : body.find_last_of('\n') + 1;
-        std::string cut(text.substr(0, head));
-        if (!cut.ends_with('\n')) cut += '\n';
-        if (last >= head) cut += text.substr(char_start(text, std::max(last, text.size() - most / 2)));
-        json::quote(out, cut);
-        const u64 after = static_cast<u64>(std::count(text.begin() + static_cast<std::ptrdiff_t>(body.size()), text.end(), '\n'));  // (the newlines it ends with)
-        out += ", \"blit_lines\": " + std::to_string(o.lines - after) + "}";
+        out += o.stream.empty() ? o.json : stream_json(o, most);
     }
     out += "]";
     return out;
+}
+
+void NotebookOutputs::put(NotebookCell* cell, i64 count, size_t most) const {
+    // (Each as notebook_set_outputs has one in its list.)
+    const auto shown_of = [](std::string text) {
+        Shown s;
+        json::Doc doc;
+        if (!doc.parse(std::move(text))) return s;
+        pretty(s.text, doc.root(), 4, kOutput);
+        s.line = line_of(doc.root());
+        return s;
+    };
+    std::string all;
+    std::optional<std::string> last;
+    for (const Out& o : outs_) {
+        Shown now;
+        const Shown* s = &now;
+        if (!o.stream.empty()) {
+            now = shown_of(stream_json(o, most));
+        } else {
+            if (!o.shown) o.shown = shown_of(o.json);
+            s = &*o.shown;
+        }
+        all += all.empty() ? "[\n    " : ",\n    ";
+        all += s->text;
+        if (s->line) last = s->line;
+    }
+    cell->output = note_of(last);
+    cell->count = count;
+    cell->outputs = nullptr;
+    if (!all.empty()) cell->outputs = std::make_shared<const std::string>(std::move(all += "\n   ]"));
 }
 
 std::vector<CellMatch> notebook_match(const std::vector<NotebookCell>& now, const std::vector<NotebookCell>& model) {

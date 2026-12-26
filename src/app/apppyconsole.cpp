@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "apppyconsole.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "pyvalue.hpp"
 #include "remote.hpp"
@@ -77,7 +78,8 @@ void PyConsoleFeature::vars() {
     static u32 count = 0;
     const std::string name = "/blit-console-vars-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     status_.notify("Asking the Python console for its variables\xE2\x80\xA6");
-    ask("_blit_file(" + py_lit(tmp_there + name) + ", _blit_vars, vars(__import__('__main__')))", tmp_here + name, [this](std::string csv) {
+    ask("_blit_file(" + py_lit(tmp_there + name) + ", _blit_vars, vars(__import__('__main__')))", tmp_here + name, [this, path = tmp_here + name](std::string csv) {
+        tasks_.forget_made(path);  // (read)
         status_.unnotify("Asking the Python console for its variables\xE2\x80\xA6");
         if (csv.empty()) return status_.notify("The Python console did not answer (busy running something?)", 1);
         size_t n = 0;
@@ -101,7 +103,8 @@ void PyConsoleFeature::value(const std::string& var) {
     ask("_blit_file(" + py_lit(tmp_there + name) + ", _blit_table, vars(__import__('__main__'))[" + py_lit(var) + "])", tmp_here + name, [this, var, path = tmp_here + name](std::string csv) {
         status_.unnotify("Working out " + var + "\xE2\x80\xA6");
         if (csv.empty()) return status_.notify(var + ": not shown as a table (the console says why)", 1);
-        if (!docs_.open_file(path)) return;
+        if (!docs_.open_file(path)) return tasks_.forget_made(path);
+        docs_.front_doc()->made_file = path;
         panels_.retitle_front("Value: " + var);
     });
 }

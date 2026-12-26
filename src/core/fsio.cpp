@@ -50,6 +50,17 @@ void fs_forget(const std::string& path) {
     else ::unlink(path.c_str());
 }
 
+void fs_forget_made(const std::string& path) {
+    const std::string part = path.ends_with(".npy") ? path.substr(0, path.size() - 4) + "-part.npy" : std::string();
+    if (is_remote(path)) {
+        std::string out;
+        (void)fs_run(parent_of(path), "rm -f " + sh_word(path_there(path)) + (part.empty() ? std::string() : " " + sh_word(path_there(part))), &out);
+        return;
+    }
+    fs_forget(path);
+    if (!part.empty()) fs_forget(part);
+}
+
 std::string_view path_inside(std::string_view path, std::string_view folder) {
     while (folder.ends_with('/')) folder.remove_suffix(1);
     return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;
