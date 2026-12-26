@@ -429,7 +429,12 @@ def test_settings_and_lines(t):
 
     try:
         t.check("speeds and framings to choose from, what the tab has now first", run(t, dev, o + ";command:Change the port's speed and framing…;finddump"), "pick [] 30 : >115200 8N1  (now) 300 1200 2400 4800 9600")
-        t.check("a speed and framing typed (ESP8266's boot ROM's)", run(t, dev, o + ";command:Change the port's speed and framing…;text:74880 8E1;key:Return;settle;tabsdump"), "ttyACM9 74880 8E1")
+        t.check("a speed and framing typed", run(t, dev, o + ";command:Change the port's speed and framing…;text:57600 8E1;key:Return;settle;tabsdump"), "ttyACM9 57600 8E1")
+        t.check(
+            "a speed termios has no name for (ESP8266's boot ROM's; a Mac's pseudo-terminal refuses it, and so keeps what it had)",
+            run(t, dev, o + ";command:Change the port's speed and framing…;text:74880 8E1;key:Return;settle;tabsdump"),
+            "ttyACM9 115200" if sys.platform == "darwin" else "ttyACM9 74880 8E1",
+        )
         t.check("not a speed: said", run(t, dev, o + ";command:Change the port's speed and framing…;text:fast;key:Return"), "blit: Not a speed or a framing: fast")
         t.check(
             "ESP32's reset: both off, RTS on with DTR off, then RTS off (a pseudo-terminal has no such lines: said)",
