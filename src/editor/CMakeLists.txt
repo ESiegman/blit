@@ -61,6 +61,7 @@ target_sources(blit PRIVATE
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binnested.cpp
   binparts.cpp
   binsizes.cpp
   binsymbols.cpp

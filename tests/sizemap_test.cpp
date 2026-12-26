@@ -91,6 +91,41 @@ root all 304
         input .text.helper 4
     load .data (its load copy) 4
 )");
+    // A Mach-O program's as LLD writes it (lld/MachO/MapFile.cpp), an archive's member as Apple's new ld names it, and lines cut short.
+    SizeTree mac;
+    std::string why;
+    const std::string map =
+        "# Path: out/my app\n# Arch: x86_64\n# Object files:\n[  0] linker synthesized\n[  1] /b/main.o\n[  2] /b/libone.a[x86_64][3](two.o)\n"
+        "# Sections:\n# Address\tSize    \tSegment\tSection\n0x100000400\t0x00000020\t__TEXT\t__text\n0x100000420\t0x00000008\t__TEXT\t__cstring\n0x100001000\t0x00000010\t__DATA\t__bss\n"
+        "# Symbols:\n# Address\tSize    \tFile  Name\n0x100000400\t0x00000010\t[  1] _main\n0x100000410\t0x00000010\t[  2] _two[1]\n0x100000420\t0x00000008\t[  1] literal string: a [b] c\n"
+        "0x100001000\t0x00000010\t[  9] _far\n0x100009000\t0x00000010\t[  1] _nowhere\n0x1\n[\n0x100000400\t0x1\t[\n0x100000400\t0x1\t[  1]\n"
+        "# Dead Stripped Symbols:\n#        \tSize    \tFile  Name\n<<dead>>\t0x00000005\t[  1] _unused\n";
+    check("a Mach-O program's", size_from_map(map, nullptr, &mac, &why) ? mac.from : why, "Mach-O linker map");
+    size_sort(&mac, false, false);
+    check("by segment, section, object and symbol", shown(mac, false), R"(
+root all 56
+  region __TEXT 40
+    section __text 32
+      object main.o 17
+        symbol main 16
+        symbol  1
+      object libone.a(two.o) 16
+        symbol two[1] 16
+    section __cstring 8
+      object main.o 8
+        symbol literal string: a [b] c 8
+  region __DATA 16
+    section __bss 16
+      object (the linker's) 16
+        symbol far 16
+  discarded Discarded input sections 5
+    object main.o 5
+      symbol unused 5
+)");
+    check("the program it is of", std::string(size_map_program(map)), "out/my app");
+    check("GNU ld's", std::string(size_map_program("LOAD a.o\nOUTPUT(b/fw.elf elf32-littlearm)\n")), "b/fw.elf");
+    check("one that does not say", std::string(size_map_program("VMA LMA\n")), "");
+    check("nothing in it", size_from_map("# Path: x\n# Arch: arm64\n", nullptr, &mac, &why) ? "read" : why, "no sections in it");
     std::string regions;
     for (const SizeRegion& r : gnu.regions) regions += r.name + " " + std::to_string(r.used) + " of " + std::to_string(r.length) + "; ";
     check("the memory's regions", regions, "FLASH 44 of 524288; RAM 260 of 131072; ");

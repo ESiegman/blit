@@ -144,7 +144,10 @@ C++ and Rust names are shown demangled.
 Where the bytes are, as a tree of memory region, section, object and
 symbol, with a treemap beside it. A linker map beside the program, when it
 is the program's own, gives the regions, the objects and what pulled each
-one in; without it, the sections and symbols do. A linker map opened by
+one in; without it, the sections and symbols do. (For a Mach-O, link with
+`-Wl,-map,PROGRAM.map`: its map gives the segments, the object or archive
+member each symbol is from, what the linker made itself, and what
+`-dead_strip` left out.) A linker map opened by
 itself shows its tree here too.
 
 | Key | What it does |
@@ -434,7 +437,7 @@ list has what can be recognised: a library that leaves no trace is not in it.
 | `ar` archives (GNU, BSD and thin ones) | `.a` files, of ELF or Mach-O objects |
 | Firmware images | Intel HEX, S-records, UF2, ESP32 application images, other `.bin` files (shown at 0: they say nothing of where they go) |
 | Filesystems, disks' images, boot images, archives and packed files | those of [Contents](#contents) |
-| Linker maps | GNU ld's and LLD's |
+| Linker maps | GNU ld's and LLD's, and Apple's ld's |
 | Any other file | its bytes, when it is chosen by a command |
 
 Debug information is DWARF 2 to 5, from any compiler, in ELF and Mach-O

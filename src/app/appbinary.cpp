@@ -341,7 +341,7 @@ std::shared_ptr<BinaryFeature::Tab> BinaryFeature::make(const std::string& path,
     return t;
 }
 
-bool BinaryFeature::open(const std::string& path, Then then) {
+bool BinaryFeature::open(const std::string& path, Then then, std::function<void()> unread) {
     std::shared_ptr<Tab> t;
     if (Tab* const have = tab_of(path)) {
         t = tabs_[have->doc];
@@ -350,7 +350,7 @@ bool BinaryFeature::open(const std::string& path, Then then) {
         t = make(path, base_of(path));
         panels_.view_fill(t->doc, "Reading " + t->name + "\xE2\x80\xA6", {0}, {kBinMuted}, 0, 0);
     }
-    read(t, std::move(then));
+    read(t, std::move(then), std::move(unread));
     return true;
 }
 
@@ -372,15 +372,16 @@ void BinaryFeature::open_read(const std::string& name, std::shared_ptr<const Bin
     shown(*t, std::move(file), then);
 }
 
-void BinaryFeature::read(const std::shared_ptr<Tab>& t, Then then) {
+void BinaryFeature::read(const std::shared_ptr<Tab>& t, Then then, std::function<void()> unread) {
     if (t->path.empty()) return shown(*t, t->held, then);
-    job([this, w = std::weak_ptr<Tab>(t), path = t->path, then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+    job([this, w = std::weak_ptr<Tab>(t), path = t->path, then = std::move(then), unread = std::move(unread)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         std::shared_ptr<const BinFile> file = read_file(path, &why, stop);
-        return [this, w, path, file, why, then] {
+        return [this, w, path, file, why, then, unread] {
             const std::shared_ptr<Tab> tab = w.lock();
             if (!tab || !panels_.tab_open(tab->doc)) return;
             if (file) return shown(*tab, file, then);
+            if (unread) return unread();
             if (tab->view) return status_.notify(base_of(path) + ": " + why, 1);  // (what was read before stays)
             panels_.view_fill(tab->doc, base_of(path) + ": " + why, {0}, {kBinMuted}, 0, 0);
             status_.redraw();
@@ -493,15 +494,23 @@ void BinaryFeature::compare_builds() {
 // says it is: the hex view, where they are typed over.
 bool BinaryFeature::hex() {
     const auto whole = [](BinView& v) { v.show("Hex", {BinGoal::kWhole, 0, 0, 0}); };
+    const auto raw = [](const BinView* v) {
+        const BinFile* const f = v ? v->file.get() : nullptr;
+        return !f || (f->bytes && f->sections.size() == 1 && f->sections[0].bytes.size() == f->bytes->size());
+    };
     if (Tab* const t = front()) {
-        const BinFile* const f = t->view ? t->view->file.get() : nullptr;
-        const bool raw = !f || (f->bytes && f->sections.size() == 1 && f->sections[0].bytes.size() == f->bytes->size());
-        if (raw && !t->path.empty()) return views_.hex_edit(t->path, 0), true;
+        if (raw(t->view.get()) && !t->path.empty()) return views_.hex_edit(t->path, 0), true;
         return t->view ? (whole(*t->view), true) : false;
     }
     const std::string path = docs_.front_path();
     if (!docs_.front_doc() || docs_.front_doc()->hex || !opens(path)) return false;
-    return open(path, whole);
+    // (Its tab here was opened to look, and has nothing to show that the hex view has not.)
+    const bool had = tab_of(path);
+    const auto bytes = [this, path, had] {
+        if (const Tab* const t = tab_of(path); t && !had) docs_.close_tab(t->doc);
+        views_.hex_edit(path, 0);
+    };
+    return open(path, [whole, raw, bytes](BinView& v) { raw(&v) ? bytes() : whole(v); }, bytes);
 }
 
 bool BinaryFeature::hex_in_front() {

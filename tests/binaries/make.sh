@@ -42,3 +42,13 @@ cp "$tmp/prog-arm64.macho" "$out/prog-arm64.macho"
 llvm-lipo -create "$tmp/x86_64-help.o" "$tmp/arm64-help.o" -output "$out/help-universal.o"
 $c --target=armv7m-apple-none-macho -mthumb -c help.c -o "$out/help-armv7m.macho.o"
 printf '.globl _help\n_help:\n  addi a0, a0, 1\n  ret\n' | llvm-mc -triple=riscv32-apple-macho -filetype=obj -o "$out/help-rv32.macho.o"
+# A Mach-O program with the map Apple's own ld writes, where there is one (a
+# Mac): what no one calls left out.
+if command -v xcrun >/dev/null; then
+    for f in prog.c help.c cxx.cpp; do
+        xcrun clang -target arm64-apple-macos13 -Os -g -fdebug-compilation-dir=. "-ffile-prefix-map=$PWD=." -c $f -o "$tmp/mac-${f%.*}.o"
+    done
+    (cd "$tmp" && xcrun ar -rc libmac.a mac-help.o &&
+        xcrun ld -arch arm64 -platform_version macos 13 13 -e _start -dead_strip -u __Z3sumPKN5shape6SquareEj -syslibroot "$(xcrun --show-sdk-path)" mac-prog.o mac-cxx.o libmac.a -lSystem -map prog-mac.map -o prog-mac.macho)
+    cp "$tmp/prog-mac.macho" "$tmp/prog-mac.map" "$out"
+fi
