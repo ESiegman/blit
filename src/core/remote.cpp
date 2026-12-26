@@ -2217,6 +2217,7 @@ std::optional<std::string> Remote::ask(const std::string& host, const std::strin
     slot.ask.host = host;
     slot.ask.prompt = prompt;
     slot.ask.secret = secret;
+    slot.ask.program = true;  // (not ssh connecting: its answer never kept, and Escape gives up no connection)
     {
         std::lock_guard lock(asks_mu);
         slot.ask.id = next_ask++;

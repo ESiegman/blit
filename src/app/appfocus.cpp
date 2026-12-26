@@ -177,6 +177,7 @@ bool App::event_asked(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_BUTTON_UP:
         case SDL_EVENT_DROP_FILE:
         case SDL_EVENT_DROP_TEXT:
+        case SDL_EVENT_DROP_COMPLETE:
         case SDL_EVENT_QUIT:
             return true;
         default: break;

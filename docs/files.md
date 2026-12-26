@@ -1949,7 +1949,12 @@ treemap. A click on a folder's box shows that folder, and a click on a
 file's opens the file; a right click shows either one in the file tree.
 In the list, Enter does what a click does, Backspace (or `-`) goes up to
 the folder above, `r` shows the line's file or folder in the file tree,
-`g` walks the folder again, and Escape stops a walk under way.
+`d` (or Delete) moves it to the Trash, `g` walks the folder again, and
+Escape stops a walk under way. Moving to the Trash asks first, saying how
+large it is; the list and the treemap then go on without it, and "Undo the
+last change to files" brings it back. The room on the disk is free once the
+Trash is emptied. Where there is no Trash, it is deleted for good, and the
+question says so.
 
 ### Comparing files
 

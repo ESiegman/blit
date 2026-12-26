@@ -116,6 +116,8 @@ public:
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);
     bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_mouse_motion(const SDL_MouseMotionEvent& m);  // (a drag over the tracks: a range; over the minimap: the window moved)
+    void trace_mouse_up();
     bool trace_wheel(const SDL_MouseWheelEvent& w);
     std::string trace_dump(const std::string& what);
     // The time bus's (apptimebus.cpp): a trace tab's cursor, ns from the

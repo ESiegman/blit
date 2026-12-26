@@ -1757,6 +1757,7 @@ bool App::save() {
         // never read here: once it is written, with that text before it.)
         history().before_save(*pane_->doc, over);
         const bool known = !over && !pane_->doc->renamed_from;
+        if (!autosaving_) (void)autosave_sent(*pane_->doc);  // (asked for: what comes of it is this save's)
         if (!remote().save(*pane_->doc, over)) return false;
         if (known) history().saved(*pane_->doc, autosaving_);
         return true;
@@ -3386,6 +3387,7 @@ void App::handle_event(const SDL_Event& e) {
             images().mouse_up();
             pdfs().mouse_up();
             wave_mouse_up();
+            profiling().trace_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (text_press_ && pins().mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
@@ -3410,6 +3412,7 @@ void App::handle_event(const SDL_Event& e) {
             if (note_plan().mouse_motion(e.motion)) break;  // a task dragged on the time grid
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
+            if (profiling().trace_mouse_motion(e.motion)) break;  // a range of a trace
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (over_drawer(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_))) {  // (what is under it does not hear of it)
                 hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
@@ -3431,6 +3434,14 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             on_mouse_motion(e.motion);
+            break;
+        case SDL_EVENT_DROP_TEXT:  // (a line of it: App::TextDrop)
+            if (!e.drop.data) break;
+            if (text_drop_.any) text_drop_.text += '\n';
+            text_drop_.any = true, text_drop_.text += e.drop.data, text_drop_.x = e.drop.x, text_drop_.y = e.drop.y;
+            break;
+        case SDL_EVENT_DROP_COMPLETE:
+            if (const TextDrop drop = std::exchange(text_drop_, {}); !drop.text.empty()) text_dropped(drop);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
             open_event(-1);
@@ -4020,7 +4031,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
                     std::string text;
                     std::vector<std::string> pieces;
-                    if (!carets_text(&text, &pieces)) return;  // (nothing selected: the clipboard as it was)
+                    if (!carets_text(&text, &pieces)) {
+                        if (!carets_lines_text(&text, &pieces)) return;
+                        clip_set(text, std::move(pieces), true);
+                        if (k.key == SDLK_X) lines_delete();
+                        return;
+                    }
                     clip_set(text, std::move(pieces));
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
@@ -4032,6 +4048,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                         pane_->doc->ed.backspace();
                         scroll_to_cursor();
                     }
+                } else {  // (nothing selected: the cursor's line)
+                    std::string text;
+                    std::vector<std::string> pieces;
+                    if (!carets_lines_text(&text, &pieces)) return;
+                    clip_set(text, {}, true);
+                    if (k.key == SDLK_X) lines_delete();
                 }
                 return;
             case SDLK_V: {

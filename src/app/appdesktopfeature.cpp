@@ -32,6 +32,7 @@
 #include "strutil.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
+#include "treehost.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -42,6 +43,15 @@ struct DesktopFeature::SavedAsRoot {
     u64 doc = 0;
     std::string path, how, why;  // (how: what it was saved with; why: what went wrong)
     u64 point = 0;
+    // Of a file on another machine (host ""): its time there as blit last
+    // knew it, then as it was written; whether another program has written it
+    // since (stamp says when; nothing written then); one written over a
+    // change there, with what was there and what was put in its place, for
+    // the local history.
+    std::string host;
+    i64 stamp = 0;
+    bool moved = false, over = false;
+    std::string was, now;
 };
 
 struct DesktopFeature::Ui {
@@ -66,11 +76,12 @@ namespace {
 // filled, and renamed over it, so that a full disk or a kill part way leaves
 // the file as it was. A file with other names (hard links) or one that cannot
 // be renamed over (mounted there by itself, as a container's /etc/hosts is) is
-// written where it is; one not there yet is made as any is.
+// written where it is, as is what a symbolic link leads to; one not there
+// yet is made as any is.
 constexpr const char* kCopyOver =
     "f=$1 t=$2\n"
     "[ -e \"$t\" ] || { cat -- \"$f\" > \"$t\" && exit 0; rm -f -- \"$t\"; exit 1; }\n"
-    "if [ -f \"$t\" ] && [ -z \"$(find \"$t\" -prune -links +1)\" ]; then\n"
+    "if [ -f \"$t\" ] && [ ! -L \"$t\" ] && [ -z \"$(find \"$t\" -prune -links +1)\" ]; then\n"
     "  n=$(mktemp \"${t%/*}/.${t##*/}.blit-XXXXXX\") || exit 1\n"
     "  trap 'rm -f -- \"$n\"' EXIT\n"
     "  trap 'exit 1' HUP INT TERM\n"
@@ -84,14 +95,18 @@ struct Ran {
     std::string out;  // (and its errors)
 };
 
-Ran run_local(std::vector<std::string> argv, const std::string& input, const std::stop_token& stop) {
+// Run to its end on a machine ("": this one).
+Ran run_on(const std::string& host, std::vector<std::string> argv, const std::string& input, const std::stop_token& stop) {
     EngineSpec spec;
+    spec.host = host;
     spec.argv = std::move(argv);
     spec.input = input;
     EngineSaid said = engine_say(std::move(spec), stop, {.together = true, .heard = {}});
     if (!said.exit.started) said.out += said.exit.error;
     return {said.exit.started ? said.exit.code : -1, std::move(said.out)};
 }
+
+Ran run_local(std::vector<std::string> argv, const std::string& input, const std::stop_token& stop) { return run_on({}, std::move(argv), input, stop); }
 
 std::string last_line(const std::string& out) {
     size_t end = out.size();
@@ -125,9 +140,29 @@ std::string sudo_way() {
 #endif
 }
 
-// Writes `from` over `to` as root; empty, or why not. Which way: sudo_way();
-// sudo's password asked in blit's box (none if it needs none).
 namespace {
+
+// Writes `from` over `to` with the sudo of the machine they are on; empty,
+// or why not. Its password is asked in blit's box (none if it needs none).
+std::string sudo_run(const std::string& host, const std::string& from, const std::string& to, const std::string& name, const std::stop_token& stop) {
+    // Without a password first (sudo may need none, or remember one). In
+    // English, whatever the system speaks: what it says is read here.
+    Ran r = run_on(host, {"env", "LC_ALL=C", "sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
+    if (r.code == 0) return {};
+    if (r.code == 127 && r.out.find("sudo") != std::string::npos) return "sudo is not installed" + (host.empty() ? std::string() : " on " + hop_label(host));  // (env's: no such program)
+    if (r.out.find("password") == std::string::npos && r.out.find("authentication is required") == std::string::npos) return run_why(r);
+    std::optional<std::string> password = Remote::ask(host, "sudo's password" + (host.empty() ? std::string() : " on " + hop_label(host)) + ", to save " + name, true, stop);
+    if (!password) return "called off";
+    std::string input = *password + "\n";
+    wipe(*password);
+    r = run_on(host, {"env", "LC_ALL=C", "sudo", "-k", "-S", "-p", "", "/bin/sh", "-c", kCopyOver, "sh", from, to}, input, stop);
+    wipe(input);
+    if (r.code == 0) return {};
+    if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos || r.out.find("incorrect authentication") != std::string::npos) return "the password was not right";
+    return run_why(r);
+}
+
+// Writes `from` over `to`, both here, as root; empty, or why not. Which way: sudo_way().
 
 std::string sudo_copy(const std::string& from, const std::string& to, const std::string& name, std::string* how, std::stop_token stop) {
     const std::string way = sudo_way();
@@ -148,20 +183,7 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
         return r.code < 0 && r.out.empty() ? way + " could not be run" : run_why(r);
     }
     if (Lsp::find_program("sudo").empty()) return "neither pkexec nor sudo is installed";
-    // Without a password first (sudo may need none, or remember one). In
-    // English, whatever the system speaks: what it says is read here.
-    Ran r = run_local({"env", "LC_ALL=C", "sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
-    if (r.code == 0) return {};
-    if (r.out.find("password") == std::string::npos && r.out.find("authentication is required") == std::string::npos) return run_why(r);
-    std::optional<std::string> password = Remote::ask("", "sudo's password, to save " + name, true, stop);
-    if (!password) return "called off";
-    std::string input = *password + "\n";
-    wipe(*password);
-    r = run_local({"env", "LC_ALL=C", "sudo", "-k", "-S", "-p", "", "/bin/sh", "-c", kCopyOver, "sh", from, to}, input, stop);
-    wipe(input);
-    if (r.code == 0) return {};
-    if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos || r.out.find("incorrect authentication") != std::string::npos) return "the password was not right";
-    return run_why(r);
+    return sudo_run({}, from, to, name, stop);
 }
 
 }  // namespace
@@ -170,7 +192,9 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
 // cannot write. Its text goes to a file of blit's own (only its user can
 // read it) and that is written over the file, where it is, on a thread, by
 // the system's way of asking for the right to (sudo_copy); the document is
-// saved as it was then once it has been.
+// saved as it was then once it has been. One on another machine is written
+// by that machine's sudo, from a file only its user there can read
+// (sudo_there).
 DesktopFeature::DesktopFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                                SessionAccess& session)
     : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), layout_(layout), input_(input), session_(session) {}
@@ -185,9 +209,10 @@ void DesktopFeature::save_sudo() {
     if (!front) return;
     Doc& d = *front;
     if (d.read_only || d.term || d.ed.path.empty()) return status_.notify("Save with sudo: the tab in front has no file to save");
-    if (is_remote(d.ed.path)) return status_.notify("Save with sudo is for a file on this machine");
+    if (tree_address(d.ed.path)) return status_.notify("Save with sudo: what is in a commit or an image is not a file to write");
     const bool over = std::exchange(d.save_over, false);
     if (!session_.sudo_goes_on(d, over)) return;  // (its file changed on disk: asked about first, as any save does)
+    if (is_remote(d.ed.path)) return sudo_there(d, over);
     char real[PATH_MAX];
     const std::string path = ::realpath(d.ed.path.c_str(), real) ? std::string(real) : full_path(d.ed.path);
     std::string err, text;
@@ -226,29 +251,98 @@ void DesktopFeature::save_sudo() {
     status_.redraw();
 }
 
+// The same of a file on another machine.
+void DesktopFeature::sudo_there(Doc& d, bool over) {
+    std::string err, text, there;
+    SavedAsRoot job;
+    if (!split_remote(d.ed.path, &job.host, &there)) return;
+    if (!session_.text_to_save(d, &text, &err)) return status_.notify(err, 1);
+    session_.history_before_save(d, over);
+    job.doc = d.id;
+    job.path = d.ed.path;
+    job.point = d.ed.save_point();
+    job.stamp = d.disk_stamp;
+    job.over = over;
+    ++sudo_pending_;
+    status_.notify("Saving " + name_of(there) + " as root on " + hop_label(job.host) + "\xE2\x80\xA6");
+    tasks_.job([this, job, text = std::move(text)](const std::stop_token& stop) mutable -> std::function<void()> {
+        SavedAsRoot x = std::move(job);
+        write_there(&x, std::move(text), stop);
+        return [this, x = std::move(x)] { sudo_done(x); };
+    });
+    status_.redraw();
+}
+
+// (On a worker.) What a save there does (remotefiles.cpp), but for how the
+// file is written: one changed there since it was read is not written over
+// (x->moved, x->stamp), what a change there is written over with is kept.
+void DesktopFeature::write_there(SavedAsRoot* x, std::string text, const std::stop_token& stop) {
+    constexpr u64 kKeepMost = 16u << 20;
+    x->how = "sudo on " + hop_label(x->host);
+    std::string there;
+    const std::shared_ptr<Remote> r = remote_for(x->path, &there, kRemoteWaitMs, stop);
+    if (!r) return void(x->why = remote_error(x->path));
+    if (r->windows()) return void(x->why = "a Windows machine has no sudo blit can use");
+    if (RemoteStat st; x->stamp && r->stat(there, &st) && st.kind == 1 && st.modified_ns != x->stamp) return x->moved = true, void(x->stamp = st.modified_ns);
+    if (x->over && text.size() <= kKeepMost) {
+        if (r->fetch(there, 0, ~0ull, kKeepMost, &x->was, stop) != 0) x->was.clear();
+        x->now = text;
+    }
+    const Ran made = run_on(x->host, {"/bin/sh", "-c", "umask 077; mktemp \"${TMPDIR:-/tmp}/blit-save-XXXXXX\""}, {}, stop);
+    const std::string tmp = made.code == 0 ? last_line(made.out) : std::string();
+    if (!tmp.starts_with('/')) return void(x->why = "no file for the copy could be made there (" + run_why(made) + ")");
+    if (std::string err; !r->write(tmp, std::move(text), &err)) x->why = "the copy could not be written there (" + err + ")";
+    else x->why = sudo_run(x->host, tmp, r->realpath(there), name_of(there), stop);
+    (void)run_on(x->host, {"rm", "-f", tmp}, {}, {});  // (stopped too: the copy goes)
+    if (RemoteStat st; x->why.empty() && r->stat(there, &st)) x->stamp = st.modified_ns;
+}
+
 void DesktopFeature::sudo_done(const SavedAsRoot& x) {
     --sudo_pending_;
     status_.redraw();
+    if (x.moved) {  // (changed there since it was read: asked about, as any save there does)
+        Doc* const d = docs_.find_doc(x.doc);
+        if (!d || d->ed.path != x.path) return;
+        d->disk_stamp = x.stamp;
+        d->disk_moved = true;
+        return void(session_.sudo_goes_on(*d, false));
+    }
     if (!x.why.empty()) return status_.notify("Not saved as root (" + x.how + "): " + x.why, 1);
     status_.notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
     Doc* const d = docs_.find_doc(x.doc);
     if (!d || d->ed.path != x.path) return;
     d->ed.mark_saved_at(x.point);
-    d->disk_stamp = file_stamp(d->ed.path);
+    d->disk_stamp = x.host.empty() ? file_stamp(d->ed.path) : x.stamp;
     d->disk_moved = d->gone = false;
+    if (!x.now.empty()) session_.history_saved_over(*d, x.was, x.now);
     session_.saved_as_root(*d);
 }
 
 bool DesktopFeature::sudo_busy() const { return sudo_pending_ > 0; }
 
-// A save refused for want of permission (the file's, or its folder's, on
-// this machine): saving as root offered.
-bool DesktopFeature::save_denied(const Doc& d, bool over) {
-    if (is_remote(d.ed.path) || d.ed.path.empty()) return false;
+// A save refused for want of permission (the file's, or its folder's):
+// saving as root offered. (On another machine: it said so, with `why`.)
+bool DesktopFeature::save_denied(const Doc& d, bool over, const std::string& why) {
+    if (d.ed.path.empty()) return false;
+    const u64 id = d.id;
+    if (std::string host, there; split_remote(d.ed.path, &host, &there)) {
+        // (safewrite's words: errno's, at the end. A box being typed in is not taken away.)
+        if ((why.find("Permission denied") == std::string::npos && why.find("Operation not permitted") == std::string::npos) || status_.find_open()) return false;
+        const std::string path = d.ed.path;
+        const i64 stamp = d.disk_stamp;
+        status_.choose("Save " + name_of(there), {"Save with sudo", "Leave it unsaved"}, [this, id, path, over, stamp](int i) {
+            Doc* const now = i == 0 ? docs_.find_doc(id) : nullptr;
+            if (!now || now->ed.path != path) return;
+            now->save_over = over && now->disk_stamp == stamp;  // (what is there was asked about already)
+            layout_.tab_focus(id);
+            save_sudo();
+        });
+        status_.find_ask_footer(name_of(there) + " cannot be written by this user on " + hop_label(host));
+        return true;
+    }
     const std::string path = full_path(d.ed.path);
     const bool there = fs_kind(path) == 1;
     if (::access(there ? path.c_str() : parent_of(path).c_str(), W_OK) == 0 || (errno != EACCES && errno != EPERM)) return false;
-    const u64 id = d.id;
     const i64 stamp = over ? file_stamp(path) : 0;
     status_.choose(name_of(path) + " cannot be written by " + (std::getenv("USER") ? std::string(std::getenv("USER")) : std::string("this user")),
                      {"Save with sudo", "Leave it unsaved"}, [this, id, path, over, stamp](int i) {

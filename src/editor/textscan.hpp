@@ -9,8 +9,10 @@
 // start): after a letter of a script that joins with them, or an emoji,
 // it is part of the text.
 // Pure: bytes in, counts out (appbigfile.cpp says what it found).
+#include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "common.hpp"
 
@@ -34,6 +36,7 @@ struct TextScan {
 // (U+FEFF) counts only past the start of a file (start false).
 bool invisible_char(u32 cp, bool start = false);
 bool bidi_control(u32 cp);
+u64 invisible_bytes(u32 cp);  // how many bytes one of them takes in UTF-8
 // "zero width space (U+200B)", "right-to-left override (U+202E)".
 std::string invisible_name(u32 cp);
 
@@ -41,13 +44,16 @@ class TextScanner {
 public:
     // from_start: the bytes begin at the file's start (a U+FEFF first is its
     // byte order mark, not counted).
-    explicit TextScanner(bool from_start = true) : start_(from_start) {}
+    // every: given each invisible character counted, by its byte (from where
+    // the scan began) and what it is.
+    explicit TextScanner(bool from_start = true, std::function<void(u64 at, u32 cp)> every = {}) : every_(std::move(every)), start_(from_start) {}
     void feed(std::string_view bytes);
     TextScan finish();  // (the last line, if it has no end, counted)
 
 private:
     void hit(u32 cp, u64 at);
     TextScan s_;
+    std::function<void(u64 at, u32 cp)> every_;
     u64 len_ = 0;      // bytes of the line so far
     u64 lead_at_ = 0;  // where the pending lead byte was
     u8 pend_[2] = {};  // a character's first bytes, while its last is to come

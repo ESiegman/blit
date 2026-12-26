@@ -324,6 +324,7 @@ def test_who_holds_from_proc(t):
 
 def test_disk_use(t):
     t.init(INIT)
+    t.env["BLIT_TRASH_DIR"] = t.path("bin")
     t.write("proj/build/blit", "b" * 300000)
     t.write("proj/build/obj/a.o", "o" * 90000)
     t.write("proj/src/main.c", "int main(void) { return 0; }\n" * 2000)
@@ -335,7 +336,7 @@ def test_disk_use(t):
            if not l.startswith("[")]
     # (Sizes left out: what a folder's own blocks take differs from disk to disk.)
     disk = [re.sub(r"\d+(\.\d)? [KMG]?B", "N", re.sub(r" \d+\.\d%", "", l)) for l in got if l.startswith("Disk use of")]
-    help = " | Enter: a folder shown, a file opened · Backspace: up · r: in the file tree · g: walk again · the mouse: the same on the treemap"
+    help = " | Enter: a folder shown, a file opened · Backspace: up · r: in the file tree · d: to the Trash · g: walk again · the mouse: the same on the treemap"
     top = "Disk use of %s · N in 5 files | proj N, 5 files" % t.path("proj")
     t.check("walked: everything under it, build folders too, largest first, the link not followed (its own few bytes)",
             disk[0] if disk else got, top + " | N build/ (2 files) | N src/ (1 file) | N README.md | N link" + help)
@@ -367,6 +368,15 @@ def test_disk_use(t):
     t.check("gone: the folder above it", where().split(" \u203a ")[-1].split()[0], "build")
     again = b.last("key:cmd+w;command:Show the disk use;frame;lsptext")
     t.check("its tab closed, asked for again: filled", again.startswith("Disk use of ") and "%  blit" in again, True)
+    # d: moved to the Trash (a stand-in), the list going on without it, and brought back.
+    b("workdir:%s;command:Show the disk use;diskwait;frame;key:BackSpace;frame" % t.path("proj"))
+    rows = lambda s: [x.split("% ")[1].split(" (")[0] for x in b.last("%s;frame;diskdump" % s).split(" | ") if "% " in x]
+    before = rows("frame")
+    out = b("diskdump:go:src;key:d;frame")
+    t.check("to the Trash: said, and there", (any("Moved src to the Trash" in l for l in out), os.path.exists(t.path("proj/src")), sorted(os.listdir(t.path("bin")))[:1] != []), (True, False, True))
+    t.check("the list without it, no walk needed", (before, rows("frame")), (["aaa/", "build/", "src/", "README.md", "link"], ["aaa/", "build/", "README.md", "link"]))
+    b("command:Undo the last change to files;settle;frame")
+    t.check("undone: back", os.path.exists(t.path("proj/src/main.c")), True)
     # (A walk long enough to be stopped: 20000 files. One that ended first
     # all the same is walked again.)
     os.makedirs(t.path("many/files"))

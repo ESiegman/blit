@@ -130,7 +130,8 @@ int App::event_window(const SDL_Event& e) const {
         case SDL_EVENT_MOUSE_BUTTON_UP: id = e.button.windowID; break;
         case SDL_EVENT_MOUSE_WHEEL: id = e.wheel.windowID; break;
         case SDL_EVENT_DROP_FILE:
-        case SDL_EVENT_DROP_TEXT: id = e.drop.windowID; break;
+        case SDL_EVENT_DROP_TEXT:
+        case SDL_EVENT_DROP_COMPLETE: id = e.drop.windowID; break;
         case SDL_EVENT_PINCH_UPDATE: return pane_ ? static_cast<int>(pane_->win) : 0;
         default:
             if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {

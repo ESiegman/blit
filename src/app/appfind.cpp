@@ -1372,6 +1372,8 @@ void App::Find::load_commands(App& a) {
             {"Rename the symbol\xE2\x80\xA6", " refactor"},
             {"Move the lines up", " move line up"},
             {"Move the lines down", " move line down"},
+            {"Delete the lines", " delete line remove"},
+            {"Remove the invisible characters", " delete zero width bidi unicode strip"},
             {"Split to the right", " split editor"},
             {"Close the tab", " close editor"},
             {"Close the other tabs", " close other editors"},

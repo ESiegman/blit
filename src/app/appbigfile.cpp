@@ -7,12 +7,15 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "applsp.hpp"
 #include "textscan.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -68,7 +71,7 @@ void App::text_note(Doc& d) {
         if (!say.empty()) say += ' ';
         say += std::to_string(s.invisible) + (s.invisible == 1 ? " invisible character" : " invisible characters") + part + ", the first a " +
                invisible_name(s.first_cp) + " on line " + std::to_string(s.first_line + 1) +
-               (s.bidi ? " (bidi controls can make code read other than it runs)" : "") + ". \"Go to the next invisible character\" finds them.";
+               (s.bidi ? " (bidi controls can make code read other than it runs)" : "") + ". \"Go to the next invisible character\" finds them, \"Remove the invisible characters\" takes them out.";
     }
     if (s.mixed() && !binary) {
         if (!say.empty()) say += ' ';
@@ -110,9 +113,54 @@ void App::invisible_next() {
     dirty_ = true;
 }
 
+// "Remove the invisible characters": all of the file's that are counted, as
+// one undo step. (A joiner after another invisible character counts only
+// once that one is gone: looked for again until none is left.)
+void App::invisible_remove() {
+    Doc& d = *pane_->doc;
+    if (d.read_only || d.drawn_over()) return notify("This tab is not one to change");
+    if (vendor_refuse(d)) return;
+    Editor& ed = d.ed;
+    u64 removed = 0, cursor = ed.cursor();
+    for (;;) {
+        std::vector<std::pair<u64, u64>> found;
+        TextScanner scan(true, [&](u64 at, u32 cp) { found.emplace_back(at, at + invisible_bytes(cp)); });
+        char piece[kPiece];
+        for (u64 at = 0; at < ed.buf.size();) {
+            const u64 n = ed.buf.read(at, piece, std::min(kPiece, ed.buf.size() - at));
+            if (!n) break;
+            scan.feed(std::string_view(piece, static_cast<size_t>(n)));
+            at += n;
+        }
+        if (found.empty()) break;
+        if (!removed) {
+            if (cfg_.modal && vim_->visual()) {
+                vim_->keys(ed, "<Esc>");
+                vim_after(Vim::kHandled);
+                cursor = ed.cursor();
+            }
+            ed.clear_carets();
+            ed.begin_group();
+        }
+        u64 before = 0;  // (bytes taken out before the cursor)
+        for (const auto& [at, to] : found) before += at < cursor ? std::min(to, cursor) - at : 0;
+        for (size_t i = found.size(); i-- > 0;) ed.replace(found[i].first, found[i].second, {});
+        cursor -= before;
+        removed += found.size();
+    }
+    if (!removed) return notify("No invisible characters in this file");
+    ed.move_to(std::min(cursor, ed.buf.size()), false);
+    ed.end_group();
+    vim_mouse();
+    scroll_to_cursor();
+    notify("Removed " + std::to_string(removed) + (removed == 1 ? " invisible character" : " invisible characters"));
+    dirty_ = true;
+}
+
 BLIT_COMMANDS(BigFile, 692) {
     cmds.own("Use the language server and soft wrap in this large file", {}, [this] { large_allow(); });
     cmds.own("Go to the next invisible character", {}, [this] { invisible_next(); });
+    cmds.own("Remove the invisible characters", {}, [this] { invisible_remove(); }).needs |= kNeedText;
     cmds.own("Make the line ends LF", {}, [this] { set_line_ends(*pane_->doc, false); });
     cmds.own("Make the line ends CRLF", {}, [this] { set_line_ends(*pane_->doc, true); });
 }

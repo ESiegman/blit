@@ -215,6 +215,7 @@ Decode the port's frames… -- Reads the serial port's bytes as frames, by the p
 Decode the selected bytes as a C struct… -- Reads the selected hex bytes as a C struct from the project.
 Delete perspective… -- Deletes a saved arrangement of splits and tabs.
 Delete the cell -- Deletes the cell and keeps its text on the clipboard.
+Delete the lines -- Deletes the lines the selection is on, or the cursor's line; at several carets, the lines of each.
 Delete the table's column -- Deletes the cursor's column of the Markdown table.
 Delete the table's row -- Deletes the cursor's row of the Markdown table.
 Delete workspace… -- Deletes a named workspace, but none of its folders.
@@ -821,6 +822,7 @@ Remove every breakpoint -- Takes away all breakpoints.
 Remove the block around the cursor, keeping its lines -- Takes away the block around the cursor and moves its lines out by one step.
 Remove the bookmark on this line -- Takes the bookmark off the cursor's line.
 Remove the compiler from the comparison -- Takes a compiler's column out of the assembly comparison.
+Remove the invisible characters -- Deletes every zero-width, direction-changing and other invisible character blit warns about in this file, as one undo step.
 Remove the probes -- Takes away all values shown beside the code while the board runs.
 Remove the unused #includes -- Deletes the `#include` lines clangd marks as unused.
 Rename or move this note… -- Renames or moves the note in front and rewrites every link to it.

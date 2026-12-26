@@ -2016,6 +2016,7 @@ struct App::Lent final : AppCore {
     bool sudo_goes_on(Doc& d, bool over) override { return app.disk_look(d, over, true) == App::DiskLook::kGo; }
     void history_before_save(Doc& d, bool over) override { app.history().before_save(d, over); }
     void history_saved_over(Doc& d, std::string was, std::string now) override { app.history().saved_over(d, std::move(was), std::move(now)); }
+    bool save_denied(Doc& d, bool over, const std::string& why) override { return !app.autosave_sent(d) && app.desktop().save_denied(d, over, why); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
         if (app.cfg_.git) app.git_->refresh();
@@ -2704,7 +2705,7 @@ struct App::Features {
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core, core};
     MachineFeature machine{core, core, core, core, core, core, core, core};
-    DiskFeature disk_use{core, core, core, core, core, core};
+    DiskFeature disk_use{core, core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     PcapFeature captures{core, core, core, core, core, core, core};

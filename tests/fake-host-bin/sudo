@@ -1,0 +1,6 @@
+#!/bin/sh
+# The "host's" sudo (fake-ssh.sh), never this machine's: the program
+# $BLIT_FAKE_SUDO names, or none.
+[ -n "${BLIT_FAKE_SUDO:-}" ] && exec "$BLIT_FAKE_SUDO" "$@"
+echo "sudo: a stand-in: \$BLIT_FAKE_SUDO names none" >&2
+exit 1

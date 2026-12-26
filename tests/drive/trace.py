@@ -151,6 +151,26 @@ def test_a_range_as_a_profile(t):
     t.check("z: the window the range", got[2].strip(), "0 ns – 2.52 ms (2.64 ms shown)")
 
 
+def test_a_range_by_the_mouse(t):
+    # A drag over the tracks makes the range v does; a click lets it go; over
+    # the map of the whole trace it moves the window.
+    setup(t)
+    b = t.blit(size="1400x900")
+    b("workdir:%s;frame;command:Open a trace\u2026;key:ctrl+U;text:%s;key:Return;tracewait;frame" % (t.path("proj"), t.path("proj/run_results.db")))
+    head = lambda s: [l for l in b("%s;frame;tracedump" % s) if " shown)" in l][-1]
+    # (Rows and columns of the tab: the main thread's track is the sixth row.)
+    t.check("a press alone: no range", "range" in head("click:@5,45;release"), False)
+    made = head("click:@5,45;drag:@5,49;drag:@8,60;release")
+    t.check("dragged: a range", "range " in made, True)
+    t.check("let go: the mouse moving on leaves it", head("mouse:@5,70"), made)
+    t.check("dragged the other way, past the tracks: from their start", "range 0 ns" in head("click:@5,45;drag:@5,1;release"), True)
+    t.check("a click lets it go", "range" in head("click:@5,50;release"), False)
+    t.check("one made with v: a click moves its end", "range " in head("key:v;click:@5,60;release"), True)
+    at = head("key:v;key:Home;key:w;key:f;key:z;click:@2,40")
+    t.check("over the map: the window moves, no range", (head("drag:@2,60;release") != at, "range" in head("frame")), (True, False))
+    b.close()
+
+
 def test_find_and_fold(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:/;text:scale;key:Return;frame;tracedump:status")
