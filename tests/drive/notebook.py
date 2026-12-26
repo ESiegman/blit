@@ -276,6 +276,43 @@ def test_outputs_in_the_browser(t):
     t.check("a cell with none: said", [l for l in out if "outputs" in l][-1:], ["The cell has no outputs"])
 
 
+def test_saved_as_a_page(t):
+    # "Save the notebook as an HTML page": every cell and what it gave in one
+    # file beside it, nothing run; from its text as it is now, saved or not.
+    # A file of that name blit did not write is asked about first.
+    setup(t)
+    n, page = t.path("n.ipynb"), t.path("n.html")
+    make(n)
+    with open(n) as f:
+        nb = json.load(f)
+    nb["cells"][0]["source"] = src("# Orbits\n\nThe **planets**, ![one](attachment:one.png)")
+    nb["cells"][0]["attachments"] = {"one.png": {"image/png": "aGk="}}
+    write_json(n, nb)
+    was = open(n).read()
+    save = "command:Save the notebook as an HTML page;docwait;messagewait:n.html;frame"
+    once(t, "open:%s;mdwait;vim:2GA there;%s" % (n, save))
+    text = open(page).read() if os.path.exists(page) else ""
+    want = ["<title>Orbits", "<strong>planets</strong>", "data:image/png;base64,aGk=", "In [1]:", '<pre class="stdout">hello\n</pre>', '<pre class="stderr">careful\n</pre>', "In [2]:", "Earth &amp; Moon", "In [3]:", "data:image/png;base64,iVBOR", "In [4]:", "<strong>bold</strong> words", "division by zero"]
+    places = [text.find(w) for w in want]
+    t.check("every cell and its outputs, in order", [w for w, p in zip(want, places) if p < 0] or places == sorted(places), True)
+    t.check("what was typed and not saved", "there</h1>" in text or "Orbits there" in text, True)
+    t.check("the notebook is as it was", open(n).read() == was, True)
+    t.check("nothing fetched", re.findall(r'(?:src|href)="(?:https?:)?//', text), [])
+    # blit's own page is written again without a question; another's is not.
+    once(t, "open:%s;mdwait;%s" % (n, save))
+    t.check("its own: written again", "Orbits there" in open(page).read(), False)
+    t.write("n.html", "mine")
+    out = once(t, "open:%s;mdwait;answer:no;command:Save the notebook as an HTML page;docwait;settle;frame;asked" % n)
+    t.check("not blit's: asked", (open(page).read(), "n.html" in str(out)), ("mine", True))
+    # A script with cells; a file that is neither.
+    t.write("s.py", "# %% [markdown]\n# # Script\n\n# %%\nx = 1\n")
+    once(t, "open:%s;mdwait;command:Save the notebook as an HTML page;docwait;messagewait:s.html;frame" % t.path("s.py"))
+    text = open(t.path("s.html")).read() if os.path.exists(t.path("s.html")) else ""
+    t.check("a script's cells", ("Script</h1>" in text, "In [ ]:" in text), (True, True))
+    out = once(t, "open:%s;frame;command:Save the notebook as an HTML page;settle:200;toastdump" % t.write("a.txt", "x"))
+    t.check("neither: said", "Not a notebook" in str(out), True)
+
+
 def test_following_the_cursor(t):
     # Following the script's cursor to its cell (from the blank row above it),
     # and a click on a cell taking the cursor there, the keyboard back on the script.

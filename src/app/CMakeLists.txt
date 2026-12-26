@@ -244,6 +244,7 @@ add_executable(blit
   appnoteresults.cpp
   appnoterun.cpp
   appcellpins.cpp
+  appcellinput.cpp
   appcellslider.cpp
   apprunbook.cpp
   appnoteshere.cpp

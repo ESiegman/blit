@@ -749,47 +749,62 @@ std::string notebook_write_cells(std::string_view original, const std::vector<No
     return out;
 }
 
-std::string notebook_outputs_html(std::string_view outputs, std::string_view title) {
+std::vector<NotebookShown> notebook_outputs_shown(std::string_view outputs, const std::map<std::string, std::string>* widgets, std::string (*latex)(std::string_view)) {
+    std::vector<NotebookShown> out;
     json::Doc d;
-    if (!d.parse(std::string(outputs))) return {};
-    std::string body;
+    if (!d.parse(std::string(outputs))) return out;
     for (const json::Value o : d.root()) {
         const std::string_view type = o["output_type"].str();
         if (type == "stream") {
             const bool err = o["name"].str() == "stderr";
-            body += std::string("<pre class=\"") + (err ? "stderr" : "stdout") + "\">" + entities_written(without_escapes(source_of_text(o["text"]))) + "</pre>\n";
+            out.push_back({std::string("<pre class=\"") + (err ? "stderr" : "stdout") + "\">" + entities_written(without_escapes(source_of_text(o["text"]))) + "</pre>"});
         } else if (type == "error") {
             std::string tb;
             for (const json::Value l : o["traceback"]) tb += std::string(l.str()) + "\n";
             if (tb.empty()) tb = std::string(o["ename"].str()) + ": " + std::string(o["evalue"].str());
-            body += "<pre class=\"error\">" + entities_written(without_escapes(tb)) + "</pre>\n";
+            out.push_back({"<pre class=\"error\">" + entities_written(without_escapes(tb)) + "</pre>"});
         } else if (type == "execute_result" || type == "display_data") {
             const json::Value data = o["data"];
-            std::string one;
-            if (const json::Value h = data["text/html"]; h.exists()) {
-                one = source_of_text(h);
+            NotebookShown one;
+            const json::Value tex = data["text/latex"], md = data["text/markdown"], widget = data["application/vnd.jupyter.widget-view+json"];
+            const std::string model(widget["model_id"].str());
+            if (widgets && widgets->contains(model)) {
+                one.text = "<pre class=\"widget\">" + entities_written(widgets->at(model)) + "</pre>";
+            } else if (const json::Value h = data["text/html"]; h.exists()) {
+                one.text = source_of_text(h);
+            } else if (latex && tex.exists() && !md.exists() && !(one.text = latex(source_of_text(tex))).empty()) {
+                one.markdown = true;  // (before a picture of the same: SymPy gives both)
             } else if (const json::Value svg = data["image/svg+xml"]; svg.exists()) {
-                one = source_of_text(svg);
+                one.text = source_of_text(svg);
             } else if (data["image/png"].exists() || data["image/jpeg"].exists() || data["image/gif"].exists()) {
                 const char* mime = data["image/png"].exists() ? "image/png" : data["image/jpeg"].exists() ? "image/jpeg" : "image/gif";
                 std::string b64 = source_of_text(data[mime]);
                 std::erase(b64, '\n');
-                one = std::string("<img src=\"data:") + mime + ";base64," + b64 + "\">";
-            } else if (const json::Value md = data["text/markdown"]; md.exists()) {
-                one = "<pre class=\"markdown\">" + entities_written(source_of_text(md)) + "</pre>";
-            } else if (const json::Value tex = data["text/latex"]; tex.exists()) {
-                one = "<pre class=\"latex\">" + entities_written(source_of_text(tex)) + "</pre>";
+                one.text = std::string("<img src=\"data:") + mime + ";base64," + b64 + "\">";
+            } else if (md.exists()) {
+                one.markdown = latex != nullptr;
+                one.text = one.markdown ? source_of_text(md) : "<pre class=\"markdown\">" + entities_written(source_of_text(md)) + "</pre>";
+            } else if (tex.exists()) {
+                one.text = "<pre class=\"latex\">" + entities_written(source_of_text(tex)) + "</pre>";
             } else if (const json::Value t = data["text/plain"]; t.exists()) {
-                one = "<pre>" + entities_written(without_escapes(source_of_text(t))) + "</pre>";
+                one.text = "<pre>" + entities_written(without_escapes(source_of_text(t))) + "</pre>";
             } else {
                 std::string kinds;
                 for (const json::Value m : data) kinds += (kinds.empty() ? "" : ", ") + std::string(m.key());
-                one = "<p class=\"none\">(" + entities_written(kinds.empty() ? "nothing" : kinds) + ")</p>";
+                one.text = "<p class=\"none\">(" + entities_written(kinds.empty() ? "nothing" : kinds) + ")</p>";
             }
-            if (const json::Value js = data["application/javascript"]; js.exists()) one += "<script>" + source_of_text(js) + "</script>";
-            body += "<div class=\"output\">" + one + "</div>\n";
+            const json::Value js = data["application/javascript"];
+            if (js.exists() && !one.markdown) one.text += "<script>" + source_of_text(js) + "</script>";
+            out.push_back(std::move(one));
+            if (js.exists() && out.back().markdown) out.push_back({"<script>" + source_of_text(js) + "</script>"});
         }
     }
+    return out;
+}
+
+std::string notebook_outputs_html(std::string_view outputs, std::string_view title) {
+    std::string body;
+    for (const NotebookShown& o : notebook_outputs_shown(outputs)) body += o.text.starts_with("<pre class=\"stdout\"") || o.text.starts_with("<pre class=\"stderr\"") || o.text.starts_with("<pre class=\"error\"") ? o.text + "\n" : "<div class=\"output\">" + o.text + "</div>\n";
     if (body.empty()) return {};
     return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>" + entities_written(title) +
            "</title>\n<style>body{font:14px system-ui,sans-serif;margin:1.5em;color:#222}pre{font:13px ui-monospace,Menlo,monospace;white-space:pre-wrap}"
@@ -797,6 +812,26 @@ std::string notebook_outputs_html(std::string_view outputs, std::string_view tit
            "th,td{padding:.2em .6em;border-bottom:1px solid #ddd;text-align:right}.none{color:#888}"
            "@media(prefers-color-scheme:dark){body{background:#1e1e1e;color:#ddd}.stderr{background:#422}.error{color:#f88}th,td{border-color:#444}}</style>\n"
            "</head><body>\n" + body + "</body></html>\n";
+}
+
+std::vector<std::string> notebook_attachments(std::string_view original, const std::vector<NotebookCell>& cells) {
+    std::vector<std::string> out(cells.size());
+    json::Doc d;
+    if (!d.parse(std::string(original))) return out;
+    std::vector<NotebookCell> had;
+    std::vector<std::string> kept;
+    for (const json::Value c : d.root()["cells"]) {
+        had.emplace_back();
+        had.back().kind = c["cell_type"].str();
+        had.back().source = chomp(source_of(c));
+        kept.emplace_back();
+        if (c["attachments"].exists()) json::dump(kept.back(), c["attachments"]);
+    }
+    if (std::ranges::all_of(kept, [](const std::string& k) { return k.empty(); })) return out;
+    const std::vector<CellMatch> match = notebook_match(cells, had);
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (match[k].at >= 0) out[k] = kept[static_cast<size_t>(match[k].at)];
+    return out;
 }
 
 }  // namespace blit

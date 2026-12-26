@@ -1077,6 +1077,8 @@ are show.
 |---|---|---|---|---|
 | Show the Python packages | `\yp` |  |  | Lists the packages the project's Python has installed. |
 | Add the import's package to the project | `\ya` |  |  | Adds the package imported on this line to the project's dependencies. |
+| Remove the Python package | `\yx` |  |  | Takes the package on the cursor's line in the Packages tab out of the project. |
+| Install the locked Python packages | `\yu` |  |  | Installs the versions the project's lock file has. |
 | Build the Python package | `\yb` |  |  | Builds the project's wheel and source package. |
 | Show what is in the wheel | `\yw` |  |  | Shows the files and metadata in a built Python package. |
 | Go to the pytest fixture | `\yf` |  |  | Goes to where the pytest fixture at the cursor is defined. |
@@ -1189,6 +1191,7 @@ are show.
 | Clear the cell's outputs | `\nc` |  |  | Deletes the cell's output. |
 | Clear all the outputs | `\nC` |  |  | Deletes every output of the notebook. |
 | Open the cell's outputs in the browser | `\nw` |  |  | Opens the cell's output as a web page. |
+| Save the notebook as an HTML page | `\nh` |  |  | Writes every cell and its outputs to one HTML file beside the notebook. |
 | Pin the cell's output | `\nH` |  |  | Keeps what the cell at the cursor gave (text, errors, tables, formulas, pictures), in a notebook, a # %% file or a note, to compare with later runs. Its first line then says whether it still gives the same. Pins are kept by blit, not in the file, and are there after a restart. |
 | Compare the cell's output with the pinned one | `\nD` |  |  | Shows, in a tab beside, what the cell at the cursor gives now against its last pin: changed lines, pictures side by side, the code changed since. It follows each run. Left and Right go to the file's other pins, Return to the cell, X unpins. |
 | Unpin the cell's output | `\nX` |  |  | Lets go of the last pin of the cell at the cursor, or of the one on show in the comparison. |
@@ -1196,6 +1199,7 @@ are show.
 | Move the slider up | `\n>` |  |  | Moves the slider on the cursor's line, else the first of its cell, up a step and runs the cell again. |
 | Move the slider down | `\n<` |  |  | Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
+| Answer the cell's input() | `\nq` |  |  | Puts the keyboard in the box where the cell that is running asks for a line. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
 | Show each cell's time and memory | `\nT` |  |  | Lists the notebook's or the note's cells with the time and memory each took, and the run before. |
 | Show the kernels kept running | `\nL` |  |  | Lists the kernels that go on without blit, here and on connected machines, to join or end one. |
@@ -1257,6 +1261,7 @@ are show.
 | Stop at sanitizer reports (on or off) | `\dS` |  |  | Has the debugger stop where a sanitizer reports an error. |
 | Hold the other threads while stepping (on or off) | `\dz` |  |  | Has steps run only the thread on show, with the others held. |
 | Run the program under Valgrind's memcheck | `\dV` |  |  | Runs the program under Valgrind and lists its memory errors and leaks in Problems. |
+| Run the program under a Valgrind tool… | `\d*` |  |  | Asks which of Valgrind's tools looks for errors: memcheck, helgrind or DRD. |
 | Save the debug state as a bundle to share… | `\dX` |  |  | Saves the threads, variables and source of this stop in one file that another blit can open. |
 | Open a debug bundle… | `\d<` |  |  | Opens a debug state somebody saved: its threads, frames, variables and source. |
 | Stop at the first NaN (on or off) | `\dF` |  |  | Has the next sessions stop where a floating-point operation first makes a NaN or overflows. |

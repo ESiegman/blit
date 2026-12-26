@@ -43,6 +43,17 @@ struct DocHtmlMade {
 // False: stopped.
 bool doc_html(std::string_view text, const DocHtmlLook& look, DocHtmlMade* out);
 
+// The same of a page in parts, one under the other (a notebook's cells): each
+// read as a document of its own, so that nothing left open in one reaches
+// the next, but a link to a heading finds it in any of them (by the name
+// Jupyter gives it too: "#The-title"); or HTML that is put in as it is.
+struct DocHtmlPart {
+    std::string text;  // Markdown
+    std::string raw;   // or HTML (then `text` is not looked at)
+    std::function<bool(const std::string& src, std::string* bytes, std::string* mime)> picture;  // asked before look.picture: this part's own
+};
+bool doc_html_parts(const std::vector<DocHtmlPart>& parts, const DocHtmlLook& look, DocHtmlMade* out);
+
 // What says in such a file that blit wrote it: after its doctype.
 inline constexpr std::string_view kDocHtmlMark = "<!-- Written by blit -->";
 

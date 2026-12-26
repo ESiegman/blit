@@ -125,6 +125,31 @@ public:
         return true;
     }
 
+    bool write(const std::vector<DocHtmlPart>& parts) {
+        dashed_ = true;
+        for (size_t k = 0; k < parts.size(); ++k) {
+            if (look_.stop.stop_requested()) return false;
+            if (!parts[k].raw.empty()) {
+                body_ += parts[k].raw;
+                continue;
+            }
+            refs_ = {};
+            refs_.scripts_apart = true;
+            part_ = &parts[k], notes_at_ = "c" + std::to_string(k) + "-";
+            const std::vector<MdBlock> all = md_blocks(parts[k].text, refs_);
+            blocks(all, false);
+            std::vector<const MdBlock*> notes;
+            md_notes(all, notes);
+            footnotes(notes);
+        }
+        part_ = nullptr;
+        if (look_.stop.stop_requested()) return false;
+        for (const std::string& l : wanted_)
+            if (!places_.contains(l)) wrong("a link to #" + l + ", which is not in it");
+        page(look_.name);
+        return true;
+    }
+
 private:
     void wrong(std::string what) {
         if (std::ranges::find(out_.wrong, what) == out_.wrong.end()) out_.wrong.push_back(std::move(what));
@@ -232,7 +257,8 @@ private:
                 if (s.raise) in = (s.raise > 0 ? "<sup>" : "<sub>") + in + (s.raise > 0 ? "</sup>" : "</sub>");
             }
             if (link.starts_with("#fn-")) {  // (a footnote goes back to its first mark)
-                on_link = id("fnref-" + link.substr(4));
+                on_link = id("fnref-" + notes_at_ + link.substr(4));
+                link.insert(4, notes_at_);
             }
             if (!link.empty() && link[0] == '#') wanted_.insert(link.substr(1));
             if (!link.empty() && !safe_link(link)) {
@@ -247,7 +273,10 @@ private:
     std::string picture(const MdSpan& s) {
         std::string alt = s.text;
         if (alt.starts_with("\xE2\x96\xA3 ")) alt.erase(0, 4);
-        auto [it, fresh] = pictures_.try_emplace(s.image);
+        std::string own, kind;
+        const bool kept = part_ && part_->picture && part_->picture(s.image, &own, &kind) && !own.empty();
+        auto [it, fresh] = pictures_.try_emplace((kept ? notes_at_ : std::string()) + s.image);
+        if (kept && fresh) it->second = "data:" + html(kind) + ";base64," + to_base64(own), fresh = false;
         if (fresh && look_.picture && !look_.stop.stop_requested()) {
             std::string bytes, mime;
             if (look_.picture(s.image, &bytes, &mime) && !bytes.empty()) it->second = "data:" + mime + ";base64," + to_base64(bytes);
@@ -345,6 +374,11 @@ private:
         const std::string name = slugs_.of(title), n = std::to_string(std::clamp(level, 1, 6));
         headings_.push_back({std::clamp(level, 1, 6), title, name});
         const std::string at = id(name);
+        if (dashed_) {
+            std::string other(str_trim(title));
+            std::ranges::replace(other, ' ', '-');
+            if (!places_.contains(other)) body_ += "<a" + id(other) + "></a>";
+        }
         body_ += "<h" + n + at + ">" + spans_html(spans) + "</h" + n + ">\n";
     }
 
@@ -506,15 +540,18 @@ private:
         body_ += "<section class=\"notes\">\n<ol>\n";
         for (size_t done = 0; done < refs_.noted.size(); ++done) {  // (a note's text can refer to another)
             const std::string n = std::to_string(done + 1);
-            body_ += "<li" + id("fn-" + n) + ">";
+            body_ += "<li" + id("fn-" + notes_at_ + n) + ">";
             if (const auto it = by_label.find(refs_.noted[done]); it != by_label.end()) blocks(it->second->kids, it->second->kids.size() == 1);
-            body_ += " <a href=\"#fnref-" + n + "\">\xE2\x86\xA9</a></li>\n";
+            body_ += " <a href=\"#fnref-" + notes_at_ + n + "\">\xE2\x86\xA9</a></li>\n";
         }
         body_ += "</ol>\n</section>\n";
     }
 
     const DocHtmlLook& look_;
     DocHtmlMade& out_;
+    const DocHtmlPart* part_ = nullptr;  // (of a page in parts: the one being written)
+    std::string notes_at_;               // and what its footnotes' names begin with
+    bool dashed_ = false;                // headings have the names Jupyter gives them too
     MdRefs refs_;
     MdSlugs slugs_;
     std::string body_;
@@ -530,6 +567,11 @@ private:
 bool doc_html(std::string_view text, const DocHtmlLook& look, DocHtmlMade* out) {
     *out = {};
     return Writer(look, out).write(text);
+}
+
+bool doc_html_parts(const std::vector<DocHtmlPart>& parts, const DocHtmlLook& look, DocHtmlMade* out) {
+    *out = {};
+    return Writer(look, out).write(parts);
 }
 
 }  // namespace blit

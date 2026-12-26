@@ -121,6 +121,7 @@ class LiterateFeature;
 class NoteRunFeature;
 class RunbookFeature;
 class CellPinsFeature;
+class CellInputFeature;
 class CellSliderFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
@@ -2366,6 +2367,7 @@ private:
     NoteRunFeature& note_run();
     RunbookFeature& runbooks();
     CellSliderFeature& cell_sliders();
+    CellInputFeature& cell_inputs();
     CellPinsFeature& cell_pins();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();

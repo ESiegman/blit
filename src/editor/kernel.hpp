@@ -55,12 +55,24 @@ struct KernelSql {
     std::string why;                      // it cannot be run: said as its error
 };
 
+// A cell that waits for a line to be typed (input(), getpass()), as its
+// kernel asked for it (Kernel::Event::kAsks).
+struct KernelAsk {
+    u64 key = 0;         // the cell's
+    i64 number = 0;      // which of the kernel's questions
+    std::string prompt;
+    bool secret = false; // a password: not shown as it is typed
+    u64 since = 0;       // when the cell was sent, or its last question answered (0: before this blit was here)
+};
+
 class Kernel {
 public:
     struct Event {
         enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue, kDap,  // (kValue: value()'s answer, its JSON in text; kDap: listen()'s)
                          kCost,       // a cell done took this (cost): just after its kDone
                          kAsked,      // (rejoined, or run while its connection was down) a cell run before: its code in text, its place in count; flag: it is SQL (run_sql)
+                         kAsks,       // the cell running waits for a line to be typed (input()): its prompt in text, its number in count; flag: a password
+                         kAsksNoMore, // it has it, or was interrupted
                          kWaits,      // (rejoined) one that was to run next, and has not: the same
                          kLive } kind = kEnded;  // (rejoined) that was all: what follows happens now
         u64 cell = 0;   // what blit called the cell it is of
@@ -186,6 +198,9 @@ public:
     // every step'th), each answered as a kValue event with "part".
     void picture(u64 id, std::string_view expr, int fit = 0);
     void picture_part(u64 id, u64 of, int y0, int y1, int x0, int x1, int step);  // (an array as a picture: a .npy written, as a kValue event with "picture", "path", "shape", "lo", "hi", "nans"; texdata.hpp reads it)
+    // What was typed for the cell that asks (kAsks, its number): a line, or
+    // (end) that there is no more, as Ctrl+D says in a terminal.
+    void answer(i64 n, std::string_view text, bool end = false);
     // The cell running stopped: Ctrl+C in it (SIGINT to the helper).
     void interrupt();
     std::vector<Event> poll();

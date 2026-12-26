@@ -1069,7 +1069,7 @@ def test_packages_and_dependencies(t):
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
     got = run(t, "workdir:%s;frame;pywait;command:Show the Python packages;settle;frame;pytools:packages" % t.path("pk"), a, env=env, keep=lambda l: not l.startswith("blit: "))
     check(t, "the packages, against uv.lock", got,
-          "3 packages installed for pk · uv.lock: 1 differ |  | package      installed     locked | extra_thing  0.1           - | numpy        1.26.4        2.0.0   differs | Requests     2.31.0        2.31.0 |  | Locked, not installed: rich 13.7.0")
+          "3 packages installed for pk · uv.lock: 1 differ | x: remove the package  i: install as locked  r: read again |  | package      installed     locked | extra_thing  0.1           - | numpy        1.26.4        2.0.0   differs | Requests     2.31.0        2.31.0 |  | Locked, not installed: rich 13.7.0")
     run(t, "workdir:%s;frame;pywait;vim:2G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
     t.check("uv add, its distribution's name", open(t.path("uv.log")).read(), "uv add opencv-python\n")
     # A namespace's package, by what is imported from it; one that is not known is not guessed at.
@@ -1183,6 +1183,37 @@ VALGRIND_XML = """<?xml version="1.0"?>
 """
 
 
+def test_packages_removed_and_installed(t):
+    # In the Packages tab, x takes the package on the cursor's line out of the
+    # project (asked first; one the lock file does not have only out of the
+    # environment), i installs what is locked; the tab is read again after.
+    setup(t)
+    pk = t.path("pk")
+    t.write("pk/list", '[{"name": "numpy", "version": "1.26.4"}, {"name": "Requests", "version": "2.31.0"}, {"name": "extra_thing", "version": "0.1"}]')
+    t.write("pk/.venv/bin/python", PIP_PYTHON.replace("echo '[{\"name\": \"numpy\", \"version\": \"1.26.4\"}, {\"name\": \"Requests\", \"version\": \"2.31.0\"}, {\"name\": \"extra_thing\", \"version\": \"0.1\"}]'", "cat %s/list" % pk).replace('if [ "$1 $2 $3" = "-m pip list" ]', 'case "$1 $2 $3" in "-m pip uninstall") echo "pip $*" >> %s/log; exit 0;; "-m pip --version") exit 0;; esac\nif [ "$1 $2 $3" = "-m pip list" ]' % pk), 0o755)
+    t.write("pk/.venv/pyvenv.cfg", "home = /usr/bin\n")
+    t.write("pk/uv.lock", 'version = 1\n\n[[package]]\nname = "numpy"\nversion = "2.0.0"\n\n[[package]]\nname = "requests"\nversion = "2.31.0"\n')
+    t.write("pk/pyproject.toml", '[project]\nname = "pk"\n')
+    a = t.write("pk/a.py", "import os\n")
+    now = '[{"name": "numpy", "version": "2.0.0"}, {"name": "Requests", "version": "2.31.0"}]'
+    t.write("bin/uv", "#!/bin/sh\necho \"uv $*\" >> %s/log\n[ \"$1\" != sync ] || echo '%s' > %s/list\n" % (pk, now, pk), 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    show = "workdir:%s;frame;pywait;command:Show the Python packages;settle;frame;" % pk
+    on = lambda n: "lua:blit.set_cursor(%d, 1);frame;" % n
+    out = run(t, show + on(1) + "key:x;settle;" + on(7) + "answer:no;key:x;settle;asked;answer:yes;key:x;buildwait;settle;" + on(5) + "command:Remove the Python package;buildwait;settle;frame", a, env=env)
+    t.check("no package on the line: said", "Put the cursor on a package's line first" in str(out), True)
+    t.check("asked first, and no is no", "Remove Requests from pk?" in str(out), True)
+    t.check("each its way", read(t, "pk/log"), "uv remove Requests ;; pip -m pip uninstall -y extra_thing")
+    os.remove(t.path("pk/log"))
+    got = run(t, show + "key:i;buildwait;pywait;settle;frame;pytools:packages", a, env=env, keep=lambda l: "installed for" in l)
+    t.check("as locked", read(t, "pk/log"), "uv sync --frozen --inexact")
+    t.check("read again", "2 packages installed for pk \u00b7 uv.lock: as locked |" in str(got), True)
+    os.remove(t.path("pk/uv.lock"))
+    t.write("pk/pyproject.toml", '[project]\nname = "pk"\n')
+    out = run(t, show + "command:Install the locked Python packages;buildwait;settle;frame", a, env=env)
+    t.check("no lock file: said", "pk has no lock file" in str(out), True)
+
+
 def test_valgrind(t):
     # "Run under Valgrind": the program the Debug tab would start, under
     # valgrind (a stand-in here, writing its XML report), its errors as
@@ -1195,6 +1226,11 @@ def test_valgrind(t):
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
     got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;settle;frame;pytools:valgrind;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env, keep=lambda l: not l.startswith("blit: "))
     check(t, "the report's error, in main.c", got, "1 errors ;; button: ▶ Run the file | Valgrind 1 | file main.c | >▸E 7 Invalid read of size 4 (in main)")
+    # Another of its tools, chosen: its own flags, its own group beside memcheck's.
+    t.write("bin/valgrind", '#!/bin/sh\necho "$1 $2" >> %s\nfor a; do case "$a" in --xml-file=*) cp %s "${a#--xml-file=}";; esac; done\n' % (t.path("vg.log"), t.path("vg-report.xml")), 0o755)
+    got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;settle;command:Run the program under a Valgrind tool\u2026;text:helgr;key:Return;buildwait;settle;frame;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env)
+    t.check("the tools asked for", read(t, "vg.log"), "--tool=memcheck --leak-check=full ;; --tool=helgrind --xml=yes")
+    t.check("each its own errors", ["Valgrind 1" in str(got), "Valgrind's helgrind 1" in str(got)], [True, True])
 
 
 def test_toml_schemas(t):

@@ -717,6 +717,8 @@ std::vector<Leaf> leader_tree() {
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");
     cmd("ya", "add import's package", "Add the import's package to the project");
+    cmd("yx", "remove package", "Remove the Python package");
+    cmd("yu", "install as locked", "Install the locked Python packages");
     cmd("yb", "build wheel", "Build the Python package");
     cmd("yw", "wheel contents", "Show what is in the wheel");
     cmd("yf", "pytest fixture", "Go to the pytest fixture");
@@ -827,6 +829,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nc", "clear outputs", "Clear the cell's outputs");
     cmd("nC", "clear all outputs", "Clear all the outputs");
     cmd("nw", "outputs in browser", "Open the cell's outputs in the browser");
+    cmd("nh", "save as HTML", "Save the notebook as an HTML page");
     cmd("nH", "pin output", "Pin the cell's output");
     cmd("nD", "compare with pinned", "Compare the cell's output with the pinned one");
     cmd("nX", "unpin output", "Unpin the cell's output");
@@ -834,6 +837,7 @@ std::vector<Leaf> leader_tree() {
     cmd("n>", "slider up", "Move the slider up");
     cmd("n<", "slider down", "Move the slider down");
     cmd("ni", "interrupt kernel", "Interrupt the kernel");
+    cmd("nq", "answer input()", "Answer the cell's input()");
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nT", "cells' time and memory", "Show each cell's time and memory");
     cmd("nL", "kernels kept running", "Show the kernels kept running");
@@ -892,6 +896,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
+    cmd("d*", "valgrind tool\xE2\x80\xA6", "Run the program under a Valgrind tool\xE2\x80\xA6");
     cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
     cmd("d<", "open a bundle\xE2\x80\xA6", "Open a debug bundle\xE2\x80\xA6");
     cmd("dF", "stop at first NaN", "Stop at the first NaN (on or off)");

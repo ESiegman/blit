@@ -35,6 +35,7 @@
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
 #include "appcellpins.hpp"
+#include "appcellinput.hpp"
 #include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "apprunbook.hpp"
@@ -83,6 +84,7 @@
 #include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apppython.hpp"
+#include "apppytools.hpp"
 #include "apphdl.hpp"
 #include "appsv.hpp"
 #include "apptcl.hpp"
@@ -2744,6 +2746,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     scratchpad().marks(fd);  // (the answers of a page of calculations, after its lines)
     colours().marks(fd);  // (the colours in the text, underlined in themselves)
     cell_sliders().paint(fd);
+    cell_inputs().paint(fd);  // (the line a cell asks for)
     if (keys) {
         plugins().context_layout(w, h, fd);
         colours().layout(w, h, fd);  // the colour picker
@@ -3372,6 +3375,7 @@ void App::handle_event(const SDL_Event& e) {
             if (crumbs_mouse_down(e.button)) break;
             if (sticky_mouse_down(e.button)) break;
             if (fold_mouse_down(e.button)) break;
+            if (cell_inputs().mouse_down(e.button)) break;   // the line a cell asks for
             if (cell_sliders().mouse_down(e.button)) break;  // a cell's slider
             on_mouse_down(e.button);
             break;
@@ -3765,6 +3769,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (!find_open_ && colours().key(k)) return;  // the colour picker is open (appcolour.cpp)
     if (!find_open_ && note_tables().typing_key(k)) return;  // a cell of the notes' table is typed in (appnotetable.cpp)
+    if (!find_open_ && cell_inputs().key(k)) return;  // the line a cell asks for is typed (appcellinput.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
@@ -3780,6 +3785,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (py_tools().key(k)) return;  // the Packages tab: x, i, r (apppytools.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, b, a, r (appcompare.cpp)
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
@@ -4388,6 +4394,7 @@ bool App::loop_once(int block_ms) {
         kept_kernels().tick();  // (the files opened since: a kernel of theirs that went on without blit)
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         note_run().tick();      // (and a note's)
+        cell_inputs().tick();   // (a cell that asks for a line: its box)
         cell_sliders().tick();  // (a cell whose slider was moved while its kernel was busy)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)

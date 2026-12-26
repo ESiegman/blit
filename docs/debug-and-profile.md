@@ -313,6 +313,13 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   stacks of what the error is about: where the memory was freed and where
   it was allocated, where an uninitialised value came from. Valgrind runs on Linux; where it is not installed, the
   task says so.
+  *Run the program under a Valgrind tool…* (`\` d *) asks which:
+  memcheck; helgrind, for data races, locks taken in different orders and
+  misused pthreads calls; or DRD, for races and misuse in less memory. A
+  race is at one thread's access, and under it the other's: its stack
+  (helgrind), or the two calls it came between (DRD), then where the
+  memory was allocated or the lock first seen. Each tool's errors are a
+  group of their own, so memcheck's stay while helgrind runs.
 
 ### Disassembly, memory and registers
 

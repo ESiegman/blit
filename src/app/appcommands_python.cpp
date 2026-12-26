@@ -10,10 +10,12 @@
 #include "appcelldebug.hpp"
 #include "appcython.hpp"
 #include "appdocs.hpp"
+#include "appexport.hpp"
 #include "appfilter.hpp"
 #include "appkeptkernels.hpp"
 #include "appnotebook.hpp"
 #include "appcellpins.hpp"
+#include "appcellinput.hpp"
 #include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "appplots.hpp"
@@ -65,7 +67,9 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.in_cells("Go to a cell\xE2\x80\xA6", {}, [this] { docs().cells_outline(); });
     cmds.in_run_cells("Clear the cell's outputs", {}, [this, in_note] { if (!in_note(NoteRunFeature::kClear)) notebooks().cell(CellOp::kClear); });
     cmds.in_cells("Open the cell's outputs in the browser", {}, [this] { notebooks().cell(CellOp::kBrowser); });
+    cmds.own("Save the notebook as an HTML page", {}, [this] { exports().notebook(); });
     cmds.own("Clear all the outputs", {}, [this, in_note] { if (!in_note(NoteRunFeature::kClearAll)) notebooks().cell(CellOp::kClearAll); });
+    cmds.own("Answer the cell's input()", {}, [this] { cell_inputs().open(); });
     cmds.own("Interrupt the kernel", {}, [this] { note_run().here() ? note_run().interrupt() : notebooks().interrupt(); });
     cmds.own("Restart the kernel", {}, [this] { note_run().here() ? note_run().restart() : notebooks().restart(); });
     cmds.own("Show each cell's time and memory", {}, [this] { note_run().here() ? note_run().costs() : notebooks().costs(); });
@@ -78,6 +82,8 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.in_run_cells("Make the number a slider", {}, [this] { cell_sliders().make(); });
     cmds.in_run_cells("Move the slider up", {}, [this] { cell_sliders().step(1); });
     cmds.in_run_cells("Move the slider down", {}, [this] { cell_sliders().step(-1); });
+    cmds.own("Remove the Python package", {}, [this] { py_tools().py_remove_package(); });
+    cmds.own("Install the locked Python packages", {}, [this] { py_tools().py_install_locked(); });
     cmds.own("Annotate the Cython file (cython -a)", {}, [this] { cython().annotate(); });
     cmds.own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync().show(); });
     cmds.own("Check the Python environment", {}, [this] { py_env().check(); });
