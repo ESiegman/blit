@@ -111,8 +111,8 @@ struct OutSec {
         std::string name, file;
         u64 addr = 0, size = 0;
         bool fill = false;
-        bool symbol = false;  // (the map lists symbols, not input sections)
         std::vector<std::pair<u64, std::string>> syms;
+        bool symbol = false;  // (the map lists symbols, not input sections)
     };
     std::vector<In> ins;
 };
