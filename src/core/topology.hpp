@@ -31,7 +31,7 @@ struct Topology {
     std::string model;  // "AMD Ryzen 9 9950X3D 16-Core Processor"
     std::vector<TopoCpu> cpus;  // by number
     std::vector<TopoCache> caches;  // each one once, the outermost first
-    std::vector<std::vector<u32>> nodes;  // each NUMA node's CPUs
+    std::map<u32, std::vector<u32>> nodes;  // each NUMA node's CPUs, by its number (one of memory alone is not there)
     // A Mac's: its kinds of core (sysctl's perflevels: "Performance",
     // "Efficiency"), each with its count and caches, when it has no /sys.
     struct Level {

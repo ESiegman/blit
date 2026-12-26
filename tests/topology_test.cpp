@@ -81,6 +81,16 @@ int main() {
     Profile back;
     check("kept in the profile's file", Profile::from_json(p.to_json(), &back, &why) ? std::to_string(back.cpus[11][9]) + " " + std::to_string(back.cpus[10][19]) : why, "3 1");
 
+    // (A node of memory alone has no line; node10 comes before node2. The read cut off: two caches with no CPUs.)
+    Topology many;
+    check("nodes by their own numbers",
+          topology_read("cpu0/topology/core_id:0\ncpu1/topology/core_id:1\ncpu2/topology/core_id:2\ncpu0/cache/index0/level:1\ncpu0/cache/index0/type:Data\ncpu0/cache/index1/level:1\n"
+                        "cpu0/cache/index1/type:Instruction\nnode/node0/cpulist:0\nnode/node10/cpulist:2\nnode/node2/cpulist:1\n",
+                        &many, &why)
+              ? std::to_string(many.cpus[1].node) + " " + std::to_string(many.cpus[2].node) + " " + std::to_string(many.caches.size()) + topology_text(many, nullptr).substr(topology_text(many, nullptr).find("\nNUMA nodes:"))
+              : why,
+          "2 10 0\nNUMA nodes: 0 (CPUs 0) 2 (CPUs 1) 10 (CPUs 2)\n");
+
     Topology mac;
     check("a Mac",
           topology_read("machdep.cpu.brand_string: Apple M2 Pro\nhw.packages: 1\nhw.physicalcpu: 10\nhw.logicalcpu: 10\nhw.nperflevels: 2\n"

@@ -35,11 +35,11 @@ bool viztracer_name(std::string* name, std::string* place) {
 
 }  // namespace
 
-bool looks_like_chrome_trace(std::string_view head) {
-    const size_t at = head.find_first_not_of(" \t\r\n");
+bool looks_like_chrome_trace(std::string_view text) {
+    const size_t at = text.find_first_not_of(" \t\r\n");
     if (at == std::string_view::npos) return false;
-    if (head[at] == '{') return head.find("\"traceEvents\"") != std::string_view::npos;
-    return head[at] == '[' && head.find("\"ph\"") != std::string_view::npos;
+    if (text[at] == '{') return text.find("\"traceEvents\"") != std::string_view::npos;
+    return text[at] == '[' && text.substr(0, 4096).find("\"ph\"") != std::string_view::npos;
 }
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) { return read_chrome_trace(std::string(text), out, about, why, stop); }
@@ -150,13 +150,14 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     auto device_of = [&](const json::Value a, const std::string& pid) { return use.device("GPU " + (a["device"].exists() ? id_text(a["device"]) : pid)); };
     auto stream_of = [](const json::Value a) { return a["stream"].exists() ? a["stream"].integer() : -1; };
     std::vector<size_t> copied;  // (the span of each of use.copies)
-    u64 n = 0;
+    u64 n = 0, last = 0;  // (last: the latest time in it)
     for (const json::Value e : events) {
         const std::string_view ph = e["ph"].str();
         if (ph.empty() || ph == "M") continue;
         if (++n % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         const std::string pid = id_text(e["pid"]), tid = id_text(e["tid"]);
         const u64 t = ns_of(e["ts"].number());
+        last = std::max(last, ph == "X" ? t + ns_of(e["dur"].number()) : t);
         const std::string name(e["name"].str());
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
@@ -172,7 +173,10 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         } else if (ph == "E") {
             const u32 tr = thread(pid, tid);
             auto& st = stacks[tr];
-            if (st.empty()) continue;
+            if (st.empty()) {
+                ++about->skipped;  // (an end with no begin)
+                continue;
+            }
             Open o = std::move(st.back());
             st.pop_back();
             std::string a = args_of(e);
@@ -239,6 +243,9 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         }
     }
     for (const auto& [key, st] : async_open) about->skipped += st.size();  // (begun, never ended)
+    // (Calls begun and never ended, a program's that hung or was killed: to the trace's end.)
+    for (auto& [tr, st] : stacks)
+        for (Open& o : st) spans.push_back({tr, o.t, std::max(o.t, last), std::move(o.name), out->detail(o.args + (o.args.empty() ? "" : " \xC2\xB7 ") + kNeverEnded), 0, o.cat, o.place});
     // A flow's ends: the deepest span of its thread that holds its time.
     // (Each track's spans by start, outer before inner, each knowing the
     // span it is in: a flow's is found by a binary search to the last span
