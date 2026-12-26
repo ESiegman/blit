@@ -13,6 +13,31 @@ std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 std::string base_of(std::string_view p) { return std::string(path_base(p)); }
 
+// A level of an architecture ("x86-64-v3", "armv8.2-a", "rv64gc"), which no
+// CPU is named by; any other -march= is a CPU's ("skylake-avx512").
+bool is_level(std::string_view march) {
+    return march == "generic" || march == "x86-64" || march.starts_with("x86-64-") || march.starts_with("rv") || march.starts_with("armv");
+}
+
+// The machine a cross compiler's name starts with ("arm-linux-gnueabihf"
+// of arm-linux-gnueabihf-g++-14), "" for a compiler named plainly.
+std::string named_triple(std::string_view cc) {
+    for (const std::string_view tool : {"-gcc", "-g++", "-c++", "-cc", "-clang"})
+        if (const size_t at = cc.find(tool); at != std::string_view::npos && cc.substr(0, at).find('-') != std::string_view::npos) return std::string(cc.substr(0, at));
+    return {};
+}
+
+// Whether a triple is of this machine's own kind of CPU.
+bool is_native(std::string_view triple) {
+#if defined(__x86_64__)
+    return triple.starts_with("x86_64-") || (triple.size() > 4 && triple[0] == 'i' && triple.substr(2).starts_with("86-"));
+#elif defined(__aarch64__)
+    return triple.starts_with("aarch64-") || triple.starts_with("arm64-");
+#else
+    return triple.empty();
+#endif
+}
+
 }  // namespace
 
 std::string mca_input(std::span<const std::string> lines) {
@@ -51,7 +76,8 @@ std::vector<std::string> mca_flags(std::span<const std::string> compile, std::st
         if (why) *why = "llvm-mca has no model of Xtensa (an ESP32's or ESP32-S3's core)";
         return {};
     }
-    if (triple.empty()) {
+    const bool named = triple.empty();  // (by the compiler, not by a --target=)
+    if (named) {
         if (cc.find("arm-none-eabi") != std::string::npos) {
             const std::string c = cpu;
             triple = c == "cortex-m0" || c == "cortex-m0plus" || c == "cortex-m0+" || c == "cortex-m1" ? "thumbv6m-none-eabi"
@@ -64,14 +90,18 @@ std::vector<std::string> mca_flags(std::span<const std::string> compile, std::st
             triple = "riscv32-unknown-elf";
         } else if (cc.find("riscv64") != std::string::npos) {
             triple = "riscv64-unknown-linux-gnu";
+        } else if (cc.starts_with("riscv-")) {  // (one compiler for both: -march= says which)
+            triple = march.starts_with("rv64") ? "riscv64-unknown-elf" : "riscv32-unknown-elf";
+        } else {
+            triple = named_triple(cc);
         }
     }
-    cross = !triple.empty();
+    cross = !triple.empty() && !(named && is_native(triple));
     if (!triple.empty()) out.push_back("-mtriple=" + triple);
     // The CPU: -mcpu= (Arm's, RISC-V's), else x86's -march= or -mtune=;
     // native, or none on a native build, is this machine's own.
-    std::string model = !cpu.empty() ? cpu : !march.empty() && march.find('-') == std::string::npos ? march : tune;
-    if (model == "x86-64" || model == "generic" || model.starts_with("rv") || model.starts_with("armv")) model.clear();
+    std::string model = !cpu.empty() ? cpu : !march.empty() && !is_level(march) ? march : tune;
+    if (is_level(model)) model.clear();
     if (model.empty() && !cross) model = "native";
     if (model == "cortex-m0plus") model = "cortex-m0plus";
     if (!model.empty()) out.push_back("-mcpu=" + model);

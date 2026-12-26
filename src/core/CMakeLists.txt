@@ -69,6 +69,7 @@ add_library(blit_core STATIC
   rtos.cpp
   rustname.cpp
   sizemap.cpp
+  snippet.cpp
   stackdepth.cpp
   streamplot.cpp
   structedit.cpp

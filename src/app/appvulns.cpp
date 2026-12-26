@@ -95,7 +95,7 @@ void VulnsFeature::scan() {
             b.path = h.source.starts_with("/") ? h.source : root + "/" + h.source;
             const auto [lines, fresh] = read.try_emplace(b.path);
             if (std::string file; fresh && fs_read(b.path, &file, 16u << 20)) lines->second = VulnLines(file);
-            b.line = std::max(lines->second.line(h.name), 1u);
+            b.line = std::max(lines->second.line(h.name, h.version), 1u);
             b.severity = 2;
             std::string fix;
             for (const std::string& f : h.fixed) fix += (fix.empty() ? "" : ", ") + f;

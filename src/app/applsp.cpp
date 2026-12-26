@@ -2578,7 +2578,7 @@ void LspFeature::lsp_go_symbol(size_t i) {
     remember_place();
     if (key && layout_.tab_find(key, &where, &at)) {
         layout_.tab_focus_at(where, at);
-        docs_.front_doc()->ed.move_to(Lsp::offset_at(docs_.front_doc()->ed.buf, y.line, y.character, lsp_->counts_utf16()), false);
+        docs_.front_doc()->ed.move_to(Lsp::offset_at(docs_.front_doc()->ed.buf, y.line, y.character, y.utf16), false);
         docs_.cursor_shown();
     } else if (docs_.go_to(y.path, y.line + 1, 1)) {
         // (Its column is as the server counts: worked out against the text,
@@ -2586,9 +2586,9 @@ void LspFeature::lsp_go_symbol(size_t i) {
         Doc& d = *docs_.front_doc();
         if (d.loading) {
             d.goto_col = y.character;
-            d.goto_utf16 = lsp_->counts_utf16();
+            d.goto_utf16 = y.utf16;
         } else {
-            d.ed.move_to(Lsp::offset_at(d.ed.buf, y.line, y.character, lsp_->counts_utf16()), false);
+            d.ed.move_to(Lsp::offset_at(d.ed.buf, y.line, y.character, y.utf16), false);
             docs_.cursor_shown();
         }
     }
@@ -3865,11 +3865,13 @@ void LspFeature::definition_missing() {
 // A place a server names (a line and a column from 0, the column as the
 // server counts): the file at it, a column in UTF-16 units worked out
 // against its text, here or once it has come.
-void LspFeature::lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16) {
-    if (!docs_.go_to(path, line + 1, character + 1) || !utf16) return;
+bool LspFeature::lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16) {
+    if (!docs_.go_to(path, line + 1, character + 1)) return false;
+    if (!utf16) return true;
     Doc& d = *docs_.front_doc();
     if (d.loading) d.goto_utf16 = true;  // (goto_col is the server's: show_place)
     else if (line < d.ed.buf.line_count()) layout_.show_place(line, Lsp::offset_at(d.ed.buf, line, character, true) - d.ed.buf.line_start(line));
+    return true;
 }
 
 // Notes where the cursor is, as somewhere go_back() returns to (before

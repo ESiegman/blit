@@ -159,6 +159,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `settingdocs.cpp, settingdocs.hpp`: What each setting is, in words (settingdocs.cpp), under the headings the settings screen has
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
+- `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
 - `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
@@ -982,7 +983,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slxpage.cpp, slxpage.hpp`: A Simulink model's page (a diagram tab's: diagrampage.hpp).
 - `smp.cpp, smp.hpp`: SMP, the Simple Management Protocol (MCUmgr's) that updates a device which boots with MCUboot
 - `smpsession.cpp, smpsession.hpp`: A device updated over SMP (smp.hpp), one step after another
-- `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
 - `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
 - `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.

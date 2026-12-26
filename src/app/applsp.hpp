@@ -151,7 +151,7 @@ public:
     // outline; the project's symbols, asked for as they are typed.
     void lsp_places(LspPlaceKind kind);
     void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
-    void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
+    bool lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts); false: its file could not be opened
     void lsp_switch_header();
     void other_half_ask(const std::string& path, std::function<void(const std::string& other)> then);  // the other half of the file in front, "" for none: at once, or once a worker has looked
     void other_half_open(const std::string& path);

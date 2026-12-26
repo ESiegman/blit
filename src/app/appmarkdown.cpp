@@ -1050,9 +1050,7 @@ void MarkdownFeature::Worker::fill(const MarkdownFeature& f, Job& j, MdView& v, 
         j.known[path] = {p->state == PictureInfo::kReady, p->full_w, p->full_h, p->state == PictureInfo::kFailed};
     }
     j.colour = workspace_.config().syntax;
-    j.syntax.parser_dirs = workspace_.config().parser_dirs;
-    j.syntax.query_dirs = workspace_.config().query_dirs;
-    j.syntax.parsers = grammar_parsers(grammar_list(workspace_.config().grammars));
+    j.syntax = syntax_options(workspace_.config());
     j.grammars = workspace_.config().grammars;
     for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
     std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, j.palette.bg);

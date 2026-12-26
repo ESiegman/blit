@@ -7,6 +7,7 @@
 #include <map>
 
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -112,29 +113,93 @@ std::vector<VulnHit> vuln_pip_audit(std::string_view text, const std::string& so
     return out;
 }
 
+namespace {
+
+// What a name in a lockfile is of: a letter, a digit, npm's @scope.
+bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == '@' || c == '/'; }
+
+// The version written at the start of what follows a name ("==2.10",
+// ": \"4.17.15\"", " v0.1.0", ":31.1-jre=compileClasspath").
+std::string version_after(std::string_view l) {
+    size_t a = 0;
+    while (a < l.size() && !std::isalnum(static_cast<unsigned char>(l[a]))) ++a;
+    if (a + 1 < l.size() && l[a] == 'v' && std::isdigit(static_cast<unsigned char>(l[a + 1]))) ++a;
+    size_t e = a;
+    while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '.' || l[e] == '-' || l[e] == '+' || l[e] == '_' || l[e] == '!')) ++e;
+    return a < l.size() && std::isdigit(static_cast<unsigned char>(l[a])) ? std::string(l.substr(a, e - a)) : std::string();
+}
+
+// What an XML line holds between <tag> and </tag> (a pom.xml's), "" for any other line.
+std::string_view tagged(std::string_view l, std::string_view tag) {
+    if (!l.starts_with('<') || !l.substr(1).starts_with(tag) || l.substr(1 + tag.size(), 1) != ">") return {};
+    l.remove_prefix(tag.size() + 2);
+    return l.substr(0, l.find('<'));
+}
+
+}  // namespace
+
 VulnLines::VulnLines(std::string_view text) {
     u32 n = 0;
-    for (size_t at = 0; at <= text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        std::string_view l = text.substr(at, nl - at);
+    std::string group;       // (a pom.xml's latest <groupId>)
+    Entry* last = nullptr;   // (what a line with only a version is of)
+    for (std::string_view l : str_lines(text)) {
         ++n;
-        at = nl + 1;
         while (!l.empty() && (l.front() == ' ' || l.front() == '\t')) l.remove_prefix(1);
+        const auto add = [&](std::string_view name, std::string version, bool installed) {
+            std::vector<Entry>& of = named_[normal(name)];
+            of.push_back({n, std::move(version), installed});
+            last = &of.back();
+        };
+        // Its version on a line of its own: TOML's, npm's, yarn's, Maven's.
+        if (l.starts_with("version") || l.starts_with("\"version\"") || l.starts_with("<version>")) {
+            if (std::string v = version_after(l.substr(l.find('n') + 1)); last && (last->version.empty() || last->line + 1 == n) && !v.empty() && !l.starts_with("version==")) {
+                last->version = std::move(v);
+                last = nullptr;
+                continue;
+            }
+        }
+        if (l.starts_with('<')) {  // Maven's pom.xml: the group, then the artifact
+            if (const std::string_view g = tagged(l, "groupId"); !g.empty()) group = g;
+            else if (const std::string_view a = tagged(l, "artifactId"); !a.empty()) add(group + ":" + std::string(a), {}, true);
+            continue;
+        }
         // A requirements line ("Jinja2==2.10", "requests[socks]>=2"), a
-        // TOML lock's (name = "jinja2"), npm's ("node_modules/x": or "x":).
-        if (l.starts_with("name = \"") || l.starts_with("name=\"")) l = l.substr(l.find('"') + 1);
-        if (l.starts_with("\"node_modules/")) l.remove_prefix(14);
-        else if (l.starts_with('"')) l.remove_prefix(1);
+        // TOML lock's (name = "jinja2"), npm's ("node_modules/x": or "x":,
+        // one inside another by the last of its folders).
+        bool installed = false;
+        if (l.starts_with("name = \"") || l.starts_with("name=\"")) l = l.substr(l.find('"') + 1), installed = true;
+        else if (l.starts_with('"') || l.starts_with('\'')) l.remove_prefix(1);
         size_t end = 0;
-        while (end < l.size() && (std::isalnum(static_cast<unsigned char>(l[end])) || l[end] == '-' || l[end] == '_' || l[end] == '.' || l[end] == '@' || l[end] == '/')) ++end;
-        if (end) first_.try_emplace(normal(l.substr(0, end)), n);
+        while (end < l.size() && in_name(l[end])) ++end;
+        if (!end) continue;
+        std::string_view name = l.substr(0, end), rest = l.substr(end);
+        if (const size_t in = name.rfind("node_modules/"); in != std::string_view::npos) name.remove_prefix(in + 13), installed = true;
+        else if (rest.ends_with('{')) installed = true;  // (npm's older lockfile: "x": {)
+        if (rest.starts_with(':') && rest.size() > 1 && in_name(rest[1])) {  // Gradle's "group:artifact:version=where it is used"
+            size_t e = 1;
+            while (e < rest.size() && in_name(rest[e])) ++e;
+            if (e < rest.size() && rest[e] == ':') name = l.substr(0, end + e), rest = rest.substr(e), installed = true;
+        }
+        if (const size_t at = name.rfind('@'); at != std::string_view::npos && at > 0) {  // yarn's and pnpm's "x@4.17.15:"
+            rest = l.substr(static_cast<size_t>(name.data() - l.data()) + at + 1);
+            name = name.substr(0, at);
+            if (name.starts_with('/')) name.remove_prefix(1);
+            // (yarn's says what was asked for, "x@^4.17.0:", and the version on the next line)
+            add(name, l.ends_with(':') && !rest.empty() && std::isdigit(static_cast<unsigned char>(rest[0])) ? version_after(rest) : std::string(), true);
+            continue;
+        }
+        add(name, version_after(rest), installed);
     }
 }
 
-u32 VulnLines::line(std::string_view name) const {
-    const auto it = first_.find(normal(name));
-    return it == first_.end() ? 0 : it->second;
+u32 VulnLines::line(std::string_view name, std::string_view version) const {
+    const auto it = named_.find(normal(name));
+    if (it == named_.end()) return 0;
+    const Entry* best = nullptr;
+    int most = -1;
+    for (const Entry& e : it->second)
+        if (const int fits = (!version.empty() && e.version == version ? 2 : 0) + (e.installed ? 1 : 0); fits > most) best = &e, most = fits;
+    return best->line;
 }
 
 std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources) {

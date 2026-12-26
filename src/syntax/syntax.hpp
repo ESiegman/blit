@@ -40,6 +40,7 @@ struct SyntaxOptions {
     // Languages parsed and coloured with another's grammar ({"metal",
     // "cpp"}: grammar_parsers() of the grammar list).
     std::vector<std::pair<std::string, std::string>> parsers;
+    std::vector<GrammarSource> grammars;  // the settings' own (a code block may name one by its files' ending)
     u64 max_bytes = 32ull << 20;  // larger files are left plain
     u32 margin_lines = 400;       // lines highlighted beyond each end of the window
     // How the highlight query is compiled. kAuto compiles it whole, and for
@@ -51,6 +52,9 @@ struct SyntaxOptions {
     // compete with the window coming up.
     bool hold_full_parse = false;
 };
+
+// Those the settings ask for: their folders and grammars.
+SyntaxOptions syntax_options(const Config& cfg);
 
 // The shape of the text as its tree has it, for the lines around the
 // window and what encloses them: where brackets pair up, which runs of
@@ -308,6 +312,7 @@ private:
     void work(Job& job);
     void work_reader(Job& job);
     void publish(Result&& r);
+    void drop_result();
 
     // Main thread.
     bool active_ = false;

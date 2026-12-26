@@ -60,6 +60,33 @@ int main(int argc, char** argv) {
     check("not there", std::to_string(VulnLines(req).line("numpy")), "0");
     check("a TOML lock", std::to_string(VulnLines("[[package]]\nname = \"zipp\"\n\n[[package]]\nname = \"typing-extensions\"\nversion = \"4\"\n").line("typing_extensions")), "5");
     check("package-lock.json", std::to_string(VulnLines("{\n  \"packages\": {\n    \"node_modules/lodash\": {\n      \"version\": \"4.17.15\"\n").line("lodash")), "3");
+    const std::string npm =
+        "{\n"                                               // 1
+        "  \"packages\": {\n"                               // 2
+        "    \"\": {\n"                                     // 3
+        "      \"dependencies\": {\n"                       // 4
+        "        \"lodash\": \"^4.17.21\"\n"                // 5
+        "      }\n"                                         // 6
+        "    },\n"                                          // 7
+        "    \"node_modules/lodash\": {\n"                  // 8
+        "      \"version\": \"4.17.21\",\n"                 // 9
+        "    },\n"                                          // 10
+        "    \"node_modules/a/node_modules/lodash\": {\n"   // 11
+        "      \"version\": \"4.17.15\",\n"                 // 12
+        "    },\n"                                          // 13
+        "    \"node_modules/a/node_modules/@b/c\": {\n"     // 14
+        "      \"version\": \"1.0.0\",\n";                  // 15
+    const auto at = [](const std::string& text, const char* name, const char* version) { return std::to_string(VulnLines(text).line(name, version)); };
+    check("the copy of the version it is of", at(npm, "lodash", "4.17.15") + " " + at(npm, "lodash", "4.17.21"), "11 8");
+    check("of no version there: the first installed", at(npm, "lodash", "3.0.0") + " " + at(npm, "lodash", ""), "8 8");
+    check("one only inside another", at(npm, "@b/c", "1.0.0"), "14");
+    check("npm's older lockfile", at("{\n\"dependencies\": {\n\"a\": {\n\"version\": \"1.0.0\",\n\"requires\": {\n\"b\": \"2.0.0\"\n},\n\"b\": {\n\"version\": \"2.0.0\"\n", "b", "2.0.0"), "8");
+    const std::string gradle = "# This is a Gradle generated file\ncom.google.guava:failureaccess:1.0.1=compileClasspath\ncom.google.guava:guava:30.0-jre=runtimeClasspath\ncom.google.guava:guava:31.1-jre=compileClasspath\nempty=\n";
+    check("gradle.lockfile", at(gradle, "com.google.guava:guava", "31.1-jre") + " " + at(gradle, "com.google.guava:guava", "") + " " + at(gradle, "guava", ""), "4 3 0");
+    check("pom.xml", at("<dependency>\n  <groupId>org.x</groupId>\n  <artifactId>y</artifactId>\n  <version>1.2</version>\n</dependency>\n", "org.x:y", "1.2"), "3");
+    check("yarn.lock", at("lodash@^4.17.0, lodash@^4.17.15:\n  version \"4.17.15\"\n\nlodash@^3:\n  version \"3.10.1\"\n", "lodash", "3.10.1"), "4");
+    check("pnpm's", at("packages:\n\n  lodash@3.10.1:\n    resolution: {}\n\n  '@b/c@1.0.0':\n    resolution: {}\n", "@b/c", "1.0.0"), "6");
+    check("two versions pinned in one file", at("x==1.0\nx==2.0 ; python_version > '3'\n", "x", "2.0"), "2");
     const std::string md = vuln_markdown(osv, "osv-scanner", {"requirements.txt", "web/package-lock.json"});
     check("the page", md.substr(0, md.find("\n## lodash")),
           "# Known-vulnerable packages\n\nChecked by osv-scanner (requirements.txt, web/package-lock.json).\n\n3 advisories in 2 packages.\n\n## jinja2 2.10 (PyPI)\n\n"
