@@ -1,10 +1,12 @@
 #include <cstring>
 #include "editor.hpp"
 
+#include "fsio.hpp"
 #include "remote.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <set>
 #include <thread>
 
@@ -79,14 +81,28 @@ void Editor::before_replace() {
     piece_readers.wait();
 }
 
+// A file of up to kOwnMost read into the buffer, rather than mapped: false,
+// with nothing done, for a larger one, one that is no plain file, or one that
+// cannot be read (load_file says why).
+bool Editor::read_own(const char* file) {
+    std::error_code ec;
+    const std::filesystem::path p(file);
+    if (!std::filesystem::is_regular_file(p, ec) || ec) return false;
+    const u64 size = std::filesystem::file_size(p, ec);
+    std::string bytes;
+    if (ec || size == 0 || size > kOwnMost || !fs_read(file, &bytes, kOwnMost + 1) || bytes.size() > kOwnMost) return false;
+    buf.load_bytes(bytes);
+    return true;
+}
+
 bool Editor::open(const char* file, std::string* err) {
     if (is_remote(file)) {  // (another machine's is read on a thread, and given to open_bytes)
         *err = std::string("cannot open here: ") + file;
         return false;
     }
     before_replace();
-    const bool read = buf.load_file(file, err);
-    if (read) opened(file);
+    const bool own = read_own(file), read = own || buf.load_file(file, err);
+    if (read) opened(file), mapped_ = !own;
     for (EditListener* l : listeners_) l->replaced(buf);
     return read;
 }
@@ -100,6 +116,7 @@ void Editor::open_bytes(const std::string& file, std::string_view bytes) {
 
 void Editor::opened(const std::string& file) {
     path = file;
+    mapped_ = false;
     cursor_ = anchor_ = 0;
     want_col_ = ~0u;
     carets_.clear();
@@ -110,6 +127,7 @@ void Editor::opened(const std::string& file) {
     base_id_ = saved_id_ = 0;
     saves_.clear();
     ++revision_, ++openings_;
+    opened_revision_ = revision_;
     edits_.note(revision_, 0);  // (all of it)
     crlf_from_text();
 }

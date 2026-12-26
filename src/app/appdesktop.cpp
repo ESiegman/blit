@@ -594,7 +594,8 @@ void App::disk_reverted(u64 doc, std::string_view disk, i64 stamp) {
     Pane* where = nullptr;
     Doc* const d = find_doc(doc, &where);
     if (!d || !where) return;
-    const bool changed = d->ed.modified(), whole = d->nb || d->mlx || d->app || d->binary || disk.size() > kRevertMost || d->ed.buf.size() > kRevertMost;
+    const bool changed = d->ed.modified();
+    const bool whole = d->nb || d->mlx || d->app || d->binary || disk.size() > kRevertMost || d->ed.buf.size() > kRevertMost || d->ed.shows_file();
     if (whole) {
         const std::string bytes(disk);
         reread(*where, *d, &bytes);
@@ -757,7 +758,8 @@ namespace {
 // as one step that undo takes back, the text then marked saved: its undo
 // history, marks, folds and carets kept, and the cursor on the same text
 // (Vim's 'undoreload'). False, with nothing done, where the lines cannot be
-// lined up to make `now` exactly (a last line that lost its line break).
+// lined up to make `now` exactly (a last line that lost its line break), or
+// are not where the editor has them.
 bool reread_lines(Editor& ed, std::string_view now) {
     const std::string was = ed.buf.text(0, ed.buf.size());
     const std::vector<GitHunk> hunks = diff_lines(line_hashes(was), line_hashes(now));
@@ -768,6 +770,12 @@ bool reread_lines(Editor& ed, std::string_view now) {
         return s;
     };
     const std::vector<u64> a = starts(was), b = starts(now);
+    // (A large file written over where it is, between its opening and its
+    // first edit here (Editor::kOwnMost): its lines are not where the
+    // editor has them.)
+    if (a.size() != ed.buf.line_count()) return false;
+    for (size_t l = 0; l < a.size(); ++l)
+        if (ed.buf.line_start(l) != a[l]) return false;
     auto at = [](const std::vector<u64>& s, u64 size, i64 l) { return l >= 0 && static_cast<size_t>(l) < s.size() ? s[static_cast<size_t>(l)] : size; };
     struct Cut {
         u64 a0, a1, b0, b1;

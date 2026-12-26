@@ -819,6 +819,41 @@ def test_hex_view_of_a_large_file(t):
         f.write(b"\x01\x02\x03")
     out = not_told(t.once("remotewait;frame;settle;command:Open the file as hex;cppwait;frame;lsptext", "ssh://box" + t.path("there.bin"), size="1000x600"))
     t.check("on another machine", out[-1][:18], "00000000  01 02 03")
+def test_written_in_place(t):
+    # Another program writes over an open file where it is (cp, > file),
+    # not by putting a new file in its place: the tab's text, its line
+    # numbers and its wrapped rows are then what opening the file anew shows,
+    # whatever the size of what was written, and one undo takes it back.
+    setup(t)
+    env = {"BLIT_INIT": t.write("wrapall.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.editor.soft_wrap = true\n")}
+    was = "%s\nshort\n%s\nlast\n" % (LONG, LONG[:40])
+    shows = ";frame;wrapdump;lsptext;" + DOCEND + ";frame;statusdump"
+    for what, now in (("of the same size, its lines elsewhere", "short\n%s\n%s\nlast\n" % (LONG[:40], LONG)),
+                      ("longer", "one\n%s\nmore\n%s\n%s\nlast\n" % (LONG, LONG, LONG)),
+                      ("shorter", "%s\nlast\n" % LONG[:60])):
+        f = t.write("inplace.txt", was)
+        there = os.stat(f).st_ino
+        b = t.blit(f, size="700x500", env=env)
+        before = b("frame;wrapdump;lsptext")[-2:]
+        got = b("%s;reload%s" % (disk_write(f, now), shows))[-3:]
+        back = b("key:cmd+Z;frame;wrapdump;lsptext")[-2:]
+        b.close()
+        t.check("written over where it is, %s: as opened anew" % what, (os.stat(f).st_ino == there, got), (True, t.once("frame" + shows, f, size="700x500", env=env)[-3:]))
+        t.check("and undone: as it was", back, before)
+    # One too large to be read as it is opened (Editor::kOwnMost) shows the
+    # file's own pages until its first edit: reverted before one and after,
+    # its lines are where the file has them.
+    for what, edit in (("not edited", ""), ("edited since", "text:X;")):
+        f = t.write("large.txt", ("a" * 99 + "\n") * 180000)
+        b = t.blit(f, size="700x500", env=env)
+        b("frame")
+        with open(f, "r+") as h:
+            h.write(("b" * 49 + "\n") * 360000)
+        got = b.last(edit + "command:Revert to disk;settle;frame;" + DOCEND + ";frame;statusdump")
+        b.close()
+        t.check("a large file written over where it is, %s: reverted" % what, ln_col(got), "360001:1")
+
+
 def test_revert_to_disk(t):
     # "Revert to disk": what is on disk in place of the changes here, one
     # step to undo; there too when a save asks whether to write over it.
