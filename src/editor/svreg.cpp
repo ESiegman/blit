@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <utility>
 
 #include "strutil.hpp"
 #include "xmltree.hpp"
@@ -82,11 +83,9 @@ u64 mask(u32 bits) { return bits >= 64 ? ~0ull : (1ull << bits) - 1; }
 
 void finish(Reg& r) {
     std::ranges::sort(r.fields, {}, &RegField::lsb);
-    bool any = false;
-    u64 reset = 0;
+    // (its own reset's bits kept where no field has them)
     for (const RegField& f : r.fields)
-        if (f.has_reset) any = true, reset |= (f.reset & mask(f.width)) << f.lsb;
-    if (any) r.reset = reset;
+        if (f.has_reset && f.lsb < 64) r.reset = (r.reset & ~(mask(f.width) << f.lsb)) | (f.reset & mask(f.width)) << f.lsb;
     if (r.access.empty()) {
         std::string a;
         for (const RegField& f : r.fields) a = a.empty() || a == f.access ? f.access : std::string("RW");
@@ -298,6 +297,7 @@ struct RdlDef {
     std::map<std::string, std::string> props;  // as written (sw: rw, regwidth: 32, desc: ...)
     std::vector<RdlInst> kids;
     u32 line = 0;
+    const RdlDef* of = nullptr;  // (a copy, with an instance's defaults: the definition it is of)
 };
 struct RdlInst {
     std::shared_ptr<RdlDef> def;
@@ -417,9 +417,14 @@ struct Rdl {
             }
             skip_statement();
         }
-        for (const auto& [k, v] : own)
-            for (RdlInst& in : d.kids)
-                if (in.def && !in.def->props.contains(k)) in.def->props[k] = v;
+        // (Given to a copy: another instance of the same definition may be where there are other defaults, or none.)
+        for (RdlInst& in : d.kids) {
+            if (!in.def || std::ranges::all_of(own, [&](const auto& p) { return in.def->props.contains(p.first); })) continue;
+            const RdlDef* const of = in.def->of ? in.def->of : in.def.get();
+            in.def = std::make_shared<RdlDef>(*in.def);
+            in.def->of = of;
+            in.def->props.insert(own.begin(), own.end());
+        }
         return true;
     }
 
@@ -548,20 +553,21 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
     Rdl p;
     p.t = rdl_tokens(text);
     if (!p.parse()) return *why = p.why, false;
-    // The top: an addrmap no other instantiates (the last such), else a top-level instance's.
+    // The top: the last instance of an addrmap at the top level, by its name and
+    // address; else an addrmap no other instantiates (the last such).
     std::shared_ptr<RdlDef> top;
     std::map<const RdlDef*, bool> used;
     std::function<void(const RdlDef&)> mark = [&](const RdlDef& d) {
         for (const RdlInst& k : d.kids)
-            if (k.def && !used[k.def.get()]) used[k.def.get()] = true, mark(*k.def);
+            if (k.def && !std::exchange(used[k.def->of ? k.def->of : k.def.get()], true)) mark(*k.def);
     };
     for (const auto& [n, d] : p.defs) mark(*d);
     for (const std::shared_ptr<RdlDef>& d : p.tops)
         if (!used[d.get()]) top = d;
     u64 top_base = 0;
     std::string top_name;
-    if (!top && !p.top_insts.empty() && p.top_insts.back().def && p.top_insts.back().def->kind == "addrmap")
-        top = p.top_insts.back().def, top_base = p.top_insts.back().at, top_name = p.top_insts.back().name;
+    for (const RdlInst& in : p.top_insts)
+        if (in.def && in.def->kind == "addrmap") top = in.def, top_base = in.at, top_name = in.name;
     if (!top && !p.tops.empty()) top = p.tops.back();
     if (!top) return *why = "no addrmap in it", false;
     out->name = top_name.empty() ? top->name : top_name;

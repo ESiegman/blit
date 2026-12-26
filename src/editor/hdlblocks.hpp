@@ -8,11 +8,16 @@
 // (hdlindex.hpp), without elaborating: widths are those written with
 // numbers, the rest counted as "?".
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "hdlindex.hpp"
 
 namespace blit {
+
+// Whether a name says it is about a clock or a reset and not one itself, by
+// its last word: clk_en, rst_req, clk_sel_i.
+bool hdl_about_clock(std::string_view name);
 
 struct HdlBox {
     std::string name, module;  // u_rx, uart_rx ("" module: the parent's own ports, as "ports")

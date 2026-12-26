@@ -61,6 +61,7 @@ private:
     bool timing_doc(const Doc& d) const;
     void timing_go(i32 path, i32 hop);
     void timing_waves(i32 path, i32 hop);
+    void timing_waves(const TimingPath& p, i32 hop);
     void timing_schematic(i32 path, i32 hop);
     bool last_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
     BufferAccess& docs_;

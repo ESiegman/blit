@@ -345,6 +345,7 @@ bool cov_read_xml(std::string_view text, FuncCov* out) {
 
 bool cov_read(std::string_view text, FuncCov* out, std::string* why) {
     *out = {};
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
     if (text.find("C '\x01") != std::string_view::npos || text.starts_with("# SystemC::Coverage")) {
         if (cov_read_verilator(text, out)) return true;
         *why = "the coverage.dat has no user coverage (cover properties, covergroups): built with --coverage-user?";

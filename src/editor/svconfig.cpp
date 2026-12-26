@@ -272,7 +272,7 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
     if (t == "icarus")
         for (const std::string& m : c.c_files) opts += " -m " + sim_word(m);
     if (t == "verilator")
-        return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sim_word(top)) + " --Mdir " + sim_word(dir + "/obj_dir") + opts + f;
+        return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sim_word(top)) + (top.empty() ? " --prefix Vtop" : "") + " --Mdir " + sim_word(dir + "/obj_dir") + opts + f;
     if (t == "icarus") return "iverilog -g2012" + (top.empty() ? std::string() : " -s " + sim_word(top)) + " -o " + sim_word(dir + "/sim.vvp") + opts + f;
     if (t == "questa") return "vlib " + sim_word(dir + "/work") + " && vlog -sv -work " + sim_word(dir + "/work") + opts + f;
     if (t == "xcelium") return "xrun -sv -elaborate -xmlibdirpath " + sim_word(dir) + (top.empty() ? std::string() : " -top " + sim_word(top)) + opts + f;

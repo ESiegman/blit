@@ -130,10 +130,11 @@ std::string regress_run_json(const RegressRun& r);
 bool regress_run_read(std::string_view json, RegressRun* out);
 
 // Two runs compared, job by job (by id): what failed now and passed then,
-// what passed now and failed then, what fails in both, and the jobs only
-// one of them has.
+// what passed now and failed then, what fails in both, what fails now and
+// had not ended then (stopped, or never begun), and the jobs only one of
+// them has.
 struct RegressDiff {
-    std::vector<std::string> broke, fixed, still, added, gone;
+    std::vector<std::string> broke, fixed, still, first, added, gone;
 };
 RegressDiff regress_compare(const RegressRun& was, const RegressRun& now);
 

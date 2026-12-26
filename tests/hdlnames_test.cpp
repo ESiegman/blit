@@ -137,6 +137,18 @@ int main() {
         }
         same("a block diagram's edge by an interface, " + before, edges, "u_src>u_dst interface axi_if ? [bus]");
     }
+    // A clock's enable and a reset's request are connections like any other.
+    {
+        const HdlIndex h = hdl_index({{"/p/c.sv", "module ctl(input logic clk, output logic clk_en, output logic rst_req);\nendmodule\nmodule use_it(input logic clk_en, input logic clk_i, input logic rst_n, input logic rst_req);\nendmodule\n"
+                                                  "module top(input logic clk, input logic rst_n);\n  logic en, rq;\n  ctl u_ctl(.clk(clk), .clk_en(en), .rst_req(rq));\n"
+                                                  "  use_it u_use(.clk_en(en), .clk_i(clk), .rst_n(rst_n), .rst_req(rq));\nendmodule\n"}});
+        const HdlBlocks b = hdl_blocks(h, "top");
+        std::string got;
+        for (const HdlBox& x : b.boxes) got += x.name + " " + x.clock + " " + x.reset + "|";
+        for (const HdlEdge& e : b.edges)
+            for (const std::string& n : e.nets) got += " " + n;
+        same("what is a clock", got, "top clk rst_n|u_ctl clk |u_use clk rst_n| en rq");
+    }
     if (!failed) std::puts("hdlnames: ok");
     return failed ? 1 : 0;
 }

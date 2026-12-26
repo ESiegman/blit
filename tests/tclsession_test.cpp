@@ -110,7 +110,16 @@ static void interrupted(bool cut) {
     check("and takes one more", until(s, last, TclEvent::kAnswer), "ok3(|done) ");
 }
 
+// What a program says as it ends: the last line of it has no end.
+static void last_words() {
+    TclSession s;
+    std::string err;
+    if (!s.start({"/bin/sh", "-c", "echo one >&2; printf 'no licence' >&2; exit 1"}, "/", [] {}, &err)) return check("the session starts", err, "");
+    check("its last words", until(s, 0, TclEvent::kEnded), "text(one) text(no licence) ended ");
+}
+
 int main() {
+    last_words();
     // The framing.
     check("a command's answer", read({"% \x01" "B1", "one", "\x01" "R1", "42", "\x01" "Z1"}), "line(one) ok1(one|42) ");
     check("its error", read({"\x01" "B1", "\x01" "E1", "it broke", "\x01" "Z1"}), "error1(|it broke) ");
@@ -121,7 +130,8 @@ int main() {
     std::vector<TclEvent> none;
     f.line("Vivado% \x01" "P4711", &none);
     check("the program's process id", std::to_string(f.pid()) + " " + told(none), "4711 ");
-    check("asked for", tcl_hello(), "puts \"\\001P[pid]\"; flush stdout\n");
+    check("asked for", tcl_hello(), "puts \"\\001P[pid]\"; flush stdout; catch {fconfigure stdout -buffering line}\n");
+    check("a command's start is told at once", tcl_frame(1, "x").find("puts \"\\001B1\"; flush stdout; ") != std::string::npos ? "yes" : "no", "yes");
 
     // The signals a process catches.
     check("Linux's mask with SIGINT", name(tcl_takes_interrupt("0000000000004002\n")), "takes");

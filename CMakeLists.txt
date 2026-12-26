@@ -1821,6 +1821,10 @@ if(BLIT_DEV)
   add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
   add_test(NAME cdc COMMAND blit_cdc_test)
+  # A module as a schematic: which nets are stubs and by what name, a tri-state bus's drivers; a state machine's names (tests/schematic_test.cpp).
+  add_executable(blit_schematic_test tests/schematic_test.cpp src/editor/schematic.cpp src/editor/netlist.cpp src/editor/fsm.cpp src/editor/hdlexpr.cpp src/editor/hdlblocks.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_schematic_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME schematicread COMMAND blit_schematic_test)
   # yosys asked by the design's views: what it can read asked once a machine, VHDL, what fails (tests/hdlyosys_test.cpp).
   add_executable(blit_hdlyosys_test tests/hdlyosys_test.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_hdlyosys_test PRIVATE blit_lsp blit_core)
@@ -2086,7 +2090,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_bitfields_test PRIVATE blit_core)
   add_test(NAME bitfields COMMAND blit_bitfields_test)
   # Vitis HLS's reports, projects and steps (tests/hls_test.cpp).
-  add_executable(blit_hls_test tests/hls_test.cpp src/editor/hls.cpp)
+  add_executable(blit_hls_test tests/hls_test.cpp src/editor/hls.cpp src/editor/tclsession.cpp src/editor/childlink.cpp)
   target_link_libraries(blit_hls_test PRIVATE blit_core)
   add_test(NAME hls COMMAND blit_hls_test ${CMAKE_SOURCE_DIR}/tests/hls)
   # HLS schedules, Vitis HLS's and Bambu's: read, their loops, what holds each operation, drawn (tests/hlsschedule_test.cpp).
