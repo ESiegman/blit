@@ -43,6 +43,10 @@ macro(blit_fuzz_targets)
   blit_fuzzer(term src/core/term.cpp)
   # (the firmware side's)
   blit_fuzzer(fwimage src/core/fwimage.cpp src/core/elf.cpp)
+  blit_fuzzer(binfile src/editor/binfile.cpp src/editor/binelf.cpp src/editor/binmacho.cpp src/editor/binarchive.cpp src/editor/binimage.cpp src/editor/binnested.cpp src/editor/rawdisasm.cpp
+    src/core/fwimage.cpp src/core/sizemap.cpp src/core/addrsrc.cpp src/core/dwarf.cpp src/core/rustname.cpp src/core/elf.cpp src/base/squarify.cpp
+    src/archive/archive.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
+    src/archive/nesttables.cpp src/archive/unpack.cpp src/archive/unpacklzma.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c OPENEXR)
   blit_fuzzer(mcuboot src/editor/mcuboot.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c)
   blit_fuzzer(fsimage src/editor/fsimage.cpp)
   blit_fuzzer(smp src/editor/smp.cpp src/editor/cbor.cpp src/editor/embcheck.cpp src/base/json.cpp)
@@ -58,7 +62,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(audio src/editor/audiofile.cpp)
   blit_fuzzer(graphics src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp src/archive/archive.cpp src/archive/unpack.cpp
-    src/archive/unpacklzma.cpp src/core/sizemap.cpp src/base/squarify.cpp OPENEXR BCDEC)
+    src/archive/unpacklzma.cpp src/core/sizemap.cpp src/core/addrsrc.cpp src/core/dwarf.cpp src/core/rustname.cpp src/core/elf.cpp src/base/squarify.cpp OPENEXR BCDEC)
   blit_fuzzer(rgp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp src/core/elf.cpp)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)

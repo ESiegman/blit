@@ -84,6 +84,7 @@ bool map_is(std::string_view name, std::string_view head) {
     if (!name.ends_with(".map")) return false;
     const std::string_view line = head.substr(head.find_first_not_of(" \r\n") == std::string_view::npos ? head.size() : head.find_first_not_of(" \r\n"));
     if (line.starts_with("VMA ") && line.find("LMA") != std::string_view::npos) return true;
+    if (line.starts_with("# Path: ") && line.find("\n# Arch: ") != std::string_view::npos) return true;  // (a Mach-O linker's)
     return std::ranges::any_of(std::initializer_list<std::string_view>{"Archive member included", "Discarded input sections", "Memory Configuration", "Linker script and memory map", "Merging program properties"},
                                [&](std::string_view s) { return head.find(s) != std::string_view::npos; });
 }

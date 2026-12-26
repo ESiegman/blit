@@ -1,0 +1,42 @@
+# Path: prog-mac.macho
+# Arch: arm64
+# Object files:
+[  0] linker synthesized
+[  1] mac-prog.o
+[  2] mac-cxx.o
+[  3] libmac.a(mac-help.o)
+[  4] /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/libSystem.tbd
+[  5] /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/system/libsystem_c.tbd
+# Sections:
+# Address	Size    	Segment	Section
+0x100000598	0x000000EC	__TEXT	__text
+0x100000684	0x00000018	__TEXT	__stubs
+0x10000069C	0x00000258	__TEXT	__const
+0x1000008F4	0x00000006	__TEXT	__cstring
+0x1000008FC	0x00000060	__TEXT	__unwind_info
+0x100004000	0x00000010	__DATA_CONST	__got
+0x100008000	0x00000004	__DATA	__data
+0x100009000	0x00001004	__DATA	__common
+# Symbols:
+# Address	Size    	File  Name
+0x100000000	0x00000000	[  0] __mh_execute_header
+0x100000598	0x00000030	[  1] _add_up
+0x1000005C8	0x00000008	[  1] _maybe
+0x1000005D0	0x00000058	[  1] _start
+0x100000628	0x0000001C	[  1] _hidden
+0x100000644	0x0000002C	[  2] __Z3sumPKN5shape6SquareEj
+0x100000670	0x00000014	[  3] _help
+0x100000684	0x0000000C	[  1] _maybe.stub
+0x100000690	0x0000000C	[  5] _puts.stub
+0x10000069C	0x00000258	[  1] _kTable
+0x1000008F4	0x00000006	[  1] literal string: hello
+0x1000008FC	0x00000060	[  0] compact unwind info
+0x100004000	0x00000008	[  5] _puts.got
+0x100004008	0x00000008	[  1] _maybe.got
+0x100008000	0x00000004	[  1] _counter
+0x100009000	0x00001000	[  1] _zeroed
+0x10000A000	0x00000004	[  3] _helped
+
+# Dead Stripped Symbols:
+#        	Size    	File  Name
+<<dead>>	0x0000000C	[  2] __ZNK5shape6Square4areaEv
