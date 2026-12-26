@@ -24,6 +24,7 @@ import math
 import struct
 import subprocess
 import sys
+import time
 import zlib
 
 import drive
@@ -849,6 +850,19 @@ def test_compare(t):
     t.check("the same picture twice", "figures the same: no pixel differs" in got[0], True)
     got = views("imagedump", a, os.path.join(d, "small.png"))
     t.check("two of different sizes: said, A shown", "error a.png is 16 × 8 × 3 and small.png 8 × 8 × 3: not compared" in got[0], True)
+
+    # A grey B beside a colour A: with A's green chosen, B shows the one
+    # channel it has, over its own range.
+    with open(os.path.join(d, "grey.png"), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 8, 8, 0, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes(51 + 9 * x for x in range(16)) for y in range(8)))) + chunk(b"IEND", b""))
+    got = views("key:c;key:c;frame;imagedump;key:f;frame;imagedump;key:r;frame;frame;imagedump", a, os.path.join(d, "grey.png"))
+    t.check("green of A; B, which has none: its grey, over its own range, the data's and the part's on show", [g.split("   viridis")[0] for g in got], ["a.png   G   0 … 0.8784", "grey.png   grey   0.2 … 0.7294", "grey.png   grey   0.2 … 0.7294 on show"])
+    # An A that cannot be read: said, and nothing more waited for.
+    t.write("cmp/bad.png", "not a picture")
+    began = time.monotonic()
+    out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;imagedump" % (os.path.join(d, "bad.png"), b), a)
+    t.check("an A that is no picture: failed at once", ("inspect failed (bad.png: " in out, time.monotonic() - began < 9), (True, True))
 
     # A threshold (t, typed): the pixels that differ by more than it marked
     # red over A dimmed, and how many; t again, A.

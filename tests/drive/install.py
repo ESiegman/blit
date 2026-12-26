@@ -9,6 +9,7 @@ stand-ins (each logs its words), and the machine says it is Ubuntu
 """
 
 import os
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -126,6 +127,48 @@ def test_no_way_here(t):
             got.endswith("): it has none of pacman, apt, dnf, zypper, apk, brew, port, the package managers that have it"), True)
     got = run(t, "missing:hunspell;toastclick;installwait;messagewait:blit knows no way to install hunspell on")
     t.check("and so after Install", "messagewait:" in got, False)
+
+
+def test_stopped(t):
+    # One that hangs is stopped: from its message, or the command's list.
+    # (sudo's too: what runs as root ends with it.)
+    for stop in ("toastclick", "command:Install a missing program\u2026;finddump;key:Return"):
+        setup(t)
+        t.write("bin/apt-get", APT_GET.replace('echo "Setting up', 'echo $$ >"$INSTALL_LOG.pid"; exec sleep 60; echo "Setting up'), 0o755)
+        got = run(t, "missing:hunspell;toastclick;installwait;key:Return;installwait;text:pw;key:Return;wait:1500;frame;toastdump;%s;installwait;frame;toastdump;installdump" % stop)
+        t.check("under way: said, with Stop on it", "Installing hunspell on %s\u2026 [Stop]" % t.machine in got, True)
+        t.check("stopped, and said", "Stopped installing hunspell on %s: some of it may be there" % t.machine in got, True)
+        t.check("offered again", got.split(" ;; ")[-1], "hunspell on %s" % t.machine)
+        with open(t.path("log.pid")) as f:
+            pid = int(f.read())
+        for _ in range(50):  # (the watcher as root looks each second)
+            if not running(pid):
+                break
+            time.sleep(0.1)
+        t.check("what it ran has ended", running(pid), False)
+
+
+def running(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def test_another_language(t):
+    # The package manager's words read in English, whatever blit runs in.
+    setup(t)
+    t.write("bin/apt-cache", APT_CACHE.replace('  show) ', '  show) [ "$LC_ALL" = C ] || { echo "Paquet : hunspell"; exit 0; }; '), 0o755)
+    t.check("where from and how much, in French", run(t, "installplan:hunspell", env={"LANG": "fr_FR.UTF-8"}).split(" | ")[0],
+            "from hunspell hunspell-en-us from archive.example.org (781.2 KB, 3 packages with what they need)")
+
+
+def test_meson_and_conan(t):
+    setup(t, tools=("uv",))
+    for name in ("meson", "conan"):
+        got = run(t, "missing:%s;frame;toastdump;installplan:%s" % (name, name))
+        t.check("%s: offered, by uv" % name, ("[Install]" in got, "uv tool install %s" % name in got or "from %s" % name in got), (True, True))
 
 
 def test_python_packages(t):

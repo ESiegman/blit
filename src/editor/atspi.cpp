@@ -11,6 +11,7 @@
 // are answered on a thread of its own, from a copy of what has the
 // keyboard that the App's thread keeps up to date (A11y::update).
 #include "a11y.hpp"
+#include "threadstart.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -236,7 +237,7 @@ public:
         if (const char* u = dbus().bus_get_unique_name(conn_)) bus_name_ = u;
         static const DBusObjectPathVTable vt = {nullptr, &AtSpi::on_message, nullptr, nullptr, nullptr, nullptr};
         dbus().connection_register_fallback(conn_, kPathBase, &vt, this);
-        thread_ = std::thread([this] { run(); });
+        thread_ = thread_start([this] { run(); });
         return true;
     }
 

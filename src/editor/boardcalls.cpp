@@ -27,6 +27,7 @@
 #include "json.hpp"
 #include "process.hpp"
 #include "textbox.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -615,7 +616,7 @@ CallBroker::CallBroker(CallsSpec spec) : s_(std::make_shared<Shared>()) {
     }
     s_->newest = s_->spec.layer.number();
     s_->take_layer(std::move(s_->spec.layer));
-    std::thread([s = s_] { s->run(); }).detach();
+    thread_start([s = s_] { s->run(); }).detach();
 }
 
 CallBroker::~CallBroker() {

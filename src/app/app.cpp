@@ -219,6 +219,7 @@
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
+#include "threadstart.hpp"
 #include "tracereaders.hpp"
 #include "datafile.hpp"
 #include "tracecpu.hpp"
@@ -337,7 +338,7 @@ void on_quit_signal(int) {
 
 void watch_quit_signals() {
     if (!pipe_cloexec(g_signal_pipe)) return;
-    std::thread([] {
+    thread_start([] {
         char byte;
         while (read(g_signal_pipe[0], &byte, 1) == 1) {
             SDL_Event e{};
@@ -539,7 +540,7 @@ bool App::init(std::string* err) {
     const bool later_file = opt_.file && (is_remote(opt_.file) || opens_as(full_path(opt_.file)) != OpensAs::kText);
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
-        loader = std::jthread([&] {
+        loader = jthread_start([&] {
             if (struct stat st; ::stat(opt_.file, &st) == 0 && S_ISDIR(st.st_mode)) {  // (a folder reads as an empty file)
                 folder = true;
                 return;
@@ -572,7 +573,7 @@ bool App::init(std::string* err) {
         if (fs_mkdirs(cache_dir(), &ignored)) net_log_file(cache_dir() + "/network.log");
         // (Traces, plots' numbers and RTOS recordings kept there, a day old: dropped.)
         if (!cache_dir().empty())
-            std::thread([cache = cache_dir()] {
+            thread_start([cache = cache_dir()] {
                 for (const char* kept : {"/systrace", "/numbers", "/sysview"}) fs_drop_old(cache + kept, 86400);
             }).detach();
     }
@@ -608,7 +609,7 @@ bool App::init(std::string* err) {
     if (guess <= 0) guess = 1;
     std::unique_ptr<Font> early;
     std::string early_warnings;
-    std::jthread font_thread([&] {
+    std::jthread font_thread = jthread_start([&] {
         auto f = std::make_unique<Font>();
         std::string ignored;
         if (f->init(font_spec(guess), &ignored, &early_warnings)) early = std::move(f);
@@ -621,6 +622,8 @@ bool App::init(std::string* err) {
             *err = std::string("cannot create window: ") + SDL_GetError();
             return false;
         }
+        const char* const driver = SDL_GetCurrentVideoDriver();
+        pointer_late_ = driver && std::strcmp(driver, "wayland") == 0;
     }
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
@@ -797,6 +800,7 @@ bool App::adopt_font(std::unique_ptr<Font> f, std::string* err) {
     font_ = std::move(f);
     pad_x_ = std::min(font_->cell_w(), font_->cell_w() / 2 + 2);  // at most one cell, see layout()
     zoom_refont(zoomed);
+    for (const std::unique_ptr<AppWindow>& w : windows_) w->no_font_px = 0;  // (another font: tried again)
     return true;
 }
 
@@ -925,10 +929,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
     char head[128];
     const u64 n = pane_->doc->ed.buf.read(0, head, sizeof head);
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    SyntaxOptions so = syntax_options(cfg_);
     so.max_bytes = pane_->doc->syntax_forced ? ~0ull : static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
     so.hold_full_parse = at_launch;  // released by the first frame
 #if BLIT_DEV
@@ -1080,10 +1081,7 @@ bool App::grammar_missing() {
     if (!cfg_.syntax || d.syntax.active() || !d.syntax_wanted()) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    const SyntaxOptions so = syntax_options(cfg_);
     return !Syntax::installed(lang, so);
 }
 
@@ -1093,14 +1091,11 @@ std::vector<std::pair<u32, std::string>> App::code_captures(const std::string& l
     std::string key = lang + '\n';
     key += code;
     if (const auto it = kept.find(key); it != kept.end()) return it->second;
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    const SyntaxOptions so = syntax_options(cfg_);
     std::vector<std::pair<u32, std::string>> runs;
     std::vector<u8> styles;
     std::vector<std::string> names;
-    if (Syntax::installed(lang, so) && Syntax::highlight_text(lang, code, so, &styles, &names))
+    if (Syntax::highlight_text(lang, code, so, &styles, &names))
         for (size_t k = 0; k < styles.size();) {
             size_t e = k;
             while (e < styles.size() && styles[e] == styles[k]) ++e;
@@ -1952,7 +1947,7 @@ bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.emp
 void App::copy_thread(std::function<void(std::stop_token)> work) {
     std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
     auto ended = std::make_shared<std::atomic<bool>>(false);
-    copy_threads_.push_back({ended, std::jthread([ended, work = std::move(work)](std::stop_token stop) {
+    copy_threads_.push_back({ended, jthread_start([ended, work = std::move(work)](std::stop_token stop) {
                                  work(stop);
                                  ended->store(true);
                              })});
@@ -2399,7 +2394,7 @@ void App::measure_widest() {
     d.measuring_rev = rev;
     d.measuring_tab = tab;
     Doc* doc = &d;  // documents do not move while they are open
-    d.measurer = std::jthread([doc, tab, pieces = std::move(pieces), held = d.ed.piece_readers.hold()](std::stop_token stop) {
+    d.measurer = jthread_start([doc, tab, pieces = std::move(pieces), held = d.ed.piece_readers.hold()](std::stop_token stop) {
         thread_soon(Soon::kBackground);
         const u64 cols = Editor::widest_columns(pieces, tab, stop);
         if (stop.stop_requested()) return;
@@ -3212,6 +3207,7 @@ void App::handle(const SDL_Event& e) {
         else if (const int win = event_window(e); win > 0)
             if (AppWindow* w = window_of(static_cast<u32>(win))) w->dirty = true;
     }
+    if (landing_ && e.type == SDL_EVENT_MOUSE_MOTION) window_landed(&e);
     if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
         if (e.type == SDL_EVENT_TEXT_INPUT && e.text.text) {  // (SDL keeps the text only until the next event is taken, as one is while a script it calls is stopped by the debugger)
@@ -3381,7 +3377,6 @@ void App::handle_event(const SDL_Event& e) {
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
-            tabs_mouse_up();
             term_mouse_up();
             note_plan().mouse_up();
             shaders().mouse_up(e.button);
@@ -3398,6 +3393,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
             hover_update(-1, -1);
             toast_hover(-1, -1);
+            lsp().lsp_mouse_away(-1, -1);
             break;
         case SDL_EVENT_MOUSE_MOTION:
             mouse_x_ = e.motion.x;
@@ -3414,17 +3410,23 @@ void App::handle_event(const SDL_Event& e) {
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (over_drawer(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_))) {  // (what is under it does not hear of it)
                 hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
-                if (!splits_mouse_motion(e.motion) && !tabs_mouse_motion(e.motion)) on_mouse_motion(e.motion);
+                if (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion)) lsp().lsp_mouse_away(e.motion.x, e.motion.y);
+                else on_mouse_motion(e.motion);
                 break;
             }
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion), audio().mouse_motion(e.motion), shaders().mouse_motion(e.motion), heap_map().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's; what is under it in a sound, in a heap; a live shader's mouse and sliders
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
-            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
+            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) {
+                lsp().lsp_mouse_away(e.motion.x, e.motion.y);
+                break;
+            }
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || (chrome_here() && (panel_mouse_motion(e.motion) || start_mouse_motion(e.motion))) ||
-                 profiling().prof_mouse_motion(e.motion)))
+                 profiling().prof_mouse_motion(e.motion))) {
+                lsp().lsp_mouse_away(e.motion.x, e.motion.y);
                 break;
+            }
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
@@ -4322,7 +4324,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), landing_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4348,6 +4350,7 @@ bool App::loop_once(int block_ms) {
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
         if (terms().guesses_due(now_ns())) dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
+        if (landing_wait_ms() == 0) windows_tick();
         if (spelling().wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         {
             const perf::Scope files_time(perf::kFiles);

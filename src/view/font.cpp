@@ -35,6 +35,7 @@
 #include "paths.hpp"
 #include "process.hpp"
 #include "shape.hpp"
+#include "threadstart.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -569,7 +570,7 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     generation_ = ++g_generation;
 #if BLIT_FONTCONFIG
     static std::once_flag warm;  // (installed_chars made while blit starts, before a character needs it)
-    std::call_once(warm, [] { std::thread([] { installed_chars(); }).detach(); });
+    std::call_once(warm, [] { thread_start([] { installed_chars(); }).detach(); });
 #endif
     if (!gamma_set_) set_gamma(1.0f);  // (coverage as drawn, until set_gamma says otherwise)
     auto warn = [&](const std::string& w) {

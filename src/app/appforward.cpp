@@ -26,6 +26,7 @@
 #include "hops.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -353,7 +354,7 @@ void ForwardFeature::ports_watch() {
     u.watch_root = root, u.watch_host = host;
     if (u.tab && panels_.tab_open(u.tab)) ports_fill();  // (its rows were the last machine's)
     std::weak_ptr<ForwardUi> weak = forwardui_;
-    u.watcher = std::jthread([weak, root, host](std::stop_token stop) {
+    u.watcher = jthread_start([weak, root, host](std::stop_token stop) {
         std::mutex m;
         std::condition_variable_any cv;
         while (!stop.stop_requested()) {

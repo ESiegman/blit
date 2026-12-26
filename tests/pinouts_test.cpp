@@ -6,6 +6,7 @@
 #include <string>
 
 #include "boardpinouts.hpp"
+#include "project.hpp"
 
 using namespace blit;
 
@@ -147,7 +148,33 @@ static void test_own() {
     has("a layout that is none", refused(R"({"cards":[{"name":"X","layout":"round","pins":[["1","A"]]}]})"), "none of list");
 }
 
+// The board a constraint file is for, and what its pins are wired to.
+static void test_boards() {
+    const auto board = [](std::string_view stem, std::string_view text = {}) {
+        const FpgaBoard* b = fpga_board_in(stem, text);
+        return std::string(b ? b->name : "none");
+    };
+    check("by its name", board("Basys-3-Master"), "Basys 3");
+    check("Digilent's own", board("Arty-A7-35-Master"), "Arty A7-35T");
+    check("the short ones", board("arty") + ", " + board("nexys") + ", " + board("my_nexys_a7_100t"), "Arty A7-35T, Nexys A7-100T, Nexys A7-100T");
+    check("the Nexys A7's name before", board("Nexys4DDR_Master"), "Nexys A7-100T");
+    check("another board of the family: none", board("Arty-S7-50-Master") + ", " + board("Nexys-Video-Master") + ", " + board("Nexys-4-Master") + ", " + board("ZYBO_Master") + ", " + board("basys2"), "none, none, none, none, none");
+    check("not a word it is in", board("party"), "none");
+    check("by the comments at its top", board("top", "## This file is a general .xdc for the Nexys A7-100T\n## To use it in a project:\nset_property PACKAGE_PIN E3 [get_ports clk]\n"), "Nexys A7-100T");
+    check("not by what it sets", board("top", "set_property PACKAGE_PIN E3 [get_ports arty]\n"), "none");
+    const auto pin = [&](std::string_view stem, const char* p) {
+        const std::map<std::string, std::string>& names = fpga_pin_names(*fpga_board_in(stem, {}));
+        return names.contains(p) ? names.at(p) : std::string("none");
+    };
+    check("U16 is another board's LED", pin("basys3", "U16") + ", " + pin("nexys", "U16"), "led[0] \xC2\xB7 user LED, led[7] \xC2\xB7 user LED");
+    check("a pin only one has", pin("basys3", "H5") + ", " + pin("arty", "H5"), "none, led[0] \xC2\xB7 user LED");
+    check("a 1.8 V one", pin("nexys", "T8"), "sw[8] \xC2\xB7 slide switch");
+    check("the clock, a button, a segment, a Pmod's", pin("basys3", "W5") + ", " + pin("basys3", "T18") + ", " + pin("basys3", "U7") + ", " + pin("basys3", "H1"),
+          "CLK100MHZ \xC2\xB7 100 MHz oscillator, btnU \xC2\xB7 up push button, seg[6] \xC2\xB7 7-segment CG, JA7 \xC2\xB7 Pmod JA");
+}
+
 int main() {
+    test_boards();
     test_pins();
     test_kinds();
     test_drawn();

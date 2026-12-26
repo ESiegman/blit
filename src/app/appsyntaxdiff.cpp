@@ -60,10 +60,7 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
         if (!docs_.is_open(full)) return status_.notify("Compare by syntax: " + rel + " is no longer open");
         std::string lang, text;
         if (!docs_.syntax_of(full, &lang, &text)) return status_.notify("Compare by syntax: no grammar for " + rel + " (\"Install a grammar\" adds one)");
-        SyntaxOptions so;
-        so.parser_dirs = workspace_.config().parser_dirs;
-        so.query_dirs = workspace_.config().query_dirs;
-        so.parsers = grammar_parsers(grammar_list(workspace_.config().grammars));
+        SyntaxOptions so = syntax_options(workspace_.config());
         so.max_bytes = ~0ull;
         // Both versions parsed on a worker: a large file takes a while.
         tasks_.job([this, rel, rev, root, lang, so, text, was](std::stop_token stop) -> std::function<void()> {

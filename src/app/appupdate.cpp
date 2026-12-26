@@ -138,9 +138,8 @@ Target target() {
     const char* base = SDL_GetBasePath();
     const std::string b = base ? base : "";
 #if defined(__APPLE__)
-    const size_t app = b.find(".app/");
-    if (app == std::string::npos) return {};
-    std::string where = b.substr(0, app + 4);
+    std::string where = bundle_of(b);
+    if (where.empty()) return {};
     const std::string listed = installed("app");
     const bool meant = (!listed.empty() && real(where) == real(listed)) || folder_of(where).ends_with("/Applications");
     return {where, meant};

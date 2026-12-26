@@ -127,16 +127,23 @@ bool kept_read(std::string_view about, KeptBlit* out) {
 
 std::string kept_text(const KeptBlit& k) { return "version=" + k.version + "\nof=" + k.of + "\nnow=" + k.now + "\n"; }
 
+std::string bundle_of(std::string_view base) {
+    const size_t app = base.rfind(".app/");
+    if (app == std::string_view::npos || app == 0 || base[app - 1] == '/' || !base.substr(app + 5).starts_with("Contents/")) return {};
+    return std::string(base.substr(0, app + 4));
+}
+
 namespace {
 
-// (A folder is replaced whole, so only one of blit's own: blit.app, or one
-// with the marker the installer writes, or named blit and laid out as a
+// (A folder is replaced whole, so only one of blit's own: a bundle with
+// blit in it, or one with the marker the installer writes, or named blit and laid out as a
 // release is, from before the marker. Never ~/.local or /usr/local, which
 // an older installer's --dir could have listed. The same test as the
 // installer's ours().)
 constexpr const char* kOurs =
     "m=share/blit/installed-by-blit; "
-    "case \"$1\" in *.app) ;; *) "
+    "case \"$1\" in *.app) "
+    "if [ -e \"$1\" ] && [ ! -f \"$1/Contents/MacOS/blit\" ]; then echo \"$1 is not blit's own app, so it is not replaced\" >&2; exit 1; fi ;; *) "
     "if [ -d \"$1\" ] && [ ! -f \"$1/$m\" ] && ! { [ \"$(basename \"$1\")\" = blit ] && [ -x \"$1/bin/blit\" ] && [ -f \"$1/share/blit/install.sh\" ]; }; then "
     "echo \"$1 is not a folder of blit's own (it may hold other files), so it is not replaced; install blit again into a folder of its own\" >&2; exit 1; fi ;; esac; ";
 

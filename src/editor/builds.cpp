@@ -38,6 +38,7 @@
 #include "boardfind.hpp"
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
+#include "threadstart.hpp"
 #include "trust.hpp"
 #include "projenv.hpp"
 #include "vscode.hpp"
@@ -732,7 +733,7 @@ void Builds::build_follow() {
     u.looking = true;
     u.looking_at = root;
     std::vector<std::string> hidden = host_.script_hidden_builds();
-    u.worker = std::jthread([&u, root, hidden = std::move(hidden)] {
+    u.worker = jthread_start([&u, root, hidden = std::move(hidden)] {
         State::Found f;
         f.root = root;
         // (A folder on another machine read once the connection to it is
@@ -1595,7 +1596,7 @@ bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string&
         u.choosing = true;
         u.choose_go = std::move(go);
         host_.notify("Listing what " + t.name + " can be given\xE2\x80\xA6");
-        std::thread([wp = std::weak_ptr<State>(s_), root = u.root, key = task_key(t), name = t.name, sh = with_setup(t, t.choices_from)] {
+        thread_start([wp = std::weak_ptr<State>(s_), root = u.root, key = task_key(t), name = t.name, sh = with_setup(t, t.choices_from)] {
             State::Choices c{root, key, {}, {}};
             std::string out;
             constexpr int kListMs = 300'000;  // (Bazel's first answer fetches its rules)
@@ -3284,7 +3285,7 @@ void Builds::build_option(int row) {
     const std::string sh = "command -v cmake >/dev/null 2>&1 || { echo blit-no-cmake; exit 1; }; o=$(" + build +
                            " --target help); s=$?; printf '%s\\n\\f\\n' \"$o\"; case \"$o\" in *': phony'*) " + build + " -- -t targets all;; esac; exit $s";
     u.listing = true;
-    std::thread([wp = std::weak_ptr<State>(s_), root = u.root, sh] {
+    thread_start([wp = std::weak_ptr<State>(s_), root = u.root, sh] {
         State::Listed l;
         // (The active configuration's, as CMake described it: nothing run.)
         CmakeModel m;
@@ -3340,7 +3341,7 @@ std::string Builds::build_failure() const {
 void Builds::build_read(const std::string& path) {
     State& u = *s_;
     u.reading = true;
-    std::thread([wp = std::weak_ptr<State>(s_), path] {
+    thread_start([wp = std::weak_ptr<State>(s_), path] {
         State::Read r;
         r.path = path;
         std::string text;

@@ -165,6 +165,7 @@ private:
     void diff();  // A and B both read: their difference and its figures worked out (on a thread)
     void changed() { ++gen_; }
     const TextureData* shown_data(int which) const;
+    int channel_of(const TextureData& t) const;
     int first_shown() const;  // (which of them is drawn, or is left of the swipe or the gap; 3: A marked)
     TextureView view_of(int which) const;  // (the view as the transform has it, over that one's range)
 

@@ -182,6 +182,10 @@ std::string cmake_variable_at(std::string_view line, size_t at);
 // "${COMPONENT_LIB}"): what add_executable, then add_library and
 // target_sources name, not what a function or a loop makes.
 std::vector<std::string> cmake_targets(std::string_view text);
+// The first program a CMakeLists.txt makes, by its name as built: the
+// variables in it (${PROJECT_NAME}, one set() there) put in, one whose name
+// is not known there passed over ("" none). *project: the project's name.
+std::string cmake_program(std::string_view text, std::string* project = nullptr);
 
 // A source file added to a target's call in CMakeLists.txt: the
 // add_executable or add_library that makes it (or a target_sources of it),

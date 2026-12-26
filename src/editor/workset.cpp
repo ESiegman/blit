@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <functional>
 
 namespace blit {
 
@@ -32,6 +33,41 @@ bool workset_visit(std::vector<WorkFile>& files, const std::string& path, u32 li
     }
     if (files.size() > kWorkFilesMost) files.resize(kWorkFilesMost);
     return changed;
+}
+
+WorkSets workset_merge(const WorkSets& was_ours, const WorkSets& was_file, const WorkSets& ours, const WorkSets& file) {
+    const auto find = [](const WorkSets& sets, const std::string& branch, const std::string& path) -> const WorkFile* {
+        const auto it = sets.find(branch);
+        if (it == sets.end()) return nullptr;
+        const auto f = std::ranges::find(it->second, path, &WorkFile::path);
+        return f == it->second.end() ? nullptr : &*f;
+    };
+    WorkSets out;
+    for (const auto& [branch, files] : ours)
+        for (const WorkFile& f : files) {
+            const WorkFile* const there = find(file, branch, f.path);
+            if (!there) {  // (taken out of the file since, and not visited here since)
+                if (const WorkFile* was = find(was_file, branch, f.path); was && f.when <= was->when) continue;
+                out[branch].push_back(f);
+                continue;
+            }
+            const WorkFile &first = there->when > f.when ? *there : f, &then = there->when > f.when ? f : *there;
+            WorkFile both = first;
+            for (const u32 l : then.lines)
+                if (both.lines.size() < kWorkPlacesMost && std::ranges::none_of(both.lines, [&](u32 k) { return (k > l ? k - l : l - k) <= kWorkPlaceLines; })) both.lines.push_back(l);
+            out[branch].push_back(std::move(both));
+        }
+    for (const auto& [branch, files] : file)
+        for (const WorkFile& f : files) {
+            if (find(ours, branch, f.path)) continue;
+            if (const WorkFile* was = find(was_ours, branch, f.path); was && f.when <= was->when) continue;  // (forgotten here)
+            out[branch].push_back(f);
+        }
+    for (auto& [branch, files] : out) {
+        std::ranges::stable_sort(files, std::greater{}, &WorkFile::when);
+        if (files.size() > kWorkFilesMost) files.resize(kWorkFilesMost);
+    }
+    return out;
 }
 
 std::string workset_text(const WorkSets& sets) {

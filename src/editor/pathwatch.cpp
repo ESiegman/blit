@@ -16,6 +16,7 @@
 #include "remote.hpp"
 #include "remotewatch.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "vfs.hpp"
 #include "watch.hpp"
 
@@ -294,7 +295,7 @@ PathWatch::PathWatch(PathWatchSpec spec) : s_(std::make_shared<Shared>()) {
     while (spec.path.size() > 1 && spec.path.ends_with('/')) spec.path.pop_back();
     s_->spec = std::move(spec);
     // (On its own: another machine may take its time to answer, and nobody waits for it.)
-    std::thread([s = s_] { s->run(); }).detach();
+    thread_start([s = s_] { s->run(); }).detach();
 }
 
 PathWatch::~PathWatch() {

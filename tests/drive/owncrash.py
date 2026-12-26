@@ -85,6 +85,16 @@ def test_abort_and_an_exception(t):
     t.check("the exception's said", said[-1].split(": its report")[0] if said else " ;; ".join(out), "blit crashed the last time it ran (an exception: std::out_of_range)")
 
 
+def test_a_thread_out_of_stack(t):
+    dir = setup(t, ON)
+    t.check("a thread's stack used up: blit ends", crash(t, "overflow") in (signal.SIGSEGV, signal.SIGBUS), True)
+    raw = glob.glob(dir + "/blit-*.crash")
+    t.check("its report written, one", len(raw), 1)
+    with open(raw[0]) as f:
+        text = f.read()
+    t.check("what ended it, and its frames", ("signal SIG" in text, text.count("\na 0x") > 3), (True, True))
+
+
 def test_off_nothing_written(t):
     dir = setup(t, OFF)
     t.check("crash.reports off: the crash as ever", crash(t, "segv"), signal.SIGSEGV)

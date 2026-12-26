@@ -23,7 +23,9 @@ public:
 private:
     struct InstallUi;
     void planned(const struct InstallPlan& p, const struct InstallHost& h);  // how it is installed is known: asked first
-    void ran(const InstallPlan& p, const std::string& why, const std::string& log);
+    void ran(const InstallPlan& p, const std::string& why, const std::string& log, bool stopped);
+    void installing(const std::string& k, const std::string& text);  // said, with a Stop for the one of that key
+    void stop(const std::string& k);
     Status& status_;
     TaskRunner& tasks_;
     std::shared_ptr<InstallUi> install_;

@@ -23,6 +23,7 @@
 #include "devicelist.hpp"
 #include "fsio.hpp"
 #include "scpi.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -128,7 +129,7 @@ void ScpiFeature::start(const std::shared_ptr<ScpiUi>& u) {
     if (u->th.joinable()) u->th.join();
     u->stop = u->over = u->lent = u->ended = false;
     u->quit = std::make_shared<std::atomic<bool>>(false);
-    u->th = std::thread([w = std::weak_ptr<ScpiUi>(u), a = u->addr, quit = u->quit] {
+    u->th = thread_start([w = std::weak_ptr<ScpiUi>(u), a = u->addr, quit = u->quit] {
         run(w, a, *quit);
         if (const std::shared_ptr<ScpiUi> x = w.lock()) {
             std::lock_guard l(x->mu);

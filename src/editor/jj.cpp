@@ -14,6 +14,7 @@
 
 #include "amount.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -386,11 +387,11 @@ JjRead jj_read(const JjRun& run, const JjRepo& repo, const JjAsk& ask, const JjR
     };
     JjRan log, marks, near, tags, remotes;
     {
-        std::jthread a([&] { log = run(log_args(ask.log_of)); });
-        std::jthread b([&] { marks = run({kUnseen, "bookmark", "list", "--all-remotes", "-T", kBookmarksTemplate}); });
-        std::jthread c([&] { near = run({kUnseen, "log", "--no-graph", "-r", "heads(::@ & bookmarks())", "-T", "local_bookmarks.map(|b| b.name() ++ \"\\n\").join(\"\")"}); });
-        std::jthread d([&] { tags = run({kUnseen, "tag", "list", "-T", kTagsTemplate}); });
-        std::jthread e([&] { remotes = run({kUnseen, "git", "remote", "list"}); });
+        std::jthread a = jthread_start([&] { log = run(log_args(ask.log_of)); });
+        std::jthread b = jthread_start([&] { marks = run({kUnseen, "bookmark", "list", "--all-remotes", "-T", kBookmarksTemplate}); });
+        std::jthread c = jthread_start([&] { near = run({kUnseen, "log", "--no-graph", "-r", "heads(::@ & bookmarks())", "-T", "local_bookmarks.map(|b| b.name() ++ \"\\n\").join(\"\")"}); });
+        std::jthread d = jthread_start([&] { tags = run({kUnseen, "tag", "list", "-T", kTagsTemplate}); });
+        std::jthread e = jthread_start([&] { remotes = run({kUnseen, "git", "remote", "list"}); });
     }
     if (log.code != 0 && !ask.log_of.empty()) {  // (the bookmark has gone: the changes in work, then)
         out.log_of.clear();

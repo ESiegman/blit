@@ -31,16 +31,23 @@ std::vector<VulnHit> vuln_osv(std::string_view json);
 // bare list older ones print), for SOURCE (the file it was given).
 std::vector<VulnHit> vuln_pip_audit(std::string_view json, const std::string& source);
 // Which line (from 1) of a lockfile or requirements file names each package
-// first (its name as PyPI compares them: case and -_. alike), 0 if none: the
-// file read once, however many advisories are of it.
+// (its name as PyPI compares them: case and -_. alike), 0 if none: the file
+// read once, however many advisories are of it. Of several copies of one (npm
+// installs some inside others), the one of the version asked for, else the
+// first installed; a line that only asks for it comes after those.
 class VulnLines {
 public:
     VulnLines() = default;
     explicit VulnLines(std::string_view text);
-    u32 line(std::string_view name) const;
+    u32 line(std::string_view name, std::string_view version = {}) const;
 
 private:
-    std::unordered_map<std::string, u32> first_;
+    struct Entry {
+        u32 line = 0;
+        std::string version;     // "" where the file names none
+        bool installed = false;  // (an entry of its own, not one package's need of another)
+    };
+    std::unordered_map<std::string, std::vector<Entry>> named_;
 };
 // A page: the packages and their advisories, the highest severity first,
 // what fixes each, and how to read one (osv.dev's page for it).

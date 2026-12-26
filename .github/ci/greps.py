@@ -50,6 +50,11 @@ RULES = [
          "appforward.cpp appfpgaresults.cpp appfpgause.cpp apphistory.cpp appkconfig.cpp appmarkdown.cpp appmatlab.cpp apppackets.cpp "
          "appplots.cpp apppython.cpp apprails.cpp apprtt.cpp appscpi.cpp appsession.cpp appsim.cpp appslurm.cpp appspell.cpp windowmake.cpp").split()},
      "a thread for a feature's work: use TaskRunner::job (taskrunner.hpp); one that goes on is added here", "src/app/"),
+    # A thread: threadstart.hpp's thread_start and jthread_start, so that a
+    # stack overflow on it leaves a crash report. (Not what the agent is
+    # built from, nor the renderers.)
+    (re.compile(r"\bstd::j?thread(?:\s+\w+)?\s*[({]\s*(?=[^)\s])"), {"src/core/threadstart.hpp", "src/core/threads.cpp", "src/base/process.cpp"},
+     "a thread by hand: use thread_start or jthread_start (threadstart.hpp)", ("src/app/", "src/base/", "src/core/", "src/editor/", "src/lsp/", "src/syntax/", "src/view/")),
     # What is copied, and what is selected (Linux's PRIMARY): appclip.cpp, which
     # keeps what blit put on the clipboard to hand it over at quit, and keeps a
     # blit with no window off the user's.
@@ -115,7 +120,7 @@ def main():
             text = open(path, errors="ignore").read()
             code = code_of(text)
             for pattern, allowed, why, *only_in in RULES:
-                if rel in allowed or not rel.startswith(tuple(only_in) or ""):
+                if rel in allowed or not rel.startswith(only_in[0] if only_in else ""):
                     continue
                 for m in pattern.finditer(text if pattern in IN_TEXT else code):
                     line = text.count("\n", 0, m.start()) + 1

@@ -23,6 +23,7 @@
 #include "keepwire.hpp"
 #include "process.hpp"
 #include "pty.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -117,7 +118,7 @@ std::string kept_start(const std::string& program, const KeepSpec& s, std::strin
     const bool up = said == "ok\n";
     if (!up) process_kill(proc, SIGKILL);
     // (blit's child until blit goes: waited for by a thread nothing waits for.)
-    std::thread([pid = proc.pid] { (void)process_wait(pid); }).detach();
+    thread_start([pid = proc.pid] { (void)process_wait(pid); }).detach();
     if (up) return id;
     while (!said.empty() && said.back() == '\n') said.pop_back();
     *why = said.empty() ? "its keeper did not start" : said;

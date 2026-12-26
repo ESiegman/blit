@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -331,7 +332,7 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::stri
         path_.clear();
         return false;
     }
-    thread_ = std::jthread([this, got = std::move(got)] {
+    thread_ = jthread_start([this, got = std::move(got)] {
         for (;;) {
             pollfd p[2] = {{fd_, POLLIN, 0}, {wake_[0], POLLIN, 0}};
             if (::poll(p, 2, -1) < 0) {

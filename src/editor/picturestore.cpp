@@ -29,6 +29,7 @@
 #include "picture.h"
 #include "remote.hpp"
 #include "render.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 #if !defined(__APPLE__) && !defined(__linux__)
@@ -193,7 +194,7 @@ struct PictureStore::Impl {
     std::jthread workers[3];
 
     explicit Impl(Renderer& g) : gpu(g) {
-        for (int k = 0; k < 3; ++k) workers[k] = std::jthread([this, k](std::stop_token st) { run(st, todo[k]); });
+        for (int k = 0; k < 3; ++k) workers[k] = jthread_start([this, k](std::stop_token st) { run(st, todo[k]); });
     }
     ~Impl() {
         if (timer) SDL_RemoveTimer(timer);

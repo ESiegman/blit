@@ -53,7 +53,7 @@ void guard_mapping(const void* at, size_t len) {
     if (!g_guard_installed.exchange(true)) {
         struct sigaction sa{};
         sa.sa_sigaction = on_bad_page;
-        sa.sa_flags = SA_SIGINFO;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;  // (a stack overflow: its thread's own stack for a crash, if it has one)
         sigemptyset(&sa.sa_mask);
         sigaction(SIGBUS, &sa, &g_old_bus);
         sigaction(SIGSEGV, &sa, &g_old_segv);  // some systems report it this way

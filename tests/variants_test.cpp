@@ -49,6 +49,8 @@ int main() {
     check("only the first is active", active(wrapped), "a ");
     check("the other in", active(switched(wrapped, "b")), "b ");
     check("and back", switched(switched(wrapped, "b"), "a"), wrapped);
+    check("a C++ file's", variant_wrap("    f(x);", "//", "a", "b"), "    // @variant a\n    f(x);\n    // @variant b\n    // f(x);\n    // @end\n");
+    check("with Windows' line ends", variant_wrap("f(x);\r\ng();\r", "//", "a", "b"), "// @variant a\r\nf(x);\r\ng();\r\n// @variant b\r\n// f(x);\r\n// g();\r\n// @end\r\n");
     check("blank lines alone", variant_wrap("\n", "#", "a", "b"), "# @variant a\n\n# @variant b\n\n# @end\n");
     check("the least indented line second", variant_wrap("    y = 1\n  z = 2", "#", "a", "b"), "  # @variant a\n    y = 1\n  z = 2\n  # @variant b\n  #   y = 1\n  # z = 2\n  # @end\n");
     if (failed) std::printf("%d failed\n", failed);

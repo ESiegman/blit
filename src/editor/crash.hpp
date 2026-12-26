@@ -32,7 +32,8 @@ std::string crash_report_why(std::string_view text);
 // ends it).
 std::string crash_report_readable(const std::string& path, std::string* why, std::stop_token stop = {});
 
-// For the tests: blit crashes now, as asked ("segv", "abort", "throw").
+// For the tests: blit crashes now, as asked ("segv", "abort", "throw"; "overflow":
+// a thread of its own out of stack).
 [[noreturn]] void crash_now(std::string_view how);
 
 }  // namespace blit

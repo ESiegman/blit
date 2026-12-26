@@ -226,6 +226,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "threadstart.hpp"
 #include "tree.hpp"
 #include "remotewatch.hpp"
 #include "watch.hpp"
@@ -712,7 +713,7 @@ struct Bench {
         a.scroll_to_cursor();
         a.frame();
         std::atomic<bool> stop{false};
-        std::jthread typist([&] {
+        std::jthread typist = jthread_start([&] {
             u64 x = 88172645463325252ull;
             while (!stop.load()) {
                 x ^= x << 13, x ^= x >> 7, x ^= x << 17;
@@ -1627,7 +1628,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
             std::fprintf(stderr, "%s\n", shape_dump().c_str());
-        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw: blit crashes here, as asked (the crash reports' tests)
+        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw|overflow: blit crashes here, as asked (the crash reports' tests)
             std::fflush(stderr);
             crash_now(arg);
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
@@ -1926,7 +1927,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 if (p.err >= 0) ::close(p.err);
                 const int code = r->wait(p.id, 10'000);
                 const u64 held = r->held_most();
-                const std::string how = held <= (8u << 20) ? "held a few MB at most" : "held " + std::to_string(held >> 20) + " MB";
+                // (What was on its way when the agent was told to stop still
+                // comes, more of it on a busy machine. One that is not told,
+                // or does not stop, gets to 16 MB: remote.cpp's kHoldHard.)
+                const std::string how = held < (16u << 20) ? "held a few MB at most" : "held " + std::to_string(held >> 20) + " MB";
                 std::fprintf(stderr, "streamed %llu bytes (exit %d), %s\n", static_cast<unsigned long long>(got), code, how.c_str());
             }
         } else if (verb == "remotefeed") {  // remotefeed:N, N bytes written to a program there that takes none for a second
@@ -1939,7 +1943,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             } else {
                 const u64 want = std::strtoull(arg.c_str(), nullptr, 10);
                 std::atomic<u64> fed{0};
-                std::thread feeder([&] {
+                std::thread feeder = thread_start([&] {
                     std::string chunk(65536, 'x');
                     while (fed < want) {
                         const ssize_t k = ::write(p.in, chunk.data(), static_cast<size_t>(std::min<u64>(chunk.size(), want - fed)));
@@ -2791,7 +2795,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::binary_semaphore locked{0}, done{0};
             std::jthread holder;
             if (w) {
-                holder = std::jthread([&] {
+                holder = jthread_start([&] {
                     std::unique_lock hold(w->mu);
                     locked.release();
                     done.acquire();
@@ -3316,8 +3320,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader().check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
-        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come
-            std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come; targets:at:TEXT, where the card, its button or the Inspector's row that starts with TEXT is on show ("X,Y")
+            if (arg.starts_with("at:")) std::fprintf(stderr, "%s\n", lab_spot(std::string_view(arg).substr(3)).c_str());
+            else std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)
@@ -3335,6 +3340,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "windowscale") {  // windowscale:S, the chosen window's display scale (off a display: the tests' window on a display of another scale; the first window's is 2, or --scale's)
             if (AppWindow* w = window_of(drive_window_)) w->scale = static_cast<float>(std::atof(arg.c_str()));
             else std::fprintf(stderr, "windowscale: the first window's scale is --scale's\n");
+        } else if (verb == "windowlate") {  // windowlate:1, the window under the pointer known only with its next motion, as on Wayland
+            pointer_late_ = arg == "1";
         } else if (verb == "windowclose" || verb == "windowfocus") {  // the chosen window's close button pressed, or it brought to the front
             e.type = verb == "windowclose" ? SDL_EVENT_WINDOW_CLOSE_REQUESTED : SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle(e);

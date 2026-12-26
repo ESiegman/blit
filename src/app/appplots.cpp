@@ -53,6 +53,7 @@
 #include "picturestore.hpp"
 #include "remote.hpp"
 #include "remotewatch.hpp"
+#include "threadstart.hpp"
 #include "uri.hpp"
 #include "wake.hpp"
 #include "watch.hpp"
@@ -1055,7 +1056,7 @@ void PlotsFeature::start() {
     std::snprintf(token, sizeof token, "%d-%08x", static_cast<int>(::getpid()), static_cast<unsigned>(std::random_device{}()));
     p->setup->token = token;
     Remote::set_spawn_env([s = p->setup](Remote& r) { return s->env(r); });
-    p->worker = std::jthread([q = p.get()](std::stop_token st) { q->run(st); });
+    p->worker = jthread_start([q = p.get()](std::stop_token st) { q->run(st); });
     plots_ = std::move(p);
 }
 

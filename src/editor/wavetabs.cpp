@@ -32,6 +32,7 @@
 #include "fnv.hpp"
 #include "inflate.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wavetabs.hpp"
 #include "wavevirtual.hpp"
 
@@ -571,7 +572,7 @@ struct WaveTabs::Impl {
     std::jthread io;  // (last: it stops first)
 
     Impl(Host& h, Renderer& g) : host(h), gpu(g) {
-        io = std::jthread([this](std::stop_token st) { run(st); });
+        io = jthread_start([this](std::stop_token st) { run(st); });
     }
     ~Impl() {
         io.request_stop();
@@ -794,7 +795,7 @@ WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
         // (Another machine's on a thread of its own: the tab is being closed, and its machine may not answer.)
         const auto gone = [&] {
             if (!remote) std::remove(out.c_str());
-            else if (!folder.empty()) std::thread([dir, folder] {
+            else if (!folder.empty()) thread_start([dir, folder] {
                 std::string ignored;
                 fs_run(dir, "rm -rf " + sh_word(folder), &ignored);
             }).detach();
@@ -1354,7 +1355,7 @@ void decode(WaveView& v, WaveTabs::Host& host) {
     if (!v.decoding) {
         v.decoding = std::make_unique<WaveView::Decoding>();
         WaveView::Decoding* cp = v.decoding.get();
-        cp->thread = std::jthread([cp](std::stop_token st) { decode_work(*cp, st); });
+        cp->thread = jthread_start([cp](std::stop_token st) { decode_work(*cp, st); });
     }
     next->asked = ++v.decode_asked;
     {
@@ -1763,7 +1764,7 @@ const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const 
     if (!v.comparing) {
         v.comparing = std::make_unique<WaveView::Comparing>();
         WaveView::Comparing* cp = v.comparing.get();
-        cp->thread = std::jthread([cp](std::stop_token st) { compare_work(*cp, st); });
+        cp->thread = jthread_start([cp](std::stop_token st) { compare_work(*cp, st); });
     }
     c.asked = key;
     {

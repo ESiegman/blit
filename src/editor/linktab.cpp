@@ -16,6 +16,7 @@
 
 #include "missing.hpp"
 #include "paths.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -92,10 +93,10 @@ void LinkTab::start() {
             note("[" + why + "]", wall_ns());
         } else if (pipe_cloexec(defmt_wake_)) {
             for (const int fd : defmt_wake_) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-            defmt_thread_ = std::jthread([this](std::stop_token stop) { defmt_run(stop); });
+            defmt_thread_ = jthread_start([this](std::stop_token stop) { defmt_run(stop); });
         }
     }
-    if (!spec_.plan.file.empty()) tail_ = std::jthread([this](std::stop_token stop) { tail_run(stop); });
+    if (!spec_.plan.file.empty()) tail_ = jthread_start([this](std::stop_token stop) { tail_run(stop); });
     else if (!spec_.pushed) make_link();
     if (told) told();
 }
@@ -108,6 +109,12 @@ void LinkTab::tail_run(std::stop_token stop) {
     u64 at = 0;
     ino_t ino = 0;
     char buf[65536];
+    auto drain = [&] {
+        for (ssize_t k; (k = ::pread(fd, buf, sizeof buf, static_cast<off_t>(at))) > 0;) {
+            at += static_cast<u64>(k);
+            got(buf, static_cast<size_t>(k));
+        }
+    };
     while (!stop.stop_requested()) {
         struct stat st;
         if (fd < 0) {
@@ -118,15 +125,13 @@ void LinkTab::tail_run(std::stop_token stop) {
                 link_open();
             }
         } else if (::stat(spec_.plan.file.c_str(), &st) != 0 || st.st_ino != ino || (::fstat(fd, &st) == 0 && static_cast<u64>(st.st_size) < at)) {
+            drain();  // (what the last session wrote to it since)
             ::close(fd);
             fd = -1;
             link_closed("started again");
             continue;
         } else {
-            for (ssize_t k; (k = ::pread(fd, buf, sizeof buf, static_cast<off_t>(at))) > 0;) {
-                at += static_cast<u64>(k);
-                got(buf, static_cast<size_t>(k));
-            }
+            drain();
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
     }
@@ -173,7 +178,14 @@ void LinkTab::rename(const std::string& name) {
 }
 
 void LinkTab::retarget(const StreamPlan& plan) {
-    if (spec_.pushed || !spec_.plan.file.empty() || (plan.port == spec_.plan.port && plan.listen == spec_.plan.listen && plan.greeting == spec_.plan.greeting)) return;
+    if (spec_.pushed) {  // (no link of its own, and push() is this thread's: only what the channel carries)
+        std::lock_guard lock(mu_);
+        spec_.plan.sysview = plan.sysview, spec_.plan.input = plan.input;
+        return;
+    }
+    if (!spec_.plan.file.empty() || (plan.port == spec_.plan.port && plan.listen == spec_.plan.listen && plan.greeting == spec_.plan.greeting &&
+                                     plan.sysview == spec_.plan.sysview && plan.input == spec_.plan.input))
+        return;  // (what a channel carries can be known only once the target runs: another kind is another link)
     link_made_ = false;
     link_.reset();
     sysview_due_ = false;
@@ -234,7 +246,7 @@ void LinkTab::got(const char* p, size_t n) {
         {
             std::lock_guard lock(sv_mu_);
             dropped = sv_dec_.dropped();
-            if (sv_bytes_.size() + n <= (256u << 20)) {
+            if (!sv_full_ && sv_bytes_.size() + n <= (256u << 20)) {  // (none after one left out: a recording with a hole cannot be read on)
                 sv_bytes_.append(p, n);
                 sv_dec_.feed(std::string_view(p, n));
             } else {
@@ -247,7 +259,10 @@ void LinkTab::got(const char* p, size_t n) {
             std::lock_guard lock(mu_);
             lose({wall_ns(), 0, dropped, StreamLoss::kPackets, StreamLoss::kExact, "the RTT buffer was full"}, true);
         }
-        (void)take(line.data(), line.size(), wall_ns());
+        {  // (what the tab shows, not what came: none of it is for the log)
+            std::lock_guard lock(mu_);
+            take_quiet(line.data(), line.size(), wall_ns());
+        }
         if (told) told();
         return;
     }

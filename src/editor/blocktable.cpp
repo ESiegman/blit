@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "threadstart.hpp"
+
 namespace blit {
 
 void BlockTable::begin(std::vector<TableColumn> cols, u64 rows, const std::stop_token& stop) {
@@ -12,7 +14,7 @@ void BlockTable::begin(std::vector<TableColumn> cols, u64 rows, const std::stop_
         std::lock_guard lock(mu_);
         keep(0, std::move(b));
     }
-    fetcher_ = std::jthread([this](const std::stop_token& closing) { fetch_loop(closing); });
+    fetcher_ = jthread_start([this](const std::stop_token& closing) { fetch_loop(closing); });
 }
 
 void BlockTable::end() {

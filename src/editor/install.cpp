@@ -60,6 +60,8 @@ const std::vector<Recipe>& recipes() {
         {"cmake", {{"pacman", "cmake"}, {"apt", "cmake"}, {"dnf", "cmake"}, {"zypper", "cmake"}, {"apk", "cmake"}, {"brew", "cmake"}, {"port", "cmake"}}},
         {"ctest", {{"pacman", "cmake"}, {"apt", "cmake"}, {"dnf", "cmake"}, {"zypper", "cmake"}, {"apk", "cmake"}, {"brew", "cmake"}, {"port", "cmake"}}},
         {"ninja", {{"pacman", "ninja"}, {"apt", "ninja-build"}, {"dnf", "ninja-build"}, {"zypper", "ninja"}, {"apk", "ninja-build ninja-is-really-ninja"}, {"brew", "ninja"}, {"port", "ninja"}}},
+        {"meson", {{"pacman", "meson"}, {"apt", "meson"}, {"dnf", "meson"}, {"zypper", "meson"}, {"apk", "meson"}, {"brew", "meson"}, {"port", "meson"}, {"uv", "meson"}}},
+        {"conan", {{"uv", "conan"}, {"dnf", "conan"}, {"brew", "conan"}}},
         {"make", {{"pacman", "make"}, {"apt", "make"}, {"dnf", "make"}, {"zypper", "make"}, {"apk", "make"}}},
         {"cc", {{"pacman", "gcc"}, {"apt", "build-essential"}, {"dnf", "gcc"}, {"zypper", "gcc"}, {"apk", "build-base"}}},
         {"gcc", {{"pacman", "gcc"}, {"apt", "g++"}, {"dnf", "gcc-c++"}, {"zypper", "gcc-c++"}, {"apk", "g++"}, {"brew", "gcc"}}},
@@ -433,7 +435,8 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
 
     // Each one asked about there, all at once: "i size from" for those
     // found, nothing for the rest.
-    std::string s = install_path();
+    // (In English: the fields are found by their names.)
+    std::string s = install_path() + "LC_ALL=C; export LC_ALL; ";
     for (size_t i = 0; i < cands.size(); ++i) {
         const Cand& c = cands[i];
         std::string all = "ok=1; size=; from=; ";
@@ -526,9 +529,28 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
     return p;
 }
 
+// A step run as root by sudo or doas (`by`, its words). Neither can be sent
+// a signal by who blit runs as, so a Stop would end the shell that started it
+// and leave the package manager going: beside the step, a shell of root's
+// looks each second whether that one is still there, and once it is not,
+// ends the step's process group (blit starts each program in one of its own).
+static std::string as_root(const std::string& by, const std::string& script) {
+    return by + " /bin/sh -c " + sh_quote("( while kill -0 \"$1\"; do sleep 1; done; kill -TERM 0 ) </dev/null >/dev/null 2>&1 & w=$!; ( " + script + " ); r=$?; kill $w; exit $r") + " sh $$; exit $?";
+}
+
 std::string install_run(const InstallPlan& p, const InstallHost& h, const std::function<void(std::string_view)>& on_line, const std::function<std::optional<std::string>()>& ask,
                         std::stop_token stop) {
-    std::optional<std::string> password;
+    // (The password not left lying in memory, however this ends.)
+    struct Secret {
+        std::optional<std::string> text;
+        ~Secret() {
+            if (text) wipe(*text);
+        }
+        static void wipe(std::string& s) {
+            volatile char* w = s.data();
+            for (size_t i = 0; i < s.size(); ++i) w[i] = 0;
+        }
+    } password;
     bool asked = false;
     for (const InstallStep& st : p.steps) {
         if (stop.stop_requested()) return "Stopped";
@@ -536,32 +558,28 @@ std::string install_run(const InstallPlan& p, const InstallHost& h, const std::f
         std::string script = install_path() + st.script, input;
         if (st.root && !h.root) {
             if (!h.sudo && h.doas_free) {
-                script = "doas -n /bin/sh -c " + sh_quote(script);
+                script = as_root("doas -n", script);
             } else if (!h.sudo) {
                 return st.what + " needs root on " + machine_name(p.host) + ", and " +
                        (h.doas ? std::string("doas there asks for its password on a terminal, which blit cannot answer") : "sudo is not there");
             } else if (h.sudo_free) {
-                script = "sudo -n /bin/sh -c " + sh_quote(script);
+                script = as_root("sudo -n", script);
             } else {
-                if (!asked) password = ask ? ask() : std::nullopt, asked = true;
-                if (!password) return "Called off: no password for sudo";
-                script = "sudo -k -S -p '' /bin/sh -c " + sh_quote(script);
-                input = *password + "\n";
+                if (!asked) password.text = ask ? ask() : std::nullopt, asked = true;
+                if (stop.stop_requested()) return "Stopped";
+                if (!password.text) return "Called off: no password for sudo";
+                script = as_root("LC_ALL=C sudo -k -S -p ''", script);  // (its own words in English: read below)
+                input = *password.text + "\n";
             }
         }
         const EngineSaid r = run_sh(p.host, script, input, on_line, stop, 0);
-        volatile char* w = input.data();  // (the password not left lying in memory)
-        for (size_t i = 0; i < input.size(); ++i) w[i] = 0;
+        Secret::wipe(input);
         if (stop.stop_requested()) return "Stopped";
         if (r.exit.code != 0) {
             std::string said = last_lines(r.out, 3);
             if (said.find("incorrect password") != std::string::npos || said.find("Sorry, try again") != std::string::npos) said = "sudo: the password was not right";
             return st.what + " failed on " + machine_name(p.host) + (r.exit.error.empty() ? "" : ": " + r.exit.error) + (said.empty() ? "" : ": " + said);
         }
-    }
-    if (password) {
-        volatile char* w = password->data();
-        for (size_t i = 0; i < password->size(); ++i) w[i] = 0;
     }
     Engine::forget(p.host);  // (asked for again: there now)
     return {};
