@@ -1084,6 +1084,9 @@ The last step of each job there stops what it left running, for a
 cancelled one too (`.github/ci/leftovers.py`): the account's programs
 started in the job's own folders, and its containers. Tests started by hand
 run on.
+The packed builds that one job hands to the next are kept for the last
+three runs and those of the last four hours: to run an older run's tests
+again, run all its jobs.
 
 A fork's pull request can change the workflow it runs, so the machine looks
 at each job itself before it starts (`runner/job-started.sh`, which root
