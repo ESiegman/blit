@@ -25,6 +25,7 @@
 #include "apppython.hpp"
 #include "appcoz.hpp"
 #include "builds.hpp"
+#include "cxxtext.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "fnv.hpp"
@@ -2298,7 +2299,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     box.put(font, r, 2 * colw + 1 - std::min<u32>(2 * colw + 1, width_of(a)), a, 0);
                     const u32 ink = row.self_after > row.self_before + 0.0005 ? kInkDiagnostic : row.self_after + 0.0005 < row.self_before ? kInkAccent : kInkMuted;
                     box.put(font, r, 3 * colw + 2 - std::min<u32>(3 * colw + 2, width_of(moved)), moved, ink);
-                    const std::string name = row.func == ~0u ? prof_tidy_name(row.name) + "  (gone)" : prof_tidy_name(row.name);
+                    const std::string name = row.func == ~0u ? short_symbol_name(row.name) + "  (gone)" : short_symbol_name(row.name);
                     box.put(font, r, 3 * colw + 5, clip(name, cols > 3 * colw + 7 ? cols - 3 * colw - 7 : 1), row.func == ~0u ? kInkMuted : 0);
                     if (v.dtop + k == v.dsel) box.select_row(r);
                 }
@@ -2319,7 +2320,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     const ProfileFunc& f = p.funcs[rx.func];
                     const std::string wt = percent(rx.weight, v.whole);
                     box.put(font, r, 7 - std::min<u32>(7, width_of(wt)), wt, f.own ? kInkAccent : 0);
-                    box.put(font, r, name_col, clip(prof_tidy_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
+                    box.put(font, r, name_col, clip(short_symbol_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
                     if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                     if (v.rel_top + k == v.rel_sel) box.select_row(r);
                 }
@@ -2345,7 +2346,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 box.put(font, r, 7 - std::min<u32>(7, width_of(self)), self, f.own && f_self ? kInkAccent : f_self ? 0 : kInkMuted, f.own && f_self ? Font::kBold : 0);
                 box.put(font, r, 14 - std::min<u32>(14, width_of(total)), total, kInkMuted);
                 if (bar_w && f_self) v.list_bars.push_back({r, static_cast<float>(static_cast<double>(f_self) / static_cast<double>(heaviest)) * (f.own ? 1.0f : -1.0f)});  // (negative: a library's)
-                box.put(font, r, fn_col, clip(prof_tidy_name(f.name), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), f.own ? 0 : kInkMuted);
+                box.put(font, r, fn_col, clip(short_symbol_name(f.name), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), f.own ? 0 : kInkMuted);
                 if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                 if (v.top + k == v.sel) box.select_row(r);
             }

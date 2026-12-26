@@ -3,8 +3,9 @@
 // queues, its copies, and its GPU memory in use over time (from
 // --memory-allocation-trace); several processes' (the ranks of an MPI or
 // RCCL job, each writing PID_*.csv in a folder of its own) on one
-// timeline, with each one's RCCL collectives side by side. The allocations
-// and the copies are kept too (TraceAbout::use).
+// timeline, with each one's RCCL collectives side by side. The kernels and
+// the copies are put there as the database's are (gputimeline.hpp); the
+// allocations and the copies are kept too (TraceAbout::use).
 //
 // The columns are found by their names in each file's header (rocprofv3's,
 // ROCm 6.4 to 7.2): kernel_trace (Agent_Id, Queue_Id, Kernel_Name,
@@ -13,13 +14,14 @@
 // Thread_Id, ...), memory_copy_trace (Direction, Source_Agent_Id,
 // Destination_Agent_Id, ...), memory_allocation_trace (Operation,
 // Agent_Id, Allocation_Size, Address, ...), agent_info (Logical_Node_Id,
-// Agent_Type: which agents are the host's).
+// Agent_Type, Product_Name: which agents are the host's, what a GPU is).
 #include <algorithm>
 #include <cstdlib>
 #include <map>
 #include <set>
 
 #include "gpulinks.hpp"
+#include "gputimeline.hpp"
 #include "tracereaders.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
@@ -110,14 +112,12 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     // (Each file's process: its name's PID_ prefix, else its folder's name.)
     struct Proc {
         std::string name;
-        i32 group = -1, gpus = -1;
-        u64 nth = 0;                                // among the run's processes, from 0
-        u32 copies = 0;
-        bool have_copies = false;
-        std::map<u64, u32> threads, rccl_track;     // tid -> track
-        std::map<std::pair<u64, u64>, u32> queues;  // (agent, queue) -> track
-        std::set<u64> hosts;                        // the agents that are no GPU
-        u32 first_pool = 0, pools = 0;              // its GpuUse::pools
+        i32 group = -1;
+        u64 nth = 0;                             // among the run's processes, from 0
+        GpuTimeline::Of gpus;                    // whose its GPUs are: its own, where there are several processes
+        std::map<u64, u32> threads, rccl_track;  // tid -> track
+        std::set<u64> hosts;                     // the agents that are no GPU
+        u32 first_pool = 0, pools = 0;           // its GpuUse::pools
     };
     std::map<std::string, Proc> procs;
     auto proc_of = [&](const std::string& path) -> std::string {
@@ -152,19 +152,27 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     for (const File& f : tables)
         if (f.kind == "rccl_api_trace" && !f.t.rows.empty() && rccl_group < 0) rccl_group = static_cast<i32>(out->track("RCCL collectives", -1, TraceKind::kGroup, 0));
     u32 order = 1;
-    for (u64 nth = 0; auto& [key, p] : procs) p.nth = nth++, p.group = static_cast<i32>(out->track(procs.size() > 1 ? "Process " + key : "Process " + key, -1, TraceKind::kGroup, order++));
+    for (u64 nth = 0; auto& [key, p] : procs) p.nth = nth++, p.group = static_cast<i32>(out->track("Process " + key, -1, TraceKind::kGroup, order++));
+    if (procs.size() > 1)
+        for (auto& [key, p] : procs) p.gpus = {p.group, "Process " + key};
     // (Each process counts its calls from 1: its own number apart from the others'.)
     auto pkey = [](const Proc& p, u64 corr) -> u64 { return corr ? (p.nth << 40) ^ corr : 0; };
 
     // "Agent 4", "GPU 0", "CPU 0": where memory is, as the timeline says it.
     GpuUse& use = *about->use;
-    for (const File& f : tables)
-        if (f.kind == "agent_info" && procs.contains(f.proc))
-            for (const Column type = f.t["Agent_Type"], logical = f.t["Logical_Node_Id"], node = logical ? logical : f.t["Node_Id"]; const auto& r : f.t.rows)
-                if (type(r) == "CPU") procs[f.proc].hosts.insert(num(node(r)));
+    GpuTimeline gpus(out, about);
+    for (const File& f : tables) {
+        if (f.kind != "agent_info" || !procs.contains(f.proc)) continue;
+        Proc& p = procs[f.proc];
+        const Column type = f.t["Agent_Type"], logical = f.t["Logical_Node_Id"], node = logical ? logical : f.t["Node_Id"], product = f.t["Product_Name"], name = f.t["Name"];
+        for (const auto& r : f.t.rows) {
+            if (type(r) == "CPU") p.hosts.insert(num(node(r)));
+            else if (type(r) == "GPU" && !product(r).empty()) gpus.name_gpu(p.gpus, num(node(r)), product(r) + " (" + name(r) + ")");
+            else if (type(r) == "GPU" && !name(r).empty()) gpus.name_gpu(p.gpus, num(node(r)), name(r));
+        }
+    }
     auto on_host = [](const Proc& p, const std::string& agent) { return agent.starts_with("CPU") || (!agent.starts_with("GPU") && p.hosts.contains(agent_of(agent))); };
     auto place_of = [&](const Proc& p, const std::string& agent) { return on_host(p, agent) ? std::string("Host") : "GPU " + std::to_string(agent_of(agent)); };
-    auto device_of = [&](const std::string& proc, const std::string& agent) { return use.device((procs.size() > 1 ? "Process " + proc + ", " : std::string()) + "GPU " + std::to_string(agent_of(agent))); };
 
     // API calls first.
     for (const File& f : tables) {
@@ -178,7 +186,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             if (!times(r, &t0, &t1)) continue;
             const u64 tid = num(thread(r));
             auto it = p.threads.find(tid);
-            if (it == p.threads.end()) it = p.threads.emplace(tid, out->track("Thread " + std::to_string(tid), p.group, TraceKind::kThread, 10 + static_cast<u32>(p.threads.size()))).first;
+            if (it == p.threads.end()) it = p.threads.emplace(tid, out->track("Thread " + std::to_string(tid), p.group, TraceKind::kThread, 10000 + static_cast<u32>(p.threads.size()))).first;
             const std::string& fn = function(r);
             const u64 corr = pkey(p, num(correlation(r)));
             out->span(it->second, t0, t1, fn, corr, domain(r));
@@ -191,49 +199,34 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             }
         }
     }
-    GpuTraffic traffic;
     for (const File& f : tables) {
         if (stop.stop_requested()) return *why = "Stopped", false;
         Proc& p = procs[f.proc];
         if (f.kind == "kernel_trace") {
             const Times times(f.t, &about->skipped);
             const Column agent_id = f.t["Agent_Id"], queue_id = f.t["Queue_Id"], kernel = f.t["Kernel_Name"], correlation = f.t["Correlation_Id"], vgprs = f.t["VGPR_Count"], agprs = f.t["Accum_VGPR_Count"],
-                         sgprs = f.t["SGPR_Count"], lds = f.t["LDS_Block_Size"], scratch = f.t["Scratch_Size"];
+                         sgprs = f.t["SGPR_Count"], lds = f.t["LDS_Block_Size"], scratch = f.t["Scratch_Size"], dispatch = f.t["Dispatch_Id"];
             const Column group[] = {f.t["Workgroup_Size_X"], f.t["Workgroup_Size_Y"], f.t["Workgroup_Size_Z"]}, grid[] = {f.t["Grid_Size_X"], f.t["Grid_Size_Y"], f.t["Grid_Size_Z"]};
+            const auto three = [](const Column (&of)[3], const Row& r) { return of[0](r) + "\xC3\x97" + of[1](r) + "\xC3\x97" + of[2](r); };
             for (const auto& r : f.t.rows) {
                 u64 t0 = 0, t1 = 0;
                 if (!times(r, &t0, &t1)) continue;
-                const u64 agent = agent_of(agent_id(r)), queue = num(queue_id(r));
-                if (p.gpus < 0) p.gpus = static_cast<i32>(out->track("GPUs", p.group, TraceKind::kGroup, 1));
-                auto it = p.queues.find({agent, queue});
-                if (it == p.queues.end()) it = p.queues.emplace(std::pair{agent, queue}, out->track("GPU " + std::to_string(agent) + " queue " + std::to_string(queue), p.gpus, TraceKind::kQueue, static_cast<u32>(p.queues.size()))).first;
-                use.queue(it->second, device_of(f.proc, agent_id(r)));
-                std::string detail;
-                if (vgprs) {
-                    detail = "VGPRs " + vgprs(r);
-                    if (num(agprs(r))) detail += " (+" + agprs(r) + " AGPRs)";
-                    detail += ", SGPRs " + sgprs(r) + ", LDS " + lds(r) + " B";
-                    if (num(scratch(r))) detail += ", scratch " + scratch(r) + " B";
-                    detail += ", workgroup " + group[0](r) + "x" + group[1](r) + "x" + group[2](r) + ", grid " + grid[0](r) + "x" + grid[1](r) + "x" + grid[2](r);
-                }
-                out->span(it->second, t0, t1, kernel(r), pkey(p, num(correlation(r))), detail);
-                ++about->dispatches;
+                GpuTimeline::Kernel k{.gpu = agent_of(agent_id(r)), .queue = "Queue " + std::to_string(num(queue_id(r))), .name = kernel(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .id = dispatch(r), .registers = {}, .grid = {}, .workgroup = {}, .lds = {}, .scratch = {}};
+                if (vgprs) k.registers = "VGPRs " + vgprs(r) + (num(agprs(r)) ? " (+" + agprs(r) + " AGPRs)" : "") + ", SGPRs " + sgprs(r);
+                if (grid[0]) k.grid = three(grid, r);
+                if (group[0]) k.workgroup = three(group, r);
+                if (lds) k.lds = num(lds(r));
+                if (scratch) k.scratch = num(scratch(r));
+                gpus.kernel(p.gpus, k);
             }
         } else if (f.kind == "memory_copy_trace") {
-            if (!p.have_copies) p.copies = out->track("Copies", p.group, TraceKind::kCopy, 2), p.have_copies = true;
             const Times times(f.t, &about->skipped);
             const Column direction = f.t["Direction"], correlation = f.t["Correlation_Id"], source = f.t["Source_Agent_Id"], destination = f.t["Destination_Agent_Id"];
             for (const auto& r : f.t.rows) {
                 u64 t0 = 0, t1 = 0;
                 if (!times(r, &t0, &t1)) continue;
-                std::string name = direction(r);
-                const u64 corr = pkey(p, num(correlation(r)));
-                if (GpuUse::Way way; GpuUse::way_of(name, &way)) use.copies.push_back({t0, t1, 0, corr, device_of(f.proc, (way == GpuUse::Way::kIn ? destination : source)(r)), p.copies, way, false, -1});
-                if (name.starts_with("MEMORY_COPY_")) name = name.substr(12);
-                out->span(p.copies, t0, t1, name, corr, source(r) + " to " + destination(r));
-                ++about->copies;
-                if (name == "DEVICE_TO_DEVICE" && source(r) != destination(r))  // (no size: rocprofv3's CSV has none)
-                    traffic.copies.push_back({t0, t1, 0, corr, traffic.gpu("", static_cast<u32>(agent_of(source(r)))), traffic.gpu("", static_cast<u32>(agent_of(destination(r)))), ""});
+                // (No size: rocprofv3's CSV has none.)
+                gpus.copy(p.gpus, {.name = direction(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .bytes = {}, .from = source(r), .to = destination(r), .from_agent = agent_of(source(r)), .to_agent = agent_of(destination(r)), .between = direction(r) == "MEMORY_COPY_DEVICE_TO_DEVICE"});
             }
         }
     }
@@ -254,7 +247,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             const std::string place = place_of(p, agent(r));
             // (A free's is found by its address: any pool of its process's will do.)
             if (frees && !p.pools) continue;
-            const u32 pool = frees ? p.first_pool : use.pool("Process " + f.proc, place, "", p.group, 3 + p.pools);
+            const u32 pool = frees ? p.first_pool : use.pool("Process " + f.proc, place, "", p.group, 3000 + p.pools);
             if (!frees && !p.pools) p.first_pool = pool;
             if (!frees && pool >= p.first_pool + p.pools) p.pools = pool - p.first_pool + 1;
             use.events.push_back({t0, num(address(r)), num(size(r)), pkey(p, num(correlation(r))), pool, -1, 0, frees, -1});
@@ -264,7 +257,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     about->no_source = "rocprofv3 keeps an API call's place only with its call stacks";
     about->kind = "rocprofv3 CSV";
     if (procs.size() > 1) about->program = std::to_string(procs.size()) + " processes";
-    if (!traffic.copies.empty()) {
+    if (GpuTraffic& traffic = gpus.traffic; !traffic.copies.empty()) {
         gpu_traffic_tracks(&traffic, about->links_of, out);
         about->traffic = std::make_shared<GpuTraffic>(std::move(traffic));
     }

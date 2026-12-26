@@ -43,6 +43,12 @@ namespace blit {
 // std::hash<K>, std::equal_to<K>, std::default_delete<T>) dropped, and
 // basic_string<char> and the streams by their own names.
 std::string short_type_names(std::string_view text);
+// A function's name as a debugger or a profiler lists it, whole: its types as
+// above, and no "[abi:ne200100]" either, which only says how its library was
+// built ("std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::
+// operator[][abi:ne200100]" is "std::vector<geo::Point>::operator[]").
+std::string short_symbol_name(std::string_view name);
+std::string without_abi_tags(std::string_view name);  // (that alone)
 
 // A note that is template instantiation context: "required from here",
 // "In instantiation of ...", Clang's "in instantiation of ... requested here".

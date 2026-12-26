@@ -3,6 +3,7 @@
 // the newest version there of one: for what runs them when the PATH has not
 // got them (a shell over ssh has no settings64.sh sourced). One list, for
 // the Makefiles blit writes, the steps it runs and the tools it looks for.
+// ROCm's installs too, and its profiler's names in words.
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -36,5 +37,9 @@ bool amd_version(std::string_view name);
 // `leaf` in it ("/bin/rocgdb").
 std::string rocm_newest(const std::vector<std::string>& dirs);
 std::string rocm_newest_command(std::string_view leaf);
+
+// A copy's kind as rocprofv3 names it, in words: "MEMORY_COPY_HOST_TO_DEVICE"
+// is "Host to device" (another name: as it is).
+std::string rocm_copy_name(std::string_view name);
 
 }  // namespace blit
