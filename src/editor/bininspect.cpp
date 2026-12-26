@@ -100,6 +100,14 @@ void BinView::show(std::string_view want, const BinGoal& goal) {
     refresh(goal.what == BinGoal::kNothing && lines_[at_] >= 0 ? lines_[at_] : static_cast<i64>(kHead));
 }
 
+void BinView::choose_tab() {
+    std::vector<std::string> names;
+    for (const size_t i : tabs_) names.push_back(bin_tabs()[i].name);
+    host.choose("Tab of " + name, std::move(names), [this](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < tabs_.size()) show(bin_tabs()[tabs_[static_cast<size_t>(i)]].name);
+    });
+}
+
 void BinView::carry(const BinView& was) {
     for (const size_t i : tabs_) {
         lines_[i] = was.lines_[i];
@@ -355,9 +363,19 @@ void bin_strip(const BinFile& f, BinPage* p, u32 chosen) {
     for (size_t i = 0; i < f.sections.size(); ++i) {
         const BinSection& s = f.sections[i];
         if (!s.size || (s.bytes.empty() && !s.loaded)) continue;
-        p->strip.blocks.push_back({bin_section_name(f, s), s.bytes.empty() ? 0 : s.size, s.bytes.empty() ? nullptr : &s.heat, static_cast<u32>(i)});
+        const std::string name = bin_section_name(f, s);
+        p->strip.blocks.push_back({name, s.bytes.empty() ? 0 : s.size, s.bytes.empty() ? nullptr : &s.heat, static_cast<u32>(i), name + (s.loaded && s.addr ? "  " + bin_hex(s.addr) : "") + "  " + size_text(s.size)});
     }
     for (int i = 0; i < 4; ++i) p->end();
+}
+
+std::string bin_block_says(const BinPage::Block& b, double along) {
+    if (!b.heat || b.heat->empty()) return b.what + "  \xC2\xB7  only room, zeroed at startup";
+    const size_t n = b.heat->size(), i = std::min(n - 1, static_cast<size_t>(std::max(along, 0.0) * static_cast<double>(n)));
+    const double bits = (*b.heat)[i] * 8 / 255.0;
+    char at[96];
+    std::snprintf(at, sizeof at, "  \xC2\xB7  at +0x%llx: %.1f bits a byte, ", static_cast<unsigned long long>(b.size * i / n), bits);
+    return b.what + at + (bits < 1 ? "nearly all the same" : bits < 5 ? "as text and tables are" : bits < 6.9 ? "as code is" : "as packed or encrypted bytes are");
 }
 
 std::vector<int> bin_edges(const std::vector<BinPage::Block>& blocks, int width, int least) {

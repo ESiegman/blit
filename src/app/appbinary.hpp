@@ -53,6 +53,7 @@ public:
 
     // The commands: "Inspect a binary…", each leading to its tab.
     void inspect();
+    void choose_tab();      // one of the inspector's tabs, from a list
     void checksums();       // every CRC, sum and hash of a file, and those stored in it
     void browse();  // the files inside the image in front (or one asked for), as a folder of the Files tab
     void contents();        // the filesystems, archives and images inside it
@@ -94,6 +95,7 @@ private:
     void open_behind(const std::string& path, Then then);  // read again where its tab is, not brought to the front (none: opened)
     void job(std::function<std::function<void()>(std::stop_token)> work);
     void to_tab(const std::string& tab, const std::string& prompt);
+    void to_view(Then then, const std::string& prompt, bool any = true);  // (`any`: a text in front too, as its bytes)
     std::string board_elf();  // the run configuration's ("": it has none)
     void abi_file(const std::string& prompt, std::function<void(const std::string&)> go);  // the library a command is on
     void abi_commit(const std::string& file);                                               // a commit chosen, and what builds it
