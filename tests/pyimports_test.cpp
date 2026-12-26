@@ -49,6 +49,19 @@ int main() {
     check("moved within the package", "from .old import x\n", "pkg.a", "pkg.old", "pkg.sub.old", "from .sub.old import x\n");
     check("moved out of the package", "from .old.y import x\n", "pkg.a", "pkg.old", "lib.old", "from lib.old.y import x\n");
 
+    // A parameter of that name is not the module, nor is it in the function's body.
+    auto scope = [&](const char* what, const std::string& body, const std::string& want) { check(what, "import util\n" + body, "app", "util", "tools", "import tools\n" + want); };
+    scope("a parameter", "def f(util, x=util.y):\n    z = util.x\n\n    return util\nutil.x\n", "def f(util, x=tools.y):\n    z = util.x\n\n    return util\ntools.x\n");
+    scope("its annotation and default", "def f(a: util.T, *, util: util.T = util.z) -> util.T:\n    util.x\nutil.x\n", "def f(a: tools.T, *, util: tools.T = tools.z) -> tools.T:\n    util.x\ntools.x\n");
+    scope("on one line", "def f(util): return util.x\nutil.x\n", "def f(util): return util.x\ntools.x\n");
+    scope("a list and a string over lines", "def f(\n    a,\n    util,\n):\n    s = '''\nutil\n'''\n    g(\nutil.x)\n    util.y\nutil.x\n", "def f(\n    a,\n    util,\n):\n    s = '''\nutil\n'''\n    g(\nutil.x)\n    util.y\ntools.x\n");
+    scope("a method; the next one has none", "class A:\n    async def f(self, util):\n        util.x\n    def g(self):\n        util.x\n", "class A:\n    async def f(self, util):\n        util.x\n    def g(self):\n        tools.x\n");
+    scope("a function in one", "def f(util):\n    def g(a):\n        util.x\n    util.y\n", "def f(util):\n    def g(a):\n        util.x\n    util.y\n");
+    scope("a lambda", "g(lambda util: util.x, util.y)\nh = lambda a, util=util.z: util.x\nutil.x\n", "g(lambda util: util.x, tools.y)\nh = lambda a, util=tools.z: util.x\ntools.x\n");
+    scope("a lambda with another in it", "g(lambda util: lambda y: util.x, util.y)\n", "g(lambda util: lambda y: util.x, tools.y)\n");
+    scope("given a value: with its uses", "util = util.wrap()\nutil.x\nf(util=util)\n", "tools = tools.wrap()\ntools.x\nf(util=tools)\n");
+    check("a package's first name as a parameter", "import pkg.old\ndef f(pkg):\n    pkg.old.x\npkg.old.x\n", "app", "pkg.old", "pkg.new", "import pkg.new\ndef f(pkg):\n    pkg.old.x\npkg.new.x\n");
+
     // Strings are text; an f-string's expressions are code.
     const char *f = "util", *t = "tools";
     auto uses = [&](const char* what, const std::string& line, const std::string& want) { check(what, "import util\n" + line + "\nutil.z\n", "app", f, t, "import tools\n" + want + "\ntools.z\n"); };

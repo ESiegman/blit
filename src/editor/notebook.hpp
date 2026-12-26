@@ -16,6 +16,7 @@
 // are what is written back.
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,15 +72,25 @@ public:
     // bytes is cut to its first lines and its last, and says how many
     // lines it has ("blit_lines": the view's, never saved).
     std::string list(size_t most = SIZE_MAX) const;
+    // That list and the count put in the cell, as notebook_set_outputs does;
+    // but an output that is no stream's is read and written out only the
+    // first time, however often they are put.
+    void put(NotebookCell* cell, i64 count, size_t most = SIZE_MAX) const;
 
 private:
+    struct Shown {
+        std::string text;                 // an output as the notebook's file has it
+        std::optional<std::string> line;  // and in a line
+    };
     struct Out {
         std::string json;          // an output that is not a stream's
+        mutable std::optional<Shown> shown;  // (made by put)
         std::string drawn;         // and its name, one drawn again
         std::string stream, text;  // a stream's name and its text, as a terminal leaves it
         size_t line = 0;           // where its last line starts
         u64 lines = 0;             // and its newlines
     };
+    static std::string stream_json(const Out& o, size_t most);
     std::vector<Out> outs_;
 };
 // A script's cells (the text before the first "# %%", if any, a code cell).

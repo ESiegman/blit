@@ -319,6 +319,9 @@ local({
         }
         g <- grids[[id]]
         if (is.null(g)) stop("the frame is no longer kept (the kernel restarted?)")
+        # (As kerneldatapy.cpp's: the rows of the order blit names, not of one it gave up waiting for.)
+        order_of <- function(n) if (is.null(n)) "0" else format(n, scientific = FALSE)
+        if (msg$op != "table_order" && !is.null(at <- g$views[[order_of(msg$order)]])) g["view"] <- at
         if (msg$op == "table_rows") {
             n <- min(msg$count, max(0, shown(g) - msg$start))
             pos <- seq_len(n) + msg$start
@@ -328,7 +331,12 @@ local({
         }
         if (msg$op == "table_order") {
             pos <- order_rows(g, msg)
+            views <- list()
+            was <- g$views[[order_of(msg$was)]]
+            views[[order_of(msg$was)]] <- if (is.null(was)) list(NULL) else was
+            views[[order_of(msg$order)]] <- list(pos)
             grids[[id]]["view"] <<- list(pos)
+            grids[[id]]["views"] <<- list(views)
             at <- if (msg$keep < 0) NA else if (is.null(pos)) msg$keep + 1 else match(msg$keep + 1, pos)
             return(list(kept = if (is.na(at)) -1 else at - 1, rows = if (is.null(pos)) nrow(g$df) else length(pos)))
         }

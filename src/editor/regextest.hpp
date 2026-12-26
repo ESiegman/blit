@@ -10,6 +10,7 @@
 
 namespace blit {
 
+inline constexpr size_t kRegexText = 8u << 20;  // the most of a text tried
 inline constexpr size_t kRegexMost = 2000;  // the most matches listed
 
 struct PyReGroup {
@@ -36,6 +37,6 @@ PyReRun regex_parse(std::string_view out);
 // `first_line`, linked into `path` when there is one) and groups.
 std::string regex_matches_table(const PyReRun& r, std::string_view text, const std::string& path, u32 first_line);  // (only its table of matches)
 std::string regex_cell(std::string_view s);  // text as a cell of a table has it: its breaks said, a long one cut
-std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line);
+std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line, bool cut = false);
 
 }  // namespace blit

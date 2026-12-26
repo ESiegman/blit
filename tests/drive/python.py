@@ -205,6 +205,28 @@ def test_pinned(t):
     )
 
 
+def test_a_change_while_it_is_looked_for(t):
+    # Another Python set while the project's is being asked (it takes its
+    # time): looked at again after, not left as it was found.
+    setup(t)
+    P = t.path("slow")
+    venv(t, P + "/.venv", "3.99.1", "2")
+    venv(t, t.path("pinned"), "3.93.0")
+    a = t.write("slow/a.py", "x = 1\n")
+    got = run(t, "frame;lua:os.execute('sleep 1');lua:blit.opt.python.interpreter = '%s';pywait;frame;statusdump" % t.path("pinned/bin/python"), a)
+    check(t, "the one set meanwhile", got, "a.py | Python 3.93 (pinned) Ln 1, Col 1 Spaces: 4 LF Python")
+
+
+def test_a_pinned_python_that_is_gone(t):
+    # The Python in the settings no longer there: said, by its path; and
+    # still said when it goes while blit runs.
+    P = project(t)
+    venv(t, t.path("pinned"), "3.93.0")
+    pin = t.write("pin.lua", INIT + 'blit.opt.python.interpreter = "%s"\n' % t.path("pinned/bin/python"))
+    got = run(t, "workdir:%s;frame;pywait;frame;statusdump;lua:os.execute('rm -r %s');focus;pywait;frame;statusdump" % (P, t.path("pinned")), P + "/src/a.py", init=pin, size="2400x800")
+    check(t, "gone", got, "src/a.py | Python 3.93 (pinned) Ln 1, Col 1 Spaces: 4 LF Python ;; src/a.py | The Python in the settings is gone: @/pinned/bin/python Ln 1, Col 1 Spaces: 4 LF Python")
+
+
 def test_poetry_pixi_hatch(t):
     # Poetry's venv where Poetry keeps it (outside the project: `poetry env
     # info -p` says where), pixi's default environment in the project, and
@@ -1056,6 +1078,18 @@ def test_packages_and_dependencies(t):
     out = run(t, "workdir:%s;frame;pywait;vim:1G;command:Add the import's package to the project;buildwait;vim:2G;command:Add the import's package to the project;buildwait;vim:3G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
     t.check("a namespace's package", open(t.path("uv.log")).read(), "uv add protobuf\nuv add protobuf\n")
     t.check("not known: said", "Several packages share the name google: blit does not know which one has google.maps" in str(out), True)
+    # A uv project by its build backend alone; and asked for while its Python
+    # is still looked for, the package goes to that project, whatever is in
+    # front by then.
+    t.write("bin/uv", '#!/bin/sh\n[ "$1" = add ] && echo "$PWD: uv $*" >> %s\n' % t.path("uv.log"), 0o755)
+    os.remove(t.path("uv.log"))
+    venv(t, t.path("one/.venv"), "3.99.1", "2")
+    venv(t, t.path("two/.venv"), "3.98.1")
+    for n in ("one", "two"):
+        t.write(n + "/pyproject.toml", '[project]\nname = "%s"\n\n[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n' % n)
+        t.write(n + "/a.py", "import rich\n")
+    run(t, "frame;command:Add the import's package to the project;open:%s;frame;pywait;buildwait" % t.path("two/a.py"), t.path("one/a.py"), env=env)
+    t.check("added to the project it was asked for", read(t, "uv.log").replace(os.path.realpath(t.dir), "@"), "@/one: uv add rich")
 
 
 def test_a_wheel_built_and_shown(t):
@@ -1112,6 +1146,19 @@ def test_notebook_outputs_stripped(t):
     import json as _json
     committed = _json.loads(g("show", "HEAD:n.ipynb"))["cells"][0]
     t.check("committed without outputs; the file keeps them", (committed["outputs"], committed["execution_count"], '"hi\\n"' in open(t.path("nb/n.ipynb")).read()), ([], None, True))
+    # In a folder with a quote and a % in its name; and what git says when it cannot.
+    q = t.path("it's 5%f")
+    t.write("it's 5%f/n.ipynb", nb)
+    g = lambda *a: subprocess.run(["git", "-C", q] + list(a), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null")).stdout
+    g("init", "-q")
+    strip = "frame;gitwait;command:Strip notebook outputs in commits;messagewait:"
+    t.write("it's 5%f/.git/config.lock", "")
+    got = run(t, strip + "Cannot set the filter up", t.path("it's 5%f/n.ipynb"), env={"BLIT_NO_NBSTRIPOUT": "1"})
+    t.check("why it could not", "could not lock config file" in got, True)
+    os.remove(t.path("it's 5%f/.git/config.lock"))
+    run(t, strip + "committed without their outputs", t.path("it's 5%f/n.ipynb"), env={"BLIT_NO_NBSTRIPOUT": "1"})
+    g("add", "n.ipynb")
+    t.check("a quote and a % in the folder's name", _json.loads(g("show", ":n.ipynb") or "{}").get("cells", [{}])[0].get("outputs"), [])
     run(t, "lua:blit.opt.python.strip_outputs = true;open:%s;mdwait;vim:1GA ;save" % t.path("nb/n.ipynb"))
     saved = _json.loads(open(t.path("nb/n.ipynb")).read())["cells"][0]
     t.check("python.strip_outputs: saved without them", (saved["outputs"], saved["execution_count"]), ([], None))
@@ -1146,7 +1193,7 @@ def test_valgrind(t):
     t.write("vg-report.xml", VALGRIND_XML.replace("@", t.dir))
     t.write("bin/valgrind", '#!/bin/sh\nfor a; do case "$a" in --xml-file=*) cp %s "${a#--xml-file=}";; esac; done\n' % t.path("vg-report.xml"), 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
-    got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;frame;pytools:valgrind;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env, keep=lambda l: not l.startswith("blit: "))
+    got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;settle;frame;pytools:valgrind;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env, keep=lambda l: not l.startswith("blit: "))
     check(t, "the report's error, in main.c", got, "1 errors ;; button: ▶ Run the file | Valgrind 1 | file main.c | >▸E 7 Invalid read of size 4 (in main)")
 
 

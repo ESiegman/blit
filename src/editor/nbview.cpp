@@ -9,6 +9,7 @@
 #include <map>
 #include <tuple>
 
+#include "entities.hpp"
 #include "escapes.hpp"
 #include "htmldoc.hpp"
 #include "strutil.hpp"
@@ -199,6 +200,10 @@ bool html_table(std::string_view table, std::vector<std::vector<std::string>>* c
     for (size_t i = 0; i < table.size();) {
         const size_t open = low.find('<', i);
         if (open == std::string::npos) break;
+        if (!html_tag_at(low, open)) {
+            i = open + 1;
+            continue;
+        }
         const size_t close = low.find('>', open);
         if (close == std::string::npos) break;
         const std::string_view tag = table.substr(open, close - open + 1);
@@ -226,7 +231,7 @@ bool html_table(std::string_view table, std::vector<std::vector<std::string>>* c
             if (row->size() >= kMostColumns) continue;  // (past what is shown)
             std::string text;
             for (size_t k = from; k < end; ++k) {
-                if (table[k] == '<') {
+                if (html_tag_at(table, k)) {
                     const size_t gt = table.find('>', k);
                     if (gt == std::string_view::npos || gt >= end) break;
                     if (low.compare(k, 3, "<br") == 0) text += ' ';
@@ -537,6 +542,11 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
             if (e != std::string::npos) e = low.find('>', e);
             e = e == std::string::npos ? h.size() : e + 1;  // (no end: to the end)
             words(std::string_view(h).substr(at, t - at));
+            // (Its caption, a paragraph above it.)
+            if (const size_t c = low.find("<caption", t); c < std::min(e, low.find("<tr", t))) {
+                const size_t from = low.find('>', c);
+                if (from < e) words(std::string_view(h).substr(from + 1, std::min(e, low.find("</caption", from)) - from - 1));
+            }
             NbPart p;
             p.kind = NbPart::kTable;
             if (html_table(std::string_view(h).substr(t, e - t), &p.cells, &p.align, &p.more)) parts.push_back(std::move(p));
@@ -1047,22 +1057,40 @@ std::vector<MdRun> nb_ansi(std::string_view text, u8 ink) {
             continue;
         }
         if (text[e] == 'm') {
+            // (Its parameters, and with each whether it came after a ':': a
+            // sub-parameter of the one before, as 4:3 is a wavy underline and
+            // 38:2::255:0:0 a colour, with a colour space's place left empty.)
             std::vector<int> ps;
+            std::vector<bool> sub;
             for (size_t k = i + 2; k <= e;) {
                 size_t n = k;
                 while (n < e && text[n] != ';' && text[n] != ':') ++n;
                 ps.push_back(std::atoi(std::string(text.substr(k, n - k)).c_str()));
+                sub.push_back(k > i + 2 && text[k - 1] == ':');
                 k = n + 1;
             }
             for (size_t k = 0; k < ps.size(); ++k) {
+                if (sub[k]) continue;
                 const int p = ps[k];
-                auto colour = [&](bool back) {  // 38;5;n and 38;2;r;g;b (48: a background's)
+                auto colour = [&](int what) {  // 38;5;n and 38;2;r;g;b, or with colons (48: a background's; 58: an underline's, not drawn)
+                    const bool colons = k + 1 < ps.size() && sub[k + 1];
+                    size_t to = k + 1;
+                    while (to < ps.size() && sub[to] == colons) ++to;
+                    const size_t n = to - k - 1;  // (how many follow that may be its)
                     u8 got = ink;
-                    if (k + 2 < ps.size() && ps[k + 1] == 5) got = ink_of_index(std::clamp(ps[k + 2], 0, 255)), k += 2;
-                    else if (k + 4 < ps.size() && ps[k + 1] == 2) got = ink_of_rgb(ps[k + 2], ps[k + 3], ps[k + 4]), k += 4;
-                    else k = ps.size();  // (cut short: the rest is not read)
-                    if (back) tone = kMdHeaderTone;  // (a background, as the theme's tone)
-                    else fg = got;
+                    if (n >= 2 && ps[k + 1] == 5) {
+                        got = ink_of_index(std::clamp(ps[k + 2], 0, 255)), k += colons ? n : 2;
+                    } else if (n >= 4 && ps[k + 1] == 2) {
+                        const size_t r = k + (colons && n >= 5 ? 3 : 2);
+                        got = ink_of_rgb(ps[r], ps[r + 1], ps[r + 2]), k += colons ? n : 4;
+                    } else if (colons) {
+                        k += n;
+                        return;
+                    } else {
+                        k = ps.size();  // (cut short: the rest is not read)
+                    }
+                    if (what == 48) tone = kMdHeaderTone;  // (a background, as the theme's tone)
+                    else if (what == 38) fg = got;
                 };
                 if (p == 0) fg = ink, style = 0, tone = kMdNoTone;
                 else if (p == 1) style |= kMdBold;
@@ -1076,8 +1104,7 @@ std::vector<MdRun> nb_ansi(std::string_view text, u8 ink) {
                 else if (p == 39) fg = ink;
                 else if ((p >= 40 && p <= 47) || (p >= 100 && p <= 107)) tone = kMdHeaderTone;
                 else if (p == 49) tone = kMdNoTone;
-                else if (p == 38) colour(false);
-                else if (p == 48) colour(true);
+                else if (p == 38 || p == 48 || p == 58) colour(p);
             }
         }
         i = e + 1;

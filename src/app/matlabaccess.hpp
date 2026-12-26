@@ -59,6 +59,9 @@ public:
     // the tests are told of it, and its workspace's variables asked for again.
     virtual void matlab_workspace() = 0;
 
+    // A variable of it, or an expression there, opened as a table.
+    virtual void matlab_value(const std::string& expr) = 0;
+
     virtual std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each) = 0;
 
     virtual void matlab_interrupt() = 0;

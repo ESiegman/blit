@@ -1271,6 +1271,7 @@ void NoteRunFeature::choose_kernel() {
                 chosen_keep(*y, r);
                 if (r.kernel) r.kernel->stop();
                 r.kernel.reset(), r.matlab = false;
+                for (auto& [part, done] : std::exchange(r.parts, {})) done({}, "the kernel has stopped");
                 if (r.running) r.running->done = true, note->finishing.push_back(let_go(*note, r));
                 drop(*note, r, {});
                 finish(*y, *note);
