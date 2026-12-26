@@ -46,6 +46,15 @@ def test_reading(t):
     t.check("the tab's kind", run(t, "tablewait;tabsdump", p), "people.csv")
 
 
+def test_said_and_hidden(t):
+    """What a bad filter says is drawn at once; End stops at the last column on show."""
+    p = setup(t)
+    got = run(t, "tablewait;key:l;frame;key:f;text:>;key:Return;frame;tabledump:widths", p)
+    t.check("a bad filter: said on the bottom row", got.split("| ")[-1], "Filter: nothing to compare with")
+    got = run(t, "tablewait;key:End;key:-;key:Home;key:End;frame;tabledump", p)
+    t.check("End, the last column hidden: the one before it", got.split(" | ")[1], "cursor 1,3")
+
+
 def test_room(t):
     """A long column has the room there is to spare; where there is none, the bottom row says the cursor's cell."""
     long = "a sentence of quite some length, " * 3 + "to its end"
@@ -573,3 +582,11 @@ def test_tensorboard_logs(t):
             "runs.csv 3 rows 4 cols ',' | cursor 1,1 | cols step# a/loss. a/lr. b/loss# | rows 1:0,2.5,,3 2:1,1.5,, 3:2,0.75,0.125,1")
     got = run(t, "cppwait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
     t.check("an events file opened: its run's", got.split(" ;; ")[-1], "b.csv 2 rows 2 cols ',' | cursor 1,1 | cols step# loss# | rows 1:0,3 2:2,1")
+    # Another project's "runs": a table of its own, the first's as it was.
+    os.makedirs(t.path("w2/runs/a"))
+    with open(t.path("w2/runs/a/events.out.tfevents.1.host"), "wb") as f:
+        f.write(tfrecord(tf_event(7, "acc", simple=0.5)))
+    run(t, "cppwait;tablewait", t.path("w2/runs/a/events.out.tfevents.1.host"))
+    run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;cppwait;tablewait" % t.path("w2"), t.path("w2/x.txt"))
+    kept = sorted(open(os.path.join(d, f)).readline().strip() for d, _, fs in os.walk(t.path("cache/tensorboard")) for f in fs if f == "runs.csv")
+    t.check("two projects' runs: two tables", kept, ["step,a/loss,a/lr,b/loss", "step,acc"])

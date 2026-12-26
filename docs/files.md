@@ -846,7 +846,9 @@ and tiles, half and float; OpenEXR is in `third_party`), Radiance HDR
 (`.hdr`), PFM (`.pfm`), NumPy arrays (`.npy`: float, integer and bool,
 either byte order, C or Fortran order, rows and columns with up to four
 channels) and a 16-bit PNG (blit's own PNG reader, which keeps the 16 bits
-and applies no gamma, so a depth map or a mask reads as its numbers). It
+and applies no gamma, so a depth map or a mask reads as its numbers). Two
+channels show the first as grey: a PNG's second is how opaque it is, an
+array's is looked at with `c`. It
 is the same tab as a picture's, with the same keys to zoom and move it,
 and these:
 
@@ -1750,7 +1752,7 @@ says the path of the line, `$.modules.top.cells[3]`.
 | Open, close | Enter or `za` the line's object or array; `zo` / `zc`; `zR` all (to a limit), `zM` none |
 | Copy | `yp` the line's path, `yy` its value as JSON |
 | Filter | `f`: a jq expression, where jq is installed on the file's machine (the file's text given it), else blit's own paths (`.a.b[3]`, `.a[].name`, `.["a key"]`, `.[]`); `F` the whole file again |
-| Table | `t` on an array of objects: a table, their keys its columns |
+| Table | `t` on an array of objects: a table, their keys its columns (the first 1,000,000 of them) |
 
 ### The system log
 

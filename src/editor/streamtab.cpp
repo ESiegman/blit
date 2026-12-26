@@ -323,6 +323,7 @@ bool StreamTab::gap_end(u64 ns) {
 }
 
 void StreamTab::note(const std::string& text, u64 ns) {
+    const std::string waiting = status_row_ != ~0ull ? status_text_ : std::string();
     status_end({});
     Event e;
     e.at = base_ + bytes_.size();
@@ -332,7 +333,9 @@ void StreamTab::note(const std::string& text, u64 ns) {
     end_line();
     dim_line(text, false);
     log_line(text, ns);
-    events_.push_back(std::move(e));
+    if (gap_open()) events_.insert(events_.end() - 1, (e.at = std::min(e.at, events_.back().at), std::move(e)));
+    else events_.push_back(std::move(e));
+    if (!waiting.empty()) status(waiting);
 }
 
 size_t StreamTab::gap_count() const { return static_cast<size_t>(std::ranges::count(events_, kGap, &Event::kind)); }
@@ -531,7 +534,7 @@ void StreamTab::end_line() {
 
 void StreamTab::line_begins(u64 ns) {
     const u64 row = term_.lines_gone() + term_.history() + term_.cursor_row();
-    if (!line_rows_.empty() && line_rows_.back().first >= row) line_rows_.pop_back();  // (a line drawn over: a status line's place)
+    while (!line_rows_.empty() && line_rows_.back().first >= row) line_rows_.pop_back();  // (lines drawn over: a status line's place, or the device's own, its cursor moved up)
     line_rows_.emplace_back(row, ns);
     // (Those gone from the Term's history let go of, now and then.)
     if (line_rows_.size() % 4096 == 0)
@@ -600,6 +603,7 @@ void StreamTab::status(const std::string& text) {
         status_row_ = term_.lines_gone() + term_.history() + term_.cursor_row();
     }
     dim_line(text, true);
+    status_text_ = text;
     line_start_ = false;
 }
 

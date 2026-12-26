@@ -285,7 +285,7 @@ void blit_frames_free(BlitFrames* f) {
 
 const char* blit_picture_readers(void) { return "ImageIO, AppKit (SVG), PDFKit and CoreGraphics (PDF)"; }
 
-int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size) {
+int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, int (*stopped)(void*), void* with, char** data, size_t* size, char* err, size_t err_size) {
     *data = NULL;
     *size = 0;
     @autoreleasepool {
@@ -315,8 +315,18 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
             dispatch_semaphore_signal(done);
         }];
         [task resume];
-        const long late = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_ms + 1000) * NSEC_PER_MSEC));
+        const dispatch_time_t end = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_ms + 1000) * NSEC_PER_MSEC);
+        long late = 1;
+        int given_up = 0;
+        while (late && !given_up && dispatch_time(DISPATCH_TIME_NOW, 0) < end) {
+            late = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC));
+            given_up = late && stopped && stopped(with);
+        }
         [session invalidateAndCancel];
+        if (given_up) {
+            say(err, err_size, "stopped");
+            return 0;
+        }
         if (late) {
             say(err, err_size, "the server took too long");
             return 0;

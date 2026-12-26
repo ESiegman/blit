@@ -1143,7 +1143,7 @@ u64 NotebookFeature::variables_shown(const std::string& of, const std::string& j
     const json::Value v = doc.root();
     const std::string name = "Variables: " + of + " (" + std::to_string(v["count"].integer()) + ")";
     auto make = [csv = std::string(v["csv"].str())](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
-        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
+        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why, ',');
     };
     if (const Doc* there = tab ? docs_.find_doc(tab) : nullptr; there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter)), there->id;
     views_.open_table(name, std::move(make), std::move(enter));
@@ -1178,7 +1178,7 @@ u64 NotebookFeature::costs_shown(const Doc& d, const std::vector<CellCostRow>& r
     if (rows.empty()) return status_.notify("No cell has run yet"), tab;
     const std::string name = "Cells: " + (d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1));
     auto make = [csv = cell_costs_csv(rows)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
-        return CsvSource::from_bytes(csv, "cells.csv", stop, {}, why);
+        return CsvSource::from_bytes(csv, "cells.csv", stop, {}, why, ',');
     };
     auto enter = [this, of = d.id](const std::string& line) {
         Doc* const to = docs_.find_doc(of);
