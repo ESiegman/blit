@@ -1,4 +1,5 @@
 #include "livelook.hpp"
+#include "threadstart.hpp"
 
 #include <condition_variable>
 #include <mutex>
@@ -19,7 +20,7 @@ TimedLook::TimedLook() : s_(std::make_shared<Shared>()) {}
 TimedLook::~TimedLook() { s_->stop.request_stop(); }  // (which wakes it, waiting)
 
 void TimedLook::start(std::chrono::milliseconds every, bool now, std::function<void(std::stop_token)> look) {
-    std::thread([s = s_, every, now, look = std::move(look)] {
+    thread_start([s = s_, every, now, look = std::move(look)] {
         const std::stop_token stop = s->stop.get_token();
         for (bool first = now;; first = false) {
             {

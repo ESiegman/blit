@@ -66,6 +66,7 @@
 #include "render.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
+#include "threadstart.hpp"
 #include "toolchains.hpp"
 #include "uri.hpp"
 #include "watch.hpp"
@@ -651,9 +652,9 @@ void App::reveal_in_file_manager(const std::string& path) {
         return;
     }
 #if defined(__APPLE__)
-    std::thread([full] { run_quiet({"open", "-R", full}); }).detach();
+    thread_start([full] { run_quiet({"open", "-R", full}); }).detach();
 #else
-    std::thread([full] {
+    thread_start([full] {
         const std::string uri = "['" + file_uri(full) + "']";
         if (run_quiet({"gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method",
                        "org.freedesktop.FileManager1.ShowItems", uri, ""}) == 0)

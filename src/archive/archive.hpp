@@ -56,8 +56,11 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
 // The part of it at `under` ("": all of it; a folder: that folder and all
 // in it; a file: that file), each entry with where it lands, from the folder
 // it is taken out to (the folder or file itself at the top of it), but what
-// would land outside that ("../", a drive's name).
-std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under);
+// would land outside that ("../", a drive's name: "C:/x"), whose files' names
+// go into *left_out.
+std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under, std::vector<std::string>* left_out = nullptr);
+// Those, as a message says them ("2 files left out, ..."); "" where there are none.
+std::string archive_left_out(const Archive& a, std::string_view under);
 
 // Files (each its path and its bytes) packed as a .tar.gz any tar unpacks:
 // no owner, no time of theirs, names of any length ("" and why: zlib failed).

@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "npy.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -181,7 +182,7 @@ std::unique_ptr<ArrayTable> ArrayTable::open(ArrayView view, std::function<void(
         t->keep(0, 0, std::move(first));
     }
     ArrayTable* raw = t.get();
-    t->fetcher_ = std::jthread([raw](std::stop_token s) { raw->fetch_loop(s); });
+    t->fetcher_ = jthread_start([raw](std::stop_token s) { raw->fetch_loop(s); });
     return t;
 }
 

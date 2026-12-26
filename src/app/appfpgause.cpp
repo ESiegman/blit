@@ -42,6 +42,7 @@
 #include "runfeed.hpp"
 #include "simrun.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "treemapdraw.hpp"
 #include "wake.hpp"
 
@@ -93,7 +94,7 @@ struct FpgaUseFeature::Ui {
     std::jthread worker;  // (last: it stops first)
 
     Ui() {
-        worker = std::jthread([this](std::stop_token stop) {
+        worker = jthread_start([this](std::stop_token stop) {
             for (;;) {
                 Job job;
                 {

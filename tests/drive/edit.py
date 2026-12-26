@@ -8,6 +8,8 @@ import re
 import shutil
 import sys
 
+import drive
+
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
 SNIPS = r'''blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
 blit.snippet("pair", "${1:a} = ${1:a} + ${2|one,two|};")
@@ -1214,6 +1216,9 @@ def test_values_decoded(t):
     t.check("K: a half's parts, its bytes swapped", hover[-1].split(" / ")[-2:], ["f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\u00d71)", "bytes swapped: 0x003c"])
     t.check("the mouse resting on it", got("mouse:@0,3;wait:900;frame;hoverdump:text", "0x3C00\n")[-1], hover[-1])
     t.check("and on a word", got("mouse:@0,3;wait:900;frame;hoverdump:text", "plain words\n")[-1], "no hover")
+    bar = drive.xy(drive.Layout(got("layoutdump", "0x3C00\n")).splits[0].tab("v.txt"))
+    t.check("gone on to the tabs before it was due: nothing", got("mouse:@0,3;mouse:%s;wait:900;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
+    t.check("and once it is shown: it goes", got("mouse:@0,3;wait:900;frame;mouse:%s;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
     row = len(hover[-1].split(" / ")) - 1
     t.check("its row clicked: the parts typed anew", got("text:K;frame;hoverclick:%d;frame;finddump;text:0 16 0;key:Return;frame;lsptext" % row, "0x3C00\n")[-1], "0x4000 / ")
     out = got("%s;finddump;text:f32;key:Return;frame;text:2.5;key:Return;frame;lsptext;key:Escape;text:u;frame;lsptext" % pick, "x = 0x3FC00000;\n".replace("x = ", ""))

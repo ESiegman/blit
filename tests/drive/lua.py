@@ -958,6 +958,11 @@ def test_signs(t):
         "signs 2:29 3:24 ; clicked 2 bookmarks ; signs",
     )
     fresh(t)
+    t.write("fold.txt", "one\ntwo\n  in\n  in\nfive\n")
+    folded = lua + "key:Down;keyof:Fold the block at the cursor;frame;folddump;breakclick:2;frame;folddump"
+    got = [l for l in t.once(folded, t.path("fold.txt"), size="1000x600") if l.startswith(("folds", "clicked"))]
+    t.check("a fold's mark drawn over a sign: the click is the fold's, which opens", [l.split(" | ")[0] for l in got], ["folds 2-4", "folds none"])
+    fresh(t)
     t.check("an ink that is not a theme's is an error", run(t, "lua:print(pcall(blit.mark, 0, blit.ns('x'), 1, 1, 0, { sign = '*', sign_ink = 'pink' }))"), 'false\tscript:1: blit.mark: unknown ink "pink"')
     fresh(t)
     demo(t, "local ns = blit.ns('demo') blit.on('BufEnter', function() blit.mark(0, ns, 1, 1, 0, { sign = '+' }) end)\n")

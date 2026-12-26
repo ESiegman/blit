@@ -77,6 +77,7 @@ struct FileListWord {
     std::string text;
     u32 line = 0, col = 0;  // from 1
     u32 end_col = 0;        // past its last character, on its line
+    std::string unset;      // the word as written, where its $NAMEs left nothing of the name in it
 };
 std::vector<FileListWord> filelist_words(std::string_view text, const std::function<std::string(const std::string&)>& env);
 

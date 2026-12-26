@@ -105,6 +105,39 @@ static void test_open_and_migrate() {
     }
 }
 
+// What a step moved in is taken away where it was only once that is kept: not
+// where the step fails, nor what it says after `also` ran.
+static void test_then() {
+    const std::string path = dir + "/then/state.db";
+    int gone = 0;
+    auto with = [&](int v, bool sound) {
+        StateSchema s = schema(v);
+        StateMigration m{v + 1, "CREATE TABLE moved(x)", [&gone, sound](StateDb& db, std::string* why) {
+                             if (!db.exec("INSERT INTO moved VALUES (1)", {}, why) || gone) return false;
+                             if (!sound) *why = "one row of them is bad";
+                             return sound;
+                         }};
+        m.then = [&gone] { ++gone; };
+        s.migrations.push_back(std::move(m));
+        return s;
+    };
+    std::string why;
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, with(3, false), &why);
+        check("then: a step that fails, not opened", db == nullptr);
+        check("then: nothing taken away", gone, 0);
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, with(3, true), &why);
+        check("then: done, what was moved in is there", db ? num(*db, "SELECT count(*) FROM moved") : -1, 1);
+        check("then: and taken away, once", gone, 1);
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, with(3, true), &why);
+        check("then: not again", db && gone == 1);
+    }
+}
+
 // A blit gone back to (keep_before): it opens the copy made before the newer
 // one changed the file, whose own is left for it.
 static void test_gone_back() {
@@ -420,6 +453,7 @@ int main() {
     if (!mkdtemp(tmpl)) return std::perror("mkdtemp"), 1;
     dir = tmpl;
     test_open_and_migrate();
+    test_then();
     test_gone_back();
     test_transactions();
     test_caps();

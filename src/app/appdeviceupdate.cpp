@@ -36,6 +36,7 @@
 #include "portrows.hpp"
 #include "smpsession.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -382,7 +383,7 @@ void DeviceUpdateFeature::pump() {
     if (!s.busy()) {
         u.ticking = false;
     } else if (!u.ticking.exchange(true)) {
-        u.ticker = std::jthread([&on = u.ticking](std::stop_token stop) {
+        u.ticker = jthread_start([&on = u.ticking](std::stop_token stop) {
             while (!stop.stop_requested() && on) {
                 SDL_Delay(50);
                 post_wake(Wake::kDeviceUpdate);

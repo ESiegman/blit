@@ -4,7 +4,8 @@
 // program…" lists every one offered. Choosing one asks that machine what it
 // installs with and whether its package lists have it, then asks the owner
 // with where it comes from and how big it is; the steps run there on a
-// thread, sudo's password (where it needs one) typed into blit's box.
+// thread, sudo's password (where it needs one) typed into blit's box, and a
+// Stop on the message that says so (and in that command's list) ends them.
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -26,7 +27,12 @@ struct InstallFeature::InstallUi {
     std::vector<MissingSeen> offers;      // those blit can install, in the order found
     std::set<std::string> installed;      // installed since
     std::set<std::string> busy;           // being planned or installed
-    int pending = 0;                      // plans being made and installs under way
+    struct Running {
+        std::string title, host;
+        std::stop_source stop;
+    };
+    std::map<std::string, Running> running;  // the installs under way, each with what stops it
+    int pending = 0;                         // plans being made and installs under way
     std::map<std::string, InstallHost> hosts;  // each machine, as asked once
 };
 
@@ -38,6 +44,8 @@ std::string missing_text(const std::string& key, const std::string& host) {
     const std::string title = install_title(key);
     return title + (title.ends_with("packages") ? " are" : " is") + " not installed on " + machine_name(host);
 }
+
+std::string installing_text(const std::string& title, const std::string& host) { return "Installing " + title + " on " + machine_name(host) + "\xE2\x80\xA6"; }
 
 std::string joined(const std::vector<std::string>& v, std::string_view sep) {
     std::string s;
@@ -73,6 +81,7 @@ void InstallFeature::offer(const std::string& key, const std::string& host) {
     if (!install_) install_ = std::make_shared<InstallUi>();
     InstallUi& u = *install_;
     const std::string title = install_title(key);
+    if (u.running.contains(install_key(key, host))) return installing(install_key(key, host), title + " on " + machine_name(host) + ": already being installed");
     if (!u.busy.insert(install_key(key, host)).second) return status_.notify(title + " on " + machine_name(host) + ": already being installed");
     status_.notify("Finding how to install " + title + " on " + machine_name(host) + "\xE2\x80\xA6");
     ++u.pending;
@@ -88,11 +97,26 @@ void InstallFeature::offer(const std::string& key, const std::string& host) {
     });
 }
 
-void InstallFeature::ran(const InstallPlan& p, const std::string& why, const std::string& log) {
+// Said with a Stop on it.
+void InstallFeature::installing(const std::string& k, const std::string& text) {
+    status_.notify_act(text, 0, "Stop", [this, k] { stop(k); });
+}
+
+void InstallFeature::stop(const std::string& k) {
+    const auto it = install_->running.find(k);
+    if (it == install_->running.end()) return status_.notify("It has ended already");
+    status_.notify("Stopping the install of " + it->second.title + " on " + machine_name(it->second.host) + "\xE2\x80\xA6");
+    std::stop_source(it->second.stop).request_stop();
+}
+
+void InstallFeature::ran(const InstallPlan& p, const std::string& why, const std::string& log, bool stopped) {
     InstallUi& u = *install_;
     --u.pending;
+    u.running.erase(install_key(p.key, p.host));
+    status_.unnotify(installing_text(p.title, p.host));
     u.busy.erase(install_key(p.key, p.host));
     if (!log.empty()) status_.keep_message(log, 0);
+    if (stopped && !why.empty()) return status_.notify("Stopped installing " + p.title + " on " + machine_name(p.host) + ": some of it may be there");
     if (!why.empty()) return status_.notify(why, kError, why + (log.empty() ? "" : "\n" + log));
     u.installed.insert(install_key(p.key, p.host));
     status_.notify(p.title + (p.title.ends_with("packages") ? " are" : " is") + " installed on " + machine_name(p.host));
@@ -119,9 +143,10 @@ void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
             return;
         }
         ui.busy.insert(install_key(plan->key, plan->host));  // (let go of if this list was closed, and has been opened again)
-        status_.notify("Installing " + plan->title + " on " + machine_name(plan->host) + "\xE2\x80\xA6");
+        const std::string k = install_key(plan->key, plan->host);
+        installing(k, installing_text(plan->title, plan->host));
         ++ui.pending;
-        tasks_.job([this, plan, host](std::stop_token stop) -> std::function<void()> {
+        std::stop_source stopper = tasks_.job([this, plan, host](std::stop_token stop) -> std::function<void()> {
             std::mutex log_mu;
             std::vector<std::string> lines;
             const std::string asked = "sudo's password on " + machine_name(plan->host) + ", to install " + plan->title;
@@ -135,8 +160,9 @@ void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
                 [&]() { return Remote::ask(plan->host, asked, true, stop); }, stop);
             std::string log;
             for (size_t n = lines.size() > 30 ? lines.size() - 30 : 0; n < lines.size(); ++n) log += (log.empty() ? "" : "\n") + lines[n];
-            return [this, plan, why, log] { ran(*plan, why, log); };
+            return [this, plan, why, log, stopped = stop.stop_requested()] { ran(*plan, why, log, stopped); };
         });
+        ui.running[k] = {plan->title, plan->host, std::move(stopper)};
     });
     status_.choose_dropped([this, plan] {
         if (install_) install_->busy.erase(install_key(plan->key, plan->host));
@@ -148,14 +174,18 @@ void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
 void InstallFeature::list() {
     sync();
     InstallUi& u = *install_;
+    std::vector<std::string> under_way, items;  // (those being installed first: chosen, stopped)
+    for (const auto& [k, r] : u.running) under_way.push_back(k), items.push_back("Stop installing " + r.title + " on " + machine_name(r.host));
     std::vector<MissingSeen> left;
     for (const MissingSeen& m : u.offers)
-        if (!u.installed.contains(install_key(m.key, m.host))) left.push_back(m);
-    if (left.empty()) return status_.notify("Nothing blit can install has been found missing");
-    std::vector<std::string> items;
+        if (const std::string k = install_key(m.key, m.host); !u.installed.contains(k) && !u.running.contains(k)) left.push_back(m);
+    if (left.empty() && items.empty()) return status_.notify("Nothing blit can install has been found missing");
     for (const MissingSeen& m : left) items.push_back(install_title(m.key) + " on " + machine_name(m.host));
-    status_.choose("Install a missing program", std::move(items), [this, left](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < left.size()) offer(left[static_cast<size_t>(i)].key, left[static_cast<size_t>(i)].host);
+    status_.choose("Install a missing program", std::move(items), [this, left, under_way](int i) {
+        if (i < 0) return;
+        size_t at = static_cast<size_t>(i);
+        if (at < under_way.size()) return stop(under_way[at]);
+        if ((at -= under_way.size()) < left.size()) offer(left[at].key, left[at].host);
     });
 }
 

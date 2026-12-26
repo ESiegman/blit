@@ -22,11 +22,14 @@
 // trusted) and .blit/local.lua kept out of git. Layouts by name are the
 // workspace's perspectives: appworkspaces.cpp.
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <climits>
 #include <cmath>
 #include <condition_variable>
@@ -73,6 +76,7 @@
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "treehost.hpp"
 #include "scriptdoc.hpp"
 #include "scripthooks.hpp"
@@ -420,7 +424,7 @@ struct App::SessionUi {
     void fetch(bool wake) {
         if (fetching || dir.empty()) return;
         fetching = true;
-        fetcher = std::jthread([this, wake, recent_file = recent, sessions = dir] {
+        fetcher = jthread_start([this, wake, recent_file = recent, sessions = dir] {
             std::map<std::string, int> got;
             const std::string list = read_file(recent_file);
             std::string_view all = list;
@@ -457,7 +461,7 @@ struct App::SessionUi {
     }
     void start() {
         if (!writer.joinable())
-            writer = std::jthread([this](std::stop_token stop) {
+            writer = jthread_start([this](std::stop_token stop) {
                 for (;;) {
                     Job job;
                     {
@@ -494,6 +498,22 @@ void App::state_run(std::function<void()> f) {
 void App::state_write(std::string file, std::string text) {
     if (session_) session_->write(std::move(file), std::move(text));
     else state_file_write(file, text);
+}
+
+// A state file two blits may have open: read again there, made with what it
+// has now, and written while the other waits (a moment at most: it may be
+// stopped, or the disk without locks).
+void App::state_merge(std::string file, std::function<std::string(std::string_view was)> with) {
+    state_run([file = std::move(file), with = std::move(with)] {
+        std::string err;
+        if (const size_t slash = file.find_last_of('/'); slash != std::string::npos && !fs_mkdirs(file.substr(0, slash), &err)) return;
+        const int lock = ::open((file + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        for (int i = 0; lock >= 0 && i < 50 && ::flock(lock, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK; ++i) ::usleep(5'000);
+        std::string was;
+        (void)fs_read(file, &was);
+        state_file_write(file, with(was));
+        if (lock >= 0) ::close(lock);
+    });
 }
 
 void App::session_create() {

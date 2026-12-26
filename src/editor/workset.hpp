@@ -28,6 +28,13 @@ inline constexpr u32 kWorkPlaceLines = 30;     // lines that count as the same p
 // the line now). True if what is kept changed.
 bool workset_visit(std::vector<WorkFile>& files, const std::string& path, u32 line, i64 now);
 
+// What to write when the file may have been written by another blit on the
+// same repository meanwhile: `file` is what it has, `ours` what this one
+// has, `was_file` and `was_ours` the two when this one last wrote (or read)
+// it. Visits of both are kept, the latest first, at most as many as for one;
+// a file (or a branch) that either forgot since goes, unless visited again.
+WorkSets workset_merge(const WorkSets& was_ours, const WorkSets& was_file, const WorkSets& ours, const WorkSets& file);
+
 // Kept as text: a line a file, "BRANCH\tPATH\tWHEN\tLINE,LINE".
 std::string workset_text(const WorkSets& sets);
 WorkSets workset_parse(std::string_view text);

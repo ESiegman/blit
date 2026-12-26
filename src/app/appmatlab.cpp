@@ -50,6 +50,7 @@
 #include "octavesession.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -931,7 +932,7 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
     m.octave = m.far->octave = m.far_program.substr(m.far_program.rfind('/') + 1).starts_with("octave");
     m.stream = MatlabStream(m.octave);
     if (const char* plots = std::getenv("BLIT_PLOTS"); plots && *plots) fs_read(std::string(plots) + "/size", &m.far->plots_size, 256);
-    std::thread([far = m.far, shared = m.shared] { far->run(shared); }).detach();
+    thread_start([far = m.far, shared = m.shared] { far->run(shared); }).detach();
     m.host = host;
     m.program = m.far_program;
     m.dir.clear();

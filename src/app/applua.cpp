@@ -222,9 +222,20 @@ bool App::script_ensure() {
 
 // ---------------------------------------------------------------- plugins
 
-// A program of blit's own run in the background (git, for the plugins);
-// `done` hears how it ended, on the main thread.
+// A program of blit's own run in the background; `done` hears how it ended,
+// on the main thread. It goes on when the scripts start again: what waits
+// for it (the updater, a pull request's tab) is no script's.
 void App::script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
+    native_run(std::move(argv), std::move(cwd), std::move(done), false);
+}
+
+// The same for the plugins (git): ended with the scripts, as they name what
+// is installed again as they start.
+void App::plugin_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
+    native_run(std::move(argv), std::move(cwd), std::move(done), true);
+}
+
+void App::native_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool plugins) {
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
     if (!s.jobs) {
@@ -265,7 +276,7 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         spec.late_env = [program = argv[0]](std::stop_token stop) { return token_env(program, nullptr, &stop); };
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
-    s.native_jobs[s.jobs->start(std::move(spec))] = carry_asked(std::move(done));
+    s.native_jobs[s.jobs->start(std::move(spec))] = {carry_asked(std::move(done)), plugins};
 }
 
 bool App::script_has_command(std::string_view name) const {
@@ -365,7 +376,7 @@ std::string App::plug_lock_path() const {
 
 // A plugin's commit now, into plugins.lock (then `then`, with it, "" if git could not say, and whether it is in the file).
 void App::plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&, bool)> then) {
-    script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, url, then](int code, const std::string& out, const std::string&) {
+    plugin_run({"git", "rev-parse", "HEAD"}, dir, [this, name, url, then](int code, const std::string& out, const std::string&) {
         std::string commit = code == 0 ? out : std::string();
         while (!commit.empty() && (commit.back() == '\n' || commit.back() == '\r' || commit.back() == ' ')) commit.pop_back();
         bool locked = false;
@@ -403,7 +414,7 @@ void App::plug_install() {
         ++wanted;
         std::string at = p.rev;
         if (auto it = locked.find(p.name); at.empty() && it != locked.end() && (it->second.url.empty() || it->second.url == p.url)) at = it->second.commit;
-        script_run({"git", "clone", "--quiet", "--", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
+        plugin_run({"git", "clone", "--quiet", "--", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify(p.name + ": " + said_of(out, err, code), kError);
             auto done = [this, p, dir](const std::string& how) {
                 plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit, bool kept) {
@@ -412,7 +423,7 @@ void App::plug_install() {
                 });
             };
             if (at.empty()) return done("");
-            script_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, dir, at, done](int code2, const std::string& out2, const std::string& err2) {
+            plugin_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, dir, at, done](int code2, const std::string& out2, const std::string& err2) {
                 if (code2 != 0) {  // (not kept at another commit than the one asked for: the next start would run that)
                     std::error_code ec;
                     std::filesystem::remove_all(dir, ec);
@@ -441,7 +452,7 @@ void App::plug_update() {
         const std::string name = e.name;
         const auto declared = std::ranges::find(script_->declared, name, &ScriptUi::Plugin::name);
         const std::string rev = declared == script_->declared.end() ? std::string() : declared->rev;
-        script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir, rev](int, const std::string& before, const std::string&) {
+        plugin_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir, rev](int, const std::string& before, const std::string&) {
             const std::string was = short_commit(before);
             const auto moved = [this, name, dir, was](const std::string& why) {
                 plug_lock(name, {}, dir, [this, name, was, why](const std::string& now, bool kept) {
@@ -449,9 +460,9 @@ void App::plug_update() {
                     notify(name + (is.empty() || is == was ? (why.empty() ? ": up to date" : why) : ": " + was + " to " + is + (kept ? " (locked)" : "")));
                 });
             };
-            script_run({"git", "symbolic-ref", "--quiet", "HEAD"}, dir, [this, name, dir, rev, moved](int on_branch, const std::string&, const std::string&) {
+            plugin_run({"git", "symbolic-ref", "--quiet", "HEAD"}, dir, [this, name, dir, rev, moved](int on_branch, const std::string&, const std::string&) {
                 if (on_branch != 0) return plug_update_detached(name, dir, rev, moved);
-                script_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name, moved](int code, const std::string& out, const std::string& err) {
+                plugin_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name, moved](int code, const std::string& out, const std::string& err) {
                     if (code != 0) return notify(name + ": " + said_of(out, err, code), kError);
                     moved({});
                 });
@@ -469,7 +480,7 @@ void App::plug_update() {
 void App::plug_update_detached(const std::string& name, const std::string& dir, const std::string& rev, std::function<void(const std::string&)> moved) {
     const auto git = [this, name, dir](std::vector<std::string> args, std::function<void(int, const std::string&)> then) {  // (what it could not do, for `then` to say or to try another way)
         args.insert(args.begin(), "git");
-        script_run(std::move(args), dir, [then](int code, const std::string& out, const std::string& err) { then(code, code == 0 ? out : said_of(out, err, code)); });
+        plugin_run(std::move(args), dir, [then](int code, const std::string& out, const std::string& err) { then(code, code == 0 ? out : said_of(out, err, code)); });
     };
     const auto failed = [this, name](const std::string& why) { notify(name + ": " + why, kError); };
     const auto go = [git, failed, moved](const std::string& to, const std::string& why) {
@@ -515,14 +526,14 @@ void App::plug_restore() {
         }
         const std::string n = name, commit = l.commit;
         auto checkout = [this, n, dir, commit] {
-            script_run({"git", "checkout", "--quiet", commit, "--"}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
+            plugin_run({"git", "checkout", "--quiet", commit, "--"}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
                 if (code != 0) return notify(n + ": " + said_of(out, err, code), kError);
                 notify(n + ": at " + short_commit(commit) + ", as plugins.lock has it (:Reload uses it)");
             });
         };
-        script_run({"git", "cat-file", "-e", commit + "^{commit}"}, dir, [this, dir, checkout, n](int code, const std::string&, const std::string&) {
+        plugin_run({"git", "cat-file", "-e", commit + "^{commit}"}, dir, [this, dir, checkout, n](int code, const std::string&, const std::string&) {
             if (code == 0) return checkout();
-            script_run({"git", "fetch", "--quiet"}, dir, [this, checkout, n](int code2, const std::string& out2, const std::string& err2) {
+            plugin_run({"git", "fetch", "--quiet"}, dir, [this, checkout, n](int code2, const std::string& out2, const std::string& err2) {
                 if (code2 != 0) return notify(n + ": " + said_of(out2, err2, code2), kError);
                 checkout();
             });
@@ -1321,8 +1332,9 @@ void App::script_ask_stop(u64 run) {
 }
 
 // Everything scripts set up goes (keys, commands, handlers, timers, jobs,
-// boxes), and the Lua state with it. Messages stay.
-void App::script_shutdown() {
+// boxes), and the Lua state with it. Messages stay; so do, when the scripts
+// start again (`again`), the programs blit runs for itself (script_run).
+void App::script_shutdown(bool again) {
     if (!script_) return;
     ScriptUi& s = *script_;
     s.declared.clear();  // (what init.lua no longer names is not installed or listed)
@@ -1338,16 +1350,22 @@ void App::script_shutdown() {
     s.mark_sources.clear();
     s.doc_sources.clear();
     hw_scripts().scripts_gone();
-    if (s.jobs) s.jobs->stop_all();
-    s.jobs.reset();
+    if (again) std::erase_if(s.native_jobs, [&](const auto& j) { return j.second.plugins && (s.jobs->stop(j.first), true); });
+    else s.native_jobs.clear();
+    if (s.native_jobs.empty()) {
+        if (s.jobs) s.jobs->stop_all();
+        s.jobs.reset();  // (each waited for)
+    } else {
+        for (const auto& [id, calls] : s.job_calls)
+            if (id < ScriptUi::kThereFirst) s.jobs->stop(id);
+    }
     s.job_calls.clear();
-    s.native_jobs.clear();
     s.there_runs.clear();  // (each run called off, and waited for)
     {
         std::lock_guard lock(s.there_mu);
         s.there_events.clear();
     }
-    s.backlog.clear();
+    std::erase_if(s.backlog, [&](const JobEvent& e) { return !s.native_jobs.contains(e.id); });
     s.maps.clear();
     command_keys_reset();  // (init.lua's blit.keys: set again as it runs)
     s.command_asks.clear();
@@ -1430,7 +1448,7 @@ void App::script_restart() {
     }
     const bool built = script_ && !(script_->build_hooks.empty() && script_->build_hidden.empty() && script_->build_matchers.empty());
     const bool tested = script_ && !(script_->test_runners.empty() && script_->test_hidden.empty());
-    script_shutdown();
+    script_shutdown(true);
     if (built) build_changed();  // (what the scripts no longer add, or no longer take away, shows)
     if (tested) testing().tests_changed();
     script_settings_.clear();
@@ -3145,7 +3163,7 @@ void App::script_jobs() {
         if (!script_ || !script_->L) return;
         if (auto mine = s.native_jobs.find(e.id); mine != s.native_jobs.end()) {  // (blit's own: only how it ended)
             if (e.kind != JobEvent::kExit) continue;
-            auto done = std::move(mine->second);
+            auto done = std::move(mine->second.done);
             s.native_jobs.erase(mine);
             done(e.code, e.out, e.err);
             continue;
@@ -3207,7 +3225,7 @@ void App::script_system_done(const std::string& owner, const std::string& progra
 void App::script_stop() {
     if (!script_) return;
     if (script_->L && (script_->mask & bit(kEvVimLeavePre))) script_fire(kEvVimLeavePre, pane_->doc->id, pane_->doc->ed.path, {});
-    script_shutdown();
+    script_shutdown(false);
 }
 
 void App::script_close_floats() {
@@ -3646,7 +3664,7 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
     const u64 line = line_of_row(static_cast<u64>(y / ch));
     Doc& d = *pane_->doc;
-    if (!script_gutter(d, line) || debug().gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
+    if (bool mine = false; !gutter_sign(d, line, *font_, &mine) || !mine) return false;  // (what is drawn there is the click's)
     ScriptUi& s = *script_;
     std::string name;
     i64 ns = 0;

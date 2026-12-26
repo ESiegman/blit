@@ -18,6 +18,7 @@
 #include "process.hpp"
 #include "shell.hpp"
 #include "simrun.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -508,7 +509,7 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
             }
         };
         const size_t many = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
-        for (size_t i = 0; i < std::min(many, steps.size()); ++i) pool.emplace_back(work);
+        for (size_t i = 0; i < std::min(many, steps.size()); ++i) pool.push_back(jthread_start(work));
     }
     for (const std::string& t : said) b.output += t;
     for (const Step& s : steps) {

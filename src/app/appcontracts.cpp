@@ -13,6 +13,7 @@
 #include "fsio.hpp"
 #include "misra.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 namespace {
@@ -54,7 +55,7 @@ void ContractsFeature::show(bool front) {
                 for (size_t i = next++; i < texts.size() && !stop.stop_requested(); i = next++) files[i] = contract_file(std::move(texts[i].path), std::move(texts[i].text));
             };
             std::vector<std::jthread> workers;
-            for (unsigned n = std::clamp(std::thread::hardware_concurrency(), 2u, 8u) / 2; n > 1; --n) workers.emplace_back(work);
+            for (unsigned n = std::clamp(std::thread::hardware_concurrency(), 2u, 8u) / 2; n > 1; --n) workers.push_back(jthread_start(work));
             work();
         }
         if (stop.stop_requested()) return [] {};
