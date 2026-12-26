@@ -2378,7 +2378,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", minimap_dump().c_str());
         } else if (verb == "spellwords") {  // spellwords:TEXT, the words of TEXT that would be checked (whatever the checker)
             std::string words;
-            for (const auto& [at, n] : spell_words(arg)) words += (words.empty() ? "" : " ") + arg.substr(at, n);
+            for (const auto& [at, n] : spell_words(arg, spell_scripts(spell_languages(cfg_.spell_language)))) words += (words.empty() ? "" : " ") + arg.substr(at, n);
             std::fprintf(stderr, "%s\n", words.empty() ? "none" : words.c_str());
         } else if (verb == "spelldump") {  // the words underlined as wrong in the split in front, once checked
             std::fprintf(stderr, "%s\n", spelling().dump().c_str());

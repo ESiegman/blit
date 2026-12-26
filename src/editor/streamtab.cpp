@@ -39,6 +39,16 @@ constexpr u64 kViewLines = 10000;                                // (the Term's 
 
 const char* serial_return_name(SerialReturn r) { return r == SerialReturn::kLF ? "LF" : r == SerialReturn::kCRLF ? "CR LF" : "CR"; }
 
+std::string stream_lines(std::string_view text, std::string_view ret) {
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+        if (text[i] == '\n' || text[i] == '\r') out += ret;
+        else out += text[i];
+    }
+    return out;
+}
+
 bool serial_return_parse(std::string_view s, SerialReturn* r) {
     std::string w;
     for (const char c : s)

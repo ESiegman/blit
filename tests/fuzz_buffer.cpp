@@ -386,6 +386,10 @@ void snippets_test() {
         return false;
     });
     check(vars.text == "// a.cpp by nobody  .", "snippet: variables, a default where one has no value");
+    int asked = 0;
+    const Snippet once = parse_snippet("${1:$N} $1 $N", [&](std::string_view, std::string* v) { return *v = std::to_string(++asked), true; });
+    check(once.text == "1 1 2" && asked == 2, "snippet: a variable is asked for once, a stop's other places the same");
+    check(uuid_text(0, 0) == "00000000-0000-4000-8000-000000000000" && uuid_text(~0ull, ~0ull) == "ffffffff-ffff-4fff-bfff-ffffffffffff", "snippet: a UUID's version and variant");
     // A stop in a default that is not used, or in a choice, goes with it.
     const SnippetVars chosen = [](std::string_view name, std::string* v) { return name == "SEL" ? *v = "ab", true : false; };
     Snippet dropped = parse_snippet("(${SEL:${1:a long name}}) ${2:x}", chosen);
@@ -9362,6 +9366,8 @@ void git_test(int seeds) {
                   "merge: versions in Latin-1 as text");
             std::string ascii = "x\n", one = "x\n", other = "\xE9\n";
             check(merge_as_text(&ascii, {&one, &other}) == static_cast<u8>(Encoding::kLatin1) && other == "\xC3\xA9\n", "merge: an ASCII file, one version in Latin-1");
+            std::string mine = "\xE9\n", quote = "\x93\xE9\n";
+            check(merge_as_text(&mine, {&quote}) == static_cast<u8>(Encoding::kWindows1252) && mine == "\u00e9\n" && quote == "\u201c\u00e9\n", "merge: Latin-1, and a curly quote in one version");
             std::string plain = "\xC3\xA9\n", same = plain;
             check(merge_as_text(&plain, {&same}) == 0 && same == "\xC3\xA9\n", "merge: UTF-8 as it is");
         }
@@ -10590,6 +10596,15 @@ void editor_parts_test() {
     check(encoding_guess("caf\xe9\n", true) == Encoding::kLatin1 && encoding_decode("caf\xe9\n", Encoding::kLatin1, &text) && text == "caf\xc3\xa9\n", "encoding: Latin-1");
     size_t lost = 0;
     check(encoding_encode("caf\xc3\xa9 \xe2\x82\xac", Encoding::kLatin1, &lost) == "caf\xe9 ?" && lost == 1, "encoding: what Latin-1 has no place for, counted");
+    const std::string quoted = "\x93hi\x94 \x80 \xe9\n", quoted8 = "\u201chi\u201d \u20ac \u00e9\n";
+    check(encoding_guess(quoted, true) == Encoding::kWindows1252 && encoding_decode(quoted, Encoding::kWindows1252, &text) && text == quoted8 && encoding_encode(text, Encoding::kWindows1252, &lost) == quoted && lost == 0,
+          "encoding: Windows-1252, by its curly quotes, and back");
+    check(encoding_guess("\x93hi\x81\n", true) == Encoding::kLatin1 && encoding_decode("\x81", Encoding::kWindows1252, &text) && encoding_encode(text, Encoding::kWindows1252) == "\x81",
+          "encoding: a byte Windows-1252 has not, Latin-1; kept where it was read so");
+    check(encoding_encode("\u201c\u0151\u0093", Encoding::kWindows1252, &lost) == "\x93??" && lost == 2, "encoding: what Windows-1252 has no place for, counted");
+    const std::string far = "\xe9" + std::string(70'000, 'a') + "\x93";
+    check(encoding_guess(far.substr(0, 65'536), false) == Encoding::kLatin1 && encoding_of(far) == Encoding::kWindows1252, "encoding: a curly quote past the start of a long file");
+    check(encoding_text("\x93", Encoding::kLatin1) == "\u0093" && encoding_text("\x93") == "\u201c", "encoding: a text read as Latin-1 before, so again");
     encoding_encode("a\xff \xef\xbf\xbd\xc3", Encoding::kUtf16Le, &lost);
     check(lost == 2, "encoding: bytes that are no UTF-8, lost in UTF-16 too, but not a U+FFFD of the text's");
     check(encoding_guess("plain\n", true) == Encoding::kUtf8 && encoding_guess("\xef\xbb\xbfhi", true) == Encoding::kUtf8Bom, "encoding: UTF-8, with a BOM or not");
@@ -10858,7 +10873,7 @@ void edit_input_property_test(int seeds) {
             if (cp < 0x100) put(latin, cp);
         }
         for (const Encoding e : kEncodings) {
-            const std::string& text = e == Encoding::kLatin1 ? latin : utf8;
+            const std::string& text = encoding_one_byte(e) ? latin : utf8;
             size_t lost = 0;
             const std::string bytes = encoding_encode(text, e, &lost);
             std::string back;

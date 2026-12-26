@@ -185,6 +185,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { esp().secboot_show(); }).needs |= kNeedEsp;
     cmds.own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); }).needs |= kNeedEsp;
     cmds.own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
+    cmds.own("Send the lines to the serial port", {}, [this] { serial_mon().send_lines(); }).needs |= kNeedStream;
     cmds.own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
     cmds.own("Capture an oscilloscope's traces\xE2\x80\xA6", {}, [this] { oscilloscope().capture(); });
     cmds.own("Stop the oscilloscope's capture", {}, [this] { oscilloscope().stop(); });

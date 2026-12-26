@@ -205,7 +205,8 @@ shown, or gets its name as it is saved: `indent_style` and `indent_size` (`tab`:
 status bar (which still changes them). `indent_size` with no `indent_style` says only how wide:
 a Makefile, a Go file or a text indented with tabs keeps its tabs. `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
-own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
+own); `max_line_length` the column the ruler is drawn at, over
+`blit.opt.editor.ruler` (`off`: no ruler); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
 tabs off the ends of the lines changed (since the last commit, in a
 repository, or else since it was read; a new file's every line) and `insert_final_newline` puts a newline
 at its end (`false` leaves a file without one as it is). With no

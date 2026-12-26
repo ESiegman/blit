@@ -3248,12 +3248,7 @@ void TermTabs::paste_text(TermView& v, const std::string& given, bool run) {
     vi_leave(v);
     std::string out;
     if (v.stream()) {  // (a line's end as Return sends it to the port: CR, LF or both)
-        const std::string ret = v.stream()->return_bytes();
-        for (size_t i = 0; i < text.size(); ++i) {
-            if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
-            if (text[i] == '\n' || text[i] == '\r') out += ret;
-            else out += text[i];
-        }
+        out = stream_lines(text, v.stream()->return_bytes());
     } else {
         for (size_t i = 0; i < text.size(); ++i) {  // (a terminal sends Return: one for a line's end, CRLF too)
             if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;

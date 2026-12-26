@@ -418,6 +418,7 @@ const Plain kPlain[] = {
     {"editor.keep_scratch", &Config::keep_scratch},
     {"editor.minimap", &Config::minimap},
     {"editor.spell_check", &Config::spell},
+    {"editor.spell_language", &Config::spell_language},
     {"editor.soft_wrap", &Config::soft_wrap},
     {"editor.autosave", &Config::autosave, kAutosaves},
     {"editor.soft_wrap_languages", &Config::soft_wrap_languages, "a list like [\"markdown\", \"text\"]"},

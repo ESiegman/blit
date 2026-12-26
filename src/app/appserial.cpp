@@ -463,6 +463,30 @@ void SerialFeature::send_pick() {
     });
 }
 
+// The editor's lines to the port, as typed there: each ended as Return is
+// (its last too), to the tab "Change what Return sends" and the like act on.
+void SerialFeature::send_lines() {
+    if (const Doc* front = docs_.front_doc(); !front || front->term || !front->has_own_text())
+        return status_.notify("Sending lines is a file's: the tab in front has no text of its own");
+    Doc* to = nullptr;
+    std::shared_ptr<StreamTab> s = stream_here(&to, false);
+    if (!s) s = here(&to, false);
+    if (!s || !to) {
+        const size_t open = board_.serial_tabs().size() + terms_.term_links().size();
+        return status_.notify(open ? "Several serial and RTT tabs are open: show the one to send to in a split" : "No serial or RTT tab is open", 1);
+    }
+    if (const std::shared_ptr<SerialTab> port = serial_of(*to); port && !port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+    if (!status_.hardware_armed("send lines to " + s->name())) return;
+    std::string text = docs_.front_selection(true);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+    if (text.empty()) return status_.notify("Nothing to send: the line is blank");
+    const std::string ret = s->return_bytes();
+    terms_.term_send(*to, stream_lines(text, ret) + ret);
+    if (u64 lo = 0, hi = 0; input_.vim_selected(&lo, &hi)) input_.vim_visual_end();
+    const auto lines = std::ranges::count(text, '\n') + 1;
+    status_.notify("Sent " + std::to_string(lines) + (lines == 1 ? " line to " : " lines to ") + s->name());
+}
+
 void SerialFeature::send_stop() {
     Doc* d = nullptr;
     if (!here(&d) || !d) return;
@@ -502,9 +526,9 @@ void SerialFeature::send_break() {
 // else that takes the port, has it let go of (once its reader has closed
 // it, a second at most) and given back.
 SerialFeature::SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices)
+                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
-      frame_(frame), layout_(layout), devices_(devices) {
+      frame_(frame), layout_(layout), devices_(devices), input_(input) {
     devices_.devices().holder({
         .name = "serial",
         .claims =

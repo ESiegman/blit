@@ -2925,11 +2925,12 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         p.thumb_x = p.thumb_y = -1;
     }
     MatlabFeature::app_layout(*p.doc, theme_, static_cast<int>(ch), fd, v);  // (what App Designer writes in an app: faint)
-    // A line down the text after column editor.ruler (Vim's colorcolumn),
-    // under what is laid over the text later (a sticky header, a box).
-    if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
+    // A line down the text after the file's longest line by its .editorconfig,
+    // else column editor.ruler (Vim's colorcolumn), under what is laid over
+    // the text later (a sticky header, a box).
+    if (const u32 ruler = editorconfig().ruler(*p.doc); ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
         static constexpr u32 kNoCell = 0;
-        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(cfg_.ruler) * cw;
+        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(ruler) * cw;
         if (x > p.text_x && x < p.x1) {
             Popup& r = fd.popups[fd.popup_count++];
             r.x = static_cast<int>(x);

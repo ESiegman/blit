@@ -969,6 +969,7 @@ Send the MATLAB file as a batch job… -- Runs the script or function as a batch
 Send the lines to the Python console -- Runs the selected lines, or the cursor's line, in the Python console.
 Send the lines to the Tcl console -- Runs the selected lines, or the cursor's line, in the Tcl shell.
 Send the lines to the instrument -- Sends the selected lines, or the cursor's line, to the instrument connected last.
+Send the lines to the serial port -- Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent.
 Send the lines to the terminal -- Runs the selected lines, or the cursor's line, in the terminal used last.
 Send the request -- Sends the request at the cursor, and shows what comes back.
 Send the selection to a MATLAB scratch tab -- Adds the selection to an untitled MATLAB tab, to run it from there.

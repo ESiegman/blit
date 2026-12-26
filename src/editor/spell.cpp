@@ -1,19 +1,23 @@
 #include "spell.hpp"
 
+#include <algorithm>
 #include <unordered_set>
 
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 
+#include "casemap.hpp"
+#include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
 #if !defined(__APPLE__) && !defined(_WIN32)
-#include <unistd.h>
+#include <iconv.h>
 
 #include <hunspell/hunspell.h>
 #endif
@@ -31,7 +35,96 @@ std::string straight(std::string_view word) {
 
 }  // namespace
 
-std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
+// ---------------------------------------------------------------- the languages
+
+namespace {
+
+// A language's name to compare: "pt-BR" as "pt_br"; and the language alone, "pt".
+std::string plain(std::string_view name) {
+    std::string out = str_lower(name);
+    std::ranges::replace(out, '-', '_');
+    return out;
+}
+std::string tongue(std::string_view name) {
+    const std::string p = plain(name);
+    return p.substr(0, p.find('_'));
+}
+
+}  // namespace
+
+std::vector<std::string> spell_languages(std::string_view setting) {
+    std::vector<std::string> out;
+    for (size_t at = 0; at < setting.size();) {
+        const size_t end = std::min(setting.find_first_of(", ;", at), setting.size());
+        const std::string_view l = setting.substr(at, end - at);
+        if (!l.empty() && std::ranges::none_of(out, [&](const std::string& o) { return plain(o) == plain(l); })) out.emplace_back(l);
+        at = end + 1;
+    }
+    if (out.empty()) out.emplace_back("en");
+    return out;
+}
+
+std::string spell_pick(std::string_view language, const std::vector<std::string>& there) {
+    auto named = [&](const std::string& name) {
+        const auto at = std::ranges::find(there, name, [](const std::string& t) { return plain(t); });
+        return at == there.end() ? std::string() : *at;
+    };
+    const std::string whole = plain(language), bare = tongue(language);
+    std::vector<std::string> wanted = {bare + "_" + bare, bare};  // ("de": de_DE, then de)
+    if (bare == "en") wanted = {"en_us", "en_gb", "en"};
+    if (whole != bare) wanted.insert(wanted.begin(), whole);
+    for (const std::string& w : wanted)
+        if (std::string got = named(w); !got.empty()) return got;
+    std::string other;
+    for (const std::string& t : there)
+        if (plain(t).starts_with(bare + "_") && (other.empty() || t < other)) other = t;
+    return other;
+}
+
+namespace {
+
+// The scripts words are told apart by. A letter past ASCII that is in none
+// of the others is Latin's (é, ß, ő).
+enum : SpellScripts { kLatin = 2, kGreek = 4, kCyrillic = 8, kArmenian = 16, kHebrew = 32, kArabic = 64, kIndic = 128, kGeorgian = 256, kHangul = 512, kOther = 1024 };
+
+SpellScripts script_of(u32 cp) {
+    if (cp < 0x80) return kSpellAscii;
+    if (cp < 0x370 || (cp >= 0x1E00 && cp < 0x1F00) || cp == 0x2060 || (cp >= 0x200C && cp <= 0x200D)) return kLatin;
+    if (cp < 0x400 || (cp >= 0x1F00 && cp < 0x2000)) return kGreek;
+    if (cp < 0x530) return kCyrillic;
+    if (cp < 0x590) return kArmenian;
+    if (cp < 0x600) return kHebrew;
+    if (cp < 0x780) return kArabic;
+    if (cp >= 0x900 && cp < 0xE00) return kIndic;
+    if (cp >= 0x10A0 && cp < 0x1100) return kGeorgian;
+    if ((cp >= 0xAC00 && cp < 0xD7A4) || (cp >= 0x1100 && cp < 0x1200)) return kHangul;
+    return kOther;  // (scripts with no blanks between words among them: never checked)
+}
+
+}  // namespace
+
+bool spell_english(const std::vector<std::string>& languages) {
+    return std::ranges::any_of(languages, [](const std::string& l) { return tongue(l) == "en"; });
+}
+
+SpellScripts spell_scripts(const std::vector<std::string>& languages) {
+    static constexpr std::pair<std::string_view, SpellScripts> kOwn[] = {
+        {" el ", kGreek}, {" ru uk be bg mk mn kk ky tg tt ", kCyrillic}, {" sr ", kCyrillic | kLatin | kSpellAscii}, {" hy ", kArmenian}, {" he yi ", kHebrew},
+        {" ar fa ur ps ckb ", kArabic}, {" hi mr ne sa bn as pa gu or ta te kn ml si ", kIndic}, {" ka ", kGeorgian}, {" ko ", kHangul}};
+    SpellScripts out = 0;
+    for (const std::string& l : languages) {
+        const std::string bare = " " + tongue(l) + " ";
+        SpellScripts own = bare == " en " ? kSpellAscii : kSpellAscii | kLatin;
+        for (const auto& [names, scripts] : kOwn)
+            if (names.find(bare) != std::string_view::npos) own = scripts;
+        out |= own;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- the words
+
+std::vector<std::pair<u32, u32>> spell_words(std::string_view t, SpellScripts scripts) {
     std::vector<std::pair<u32, u32>> out;
     // How many bytes the letter at `at` takes: 0 if there is none (a sign, a
     // blank, a digit; past ASCII a curly quote, a dash, an ellipsis, an emoji).
@@ -56,12 +149,17 @@ std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
         }
         // A run of what names are made of; it counts only if it is a word.
         size_t e = i;
-        bool code = false, high = false;
+        bool code = false, caps = true;  // (a name in code; nothing but capitals)
+        size_t letters = 0;
+        SpellScripts in = 0;
         while (e < t.size()) {
             const unsigned char d = static_cast<unsigned char>(t[e]);
             if (const size_t n = letter(e)) {
-                if (d >= 0x80) high = true;
-                if (std::isupper(d) && e > i) code = true;
+                const u32 cp = d < 0x80 ? d : decode_utf8(reinterpret_cast<const u8*>(t.data()) + e, t.size() - e).cp;
+                in |= script_of(cp);
+                if (case_lower(cp) == cp) caps = false;
+                else if (e > i) code = true;
+                ++letters;
                 e += n;
             } else if (std::isdigit(d) || d == '_') {
                 code = true;
@@ -76,9 +174,8 @@ std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
                             (e < t.size() && (t[e] == '/' || t[e] == '\\' || t[e] == '@' || t[e] == '(' ||
                                               // (a "." or ":" joining it to what follows: "example.com", "http://", "mailto:a"; not "Note: this")
                                               ((t[e] == '.' || t[e] == ':') && e + 1 < t.size() && (std::isalnum(static_cast<unsigned char>(t[e + 1])) || (t[e] == ':' && t[e + 1] == '/')))));
-        bool caps = true;
-        for (size_t k = i; k < e; ++k) caps = caps && !std::islower(static_cast<unsigned char>(t[k]));
-        if (!code && !high && !joined && !caps && e - i >= 3) out.emplace_back(static_cast<u32>(i), static_cast<u32>(e - i));
+        // (A word of Latin letters with an accent is of the ASCII ones too: where only those are wanted, left out.)
+        if (!code && !joined && !caps && (letters >= 3 || (in == kSpellAscii && e - i >= 3)) && !(in & ~scripts)) out.emplace_back(static_cast<u32>(i), static_cast<u32>(e - i));
         i = e;
     }
     return out;
@@ -86,18 +183,63 @@ std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
 
 #if !defined(__APPLE__) && !defined(_WIN32)
 
-// Hunspell, linked in (third_party/hunspell), its dictionary read the
-// first time it is wanted: the system's English one where it has one, else
-// blit's own en_US (SCOWL's, installed beside the program in
+// Hunspell, linked in (third_party/hunspell), its dictionaries read the
+// first time they are wanted, one for each language: the system's where it
+// has one, else blit's own en_US (SCOWL's, installed beside the program in
 // share/blit/hunspell, and in a build folder beside it in hunspell/).
 namespace {
 
+// A dictionary, and words between UTF-8 and the encoding it is in.
+struct Dict {
+    Hunhandle* h = nullptr;
+    iconv_t in = kNo, out = kNo;  // (kNo: it is in UTF-8, or the system cannot convert its encoding)
+    bool utf8 = false;
+    static inline const iconv_t kNo = reinterpret_cast<iconv_t>(-1);
+
+    Dict(const std::string& aff, const std::string& dic) : h(Hunspell_create(aff.c_str(), dic.c_str())) {
+        if (!h) return;
+        std::string name = Hunspell_get_dic_encoding(h);
+        utf8 = str_lower(name) == "utf-8";
+        if (utf8) return;
+        if (name.starts_with("microsoft-")) name.erase(0, 10);
+        if (name == "TIS620-2533") name = "TIS-620";
+        in = ::iconv_open(name.c_str(), "UTF-8"), out = ::iconv_open("UTF-8", name.c_str());
+    }
+    Dict(const Dict&) = delete;
+    Dict& operator=(const Dict&) = delete;
+    ~Dict() {
+        if (h) Hunspell_destroy(h);
+        if (in != kNo) ::iconv_close(in);
+        if (out != kNo) ::iconv_close(out);
+    }
+    // False: the word has a letter the encoding has not (or none can be converted).
+    bool turned(iconv_t cd, std::string_view word, std::string* to) const {
+        if (utf8 || std::ranges::none_of(word, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) return *to = word, true;
+        if (cd == kNo) return false;
+        std::string from(word), room(word.size() * 4, '\0');
+        char *f = from.data(), *t = room.data();
+        size_t nf = from.size(), nt = room.size();
+        ::iconv(cd, nullptr, nullptr, nullptr, nullptr);
+        if (::iconv(cd, &f, &nf, &t, &nt) == static_cast<size_t>(-1)) return false;
+        *to = room.substr(0, room.size() - nt);
+        return true;
+    }
+    bool ok(const std::string& word) const {
+        std::string w;
+        if (!turned(in, word, &w)) return in == kNo;  // (nothing can be said of it)
+        return Hunspell_spell(h, w.c_str()) != 0;
+    }
+    void add(const std::string& word) const {
+        if (std::string w; turned(in, word, &w)) Hunspell_add(h, w.c_str());
+    }
+};
+
 struct Hun {
     std::mutex mu;
+    std::vector<std::string> languages = {"en"};
     bool tried = false;
-    Hunhandle* h = nullptr;
-    std::string words;  // blit's own list
-    std::string why;    // what is missing, when nothing can be checked
+    std::vector<std::unique_ptr<Dict>> dicts;
+    std::string why;  // what is missing
 };
 
 Hun& hun() {
@@ -111,9 +253,17 @@ std::string words_file() {
     return (d && *d ? std::string(d) : std::string(home ? home : "") + "/.local/share") + "/blit/words";
 }
 
+// The dictionaries of a folder, by their names.
+std::vector<std::string> dicts_in(const std::string& dir) {
+    std::vector<std::string> out;
+    for (const FsEntry& e : fs_list(dir))
+        if (!e.dir && e.name.ends_with(".dic") && !e.name.starts_with("hyph_")) out.push_back(e.name.substr(0, e.name.size() - 4));
+    return out;
+}
+
 // (Under its lock.)
 bool open_it(Hun& x) {
-    if (x.tried) return x.h != nullptr;
+    if (x.tried) return !x.dicts.empty();
     x.tried = true;
     // (BLIT_HUNSPELL_DIRS, a list split by ':', in place of all of these, for the tests.)
     std::vector<std::string> dirs = {"/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts", "/usr/local/share/hunspell"};
@@ -129,24 +279,34 @@ bool open_it(Hun& x) {
             l = colon == std::string_view::npos ? std::string_view{} : l.substr(colon + 1);
         }
     }
-    for (const std::string& dir : dirs) {  // (the first one found, the system's before blit's own)
-        if (x.h) break;
-        for (const char* name : {"en_US", "en_GB", "en"}) {
-            const std::string aff = dir + "/" + name + ".aff", dic = dir + "/" + name + ".dic";
-            if (FILE* f = std::fopen(dic.c_str(), "rb")) {
-                std::fclose(f);
-                x.h = Hunspell_create(aff.c_str(), dic.c_str());
-                if (x.h) break;
+    std::vector<std::pair<std::string, std::vector<std::string>>> there;
+    for (const std::string& dir : dirs) there.emplace_back(dir, dicts_in(dir));
+    std::string missing;
+    for (const std::string& l : x.languages) {
+        std::unique_ptr<Dict> got;
+        // (The country asked for, in any folder, before another in an earlier one; then the first folder with
+        // one, the system's before blit's own.)
+        for (const bool exact : {true, false})
+            for (const auto& [dir, names] : there) {
+                if (got) break;
+                const std::string name = spell_pick(l, names);
+                if (name.empty() || (exact && (plain(l) == tongue(l) || plain(name) != plain(l)))) continue;
+                got = std::make_unique<Dict>(dir + "/" + name + ".aff", dir + "/" + name + ".dic");
+                if (!got->h) got.reset();
             }
-        }
+        if (got) x.dicts.push_back(std::move(got));
+        else if (tongue(l) == "en") missing += std::string(missing.empty() ? "" : ", and ") + "there is no English dictionary (en_US, en_GB or en) for Hunspell on " + machine_name({});
+        else missing += std::string(missing.empty() ? "" : ", and ") + "there is no dictionary of \"" + l + "\" for Hunspell on " + machine_name({});
     }
-    if (!x.h) return x.why = "there is no English dictionary (en_US, en_GB or en) for Hunspell on " + machine_name({}), false;
+    x.why = std::move(missing);
+    if (x.dicts.empty()) return false;
     if (FILE* f = std::fopen(words_file().c_str(), "rb")) {  // (the words added before)
         char line[256];
         while (std::fgets(line, sizeof line, f)) {
             std::string w(line);
             while (!w.empty() && (w.back() == '\n' || w.back() == '\r')) w.pop_back();
-            if (!w.empty()) Hunspell_add(x.h, w.c_str());
+            if (!w.empty())
+                for (const auto& d : x.dicts) d->add(w);
         }
         std::fclose(f);
     }
@@ -154,6 +314,14 @@ bool open_it(Hun& x) {
 }
 
 }  // namespace
+
+void spell_use(const std::vector<std::string>& languages) {
+    Hun& x = hun();
+    std::lock_guard lock(x.mu);
+    if (x.languages == languages) return;
+    x.languages = languages;
+    x.dicts.clear(), x.why.clear(), x.tried = false;
+}
 
 bool spell_ready() {
     Hun& x = hun();
@@ -170,7 +338,9 @@ std::string spell_missing() {
 bool spell_ok(std::string_view word) {
     Hun& x = hun();
     std::lock_guard lock(x.mu);
-    return !open_it(x) || Hunspell_spell(x.h, straight(word).c_str()) != 0;
+    if (!open_it(x)) return true;
+    const std::string w = straight(word);
+    return std::ranges::any_of(x.dicts, [&](const auto& d) { return d->ok(w); });
 }
 
 std::vector<std::string> spell_suggest(std::string_view word) {
@@ -178,10 +348,15 @@ std::vector<std::string> spell_suggest(std::string_view word) {
     std::lock_guard lock(x.mu);
     std::vector<std::string> out;
     if (!open_it(x)) return out;
-    char** list = nullptr;
-    const int n = Hunspell_suggest(x.h, &list, straight(word).c_str());
-    for (int i = 0; i < n && i < 12; ++i) out.emplace_back(list[i]);
-    if (list) Hunspell_free_list(x.h, &list, n);
+    for (const auto& d : x.dicts) {
+        std::string w;
+        if (!d->turned(d->in, straight(word), &w)) continue;
+        char** list = nullptr;
+        const int n = Hunspell_suggest(d->h, &list, w.c_str());
+        for (int i = 0; i < n && out.size() < 12; ++i)
+            if (std::string s; d->turned(d->out, list[i], &s) && std::ranges::find(out, s) == out.end()) out.push_back(std::move(s));
+        if (list) Hunspell_free_list(d->h, &list, n);
+    }
     return out;
 }
 
@@ -190,7 +365,7 @@ void spell_learn(std::string_view word) {
     std::lock_guard lock(x.mu);
     if (!open_it(x)) return;
     const std::string w = straight(word);
-    Hunspell_add(x.h, w.c_str());
+    for (const auto& d : x.dicts) d->add(w);
     if (FILE* f = std::fopen(words_file().c_str(), "ab")) {
         std::fprintf(f, "%s\n", w.c_str());
         std::fclose(f);
@@ -201,24 +376,81 @@ void spell_learn(std::string_view word) {
 
 extern "C" {
 int blit_spell_ready(void);
-int blit_spell_ok(const char* s, size_t n);
-int blit_spell_suggest(const char* s, size_t n, char* out, size_t room);
+int blit_spell_languages(char* out, size_t room);
+int blit_spell_ok(const char* s, size_t n, const char* language);
+int blit_spell_suggest(const char* s, size_t n, const char* language, char* out, size_t room);
 void blit_spell_learn(const char* s, size_t n);
 }
 
-bool spell_ready() {
-    static const bool ready = blit_spell_ready() != 0;
-    return ready;
-}
-std::string spell_missing() { return spell_ready() ? std::string() : "the system's spell checker has no English on this Mac"; }
-bool spell_ok(std::string_view word) { return blit_spell_ok(word.data(), word.size()) != 0; }
-std::vector<std::string> spell_suggest(std::string_view word) {
-    char buf[2048];
-    const int n = blit_spell_suggest(word.data(), word.size(), buf, sizeof buf);
+namespace {
+
+// What a call of the above wrote: so many strings, each ended by a 0.
+std::vector<std::string> strings_of(const char* buf, int n) {
     std::vector<std::string> out;
-    for (int i = 0, at = 0; i < n; ++i) {
+    for (size_t at = 0; n > 0; --n) {
         out.emplace_back(buf + at);
-        at += static_cast<int>(out.back().size()) + 1;
+        at += out.back().size() + 1;
+    }
+    return out;
+}
+
+// The system's names of the languages in use ("en", "pt_BR"), and what is missing.
+struct Mac {
+    std::mutex mu;
+    std::vector<std::string> languages = {"en"}, names;
+    bool tried = false;
+    std::string why;
+};
+
+Mac& mac() {
+    static Mac x;
+    return x;
+}
+
+// (A copy: the checker is asked with nothing locked.)
+std::vector<std::string> names_now() {
+    Mac& x = mac();
+    std::lock_guard lock(x.mu);
+    if (x.tried) return x.names;
+    x.tried = true;
+    static const bool ready = blit_spell_ready() != 0;
+    if (!ready) return x.why = "the system's spell checker cannot be reached on this Mac", x.names;
+    char buf[4096];
+    const std::vector<std::string> there = strings_of(buf, blit_spell_languages(buf, sizeof buf));
+    for (const std::string& l : x.languages) {
+        // (English with no country is "en": the system's own, whichever that is.)
+        const std::string name = plain(l) == "en" ? "en" : spell_pick(l, there);
+        if (!name.empty()) x.names.push_back(name);
+        else x.why += std::string(x.why.empty() ? "" : ", and ") + "the system's spell checker has no \"" + l + "\" on this Mac";
+    }
+    return x.names;
+}
+
+}  // namespace
+
+void spell_use(const std::vector<std::string>& languages) {
+    Mac& x = mac();
+    std::lock_guard lock(x.mu);
+    if (x.languages == languages) return;
+    x.languages = languages;
+    x.names.clear(), x.why.clear(), x.tried = false;
+}
+bool spell_ready() { return !names_now().empty(); }
+std::string spell_missing() {
+    names_now();
+    std::lock_guard lock(mac().mu);
+    return mac().why;
+}
+bool spell_ok(std::string_view word) {
+    const std::vector<std::string> names = names_now();
+    return names.empty() || std::ranges::any_of(names, [&](const std::string& l) { return blit_spell_ok(word.data(), word.size(), l.c_str()) != 0; });
+}
+std::vector<std::string> spell_suggest(std::string_view word) {
+    std::vector<std::string> out;
+    for (const std::string& l : names_now()) {
+        char buf[2048];
+        for (std::string& s : strings_of(buf, blit_spell_suggest(word.data(), word.size(), l.c_str(), buf, sizeof buf)))
+            if (out.size() < 12 && std::ranges::find(out, s) == out.end()) out.push_back(std::move(s));
     }
     return out;
 }
@@ -226,6 +458,7 @@ void spell_learn(std::string_view word) { blit_spell_learn(word.data(), word.siz
 
 #else
 
+void spell_use(const std::vector<std::string>&) {}
 bool spell_ready() { return false; }
 std::string spell_missing() { return "there is no spell checker blit can use here"; }
 bool spell_ok(std::string_view) { return true; }

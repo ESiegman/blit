@@ -2172,6 +2172,13 @@ struct App::Lent final : AppCore {
         app.vim_attach(), app.vim_language();
         return app.vim_->comment_left;
     }
+    bool comment_block(std::string* open, std::string* close) override {
+        app.vim_attach(), app.vim_language();
+        const Vim& v = *app.vim_;
+        if (v.code && *v.code->open) *open = v.code->open, *close = v.code->close;
+        else *open = str_trim(v.comment_left), *close = str_trim(v.comment_right);  // (a language of the settings': its own marks)
+        return !open->empty() && !close->empty();
+    }
 
     FrontSplit front_split() override {
         const Pane& p = *app.pane_;
@@ -2726,7 +2733,7 @@ struct App::Features {
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core, core};
     DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
-    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
+    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
     FlashFeature flashing{core, core, core, core, core, core, core};
     HwScriptsFeature hw_scripts{core, core, core, core, core, core, flashing};

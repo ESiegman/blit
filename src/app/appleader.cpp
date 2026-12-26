@@ -1305,6 +1305,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hix", "hex / text", "Show the serial port's bytes as hex, or as text");
     cmd("hil", "log to file\xE2\x80\xA6", "Log the serial port to a file\xE2\x80\xA6");
     cmd("hiL", "stop logging", "Stop logging the serial port");
+    cmd("his", "send the lines", "Send the lines to the serial port");
     cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");
     cmd("hiF", "stop sending", "Stop sending the file to the serial port");
     cmd("hid", "DTR on / off", "Turn the port's DTR on or off");

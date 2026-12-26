@@ -58,6 +58,8 @@ struct StreamFrames {
 // What Return sends: CR (a terminal's own), LF, or both.
 enum class SerialReturn : u8 { kCR, kLF, kCRLF };
 const char* serial_return_name(SerialReturn r);  // "CR", "LF", "CR LF"
+// Text as it goes to a device: each of its line ends (LF, CR LF, CR) as Return is sent.
+std::string stream_lines(std::string_view text, std::string_view ret);
 bool serial_return_parse(std::string_view s, SerialReturn* r);  // "cr", "lf", "crlf", "cr lf" (any case)
 
 // A recogniser of lines (the crash decoder's place, E7: appterm.cpp's

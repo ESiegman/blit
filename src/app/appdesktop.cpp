@@ -601,8 +601,7 @@ void App::disk_reverted(u64 doc, std::string_view disk, i64 stamp) {
         reread(*where, *d, &bytes);
     } else {
         // (In the encoding its bytes have now, as opening it would find.)
-        const std::string_view head = disk.substr(0, 64u << 10);
-        Encoding e = encoding_guess(head, head.size() == disk.size());
+        Encoding e = encoding_of(disk);
         std::string text;
         if (e == Encoding::kUtf8 || !encoding_decode(disk, e, &text)) e = Encoding::kUtf8, text = disk;
         d->hist_disk = false;  // (as reread: another program's text may be)

@@ -168,6 +168,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
 - `structedit.cpp, structedit.hpp`: Edits by the structure of the code
+- `tabnames.cpp, tabnames.hpp`: A tab named on Vim's command line, by its place or a piece of its name (:b main.c, :sb rc/ma), and what Tab makes of a piece typed there.
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
 - `termkeep.cpp, termkeep.hpp`: Terminals that outlive blit
 - `textchange.hpp`: Changes to a text as plain data
@@ -254,7 +255,7 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 - `shader_metal.m`: A shader being tried, on Metal (shadergpu.h)
 - `shader_vulkan.cpp`: A shader being tried, on Vulkan (shadergpu.h)
 - `shadergpu.h`: The GPU, as a shader being tried uses it (`blit --shader-run`,
-- `spell_mac.m`: Spelling on a Mac: the system's spell checker, in English.
+- `spell_mac.m`: Spelling on a Mac: the system's spell checker, in the languages given it.
 - `spirvread.cpp, spirvread.hpp`: What a SPIR-V shader wants given to it
 - `vulkan_pick.cpp, vulkan_pick.hpp`: Which of a machine's Vulkan devices draws, for blit's window (gpu_vulkan.cpp) and for a shader being tried (shader_vulkan.cpp).
 - `watch_mac.m`: The folder watched on a Mac
@@ -1008,7 +1009,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `specrun.cpp, specrun.hpp`: A recorded run held against a formal specification (spec.hpp)
 - `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
 - `specview.cpp`: A specification's report as it is shown (spec.hpp)
-- `spell.cpp, spell.hpp`: Spelling, in English
+- `spell.cpp, spell.hpp`: Spelling: the system's checker (NSSpellChecker on a Mac, spell_mac.m; elsewhere Hunspell and its dictionaries, loaded when first wanted), in the languages it...
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
 - `splittree.cpp, splittree.hpp`: How a window is split, and how much room each split gets
