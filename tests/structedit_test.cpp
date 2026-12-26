@@ -3,6 +3,7 @@
 // after, in C++, Python, SystemVerilog and MATLAB, and a few of the others.
 #include "structedit.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -258,6 +259,24 @@ void kinds() {
     check(folds("<p>it's</p>\n<!-- a\n  b\" -->\n<p>\n<!-- one -->\n", "html", CodeFold::kComments) == "2-3", "comments, HTML: " + folds("<p>it's</p>\n<!-- a\n  b\" -->\n<p>\n<!-- one -->\n", "html", CodeFold::kComments));
 }
 
+// The code alone: every byte in its place.
+void uncommented() {
+    const auto is = [](const char* lang, const std::string& text, const std::string& want) {
+        const std::string got = code_uncommented(text, code_style(lang));
+        check(got == want, std::string("uncommented, ") + lang + ": [" + got + "]");
+    };
+    is("cpp", "a /* b\n c */ d // e\nf", "a     \n      d     \nf");
+    is("cpp", "s = \"// no\"; // \"yes", "s = \"// no\";        ");
+    is("cpp", "'\"' // a\nL'\"' // b\n1'000 // c", "'\"'     \nL'\"'     \n1'000     ");
+    is("cpp", "R\"x(// \" a\n)x\" /*b*/ c", "R\"x(      \n)x\"       c");
+    is("cpp", "R\"(a", "R\"( ");
+    is("cpp", "/*/ a */ b", "         b");
+    is("python", "x = '# a' # b\n\"\"\"import c\n\"\"\"\nr'''d'''", "x = '# a'    \n\"\"\"        \n\"\"\"\nr''' '''");
+    is("matlab", "a' % b\n%{\nfoo\n%}\n'100%' ... c\nd", "a'    \n  \n   \n  \n'100%' ...  \nd");
+    is("systemverilog", "x = 8'hFF; // a\n\"/*\" y", "x = 8'hFF;     \n\"/*\" y");
+    is("", "a // b", "a // b");
+}
+
 // Every byte in one token, whatever the text: none lost, none twice, and an end.
 void lexed() {
     const std::string bits[] = {"'", "\"", "\"\"\"", "%{", "%}", "\n", "...", "\\", "R\"(", "/*", "*/", "<", ">", "(", "]", "{", "f'", "`", "a", " ", "\r\n", "#if", "end", ":", ";", ",", "\xC3\xA9"};
@@ -277,6 +296,8 @@ void lexed() {
                 for (const StructPlan& p : {swap_items(in, true), swap_items(in, false), split_or_join(in), block_add(in, cur, t.size(), "if x"), block_remove(in, 1), format_to_string(in, '"'), string_to_format(in)})
                     check(!p.ok || (p.lo <= p.hi && p.hi <= t.size() && p.cursor <= t.size() - (p.hi - p.lo) + p.with.size()), std::string("an edit in the text, ") + lang);
             }
+            const std::string bare = code_uncommented(t, code_style(lang));
+            check(bare.size() == t.size() && std::ranges::count(bare, '\n') == std::ranges::count(t, '\n'), std::string("every byte in its place, ") + lang);
             code_folds(t, code_style(lang), CodeFold::kComments);
             code_folds(t, code_style(lang), CodeFold::kBranches);
         }
@@ -291,6 +312,7 @@ int main() {
     blocks();
     strings();
     kinds();
+    uncommented();
     lexed();
     if (fails) return std::printf("%d failed\n", fails), 1;
     std::printf("ok\n");

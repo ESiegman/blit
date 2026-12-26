@@ -4,6 +4,7 @@
 // of a table each, so that a language is a row and not a branch). The
 // edits by structure (structedit.hpp) and the folds by kind (below) rest
 // on it.
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -84,6 +85,11 @@ private:
     const CodeStyle& st_;
     u64 at_;
 };
+
+// The text as its code alone: its comments as blanks, and so what is inside
+// its raw and triple-quoted strings (code written there is not the file's).
+// Every byte keeps its place and every line its end. Other strings stay.
+std::string code_uncommented(std::string_view text, const CodeStyle& style);
 
 // A < at `at` that opens a list of arguments: where its > is; ~0 if it does not.
 u64 angle_close(std::string_view text, const CodeStyle& style, u64 at);

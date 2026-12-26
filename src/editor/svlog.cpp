@@ -73,23 +73,69 @@ std::string last_part(std::string_view path) {
 
 // What a line of a VHDL testbench's is: GHDL's "tb.vhd:12:5:@50ns:(assertion
 // error): ...", OSVVM's "%%  20 ns  Alert  ERROR  in ..." and the heading of
-// UVVM's alerts, "UVVM: ***  ERROR #1  ***".
-LogSev vhdl_severity(std::string_view l) {
+// UVVM's alerts, "***  ERROR #1  ***"; and what either library says of the
+// test at its end.
+LogMark vhdl_mark(std::string_view l) {
     std::string_view word;
+    if (l.starts_with(">> Simulation SUCCESS")) return {LogSev::kNone, LogMark::kPassed};
+    if (l.starts_with(">> Simulation FAILED")) return {LogSev::kError, LogMark::kFailed};
     if (l.starts_with("%%")) {
+        if (l.find(" DONE ") != std::string_view::npos) {
+            if (l.find(" PASSED ") != std::string_view::npos) return {LogSev::kNone, LogMark::kPassed};
+            if (l.find(" FAILED ") != std::string_view::npos) return {LogSev::kError, LogMark::kFailed};
+        }
         const size_t a = l.find(" Alert ");
-        if (a == std::string_view::npos || l.find(" Log ") < a) return LogSev::kNone;
-        word = l.substr(l.find_first_not_of(' ', a + 7) == std::string_view::npos ? l.size() : l.find_first_not_of(' ', a + 7));
-    } else if (const size_t s = l.find("***  "); s != std::string_view::npos && l.find(" #", s) != std::string_view::npos && l.ends_with("***")) {
-        word = l.substr(s + 5);
+        if (a == std::string_view::npos || l.find(" Log ") < a) return {};
+        word = str_trim_left(l.substr(a + 7));
+    } else if (l.starts_with("***  ") && l.find(" #") != std::string_view::npos && l.ends_with("***")) {
+        word = l.substr(5);
         if (word.starts_with("TB_")) word.remove_prefix(3);
-    } else if (const size_t g = l.find(":("); g != std::string_view::npos && l.find('@') < g) {
+    } else if (const size_t at = l.find(":@"), g = l.find(":(", at); at != std::string_view::npos && g != std::string_view::npos) {
         const size_t close = l.find("):", g);
-        if (close == std::string_view::npos) return LogSev::kNone;
+        if (close == std::string_view::npos) return {};
         const std::string_view in = l.substr(g + 2, close - g - 2);
-        return in.ends_with(" failure") ? LogSev::kFatal : in.ends_with(" error") ? LogSev::kError : in.ends_with(" warning") ? LogSev::kWarning : LogSev::kNone;
+        return {in.ends_with(" failure") ? LogSev::kFatal : in.ends_with(" error") ? LogSev::kError : in.ends_with(" warning") ? LogSev::kWarning : LogSev::kNone};
     }
-    return word.starts_with("FAILURE") ? LogSev::kFatal : word.starts_with("ERROR") ? LogSev::kError : word.starts_with("WARNING") ? LogSev::kWarning : LogSev::kNone;
+    const LogSev sev = word.starts_with("FAILURE") ? LogSev::kFatal : word.starts_with("ERROR") ? LogSev::kError : word.starts_with("WARNING") ? LogSev::kWarning : LogSev::kNone;
+    return {sev, sev == LogSev::kNone ? LogMark::kLine : LogMark::kAlert};
+}
+
+// "test failed", in any case.
+bool says_test_failed(std::string_view l) {
+    static constexpr std::string_view kSaid = "test failed";
+    return std::ranges::search(l, kSaid, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; }).begin() != l.end();
+}
+
+// What a line says by its own mark: UVM's, a simulator's, or VHDL's (above).
+LogMark own_mark(std::string_view l) {
+    static constexpr std::pair<std::string_view, LogSev> kUvm[] = {
+        {"UVM_INFO", LogSev::kInfo}, {"UVM_WARNING", LogSev::kWarning}, {"UVM_ERROR", LogSev::kError}, {"UVM_FATAL", LogSev::kFatal}};
+    for (const auto& [word, sev] : kUvm) {
+        if (!l.starts_with(word)) continue;
+        const std::string_view after = l.substr(word.size());
+        if (!after.empty() && (std::isalnum(static_cast<unsigned char>(after[0])) || after[0] == '_')) continue;  // (UVM_ERRORS)
+        const std::string_view r = str_trim_left(after);
+        if (!r.starts_with(':')) return {sev};
+        // (the summary: "UVM_ERROR :    2", a severity only where there were some)
+        const std::string_view count = str_trim_left(r.substr(1));
+        if (count.empty() || !std::isdigit(static_cast<unsigned char>(count[0]))) return {after.starts_with(':') ? sev : LogSev::kNone};
+        return {count.find_first_not_of('0') < count.find_first_not_of("0123456789") ? sev : LogSev::kNone, LogMark::kCount};
+    }
+    // (Verilator's are after their time: "[50] %Error: ...")
+    if (const size_t e = l.find("] "); l.starts_with('[') && e != std::string_view::npos && (l.substr(e + 2).starts_with('%') || l.substr(e + 2).starts_with("-Info"))) l.remove_prefix(e + 2);
+    static constexpr std::pair<std::string_view, LogSev> kStarts[] = {
+        {"** Fatal", LogSev::kFatal}, {"%Fatal", LogSev::kFatal}, {"FATAL:", LogSev::kFatal}, {"Fatal:", LogSev::kFatal},
+        {"** Error", LogSev::kError}, {"%Error", LogSev::kError}, {"Error-[", LogSev::kError}, {"ERROR:", LogSev::kError}, {"Error:", LogSev::kError},
+        {"** Warning", LogSev::kWarning}, {"%Warning", LogSev::kWarning}, {"Warning-[", LogSev::kWarning}, {"WARNING:", LogSev::kWarning}, {"Warning:", LogSev::kWarning},
+        {"** Note", LogSev::kInfo}, {"Note-[", LogSev::kInfo}, {"%Info", LogSev::kInfo}, {"-Info", LogSev::kInfo},
+    };
+    for (const auto& [word, sev] : kStarts)
+        if (l.starts_with(word)) return {sev};
+    // (Cadence's, after its tool's name: "xmsim: *E,ASRTST")
+    static constexpr std::pair<std::string_view, LogSev> kCadence[] = {{": *F,", LogSev::kFatal}, {": *E,", LogSev::kError}, {": *W,", LogSev::kWarning}, {": *N,", LogSev::kInfo}};
+    for (const auto& [word, sev] : kCadence)
+        if (l.starts_with(word.substr(2)) || l.find(word) != std::string_view::npos) return {sev};
+    return vhdl_mark(l);
 }
 
 }  // namespace
@@ -136,24 +182,31 @@ bool log_place(std::string_view s, std::string* file, u32* at) {
     return false;
 }
 
+LogMark log_mark(std::string_view raw) {
+    std::string_view l = strip_prefix(raw);
+    if (l.starts_with("UVVM:")) l = strip_prefix(l.substr(5));
+    LogMark m = own_mark(l);
+    if (m.kind != LogMark::kLine) return m;
+    // (A test's own word that it failed holds, whatever it was printed with;
+    // an assertion's, only where the line has no severity: $warning's is one.)
+    if (m.sev < LogSev::kError && (says_test_failed(l) || l.find("*** FAILED") != std::string_view::npos)) m = {LogSev::kError, LogMark::kLine, true};
+    else if (m.sev == LogSev::kNone && l.find("Assertion failed") != std::string_view::npos) m.sev = LogSev::kError;
+    return m;
+}
+
 LogLine log_line(std::string_view raw) {
     LogLine o;
     std::string_view l = strip_prefix(raw);
     if (l.starts_with("xmsim: ") || l.starts_with("ncsim: ")) l.remove_prefix(7);
-    static constexpr std::pair<std::string_view, LogSev> kUvm[] = {
-        {"UVM_INFO", LogSev::kInfo}, {"UVM_WARNING", LogSev::kWarning}, {"UVM_ERROR", LogSev::kError}, {"UVM_FATAL", LogSev::kFatal}};
-    for (const auto& [word, sev] : kUvm) {
+    const LogMark mark = log_mark(l);
+    o.sev = mark.sev;
+    if (mark.kind == LogMark::kCount) return o;
+    for (const std::string_view word : {"UVM_INFO", "UVM_WARNING", "UVM_ERROR", "UVM_FATAL"}) {
         if (!l.starts_with(word) || l.size() == word.size() || l[word.size()] != ' ') continue;
         std::string_view r = l.substr(word.size());
         while (!r.empty() && r[0] == ' ') r.remove_prefix(1);
-        if (r.starts_with(":")) {  // (the summary: "UVM_ERROR :    2", a severity only where there were some)
-            u32 n = 0;
-            size_t k = 1;
-            while (k < r.size() && r[k] == ' ') ++k;
-            if (digits_at(r, k, &n) && n > 0) o.sev = sev;
-            return o;
-        }
-        o.sev = sev, o.uvm = true;
+        if (r.starts_with(":")) return o;
+        o.uvm = true;
         if (!r.starts_with("@")) {  // (its place: file(line))
             const size_t sp = r.find(' ');
             const std::string_view place = r.substr(0, sp);
@@ -179,25 +232,6 @@ LogLine log_line(std::string_view raw) {
         }
         return o;
     }
-    struct Word {
-        std::string_view w;
-        LogSev sev;
-        bool anywhere;
-    };
-    static constexpr Word kWords[] = {
-        {"** Fatal", LogSev::kFatal, false}, {"%Fatal", LogSev::kFatal, false}, {"*F,", LogSev::kFatal, true}, {"FATAL:", LogSev::kFatal, false}, {"Fatal:", LogSev::kFatal, false},
-        {"** Error", LogSev::kError, false}, {"%Error", LogSev::kError, false}, {"*E,", LogSev::kError, true}, {"Error-[", LogSev::kError, false}, {"ERROR:", LogSev::kError, false},
-        {"Error:", LogSev::kError, false}, {"** Warning", LogSev::kWarning, false}, {"%Warning", LogSev::kWarning, false}, {"*W,", LogSev::kWarning, true},
-        {"Warning-[", LogSev::kWarning, false}, {"WARNING:", LogSev::kWarning, false}, {"Warning:", LogSev::kWarning, false}, {"** Note", LogSev::kInfo, false},
-        {"*N,", LogSev::kInfo, true}, {"Note-[", LogSev::kInfo, false}, {"%Info", LogSev::kInfo, false},
-    };
-    for (const Word& w : kWords)
-        if (w.anywhere ? l.find(w.w) != std::string_view::npos && l.find(w.w) < 24 : l.starts_with(w.w)) {
-            o.sev = w.sev;
-            break;
-        }
-    if (o.sev == LogSev::kNone) o.sev = vhdl_severity(l);
-    if (o.sev == LogSev::kNone && (l.find("Assertion failed") != std::string_view::npos || l.find("TEST FAILED") != std::string_view::npos)) o.sev = LogSev::kError;
     log_place(l, &o.file, &o.line);
     if (const size_t t = l.find("Time: "); t != std::string_view::npos) o.time = time_at(l, t + 6);
     else if (l.starts_with("[")) o.time = time_at(l, 1);  // (Verilator's "[50] %Error: ...")
