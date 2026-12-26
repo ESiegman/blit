@@ -222,8 +222,11 @@ void GpuDumpFeature::dump_after(const std::string& dir, const std::string& file,
 // agent loaded: a pid since taken by another is left alone.)
 void GpuDumpFeature::dump_waves() {
     const BuildTask* c = build_.run_config();
-    const std::string file = c ? gpu_dump_of(c->cmd) : std::string();
-    if (file.empty() || !file.starts_with('/')) return status_.notify("Run the program with ROCm's debug agent first: the Build tab's environment \"capture\": \"rocm\"");
+    bool preset = false;
+    const std::string file = c ? gpu_dump_of(c->cmd, &preset) : std::string();
+    if (file.empty()) return status_.notify("Run the program with ROCm's debug agent first: the Build tab's environment \"capture\": \"rocm\"");
+    // (With ROCM_DEBUG_AGENT_OPTIONS of one's own nothing says which process it is.)
+    if (!preset) return status_.notify("A running program's waves are dumped only under the Build tab's environment \"capture\": \"rocm\": this run has a ROCM_DEBUG_AGENT_OPTIONS of its own", 1);
     const std::string root = workspace_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);

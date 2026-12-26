@@ -1050,6 +1050,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `termblocks.cpp, termblocks.hpp`: A terminal's commands as blocks (the marks of its shell, OSC 133: term.hpp's TermCommand)
 - `termkey.cpp, termkey.hpp`: SDL's key events as a terminal's keys (core/keyreport.hpp).
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
+- `testmatch.cpp, testmatch.hpp`: Which of the Tests tab's tests a name from elsewhere is
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `testresults.cpp, testresults.hpp`: How each test went, kept between runs of blit (state.db's test_results, blitstate.cpp)
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported

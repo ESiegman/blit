@@ -51,6 +51,24 @@ int main() {
     check("a container's /usr/src/app", found("/usr/src/app", report("/usr/include/c++/16/bits/copy.h", "/usr/src/app/a.c")), "/usr/src/app/a.c:5" + what);
     check("a project in /opt", found("/opt/thing", report("/opt/other/lib.c", "/opt/thing/a.c")), "/opt/thing/a.c:5" + what);
     check("a project elsewhere: the system's frames passed over", found("/w", report("/usr/src/app/a.c", "/w/a.c")), "/w/a.c:5" + what);
+
+    // CTest's lines: its tests are those of the folder it says it tests.
+    BuildScan tests("/w");
+    tests.feed("Test project /w/build-asan\n    Start 1: math\n1/1 Test #1: math ...   Passed    0.01 sec\n\nTotal Test time (real) =   0.02 sec\n");
+    tests.feed("[ RUN      ] Add.Small\n[       OK ] Add.Small (0 ms)\n");
+    tests.finish();
+    std::string went;
+    for (const BuildScan::TestResult& r : tests.test_results()) went += r.name + " in " + (r.dir.empty() ? "?" : r.dir) + "; ";
+    check("CTest's folder, and none once it has ended", went, "math in /w/build-asan; Add.Small in ?; ");
+
+    // Words any script may say are no board being flashed; after the tool's own, they are its.
+    const auto flashed = [](const std::string& text) {
+        BuildScan s("/w");
+        s.feed(text);
+        return s.progress().engine;
+    };
+    check("a script that wrote a file", flashed("Wrote 4096 bytes to a.bin\nverified 12 bytes in 1s\n"), "");
+
     if (!failed) std::puts("buildscan_test: ok");
     return failed ? 1 : 0;
 }

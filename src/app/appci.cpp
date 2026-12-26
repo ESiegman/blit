@@ -268,7 +268,10 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
                 std::vector<TestOutcome> got = parse_junit(body);
                 const size_t bad = static_cast<size_t>(std::ranges::count(got, TestCase::kFailed, &TestOutcome::result));
                 as = std::to_string(got.size()) + (got.size() == 1 ? " test" : " tests") + (bad ? ", " + std::to_string(bad) + " failed" : std::string());
-                for (TestOutcome& o : got) outcomes.push_back(std::move(o));
+                for (TestOutcome& o : got) {
+                    o.from = f.starts_with(dir + "/") ? f.substr(dir.size() + 1) : f;  // (which build folder, where the artefact keeps their names)
+                    outcomes.push_back(std::move(o));
+                }
             } else if (lcov && body.find("SF:") != std::string::npos) {
                 std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(server().ci_here(body, root), root);
                 as = "coverage of " + std::to_string(got.size()) + (got.size() == 1 ? " file" : " files");

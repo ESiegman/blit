@@ -773,6 +773,7 @@ target_sources(blit PRIVATE
   changepick.cpp
   goldenfiles.cpp
   langdebug.cpp
+  testmatch.cpp
   testpick.cpp
   testtally.cpp
   testresults.cpp
