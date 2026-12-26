@@ -1217,6 +1217,7 @@ struct Lsp::Document final : EditListener {
     u32 pull_id = 0;
     i64 pull_version = -1;
     bool pull_again = false;
+    u32 pull_refused = 0;  // (how often in a row it gave up on them)
     std::vector<InlayHint> hints;
     u64 hints_gen = 0;
     u64 hints_given = 0;  // (as hints_gen, but only as new ones replace them: not as an edit moves them)
@@ -1969,13 +1970,16 @@ struct Lsp::Conn::Worker {
     }
 
     // A document's diagnostics asked for (textDocument/diagnostic). An
-    // answer that they have not changed changes nothing.
-    void on_pull(u32 id, Value result, const std::string& path) {
+    // answer that they have not changed changes nothing. A server that gave
+    // up on them (rust-analyzer, when a file changes meanwhile) is to be
+    // asked again (the protocol's ServerCancelled), unless it says not to.
+    void on_pull(u32 id, Value result, Value error, const std::string& path) {
         In m;
         m.kind = kInPull;
         m.id = id;
         m.text = path;
         m.flag = result["kind"].str() == "full";
+        m.incomplete = error["code"].integer() == -32802 && error["data"]["retriggerRequest"].boolean(true);
         for (Value d : result["items"]) {
             RawDiag r;
             diagnostic(d, &r);
@@ -1990,6 +1994,7 @@ struct Lsp::Conn::Worker {
             if (report["kind"].str() != "full") continue;
             In m;
             m.kind = kInDiagnostics;
+            m.flag = true;  // (asked for)
             m.text = from_uri(report["uri"].str());
             m.version = report["version"].is_number() ? report["version"].integer() : -1;
             for (Value d : report["items"]) {
@@ -2804,7 +2809,7 @@ struct Lsp::Conn::Worker {
             }
             case kInHints: on_hints(n, result, v["error"].exists()); break;
             case kInTokens: on_tokens(n, result, w.about, w.against.get()); break;
-            case kInPull: on_pull(n, result, from_uri(w.about)); break;
+            case kInPull: on_pull(n, result, v["error"], from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
             case kInCommand:  // (a command run for its answer: the answer as JSON, or the error's message)
             case kInRaw: {    // (and a script's request)
@@ -5969,12 +5974,15 @@ static bool ends_cell(const Buffer& b, u64 at) {
 }
 
 // (Into the file's own document's list, in place of what this server said
-// before: each of a file's servers says its own.)
-static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool utf16) {
+// before: each of a file's servers says its own. What it sends by itself and
+// what it answers when asked are two sets, each put in place of its own kind's
+// last: rust-analyzer sends what `cargo check` found, and answers with only
+// what it found itself.)
+static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool utf16, bool asked) {
     from.diags_version = from.version;
     Lsp::Document& d = from.primary ? *from.primary : from;
     const u32 id = from.server->id;
-    std::erase_if(d.diags, [&](const Diagnostic& x) { return x.from == id; });
+    std::erase_if(d.diags, [&](const Diagnostic& x) { return x.from == id && x.asked == asked; });
     d.diags.reserve(d.diags.size() + raw.size());
     const bool notebook = d.path.ends_with(".ipynb");
     for (RawDiag& r : raw) {
@@ -5996,6 +6004,7 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
         x.tags = r.tags;
         x.href = std::move(r.href);
         x.from = id;
+        x.asked = asked;
         // (The same said twice at one place by a server: once. Two servers'
         // are both kept, each with its own fixes.)
         if (std::ranges::any_of(d.diags, [&](const Diagnostic& y) { return y.from == id && y.start == x.start && y.end == x.end && y.severity == x.severity && y.message == x.message; })) continue;
@@ -6151,7 +6160,7 @@ u32 Lsp::poll() {
                 if (!d && impl_->cell_files_.contains(m.text)) break;  // (cells no longer open: they are in no file)
                 if (d) {
                     if (m.version >= 0 && m.version != d->version) break;
-                    convert_diags(*d, m.diags, s->caps.utf16);
+                    convert_diags(*d, m.diags, s->caps.utf16, m.flag);
                 } else if (m.diags.empty()) {
                     if (!s->closed.erase(m.text)) break;
                 } else {
@@ -6171,12 +6180,14 @@ u32 Lsp::poll() {
                 if (!d) break;
                 d->pull_id = 0;
                 if (m.flag && d->pull_version == d->version) {
-                    convert_diags(*d, m.diags, s->caps.utf16);
+                    convert_diags(*d, m.diags, s->caps.utf16, true);
                     ++impl_->diags_gen_;
                     ++impl_->problems_gen_;
                     news |= kDiagnostics;
                 }
-                if (d->pull_again || d->pull_version != d->version) pull_document(d);
+                d->pull_refused = m.incomplete ? d->pull_refused + 1 : 0;
+                constexpr u32 kRefusedMost = 20;  // (one that never answers is not asked for ever: at the next change)
+                if (d->pull_again || d->pull_version != d->version || (m.incomplete && d->pull_refused < kRefusedMost)) pull_document(d);
                 break;
             }
             case kInWorkspacePull:

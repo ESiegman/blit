@@ -174,12 +174,8 @@ void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, con
     Look& l = looks_[doc];
     l.found = matlab_check_read(output, text);
     l.revision = revision, l.looked = true;
-    if (const Doc* d = docs_.find_doc(doc); d->ed.revision() == revision) {
-        MatlabSays says;
-        for (const MlFinding& f : l.found) says.emplace_back(static_cast<u32>(f.line) + 1, f.id);
-        checks_.said(*d, std::move(says));
-    }
     if (then == After::kProblems || l.problems) tell(l, path, text);
+    say(*docs_.find_doc(doc));
     if (then == After::kProblems) {
         const size_t n = l.found.size(), fixes = static_cast<size_t>(std::ranges::count_if(l.found, [](const MlFinding& f) { return !f.changes.empty(); }));
         std::string words = n ? std::to_string(n) + (n == 1 ? " message" : " messages") : std::string("nothing to say");
@@ -189,6 +185,24 @@ void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, con
     if (then != After::kFix) return;
     const Doc* f = docs_.front_doc();
     if (f && f->id == doc && f->ed.revision() == revision) fix_all();
+}
+
+// What MATLAB says of a file, as its messages are on show, passed on to
+// blit's own checks. Where a language server checks the file that is what the
+// server says, and what the checker does only when it was asked: a look begun
+// before the server had the file may end after it.
+void MatlabCodeFeature::say(const Doc& d) {
+    MatlabSays says;
+    const bool server = served(d);
+    if (server) {
+        const Lsp& lsp = code_.language_servers();
+        const Doc* front = docs_.front_doc();
+        if (!front || front->id != d.id || !lsp.diagnosed()) return;  // (not known yet: said once it is)
+        for (const Diagnostic& s : lsp.diagnostics()) says.emplace_back(static_cast<u32>(d.ed.buf.line_of(s.start)) + 1, s.code);
+    }
+    if (const auto it = looks_.find(d.id); it != looks_.end() && it->second.looked && it->second.revision == d.ed.revision() && (!server || it->second.problems))
+        for (const MlFinding& f : it->second.found) says.emplace_back(static_cast<u32>(f.line) + 1, f.id);
+    checks_.said(d, std::move(says));
 }
 
 // Its messages in the Problems tab, in place of its last ones, the fixes
@@ -307,9 +321,7 @@ void MatlabCodeFeature::marks(FrameDesc& fd) {
     }
     if (const Lsp& lsp = code_.language_servers(); matlab_doc(front) && served(*front) && (server_said_ != lsp.diagnostics_generation() || server_doc_ != front->id || server_revision_ != front->ed.revision()) && lsp.diagnosed()) {
         server_said_ = lsp.diagnostics_generation(), server_doc_ = front->id, server_revision_ = front->ed.revision();
-        MatlabSays says;
-        for (const Diagnostic& s : lsp.diagnostics()) says.emplace_back(static_cast<u32>(front->ed.buf.line_of(s.start)) + 1, s.code);
-        checks_.said(*front, std::move(says));
+        say(*front);
     }
     if (looks_.empty()) return;
     std::erase_if(looks_, [&](auto& l) {

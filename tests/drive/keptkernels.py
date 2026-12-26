@@ -410,12 +410,14 @@ def test_what_each_cell_cost(t):
         got = plain(b.last("open:%s;frame;command:Run all the cells;nbwait;frame;nbdump" % n))
         t.check("run again: another time, the one before beside it", "TIME (was TIME)" in got, True)
         before = re.search(r"2:6,.*?,([0-9.]+),([0-9.]+) 3:", b.last("command:Show each cell's time and memory;tablewait;frame;tabledump"))
-        t.check("in the table too", bool(before) and float(before.group(1)) < 0.4 <= float(before.group(2)), True)
+        # (A cell is timed from when its beginning is heard of, which on a busy
+        # machine is a few ms late: one that sleeps 0.4 s may take 0.394 s.)
+        t.check("in the table too", bool(before) and float(before.group(1)) < 0.3 <= float(before.group(2)), True)
         out = [plain(l) for l in b("open:%s;frame;kernelslooked;command:Run all the cells;noterunwait;frame;noterundump:marks" % p)]
         t.check("a note's: on its blocks", ([bool(re.search(r"TIME", l)) for l in out[-4:]], "SIZE kept" in out[-3]), ([True] * 4, True))
         got = b.last(table)
         shell = re.search(r" 4:\d+,sleep 0.4.*?,([0-9.]+)", got)
-        t.check("and its table, the shell's time its own", ("4 rows 9 cols" in got, bool(shell) and 0.4 <= float(shell.group(1)) < 5), (True, True))
+        t.check("and its table, the shell's time its own", ("4 rows 9 cols" in got, bool(shell) and 0.3 <= float(shell.group(1)) < 5), (True, True))
         got = b.last("lua:blit.opt.notebook.show_costs = false;frame;open:%s;frame;nbdump" % n)
         t.check("notebook.show_costs off: not beside the code", "ms" in got, False)
         b.close()
