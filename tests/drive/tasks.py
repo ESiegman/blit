@@ -407,6 +407,11 @@ def test_the_notification(t):
     t.check("build.notify off: nothing", heard(stubs, "blur;buildrun:Fine;buildwait", init=quiet), "nothing")
     if not t.mac:
         t.check("no gdbus: notify-send", heard(t.path("stub2"), "blur;buildrun:Fine;buildwait"), "--app-name=blit|--icon=blit|--|Fine|Done in T|/")
+        # gdbus there, and failing (no session bus, or nothing on it that shows them): notify-send too.
+        os.makedirs(t.path("stub3"))
+        t.write("stub3/gdbus", "#!/bin/sh\nexit 1\n", 0o755)
+        stub(t.path("stub3/notify-send"), said)
+        t.check("gdbus failing: notify-send", heard(t.path("stub3"), "blur;buildrun:Fine;buildwait"), "--app-name=blit|--icon=blit|--|Fine|Done in T|/")
     # None of them installed: said in the window, once, naming the one it would
     # use and this machine.
     tool = "osascript" if t.mac else "notify-send"

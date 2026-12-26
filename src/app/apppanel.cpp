@@ -1621,7 +1621,7 @@ void App::panel_narrow(const std::vector<std::string>& files, bool on) {
         auto keep = std::make_shared<std::vector<std::string>>(files);
         s.tree.set_only([keep](const std::string& path, bool dir) {
             for (const std::string& f : *keep)
-                if (f == path || (dir && f.starts_with(path + "/"))) return true;
+                if (f == path || (dir && path_within(f, path))) return true;
             return false;
         });
         s.open_down = files;
