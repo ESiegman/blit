@@ -241,11 +241,13 @@ def test_a_workspace(t):
 
 def test_the_borrow_error_as_it_is_written(t):
     # rust-analyzer, with nothing in init.lua: the borrow checker's error.
+    # (`cargo check` finds it, and rust-analyzer sends that by itself; then it
+    # has blit ask for what it finds itself, which does not have it.)
     real(t, "rust-analyzer")
     t.init(INIT)
     P = crate(t, BORROW)
-    out = lines(t, "lspwait:indexed;problemswait:cannot borrow;problemsdump;lspdump", P + "/src/main.rs")
-    t.check("the error, in the Problems tab", any("E 4 cannot borrow `v` as mutable" in l for l in out), True)
+    out = lines(t, "lspwait:indexed;problemswait:cannot borrow;lspwait:indexed;problemsdump;lspdump", P + "/src/main.rs")
+    t.check("the error, in the Problems tab, and it stays there", any("E 4 cannot borrow `v` as mutable" in l for l in out), True)
     t.check("its server, the crate's", last(out).split(" | ")[0], "rust-analyzer app 1")
     out = lines(t, "lspwait:indexed;problemswait:cannot borrow;vim:4G;key:End;key:Return;text:v.is_emp;key:ctrl+space;compwait:is_empty;compdump", P + "/src/main.rs")
     t.check("a Vec's methods completed", last(out).startswith("is_empty()"), True)

@@ -5257,6 +5257,33 @@ void lsp_many_test() {
         return false;
     }(), "many: asked for again after an edit");
     lsp2.close_doc(1);
+
+    // A server that answers with what it finds, and sends what a build found
+    // by itself (rust-analyzer, `cargo check`): both stay, whichever comes
+    // last. Its first answer is that it gave up: it is asked again.
+    LspServer checks = cpp;
+    checks.command = {BLIT_FAKE_LSP, "--checks"};
+    write(top + "/e.cpp", "int ERROR = 1;\nint BUILD = 2;\n");
+    Editor e;
+    Lsp lsp3;
+    check(e.open((top + "/e.cpp").c_str(), &err) && lsp3.open(1, e, top + "/e.cpp", "cpp", {checks}), "many: a server that also builds");
+    lsp3.follow(1);
+    const auto said = [&](const char* first, const char* second) {
+        const auto e3 = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        while (std::chrono::steady_clock::now() < e3) {
+            lsp3.poll();
+            const std::vector<Diagnostic>* const ds = lsp3.diagnostics_of(1);
+            const auto has = [&](const char* m) { return ds && std::ranges::any_of(*ds, [&](const Diagnostic& x) { return x.message.starts_with(m); }); };
+            if (has(first)) return has(second);
+            lsp3.wait(10);
+        }
+        return false;
+    };
+    check(said("found ERROR", "found BUILD"), "many: what a build found stays beside its answer");
+    e.move_to(0, false);
+    e.insert("WARN ");
+    check(said("found WARN", "found BUILD"), "many: and after an edit, until it builds again");
+    lsp3.close_doc(1);
     std::system(("rm -rf '" + top + "'").c_str());
 }
 

@@ -82,6 +82,7 @@ struct Diagnostic {
     std::string raw;  // as the server sent it (JSON): handed back when its fixes are asked for
     std::vector<DiagRelated> related;
     u32 from = 0;  // (the server that said it: a file's servers each send theirs)
+    bool asked = false;  // (in its answer when asked for them, not sent by itself)
     // The protocol's tags: the code is not needed (an unused import or
     // variable: drawn faded, not underlined, when it is a hint), or it uses
     // what is deprecated (struck through). And where the rule is explained

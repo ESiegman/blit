@@ -3,12 +3,14 @@
 fake-matlab-session.py's checkcode says: a few of its messages found by
 patterns, printed as `mlint FILE -id -severity -fix` prints them, on stderr
 as it does. FAKE_MLINT_LOG: the files it was given, a line each, with how
-many bytes they had.
+many bytes they had. FAKE_MLINT_HOLD: it says nothing until there is a file of
+that name.
 """
 
 import os
 import re
 import sys
+import time
 
 
 def code_of(line):
@@ -69,6 +71,8 @@ if __name__ == "__main__":
     if os.environ.get("FAKE_MLINT_LOG"):
         with open(os.environ["FAKE_MLINT_LOG"], "a") as f:
             f.write("%s %d %s\n" % (file, len(text), " ".join(sys.argv[2:])))
+    while os.environ.get("FAKE_MLINT_HOLD") and not os.path.exists(os.environ["FAKE_MLINT_HOLD"]):
+        time.sleep(0.01)
     if os.environ.get("FAKE_MLINT_FAILS"):
         sys.exit(sys.stderr.write(os.environ["FAKE_MLINT_FAILS"] + "\n") and 1)
     sys.stderr.write(check(text))

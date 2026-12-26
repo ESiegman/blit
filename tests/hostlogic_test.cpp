@@ -316,7 +316,9 @@ struct Fake : CallLink {
         else ++s->asked, *told = s->answer(call - 2, body.substr(at));
         const double us = s->byte_us * static_cast<double>(body.size() + told->size());
         l.unlock();
-        if (us > 0) std::this_thread::sleep_for(std::chrono::microseconds(static_cast<i64>(us)));
+        // (Watched, not slept: a busy Mac makes 5 ms of a sleep of 0.1 ms,
+        // each time, and a link that slow is over the calls' limit by itself.)
+        for (const u64 from = now_ns(); static_cast<double>(now_ns() - from) < us * 1000;) {}
         return true;
     }
     bool opened_again() override {

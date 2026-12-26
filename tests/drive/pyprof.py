@@ -194,6 +194,21 @@ def test_what_its_threads_wait_for(t):
         t.check(name + ": the program had its arguments and ran to its end", any("could not" in l or "failed" in l for l in got), False)
 
 
+def test_threads_that_soon_end(t):
+    # Each is over before the sampler has looked at it twice, and the next is
+    # given its ident: every one is there all the same, with what it ran.
+    setup(t)
+    t.write("work/brief.py", "import threading\ndef brief():\n    for i in range(20000): pass\nfor i in range(3):\n"
+            "    x = threading.Thread(target=brief, name='brief-%d' % i)\n    x.start()\n    x.join()\n")
+    for name, exe, free in pythons(t):
+        python(t, exe)
+        record(t, "waiting", "profnote", program="work/brief.py")
+        text = report(t)
+        has(t, name + ": how many there were", text, r"with 4 threads\.")
+        ran = re.findall(r"\| (brief-\d) \| [1-9][0-9.]* [m\u00b5]s", text)
+        t.check(name + ": each by its name, and that it ran", sorted(ran), ["brief-0", "brief-1", "brief-2"])
+
+
 def test_what_it_keeps(t):
     w = setup(t)
     t.write("work/app.py", APP)
