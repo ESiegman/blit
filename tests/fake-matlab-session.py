@@ -848,7 +848,7 @@ class Matlab:
             if a and to_str(a[0]) in ("off", "on"):
                 return None
             msg = self.format(a[1:]) if len(a) > 1 and re.match(r"^\w+:\w+", to_str(a[0])) else self.format(a)
-            out("Warning: %s\n" % msg)
+            out("[\bWarning: %s]\b \n" % msg)  # (as the real one marks what it colours)
             if "warning" in self.stop:
                 out("> In %s (line %d)\n" % (self.frame().name, self.frame().line))
                 self.stopped()

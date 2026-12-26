@@ -8,11 +8,12 @@
 //
 //   L 4 (C 7-9): NOPRT: ML1: Add a semicolon ... (CAN FIX)
 //   ----FIX MESSAGE<NOPRT>  <Add a semicolon>
-//   ----CHANGE MESSAGE L 4 (C 14);  L 4 (C 14):  <;>
+//   ----CHANGE MESSAGE L 4 (C 14);  L 4 (C 13):  <;>
 //
-// Lines and columns count from 1, columns in MATLAB's characters (UTF-16),
-// a range's end being its last. A change from a place to the same place puts
-// its text after that character.
+// Lines and columns count from 1, columns in MATLAB's characters (UTF-16;
+// checkcode, given a text, counts one outside the BMP once), a range's end
+// being its last. A change from a place to the one before it, as here,
+// puts its text after the first of them.
 //
 // All of it is pure: text in, findings and changes out.
 #include <span>
@@ -35,7 +36,9 @@ struct MlFinding {
 };
 
 // What the checker printed about `text`, in the order of the text.
-std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view text);
+// `points`: it is checkcode's (matlab_check_statement), whose columns count
+// a character outside the BMP once.
+std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view text, bool points = false);
 
 // The fixes of several findings as one set of changes, in the order of the
 // text: those of message `id`, or of all ("") . One that overlaps a fix

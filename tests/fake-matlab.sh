@@ -23,7 +23,7 @@
 # "blit_figures start; " before the statement: NAME.live.png, if there is
 # one, is drawn into the Plots tab while the program runs, which then waits
 # for a file NAME.go. A start timed (-timing, blit_start('report')): start.json
-# and start.timing of $FAKE_MATLAB_START_DIR are what it found and printed.
+# and start.timing of $FAKE_MATLAB_START_DIR are what it found and its steps.
 statement=
 timing=
 while [ $# -gt 0 ]; do
@@ -55,7 +55,11 @@ esac
 if [ "$statement" = "blit_start('report')" ]; then
     # (Its first folder's startup.m is the one MATLAB runs: blit's.)
     grep -q "blit_start('startup')" startup.m || exit 1
-    [ -n "$timing" ] && cat "$FAKE_MATLAB_START_DIR/start.timing"
+    # (R2026b's: its steps in a file of the home folder.)
+    if [ -n "$timing" ]; then
+        cp "$FAKE_MATLAB_START_DIR/start.timing" "$HOME/timing_log.$$"
+        echo "Opening timing log $HOME/timing_log.$$ .."
+    fi
     cp "$FAKE_MATLAB_START_DIR/start.json" "$BLIT_START_OUT"
     exit 0
 fi

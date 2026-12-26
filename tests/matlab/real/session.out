@@ -1,0 +1,48 @@
+Bq2
+Eq2 0
+>> Bq3
+
+ans =
+
+     7
+
+Eq3 0
+>> Bq4
+[Warning: careful with 2] 
+[> In inner (line 2)] 
+Eq4 0
+>> Bq5
+[Warning: careful with 9] 
+[> In inner (line 2)] 
+Pq5 3 inner|@P@/my code/inner.m
+Xq5
+Error using inner (line 3)
+Too big: 9
+Eq5 1
+>> Bq6
+Xq6
+Unrecognized function or variable 'undefinedname'.
+Eq6 1
+>> Bq7
+Pq7 2 @P@/my code/broken.m|@P@/my code/broken.m
+Xq7
+Error: File: @P@/my
+code/broken.m Line: 2 Column: 8
+Unexpected '2' in parentheses. When creating a matrix, use square brackets [].
+Eq7 1
+>> Bq8
+Pq8 2 @P@/my code/a_file_with_quite_a_long_name_that_does_not_parse.m|@P@/my code/a_file_with_quite_a_long_name_that_does_not_parse.m
+Xq8
+Error: File: @P@/my
+code/a_file_with_quite_a_long_name_that_does_not_parse.m Line: 2 Column: 8
+Unexpected '2' in parentheses. When creating a matrix, use square brackets [].
+Eq8 1
+>> Bq9
+at  5%50%
+Eq9 0
+>> Bq10
+Xq10
+Error: Unexpected '2' in parentheses. When creating a matrix, use square
+brackets [].
+Eq10 1
+>> 

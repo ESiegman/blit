@@ -20,6 +20,13 @@ at its top, has MATLAB's tasks in the Build tab, each run with `matlab
 | Run the file | the file in front, in its own folder: `matlab -batch 'NAME; blit_figures'` (`blit_figures` only where it is: not on another machine) |
 | Test | `runtests` over the folder and those in it, failing if any test does (with a `tests` or `test` folder, or a `buildfile.m`) |
 
+The [Tests tab](build-and-test.md#tests) lists each test of the files
+`runtests` takes (`test*.m`, `*Test.m`, `*_test.m`), by the names MATLAB
+gives them: a class's test methods, a file's test functions, and a script's
+`%%` sections (`%% Is it 3?` is `test_a.IsIt3_`), or the script where it has
+none. A test with parameters is one line in the tab, failed if it failed
+with any of its values.
+
 A run configuration can run MATLAB too: `matlab` in place of `program`, a
 statement for `-batch`, run with the MATLAB blit finds (as its language
 server's, above) and ending with `blit_figures`, so that the figures it
@@ -300,7 +307,9 @@ are shown, never in the command window's:
   every write outside a folder of blit's own (Landlock on Linux,
   `sandbox-exec` on a Mac), whatever the code or a program it starts
   does. MATLAB's own settings folders (`~/.MathWorks` and the like) are
-  left open to it, since it does not start without them. Where the system
+  left open to it, since it does not start without them, and on a Mac the
+  files of its own drawing program in the temporary folder, since no plot
+  is drawn without those. Where the system
   cannot do this (a Linux kernel before 5.13), the code is not run, and
   blit says so.
 - **The network and devices** are not closed to it. Code that sends a
@@ -477,9 +486,10 @@ plain-text live scripts: its code as written, `%%` between sections,
 `%[text] # Title`, `%[text] ` lines with Markdown's `**bold**`, `*italic*`,
 `` `code` ``, `[links](https://…)`, lists and `$equations$`. Its sections run
 as any script's do, and saving writes the `.mlx` again. What the text has no
-words for (a picture, a slider or a drop-down on a line of code, a table) is a
+words for (a picture, a slider or a drop-down on a line of code) is a
 mark that stands for it, `![image](blit:3)`: move it, or delete it with what
-it stands for.
+it stands for. A table is a line a row, `%[text] | a | b |`, between two lines
+`%[text:table]` (one whose cells hold several paragraphs or a list is a mark).
 
 Saving changes only what was edited. A paragraph left alone keeps the bytes
 it had, with all of its formatting; everything else in the file (its styles,

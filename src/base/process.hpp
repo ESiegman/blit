@@ -100,7 +100,8 @@ i64 process_now_ms();
 // is empty), its stdout (and its stderr if spec.err is kOut) into *out, its
 // stderr into *err if spec.err is kPipe. Its exit status, kProcessFailed,
 // or kProcessKilled if it was still running after `ms` (0: no limit), or
-// was stopped: what it started is then ended with it.
+// was stopped: what it started is then ended with it. A program it leaves
+// running as it ends is left so, and not waited for.
 int process_run(ProcessSpec spec, std::string* out, int ms = 10000, std::stop_token stop = {}, std::string_view input = {}, std::string* err = nullptr);
 
 // A program started apart: a session of its own, stdin, stdout and stderr

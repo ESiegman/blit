@@ -44,7 +44,7 @@ std::string_view trimmed(std::string_view s) {
 // The text's lines, and a place in it from the checker's line and column.
 class Lines {
 public:
-    explicit Lines(std::string_view text) : text_(text) {
+    Lines(std::string_view text, bool points) : text_(text), points_(points) {
         at_.push_back(0);
         for (size_t i = 0; i < text.size(); ++i)
             if (text[i] == '\n') at_.push_back(i + 1);
@@ -56,12 +56,12 @@ public:
         if (b > a && text_[b - 1] == '\r') --b;
         return {a, b};
     }
-    // The byte `units` UTF-16 units into a line (its end, if it has fewer).
+    // The byte `units` UTF-16 units (or characters) into a line (its end, if it has fewer).
     u64 at(u64 n, u64 units) const {
         auto [i, end] = line(n);
         while (units > 0 && i < end) {
             const u8 c = static_cast<u8>(text_[i]);
-            const u64 bytes = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, takes = bytes == 4 ? 2 : 1;
+            const u64 bytes = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, takes = bytes == 4 && !points_ ? 2 : 1;
             i = std::min(end, i + bytes);
             units -= std::min(units, takes);
         }
@@ -71,6 +71,7 @@ public:
 
 private:
     std::string_view text_;
+    bool points_;
     std::vector<u64> at_;
 };
 
@@ -81,8 +82,8 @@ bool overlap(const TextChange& a, const TextChange& b) {
 
 }  // namespace
 
-std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view text) {
-    const Lines lines(text);
+std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view text, bool points) {
+    const Lines lines(text, points);
     std::vector<MlFinding> out;
     std::vector<std::string_view> rows;
     for (size_t at = 0; at < said.size();) {
@@ -100,7 +101,7 @@ std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view
             const size_t gt = r.s.find('>');
             if (!open || gt == std::string_view::npos) continue;
             const std::string_view t = trimmed(r.s.substr(gt + 1));
-            if (t.size() >= 2 && t.front() == '<' && t.back() == '>') out.back().fix = t.substr(1, t.size() - 2);
+            if (t.size() >= 2 && t.front() == '<' && t.back() == '>') out.back().fix = t.substr(1, t.size() - 2 - (t[t.size() - 2] == '.'));  // (a title: without its full stop)
             continue;
         }
         if (r.word("----CHANGE MESSAGE")) {
@@ -119,7 +120,7 @@ std::vector<MlFinding> matlab_check_read(std::string_view said, std::string_view
                 continue;
             }
             TextChange c;
-            if (line == l1 && c0 == c1 && !with.empty()) c.at = c.to = lines.at(line - 1, c0);
+            if (line == l1 && c1 < c0) c.at = c.to = lines.at(line - 1, c0);
             else c.at = lines.at(line - 1, c0 ? c0 - 1 : 0), c.to = std::max(c.at, lines.at(l1 - 1, c1));
             c.with = std::move(with);
             out.back().changes.push_back(std::move(c));
@@ -181,7 +182,7 @@ std::vector<TextChange> matlab_fixes(std::span<const MlFinding> found, std::stri
 }
 
 TextChange matlab_suppress(std::string_view text, u64 line, std::string_view id, bool whole_file) {
-    const Lines lines(text);
+    const Lines lines(text, false);
     const auto [a, b] = lines.line(line);
     const std::string_view l = text.substr(a, b - a);
     const std::string name = (whole_file ? "*" : "") + std::string(id);

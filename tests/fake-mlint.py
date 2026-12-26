@@ -45,7 +45,7 @@ def check(text):
         if m and not held(line, whole, "NOPRT"):
             at = code.index("=") + 1
             says.append((n, "L %d (C %d): NOPRT: ML1: Terminate statement with semicolon to suppress output (in functions). (CAN FIX)" % (n, at),
-                         ["----FIX MESSAGE<NOPRT>  <Add a semicolon>", "----CHANGE MESSAGE L %d (C %d);  L %d (C %d):  <;>" % (n, len(code), n, len(code))]))
+                         ["----FIX MESSAGE<NOPRTf>  <Add a semicolon.>", "----CHANGE MESSAGE L %d (C %d);  L %d (C %d):   <;>" % (n, len(code), n, len(code) - 1)]))
         m = re.match(r"\s*if (.*) \| (.*)$", code)
         if m and not held(line, whole, "OR2"):
             a, b = m.start(1) + 1, len(code)

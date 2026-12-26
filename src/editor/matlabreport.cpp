@@ -307,6 +307,18 @@ bool matlab_start_read(std::string_view text, MatlabStart* out) {
     return true;
 }
 
+std::string matlab_timing_log(std::string_view said) {
+    constexpr std::string_view kSays = "Opening timing log ", kName = "/timing_log.";
+    const size_t at = said.find(kSays);
+    if (at == std::string_view::npos) return {};
+    std::string_view path = str_trim(said.substr(at + kSays.size(), said.find('\n', at) - at - kSays.size()), " \t\r");
+    if (path.ends_with(" ..")) path.remove_suffix(3);
+    // (It is read and taken away: that file alone, named by a process's number.)
+    const size_t name = path.rfind('/');
+    if (!path.starts_with('/') || !path.substr(name).starts_with(kName) || path.size() == name + kName.size() || path.find_first_not_of("0123456789", name + kName.size()) != std::string_view::npos) return {};
+    return std::string(path);
+}
+
 std::vector<MatlabStart::Step> matlab_timing(std::string_view said) {
     // MATLAB Startup Performance Metrics (In Seconds)
     //     total     item     gap     description

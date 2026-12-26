@@ -308,21 +308,46 @@ t && /^[ 	]*(async[ 	]+)?def[ 	]/ { s = $0; sub(/^[ 	]*(async[ 	]+)?def[ 	]+/, "
          R"c(case "$(cocotb-config --version 2>/dev/null)" in 1.*) make WAVES=1 COCOTB_RESULTS_FILE={junit} TESTCASE="$(printf %s {tests:,} | sed -E 's/[^,]*\.//g')" ;; *) r={junit}; rm -f "$r"; n=0; f=; for t in {tests}; do n=$((n+1)); make WAVES=1 COCOTB_RESULTS_FILE="$r.$n" COCOTB_TEST_FILTER="^$t\$" || f=1; cat "$r.$n" >> "$r" 2>/dev/null; rm -f "$r.$n"; done; [ -z "$f" ] ;; esac)c",
          "",
          ""},
-        // (MATLAB's: runtests' test files (test*.m, *Test.m, *_test.m), each
-        // script one test, a function-based file's test functions and a test
-        // class's Test methods each one, "file.test" as its JUnit report
-        // names them; run by matlab -batch with the folder above on the path
+        // (MATLAB's: runtests' test files (test*.m, *Test.m, *_test.m), a
+        // script's sections (or the script, with none), named by their titles
+        // as MATLAB makes names of them, a function-based file's test
+        // functions and a test class's Test methods each one, "file.test" as
+        // its JUnit report names them (and with a test's parameters after it); run by matlab -batch with the folder above on the path
         // (tests/ beside the code), none run said as a failure.)
         {"MATLAB",
          {"test*.m", "*Test.m", "*_test.m"},
          "",
-         R"(for f in *.m; do case "$f" in test*.m|*Test.m|*_test.m) [ -f "$f" ] ;; *) false ;; esac || continue; n=${f%.m}; awk -v n="$n" '
+         R"(for f in *.m; do case "$f" in test*.m|*Test.m|*_test.m) [ -f "$f" ] ;; *) false ;; esac || continue; n=${f%.m}; LC_ALL=C awk -v n="$n" '
 function nm(l) { sub(/^[ 	]*function[ 	]+/, "", l); if (index(l, "=")) l = substr(l, index(l, "=") + 1); sub(/^[ 	]+/, "", l); sub(/[ 	(;%].*$/, "", l); return l }
-/^[ 	]*(%.*)?$/ { next }
-kind == "" { kind = $1 == "classdef" ? "c" : $1 == "function" ? "f" : "s"; if (kind == "s") { print n; exit } }
-kind == "c" && $1 ~ /^methods/ { t = $0 ~ /Test/ && $0 !~ /Setup|Teardown|Parameter/; next }
+function title(t,    r, i, c, up) {
+  sub(/^[ 	]*%%[ 	]*/, "", t); sub(/[ 	\r]+$/, "", t); gsub(/[\200-\277]/, "", t)
+  for (i = 1; i <= length(t); ++i) { c = substr(t, i, 1); if (c == " " || c == "\t") { up = 1; continue } r = r (up ? toupper(c) : c); up = 0 }
+  gsub(/[^A-Za-z0-9_]/, "_", r)
+  if (r ~ /^(break|case|catch|classdef|continue|else|elseif|end|for|function|global|if|otherwise|parfor|persistent|return|spmd|switch|try|while)$/) return "test" toupper(substr(r, 1, 1)) substr(r, 2)
+  return r == "" || r ~ /^[A-Za-z]/ ? r : "test" r
+}
+function own(t,    k) { if (t in used) { for (k = 1; (t "_" k) in used; ++k) {} t = t "_" k } used[t] = 1; return t }
+/^[ 	]*%[{][ 	\r]*$/ { ++block }
+/^[ 	]*%[}][ 	\r]*$/ && block { --block; next }
+block { next }
+/^[ 	]*%%([ 	\r]|$)/ && !inside && !past { sect[++count] = title($0) }
+/^[ 	\r]*(%.*)?$/ { next }
+kind == "" { kind = $1 == "classdef" ? "c" : $1 == "function" ? "f" : "s" }
+kind == "c" && $1 ~ /^methods/ { t = $0 ~ /[(,][ 	]*Test[ 	]*(=[ 	]*true[ 	]*)?[,)]/; next }
 kind == "c" && t && $1 == "function" { print n "." nm($0) }
 kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|test$/) print n "." g }
+kind == "s" && $1 == "function" { past = 1 }
+kind == "s" && !past {
+  code = $0; sub(/%.*$/, "", code); last = "[ \t,;]end[ \t\r,;]*$"
+  if ($0 ~ /^[ 	]*(if|for|parfor|while|switch|try|spmd)([^A-Za-z0-9_]|$)/) { if ($0 !~ last && code !~ last) ++inside }
+  else if (inside && $0 ~ /^[ 	]*end([^A-Za-z0-9_]|$)/) --inside
+}
+END {
+  if (kind == "c" || kind == "f") exit
+  if (!count) print n
+  for (k = 1; k <= count; ++k) if (sect[k] != "") sect[k] = own(sect[k])
+  for (k = 1; k <= count; ++k) print n "." (sect[k] != "" ? sect[k] : own("test"))
+}
 ' "$f"; done)",
          R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); {coverage}res = r.run(s); if isempty(res), disp('No tests ran'), end, exit(isempty(res) || any([res.Failed]))")m",
          R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); n = strrep(regexprep({s.Name}, '\(.*', ''), '/', '.'); t = strsplit({tests:,}, ','); s = s(ismember(n, t) | ismember(regexprep(n, '\..*', ''), t)); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); {coverage}res = r.run(s); exit(isempty(res) || any([res.Failed]))")m",
@@ -730,7 +755,11 @@ bool outcome_is(const TestOutcome& o, const TestCase& t) { return outcome_fit(o,
 size_t outcome_fit(const TestOutcome& o, const TestCase& t) {
     if (t.runner == TestCase::kCTest) return o.name == t.id;
     // (VUnit's "lib.tb.test" is classname "lib.tb", name "test"; SVUnit's "counter_ut.test" the same.)
-    if (t.runner == TestCase::kHdl) return o.name == t.id || (!o.classname.empty() && o.classname + "." + o.name == t.id);
+    // (And matlab.unittest's of a test with parameters: "area(side=1)", each of its values one.)
+    if (t.runner == TestCase::kHdl) {
+        if (o.name == t.id) return 1;
+        return !o.classname.empty() && (o.classname + "." + o.name == t.id || o.classname + "." + o.name.substr(0, o.name.find('(')) == t.id);
+    }
     if (t.runner == TestCase::kFormal || t.runner == TestCase::kSuite) return false;  // (kSuite's report is read apart: jstests.hpp)
     // A program's own: by its suite and name, or by its name (a section's
     // after it: Catch2's "name/section").
