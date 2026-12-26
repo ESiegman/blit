@@ -618,6 +618,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
+    cmd("C,", "inspector's tabs\xE2\x80\xA6", "Show a tab of the binary inspector\xE2\x80\xA6");
     cmd("CK", "checksums\xE2\x80\xA6", "Work out checksums\xE2\x80\xA6");
     cmd("CN", "look inside\xE2\x80\xA6", "Look inside the file\xE2\x80\xA6");
     cmd("CQ", "browse files inside\xE2\x80\xA6", "Browse the files inside an image\xE2\x80\xA6");
