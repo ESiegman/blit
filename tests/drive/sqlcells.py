@@ -125,7 +125,7 @@ def tools(t):
     env = noterun.jupyter(t)
     fake = swapped(noterun.FAKE, "\ndef start_new_kernel", R + "\n\ndef start_new_kernel")
     fake = swapped(fake, "self.session = ", "self.bound = set()\n        self.session = ")
-    fake = swapped(fake, "eval(value, {}, self.names)", 'eval(value, {"frame": frame}, self.names)')
+    fake = swapped(fake, 'eval(value, {"readline"', 'eval(value, {"frame": frame, "readline"')
     fake = swapped(fake, '            if not m["content"].get("store_history"):',
                    '            if ".blit_data" in code:\n                tell("stream", {"name": "stdout", "text": blit_data(self, code)})\n            elif not m["content"].get("store_history"):')
     t.write("fake/jupyter_client/__init__.py", fake)

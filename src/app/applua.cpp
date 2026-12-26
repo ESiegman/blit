@@ -24,6 +24,7 @@
 //
 // The functions scripts call are in src/editor/luaapi.cpp. Messages (as
 // blit.notify and blit itself send them) can be muted by kind.
+#include "appcellinput.hpp"
 #include "appcolour.hpp"
 #include "appnotetable.hpp"
 #include "appleader.hpp"
@@ -2047,6 +2048,7 @@ void App::typed_text(const char* text) {
     if (find_open_ && find_typed(text)) return;
     if (colours().text(text)) return;  // the colour picker (appcolour.cpp)
     if (note_tables().text(text)) return;  // a cell of the notes' table (appnotetable.cpp)
+    if (cell_inputs().text(text)) return;  // the line a cell asks for (appcellinput.cpp)
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader().text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;

@@ -538,6 +538,11 @@ void Kernel::Link::heard(std::string_view line) {
     } else if (type == "dap") {
         e.kind = Event::kDap;
         json::dump(e.text, v["msg"]);
+    } else if (type == "input") {
+        e.kind = v["over"].boolean() ? Event::kAsksNoMore : Event::kAsks;
+        e.count = v["n"].integer();
+        e.flag = v["password"].boolean();
+        e.text = std::string(v["prompt"].str());
     } else if (type == "done") {
         (void)answered(wire);
         e.kind = Event::kDone;
@@ -991,6 +996,12 @@ void Kernel::picture_part(u64 id, u64 of, int y0, int y1, int x0, int x1, int st
     link_->send(b, wire);
 }
 
+void Kernel::answer(i64 n, std::string_view text, bool end) {
+    if (!link_ || link_->talk) return;
+    // (No number of its own: its keeper holds no record of it, so a password is kept nowhere.)
+    link_->send("{\"op\":\"input\",\"n\":" + std::to_string(n) + (end ? std::string(",\"end\":true") : ",\"text\":" + json::quoted(text)) + "}\n");
+}
+
 void Kernel::interrupt() {
     if (!link_ || link_->ended) return;
     const i64 helper = link_->helper_pid;
@@ -1162,7 +1173,7 @@ const char kHelper[] = R"PY(# blit's notebook kernel: runs a notebook's cells fo
 # in IPython's shell when it can be imported, else in plain Python. blit
 # and it talk in JSON lines over its standard input and output (the
 # program's own output and errors are caught on their way there).
-import ast, base64, builtins, hashlib, json, linecache, os, shutil, signal, socket, sys, tempfile, threading, time, traceback
+import ast, base64, builtins, getpass, hashlib, json, linecache, os, queue, shutil, signal, socket, sys, tempfile, threading, time, traceback
 
 out_lock = threading.Lock()
 proto = os.fdopen(os.dup(1), "wb", buffering=0)  # (blit's, kept before the program's output is caught)
@@ -1457,6 +1468,34 @@ def jupyter_bridge(target):
         send({"type": "dap", "msg": m.get("content", {})})
         return True
 
+    # What the code running asks to be typed (input(), getpass): its number,
+    # and the request it is of. blit's answer goes back on the same channel.
+    asks = {"n": 0, "open": False, "mid": "", "cell": 0}
+    asks_lock = threading.Lock()
+
+    def stdin_said(m):
+        if m is None or (m.get("msg_type") or m.get("header", {}).get("msg_type")) != "input_request":
+            return False
+        with asks_lock:
+            its = asks["mid"]
+        if its and m.get("parent_header", {}).get("msg_id") == its:
+            c = m.get("content", {})
+            asks["n"] += 1
+            asks["open"] = True
+            send({"type": "input", "id": asks["cell"], "n": asks["n"], "prompt": str(c.get("prompt", "")), "password": bool(c.get("password"))})
+        return True
+
+    def stdin_over():
+        if asks["open"]:
+            asks["open"] = False
+            send({"type": "input", "id": asks["cell"], "n": asks["n"], "over": True})
+
+    def stdin_answer(msg):
+        if not asks["open"] or msg.get("n") != asks["n"]:
+            return
+        stdin_over()
+        k.request("input_reply", {"value": "\x04" if msg.get("end") else msg.get("text", ""), "status": "ok"}, "stdin")  # (Ctrl+D, as ipykernel takes it)
+
     class Server:
         """A kernel started on a Jupyter server, talked to over its websocket."""
         def __init__(self, url, name):
@@ -1494,7 +1533,7 @@ def jupyter_bridge(target):
                         offs = struct.unpack("!%dI" % n, data[4:4 + 4 * n])
                         data = data[offs[0]:offs[1] if n > 1 else len(data)]
                     m = json.loads(data)
-                    if not debug_said(m):
+                    if not debug_said(m) and not stdin_said(m):
                         (self.iopub if m.get("channel") == "iopub" else self.shell).put(m)
             except Exception:
                 self.iopub.put(None)
@@ -1526,7 +1565,8 @@ def jupyter_bridge(target):
             if pid:  # (its own session, as jupyter_client starts it: its group ended after the helper)
                 after_me("import signal\ntry:\n    os.killpg(int(sys.argv[1]), signal.SIGKILL)\nexcept Exception:\n    try:\n        os.kill(int(sys.argv[1]), signal.SIGKILL)\n    except Exception:\n        pass\n", pid)
             self.iopub, self.shell = queue.Queue(), queue.Queue()
-            for get, into in ((self.kc.get_iopub_msg, self.iopub), (self.kc.get_shell_msg, self.shell), (getattr(self.kc, "get_control_msg", None), self.shell)):
+            for get, into in ((self.kc.get_iopub_msg, self.iopub), (self.kc.get_shell_msg, self.shell), (getattr(self.kc, "get_control_msg", None), self.shell),
+                              (self.kc.get_stdin_msg, self.shell)):
                 if get:
                     threading.Thread(target=self.pump, args=(get, into), daemon=True).start()
 
@@ -1535,7 +1575,7 @@ def jupyter_bridge(target):
             while True:
                 try:
                     m = get(timeout=2)
-                    if not debug_said(m):
+                    if not debug_said(m) and not stdin_said(m):
                         into.put(m)
                     continue
                 except queue.Empty:
@@ -1551,7 +1591,7 @@ def jupyter_bridge(target):
 
         def request(self, kind, content, channel="shell"):
             msg = self.kc.session.msg(kind, content)
-            (self.kc.control_channel if channel == "control" else self.kc.shell_channel).send(msg)
+            (self.kc.control_channel if channel == "control" else self.kc.stdin_channel if channel == "stdin" else self.kc.shell_channel).send(msg)
             return msg["header"]["msg_id"]
 
         def interrupt(self):
@@ -1626,6 +1666,8 @@ def jupyter_bridge(target):
                     threading.Thread(target=interrupt, daemon=True).start()
             elif msg.get("op") == "dap":  # (now, whatever runs: a cell stopped in it runs still)
                 debug_ask(msg.get("msg", {}))
+            elif msg.get("op") == "input":  # (now too: the cell running waits for it)
+                stdin_answer(msg)
             else:
                 todo.put(msg)
         k.close()
@@ -1638,7 +1680,9 @@ def jupyter_bridge(target):
         kernel is idle again; its reply's content. (IRkernel says nothing of
         what a silent run prints: R's is one only kept out of the history.)"""
         begun.clear()
-        mid = k.request("execute_request", {"code": code, "silent": silent and lang.lower() != "r", "store_history": not silent, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True})
+        with asks_lock:  # (its first question may come before its number is known here)
+            mid = k.request("execute_request", {"code": code, "silent": silent and lang.lower() != "r", "store_history": not silent, "user_expressions": {}, "allow_stdin": not silent, "stop_on_error": True})
+            asks["mid"] = "" if silent else mid
         while True:
             m = k.iopub.get()
             if m is None:
@@ -1713,6 +1757,7 @@ def jupyter_bridge(target):
             elif op == "run":
                 begun.clear()
                 running[0] = True
+                asks["cell"] = cell
                 started = [False]
 
                 def each(kind, c):
@@ -1734,6 +1779,7 @@ def jupyter_bridge(target):
                     r = execute(msg.get("code", ""), False, each)
                 finally:
                     running[0] = False
+                    stdin_over()  # (interrupted at one, say)
                 count = r.get("execution_count", count) or count
                 if not started[0]:
                     send({"type": "start", "id": cell, "count": count})
@@ -1864,6 +1910,8 @@ def flush_streams():
 
 
 class Stream:
+    line = ""  # (what has been written of the line it is on: an input()'s prompt)
+
     def __init__(self, name, fd):
         self.name, self.fd = name, fd
         self.encoding, self.errors = "utf-8", "replace"
@@ -1874,6 +1922,7 @@ class Stream:
         with io_lock:
             drain(self.name)  # (what a program the cell ran has written since comes before this)
             pending[self.name].append(s)
+            self.line = (self.line + s[-500:])[-500:].rpartition("\n")[2]
         return len(s)
 
     def writelines(self, lines):
@@ -1920,6 +1969,105 @@ catch(1, "stdout")
 catch(2, "stderr")
 sys.stdout, sys.stderr = Stream("stdout", 1), Stream("stderr", 2)
 sys.__stdout__, sys.__stderr__ = sys.stdout, sys.stderr
+
+
+class Typed:
+    """The cell's standard input: a line of it is asked of blit, which shows a
+    box under the cell (input() reads one, and has written its prompt by
+    then). What is typed is shown in the output, as a terminal echoes it.
+    With no cell running there is nobody to ask: it is at its end."""
+    name, encoding, errors, closed = "<stdin>", "utf-8", "strict", False
+
+    def __init__(self):
+        self.lock, self.turn = threading.Lock(), threading.Lock()
+        self.n, self.open, self.rest = 0, None, ""
+
+    def answer(self, msg):  # (on the thread that reads blit; one for a question that is over is let go of)
+        with self.lock:
+            if self.open is not None and msg.get("n") == self.n:
+                self.open.put(None if msg.get("end") else str(msg.get("text", "")))
+                self.open = None
+
+    def ask(self, prompt, secret=False):  # (a line, without its end; None: Ctrl+D)
+        with self.turn:  # (threads of the cell's ask in turn)
+            if not running:
+                return None
+            flush_streams()
+            its, of = queue.SimpleQueue(), cell
+            with self.lock:
+                self.n += 1
+                n, self.open = self.n, its
+            send({"type": "input", "id": of, "n": n, "prompt": prompt, "password": secret})
+            try:
+                got = its.get()
+            finally:
+                with self.lock:
+                    self.open = None
+                send({"type": "input", "id": of, "n": n, "over": True})
+            sys.__stdout__.write("\n" if got is None else ("\u00b7" * 8 if secret else got) + "\n")
+            return got
+
+    def readline(self, size=-1):
+        if not self.rest:
+            got = self.ask(getattr(sys.stdout, "line", ""))
+            if got is None:
+                return ""
+            self.rest = got + "\n"
+        at = self.rest.find("\n") + 1 or len(self.rest)
+        if size is not None and 0 <= size < at:
+            at = size
+        out, self.rest = self.rest[:at], self.rest[at:]
+        return out
+
+    def read(self, size=-1):
+        if size is not None and size >= 0:
+            return self.readline(size)
+        return "".join(self)
+
+    def readlines(self, hint=-1):
+        return list(self)
+
+    def __iter__(self):
+        return iter(self.readline, "")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *why):
+        pass
+
+    def fileno(self):
+        return 0
+
+    def isatty(self):
+        return False
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return False
+
+    def seekable(self):
+        return False
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def ask_secret(prompt="Password: ", stream=None, **how):  # (getpass.getpass: it would look for a terminal)
+    sys.stdout.write(str(prompt))
+    got = typed_in.ask(str(prompt), True)
+    if got is None:
+        raise EOFError
+    return got
+
+
+typed_in = sys.stdin = sys.__stdin__ = Typed()
+getpass.getpass = ask_secret
 
 
 busy = threading.Event()  # (a cell is running: only then is there output to send)
@@ -2497,6 +2645,8 @@ def reader():  # what blit asks; when blit has gone, so does this
             continue
         if msg.get("op") == "dap":
             debugger.ask(msg.get("msg", {}))
+        elif msg.get("op") == "input":  # (now: the cell running waits for it)
+            typed_in.answer(msg)
         elif msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars", "python") + DATA_OPS or str(msg.get("op", "")).startswith("table_"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:

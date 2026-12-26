@@ -5,9 +5,33 @@
 #include <memory>
 #include <utility>
 
+#include "shell.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
+
+std::string valgrind_command(const ValgrindTool& tool, const std::string& xml, const std::string& program, const std::string& args) {
+    const std::string flags = tool.flags;
+    return "if ! command -v valgrind >/dev/null 2>&1; then echo 'Valgrind is not installed (it runs on Linux; apt install valgrind, dnf install valgrind)' >&2; exit 127; fi; "
+           "(umask 077; : >" + sh_word(xml) + "); valgrind --tool=" + tool.name + (flags.empty() ? "" : " " + flags) + " --xml=yes --xml-file=" + sh_word(xml) +
+           " --child-silent-after-fork=yes -- " + sh_word(program) + (args.empty() ? std::string() : " " + args);
+}
+
+namespace {
+
+// What DRD puts a stack in an element of its own for, by its name.
+std::string about_of(const XmlNode& n) {
+    const std::string what = n.get("what");
+    if (n.name == "first_observed_at") return "The " + (what.empty() ? std::string("object") : what) + " was first seen at";
+    if (n.name == "allocation_context") return "The memory was allocated at";
+    if (n.name == "acquired_at") return "The lock was taken at";
+    if (n.name == "confl_wait_call") return what.empty() ? "The other thread's wait" : what;
+    if (n.name == "other_segment_start") return "The other thread's access is after";
+    if (n.name == "other_segment_end") return "and before";
+    return {};
+}
+
+}  // namespace
 
 std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::string& root) {
     std::vector<BuildProblem> out;
@@ -44,7 +68,7 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
         // Its stacks: where it happened, then those of what it is about (where
         // the memory was freed and where it came from, a race's other access),
         // each after the text that says what it is.
-        std::vector<Stack> stacks;
+        std::vector<Stack> stacks, inner;
         std::string head;
         for (const auto& k : e->kids) {
             if (k->name == "what" || k->name == "xwhat") {
@@ -54,9 +78,13 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
             } else if (k->name == "auxwhat" || k->name == "xauxwhat") {
                 if (!head.empty()) stacks.push_back({std::exchange(head, {}), {}});  // (one that no stack follows)
                 head = said(*k);
+            } else if (const std::string about = about_of(*k); !about.empty()) {
+                for (const auto& in : k->kids)
+                    if (in->name == "stack") inner.push_back({about, frames_of(*in)});
             }
         }
         if (!head.empty()) stacks.push_back({std::move(head), {}});
+        for (Stack& s : inner) stacks.push_back(std::move(s));  // (one may come before the error's own)
         // (Its place: the first stack's, and a later one's only where the
         // first has no file at all.)
         const Frame* place = nullptr;

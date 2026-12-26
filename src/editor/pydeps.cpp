@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cctype>
 
+#include "build.hpp"
+#include "shell.hpp"
+
 namespace blit {
 
 std::string normal_name(std::string s) {
@@ -57,6 +60,35 @@ std::string distribution_of(std::string module) {
     std::string d = module.substr(0, module.find('.'));
     std::ranges::replace(d, '_', '-');
     return d;
+}
+
+namespace {
+
+constexpr const char* kPoetrySh = "{ [ -e poetry.lock ] || grep -q '^\\[tool\\.poetry' pyproject.toml 2>/dev/null; }";
+constexpr const char* kPixiSh = "{ [ -e pixi.toml ] || grep -q '^\\[tool\\.pixi' pyproject.toml 2>/dev/null; }";
+
+// pip's work: by the environment's own pip, else by uv's.
+std::string pip_sh(const std::string& python, const std::string& exe, const std::string& pip, const std::string& uv) {
+    return "if " + python + " -m pip --version >/dev/null 2>&1; then " + python + " -m pip " + pip + "; else uv pip " + uv + " --python " + sh_word(exe) + "; fi";
+}
+
+}  // namespace
+
+std::string py_remove_sh(const std::string& name, PyPackageOf of, const std::string& python, const std::string& exe) {
+    const std::string w = sh_word(name);
+    const std::string pip = pip_sh(python, exe, "uninstall -y " + w, "uninstall " + w);
+    if (of == PyPackageOf::kExtra) return pip;
+    // (A development dependency is in a list of its own. With no lock file, it may be nobody's.)
+    const std::string last = of == PyPackageOf::kNoLock ? " || { " + pip + "; }" : std::string();
+    return "if " + std::string(kUvProjectSh) + "; then uv remove " + w + " || uv remove --dev " + w + last + "; elif " + kPoetrySh + "; then poetry remove " + w + " || poetry remove --group dev " + w + last + "; elif " + kPixiSh +
+           "; then pixi remove --pypi " + w + " || pixi remove " + w + last + "; else " + pip + "; fi";
+}
+
+std::string py_locked_sh(const std::string& python, const std::string& exe) {
+    std::string out = "if [ -s uv.lock ]; then uv sync --frozen --inexact; elif [ -s poetry.lock ]; then poetry install; elif [ -s pylock.toml ]; then uv pip install --python " + sh_word(exe) + " -r pylock.toml; ";
+    for (const std::string file : kPyLocks)
+        if (file.starts_with("requirements")) out += "elif [ -s " + file + " ]; then " + pip_sh(python, exe, "install -r " + file, "install -r " + file) + "; ";
+    return out + "elif [ -s pixi.lock ]; then pixi install --frozen; else echo 'There is no lock file here' >&2; exit " + std::to_string(kPyNoLock) + "; fi";
 }
 
 }  // namespace blit

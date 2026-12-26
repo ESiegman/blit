@@ -16,6 +16,8 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
+static void check(const char* what, bool got, bool want) { check(what, std::string(got ? "yes" : "no"), std::string(want ? "yes" : "no")); }
+
 int main() {
     const std::string xml = R"(<?xml version="1.0"?>
 <valgrindoutput>
@@ -67,16 +69,50 @@ int main() {
   <auxwhat>Block was alloc&apos;d at</auxwhat>
   <stack><frame><fn>make</fn><dir>/p/src</dir><file>make.c</file><line>12</line></frame></stack>
 </error>
+<error>
+  <kind>ConflictingAccess</kind>
+  <what>Conflicting load by thread 3 at 0x0010c014 size 4</what>
+  <stack><frame><fn>work</fn><dir>/p</dir><file>race.c</file><line>6</line></frame></stack>
+  <allocation_context>
+    <stack><frame><fn>main</fn><dir>/p</dir><file>race.c</file><line>12</line></frame></stack>
+  </allocation_context>
+  <other_segment_start>
+    <stack><frame><fn>start</fn><dir>/p</dir><file>race.c</file><line>14</line></frame></stack>
+  </other_segment_start>
+  <other_segment_end>
+    <stack><frame><fn>join</fn><dir>/p</dir><file>race.c</file><line>15</line></frame></stack>
+  </other_segment_end>
+</error>
+<error>
+  <kind>HoldtimeErr</kind>
+  <acquired_at>
+    <stack><frame><fn>take</fn><dir>/p</dir><file>race.c</file><line>20</line></frame></stack>
+  </acquired_at>
+  <what>Lock on mutex 0x1 was held during 12 ms (threshold: 10 ms).</what>
+  <stack><frame><fn>give</fn><dir>/p</dir><file>race.c</file><line>22</line></frame></stack>
+  <first_observed_at>
+    <what>mutex</what>
+    <address>0x1</address>
+    <stack><frame><fn>init</fn><dir>/p</dir><file>race.c</file><line>18</line></frame></stack>
+  </first_observed_at>
+</error>
 </valgrindoutput>
 )";
     const auto v = valgrind_problems(xml, "/p");
-    check("count (one with no file left out)", std::to_string(v.size()), "5");
+    check("count (one with no file left out)", std::to_string(v.size()), "7");
+    check("memcheck", valgrind_command(kValgrindTools[0], "/t/x y.xml", "/p/a b", "-n 1").substr(valgrind_command(kValgrindTools[0], "/t/x y.xml", "/p/a b", "-n 1").find("(umask")),
+          "(umask 077; : >'/t/x y.xml'); valgrind --tool=memcheck --leak-check=full --track-origins=yes --xml=yes --xml-file='/t/x y.xml' --child-silent-after-fork=yes -- '/p/a b' -n 1");
+    check("the others have none of its flags", valgrind_command(kValgrindTools[1], "/x", "/p", "").contains("--tool=helgrind --xml=yes") && valgrind_command(kValgrindTools[2], "/x", "/p", "").contains("--tool=drd --xml=yes"), true);
     const auto notes = [](const BuildProblem& p) {
         std::string s;
         for (const BuildNote& n : p.notes) s += n.path.empty() ? "[" + n.message + "]" : " " + n.message + "@" + n.path + ":" + std::to_string(n.line) + " ";
         return s;
     };
-    if (v.size() == 5) {
+    if (v.size() == 7) {
+        check("DRD: at its own stack", v[5].path + ":" + std::to_string(v[5].line), "/p/race.c:6");
+        check("DRD: the other thread's segment", notes(v[5]), " work@/p/race.c:6 [The memory was allocated at] main@/p/race.c:12 [The other thread's access is after] start@/p/race.c:14 [and before] join@/p/race.c:15 ");
+        check("DRD: not where the lock was taken", v[6].path + ":" + std::to_string(v[6].line), "/p/race.c:22");
+        check("DRD: a lock's", notes(v[6]), " give@/p/race.c:22 [The lock was taken at] take@/p/race.c:20 [The mutex was first seen at] init@/p/race.c:18 ");
         check("at the project's frame", v[0].path + ":" + std::to_string(v[0].line), "/p/src/io.cpp:42");
         check("what, its entities read, and where", v[0].message, "Invalid read of size 4 & more \xE2\x86\x92 (in read_all(int))");
         check("kind", v[0].code, "InvalidRead");

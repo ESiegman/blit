@@ -35,7 +35,12 @@ struct PyToolsFeature::PyTools {
     std::string hook_root;
     std::vector<std::string> hook_files;
     u64 packages_doc = 0, wheel_doc = 0;  // (the packages' tab, the wheel's)
-    u64 valgrind_problems = 0;            // (the Problems tab's group for Valgrind's errors)
+    // What that tab is of: the folder asked for, its lock file ("" none),
+    // the package on each line, those the lock file has.
+    std::string packages_dir, packages_lock;
+    std::vector<std::string> packages_at;
+    std::set<std::string> packages_locked;
+    u64 valgrind_problems[std::size(kValgrindTools)] = {};  // (the Problems tab's group for what each of its tools found)
     size_t valgrind_count = 0;
 };
 PyToolsFeature::PyTools& PyToolsFeature::pytools() {
@@ -74,24 +79,31 @@ std::string python_dir(const std::string* root, const std::string& workdir, cons
 // file pins (uv.lock, poetry.lock, pylock, requirements*.txt), a package
 // whose versions differ (or one installed and not locked, locked and not
 // installed) marked; on a thread, in a tab.
-void PyToolsFeature::py_packages() {
-    const std::string dir = python_dir(workspace_.open_folder(), workspace_.default_workdir(), docs_.front_doc()->ed.path);
+void PyToolsFeature::py_packages() { py_packages_list(python_dir(workspace_.open_folder(), workspace_.default_workdir(), docs_.front_doc()->ed.path), true); }
+
+// (`open`: its tab brought to the front; else it is filled again where it is, if it is open.)
+void PyToolsFeature::py_packages_list(const std::string& dir, bool open) {
+    PyTools& t = pytools();
+    if (!open && !panels_.tab_open(t.packages_doc)) return;
     const std::optional<PyFound> py = python_.python_known(dir);
     if (!py) {
-        python_.python_when(dir, [this] { py_packages(); });
-        return status_.notify("Looking for the project's Python\xE2\x80\xA6");
+        python_.python_when(dir, [this, dir, open] { py_packages_list(dir, open); });
+        if (open) status_.notify("Looking for the project's Python\xE2\x80\xA6");
+        return;
     }
     const std::string root = py->root, command = py->command, exe = py->exe;
-    PyTools& t = pytools();
-    Doc* d = panels_.view_open(&t.packages_doc, "Packages");
-    panels_.view_fill(d->id, "Listing the packages of " + python_.python_named(command, root) + "\xE2\x80\xA6", {0}, {4}, 0, 0);
+    if (open) {
+        Doc* d = panels_.view_open(&t.packages_doc, "Packages");
+        t.packages_at.clear(), t.packages_dir = dir;
+        panels_.view_fill(d->id, "Listing the packages of " + python_.python_named(command, root) + "\xE2\x80\xA6", {0}, {4}, 0, 0);
+    }
     const u64 doc = t.packages_doc;
     tasks_.job_at(is_remote(root), [this, doc, root, command, exe](std::stop_token) -> std::function<void()> {
         std::string out;
         const std::string cmd = command + " -m pip list --format=json --disable-pip-version-check 2>/dev/null || uv pip list --format=json --python " + sh_word(exe.empty() ? "python3" : exe) + " 2>&1";
         const bool ok = fs_run(root, cmd, &out, 60000);
         std::string locks;
-        for (const char* f : {"uv.lock", "poetry.lock", "pylock.toml", "requirements.lock", "requirements.txt", "requirements-dev.txt"}) {
+        for (const char* f : kPyLocks) {
             std::string text;
             if (fs_run(root, std::string("cat ") + f + " 2>/dev/null", &text, 10000) && !text.empty()) {
                 locks = std::string("\x1f") + f + "\x1f" + text;
@@ -118,6 +130,8 @@ void PyToolsFeature::py_packages_fill(u64 doc, const std::string& root, const st
     if (ok && open != std::string::npos && j.parse(list.substr(open)) && j.root().type() == json::Type::Array)
         for (const json::Value p : j.root()) installed.emplace_back(std::string(p["name"].str()), std::string(p["version"].str()));
     Runs r;
+    PyTools& t = pytools();
+    t.packages_lock = lock_name, t.packages_at.clear(), t.packages_locked.clear();
     if (installed.empty()) {
         std::string why = list;
         while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
@@ -137,10 +151,14 @@ void PyToolsFeature::py_packages_fill(u64 doc, const std::string& root, const st
     }
     r.put(std::to_string(installed.size()) + " packages installed for " + root.substr(root.rfind('/') + 1), 3);
     r.put(lock_name.empty() ? " \xC2\xB7 no lock file\n" : " \xC2\xB7 " + lock_name + (differ ? ": " + std::to_string(differ) + " differ" : ": as locked") + "\n", differ ? 6 : 4);
+    r.put(std::string("x: remove the package") + (lock_name.empty() ? "" : "  i: install as locked") + "  r: read again\n", 4);
     r.put("\n" + std::string("package") + std::string(width - 7, ' ') + "installed     locked\n", 4);
+    t.packages_at.resize(4);  // (the lines so far)
+    for (const auto& [n, v] : pins) t.packages_locked.insert(n);
     for (const auto& [n, v] : installed) {
         const auto pin = pins.find(normal_name(n));
         const bool bad = pin != pins.end() && pin->second != v;
+        t.packages_at.push_back(n);
         std::string line = n + std::string(width - n.size(), ' ') + v + std::string(v.size() < 14 ? 14 - v.size() : 1, ' ');
         line += pin == pins.end() ? (lock_name.empty() ? std::string() : std::string("-")) : pin->second;
         r.put(line + (bad ? "   differs" : "") + "\n", bad ? 6 : pin == pins.end() && !lock_name.empty() ? 4 : 0);
@@ -149,10 +167,64 @@ void PyToolsFeature::py_packages_fill(u64 doc, const std::string& root, const st
     for (const auto& [n, v] : pins)
         if (!seen.contains(n)) missing += (missing.empty() ? "" : ", ") + n + " " + v;
     if (!missing.empty()) r.put("\nLocked, not installed: " + missing + "\n", 6);
-    panels_.view_fill(d->id, std::move(r.text), std::move(r.off), std::move(r.style), 0, 0);
+    panels_.view_fill(d->id, std::move(r.text), std::move(r.off), std::move(r.style), -1, 0);
     d->style_bits[5] = kInkAdded << kCellInkShift;
     d->style_bits[6] = kInkDiagnostic << kCellInkShift;
     status_.redraw();
+}
+
+// Packages installed or taken out: the Python looked at again, and the tab
+// if it is open.
+void PyToolsFeature::py_packages_changed(const std::string& dir) {
+    python_.python_again(false);
+    if (pytools().packages_dir == dir) py_packages_list(dir, false);
+}
+
+void PyToolsFeature::py_remove_package() {
+    PyTools& t = pytools();
+    if (!panels_.tab_in_front(t.packages_doc)) {
+        py_packages();
+        return status_.notify("Put the cursor on a package here, and ask again (or press x)");
+    }
+    const u64 line = docs_.front_cursor_line();
+    const std::string name = line < t.packages_at.size() ? t.packages_at[line] : std::string(), dir = t.packages_dir, lock = t.packages_lock;
+    if (name.empty()) return status_.notify("Put the cursor on a package's line first");
+    const std::optional<PyFound> py = python_.python_known(dir);
+    if (!py) return status_.notify("The project's Python is still being looked for", 1);
+    const std::string project = py->root.substr(py->root.rfind('/') + 1);
+    const PyPackageOf of = lock.empty() ? PyPackageOf::kNoLock : t.packages_locked.contains(normal_name(name)) ? PyPackageOf::kLocked : PyPackageOf::kExtra;
+    if (!status_.confirm("Remove " + name + " from " + project + (of == PyPackageOf::kExtra ? "'s Python? (" + lock + " does not have it.)" : "?"), "Remove", "Cancel", false)) return;
+    tasks_.run_command(py->root, py_remove_sh(name, of, py->command, py->exe.empty() ? "python3" : py->exe), "Remove " + name, [this, name, dir, project, lock, of](int status) {
+        std::string said = status == 0 ? name + " removed from " + project : "Removing " + name + " failed: what was said is in its terminal";
+        if (status == 0 && of == PyPackageOf::kLocked && !lock.starts_with("uv.") && !lock.starts_with("poetry.")) said += ". " + lock + " still has it";  // (written by hand, or by another tool)
+        status_.notify(said, status == 0 ? 0 : 1);
+        py_packages_changed(dir);
+    });
+}
+
+void PyToolsFeature::py_install_locked() {
+    PyTools& t = pytools();
+    const std::string dir = panels_.tab_in_front(t.packages_doc) ? t.packages_dir : python_dir(workspace_.open_folder(), workspace_.default_workdir(), docs_.front_doc()->ed.path);
+    const std::optional<PyFound> py = python_.python_known(dir);
+    if (!py) {
+        python_.python_when(dir, [this] { py_install_locked(); });
+        return status_.notify("Looking for the project's Python\xE2\x80\xA6");
+    }
+    tasks_.run_command(py->root, py_locked_sh(py->command, py->exe.empty() ? "python3" : py->exe), "Install the locked packages", [this, dir, project = py->root.substr(py->root.rfind('/') + 1)](int status) {
+        if (status == kPyNoLock) return status_.notify(project + " has no lock file (uv.lock, poetry.lock, pylock.toml, requirements.txt, pixi.lock)", 1);
+        status_.notify(status == 0 ? project + "'s packages are as its lock file has them" : "Installing the locked packages failed: what was said is in its terminal", status == 0 ? 0 : 1);
+        py_packages_changed(dir);
+    });
+}
+
+bool PyToolsFeature::key(const SDL_KeyboardEvent& k) {
+    if (!pytools_ || !panels_.tab_in_front(pytools_->packages_doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    switch (k.key) {
+        case SDLK_X: py_remove_package(); return true;
+        case SDLK_I: py_install_locked(); return true;
+        case SDLK_R: py_packages_list(std::string(pytools_->packages_dir), false); return true;
+        default: return false;
+    }
 }
 
 // "Add the import's package to the project": the module the line at the
@@ -195,9 +267,9 @@ void PyToolsFeature::py_add_dependency(const std::string& module_given, const st
                             "; elif [ -e poetry.lock ] || grep -q '^\\[tool\\.poetry' pyproject.toml 2>/dev/null; then poetry add " + w +
                             "; elif [ -e pixi.toml ] || grep -q '^\\[tool\\.pixi' pyproject.toml 2>/dev/null; then pixi add --pypi " + w + "; else " + py->command +
                             " -m pip install " + w + "; fi";
-    tasks_.run_command(py->root, cmd, "Add " + dist, [this, dist, root = py->root](int status) {
+    tasks_.run_command(py->root, cmd, "Add " + dist, [this, dist, dir, root = py->root](int status) {
         status_.notify(status == 0 ? dist + " added to " + root.substr(root.rfind('/') + 1) : "Adding " + dist + " failed: what was said is in its terminal", status == 0 ? 0 : 1);
-        python_.python_again(false);
+        py_packages_changed(dir);
     });
 }
 
@@ -430,12 +502,23 @@ void PyToolsFeature::nb_strip_filter() {
 
 // ---------------------------------------------------------------- Valgrind
 
-// "Run the program under Valgrind's memcheck": the Debug tab's program (a
-// run configuration's, else the one the build made), with its arguments,
-// in a terminal under memcheck, which writes its findings as XML; each
+// "Run the program under Valgrind's memcheck", or under the tool chosen: the
+// Debug tab's program (a run configuration's, else the one the build made),
+// with its arguments, in a terminal, the findings written as XML; each
 // error then a problem at the project's frame of its stack (a leak's too),
 // the rest of the stack its notes, in the Problems tab.
-void PyToolsFeature::valgrind_run() {
+void PyToolsFeature::valgrind_choose() {
+    std::vector<std::string> items;
+    for (const ValgrindTool& t : kValgrindTools) {
+        const std::string name = t.name;
+        items.push_back(name + std::string(name.size() < 8 ? 10 - name.size() : 2, ' ') + t.finds);  // (the names' column as wide as the widest)
+    }
+    status_.choose("Run under Valgrind's", std::move(items), [this](int i) {
+        if (i >= 0) valgrind_run(static_cast<size_t>(i));
+    });
+}
+
+void PyToolsFeature::valgrind_run(size_t tool) {
     std::string program, args, cwd;
     build_.debug_target(&program, &args, &cwd);
     if (program.empty()) program = build_.build_program();
@@ -451,33 +534,34 @@ void PyToolsFeature::valgrind_run() {
     if (remote) split_remote(xml, &h1, &xml);
     std::string prog_there = program, h2;
     split_remote(program, &h2, &prog_there);
-    const std::string cmd = "if ! command -v valgrind >/dev/null 2>&1; then echo 'Valgrind is not installed (it runs on Linux; apt install valgrind, dnf install valgrind)' >&2; exit 127; fi; "
-                            "(umask 077; : >" + sh_word(xml) + "); valgrind --tool=memcheck --leak-check=full --track-origins=yes --xml=yes --xml-file=" + sh_word(xml) + " --child-silent-after-fork=yes -- " +
-                            sh_word(prog_there) + (args.empty() ? std::string() : " " + args);
-    build_.build_first("Valgrind's run", [this, dir, cmd, xml, remote, host] {
-        tasks_.run_command(dir, cmd, "Valgrind", [this, dir, xml, remote, host](int status) {
+    const std::string cmd = valgrind_command(kValgrindTools[tool], xml, prog_there, args);
+    build_.build_first("Valgrind's run", [this, dir, cmd, xml, remote, host, tool] {
+        tasks_.run_command(dir, cmd, tool ? std::string("Valgrind ") + kValgrindTools[tool].name : "Valgrind", [this, dir, xml, remote, host, tool](int status) {
             if (status == 127) return;
             if (status == TaskRunner::kClosed) return status_.notify("Valgrind's run was stopped: its terminal was closed", 1);
             // (Read on a worker: up to 64 MB, over a connection perhaps.)
-            tasks_.job_at(remote, [this, dir, xml, path = remote ? remote_path(host, xml) : xml](std::stop_token) -> std::function<void()> {
+            tasks_.job_at(remote, [this, dir, xml, tool, path = remote ? remote_path(host, xml) : xml](std::stop_token) -> std::function<void()> {
                 std::string text, why;
                 if (!fs_read(path, &text, 64u << 20) && !fs_run(dir, "cat " + sh_word(xml), &text, 30000)) return [this] { status_.notify("Valgrind wrote no report", 1); };
                 fs_forget(path);
-                return [this, text = std::move(text), dir] { valgrind_take(text, dir); };
+                return [this, tool, text = std::move(text), dir] { valgrind_take(tool, text, dir); };
             });
         });
     });
 }
 
-void PyToolsFeature::valgrind_take(const std::string& xml, const std::string& dir) {
+void PyToolsFeature::valgrind_take(size_t tool, const std::string& xml, const std::string& dir) {
     const std::string* root = workspace_.open_folder();
     std::vector<BuildProblem> found = valgrind_problems(xml, root ? *root : dir);
     PyTools& t = pytools();
-    if (!t.valgrind_problems) t.valgrind_problems = layout_.new_id();
+    const std::string name = tool ? std::string("Valgrind's ") + kValgrindTools[tool].name : "Valgrind";
+    // (Each tool's its own: what one found stays while another looks.)
+    u64& group = t.valgrind_problems[tool];
+    if (!group) group = layout_.new_id();
     const size_t n = found.size();
     t.valgrind_count = n;
-    build_.build_crashes(t.valgrind_problems, "Valgrind", std::move(found));
-    status_.notify(n ? "Valgrind: " + std::to_string(n) + (n == 1 ? " error" : " errors") + " (in the Problems tab)" : "Valgrind found no errors");
+    build_.build_crashes(group, name, std::move(found));
+    status_.notify(n ? name + ": " + std::to_string(n) + (n == 1 ? " error" : " errors") + " (in the Problems tab)" : name + " found no errors");
 }
 
 std::string PyToolsFeature::pytools_dump(const std::string& what) {

@@ -169,12 +169,12 @@ DOMAINS = {
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread forgetab giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
-        apppdf appnotelive appnoterun appcellpins appcellslider appkeptkernels""",
+        apppdf appnotelive appnoterun appcellinput appcellpins appcellslider appkeptkernels""",
     # The notes folder: a note's Markdown read, the index over every note.
     "notes": "cellpins cellslider kanban cardschedule notecards codenotes literate noteblocks notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutline noteoutput noteplan noteprops notequery notequeryrun noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate noteview reqtrace frontput runbook appnotes appnotefolders appnotehealth appcodenotes appliterate appnotelinks appnotemove appnoteplan appnoteprops appnotequeries appnoteshere appnoteresults appnotetable appnotetableview appnotetasks appkanban appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
-    "pages": """bibtex notebooknote notesaid jupyterspecs citations picturelink docpdf dochtml docink exportprofile docsearch docsources pdfwrite appdocsearch appexport apprunbook appnotenotebook appnotecards apphighlight
+    "pages": """bibtex notebookhtml notebooknote notesaid jupyterspecs citations picturelink docpdf dochtml docink exportprofile docsearch docsources pdfwrite appdocsearch appexport apprunbook appnotenotebook appnotecards apphighlight
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
@@ -213,7 +213,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
-    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
+    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
     "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab embedded fpga", "runs": "build devices fpga terminal",
@@ -223,7 +223,7 @@ FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
     "requests": "", "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "specs": "", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests perf",
+    "notes": "", "docs": "python notebook git notes", "pages": "docs notes notebook", "remote": "views", "setup": "python", "runs": "tests perf",
     "compilers": "", "rules": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

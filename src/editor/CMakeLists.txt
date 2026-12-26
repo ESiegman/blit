@@ -540,6 +540,7 @@ target_sources(blit PRIVATE
   celldebug.cpp
   cellpins.cpp
   cellslider.cpp
+  notebookhtml.cpp
   notebooknote.cpp
   pyarrays.cpp
   noteoutput.cpp

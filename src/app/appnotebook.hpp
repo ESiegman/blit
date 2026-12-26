@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,7 @@ namespace blit {
 
 class Font;
 struct NotebookCell;
+struct NotebookPage;
 struct PinnedCell;
 struct CellToDebug;
 
@@ -93,9 +95,22 @@ public:
     void code_cells(const Doc& d, std::vector<PinnedCell>* cells, std::vector<Gave>* gave);
     bool rerun(Doc& d, u64 line);
     static bool busy(const Doc& d);
+    // A cell of it that waits for a line to be typed, and the last line of
+    // it there (appcellinput.cpp's box is under it); the line it is given
+    // (`end`: none, as Ctrl+D in a terminal).
+    static const KernelAsk* asks(const Doc& d, u64* line);
+    static void answer(Doc& d, const std::string& text, bool end);
     bool kernels_idle();  // (the tests: in no file)
     bool run_cell();
     bool cell(CellOp op);
+    // The cells of a file (a notebook, or a script with "# %%" cells) as they
+    // are now with what each gave, for a page of all of it (notebookhtml.hpp;
+    // false: it has none). Its folder and the project's Python there, once
+    // that is known; a list of outputs with the plots in them made live by
+    // it, on a worker ("": why not; `notes`: what else went wrong).
+    bool page_of(Doc& d, NotebookPage* out);
+    void with_python(const Doc& d, std::function<void(const std::string& folder, const std::string& python)> then);
+    static std::string live_outputs(const std::string& folder, const std::string& python, const std::string& outputs, std::stop_token stop, std::vector<std::string>* notes, std::string* why);
     std::string cell_dump();
     void trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
     // (A remote kernel's array as a picture: its overview no larger than this

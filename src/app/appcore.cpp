@@ -126,6 +126,7 @@
 #include "appnoterun.hpp"
 #include "apprunbook.hpp"
 #include "appcellpins.hpp"
+#include "appcellinput.hpp"
 #include "appcellslider.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
@@ -2757,10 +2758,11 @@ struct App::Features {
     NoteRunFeature note_run{core, core, core, core, core, core, core, core, core, notes, notebooks};
     RunbookFeature runbooks{notes, note_run, core, core, core, core, core};
     CellSliderFeature cell_sliders{core, core, core, notebooks, note_run};
+    CellInputFeature cell_inputs{core, core, core, core, core, note_run};
     CellPinsFeature cell_pins{core, core, core, core, core, notebooks, note_run, md_preview};
     KeptKernelsFeature kept_kernels{core, core, core, core, notebooks, note_run};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
-    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, notebooks, core, pdfs, core, core, core, core, core, core, core};
     NoteNotebookFeature note_notebooks{notes, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core, core};
@@ -2819,6 +2821,7 @@ NoteLiveFeature& App::note_live() { return features().note_live; }
 NoteRunFeature& App::note_run() { return features().note_run; }
 RunbookFeature& App::runbooks() { return features().runbooks; }
 CellSliderFeature& App::cell_sliders() { return features().cell_sliders; }
+CellInputFeature& App::cell_inputs() { return features().cell_inputs; }
 CellPinsFeature& App::cell_pins() { return features().cell_pins; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }

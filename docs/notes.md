@@ -1310,6 +1310,7 @@ before it.
 | `\nB` | **Debug the cell** | A Python cell under the debugger, stopping at its [breakpoints](python.md#debugging-a-cell) |
 | `\nA` | **Compare two live arrays…** | [Two arrays](python.md#arrays-seen-and-compared) the cell's kernel holds |
 | `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
+| `\nq` | **Answer the cell's input()** | The keyboard to the [box under a cell](python.md#running-cells) that waits for a line |
 | `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
 | `\nv` | **Show the value at the cursor** | A data frame, an array or what you select, in a table; in a SQL cell, all of its rows |

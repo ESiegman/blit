@@ -51,6 +51,7 @@
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
+#include "notebookhtml.hpp"
 #include "shell.hpp"
 #include "uri.hpp"
 #include "variants.hpp"
@@ -149,6 +150,8 @@ struct NotebookTab {
     };
     std::deque<Run> waiting;
     Run running;
+    u64 sent_ns = 0;  // (when the running one was)
+    std::optional<KernelAsk> asks;  // (it waits for a line to be typed)
     u64 debug_again = 0;  // (the cell debugged from its start again, once it has ended)
     bool started = false;
     i64 count = -1;
@@ -295,6 +298,7 @@ void drop_waiting(Doc& d) {
 void end_kernel(NotebookTab& nb) {
     if (nb.kernel) nb.kernel->stop();
     nb.kernel.reset();
+    nb.asks.reset();
     nb.values_due = 0;
     for (auto& [id, done] : std::exchange(nb.parts, {})) done({}, "the kernel has stopped");
 }
@@ -592,6 +596,27 @@ bool NotebookFeature::kernels_idle() {
     return std::ranges::none_of(docs_.open_docs(), [](const Doc* d) { return busy(*d); });
 }
 
+const KernelAsk* NotebookFeature::asks(const Doc& d, u64* line) {
+    if (!d.nb || !d.nb->asks || !d.nb->kernel) return nullptr;
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    const std::vector<NotebookCell> now = aligned(notebook_cells(text), *d.nb->cells);
+    *line = d.ed.buf.line_count() - 1;  // (its cell has gone: at the end)
+    for (size_t k = 0; k < now.size() && k < lines.size(); ++k)
+        if (now[k].key == d.nb->asks->key) {
+            *line = std::max(lines[k].end, lines[k].head + 1) - 1;
+            while (*line > lines[k].head && str_trim(d.ed.buf.text(d.ed.buf.line_start(*line), d.ed.line_end(*line) - d.ed.buf.line_start(*line))).empty()) --*line;  // (the blank lines before the next cell: the box is over them)
+        }
+    return &*d.nb->asks;
+}
+
+void NotebookFeature::answer(Doc& d, const std::string& text, bool end) {
+    if (!d.nb || !d.nb->asks || !d.nb->kernel) return;
+    d.nb->kernel->answer(d.nb->asks->number, text, end);
+    d.nb->sent_ns = now_ns();
+    d.nb->asks.reset();
+}
+
 bool NotebookFeature::busy(const Doc& d) { return d.nb && (d.nb->running.key || !d.nb->waiting.empty()); }
 
 // Whether its cells may run (said, if not): not those of a folder of notes
@@ -865,6 +890,57 @@ bool NotebookFeature::cell(CellOp op) {
     return true;
 }
 
+std::string NotebookFeature::live_outputs(const std::string& folder, const std::string& python, const std::string& outputs, std::stop_token stop, std::vector<std::string>* notes, std::string* why) {
+    const std::string dir = cache_dir() + "/outputs";
+    std::string out, at = dir, in_there = dir;  // (its folder as blit names it, and as it is named there)
+    if (std::string host, there; split_remote(folder, &host, &there)) {
+        const std::shared_ptr<Remote> r = Remote::get(host);
+        if (!r || !r->wait_ready(kRemoteWaitMs)) return *why = "not connected to " + host, "";
+        in_there = r->cache() + "/outputs", at = remote_prefix(host) + in_there;
+        if (!r->make_dir(in_there, true, why) && !why->empty()) return {};
+    }
+    const std::string in = "/web-" + std::to_string(::getpid()) + ".json";
+    if (!fs_mkdirs(dir, why) || !fs_write(at + "/blit_web.py", web_plots_module(), why) || !fs_write(at + in, outputs, why)) return {};
+    fs_run(folder, python + " " + sh_word(in_there + "/blit_web.py") + " " + sh_word(in_there + in), &out, 120'000, stop);
+    json::Doc got;
+    const size_t from = out.rfind(kWebPlotsMark);  // (after what a login shell may say)
+    std::string live;
+    if (from != std::string::npos && got.parse(out.substr(from + kWebPlotsMark.size())) && got.root()["outputs"].is_array()) {
+        for (const json::Value n : got.root()["notes"]) notes->emplace_back(n.str());
+        json::dump(live, got.root()["outputs"]);
+    } else {
+        notes->emplace_back("The project's Python (" + python + ") could not make the plot's page");
+    }
+    return live;
+}
+
+bool NotebookFeature::page_of(Doc& d, NotebookPage* out) {
+    if (!has_cells(d)) return false;
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    out->lang = d.nb ? d.nb->lang : docs_.doc_language(d);
+    out->cells = notebook_cells(text);
+    if (!d.nb) return true;
+    if (d.nb->running.key && d.nb->started) put_running(d, true);  // (all it has given so far)
+    const std::vector<CellMatch> match = notebook_match(out->cells, *d.nb->cells);
+    for (size_t k = 0; k < out->cells.size(); ++k)
+        if (match[k].at >= 0) {
+            const NotebookCell& had = (*d.nb->cells)[static_cast<size_t>(match[k].at)];
+            out->cells[k].outputs = had.outputs, out->cells[k].count = had.count;
+        }
+    if (!d.nb->script) out->attachments = notebook_attachments(d.nb->original, out->cells);
+    out->widgets = d.nb->widgets;
+    return true;
+}
+
+void NotebookFeature::with_python(const Doc& d, std::function<void(const std::string& folder, const std::string& python)> then) {
+    const std::string folder = nb_folder(d, workspace_.default_workdir());
+    if (const std::optional<PyFound> py = python_.python_known(folder)) return then(folder, py->command);
+    status_.notify("Looking for the project's Python\xE2\x80\xA6");
+    python_.python_when(folder, [this, folder, then = std::move(then)] {
+        if (const std::optional<PyFound> py = python_.python_known(folder)) then(folder, py->command);
+    });
+}
+
 // A cell's outputs as a page in the browser, from a file here. Those with a
 // plot of Plotly's, Bokeh's or Altair's are first made live by the project's
 // Python, which has their JavaScript (blit_web.py: webplots.hpp), where the
@@ -896,27 +972,12 @@ void NotebookFeature::outputs_page(const Doc& d, size_t cell, std::shared_ptr<co
     static constexpr const char* kMaking = "Making the plot's page\xE2\x80\xA6";
     status_.notify(kMaking);
     tasks_.job([this, folder, python = py->command, outputs, dir, file, title](std::stop_token stop) -> std::function<void()> {
-        std::string why, out, at = dir, in_there = dir;  // (its folder as blit names it, and as it is named there)
-        if (std::string host, there; split_remote(folder, &host, &there)) {
-            const std::shared_ptr<Remote> r = Remote::get(host);
-            if (!r || !r->wait_ready(kRemoteWaitMs)) why = "not connected to " + host;
-            else in_there = r->cache() + "/outputs", at = remote_prefix(host) + in_there, (void)r->make_dir(in_there, true, &why);
-        }
-        const std::string in = "/web-" + std::to_string(::getpid()) + ".json";
+        std::string why, page;
         std::vector<std::string> notes;
-        std::string page;
-        if (why.empty() && fs_mkdirs(dir, &why) && fs_write(at + "/blit_web.py", web_plots_module(), &why) && fs_write(at + in, *outputs, &why)) {
-            fs_run(folder, python + " " + sh_word(in_there + "/blit_web.py") + " " + sh_word(in_there + in), &out, 120'000, stop);
-            json::Doc got;
-            const size_t from = out.rfind(kWebPlotsMark);  // (after what a login shell may say)
-            if (from != std::string::npos && got.parse(out.substr(from + kWebPlotsMark.size())) && got.root()["outputs"].is_array()) {
-                for (const json::Value n : got.root()["notes"]) notes.emplace_back(n.str());
-                std::string live;
-                json::dump(live, got.root()["outputs"]);
-                page = notebook_outputs_html(live, title);
-            } else {
-                notes.emplace_back("The project's Python (" + python + ") could not make the plot's page");
-            }
+        if (fs_mkdirs(dir, &why)) {
+            if (const std::string live = live_outputs(folder, python, *outputs, stop, &notes, &why); !live.empty()) page = notebook_outputs_html(live, title);
+        }
+        if (why.empty()) {
             if (page.empty()) page = notebook_outputs_html(*outputs, title);
             (void)fs_write(file, page, &why);
         }
@@ -1611,6 +1672,7 @@ void NotebookFeature::next(Doc& d) {
     nb.started = false;
     nb.outs.clear();
     nb.clear_next = false;
+    nb.sent_ns = now_ns();
     if (is_sql_magic(nb.running.code)) return nb.kernel->run_sql(nb.running.key, sql_of(nb.running.code), nb.running.at);  // (over the frames of the notebook's own kernel, by DuckDB in it)
     if (nb.running.debug) return debug_begin(d);
     nb.kernel->run(nb.running.key, nb.running.code, notebooks_.nb_view_room(d), workspace_.config().python_autoreload, nb.running.at);
@@ -1665,6 +1727,12 @@ void NotebookFeature::sync() {
                     if (e.flag) nb.clear_next = true;
                     else nb.outs.clear(), touched = true;
                     break;
+                case Kernel::Event::kAsks:
+                    if (its) nb.asks = KernelAsk{nb.running.key, e.count, e.text, e.flag, nb.past ? 0 : nb.sent_ns};
+                    break;
+                case Kernel::Event::kAsksNoMore:
+                    if (nb.asks && nb.asks->number == e.count) nb.asks.reset();
+                    break;
                 case Kernel::Event::kValue:  // ("Show the value at the cursor": its table, in a tab)
                     if (e.text.find("\"vars\": true") != std::string::npos) {  // (its variables)
                         if (nb.values_due) --nb.values_due;
@@ -1711,6 +1779,7 @@ void NotebookFeature::sync() {
                 }
                 case Kernel::Event::kDone:
                     if (!its) break;
+                    nb.asks.reset();
                     took_run(nb, nb.running.key, nb.running.code, e.text);
                     if (is_sql_magic(nb.running.code)) {
                         json::Doc said;
@@ -1742,6 +1811,7 @@ void NotebookFeature::sync() {
                     break;
                 case Kernel::Event::kEnded: {
                     gone = true;
+                    nb.asks.reset();
                     nb.values_due = 0;  // (what was asked of it will not come)
                     nb.past = false;
                     for (auto& [id, done] : std::exchange(nb.parts, {})) done({}, "the kernel has stopped");
@@ -1931,6 +2001,7 @@ std::string NotebookFeature::kernel_status(Doc& d, bool* lost) {
     if (!nb.kernel) return "no kernel";
     if (nb.kernel->pid() < 0) return "kernel starting\xE2\x80\xA6";
     if (const std::string down = host_down(*src); !down.empty()) return "kernel waiting for " + down;  // (kept running there meanwhile)
+    if (nb.asks) return "kernel waits for input";
     if (!nb.jupyter.empty())  // (Jupyter's: its kernelspec and language, on the server, if one)
         return "Jupyter " + nb.version + (nb.jupyter.starts_with("http") ? " on the server" : "") + (nb.running.key || !nb.waiting.empty() ? " \xC2\xB7 busy" : " \xC2\xB7 idle");
     std::string where = nb.python;

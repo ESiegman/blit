@@ -146,6 +146,19 @@ static void pages() {
     check("stopped", !doc_html("x", l, &m));
 }
 
+// A page in parts: what one leaves open ends with it, links go from one to
+// another, each has pictures of its own, HTML is put in as it is.
+static void parts() {
+    DocHtmlMade m;
+    std::vector<DocHtmlPart> all = {{"# One\n\n[to two](#two) <div>\n\nopen", {}, {}}, {{}, "<section>\n", {}}, {"# Two\n\n![p](p.png) a[^1]\n\n[^1]: x", {}, [](const std::string&, std::string* bytes, std::string* mime) { return *bytes = "own", *mime = "image/png", true; }}, {{}, "</section>\n", {}}, {"![p](p.png) b[^1]\n\n[^1]: y", {}, {}}};
+    check("parts", doc_html_parts(all, look(), &m));
+    check("nothing wrong with them", m.wrong.empty() ? "" : m.wrong[0], "");
+    check("a page of them", wrong_with(m.bytes), "");
+    check("a link to another's heading", m.bytes.contains("href=\"#two\"") && m.bytes.contains("id=\"two\""));
+    check("its own picture", m.bytes.contains("base64,b3du\""));
+    check("the look's where it has none", m.bytes.contains("base64,KHAucG5nKQ==\""));
+}
+
 // Text of any kind, cut and joined anywhere: a page whose elements are closed.
 static void any_text() {
     const std::string all(kAll);
@@ -174,6 +187,7 @@ int main(int argc, char** argv) {
     }
     pieces();
     pages();
+    parts();
     any_text();
     if (!failed) std::puts("dochtml: ok");
     return failed != 0;
