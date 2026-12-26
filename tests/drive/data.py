@@ -63,6 +63,21 @@ def test_npy_shapes(t):
         t.check(name + ": empty, still running", got.split(" ;; ")[-1].startswith(name + ".npy"), True)
 
 
+def unlike(a, b):
+    """Where two pictures of a window (.bmp) differ: "" for nowhere."""
+    if a == b:
+        return ""
+    at, w, h = struct.unpack_from("<I4xii", a, 10)
+    bits, = struct.unpack_from("<H", a, 28)
+    if len(a) != len(b) or a[:at] != b[:at]:
+        return "not of one size"
+    row = (w * bits // 8 + 3) // 4 * 4
+    down = [y for y in range(abs(h)) if a[at + y * row:at + (y + 1) * row] != b[at + y * row:at + (y + 1) * row]]
+    across = [i * 8 // bits for y in down for i in range(row) if a[at + y * row + i] != b[at + y * row + i]]
+    top, bottom = (h - 1 - down[-1], h - 1 - down[0]) if h > 0 else (down[0], down[-1])
+    return "from %d,%d to %d,%d, %d bytes" % (min(across), top, max(across), bottom, len(across))
+
+
 def test_npy_slices(t):
     t.init(INIT)
     p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))
@@ -86,7 +101,7 @@ def test_npy_slices(t):
         os.rename(n, g)
         t.once(look % t.path("fresh.bmp"), g, size="800x600")
         with open(t.path("again.bmp"), "rb") as a, open(t.path("fresh.bmp"), "rb") as b:
-            t.check("written again %s: the same picture as opened afresh" % what, a.read() == b.read(), True)
+            t.check("written again %s: the same picture as opened afresh" % what, unlike(a.read(), b.read()), "")
         os.replace(g + ".was", g)
 
 

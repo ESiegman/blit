@@ -1963,11 +1963,12 @@ finally:
 def test_the_ports_tab_on_another_project(t):
     # The project on this machine now: the last one's ports are not listed
     # any more, nor asked after; nor once remote.ports_detect is off.
-    # (The port is there a moment after the first look, and so said.)
+    # (The port is there a moment after the first look, and so said. A look
+    # let go of is stopped, maybe before its time is written: moved there whole.)
     there = There(t)
     r = there.r
     asked = t.path("asked")
-    t.write("some/ss", """#!/bin/sh\n[ -f '%s' ] || date +%%s >'%s'\n[ $(($(date +%%s) - $(cat '%s'))) -gt 1 ] || exit 0\necho 'LISTEN 0 128 127.0.0.1:7391 0.0.0.0:* users:(("web",pid=1,fd=3))'\n""" % (asked, asked, asked), mode=0o755)
+    t.write("some/ss", """#!/bin/sh\n[ -f '%s' ] || { date +%%s >'%s'.$$ && mv '%s'.$$ '%s'; }\n[ $(($(date +%%s) - $(cat '%s'))) -gt 1 ] || exit 0\necho 'LISTEN 0 128 127.0.0.1:7391 0.0.0.0:* users:(("web",pid=1,fd=3))'\n""" % ((asked,) * 5), mode=0o755)
     env = {"BLIT_FAKE_PORTS": "1", "PATH": t.path("some") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))}
     os.makedirs(t.path("mine"), exist_ok=True)
     tab = "remotewait;command:Show the ports;messagewait:7391;frame;docdump:9;"
