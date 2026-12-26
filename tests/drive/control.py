@@ -158,7 +158,7 @@ def test_trust_each_script(t):
     t.write("proj/.blit/local.lua", "blit.opt.editor.tab_width = 7\n")
     out = t.once(go + show + ";toastdump", t.path("proj/a.txt"), env=real)
     t.check("a local.lua added since: neither run, and said", ([l for l in out if l.startswith("blit: ")][-1:], offered(out)),
-            (["blit: 4"], ["~/proj/.blit/local.lua is new or changed since you trusted the folder, so it waits"]))
+            (["blit: 4"], ["~/proj/.blit/local.lua is not approved yet (the folder is trusted, but each script of it is approved by itself), so it waits"]))
     out = t.once(go + "toastclick;settle;asked;" + show, t.path("proj/a.txt"), env=real)
     t.check("shown, and run once trusted", (".blit/local.lua:\n    blit.opt.editor.tab_width = 7" in "\n".join(out), out[-1:]), (True, ["blit: 7"]))
     # local.lua saved here: still trusted; init.lua, changed meanwhile, is not.
@@ -202,7 +202,26 @@ def test_trust_to_run_a_task(t):
     t.write("proj/.blit/tasks.json", '{ "tasks": [ { "label": "Say", "command": "echo said" } ] }\n')
     out = t.once("workdir:%s;frame;settle;buildwait;buildrun:Say;buildwait;settle;frame;lua:print(blit.opt.editor.tab_width);toastdump" % t.path("proj"), t.path("proj/a.txt"), env=real)
     t.check("the script not run", "blit: 4" in out, True)
-    t.check("and offered", any("/.blit/init.lua is new or changed since you trusted the folder" in l for l in out), True)
+    t.check("and offered", any("/.blit/init.lua is not approved yet (the folder is trusted" in l for l in out), True)
+
+
+def test_trust_of_a_folder_in_a_trusted_one(t):
+    # A folder in a trusted one, with a script no box has shown: not said to
+    # have changed; once approved and then changed, it is.
+    real = {"BLIT_TRUST_PROJECTS": None}
+    t.write("repo/a.txt", "x\n")
+    t.write("repo/sub/b.txt", "x\n")
+    t.write("repo/sub/.blit/init.lua", "blit.opt.editor.tab_width = 6\n")
+    t.once("workdir:%s;frame;settle;command:Trust this folder;settle" % t.path("repo"), t.path("repo/a.txt"), env=real)
+    go = "workdir:%s;frame;settle;" % t.path("repo/sub")
+    offered = lambda out: [l.split(" | ")[0].split(". Trust\u2026")[0].replace(t.dir, "~") for l in out if "[Trust\u2026]" in l]
+    out = t.once(go + "toastdump", t.path("repo/sub/b.txt"), env=real)
+    t.check("not approved yet", offered(out), ["~/repo/sub/.blit/init.lua is not approved yet (the folder is trusted, but each script of it is approved by itself), so it waits"])
+    out = t.once(go + "toastclick;settle;asked;lua:print(blit.opt.editor.tab_width)", t.path("repo/sub/b.txt"), env=real)
+    t.check("so says the box, and Trust runs it", ("these of its files were not approved yet" in "\n".join(out), out[-1:]), (True, ["blit: 6"]))
+    t.write("repo/sub/.blit/init.lua", "blit.opt.editor.tab_width = 7\n")
+    out = t.once(go + "toastdump", t.path("repo/sub/b.txt"), env=real)
+    t.check("changed since", offered(out), ["~/repo/sub/.blit/init.lua is new or changed since you trusted the folder, so it waits"])
 
 
 def test_trust_git(t):

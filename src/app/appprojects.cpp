@@ -23,6 +23,7 @@
 #include "treehost.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
+#include "strutil.hpp"
 #include "process.hpp"
 
 namespace blit {
@@ -49,7 +50,7 @@ void FoldersFeature::add() {
         const std::string* first = workspace_.open_folder();
         if (!first) return;
         if (tree_address(path)) return panels_.browse_tree(path);
-        if (path == *first || path.starts_with(*first + "/")) return status_.notify(tilde(path) + " is in the session's folder already", 1);
+        if (path == *first || path_within(path, *first)) return status_.notify(tilde(path) + " is in the session's folder already", 1);
         if (fs_kind(path) != 2 && !is_remote(path)) return status_.notify(tilde(path) + " is not a folder", 1);
         std::vector<std::string> extras = workspace_.extra_folders();
         if (std::ranges::find(extras, path) != extras.end()) return status_.notify(tilde(path) + " is in the session already");

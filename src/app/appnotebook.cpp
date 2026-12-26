@@ -2178,7 +2178,7 @@ void NotebookFeature::gather() {
     if (is_remote(d->ed.path)) return status_.notify("Gathering works on a notebook on this machine");
     const std::string base = d->ed.path.substr(0, d->ed.path.rfind('.'));
     std::string path = base + "-gathered.py";
-    for (int n = 2; std::filesystem::exists(path); ++n) path = base + "-gathered-" + std::to_string(n) + ".py";
+    for (int n = 2; fs_kind(path); ++n) path = base + "-gathered-" + std::to_string(n) + ".py";
     std::string err;
     if (!fs_write(path, out, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
     if (!docs_.open_file(path.c_str())) return;

@@ -699,10 +699,13 @@ bool App::init(std::string* err) {
     }
     place_panes(px_w_, px_h_);  // so that the view has a size before its first frame
     if (opt_.goto_line > 0) {
-        pane_->doc->ed.move_to(pane_->doc->ed.buf.line_start(opt_.goto_line - 1), false);
+        Editor& ed = pane_->doc->ed;
+        const u64 start = ed.buf.line_start(opt_.goto_line - 1), line = ed.buf.line_of(start);
+        ed.move_to(std::min(start + (opt_.goto_at ? opt_.goto_at - 1 : 0), ed.line_end(line)), false);
         pane_->target_y = pane_->scroll_y = static_cast<double>(opt_.goto_line - 1) * text_ch();
     }
     pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * text_cw();
+    if (opt_.goto_at > 0) scroll_to_cursor();  // (file:LINE:COL: a column far along its line in view)
     if (opt_.select_all) pane_->doc->ed.select_all();
     if (pane_->doc->nb) markdown().open();  // (a notebook: drawn beside its script)
     if (win_) {
@@ -732,7 +735,7 @@ bool App::init(std::string* err) {
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
     notebooks().keeping.on = !opt_.clean && (win_ || std::getenv("BLIT_KERNEL_KEEP"));  // (a scripted run leaves none, and joins none)
     script_started(!file_ok && !folder);
-    if (later_file) open_place({opt_.file, opt_.goto_line, 0});
+    if (later_file) open_place({opt_.file, opt_.goto_line, opt_.goto_at});
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)

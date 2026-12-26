@@ -439,7 +439,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     };
 
     // A program built here by CMake.
-    if (fs::exists(root / "CMakeLists.txt")) {
+    if (fs_kind((root / "CMakeLists.txt").string())) {
         const std::string cm = read_head(root / "CMakeLists.txt");
         if (cm.find("project.cmake") == std::string::npos) {  // (not an ESP-IDF project at the top)
             LabTarget t;
@@ -457,18 +457,18 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
                         langs += (langs.empty() ? "" : ", ") + std::string(std::string(word) == "CXX" ? "C++" : word);
             }
             t.file = (root / "src" / "main.cpp").string();
-            if (!fs::exists(t.file)) t.file = (root / "CMakeLists.txt").string();
+            if (!fs_kind(t.file)) t.file = (root / "CMakeLists.txt").string();
             std::string build_type = "\xE2\x80\x94", generator, compiler;
             // (The folder its build uses: the CMake configuration chosen, else
             // the one whose program was built last, else build/, else the
             // first; not whichever the folder listing gave first.)
             std::vector<fs::path> configured;
             for (const fs::path& b : builds)
-                if (b.parent_path() == root && fs::exists(b / "CMakeCache.txt")) configured.push_back(b);
+                if (b.parent_path() == root && fs_kind((b / "CMakeCache.txt").string())) configured.push_back(b);
             const std::string active = cmake_active_build(root_s);
             auto rank = [&](const fs::path& b) -> std::pair<int, i64> {
                 if (!active.empty() && fs::path(active).lexically_normal() == b.lexically_normal()) return {3, 0};
-                if (!exe.empty() && fs::exists(b / exe)) return {2, file_stamp((b / exe).string())};
+                if (!exe.empty() && fs_kind((b / exe).string())) return {2, file_stamp((b / exe).string())};
                 return {b.filename() == "build" ? 1 : 0, 0};
             };
             std::ranges::stable_sort(configured, [&](const fs::path& a, const fs::path& b) { return rank(a) > rank(b); });
@@ -479,7 +479,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
                 generator = cache_value(cache, "CMAKE_GENERATOR");
                 compiler = fs::path(cache_value(cache, "CMAKE_CXX_COMPILER")).filename().string();
                 t.facts.push_back({"folder", rel_of(b, root) + "/"});
-                if (!exe.empty() && fs::exists(b / exe)) {
+                if (!exe.empty() && fs_kind((b / exe).string())) {
                     t.image = (b / exe).string();
                     t.image_time = file_stamp(t.image) / kSecondNs;
                     std::error_code ec;
@@ -575,7 +575,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.sub = std::string(s3 ? "Xtensa LX7 \xC3\x97" "2 \xC2\xB7 240 MHz" : "ESP-IDF") + (flash.empty() ? "" : " \xC2\xB7 " + flash);
         t.dir = rel_of(f.parent_path(), root);
         const fs::path main_c = f.parent_path() / "main" / "main.c";
-        t.file = fs::exists(main_c) ? main_c.string() : f.string();
+        t.file = fs_kind(main_c.string()) ? main_c.string() : f.string();
         t.facts.push_back({"source", t.dir + " \xC2\xB7 ESP-IDF"});
         if (cfg.find("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y") != std::string::npos) t.facts.push_back({"console", "USB-Serial/JTAG"});
         made(f.parent_path(), {".bin"}, t);

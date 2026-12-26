@@ -509,8 +509,8 @@ static void test_saleae() {
     check("saleae: its channels, times from the first in ps", s, "capture.Channel_0: 0=1 1000000=0 3500000=1; capture.SCL: 0=1 3500000=0 5000000=1; ");
 }
 
-static void test_sigrok() {
-    // A session zipped by hand (stored, no compression): metadata and one chunk of 1-byte samples at 1 MHz.
+// A sigrok session zipped by hand (stored, no compression): metadata and one chunk of 1-byte samples at 1 MHz.
+static std::string sigrok_session(const std::string& probes) {
     auto crc32 = [](const std::string& d) {
         u32 c = 0xffffffffu;
         for (const unsigned char ch : d) {
@@ -524,7 +524,7 @@ static void test_sigrok() {
     };
     const std::vector<std::pair<std::string, std::string>> files = {
         {"version", "2"},
-        {"metadata", "[global]\nsigrok version=0.5.2\n\n[device 1]\ncapturefile=logic-1\ntotal probes=2\nsamplerate=1 MHz\ntotal analog=0\nprobe1=D0\nprobe2=CLK\nunitsize=1\n"},
+        {"metadata", "[global]\nsigrok version=0.5.2\n\n[device 1]\ncapturefile=logic-1\ntotal probes=" + probes + "\nsamplerate=1 MHz\ntotal analog=0\nprobe1=D0\nprobe2=CLK\nunitsize=1\n"},
         {"logic-1-1", std::string("\x01\x03\x02\x02\x00\x03", 6)},
     };
     std::string zip, central;
@@ -541,8 +541,16 @@ static void test_sigrok() {
     const u64 cd = zip.size();
     zip += central;
     le(zip, 0x06054b50, 4), le(zip, 0, 2), le(zip, 0, 2), le(zip, files.size(), 2), le(zip, files.size(), 2), le(zip, central.size(), 4), le(zip, cd, 4), le(zip, 0, 2);
+    return zip;
+}
+
+static void test_sigrok() {
     std::string vcd, why;
-    if (!sigrok_to_vcd(zip, &vcd, &why)) return check("sigrok: made a VCD", why, "a VCD");
+    for (const char* many : {"9", "2000000000"}) {  // (more than a sample has bits: refused, at once)
+        why.clear();
+        check("sigrok: more channels than its samples hold", sigrok_to_vcd(sigrok_session(many), &vcd, &why) ? "made" : why, "the session's metadata says " + std::string(many) + " channels, but a sample holds 8");
+    }
+    if (!sigrok_to_vcd(sigrok_session("2"), &vcd, &why)) return check("sigrok: made a VCD", why, "a VCD");
     Wave w;
     read(vcd, &w);
     std::string s;

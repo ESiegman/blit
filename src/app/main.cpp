@@ -427,7 +427,7 @@ int main(int argc, char** argv) {
     } else if (!named.empty()) {
         first = named[0].path;
         opt.file = first.c_str();
-        if (named[0].line > 0) opt.goto_line = named[0].line;
+        if (named[0].line > 0) opt.goto_line = named[0].line, opt.goto_at = named[0].col;
         opt.more.assign(named.begin() + 1, named.end());
     }
     if (from_stdin) opt.has_stdin = true, opt.stdin_text = std::move(stdin_text);

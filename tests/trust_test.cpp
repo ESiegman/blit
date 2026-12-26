@@ -89,6 +89,7 @@ int main() {
     check("approved as it was seen, not as it is now", waiting(a), ".blit/local.lua");
     folder_scripts_approve(a, {{".blit/local.lua", folder_scripts(a).at(".blit/local.lua")}});
     put(a + "/.blit/env", "export A=2");
+    check("one approved once is known, one that never was is not", yes(folder_script_known(a, ".blit/env")) + yes(folder_script_known(a, ".blit/init.lua")) + yes(folder_script_known(a + "/sub", ".blit/env")), "yesyesno");
     check("a changed environment is not given out", waiting(a) + " " + yes(folder_scripts_ok(a, &env)) + " [" + env + "]", ".blit/env no []");
     folder_trust(a);
     check("trusted again for something else: it still waits", waiting(a), ".blit/env");

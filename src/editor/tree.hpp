@@ -67,7 +67,8 @@ public:
     // already there keep what is open in them.
     void set_extras(const std::vector<std::string>& paths);
     const std::vector<std::string>& extras() const { return extra_paths_; }
-    // The top folder a path is in (the first's, or another's), or "".
+    // The top folder a path is in (the first's, or another's; the nearest,
+    // where one of them is in another), or "".
     std::string top_of(const std::string& path) const;
     // Whether a node is another top folder's own row.
     bool is_extra(const Node* n) const { return n && !n->parent && n != root_.get(); }
@@ -130,6 +131,8 @@ private:
     void request(Node* folder);
     void queue(Op op);
     Node* node_at(const std::string& path);
+    std::vector<Node*> nodes_at(const std::string& path);
+    static Node* node_under(Node* at, const std::string& top, const std::string& path);
 
     std::string root_path_;
     std::string unread_;

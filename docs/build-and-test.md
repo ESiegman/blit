@@ -1582,8 +1582,8 @@ search when it does.
 
 | Kind | What it is | Its choices |
 |---|---|---|
-| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest: from vcpkg, or fetched by CMake where vcpkg is not installed), warnings, sanitizers, release tuning, link-time optimization, OpenMP, a Python module of the library (pybind11 or nanobind, fetched by CMake), generator, presets, install rules, clangd, clang-tidy, clang-format |
-| HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
+| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest: from vcpkg, or fetched by CMake where vcpkg is not installed), warnings, sanitizers, release tuning, link-time optimization, OpenMP, a Python module of the library (pybind11 or nanobind, fetched by CMake), generator, presets, install rules (`find_package(NAME CONFIG)` finds it once installed), clangd, clang-tidy, clang-format |
+| HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script for a program |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
 | Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |

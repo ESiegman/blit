@@ -226,6 +226,14 @@ std::vector<std::string> waiting(const std::string& key, std::string* env_text) 
 
 std::vector<std::string> folder_scripts_waiting(const std::string& dir) { return waiting(trust_key(dir), nullptr); }
 
+bool folder_script_known(const std::string& dir, const std::string& name) {
+    const std::string key = trust_key(dir);
+    std::lock_guard l(g_mu);
+    const std::map<std::string, std::string> all = read_trusted();
+    const auto it = all.find(key);
+    return it != all.end() && approved_read(it->second).contains(name);
+}
+
 bool folder_scripts_ok(const std::string& dir, std::string* env_text) {
     const std::string key = trust_key(dir);
     const bool ok = waiting(key, env_text).empty();
