@@ -276,6 +276,8 @@ target_sources(blit PRIVATE
   git.cpp
   gitabsorb.cpp
   gitclone.cpp
+  gitremotes.cpp
+  gitmail.cpp
   gitpanel.cpp
   gittree.cpp
   rangediff.cpp

@@ -160,7 +160,8 @@ machine (which runs as your account there). What waits:
 - its `.gdbinit` or `.lldbinit`, and the compilers its
   `compile_commands.json` names for clangd;
 - what its own `.git/config` and hooks would run: fsmonitor, hooks, a
-  pager, diff and merge drivers, filters, credential helpers, its ssh.
+  pager, diff and merge drivers, filters, credential helpers, its ssh, the
+  programs [patches are mailed](git.md#patches) with.
   git runs without them, and so does the git a script of yours runs
   there with `blit.system`, itself or through another program.
 

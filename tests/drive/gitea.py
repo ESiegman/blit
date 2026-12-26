@@ -103,11 +103,11 @@ def test_pull_requests(t):
         t.check("an answer: on the same line, so in its thread", f.posts(), ['POST /pulls/12/reviews {"event":"COMMENT","body":"","comments":[{"path":"poem.txt","body":"Fair \\"enough\\"","new_position":2,"old_position":0}]}'])
         got = lines(t, TAB + ";tabsdump;lsptext", poem)
         t.check("its tab", got[-2:], ["poem.txt | PR #12",
-                "# #12 Louder poem /  / bo \u00b7 loud \u2192 main \u00b7 open \u00b7 changes requested \u00b7 +1 \u22121 \u00b7 mergeable /  / ## Description /  / Makes the second line louder. /  / "
+                "# #12 Louder poem /  / bo \u00b7 loud \u2192 main \u00b7 open \u00b7 changes requested \u00b7 +1 \u22121 \u00b7 mergeable / http://" + f.host + "/ada/poem/pulls/12 /  / ## Description /  / Makes the second line louder. /  / "
                 "## Checks /  / \u2717 tests.yml / build (push) / \u2713 lint /  / ## Files /  / poem.txt  +1 \u22121 /  / ## Conversation /  / ### cy \u00b7 2026-11-30 /  / Looks good to me. /  / "
                 "### ada \u00b7 2026-11-30 /  / Quieter, please. /  / "
                 "## Review threads /  / ### poem.txt:2 / ada: Why shout? It is loud. /   bo: For effect. /  / ### poem.txt:4 / ada: Nice. /  / ### poem.txt (taken out) / cy: Keep it."])
-        t.check("Enter on a check: its run, by the run's own id", last(t, TAB + down(10) + ";key:Return;settle;frame;tabsdump", poem), "poem.txt | PR #12 | CI: run 901")
+        t.check("Enter on a check: its run, by the run's own id", last(t, TAB + down(11) + ";key:Return;settle;frame;tabsdump", poem), "poem.txt | PR #12 | CI: run 901")
         f.asked.clear()
         t.check("a comment, asked first", "Post this comment on #12 on %s?" % f.host in "\n".join(lines(t, TAB + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;settle;asked", poem)), True)
         t.check("(told)", f.posts(), ['POST /issues/12/comments {"body":"Nice"}'])
@@ -153,7 +153,7 @@ def runs_of(t, kind, first, jobs, rerun, cancel):
         t.check(kind + ": the runs", re.sub(r", (now|[0-9]+ [a-z]+ ago)", ", AGO", got), "pick [] 2 : >\u2717 tests.yml #12  Louder poem  \u00b7 main, push, AGO \u2713 tests.yml #11  Quieter poem  \u00b7 main, push, AGO")
         tab = RUNS + ";key:Return;settle;frame"
         got = lines(t, tab + ";caretdump;lsptext", poem)
-        t.check(kind + ": one's jobs, the cursor on the failed one", got[-2:], ["*4:1", "\u2717 tests.yml #12  Louder poem / main, push, 0123456789 /  / " + jobs + " /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)"])
+        t.check(kind + ": one's jobs, the cursor on the failed one", got[-2:], ["*5:1", "\u2717 tests.yml #12  Louder poem / main, push, 0123456789 / http://" + f.host + "/ada/poem/actions/runs/" + ("12" if kind == "forgejo" else "7001") + " /  / " + jobs + " /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)"])
         got = lines(t, tab + ";key:Return;settle;frame;tabsdump;problemsdump;caretdump;lsptext", poem)
         t.check(kind + ": the cursor on the error", got[-2:-1], ["*3:1"])
         t.check(kind + ": Enter: the job's log, its error a problem in the file here", ("CI log: tests.yml #12 build" in " ".join(got), "poem.txt | >E 2:1 the poem is too loud" in " ".join(got)), (True, True))

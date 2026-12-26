@@ -768,8 +768,9 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                     break;
                 }
                 if (remote.empty()) {
-                    g.note = std::string("No remote to push to: ") + (vcs().kind() == VcsKind::kJj ? "jj git remote add NAME URL adds one" : "git remote add NAME URL adds one");
+                    g.note = "No remote to push to: \"Git: Add a remote\xE2\x80\xA6\" adds one";
                     g.note_bad = true;
+                    host_.remote_add(force ? "forcepush" : "push");
                     break;
                 }
             }

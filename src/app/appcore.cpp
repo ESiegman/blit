@@ -41,6 +41,8 @@
 #include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
 #include "appgitclone.hpp"
+#include "appgitmail.hpp"
+#include "appgitremotes.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appmpi.hpp"
@@ -1283,6 +1285,7 @@ struct App::Lent final : AppCore {
     void git_run(std::vector<std::string> args, std::string label) override { app.git_->run(std::move(args), std::move(label)); }
     void git_text(u64 doc, std::vector<std::string> args, std::string label) override { app.git_->text(doc, std::move(args), std::move(label)); }
     void git_command(std::string_view name, const std::string& arg) override { app.git().command(name, arg); }
+    void git_remote_add(const std::string& then) override { app.git_remotes().add(then); }
     void panel_show_git() override { app.panel_show_git(); }
     void git_switch_mark() override { app.git().switch_mark(); }
     void git_open_text(std::vector<std::string> args, const std::string& title) override { app.git().open_text(std::move(args), title); }
@@ -1292,6 +1295,9 @@ struct App::Lent final : AppCore {
     void ci_show_run(i64 run, const std::string& title) override { app.ci().show_run(run, title); }
     void ci_log(i64 run, i64 job, const std::string& title) override { app.ci().log(run, job, title); }
     void gitlab_mrs() override { app.gitlab().mrs(); }
+    void gitlab_branch_state(const std::string& root, const std::string& branch, std::function<void(const std::string&)> got) override {
+        app.gitlab().branch_state(root, branch, std::move(got));
+    }
     void theme_pick() override { app.pick_theme(); }
     void remember_place() override { app.lsp().remember_place(); }
     void panel_narrow(const std::vector<std::string>& files, bool on) override { app.panel_narrow(files, on); }
@@ -2704,6 +2710,8 @@ struct App::Features {
     GitMoreFeature git_more{core, core, core, core, core};
     GitAbsorbFeature git_absorb{core, core, core, core};
     GitCloneFeature git_clone{core, core, core, core, core};
+    GitRemotesFeature git_remotes{core, core, core};
+    GitMailFeature git_mail{core, core, core};
     RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
@@ -3020,6 +3028,8 @@ GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
 GitAbsorbFeature& App::git_absorb() { return features().git_absorb; }
 GitCloneFeature& App::git_clone() { return features().git_clone; }
+GitRemotesFeature& App::git_remotes() { return features().git_remotes; }
+GitMailFeature& App::git_mail() { return features().git_mail; }
 RangeDiffFeature& App::range_diff() { return features().range_diff; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }

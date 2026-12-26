@@ -123,7 +123,8 @@ from outside that repository gets no marks and no blame. From the top:
   a password runs on a thread of its own). A branch that follows nothing
   yet is pushed under its own name to `remote.pushDefault`, the only
   remote, or `origin` (the row says which; with several and none of
-  those, which is asked), and follows that from then on. A push the server
+  those, which is asked), and follows that from then on. With no remote at
+  all, Push asks for [one](#remotes) and then pushes there. A push the server
   turns down because its branch has commits this one has not (after an
   amend, a fixup or a rebase here) offers a **force push with a lease**
   (`--force-with-lease --force-if-includes`: it stops if the server has
@@ -426,6 +427,17 @@ opened once it is there; if you have typed or gone elsewhere by then, a
 message offers **Open it** instead. An address with a token in it is not
 kept among the answers blit remembers, nor written to the network log.
 
+## Remotes
+
+"Git: Remotes…" (`\ g G O`) lists the repository's remotes, each with its
+address (and the one it pushes to, where that is another); the one chosen
+is fetched, its address copied or changed, renamed, or removed (asked
+first: the server keeps all it has). "Git: Add a remote…" (`\ g G A`) asks
+for a name (`origin` for the first, `upstream` for the second, or any
+other) and an address, and offers to fetch it. In a Jujutsu repository `jj
+git remote` does the same. An address with a password or a token in it is
+shown without it, and is not kept among the answers blit remembers.
+
 ## Merging
 
 A merge or pull that conflicts leaves the files under
@@ -585,6 +597,18 @@ apply`. Either may be up to 256 MB; one that cannot be read whole is not
 applied at all. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
 
+Saved patches can be sent by mail: the message that says they are saved
+has **Send by mail…**, and "Git: Send patches by mail…" (`\ g G e`) asks for
+a folder of them (every `*.patch` in it, by name). Who they go to is asked
+for, a comma between two (`sendemail.to` to start with, or whom the last
+ones went to), then who gets copies. `git send-email` sends them, from the
+machine the repository is on, the way git is set up there
+(`sendemail.smtpServer` and the like: `git help send-email`). It adds the
+people a patch names (its author, `Cc:` and `Signed-off-by:` lines), so
+blit first has it say, with nothing sent, who each mail would reach, and
+asks with all of them shown. If it stops part of the way, blit says how
+many had gone. On most systems it is a package of its own (`git-email`).
+
 A patch file (`.patch`, `.diff` or `.rej`) can be edited by hand: as it is
 saved, each hunk's heading (`@@ -12,3 +12,4 @@`) is made to count the lines
 under it as they are now, and the hunks after it in the file are moved by as
@@ -661,7 +685,9 @@ or a review's verdict); the one chosen offers:
   (below); on a file, its diff in blit's own diff tab, against where the
   pull request branches from its base (both fetched as the tab opens, the
   pull request's head as `refs/blit/pr/N`); on a review thread's comment,
-  what can be done with it (go to its line, answer it).
+  what can be done with it (go to its line, answer it); and on its address,
+  its page in the browser.
+- **Open it in the browser**: its page.
 
 With a pull request's tab open (in front, or the last one opened), Command
 search has **Git: Comment on the pull request…**, **Git: Approve the pull
@@ -675,23 +701,30 @@ branch is checked out, or the line was changed) is not commented on, and
 what was typed is offered again at the next. **Git: Send the pending
 review…** sends them all as one review, with its verdict (a comment, an
 approval, changes asked for) and its own words. Each pull request has a
-pending review of its own, kept until it is sent or blit quits. **Git: Make a pull request of this branch…** asks for its title (the
+pending review of its own, kept until it is sent or blit quits. **Git: Open
+the pull request in the browser** (`\ g G b`) opens its page, or with no tab
+open that of the branch's own. **Git: Make a pull request of this branch…** asks for its title (the
 last commit's, to change) and its description, and makes it. The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`: passed, failed and not over yet, skipped and cancelled ones left out),
 asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub, or of the
-server itself on a Gitea or a Forgejo.
+server itself on a Gitea or a Forgejo. On a GitLab it names [the merge
+request and its pipeline](#ci-on-the-status-bar).
 
 ## Issues
 
 **Issues** go through `gh` too. "Git: Issues…" lists the open ones (number,
-title, who opened it, its labels and how many comments); the one chosen
+title, who opened it, its labels and how many comments), and at the end
+**Closed issues…**, which lists those (as does the command of that name,
+`\ g G I`); "Git: Open an issue by number…" (`\ g G #`) goes to one that is in
+neither list. The one chosen
 opens its tab, as Markdown made readable: what it is, who opened it, its
-state and date, labels, who it is for and its milestone, then its
+state and date, labels, who it is for and its milestone, its address, then its
 description and its conversation. With an issue's tab in front, **Git:
 Comment on the issue…**, **Git: Close the issue…** (completed, or not
-planned) and **Git: Open the issue again** do that, and **Git: New
+planned) and **Git: Open the issue again** do that, **Git: Open the issue
+in the browser** (`\ g G B`) opens its page, and **Git: New
 issue…** asks for a title and a description and makes one, its tab opened;
 each is asked about first.
 
@@ -720,7 +753,9 @@ read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
 repository here, so that a compiler's error on CI is a row of the Problems
 tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
-run's failed jobs again" and "CI: Cancel the run" do that, each asked first.
+run's failed jobs again" and "CI: Cancel the run" do that, each asked first,
+and "CI: Open the run in the browser" (`\ g G u`), or Enter on its address,
+opens its page.
 
 ## Workflows written here
 
@@ -755,7 +790,11 @@ a line Enter opens (a zip or tar among them opens as a folder in Files).
 On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
 red while one has failed), asked of `gh` once a minute; a click opens the
-pull request. "Git: Read the
+pull request. On a GitLab it shows the branch's merge request and how its
+latest pipeline went (`!7 ✓` passed, `✗` failed, `●` not over yet, `○`
+waiting for someone to start it, `⊘` cancelled or skipped), or for a branch
+with no merge request the branch's pipeline (`CI ✗`), asked of `glab`; a
+click opens the pipeline. "Git: Read the
 failed CI jobs' logs into Problems" (`\ g G f`) reads the log of each
 failed job of the branch's latest runs, as Enter on a job does, so that
 their compilers' errors are rows of the Problems tab together.
@@ -833,7 +872,8 @@ a tab of its jobs by stage, the cursor on the first that failed. Enter on
 a job opens its log in a tab of its own, read as a build's output is, its
 runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
 here, so a compiler's error on CI is a problem in the file here; r runs
-its failed jobs again and x cancels it, each asked first. Where origin is
+its failed jobs again and x cancels it, each asked first; Enter on its
+address, or "CI: Open the run in the browser", opens its page. Where origin is
 on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
 `git.forges` says is GitLab's, "Git: Pull requests" and "CI: Show the
 runs" come here by themselves.

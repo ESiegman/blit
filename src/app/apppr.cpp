@@ -29,6 +29,7 @@ namespace blit {
 
 struct PrUi {
     std::vector<PrInfo> open;
+    std::string listed;              // (their repository)
     i64 number = 0;                  // the one the comments are of
     std::string root;                // (and its repository)
     // The pending reviews' line comments, each kept until it is sent: by the
@@ -73,6 +74,7 @@ void PrFeature::list() {
                if (failed(f)) return;
                PrUi& u = *pr_;
                u.open = open;
+               u.listed = workspace_.git_root();
                if (u.open.empty()) return status_.notify("No open pull requests");
                std::vector<std::string> rows;
                for (const PrInfo& i : u.open) {
@@ -89,7 +91,9 @@ void PrFeature::menu(i64 n) {
     const std::string tag = "#" + std::to_string(n);
     std::vector<std::string> rows = {"Check out " + tag, "Show the changes of " + tag, "The comments on its lines", "Approve " + tag, "Ask for changes to " + tag + "\xE2\x80\xA6",
                                      "Comment on " + tag + "\xE2\x80\xA6", "Open " + tag + " in a tab"};
-    status_.choose("Pull request " + tag, std::move(rows), [this, n](int k) {
+    const std::string url = url_of(n);
+    if (!url.empty()) rows.push_back("Open " + tag + " in the browser");
+    status_.choose("Pull request " + tag, std::move(rows), [this, n, url](int k) {
         switch (k) {
             case 0: checkout(n); break;
             case 1: changes(n); break;
@@ -98,6 +102,7 @@ void PrFeature::menu(i64 n) {
             case 4: review(n, "request-changes"); break;
             case 5: review(n, "comment"); break;
             case 6: tab(n); break;
+            case 7: panels_.open_link_outside(url); break;
             default: break;
         }
     });
@@ -289,9 +294,9 @@ namespace blit {
 struct PrTab {
     i64 number = 0;
     std::string root;  // (its repository)
-    std::string base, head;
+    std::string base, head, url;
     struct Row {
-        enum : u8 { kNone, kFile, kCheck, kComment } kind = kNone;
+        enum : u8 { kNone, kFile, kCheck, kComment, kPage } kind = kNone;
         std::string path;  // a file's
         i64 run = 0;       // a check's CI run
         PrComment comment;  // (itself, and not its place: the list is asked for again under the tab)
@@ -313,6 +318,30 @@ const char* check_mark(CheckState s) {
 }
 
 }  // namespace
+
+// Its page's address, as its tab or the last list has it ("": in neither).
+std::string PrFeature::url_of(i64 n) {
+    const std::string root = workspace_.git_root();
+    if (const auto it = tabs_.find(n); it != tabs_.end())
+        if (const Doc* d = docs_.find_doc(it->second); d && d->prtab && d->prtab->root == root) return d->prtab->url;
+    if (!pr_ || pr_->listed != root) return {};
+    const auto it = std::ranges::find(pr_->open, n, &PrInfo::number);
+    return it == pr_->open.end() ? std::string() : it->url;
+}
+
+// "Git: Open the pull request in the browser": the one whose tab is in
+// front or was opened last, else the branch's own (which the status bar has).
+void PrFeature::browse() {
+    i64 n = here();
+    if (!n && branch_.key.starts_with(workspace_.git_root() + "\n") && branch_.state.starts_with('#')) n = std::atoll(branch_.state.c_str() + 1);
+    if (!n) return status_.notify("No pull request open in a tab, and none known for this branch", 1);
+    if (const std::string url = url_of(n); !url.empty()) return panels_.open_link_outside(url);
+    server().pr_view(n, [this, n](const ForgeFault& f, const PrView& v) {
+        if (failed(f)) return;
+        if (v.url.empty()) return status_.notify(server().name() + " gave no address for #" + std::to_string(n), 1);
+        panels_.open_link_outside(v.url);
+    });
+}
 
 // The pull request's tab, made (or made again) from what the server says of it and of its lines' comments.
 void PrFeature::tab(i64 n) {
@@ -336,7 +365,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     auto tab = std::make_shared<PrTab>();
     tab->number = n;
     tab->root = workspace_.git_root();
-    tab->base = v.base;
+    tab->base = v.base, tab->url = v.url;
     tab->head = v.head;
     std::string text;
     auto put = [&](const std::string& line, PrTab::Row row = {}) {
@@ -359,6 +388,11 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     said += " \xC2\xB7 +" + std::to_string(v.additions) + " \xE2\x88\x92" + std::to_string(v.deletions);
     if (!v.merges.empty()) said += " \xC2\xB7 " + v.merges;
     put(said);
+    if (!v.url.empty()) {
+        PrTab::Row row;
+        row.kind = PrTab::Row::kPage;
+        put(v.url, row);
+    }
     put("");
     put("## Description");
     put("");
@@ -446,7 +480,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     status_.redraw();
 }
 
-// Enter in a pull request's tab: a check's CI run, a file's diff, a comment's line.
+// Enter in a pull request's tab: its page, a check's CI run, a file's diff, a comment's line.
 bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (!d || !d->prtab || (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
@@ -456,6 +490,7 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
     if (line >= t.rows.size()) return true;
     const PrTab::Row& r = t.rows[line];
     switch (r.kind) {
+        case PrTab::Row::kPage: panels_.open_link_outside(t.url); break;
         case PrTab::Row::kCheck: forge_.ci_show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
@@ -482,6 +517,7 @@ i64 PrFeature::here() {
 
 // What is told to it from its tab: a comment, a review, a merge (asked first).
 void PrFeature::tell(const std::string& what) {
+    if (what == "browse") return browse();
     const i64 n = here();
     if (!n) return status_.notify("No pull request open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
@@ -649,15 +685,15 @@ std::string PrFeature::branch_state(const std::string& root, const std::string& 
     if (b.asking || (b.at_ns && now - b.at_ns < 60'000'000'000ull)) return b.state;
     b.at_ns = now;
     b.asking = true;
-    server().pr_of_branch(root, branch, [this, key](i64 n, const std::vector<PrCheck>& checks) {
+    auto got = [this, key](const std::string& said) {
         PrBranch& p = branch_;
         p.asking = false;
-        if (p.key != key) return;
-        p.state.clear();
-        if (!n) return;
-        p.state = "#" + std::to_string(n) + checks_said(checks);
+        if (p.key != key || p.state == said) return;
+        p.state = said;
         status_.redraw();
-    });
+    };
+    if (forge_.gitlab_origin()) forge_.gitlab_branch_state(root, branch, got);  // (its merge request and pipeline: through glab)
+    else server().pr_of_branch(root, branch, [got](i64 n, const std::vector<PrCheck>& checks) { got(n ? "#" + std::to_string(n) + checks_said(checks) : std::string()); });
     return b.state;
 }
 

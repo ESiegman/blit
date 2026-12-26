@@ -20,15 +20,16 @@ while [ $# -gt 0 ]; do
     fi
     shift
 done
+waits() { while [ -e "$store.slow" ]; do sleep 0.05; done; }
 f=$store/$(printf %s "$account" | tr -c 'A-Za-z0-9._-' '_')
 case $cmd in
     lookup)
-        while [ -e "$store.slow" ]; do sleep 0.05; done
+        waits
         [ -e "$store.broken" ] && { echo "secret-tool: Cannot autolaunch D-Bus without X11 \$DISPLAY" >&2; exit 1; }
         [ -e "$store.locked" ] && exit 1
         [ -f "$f" ] || exit 1; cat "$f" ;;
     search) [ ! -f "$f" ] || printf '[/org/freedesktop/secrets/collection/login/1]\nlabel = blit: %s\n' "$account" ;;
-    store) cat >"$f" ;;
-    clear) rm -f "$f" ;;
+    store) waits; cat >"$f" ;;
+    clear) waits; rm -f "$f" ;;
     *) exit 2 ;;
 esac

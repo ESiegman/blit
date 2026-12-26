@@ -469,6 +469,14 @@ std::vector<Leaf> leader_tree() {
     cmd("gGs", "send review\xE2\x80\xA6", "Git: Send the pending review\xE2\x80\xA6");
     cmd("gGR", "re-run failed CI jobs", "Run the CI run's failed jobs again");
     cmd("gGX", "cancel CI run", "CI: Cancel the run");
+    cmd("gGI", "closed issues", "Git: Closed issues\xE2\x80\xA6");
+    cmd("gG#", "issue by number\xE2\x80\xA6", "Git: Open an issue by number\xE2\x80\xA6");
+    cmd("gGb", "PR in the browser", "Git: Open the pull request in the browser");
+    cmd("gGB", "issue in the browser", "Git: Open the issue in the browser");
+    cmd("gGu", "CI run in the browser", "CI: Open the run in the browser");
+    cmd("gGO", "remotes", "Git: Remotes\xE2\x80\xA6");
+    cmd("gGA", "add a remote\xE2\x80\xA6", "Git: Add a remote\xE2\x80\xA6");
+    cmd("gGe", "send patches by mail\xE2\x80\xA6", "Git: Send patches by mail\xE2\x80\xA6");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
