@@ -40,6 +40,7 @@
 #include "buildscan.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "tabnames.hpp"
 #include "scriptdoc.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -474,8 +475,8 @@ bool App::vim_list(const VimRequest& q) {
         return true;
     }
     if (is({"b", "bu", "buf", "buffer", "sb", "sbuffer"})) {
-        // :b N, the tab :ls numbers N; :b NAME, the one tab whose path has
-        // NAME in it (the end of its name before the rest of its path).
+        // :b N, the tab :ls numbers N; :b NAME, the one tab named so
+        // (tabnames.hpp: its name, the start of it, a piece of its path).
         const std::string& a = q.arg;
         Doc* to = nullptr;
         if (std::all_of(a.begin(), a.end(), [](char c) { return std::isdigit(static_cast<u8>(c)); })) {
@@ -483,15 +484,10 @@ bool App::vim_list(const VimRequest& q) {
             if (n >= 1 && n <= pane_->docs.size()) to = pane_->docs[n - 1].get();
             else return notify("E86: Buffer " + a + " does not exist", 1), true;
         } else {
-            std::vector<Doc*> named, inside;
-            for (const std::shared_ptr<Doc>& d : pane_->docs) {
-                const std::string shown = d->ed.path.empty() ? d->title : d->ed.path;
-                const std::string base = shown.substr(shown.find_last_of('/') + 1);
-                if (base == a || base.starts_with(a)) named.push_back(d.get());
-                else if (shown.find(a) != std::string::npos) inside.push_back(d.get());
-            }
-            const std::vector<Doc*>& pick = named.empty() ? inside : named;
-            if (pick.size() == 1) to = pick[0];
+            std::vector<std::string> tabs;
+            for (const std::shared_ptr<Doc>& d : pane_->docs) tabs.push_back(d->ed.path.empty() ? d->title : d->ed.path);
+            const std::vector<size_t> pick = tabs_named(tabs, a);
+            if (pick.size() == 1) to = pane_->docs[pick[0]].get();
             else return notify(pick.empty() ? "E94: No matching buffer for " + a : "E93: More than one match for " + a, 1), true;
         }
         if (is({"sb", "sbuffer"}) && !to->ed.path.empty()) {  // (in a new split below, as :split NAME)

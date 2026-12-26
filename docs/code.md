@@ -1363,7 +1363,10 @@ of the module named at the stop before it: see
 The body is in the servers' form: `$1`, `${1:default}` (with stops inside
 it), `${1|one,two|}`, `$0`; variables (`$TM_FILENAME`, `$TM_SELECTED_TEXT`,
 `$TM_CURRENT_LINE`, `$CLIPBOARD`, `$CURRENT_YEAR` and the rest of the
-date, `${NAME:default}` where one has no value); `\$` and `\}` for the
+date, `$LINE_COMMENT`, `$BLOCK_COMMENT_START` and `$BLOCK_COMMENT_END` in
+the file's language, `$WORKSPACE_NAME` and `$WORKSPACE_FOLDER`, `$UUID`,
+`$RANDOM` (six digits) and `$RANDOM_HEX`, `${NAME:default}` where one has
+no value); `\$` and `\}` for the
 characters themselves. A tab in it is one level of the file's indentation,
 and its lines after the first start as far in as the line it goes into.
 "Insert a snippet…" lists those for the file in front; one chosen over a

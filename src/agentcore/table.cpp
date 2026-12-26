@@ -185,12 +185,11 @@ void CsvSource::unmap() {
 }
 
 // A file in another encoding (a spreadsheet's UTF-16 export, an old one in
-// Latin-1) read as the UTF-8 text it says, as its text in a tab is; UTF-8 is
+// Latin-1 or Windows-1252) read as the UTF-8 text it says, as its text in a tab is; UTF-8 is
 // left where it is, and so is one too large to hold twice.
 void CsvSource::to_utf8() {
     const std::string_view all(map_, size_);
-    const std::string_view head = all.substr(0, 64u << 10);
-    const Encoding e = encoding_guess(head, head.size() == all.size());
+    const Encoding e = encoding_of(all);
     if (e == Encoding::kUtf8 || e == Encoding::kUtf8Bom || all.size() > kDecodeMost) return;
     std::string text;
     if (!encoding_decode(all, e, &text)) return;  // (not that after all: as its bytes are)

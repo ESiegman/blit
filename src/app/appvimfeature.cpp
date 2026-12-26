@@ -31,6 +31,7 @@
 #include "look.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
+#include "tabnames.hpp"
 #include "scripthooks.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -951,8 +952,8 @@ bool VimFeature::complete(int by) {
         const std::string name = typed.substr(at, end - at);
         if (end == typed.size()) {
             static constexpr const char* kNames[] = {
-                "buffers", "close", "copy", "delete", "display", "edit", "enew", "exit", "files", "find", "global", "grep", "join", "jumps", "ls", "lua", "luafile", "mark",
-                "marks", "messages", "move", "new", "nohlsearch", "normal", "print", "quit", "quitall", "read", "redo", "registers", "set", "sort", "source", "split",
+                "buffer", "buffers", "close", "copy", "delete", "display", "edit", "enew", "exit", "files", "find", "global", "grep", "join", "jumps", "ls", "lua", "luafile", "mark",
+                "marks", "messages", "move", "new", "nohlsearch", "normal", "print", "quit", "quitall", "read", "redo", "registers", "sbuffer", "set", "sort", "source", "split",
                 "substitute", "tabedit", "tabnew", "tabnext", "tabprevious", "undo", "vglobal", "vimgrep", "vsplit", "wall", "write", "wq", "wqall", "xall", "yank"};
             for (const char* n : kNames)
                 if (std::string_view(n).starts_with(name)) u.complete.push_back(n);
@@ -961,6 +962,15 @@ bool VimFeature::complete(int by) {
                     if (c.name.starts_with(name)) u.complete.push_back(c.name);
             std::sort(u.complete.begin(), u.complete.end());
             u.complete_head = typed.substr(0, at);
+        } else if (name == "b" || name == "bu" || name == "buf" || name == "buffer" || name == "sb" || name == "sbuffer") {
+            // (A tab of this split, by its name: all that is typed after the command, blanks too.)
+            size_t start = end + (typed[end] == '!');
+            while (start < typed.size() && typed[start] == ' ') ++start;
+            if (start == end) return true;
+            std::vector<std::string> tabs;
+            for (const Doc* d : layout_.split_tabs(input_.keys_split())) tabs.push_back(d->ed.path.empty() ? d->title : d->ed.path);
+            u.complete = tab_completions(tabs, std::string_view(typed).substr(start));
+            u.complete_head = typed.substr(0, start);
         } else {
             static constexpr const char* kFiles[] = {"e", "edit", "tabe", "tabedit", "tabnew", "new", "sp", "split", "vs", "vsp", "vsplit", "w", "write", "wq", "x",
                                                      "r", "read", "so", "source", "luafile", "fin", "find"};

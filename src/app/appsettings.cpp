@@ -41,6 +41,7 @@ struct SettingsView {
     std::vector<Item> items;     // in the order shown
     std::vector<u32> line_item;  // each line's item (~0u: a blank line)
     u32 cols = 0;                // the width it was laid out for, in cells (0: any)
+    std::string spelling;        // what it said then of spelling's dictionaries (read on a thread, so known later)
 };
 
 namespace {
@@ -147,6 +148,8 @@ void App::settings_lay(Doc& d) {
         if (const std::string from = setting_from(it.key); !from.empty()) w.about = from + (w.about.empty() ? "" : " \xC2\xB7 " + w.about);
         if (it.key == "editor.spell_check")  // (on, but nothing to check with here: why, as a warning)
             if (const std::string why = spelling().not_checked(); !why.empty()) w.about = "not checked here: " + why, w.about_style = 5;
+        if (it.key == "editor.spell_language")
+            if (sv.spelling = spelling().missing(); !sv.spelling.empty()) w.about = sv.spelling, w.about_style = 5;
     }
     auto gap_of = [](const std::string& now) -> size_t { return now.size() < 14 ? 14 - now.size() : 2; };
     // A section's names' column: as wide as its longest name. Its settings
@@ -255,7 +258,7 @@ void App::settings_lay(Doc& d) {
 }
 
 void App::settings_fit(Pane& p) {
-    if (p.doc->settings && p.doc->settings->cols != wrap_width(p)) settings_lay(*p.doc);
+    if (const SettingsView* sv = p.doc->settings.get(); sv && (sv->cols != wrap_width(p) || sv->spelling != spelling().missing())) settings_lay(*p.doc);
 }
 
 // Every settings tab made again (the settings have changed).

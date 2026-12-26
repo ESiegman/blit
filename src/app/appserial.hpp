@@ -11,6 +11,7 @@
 #include "buildaccess.hpp"
 #include "deviceaccess.hpp"
 #include "frameaccess.hpp"
+#include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -30,7 +31,7 @@ enum class SerialReturn : u8;
 class SerialFeature {
 public:
     SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices);
+                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input);
     bool busy() const;  // the ports being listed
     void pick();        // "Open a serial port…"
     void board();       // "Open the board's serial monitor"
@@ -56,6 +57,7 @@ public:
     void plot_news(const Doc& d);
     void send_pick();
     void send_stop();  // the file being sent given up
+    void send_lines();  // the editor's selection, or its cursor's line, to the serial or RTT tab
     void line(bool dtr);
     void reset(bool esp);
     void send_break();
@@ -92,6 +94,7 @@ private:
     FrameAccess& frame_;
     LayoutAccess& layout_;
     DeviceAccess& devices_;
+    InputAccess& input_;
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
 };
 

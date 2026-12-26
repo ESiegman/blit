@@ -2167,12 +2167,14 @@ bool merge_file_read(const std::string& path, std::string* text, std::string* wh
 }
 
 u8 merge_as_text(std::string* file, std::initializer_list<std::string*> versions) {
-    constexpr size_t kHead = 64u << 10;  // (as much as a file opened is guessed by)
-    auto guess = [](const std::string& s) { return encoding_guess(std::string_view(s).substr(0, kHead), s.size() <= kHead); };
-    Encoding e = guess(*file);
+    Encoding e = encoding_of(*file);
     if (e == Encoding::kUtf8 && std::ranges::none_of(*file, [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
         for (const std::string* v : versions)
-            if (e == Encoding::kUtf8) e = guess(*v);
+            if (e == Encoding::kUtf8) e = encoding_of(*v);
+    // (Latin-1, and a version has a curly quote: Windows-1252, the same but for those.)
+    if (e == Encoding::kLatin1 && std::ranges::any_of(versions, [](const std::string* v) { return encoding_of(*v) == Encoding::kWindows1252; }) &&
+        std::ranges::none_of(*file, [](char c) { return static_cast<unsigned char>(c) - 0x80u < 32; }))
+        e = Encoding::kWindows1252;
     if (std::string text; e != Encoding::kUtf8) {
         if (!encoding_decode(*file, e, &text)) return static_cast<u8>(Encoding::kUtf8);  // (not that after all: all as their bytes are)
         *file = std::move(text);

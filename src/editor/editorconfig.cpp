@@ -151,7 +151,7 @@ bool editorconfig_apply(std::string_view text, const std::string& file, std::str
         else if (key == "end_of_line") field = &ec->crlf, got = v == "crlf" ? 1 : v == "lf" || v == "cr" ? 0 : -1;
         else if (key == "trim_trailing_whitespace") field = &ec->trim_trailing, got = as_bool(v);
         else if (key == "insert_final_newline") field = &ec->final_newline, got = as_bool(v);
-        else if (key == "max_line_length") field = &ec->max_line_length, got = as_int(v);
+        else if (key == "max_line_length") field = &ec->max_line_length, got = v == "off" ? 0 : as_int(v);
         if (!field) return;
         // ("unset" takes away what a section before said.)
         if (v == "unset") got = -1;

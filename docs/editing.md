@@ -747,7 +747,10 @@ command that fails stops those after it. Up and Down recall earlier lines;
 Tab completes a command's name (again: the next that fits; Shift+Tab back)
 or after `:e`, `:sp`, `:vs`, `:tabe`, `:w`, `:r`, `:so` and `:find` a
 file's name from the project's folder (a folder with `/` after it, to go
-on into).
+on into). After `:b` and `:sb` it goes through the open tabs that what you
+typed is in: a tab's name, with as much of its folder as tells it from the
+others (`src/main.cpp`). `:b` takes the same piece of a name with no Tab,
+as long as only one tab has it.
 
 #### The command-line window
 
@@ -1208,7 +1211,7 @@ file its project's Python (`Python 3.12 (.venv)`; a click chooses another:
 see [The project's Python](python.md#the-projects-python)), the cursor's
 line and column (and what is selected:
 characters, or lines), the indentation, the encoding (shown when it is
-not UTF-8: `UTF-16 LE`, `Latin-1`, `UTF-8 BOM`), the line endings, and the language
+not UTF-8: `UTF-16 LE`, `Latin-1`, `Windows-1252`, `UTF-8 BOM`), the line endings, and the language
 with its server (`C++ · clangd`); `C++ (no colours)` when that language's grammar is not
 installed (see [Syntax highlighting](code.md#syntax-highlighting)).
 
@@ -1245,7 +1248,8 @@ least needed parts go.
 
 A file with a UTF-16 byte order mark, or one whose bytes are
 mostly UTF-16 without one, is read as UTF-16 (little or big endian); one
-that is not valid UTF-8 is read as Latin-1, and says so as it opens. It
+that is not valid UTF-8 is read as Latin-1, or as Windows-1252 where it has
+that encoding's curly quotes, dashes or `€`, and says so as it opens. It
 is edited as text and saved in the encoding it came in, with a byte order
 mark if it had one ("UTF-16 LE without BOM" where it had none). "Change the encoding…" (`\fE`, or a click on it in the status
 bar) saves it as another from then on ("Save as UTF-16 LE": the tab is
@@ -1509,12 +1513,13 @@ undo the later one first.
 
 The words in the comments and strings on show (as the syntax colours find
 them), in a Markdown file's text (not its code, between backticks or in
-blocks), and in all of a plain text file are checked, in English, by the
-system's checker: NSSpellChecker on a Mac, and on Linux Hunspell, which
-is compiled into blit, with the system's English dictionary where it has
-one (`en_US`, `en_GB` or `en` in `/usr/share/hunspell` and the other usual
-folders) and otherwise blit's own `en_US` (SCOWL's, installed beside blit
-in `share/blit/hunspell`), read when first wanted. Without any, nothing
+blocks), and in all of a plain text file are checked, in English unless
+you say otherwise, by the system's checker: NSSpellChecker on a Mac, and
+on Linux Hunspell, which is compiled into blit, with the system's
+dictionaries (for English `en_US`, `en_GB` or `en` in
+`/usr/share/hunspell` and the other usual folders) and otherwise blit's
+own `en_US` (SCOWL's, installed beside blit in `share/blit/hunspell`),
+read when first wanted. Without any, nothing
 is checked, and nothing is said as files open: Option+Enter on a word
 says what is missing ("there is no English dictionary for Hunspell"), and
 so does the `blit.opt.editor.spell_check` row in Settings. A word that
@@ -1528,6 +1533,21 @@ on it lists what it might be (Enter puts one in its place) and, last,
 adds it to the dictionary: the system's own on a Mac, blit's
 (`~/.local/share/blit/words`) elsewhere. `blit.opt.editor.spell_check =
 false` turns it off.
+
+`blit.opt.editor.spell_language` is the language, or several with a comma
+between them, as Vim's `spelllang` (`:set spl=en,de` works too):
+
+```lua
+blit.opt.editor.spell_language = "en,de"   -- a word is right if either has it
+```
+
+A language alone (`de`, `pt`) takes its home country's dictionary, or any
+other of it there is; one with its country (`pt_BR`) that country's first.
+Only words in a language's own letters are looked at: with `ru`, a
+comment's English words are left alone; with `en` alone, a word with an
+accent is. On Linux another language's dictionary comes from the system's
+packages (`hunspell-de-de`, `hunspell-fr`). One that is missing is named
+in the setting's row in Settings, and the others are still checked.
 
 ## Splits
 

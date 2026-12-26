@@ -209,7 +209,7 @@ const struct {
                  {"mapleader", "keys.leader"},    {"modal", "editor.modal"},
                  {"ic", "editor.ignore_case"}, {"ignorecase", "editor.ignore_case"}, {"scs", "editor.smart_case"}, {"smartcase", "editor.smart_case"},
                  {"list", "editor.whitespace"}, {"cc", "editor.ruler"}, {"colorcolumn", "editor.ruler"},
-                 {"wrap", "editor.soft_wrap"}, {"spell", "editor.spell_check"},
+                 {"wrap", "editor.soft_wrap"}, {"spell", "editor.spell_check"}, {"spl", "editor.spell_language"}, {"spelllang", "editor.spell_language"},
                  {"cb", "editor.clipboard"}, {"clipboard", "editor.clipboard"}, {"ul", "editor.undo_levels"}, {"undolevels", "editor.undo_levels"}};
 
 

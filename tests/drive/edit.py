@@ -379,6 +379,20 @@ def test_spelling(t):
         t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs")  # (a string's words not checked, as above)
         t.write("curly.md", "It doesn\u2019t matter \u2014 \u201crecieved\u201d\u2026\n")
         t.check("words beside curly quotes checked, a curly apostrophe right", last("frame;spelldump", t.path("curly.md"), env=own), "recieved")
+        # editor.spell_language: German's words, its dictionary in Latin-1, beside English's; changed while blit runs, and one that is missing said in Settings.
+        os.makedirs(t.path("dicts"), exist_ok=True)
+        t.write("dicts/de_DE.aff", "SET ISO8859-1\n")
+        with open(t.path("dicts/de_DE.dic"), "wb") as f:
+            f.write("3\nprüfen\nWerte\ndie\n".encode("latin-1"))
+        t.write("de.md", "Die Werte prüfen, prüffen. Check the recieved text.\n")
+        both = dict(own, BLIT_HUNSPELL_DIRS=t.path("dicts") + ":" + own["BLIT_HUNSPELL_DIRS"])
+        language = lambda l: "lua:blit.opt.editor.spell_language = '%s';frame;spelldump" % l
+        out = t.once("frame;spelldump;%s;%s;%s" % (language("de"), language("en,de"), language("en")), t.path("de.md"), size="1400x600", env=both)
+        t.check("English, German, both, English again", out[-4:], ["Werte recieved", "prüffen Check the recieved text", "prüffen recieved", "Werte recieved"])
+        out = t.once("frame;%s;settingsopen:editor.spell_language;frame;settingsdump" % language("en,nl"), t.path("de.md"), size="1400x600", env=both)
+        late = t.once("frame;settingsopen:editor.spell_language;lua:blit.opt.editor.spell_language = 'en,nl';frame;settle;wait:300;frame;settingsdump", t.path("de.md"), size="1400x600", env=both)
+        t.check("and once it is known, in Settings open already", 'there is no dictionary of "nl"' in re.sub(r"\s+", " ", " ".join(late)), True)
+        t.check("a language with no dictionary: the setting's row says so", 'there is no dictionary of "nl" for Hunspell on this machine' in re.sub(r"\s+", " ", " ".join(out)), True)
         # Two folders with a dictionary: the first one's is used (the system's, before blit's own).
         os.makedirs(t.path("first-dict"), exist_ok=True)
         t.write("first-dict/en_US.aff", "SET UTF-8\n")
@@ -550,6 +564,13 @@ def test_editorconfig(t):
     t.check("a section of names ({a,b}): tabs", dump("ec/Makefile").split(" ;; ")[0].startswith("tabs 2 "), True)
     t.check("a section with a path (lib/**.c): from the file's folder, any depth", dump("ec/lib/x/d.c").split(" ;; ")[0].startswith("spaces 8 tab 8 "), True)
     t.check("a nearer file's over the root's", dump("ec/sub/p.py").split(" ;; ")[0].startswith("spaces 4 tab 4 "), True)
+    # The line down the text: after the longest line it says, over editor.ruler; "off": none.
+    t.write("wide/.editorconfig", "root = true\n[*.c]\nmax_line_length = 100\n[*.md]\nmax_line_length = off\n")
+    t.write("cc.lua", BASE + "\nblit.opt.editor.ruler = 80\n")
+    for file in ("a.c", "a.md", "a.py"):
+        t.write("wide/" + file, "x\n")
+    ruler = lambda file: " ".join(re.findall(r"ruler \d+", " ".join(t.once("frame;ecdump", t.path("wide/" + file), size="1200x700", env={"BLIT_INIT": t.path("cc.lua")})))) or "none"
+    t.check("max_line_length: the ruler, over the setting; off; not said", [ruler("a.c"), ruler("a.md"), ruler("a.py")], ["ruler 100", "none", "ruler 80"])
     # A width with no indent_style: how wide only. What the text has, or its
     # language wants, still says whether of tabs.
     t.write("w/.editorconfig", "root = true\n[*]\nindent_size = 3\n")
@@ -661,7 +682,13 @@ def test_encodings_kept(t):
     with open(t.path("l1.txt"), "rb") as f:
         t.check("and saved as Latin-1", f.read(), b"caf\xe9s\n")
     out = t.once("frame;command:Change the encoding\u2026;finddump", t.path("l1.txt"), size="1000x600")
-    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 14 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Save as UTF-16 LE without BOM")
+    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 16 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Save as Windows-1252")
+    with open(t.path("w1252.txt"), "wb") as f:
+        f.write(b"\x93caf\xe9\x94 \x80\n")
+    out = not_told(t.once("frame;statusdump;key:End;text:\u2014;save;frame;lsptext", t.path("w1252.txt"), size="1000x600"))
+    t.check("Windows-1252: its curly quotes read", "#".join(out[-2:]), "w1252.txt | Ln 1, Col 1 Spaces: 4 Windows-1252 LF Plain text#\u201ccaf\u00e9\u201d \u20ac\u2014 / ")
+    with open(t.path("w1252.txt"), "rb") as f:
+        t.check("and saved as Windows-1252, a dash typed too", f.read(), b"\x93caf\xe9\x94 \x80\x97\n")
     with open(t.path("plain16.txt"), "wb") as f:
         f.write("hi\n".encode("utf-16-be"))
     out = not_told(t.once("frame;statusdump;key:End;text:!;save;frame", t.path("plain16.txt"), size="1000x600"))
@@ -1118,6 +1145,19 @@ def test_doc_comments_where_the_def_is(t):
     with open(p, "rb") as f:
         got = f.read()
     t.check("in a CRLF file: every line ends so, the stops in their places", (got.count(b"\n") - got.count(b"\r\n"), b"@brief Adds.\r\n" in got, b"@param a first\r\n" in got), (0, True, True))
+
+
+def test_a_snippets_variables(t):
+    """A comment's marks by language (none in Python: the default), random
+    numbers and the project's name."""
+    setup(t)
+    t.write("vars.lua", BASE + "\nblit.opt.editor.modal = false" + '\nblit.snippet("v", "${BLOCK_COMMENT_START:none}|${BLOCK_COMMENT_END:none}|$WORKSPACE_NAME|$UUID|$RANDOM|$RANDOM_HEX")\n')
+    os.makedirs(t.path("myproj"), exist_ok=True)
+    for file, marks in (("v.c", "/*|*/"), ("v.py", "none|none"), ("v.lua", "--[[|]]"), ("v.md", "<!--|-->")):
+        t.write("myproj/" + file, "v\n")
+        got = carets(t, "workdir:%s;frame;key:End;key:Tab" % t.path("myproj"), t.path("myproj/" + file), t.path("vars.lua")).split(" / ")[0]
+        want = re.escape(marks) + r"\|myproj\|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\|[0-9]{6}\|[0-9a-f]{6}"
+        t.check(file, "ok" if re.fullmatch(want, got) else got, "ok")
 
 
 def test_a_snippets_comment_mark(t):
