@@ -42,6 +42,9 @@ public:
     void create() { with_files(Then::kCreate); }
     void list() { with_files(Then::kList); }
 
+    // Getters and setters written for the fields of the class at the cursor, those chosen from a list.
+    void accessors();
+
     // What Option+Enter offers at the cursor: each one's title, and what
     // run() is given to do it.
     std::vector<std::pair<std::string, std::string>> actions();

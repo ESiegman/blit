@@ -196,6 +196,10 @@ static void tracks() {
     }
     same("seconds as whole microseconds: no reset over the wrap", static_cast<long long>(us.resets), 0);
     same("a 32-bit count of them learned", us.unwrap.bits, 32);
+    check("a time, not a count", !us.ticks);
+    ClockTrack count;
+    clock_track_add(count, "123456", kT0);
+    check("a count, not a time", count.ticks);
     near("their clock the host's", time_fit(us.pairs).drift_ppm(), 0, 1e-6);
     same("in ns", us.pairs.back().local - us.pairs.front().local, 39 * 100'000'000ll);
 
@@ -313,6 +317,13 @@ static void bus() {
     b.calibrate(4, {{0, kT0}, {1'000'000, kT0 + 1'000'100}});
     near("calibrated: drift", b.find(4)->map.drift_ppm(), 100, 1e-6);
     check("heard", b.find(4)->heard);
+
+    // How fast it goes: a time's rate against ours however far out, a count's as what a tick is.
+    b.calibrate(4, {{0, kT0}, {1'000'000, kT0 + 1'020'000}});
+    check("a clock 2% off is still a clock", TimeBus::rate_text(*b.find(4)) == "+20000.000 ppm");
+    b.calibrate(4, {{0, kT0}, {1'000'000, kT0 + 1'000'100}}, true);
+    check("a count at nearly our own rate is still a count", TimeBus::rate_text(*b.find(4)) == "1.0001 ns a tick");
+    b.calibrate(4, {{0, kT0}, {1'000'000, kT0 + 1'000'100}});
 
     const std::string r = b.report();
     has("report: the cursor", r, "**The shared cursor:** " + bus_time_text(kT0 + 20'000'000) + ", moved there in ttyACM0");

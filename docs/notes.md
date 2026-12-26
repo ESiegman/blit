@@ -391,7 +391,7 @@ the open folder as cards in columns:
 - the tasks (`- [ ]`) in its Markdown files, those in `.github` left out,
 - the tasks in your notes that are about it.
 
-Vendored code (`blit.opt.search.vendor`) and what `.gitignore` leaves out are
+Vendored code (`blit.opt.search.vendor`) and what `blit.opt.search.ignore` or `.gitignore` leaves out are
 not read. A note is about the project if its name, a folder it is in or one
 of its tags is the name of the project's folder: for `rover`, the notes
 `rover.md` and `projects/rover/motors.md`, and any with the tag `#rover`. So

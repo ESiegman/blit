@@ -68,9 +68,9 @@ static void asking() {
 
 static void pulls() {
     std::string got;
-    for (const PrInfo& p : gitea_prs_read(R"([{"number":12,"title":"Louder","user":{"login":"bo"},"head":{"ref":"loud"},"base":{"ref":"main"},"draft":true}])"))
-        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft" : "");
-    check("pull requests", got, "12 Louder bo loud>main draft");
+    for (const PrInfo& p : gitea_prs_read(R"([{"number":12,"title":"Louder","user":{"login":"bo"},"head":{"ref":"loud"},"base":{"ref":"main"},"draft":true,"html_url":"https://x/pulls/12"}])"))
+        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : "") + p.url;
+    check("pull requests", got, "12 Louder bo loud>main draft https://x/pulls/12");
     check("not JSON", std::to_string(gitea_prs_read("<html>").size()), "0");
 
     PrView v;
@@ -130,7 +130,7 @@ static void runs() {
     one(R"({"total_count":2,"workflow_runs":[{"id":901,"index_in_repo":12,"status":"failure","workflow_id":"tests.yml","title":"Louder","prettyref":"main","commit_sha":"abc","event":"push","created":"2026-11-30T10:00:00Z"},{"id":902,"index_in_repo":13,"status":"running","workflow_id":"t.yml","title":"B","prettyref":"#4","event":"pull_request","created":"0001-01-01T00:00:00Z"}]})");
     check("Forgejo's", got, "901 tests.yml #12 completed/failure Louder [main] push 2026-11-30T10:00:00Z|902 t.yml #13 in_progress/ B [#4] pull_request |");
     CiRunView v;
-    check("a run", std::string(gitea_run_read(R"({"id":901,"status":"cancelled","workflow_id":"t.yml","title":"B","prettyref":"main","commit_sha":"abc","event":"push"})", &v) ? "" : "no ") + v.title + " " + v.status + "/" + v.conclusion + " " + v.sha + " " + v.branch, "B completed/cancelled abc main");
+    check("a run", std::string(gitea_run_read(R"({"id":901,"status":"cancelled","workflow_id":"t.yml","title":"B","prettyref":"main","commit_sha":"abc","event":"push","html_url":"https://x/actions/runs/901"})", &v) ? "" : "no ") + v.title + " " + v.status + "/" + v.conclusion + " " + v.sha + " " + v.branch + " " + v.url, "B completed/cancelled abc main https://x/actions/runs/901");
     check("not a run", gitea_run_read(R"({"message":"no"})", &v) ? "read" : "not", "not");
     std::vector<CiJob> jobs;
     gitea_jobs_read(R"({"total_count":1,"jobs":[{"id":5,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Make","number":1,"status":"completed","conclusion":"failure"}]}]})", &jobs);

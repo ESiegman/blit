@@ -40,6 +40,14 @@ static void types() {
     check("a comparison in words left alone", short_type_names("if a < b and c > d"), "if a < b and c > d");
     check("in GCC's [with ...]", short_type_names("void f(T) [with T = std::vector<int, std::allocator<int> >]"), "void f(T) [with T = std::vector<int>]");
     check("std::stack's deque", short_type_names("std::stack<int, std::deque<int, std::allocator<int> > >"), "std::stack<int>");
+    check("a function's name, libc++'s", short_symbol_name("std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100](unsigned long)"), "std::vector<geo::Point>::operator[](unsigned long)");
+    check("libstdc++'s string's", short_symbol_name("std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append(char const*, unsigned long)"), "std::string::_M_append(char const*, unsigned long)");
+    check("one with GCC's tag, of a map", short_symbol_name("geo::names[abi:cxx11](std::map<int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::less<int>, std::allocator<std::pair<int const, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > > > const&)"),
+          "geo::names(std::map<int, std::string> const&)");
+    check("the NDK's", short_symbol_name("std::__ndk1::vector<int, std::__ndk1::allocator<int>>::push_back(int&&)"), "std::vector<int>::push_back(int&&)");
+    for (const char* same : {"std::ostream& geo::operator<< <int>(std::ostream&, geo::Box<int> const&)", "bool geo::operator<<int>(geo::Box<int> const&)", "a::B<C<int>>::operator->() const", "a::B::operator<=>(a::B const&) const", "(anonymous namespace)::run(int)::{lambda(int)#1}::operator()(int) const",
+                             "<alloc::vec::Vec<T, A> as core::ops::Drop>::drop", "main.(*Body).step", "f<(a::B)1>(void (*)(int))"})
+        check("another's as it is", short_symbol_name(same), same);
     check("instantiation", std::to_string(instantiation_note("required from here")) + std::to_string(instantiation_note("in instantiation of function template specialization 'f<int>' requested here")) +
                                std::to_string(instantiation_note("declared here")),
           "110");

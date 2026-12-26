@@ -33,26 +33,6 @@ std::string server_said(std::string_view errors) {
     return last.empty() ? std::string() : " (" + last + ")";
 }
 
-std::string display_name(std::string_view name) {
-    std::string s(name);
-    for (const std::string_view ns : {"std::__1::", "std::__cxx11::", "std::__ndk1::"})
-        for (size_t at; (at = s.find(ns)) != std::string::npos;) s.replace(at, ns.size(), "std::");
-    for (size_t at; (at = s.find("[abi:")) != std::string::npos;) {
-        const size_t end = s.find(']', at);
-        if (end == std::string::npos) break;
-        s.erase(at, end - at + 1);
-    }
-    // (", std::allocator<T>>" after T: the default, left out.)
-    for (size_t at = 0; (at = s.find(", std::allocator<", at)) != std::string::npos;) {
-        size_t i = at + 17;
-        int depth = 1;
-        while (i < s.size() && depth) depth += s[i] == '<' ? 1 : s[i] == '>' ? -1 : 0, ++i;
-        if (depth) break;
-        s.erase(at, i - at);
-    }
-    return s;
-}
-
 std::string why_not(std::string_view m) {
     std::string_view line;
     // (debugpy's is Python's traceback: its last line says what it was, "NameError: name 'x' is not defined".)

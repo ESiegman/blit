@@ -147,6 +147,8 @@ add_executable(blit
   appgitlab.cpp
   appgitabsorb.cpp
   appgitclone.cpp
+  appgitremotes.cpp
+  appgitmail.cpp
   appgitmore.cpp
   apprangediff.cpp
   appgpu.cpp
@@ -320,6 +322,7 @@ add_executable(blit
   appsecboot.cpp
   appsecrets.cpp
   secretlook.cpp
+  toolreport.cpp
   appserial.cpp
   appsession.cpp
   appsettings.cpp

@@ -729,6 +729,10 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             luaL_setfuncs(L, t.funcs, 0);
             lua_setfield(L, -2, t.name);
         }
+        lua_getfield(L, -1, "json");
+        json_null(L);
+        lua_setfield(L, -2, "null");
+        lua_pop(L, 1);
         lua_newtable(L);
         s.opt_sections = luaL_ref(L, LUA_REGISTRYINDEX);
         push_section(L, "");

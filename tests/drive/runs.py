@@ -173,6 +173,9 @@ def test_a_run_run_again(t):
     out = t.once("workdir:%s;frame;buildsettle;command:Show the recent runs;runswait;frame;key:Down;key:shift+R;settle;buildwait;runswait;runsdump" % P, f)
     t.check("again, as it was then", noted(), ["one", "one"])
     t.check("and listed", [l for l in out if l.startswith("runs: ")], ["runs: run Note ok | run Other ok | run Note ok"])
+    # (The one chosen stays chosen as newer ones come above it: again is the same one again.)
+    out = t.once("workdir:%s;frame;buildsettle;command:Show the recent runs;runswait;frame;key:Down;key:shift+R;settle;buildwait;runswait;frame;key:shift+R;settle;buildwait;runswait;runsdump" % P, f)
+    t.check("twice: the same one", [l for l in out if l.startswith("runs: ")], ["runs: run Other ok | run Other ok | run Note ok | run Other ok | run Note ok"])
     # One no task ran (a command of blit's own): run again too.
     P = t.path("rb")
     t.write("rb/pyproject.toml", '[project]\nname = "p"\n[build-system]\nrequires = []\n')

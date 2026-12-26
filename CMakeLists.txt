@@ -792,6 +792,15 @@ if(BLIT_DEV)
   target_link_libraries(blit_gitclone_test PRIVATE blit_core)
   add_test(NAME gitclone COMMAND blit_gitclone_test)
 
+  # A repository's remotes as git and jj list them, and what git send-email
+  # says of the mails it sends (tests/gitremotes_test.cpp, tests/gitmail_test.cpp).
+  add_executable(blit_gitremotes_test tests/gitremotes_test.cpp src/editor/gitremotes.cpp)
+  target_link_libraries(blit_gitremotes_test PRIVATE blit_core)
+  add_test(NAME gitremotes COMMAND blit_gitremotes_test)
+  add_executable(blit_gitmail_test tests/gitmail_test.cpp src/editor/gitmail.cpp)
+  target_link_libraries(blit_gitmail_test PRIVATE blit_core)
+  add_test(NAME gitmail COMMAND blit_gitmail_test)
+
   # Staged changes put into the commits they belong to, and two versions of a
   # branch compared (tests/gitabsorb_test.cpp, tests/rangediff_test.cpp).
   add_executable(blit_gitabsorb_test tests/gitabsorb_test.cpp src/editor/gitabsorb.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)
@@ -928,6 +937,10 @@ if(BLIT_DEV)
     add_executable(blit_signatures_test tests/signatures_test.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
     target_link_libraries(blit_signatures_test PRIVATE blit_lsp)
     add_test(NAME signatures COMMAND blit_signatures_test)
+    # Getters and setters for a class's fields: what each is called and takes, where they go.
+    add_executable(blit_accessors_test tests/accessors_test.cpp src/editor/accessors.cpp src/editor/signatures.cpp)
+    target_link_libraries(blit_accessors_test PRIVATE blit_lsp)
+    add_test(NAME accessors COMMAND blit_accessors_test)
     # The Recent Runs feed: its tables in a project's state.db, the commit
     # read from git's files, the "what changed" digest, an FPGA build's
     # numbers (tests/runfeed_test.cpp).
@@ -1281,6 +1294,14 @@ if(BLIT_DEV)
   add_executable(blit_wokwi_test tests/wokwi_test.cpp src/editor/wokwi.cpp)
   target_link_libraries(blit_wokwi_test PRIVATE blit_core)
   add_test(NAME wokwi COMMAND blit_wokwi_test)
+  # vcpkg's triplet for a CMake toolchain file (tests/vcpkgstate_test.cpp).
+  add_executable(blit_vcpkgstate_test tests/vcpkgstate_test.cpp)
+  target_link_libraries(blit_vcpkgstate_test PRIVATE blit_core)
+  add_test(NAME vcpkgstate COMMAND blit_vcpkgstate_test)
+  # The rules about characters that are code, against Unicode's tables (tests/unicodetables_test.cpp).
+  add_executable(blit_unicodetables_test tests/unicodetables_test.cpp)
+  target_link_libraries(blit_unicodetables_test PRIVATE blit_base)
+  add_test(NAME unicodetables COMMAND blit_unicodetables_test)
   # Cython's annotation (tests/cython_test.cpp).
   add_executable(blit_cython_test tests/cython_test.cpp src/editor/cython.cpp)
   target_link_libraries(blit_cython_test PRIVATE blit_core)

@@ -64,6 +64,7 @@
 #include <sys/stat.h>
 #include "paths.hpp"
 #include "strutil.hpp"
+#include "tree.hpp"
 #include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
@@ -195,16 +196,17 @@ bool App::script_ensure() {
     lua_setfield(L, -2, "path");
     lua_pop(L, 1);
     // blit's own commands.
-    auto own = [&](const char* name, const char* desc, std::function<void(const std::string&)> run) {
+    auto own = [&](const char* name, const char* desc, std::function<void(const std::string&)> run, const char* nargs = "0") {
         ScriptUi::Command c;
         c.name = name;
         c.desc = desc;
-        c.nargs = "0";
+        c.nargs = nargs;
         c.native = std::move(run);
         s.commands.push_back(std::move(c));
     };
     own("PlugInstall", "Fetch the plugins named with blit.plug() that are not there yet", [this](const std::string&) { plug_install(); });
-    own("PlugUpdate", "Bring every plugin up to date (git pull), and lock the commits they come to; :Reload then uses them", [this](const std::string&) { plug_update(); });
+    own("PlugUpdate", "Bring every plugin up to date (git pull), or the one named, and lock the commits they come to; :Reload then uses them", [this](const std::string& arg) { plug_update(std::string(str_trim(arg))); }, "?");
+    own("PlugClean", "Move the plugins that no blit.plug() names to the Trash, once you have said yes", [this](const std::string&) { plug_clean(); });
     own("PlugList", "The plugins, and which are installed", [this](const std::string&) { plug_list(); });
     own("PlugRestore", "Every plugin back at the commit plugins.lock has", [this](const std::string&) { plug_restore(); });
     own("Reload", "Run init.lua and the plugins again from the start", [this](const std::string&) {
@@ -436,16 +438,17 @@ void App::plug_install() {
     if (wanted == 0) notify("Every plugin named with blit.plug() is installed");
 }
 
-// :PlugUpdate: git pull in each plugin's folder (or, on no branch, to where
+// :PlugUpdate [name]: git pull in each plugin's folder, or that one's (or, on no branch, to where
 // its branch is now: plug_update_detached), and the commit it comes to
 // locked; what changed said (the commits from, to).
-void App::plug_update() {
+void App::plug_update(const std::string& only) {
     if (!script_) return;
     std::map<std::string, Locked> locked;
     if (std::string why; !lock_read(plug_lock_path(), &locked, &why)) return notify("No plugin updated: " + why, kError);
     const std::string plugdir = plugins_dir(script_->data_dir);
     bool any = false;
     for (const DirEntry& e : list_dir(plugdir)) {
+        if (!only.empty() && e.name != only) continue;
         const std::string dir = plugdir + "/" + e.name;
         if (!e.dir || !kind_of(dir + "/.git")) continue;
         any = true;
@@ -469,7 +472,47 @@ void App::plug_update() {
             });
         });
     }
-    if (!any) notify("No plugins to update");
+    if (any) return;
+    if (only.empty()) return notify("No plugins to update");
+    if (kind_of(plugdir + "/" + only)) return notify(only + " is not updated: its folder is not a git repository", kWarn);
+    if (std::ranges::contains(script_->declared, only, &ScriptUi::Plugin::name)) return notify(only + " is not installed: :PlugInstall fetches it", kWarn);
+    notify("No plugin " + only, kError);
+}
+
+// :PlugClean: the folders in the plugins folder that no blit.plug() names,
+// listed, and once said yes to, taken out of blit and moved to the Trash;
+// their commits leave plugins.lock.
+void App::plug_clean() {
+    if (!script_) return;
+    // (What init.lua names is known only when it ran to its end.)
+    if (opt_.clean || script_->init_failed) return notify(std::string("No plugin removed: ") + (opt_.clean ? "init.lua was not read (--clean)" : "init.lua stopped at an error, so what it names is not known"), kError);
+    const std::string path = plug_lock_path();
+    std::map<std::string, Locked> locked;
+    if (std::string why; !lock_read(path, &locked, &why)) return notify("No plugin removed: " + why, kError);
+    const std::string plugdir = plugins_dir(script_->data_dir);
+    std::vector<std::string> gone;
+    std::string list;
+    for (const DirEntry& e : list_dir(plugdir)) {
+        if (!e.dir || e.name.starts_with(".") || std::ranges::contains(script_->declared, e.name, &ScriptUi::Plugin::name)) continue;
+        gone.push_back(e.name);
+        list += "\n" + e.name + (kind_of(plugdir + "/" + e.name + "/.git") ? "" : " (not from git: put there by hand)");
+    }
+    if (gone.empty()) return notify("Every plugin there is named with blit.plug()");
+    const std::string many = gone.size() == 1 ? "1 plugin" : std::to_string(gone.size()) + " plugins";
+    if (!confirm("Move " + many + " to the Trash? No blit.plug() names " + (gone.size() == 1 ? "it" : "them") + ":\n" + list, "Remove")) return;
+    std::string went;
+    bool relock = false;
+    for (const std::string& name : gone) {
+        (void)plugins().plugin_unload(name);
+        if (std::string why; !trash_here(plugdir + "/" + name, true, &why)) {
+            notify(name + ": " + why, kError);
+            continue;
+        }
+        went += (went.empty() ? "" : ", ") + name;
+        relock = locked.erase(name) > 0 || relock;
+    }
+    if (std::string why; relock && !lock_write(path, locked, &why)) notify("Cannot write " + path + ": " + why, kError);
+    if (!went.empty()) notify("Moved to the Trash: " + went);
 }
 
 // One at a commit and on no branch, as an install from plugins.lock, a rev
@@ -558,7 +601,7 @@ void App::plug_list() {
         f.lines.push_back(std::string(kind_of(plugdir + "/" + p.name) ? "  " : "- ") + p.name + "  " + p.url + (l != locked.end() ? "  locked at " + short_commit(l->second.commit) : ""));
     }
     for (const DirEntry& e : list_dir(plugdir))
-        if (e.dir && std::find(seen.begin(), seen.end(), e.name) == seen.end()) f.lines.push_back("  " + e.name);
+        if (e.dir && std::find(seen.begin(), seen.end(), e.name) == seen.end()) f.lines.push_back("  " + e.name + "  (not named: :PlugClean removes it)");
     if (f.lines.empty()) f.lines.push_back("No plugins (blit.plug() names them; they go in " + plugdir + ")");
     f.title = "Plugins (- not installed: :PlugInstall)";
     f.at = kAtCenter;
@@ -1132,8 +1175,8 @@ void App::script_start() {
     ScriptUi& s = *script_;
     s.starting = true;
     s.init_stamp = file_stamp(s.init_path);
-    if (!system.empty() && system != s.init_path) script_file(system);
-    if (kind_of(s.init_path)) script_file(s.init_path);
+    s.init_failed = !system.empty() && system != s.init_path && !script_file(system);
+    if (kind_of(s.init_path) && !script_file(s.init_path)) s.init_failed = true;
     script_plugins();
     s.starting = false;
     profiles_check(false);  // (init.lua's blit.profile and overrides.conf's: which apply)

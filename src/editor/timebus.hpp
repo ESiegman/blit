@@ -94,6 +94,7 @@ struct ClockTrack {
     u64 gen = 0, resets = 0;
     TimeMap fit;     // (the fit a reading is checked against: again every 32)
     u32 since = 0;
+    bool ticks = false;  // (its readings are a count at a rate not known, not a time)
     static constexpr size_t kMost = 2048;
     void add(u64 raw, i64 host_ns, u64 ns_per = 1);
     void reset();
@@ -135,6 +136,7 @@ public:
         TimeMap map;   // as it is now (base, or fitted from pairs, nudged)
         std::vector<TimePair> pairs;  // lined up by hand (align), or heard (calibrate)
         bool heard = false;           // (pairs: calibrate's, replaced as they come)
+        bool ticks = false;           // its own time is a device's count of ticks, not ns
         bool linked = false;          // publishes and follows
         // (The bus's: the cursor's gen it has seen, and its own cursor as
         // last observed or shown.)
@@ -178,13 +180,16 @@ public:
     // (one at the same local time replaced; 64 kept), the map fitted again,
     // linked. False (why) with no cursor, or none to line up with but its own.
     bool align(u64 id, i64 local, std::string* why);
-    // Pairs heard from a device, in place of those before; fitted.
-    void calibrate(u64 id, std::vector<TimePair> pairs);
+    // Pairs heard from a device, in place of those before; fitted. ticks: its
+    // time is a count at a rate not known.
+    void calibrate(u64 id, std::vector<TimePair> pairs, bool ticks = false);
     // Its offset moved by `by` ns (its cursor's time on the bus later).
     void nudge(u64 id, i64 by);
     // Back to its base map, pairs gone (linked as at joining).
     void clear(u64 id);
 
+    // How fast its clock goes, as fitted: "+100.000 ppm", or "30517.578125 ns a tick".
+    static std::string rate_text(const Source& s);
     // Markdown for a page: the cursor, then each source's clock, offset,
     // drift, pairs, and where the cursor is in its time.
     std::string report() const;

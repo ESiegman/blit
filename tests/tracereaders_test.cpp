@@ -116,6 +116,26 @@ static void csv() {
     for (u32 s = 0; s < r.x->spans().size(); ++s)
         for (const u32 o : r.x->flow(s)) joined += r.x->name_of(r.x->spans()[s].name) + ">" + r.x->name_of(r.x->spans()[o].name) + " ";
     check("each rank's call joined to its own kernel", joined, "launch_rank0>kernel_rank0 launch_rank1>kernel_rank1 kernel_rank0>launch_rank0 kernel_rank1>launch_rank1 ");
+
+    // Several processes' GPUs and copies apart, each under its own; what a kernel took.
+    files.clear();
+    for (const std::string pid : {"11", "12"}) {
+        files.emplace_back("/r/n/" + pid + "_kernel_trace.csv", "Agent_Id,Queue_Id,Kernel_Name,Correlation_Id,Start_Timestamp,End_Timestamp,VGPR_Count,Accum_VGPR_Count,SGPR_Count,LDS_Block_Size\nAgent 4,2,step,1,10,20,64,8,32,2048\n");
+        files.emplace_back("/r/n/" + pid + "_memory_copy_trace.csv", "Direction,Source_Agent_Id,Destination_Agent_Id,Correlation_Id,Start_Timestamp,End_Timestamp\nMEMORY_COPY_HOST_TO_DEVICE,Agent 0,Agent 4,2,1,5\nMEMORY_COPY_DEVICE_TO_HOST,Agent 4,Agent 0,3,30,35\n");
+    }
+    Read two;
+    two.ok = read_rocprof_csv(files, two.x.get(), &two.about, &two.why);
+    std::string tree;
+    for (const TraceTrack& t : two.x->tracks()) tree += (t.parent < 0 ? "" : two.x->tracks()[static_cast<size_t>(t.parent)].name + "/") + t.name + " ";
+    const auto of = [](const std::string& p) { return p + "/GPU 4 GPU 4/Queue 2 " + p + "/Memory copies Memory copies/Host to device Memory copies/Device to host "; };
+    check("two processes' GPUs and copies, each under its own", two.ok ? tree : two.why, "Process 11 Process 12 " + of("Process 11") + of("Process 12"));
+    std::string devices;
+    for (const std::string& d : two.about.use->devices) devices += d + "; ";
+    check("their GPUs told apart", devices, "Process 11, GPU 4; Process 12, GPU 4; ");
+    std::string took;
+    for (const TraceSpan& p : two.x->spans())
+        if (two.x->name_of(p.name) == "step" && took.empty()) took = two.x->detail_of(p.detail);
+    check("a kernel's registers and LDS", took, "VGPRs 64 (+8 AGPRs), SGPRs 32 \xC2\xB7 LDS 2 KB");
 }
 
 static void rocpd() {

@@ -90,6 +90,7 @@
 #include "windowshost.hpp"
 #include "trust.hpp"
 #include "render.hpp"
+#include "cxxtext.hpp"
 #include "custominsn.hpp"
 #include "elf.hpp"
 #include "insnuse.hpp"
@@ -4978,7 +4979,7 @@ void Debugger::debug_vector_registers(std::function<void(VecRegs, std::string)> 
 std::string Debugger::debug_where() const {
     const State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return {};
-    std::string s = u.frame < u.frames.size() ? display_name(u.frames[u.frame].name) : std::string();
+    std::string s = u.frame < u.frames.size() ? short_symbol_name(u.frames[u.frame].name) : std::string();
     if (u.threads.size() > 1)  // (which of them, by the name the panel has for it)
         for (const State::Thread& t : u.threads)
             if (t.id == u.thread) s += (s.empty() ? "" : ", ") + (t.name.empty() ? "thread " + std::to_string(t.id) : t.name);
@@ -8642,7 +8643,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             const bool own = (m.side == 'p') == mix.py_own;
             const State::Frame& f = (m.side == 'p' ? *mix.py : *mix.native)[m.index];
             const bool here = own && m.index == u.frame;
-            Row& r = add(own ? State::kFrame : State::kOtherFrame, own ? m.index : static_cast<u32>(u.mix_rows.size()), display_name(std::string(fn_name(f.name))),
+            Row& r = add(own ? State::kFrame : State::kOtherFrame, own ? m.index : static_cast<u32>(u.mix_rows.size()), short_symbol_name(std::string(fn_name(f.name))),
                          here ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             if (!own) u.mix_rows.push_back({m.side, false, m.index, f.path, f.line});
             r.mark = here ? "\xE2\x96\xB8" : " ";
@@ -8684,7 +8685,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             const State::Frame& f = u.frames[i];
             // (Its name without its parameters, which in C++ would push the
             // name off the row; the dumps keep the whole of it.)
-            const std::string whole = display_name(f.name);
+            const std::string whole = short_symbol_name(f.name);
             const std::string_view bare = fn_name(whole);
             Row& r = add(State::kFrame, i, bare.empty() ? whole : std::string(bare), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             if (bare != whole) r.words = whole;

@@ -18,6 +18,7 @@ struct PrInfo {
     i64 number = 0;
     std::string title, author, branch, base, decision;
     bool draft = false;
+    std::string url;  // its page ("": not said)
 };
 
 // A comment on a line of a pull request, as GitHub's API gives it.
@@ -43,6 +44,7 @@ struct PrView {
     std::string state;     // "open", "closed", "merged", "draft"
     std::string decision;  // "approved", "changes requested", "review required" ("": none)
     std::string merges;    // "mergeable", "conflicting" ("": not known)
+    std::string url;       // its page
     i64 additions = 0, deletions = 0;
     struct File {
         std::string path;
@@ -57,11 +59,11 @@ struct PrView {
 };
 
 // `gh pr view --json number,title,body,author,state,isDraft,reviewDecision,headRefName,
-// baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable`.
+// baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable,url`.
 // False where the answer is not JSON.
 bool pr_view_read(std::string_view json, PrView* out);
 
-// `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision`.
+// `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url`.
 std::vector<PrInfo> pr_list_read(std::string_view json);
 
 // Checks counted, as the Git tab's branch line and the status bar say them:
@@ -86,7 +88,7 @@ struct CiRun {
 std::vector<CiRun> ci_runs_read(std::string_view json);
 
 // A run as `gh run view --json
-// jobs,displayTitle,status,conclusion,headBranch,headSha,event` says it:
+// jobs,displayTitle,status,conclusion,headBranch,headSha,event,url` says it:
 // its jobs and their steps.
 struct CiStep {
     std::string name, status, conclusion;
@@ -99,6 +101,7 @@ struct CiJob {
 struct CiRunView {
     std::string title, status, conclusion, branch, sha, event;
     std::vector<CiJob> jobs;
+    std::string url;  // its page
 };
 // False where the answer is not JSON.
 bool ci_run_read(std::string_view json, CiRunView* out);
@@ -139,21 +142,26 @@ std::string_view ci_untimed(std::string_view line);
 // /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/) is `root`.
 std::string ci_path_map(std::string_view text, const std::string& root);
 
-// An open issue as `gh issue list --json
-// number,title,author,labels,comments,updatedAt` lists it: its labels'
-// names joined ("bug, ui").
+// An issue as `gh issue list --json
+// number,title,author,labels,comments,updatedAt,stateReason` lists it: its
+// labels' names joined ("bug, ui"); unplanned: closed as not planned.
 struct IssueRow {
     i64 number = 0;
     std::string title, author, labels;
     size_t comments = 0;
+    bool unplanned = false;
 };
 std::vector<IssueRow> issues_read(std::string_view json);
+
+// An issue's number as typed, "12" or "#12" (0: not one).
+i64 issue_number(std::string_view typed);
 
 // An open merge request as `glab mr list -F json` lists it.
 struct GitLabMr {
     i64 iid = 0;
     std::string title, author, source, target, url;
     bool draft = false;
+    bool fork = false;  // (its branch is another project's)
 };
 std::vector<GitLabMr> gitlab_mrs_read(std::string_view json);
 
@@ -164,9 +172,15 @@ bool gitlab_not_signed_in(std::string_view said);
 // A pipeline as projects/:id/pipelines lists it (glab api).
 struct GitLabPipelineRow {
     i64 id = 0;
-    std::string status, ref, source, created;
+    std::string status, ref, source, created, url;
 };
 std::vector<GitLabPipelineRow> gitlab_pipelines_read(std::string_view json);
+
+// A branch's state as the Git tab and the status bar say it, of its open
+// merge request (0: none) and its latest pipeline's status ("": none):
+// "!7 ✓", "!7", "CI ✗"; ✓ passed, ✗ failed, ⊘ cancelled or skipped, ○
+// waiting for someone to start it, ● not over. "" where there is neither.
+std::string gitlab_branch_said(i64 mr, std::string_view status);
 
 // A pipeline's job, as projects/:id/pipelines/N/jobs lists them; read
 // oldest first (GitLab lists the newest first). False where the answer is

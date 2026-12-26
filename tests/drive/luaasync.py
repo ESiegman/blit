@@ -166,7 +166,7 @@ end)
         t,
         "luawait:1500;lua:print(blit.fs.exists('pid'));lua:blit.plugin.unload('demo');lua:blit.fs.write('never.txt', 'x');luawait;luadump",
     )
-    t.check("unloading a plugin cancels its page, its file, its build and its timer", got, "file ; tidied ; lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 0 | toasts 3")
+    t.check("unloading a plugin cancels its page, its file, its build and its timer", got, "file ; tidied ; lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 0 | toasts 3")
     t.check("the page had been asked for", "/slow" in Web.asked, True)
     pid = int(open(t.path("work", "pid")).read())
     t.check("the build's program is gone", gone(pid), True)
@@ -245,7 +245,7 @@ def test_cancel(t):
     )
     t.check("a task that cancels itself", lua(t, 'local t = blit.async(function() blit.async.current():cancel() print("no") end) print(t:state())'), "cancelled")
     fresh(t, plugin='blit.command("Go", function() return blit.async(function() blit.async.sleep(60000) end) end) return blit.async(function() blit.async.sleep(60000) end)')
-    t.check("a plugin's tasks started later, from its command, go with it too", run(t, "text::Go;key:Return;lua:blit.plugin.unload('demo');luawait:20;luadump"), "lua | maps 0 | commands 8 | handlers 0 | timers 0 | floats 0 | toasts 1")
+    t.check("a plugin's tasks started later, from its command, go with it too", run(t, "text::Go;key:Return;lua:blit.plugin.unload('demo');luawait:20;luadump"), "lua | maps 0 | commands 9 | handlers 0 | timers 0 | floats 0 | toasts 1")
     fresh(t, plugin="blit.async(function() blit.async.sleep(20) print('from ' .. blit.plugin.name()) end)")
     t.check("a task is its plugin's after a wait too", run(t), "from demo")
 

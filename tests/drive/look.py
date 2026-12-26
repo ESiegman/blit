@@ -124,6 +124,11 @@ def test_under_the_mouse(t):
     differ(t, "tab", "row", "the mouse over a tab and over a row gave the same frame")
     shot(t, "left", "default", plain + ";mouse:%s;mouse:%s;mouse:%s" % (tab, row, away))
     same(t, "rest", "left", "the frame did not go back to what it was when the mouse left the tab and the row")
+    # With square corners too: a tab, a row.
+    shot(t, "sq_rest", "square", plain)
+    for what, at in (("tab", tab), ("row", row)):
+        shot(t, "sq_" + what, "square", plain + ";mouse:" + at)
+        differ(t, "sq_rest", "sq_" + what, "with look.rounding 0, the mouse over a %s changed nothing" % what)
     # Choose a theme: the one the choice comes to is put on at once, and Esc
     # puts back the frame there was.
     shot(t, "trying", "default", plain + ";command:Choose a theme;key:Down;key:Down;frame")

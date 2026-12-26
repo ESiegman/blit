@@ -95,6 +95,10 @@ public:
     // the Git tab shown.
     virtual void git_command(std::string_view name, const std::string& arg) = 0;
 
+    // A new remote's name and address asked for, then the Git tab's action of
+    // that name ("push") done to it (appgitremotes.hpp).
+    virtual void git_remote_add(const std::string& then) = 0;
+
     virtual void panel_show_git() = 0;
 
     // The branch about to be checked out was changed to from blit: its working

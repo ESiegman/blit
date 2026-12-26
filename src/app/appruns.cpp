@@ -119,8 +119,13 @@ void RunsFeature::refresh() {
         return [this, got, proj] {
             --pending_;
             loading_ = false;
+            // (The one chosen stays chosen, under those newer than it.)
+            const std::vector<size_t> were = shown();
+            const i64 chosen = sel_ && sel_ < were.size() && listed_ == proj ? (*runs_)[were[sel_]].id : 0;
             runs_ = got;
             listed_ = proj;
+            const std::vector<size_t> rows = shown();
+            if (const auto at = std::ranges::find_if(rows, [&](size_t i) { return (*runs_)[i].id == chosen; }); at != rows.end()) sel_ = static_cast<u32>(at - rows.begin());
             ++gen_;
             status_.redraw();
         };

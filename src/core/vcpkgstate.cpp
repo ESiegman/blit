@@ -167,9 +167,17 @@ std::string vcpkg_triplet_for(std::string_view tc, std::string* why) {
     // set(CMAKE_SYSTEM_NAME Linux), set(CMAKE_SYSTEM_PROCESSOR aarch64)
     auto value_of = [&](std::string_view var) -> std::string {
         for (size_t at = 0; (at = tc.find(var, at)) != std::string_view::npos; at += var.size()) {
-            const size_t open = tc.rfind('(', at);
-            if (open == std::string_view::npos || tc.substr(open > 3 ? open - 3 : 0, 4).find("set") == std::string_view::npos) continue;
-            std::string_view rest = trim(tc.substr(at + var.size()));
+            // (CMake's commands are in either case, a space before the bracket or none.)
+            const std::string_view before = trim(tc.substr(0, at));
+            if (!before.ends_with('(')) continue;
+            const std::string_view command = trim(before.substr(0, before.size() - 1));
+            size_t w = command.size();
+            while (w > 0 && (std::isalnum(static_cast<unsigned char>(command[w - 1])) || command[w - 1] == '_')) --w;
+            if (str_lower(command.substr(w)) != "set") continue;
+            if (before.substr(before.rfind('\n') + 1).contains('#')) continue;  // (in a comment)
+            std::string_view rest = tc.substr(at + var.size());
+            if (rest.empty() || !std::isspace(static_cast<unsigned char>(rest[0]))) continue;  // (a longer name)
+            rest = trim(rest);
             if (rest.starts_with('"')) rest.remove_prefix(1);
             size_t e = 0;
             while (e < rest.size() && rest[e] != ')' && rest[e] != ' ' && rest[e] != '"' && rest[e] != '\n') ++e;

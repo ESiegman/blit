@@ -77,11 +77,13 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Match this signature to the other side's\xE2\x80\xA6", {}, [this] { signatures().take(); });
     cmds.own("Create the missing declaration or definition\xE2\x80\xA6", {}, [this] { signatures().create(); });
     cmds.own("List the signatures that do not match\xE2\x80\xA6", {}, [this] { signatures().list(); });
+    cmds.own("Generate getters and setters\xE2\x80\xA6", {}, [this] { signatures().accessors(); });
     cmds.own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     cmds.own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
     cmds.own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });
     cmds.own("Restart the language server", {}, [this] { lsp().lsp_restart(); });
     cmds.own("Restart this file's language server", {}, [this] { lsp().lsp_restart_one(); });
+    cmds.own("Stop or start a language server\xE2\x80\xA6", {}, [this] { lsp().lsp_stop_choose(); });
     cmds.own("Show the language server's log", {}, [this] { lsp().lsp_log(); });
     cmds.own("Show the hover in the Docs tab", {}, [this] {
         if (!lsp().hover_to_docs()) notify("No hover open at the cursor", 1);

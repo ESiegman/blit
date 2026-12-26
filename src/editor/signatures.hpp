@@ -187,6 +187,8 @@ struct SigToken {
     Kind kind = kMark;
 };
 std::vector<SigToken> sig_tokens(std::string_view text, SigRange in);
+// Whether a word is C++'s own, which nothing can be called.
+bool sig_keyword(std::string_view word);
 
 // Whether two types (or constraints) are the same as far as can be told:
 // `string` is `std::string`, and a name that only stands for another type

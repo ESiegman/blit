@@ -518,7 +518,10 @@ the system asks at most once whether blit may read it. One that cannot be
 read (the keychain is locked, or you turned the question down) is asked for
 again when a tool needs it five minutes later or more. A terminal tab does
 not wait more than three seconds for the keychain: the command then runs
-without the token, and blit says so.
+without the token, and blit says so. Keeping a token and forgetting one
+wait no longer either: when the keychain has not answered by then (it may
+be asking you in a window of its own), blit says so, and the token is kept
+or forgotten once you have answered there.
 
 ### On a cluster's compute node
 

@@ -175,6 +175,24 @@ translation units a change to it rebuilds. "Show the file's include tree"
 indented by depth, a header met again marked `(above)` and the system's
 headers quieter.
 
+### Getters and setters
+
+**Generate getters and setters…** (`\cHg`) lists the fields of the C++ class at
+the cursor that lack one: the field at the cursor first, then every field at
+once, then each of the others. Tab marks several; Enter writes them after the
+class's last public function (in a class with nothing public, in a `public:`
+of their own), and one undo takes them back. Like [keeping signatures in step](#header-and-source-in-step), this
+reads the text and needs no compiler or language server.
+
+- **Names** follow the functions the class has (`item_count`, `itemCount`,
+  `GetItemCount`), without the field's `m_` or `_`. A getter begins with
+  `get` where the class's others do, or where the name is taken.
+- **Types**: numbers, pointers, enums the file declares and the like are passed
+  by value, others by `const` reference; what can only be moved
+  (`std::unique_ptr`) is moved in.
+- A `const` field or a reference has no setter. An array, a pointer to a
+  function, a mutex and an atomic are left out.
+
 ## One C or C++ file
 
 "Compile this file" (`\Cc`) compiles the file in front alone, with its own

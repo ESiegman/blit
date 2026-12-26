@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 
+#include "common.hpp"
 #include "secret.hpp"
 
 namespace blit {
@@ -21,6 +22,7 @@ constexpr TokenKind kTokens[] = {
 };
 
 std::mutex mu;
+std::map<std::string, u64, std::less<>> changed;  // (by id: how many times it was kept or forgotten)
 std::map<std::string, std::optional<std::string>, std::less<>> cache;  // (by id: the keychain's answer, nullopt for none)
 // Those the keychain could not be asked for (locked, turned down), when and
 // why: asked again after a while, not at each command (blit runs gh by
@@ -54,6 +56,7 @@ bool has_word(std::string_view s, std::string_view word) {
 // waits as long as the keychain takes: with none, no longer than the main
 // thread may; whynot: why it could not be read, "" for none kept.)
 std::optional<std::string> kept(const std::string& id, const std::stop_token* stop, std::string* whynot = nullptr) {
+    u64 before = 0;
     {
         std::unique_lock lock(mu);
         const auto nobody = [&] { return !asking.contains(id); };
@@ -70,6 +73,7 @@ std::optional<std::string> kept(const std::string& id, const std::stop_token* st
             unread.erase(it);
         }
         if (stop) asking.insert(id);
+        before = changed[id];
     }
     // (Not under the lock: the main thread may want another meanwhile.)
     const std::string key = "token:" + id;
@@ -78,6 +82,7 @@ std::optional<std::string> kept(const std::string& id, const std::stop_token* st
     std::lock_guard lock(mu);
     if (stop) asking.erase(id), asked.notify_all();
     if (const auto it = cache.find(id); it != cache.end()) return it->second;  // (kept or forgotten meanwhile)
+    if (changed[id] != before) return found && !value.empty() ? std::optional(std::move(value)) : std::nullopt;  // (perhaps the old one: not remembered)
     if (found || why.empty()) return cache[id] = found && !value.empty() ? std::optional(std::move(value)) : std::nullopt;
     if (whynot) *whynot = why;
     // (One stopped, or not answered yet, is no answer.)
@@ -85,21 +90,22 @@ std::optional<std::string> kept(const std::string& id, const std::stop_token* st
     return std::nullopt;
 }
 
-bool keep(const std::string& id, const std::string& value, std::string* why) {
-    if (!secret_set("token:" + id, value, why)) return false;
+// (On the main thread. One the keychain has not answered yet goes on, so
+// what was known of the token holds no longer: it is asked for again.)
+bool change(const std::string& id, const std::optional<std::string>& value, std::string* why) {
+    const std::string key = "token:" + id;
+    const bool made = value ? secret_set_soon(key, *value, why) : secret_delete_soon(key, why);
+    if (!made && !secret_changing(key)) return false;
     std::lock_guard lock(mu);
-    cache[id] = value;
+    ++changed[id];
     unread.erase(id);
-    return true;
+    if (made) cache[id] = value;
+    else cache.erase(id);
+    return made;
 }
 
-bool forget(const std::string& id, std::string* why) {
-    if (!secret_delete("token:" + id, why)) return false;
-    std::lock_guard lock(mu);
-    cache[id] = std::nullopt;
-    unread.erase(id);
-    return true;
-}
+bool keep(const std::string& id, const std::string& value, std::string* why) { return change(id, value, why); }
+bool forget(const std::string& id, std::string* why) { return change(id, std::nullopt, why); }
 
 bool in_environment(const TokenKind& t) {
     const char* v = std::getenv(t.env);

@@ -274,6 +274,8 @@ public:
     void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written
     void lsp_restart_one();  // the front file's server (or the one it went without) started again
     void lsp_restart_server(const std::string& shown, const std::string& root, bool say = true);  // that one, by name and project
+    void lsp_stop_choose();  // each server, to stop or, stopped, to start again
+    void lsp_stop_server(const std::string& shown, const std::string& root);  // that one, held back until it is started again
     void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
     void lsp_log();      // the front file's server's log, opened
     void lsp_log_of(const std::string& name);  // a server's log, by name, opened

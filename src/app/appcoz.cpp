@@ -7,91 +7,50 @@
 #include <string>
 
 #include "appcoz.hpp"
-#include "build.hpp"
 #include "coz.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
-#include "remote.hpp"
-#include "shell.hpp"
+#include "toolreport.hpp"
 
 namespace blit {
 
 namespace {
 
-// The last Coz run: its folder, its name, and where its profile goes.
-struct CozLast {
-    std::string dir, name, out;
+constexpr MeasureTool kCoz = {
+    .name = "Coz",
+    .ask = "Profile with Coz (the program and its arguments; it marks progress with COZ_PROGRESS)",
+    .here_only = "Causal profiling runs on this machine: the project is on another",
+    .running = "Profiling with Coz: each line is slowed in turn to see what speeding it up would do; the longer it runs, the surer the result",
+    .wrote = "profile",
+    .open = "Open a Coz profile",
+    .folder = "profile",
+    .file = "profile.jsonl",
+    .page = "causal-profile.md",
+    .command = [](const std::string& out, const std::string& program) { return "coz run --legacy-format -o " + out + " --- " + program; },
 };
-CozLast& coz_last() {
-    static CozLast c;
-    return c;
-}
 
 }  // namespace
 
+CozFeature::CozFeature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
+    : status_(status), tool_(std::make_unique<ToolReport>(kCoz, panels, status, workspace, build, [this](const std::string& path) { open(path); })) {}
+CozFeature::~CozFeature() = default;
+
 void CozFeature::profile() {
     if (Lsp::find_program("coz").empty()) return status_.notify("Causal profiling needs Coz (github.com/plasma-umass/coz): " + not_installed("coz", ""), 1);
-    // (The program the Debug tab runs, with its arguments; else the one the folder's build made.)
-    std::string program, args, cwd;
-    build_.debug_target(&program, &args, &cwd);
-    if (program.empty() || program.starts_with("-m ")) program = build_.build_program(), args.clear(), cwd.clear();
-    std::string start = program.empty() ? std::string() : sh_word(program);
-    if (!args.empty()) start += " " + args;
-    status_.ask("Profile with Coz (the program and its arguments; it marks progress with COZ_PROGRESS)", start, [this, cwd](const std::string& typed) {
-        if (typed.find_first_not_of(" \t") == std::string::npos || !build_.run_config_trusted()) return;
-        run(typed, cwd);
-    });
+    tool_->start();
 }
 
-void CozFeature::run(const std::string& command, const std::string& cwd) {
-    const std::string* rootp = workspace_.open_folder();
-    const std::string root = rootp ? *rootp : workspace_.default_workdir();
-    if (is_remote(root)) return status_.notify("Causal profiling runs on this machine: the project is on another", 1);
-    const std::string dir = cwd.empty() ? sh_run_folder(command, root) : cwd;
-    std::string err;
-    const std::string state = project_state(root, "profile");
-    (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)
-    const std::string out = state + "/profile.jsonl";
-    // (Coz adds to a profile; each run starts its own.)
-    const std::string cmd = "rm -f " + sh_word(out) + " && coz run --legacy-format -o " + sh_word(out) + " --- " + command;
-    BuildTask t;
-    t.name = "Coz: " + command.substr(0, 60);
-    t.cmd = cmd;
-    coz_last() = {dir, t.name, out};
-    status_.notify("Profiling with Coz: each line is slowed in turn to see what speeding it up would do; the longer it runs, the surer the result");
-    build_.run_task(dir, cmd, t);
-}
+void CozFeature::ended(const std::string& dir, const std::string& name, int status) { tool_->ended(dir, name, status); }
 
-// A run ended: a Coz run's profile read and shown.
-void CozFeature::ended(const std::string& dir, const std::string& name, int status) {
-    const CozLast& c = coz_last();
-    if (c.out.empty() || dir != c.dir || name != c.name) return;
-    if (fs_kind(c.out) != 1) return status_.notify("Coz wrote no profile" + std::string(status ? " (the run failed: see its output)" : ""), 1);
-    open(c.out);
-}
-
-void CozFeature::open_pick() {
-    const std::string* rootp = workspace_.open_folder();
-    const std::string start = rootp ? project_state(*rootp, "profile") + "/" : std::string();
-    status_.ask_file("Open a Coz profile", start, [this](const std::string& path) {
-        if (!path.empty()) open(path);
-    });
-}
+void CozFeature::open_pick() { tool_->open_pick(); }
 
 void CozFeature::open(const std::string& path) {
-    std::string text, err;
+    std::string text;
     if (!fs_read(path, &text)) return status_.notify("Could not read " + path, 1);
     const CozProfile p = coz_read(text);
     if (!p.error.empty()) return status_.notify("Coz: " + p.error, 1);
-    const std::string* rootp = workspace_.open_folder();
-    const std::string root = rootp ? *rootp : parent_of(path);
-    const std::string dir = project_state(root, "profile");
-    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
-    const std::string md_path = dir + "/causal-profile.md";
-    const std::string md = coz_report(p, "Causal profile", root);
-    if (!fs_write(md_path, md, &err)) return status_.notify("Could not write " + md_path + ": " + err, 1);
-    if (!panels_.open_report(md_path, &md)) return;
+    if (!tool_->show(path, [&p](const std::string& root) { return coz_report(p, "Causal profile", root); })) return;
     const CozLine& top = p.lines.front();
     char imp[32];
     std::snprintf(imp, sizeof imp, "%.0f%%", top.impact * 100);

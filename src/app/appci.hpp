@@ -27,6 +27,7 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     void log(i64 run, i64 job, const std::string& title);
     void rerun(bool cancel);
+    void browse();  // "CI: Open the run in the browser"
 
 private:
     ForgeServer& server();

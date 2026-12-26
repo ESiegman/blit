@@ -264,6 +264,7 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views.
 
 - `a11y.hpp`: What a screen reader is told
+- `accessors.cpp, accessors.hpp`: Getters and setters for a C++ class's fields, read and written without a compiler
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archcycles.cpp, archcycles.hpp`: What to cut to break the cycles of a project's dependencies
 - `archlive.cpp, archlive.hpp`: A project's dependencies kept while it is edited, for the rules checked as one types (archrules.hpp)
@@ -545,7 +546,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitclone.cpp, gitclone.hpp`: Where a repository is cloned from and to, worked out from what was typed ("Git: Clone a repository…")
 - `giteaapi.cpp, giteaapi.hpp`: Gitea's and Forgejo's API (/api/v1), the same but for the runs of their actions, where each has its own names
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
+- `gitmail.cpp, gitmail.hpp`: Patches sent by mail with `git send-email` ("Git: Send patches by mail…", src/app/appgitmail.cpp)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
+- `gitremotes.cpp, gitremotes.hpp`: A repository's remotes, as `git remote -v` and `jj git remote list` print them, and the words that add one, rename it, change its address or take it out, in...
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
@@ -570,6 +573,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
 - `gpusample.cpp, gpusample.hpp`: The GPUs' figures, for the status bar's GPU word and the Machine tab's GPU section, whoever made them.
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
+- `gputimeline.hpp`: A GPU's kernels and copies put on a trace's timeline, one way whichever of rocprofv3's formats they are read from (its database, tracerocpd.cpp; its CSV file...
 - `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
 - `graphfold.cpp, graphfold.hpp`: A graph of any size as a page of flowcharts that can each be read
@@ -699,11 +703,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
 - `luaapi_buffer.cpp`: blit.buffer and blit.plot
 - `luaapi_build.cpp`: blit.build, blit.tests and blit.project
+- `luaapi_clipboard.cpp`: blit.clipboard: the system's clipboard, read and set by a script.
 - `luaapi_debug.cpp`: blit.debug: views of a debug session a plugin adds.
 - `luaapi_embedded.cpp`: blit.serial and blit.vivado
 - `luaapi_fs.cpp`: blit.fs and blit.secret
 - `luaapi_git.cpp`: blit.git: the repository's status and branches, as a script reads them.
 - `luaapi_hardware.cpp`: blit.hardware: boards, serial ports, instruments, meters, buses and USB power for scripts, and the hardware tests written with them (*.hw.lua).
+- `luaapi_json.cpp`: blit.json: JSON as Lua's values and back, for scripts that talk to tools and servers.
 - `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace, blit.perspective and blit.profile
 - `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
 - `luaapi_marks.cpp`: blit.marks: what gives the marks (signs, notes, inline text, underlines) of the lines on show, asked for those lines only.
@@ -1303,7 +1309,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgithub.cpp, appgithub.hpp`: GitHub as a ForgeServer
 - `appgithunk.cpp`: A hunk edited before it is staged, in a tab of its own (git add -p's e), and a patch file's headings counted again as it is saved
 - `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
+- `appgitmail.cpp, appgitmail.hpp`: "Git: Send patches by mail…" (appgitmail.cpp)
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
+- `appgitremotes.cpp, appgitremotes.hpp`: "Git: Remotes…" and "Git
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpucheck.cpp, appgpucheck.hpp`: "Check a GPU program for memory errors and races…" (appgpucheck.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
@@ -1591,6 +1599,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `taskrunner.hpp`: TaskRunner: work done apart from the frame.
 - `termaccess.hpp`: TermAccess: the terminals
 - `testaccess.hpp`: TestAccess: the tests
+- `toolreport.cpp, toolreport.hpp`: A tool that measures a program by running it (Coz, Omniprobe)
 - `viewaccess.hpp`: ViewAccess: views of data a feature opens
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
 - `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.

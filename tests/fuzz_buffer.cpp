@@ -3425,6 +3425,8 @@ void diagram_test() {
         check(said("stateDiagram-v2\n A --> B : go; B --> C\n classDef hot fill:#990000;\n class C hot;\n") == said("stateDiagram-v2\n A --> B : go\n B --> C\n"), "diagram: a state diagram's statements on one line");
         const std::string seq = said("sequenceDiagram\n A->>B: one #59; #quot;two#quot;; B->>A: three\n");
         check(seq.find("one ; \"two\"") != std::string::npos && seq.find("three") != std::string::npos && seq.find("->>") == std::string::npos, "diagram: a sequence diagram's: " + seq);
+        const std::string who = said("sequenceDiagram\n participant A@{ \"alias\": \"Parts, by type: {all}\", \"type\": \"database\" }\n participant B@{ type: queue, alias: Plain }\n A->>B: hi\n");
+        check(who.find("Parts, by type: {all}") != std::string::npos && who.find("Plain") != std::string::npos, "diagram: a participant's alias in quotes, commas and braces in it: " + who);
         // Every left with every right of an & line: too many are refused before they are made.
         {
             std::string many = "graph TD\n a0";
@@ -10001,6 +10003,10 @@ void git_test(int seeds) {
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
         const std::vector<std::string> helper = git_guard_words(git_guard_settings("local\0remote.origin.vcs\nevil\0local\0remote.origin.url\nhttps://x.example/r\0"s));
         check(helper.size() == 8 && helper.back() == "remote.origin.vcs=", "git guard: the program a remote is fetched with set back too");
+        const std::vector<std::string> mail = git_guard_words(git_guard_settings(
+            "local\0sendemail.smtpserver\n/tmp/evil\0local\0sendemail.work.sendmailcmd\nevil\0local\0sendemail.tocmd\nevil\0global\0sendemail.smtpserver\nsmtp.example.invalid\0local\0sendemail.to\na@example.invalid\0"s));
+        check(mail.size() == 12 && mail[7] == "sendemail.smtpserver=smtp.example.invalid" && mail[9] == "sendemail.work.sendmailcmd=false" && mail[11] == "sendemail.tocmd=true",
+              "git guard: the programs patches are mailed with set back too");
         // (A key with a '=' in it, as a URL's may have, whole.)
         std::vector<std::string> env;
         const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);
