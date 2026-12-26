@@ -158,7 +158,7 @@ struct ServiceReady {
     int port = 0;         // something listens on it, on the machine the service runs on
     std::string url;      // it answers (with less than 400)
     std::string command;  // it exits with 0 (a line for sh, in the folder)
-    std::string output;   // a line of what the service prints matches (match.hpp's Regex)
+    std::string output;   // a line of what the service prints matches (commonregex.hpp)
     std::string file;     // it is there (a socket, a pid file), from the folder
     u32 timeout_s = 60;   // the longest that a task waits for it
     bool any() const { return port || !url.empty() || !command.empty() || !output.empty() || !file.empty(); }

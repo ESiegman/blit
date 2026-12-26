@@ -53,7 +53,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "loosefile.hpp"
-#include "match.hpp"
+#include "commonregex.hpp"
 #include "missing.hpp"
 #include "notify.hpp"
 #include "remote.hpp"

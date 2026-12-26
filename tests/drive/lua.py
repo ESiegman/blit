@@ -1311,4 +1311,4 @@ def test_fs_edit(t):
         got = run(t, "lua:print(blit.fs.edit({[%r] = 'ONE\\n', [%r] = 'x\\n'}));lua:print(blit.lines(0, 1, 1)[1])" % (a, b))
     finally:
         os.chmod(b, 0o644)
-    t.check("one that cannot be written: none is", got, "nil\tnothing changed, as 1 file cannot be: b.md (read-only) ; one")
+    t.check("one that cannot be written: none is", got, "nil\tnothing changed, as 1 file cannot be changed: b.md (read-only) ; one")

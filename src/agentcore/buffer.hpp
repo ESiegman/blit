@@ -221,6 +221,17 @@ public:
 
     Reader reader(u64 off) const;
     Reader line_reader(u64 line, u64* off_out = nullptr) const;
+    // The text from `from` on, a piece at a time: fn(piece, where it starts),
+    // until it says false.
+    template <class Fn>
+    void chunks(u64 from, Fn&& fn) const {
+        for (Reader r = reader(from); !r.at_end();) {
+            const std::string_view c = r.chunk();
+            if (!fn(c, from)) return;
+            from += c.size();
+            r.advance(static_cast<u32>(c.size()));
+        }
+    }
     // Copies up to n bytes starting at off into dst; returns the count.
     u64 read(u64 off, char* dst, u64 n) const;
     std::string text(u64 off, u64 n) const;

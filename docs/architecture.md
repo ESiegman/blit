@@ -450,9 +450,12 @@ a new `StateMigration` with the next version (its `also` moves an old
 file's contents in), and a `StateCap` so that it cannot grow without end.
 Write it off the main thread (App's `state_run`).
 
-**A change to many files.** Build a `FileTx` (src/core/filetx.hpp), do it
-with `files_do` (all or none), change the open tabs, and keep it with
-`files_undo_keep` so that "Undo the last change to files" takes it back.
+**A change to many files.** Work it out as a `FilesChange`
+(src/app/sessionaccess.hpp): the files not open as steps, the open ones with
+`tab()`, which asks whether they may be changed. `files_apply` makes it (all
+or none), saves the tabs and keeps it, so that "Undo the last change to
+files" takes it back. For files on disk alone, `files_do` a `FileTx`
+(src/core/filetx.hpp) and `files_undo_keep` it.
 To have it looked over first, describe it as an `LspWorkspaceEdit` and give
 it to `RefactorAccess::refactor_show`, which does the rest.
 

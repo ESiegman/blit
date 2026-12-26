@@ -1723,7 +1723,6 @@ struct App::Lent final : AppCore {
         app.watch_files();  // (watched by their new names)
     }
     Doc* edit_doc(const std::string& path) override { return app.lsp().lsp_edit_doc(path); }
-    std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty) override { return app.save_changed(clean, dirty); }
     void page_language(Doc& d, const std::string& lang) override {
         Pane* where = nullptr;
         size_t at = 0;
@@ -2225,7 +2224,7 @@ struct App::Lent final : AppCore {
     void find_in_files(const std::string& word) override { app.find_open(App::kFindText, word); }
     bool files_do(FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
     void files_undo_keep(FilesUndo undo) override { app.files_keep(std::move(undo)); }
-    void files_undo_join(FilesUndo undo, const std::string& from, const std::string& to) override { app.files_join(std::move(undo), from, to); }
+    bool files_apply(FilesChange& c) override { return app.files_apply(c); }
     void refactor_show(RefactorAsk ask, size_t file) override { app.refactors().show(std::move(ask), file); }
     void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) override { app.refactors().offer(prompt, head, std::move(ask)); }
     void files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) override { app.lsp().lsp_files_moving(moves, std::move(then)); }

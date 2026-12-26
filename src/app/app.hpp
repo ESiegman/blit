@@ -1230,7 +1230,7 @@ private:
     bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row, i32 near_hit = -1);  // its text made again from the hits left, the cursor on the hit nearest that row
     void results_read(Doc& d);                // its files' lines read, on a thread, and the tab made again with them
-    static void results_wrote(ResultsTab& t, const FileTx& tx);  // (files written from it: their lines as they are now)
+    void results_wrote(u64 tab, const FileTx& tx);  // (files written from it: their lines as they are now)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
     // Dev containers (appcontainer.cpp).
@@ -1671,6 +1671,12 @@ private:
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
     void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
+    bool files_apply(FilesChange& c);  // a change made to files on disk and open ones, all or none, and kept (false: not made, c.why)
+    // What a command run in several tabs (:cdo, :bufdo) did in them, each as
+    // it was before in `touched`: kept as one change to files, or, stopped
+    // by an error, taken back.
+    static void files_touch(std::vector<FilesUndo::Open>* touched, Doc& d);  // (before it runs in one)
+    void files_ran(const std::string& what, std::vector<FilesUndo::Open> touched, bool stopped);
     void files_undo();
     void files_redo();
     bool files_step(bool back, bool quiet = false);

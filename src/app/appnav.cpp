@@ -188,24 +188,7 @@ void App::qf_do(const std::string& cmd, bool per_file) {
     u64 ran = 0;
     std::string failed;
     std::vector<FilesUndo::Open> touched;  // (each file's tab as it was before the first command ran in it)
-    auto touch = [&](Doc& d) {
-        if (std::ranges::none_of(touched, [&](const FilesUndo::Open& o) { return o.doc == d.id; })) touched.push_back(files_open_before(d));
-    };
-    auto end = [&](const std::string& error) {
-        FilesUndo undo{FileTx{std::string(per_file ? "the :cfdo" : "the :cdo"), 0, {}}, {}, {}};
-        for (FilesUndo::Open& o : touched) {
-            Doc* d = find_doc(o.doc);
-            if (!d || d->ed.save_point() == o.before) continue;
-            if (!error.empty()) {
-                (void)d->ed.undo_to(o.before);  // (taken back: all or nothing)
-                continue;
-            }
-            files_open_after(o, *d);
-            undo.open.push_back(std::move(o));
-        }
-        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
-        if (undo.open.size() > 1) files_keep(std::move(undo));
-    };
+    auto end = [&](const std::string& error) { files_ran(per_file ? "the :cfdo" : "the :cdo", std::move(touched), !error.empty()); };
     for (const std::string& file : files) {
         std::vector<size_t> list = by_file[file];
         std::ranges::sort(list, [&](size_t a, size_t b) { return qf_.items[a].line != qf_.items[b].line ? qf_.items[a].line > qf_.items[b].line : qf_.items[a].col > qf_.items[b].col; });
@@ -222,7 +205,7 @@ void App::qf_do(const std::string& cmd, bool per_file) {
             }
             vim_attach();
             vim_->say({});
-            touch(*pane_->doc);
+            files_touch(&touched, *pane_->doc);
             vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             ++ran;

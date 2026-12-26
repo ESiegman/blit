@@ -17,6 +17,7 @@
 #include "hdlbuild.hpp"
 #include "json.hpp"
 #include "loosefile.hpp"
+#include "commonregex.hpp"
 #include "match.hpp"
 #include "matlab.hpp"
 #include "projenv.hpp"

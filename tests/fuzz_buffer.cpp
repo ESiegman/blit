@@ -85,6 +85,7 @@
 #include "keymap.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "commonregex.hpp"
 #include "match.hpp"
 #include "syntax.hpp"
 #include "threads.hpp"
@@ -2594,6 +2595,44 @@ void match_test() {
     re("a\nb", "a[\\n]b", true);
     re("A", "^\\x41$", true);
     for (const char* const bad : {"(a)\\1", "\\p{Lu}", "[[:alpha:]]", "a{3,2}", "a{5000}", "((a{1000}){1000}){1000}"}) check(!Regex(bad).ok(), bad);
+    // Run by Vim's engine, and yet read as they are written: ^ and $ are the
+    // text's ends, "." and what is not in a set take a line break, and
+    // what is magic in Vim alone is itself.
+    re("a\nb", "^b", false);
+    re("a\nb", "a$", false);
+    re("a\nb", "^a.b$", true);
+    re("a\nb", "^a[^x]b$", true);
+    re("a\nb", "^a[^\\n]b$", false);
+    re("a\nb", "^a\\sb$", true);
+    re("a\nb", "^a[\\S]b$", false);
+    re("a\nb", "^\\w\\W\\w$", true);
+    re("a1", "^[^\\D]", false);
+    re("1a", "^[^\\D]", true);
+    re("x", "[^\\s\\S]", false);
+    re("a@b=c&d~e<f>%g", "a@b=c&d~e<f>%g", true);
+    re("ab", "a@b", false);
+    re("a]b-c", "^a[]]b[a-]c$", true);
+    re("K", "\\c^[^k]$", false);
+    re("", "^$", true);
+    re("", "x*$", true);
+    re("a\n", "a$", false);
+    re("\xC3\xA9", "^.$", true);  // (a character past ASCII is one)
+    re("\xC3\xA9\xC3\xA9", "^\xC3\xA9{2}$", true);
+    re("\xC3\xA9", "^[^\xC3\xA8]$", true);
+    re("no-foo", "^\\Bfoo", false);
+    check(!Regex(std::string(100000, '(')).ok(), "groups nested without end are no pattern");
+    check(!Regex("(?i)a").ok() && !Regex("a)").ok() && !Regex("*a").ok() && !Regex("[z-a]").ok(), "no pattern");
+    {
+        const Regex shared("^(a|b)+c{2,3}$");  // (many threads may ask one, as highlight queries do)
+        std::atomic<int> wrong{0};
+        std::vector<std::thread> threads;
+        for (int k = 0; k < 4; ++k)
+            threads.emplace_back([&] {
+                for (int i = 0; i < 2000; ++i) wrong += !shared.search("ababcc") || shared.search("ababc");
+            });
+        for (std::thread& t : threads) t.join();
+        check(wrong == 0, "one pattern asked by several threads at once");
+    }
     lua("FOO_BAR", "^[A-Z][A-Z_0-9]*$", true);
     lua("Foo", "^[A-Z][A-Z_0-9]*$", false);
     lua("Foo", "^%u", true);

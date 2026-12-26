@@ -1472,6 +1472,8 @@ a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
 changed (read only, not readable, still loading, a name taken), none is,
 and the bottom line says which and why; one that fails part way puts back
 what it did.
+Each of these is kept though it changed one open file alone, but for a
+language server's edit: that file's own undo takes it back.
 
 "Undo the last change to files" takes the last of them back whole: every
 file on disk, each open tab (to the undo step before it, saved again if
