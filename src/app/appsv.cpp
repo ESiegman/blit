@@ -46,6 +46,7 @@
 #include "appsim.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
+#include "regspace.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "scripthooks.hpp"
@@ -1579,8 +1580,8 @@ void SvFeature::regs_pick() {
             files.push_back(f);
             continue;
         }
-        std::string head;
-        if (fs_read(f, &head, 4096) && (head.find("ipxact") != std::string::npos || head.find("spirit") != std::string::npos)) files.push_back(f);
+        std::string text;
+        if (fs_read(f, &text, 4096) && reg_file_is(f, text) && fs_read(f, &text, 32u << 20) && reg_file_has(f, text)) files.push_back(f);
     }
     if (files.empty()) return status_.notify("No register map in the project (a SystemRDL .rdl, or an IP-XACT .xml)", 1);
     std::vector<std::string> items;

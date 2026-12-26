@@ -206,10 +206,11 @@ void BuildScan::outcome_changed() {
         std::snprintf(buf, sizeof buf, "%s %.1f MHz, slack %+.2f ns", c.name.c_str(), c.mhz, c.wanted > 0 && c.mhz > 0 ? 1000.0 / c.wanted - 1000.0 / c.mhz : 0.0);
         t += (t.empty() ? "" : "; ") + std::string(buf);
     }
-    if (t.empty() && vivado_read_) {
+    if (t.empty() && (vivado_read_ || routed_)) {
         char buf[120];
         std::snprintf(buf, sizeof buf, "WNS %+.3f ns, TNS %+.3f ns, WHS %+.3f ns", wns_, tns_, whs_);
         t = buf;
+        if (!vivado_read_) t += " (estimated)";
     }
     outcome_.sim_end = sim_end_;
     summary_ = summary_of(outcome_);
@@ -671,6 +672,25 @@ bool BuildScan::timing_line(std::string_view text) {
             outcome_changed();
             return true;
         }
+    }
+    // The router's, which a script that writes its reports to files (blit's
+    // own projects') has no other of in its output: "INFO: [Route 35-57]
+    // Estimated Timing Summary | WNS=5.480  | TNS=0.000  | WHS=0.239  | ...".
+    // (What it misses, Vivado says itself: Route 35-39.)
+    if (!vivado_read_ && t.starts_with("INFO: [Route 35-57] Estimated Timing Summary")) {
+        const auto figure = [&](std::string_view key, double* v) {
+            const size_t at = t.find(key);
+            if (at == std::string_view::npos) return false;
+            std::string_view r = t.substr(at + key.size());
+            return decimal(word(&r), v);
+        };
+        double w = 0, n = 0, h = 0;
+        if (figure("| WNS=", &w) && figure("| TNS=", &n)) {
+            (void)figure("| WHS=", &h);  // ("N/A" with no hold path)
+            wns_ = w, tns_ = n, whs_ = h, routed_ = true;
+            outcome_changed();
+        }
+        return false;
     }
     if (vivado_read_ && t.starts_with("INFO: [Common 17-206] Exiting Vivado")) vivado_over_ = true;
     if (t == "Timing constraints are not met.") {

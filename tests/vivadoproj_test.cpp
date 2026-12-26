@@ -93,7 +93,7 @@ v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
     check("JSON: its label", has(tasks, "\"label\": \"Simulate tb x\""), "yes");
     check("no folder said for a project in the working folder", tasks.find("cwd") == std::string::npos ? "none" : tasks, "none");
     check("a project in a folder of it", xpr_tasks(x, "/w/v/p", "v/p").front().second,
-          R"x({ "label": "Vivado build (v/p)", "command": "vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "cwd": "v/p", "kind": "synthesis" })x");
+          R"x({ "label": "Vivado build (v/p)", "command": "mkdir -p build && vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "cwd": "v/p", "kind": "synthesis" })x");
     check("the list", has(written(o, "files.f"), "\"my rtl/a;b $[c].sv\"\n{x.v\n./-y.v\n'tb/it's \"tb\".sv'\n"), "yes");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("vivadoproj: all passed\n");

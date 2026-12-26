@@ -98,6 +98,7 @@ struct HlsFunction {
     std::string name;
     double clock = 0, usable = 0;  // ns: the period, and what of it operations may fill
     u32 cycles = 0;
+    std::string latency;  // cycles from its start to its end, where the tool says ("4866", "12 to 90"; "": not said)
     std::vector<HlsOp> ops;
     std::vector<HlsLoop> loops;
     std::vector<std::pair<u32, u32>> ways;  // from one block to another

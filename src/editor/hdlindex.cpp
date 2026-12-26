@@ -493,6 +493,19 @@ const HdlModule* hdl_module_with_ports(const HdlIndex& ix, const std::set<std::s
     return best;
 }
 
+std::string hdl_design_top(const HdlIndex& ix, const std::string& said) {
+    const std::string first = !said.empty() ? said : !ix.tops.empty() ? ix.tops.front() : !ix.modules.empty() ? ix.modules.begin()->first : std::string();
+    auto it = ix.modules.find(first);
+    for (u32 deep = 0; it != ix.modules.end() && it->second.ports.empty() && deep < 8; ++deep) {
+        auto best = ix.modules.end();
+        for (const HdlInstance& in : it->second.instances)
+            if (const auto m = ix.modules.find(in.module); m != ix.modules.end() && !m->second.is_interface && (best == ix.modules.end() || m->second.ports.size() > best->second.ports.size())) best = m;
+        if (best == ix.modules.end()) break;
+        it = best;
+    }
+    return it != ix.modules.end() && !it->second.ports.empty() ? it->first : first;
+}
+
 std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest) {
     std::vector<HdlRow> out;
     std::function<void(const HdlModule&, u32, std::vector<std::string>&)> down = [&](const HdlModule& m, u32 depth, std::vector<std::string>& path) {

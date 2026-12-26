@@ -25,7 +25,7 @@ INFO: [Labtools 27-2221] Launch Output:
 
 
 
-INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183BF7C78A
+INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A
 @hold a
 ERROR: [Labtools 27-2149] File missing.bit not found. Check file name and file permissions.
 INFO: [Common 17-206] Exiting Vivado at Mon Nov 23 12:40:30 2026...

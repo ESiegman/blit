@@ -268,7 +268,7 @@ void KicadProbeFeature::read(const std::string& sch, const std::string& pcb, std
     if (!root.empty()) {
         l->ix = hdl_tools_.hdl_index_now();
         const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list();
-        if (l->ix && !l->ix->modules.empty()) l->top = fl && !fl->top.empty() ? fl->top : !l->ix->tops.empty() ? l->ix->tops.front() : l->ix->modules.begin()->first;
+        if (l->ix && !l->ix->modules.empty()) l->top = hdl_design_top(*l->ix, fl ? fl->top : std::string());
     }
     const u64 gen = ++u.load_gen;
     ++u.busy;

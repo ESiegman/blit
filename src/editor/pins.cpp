@@ -178,6 +178,18 @@ bool pins_constraint_file(std::string_view path) {
     return e == "xdc" || e == "sdc" || e == "pcf" || e == "lpf" || e == "pdc" || e == "cst" || e == "qsf" || e == "fdc" || e == "ldc";
 }
 
+bool pins_core_file(std::string_view path) { return ext_of(path) == "xci"; }
+
+std::vector<std::string> pins_project_files(std::vector<std::string> files, const std::vector<std::string>& cores) {
+    std::vector<std::string> folders;
+    for (const std::string& c : cores) {
+        const std::string name(path_base(c)), folder = c.substr(0, c.size() - name.size());
+        if (("/" + folder).ends_with("/" + name.substr(0, name.rfind('.')) + "/")) folders.push_back(folder);
+    }
+    std::erase_if(files, [&](const std::string& f) { return f.ends_with("_ooc.xdc") || std::ranges::any_of(folders, [&](const std::string& d) { return f.starts_with(d); }); });
+    return files;
+}
+
 std::vector<PinSetting> pins_read(std::string_view path, std::string_view text) {
     std::vector<PinSetting> out;
     const std::string e = ext_of(path), file(path);

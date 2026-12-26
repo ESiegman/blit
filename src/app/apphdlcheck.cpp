@@ -166,9 +166,12 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         if (std::string list_host; !list.empty()) split_remote(list, &list_host, &list_there);
     }
     const std::string prefix = remote ? remote_prefix(host) : std::string();
+    std::string open = workspace_.open_folder() ? *workspace_.open_folder() : std::string();  // (as its machine has it)
+    if (std::string open_host, at; remote && split_remote(open, &open_host, &at)) open = open_host == host ? at : std::string();
     const bool explicit_tool = tool != "auto";
-    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
+        const std::string& root = !open.empty() && there.starts_with(open + "/") ? open : dir;
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
             std::string line = "cd " + sh_word(dir) + " && ";
             if (prog == "verilator") {
@@ -180,14 +183,14 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                 line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); "
                         "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--";
                 line += bench ? "timing --bbox-sys" : "no-timing";
-                line += "\"}'); "
-                        "exec verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt ";
-                line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
+                line += "\"}'); ";
+                line += lint_verilator_sh(root, "--lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt",
+                                          list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there));
             } else if (prog == "verible") {
                 // (The file alone, with the rules file the project has: .rules.verible_lint, found from the file up.)
                 line += "exec verible-verilog-lint --rules_config_search " + sh_word(there);
             } else if (prog == "slang") {
-                line += "exec slang --lint-only --color-diagnostics=false -Wextra ";
+                line += lint_vendor_sh(root) + "exec slang --lint-only --color-diagnostics=false -Wextra ";
                 line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
             } else if (prog == "svlint") {  // (its rules: the project's .svlint.toml, which svlint finds itself)
                 line += "exec svlint --oneline ";
@@ -228,6 +231,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         if (vhdl && explicit_tool && used.empty() && tool != "ghdl" && tool != "nvc") why.clear();
         if (!used.empty()) {
             found = used == "verilator" || used == "verible" ? lint_lines(out, dir, used == "verilator") : lint_gcc_lines(out, used == "ghdl" || used == "nvc" ? there.substr(0, there.rfind('/')) : dir);
+            if (used == "verilator" || used == "slang") lint_vendor(out, dir, &found);
             if (bench) std::erase_if(found, [&](const BuildProblem& b) { return b.path.starts_with(dir + "/"); });  // (blit's own, made again at each run)
             for (BuildProblem& b : found) b.path = prefix + b.path;
             why.clear();

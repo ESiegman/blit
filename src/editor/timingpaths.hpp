@@ -28,6 +28,7 @@ struct TimingHop {
 
 struct TimingPath {
     bool setup = true;  // else hold
+    bool timed = true;  // (false: no constraint covers it, Vivado's "Slack: inf": it has a delay, and none to keep to)
     bool has_slack = false;
     double slack = 0;  // ns
     std::string from, to;  // the start's and the end's pins ("n_reg[1]/C"), or cells
@@ -38,7 +39,7 @@ struct TimingPath {
     std::vector<TimingHop> hops;  // the data path's
 };
 
-// Every path the text has (Vivado's report, nextpnr's JSON or log, or OpenSTA's report), worst slack first within setup, then hold.
+// Every path the text has (Vivado's report, nextpnr's JSON or log, or OpenSTA's report), worst slack first within setup, then hold; then those no constraint times, the longest first.
 std::vector<TimingPath> timing_paths(std::string_view text);
 
 // The cell a pin is of ("u_cnt/q_reg[3]/C" is u_cnt/q_reg[3]): the name less its last part when that is a pin's (short, after a /).

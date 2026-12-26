@@ -1,0 +1,178 @@
+
+
+================================================================
+== Synthesis Summary Report of 'dsp'
+================================================================
++ General Information: 
+    * Date:           Sat Dec 26 16:29:57 2026
+    * Version:        2026.2 (Build 6713330 on Nov  6 2026)
+    * Project:        hls
+    * Solution:       hls
+    * Product family: artix7
+    * Target device:  xc7a35t-cpg236-1
+    
+
+* Performance & Resource Estimates: 
++------------------------------+------+---------------------+----------+---------+------+----------+---------+-----------+------+------+--------+-----------+-----------+-----+
+|            Modules           | Issue|                     | Iteration|         | Trip |          |       Latency       |      |      |        |           |           |     |
+|            & Loops           | Type |    Violation Type   |  Latency | Interval| Count| Pipelined| (cycles)|    (ns)   | Slack| BRAM |   DSP  |     FF    |    LUT    | URAM|
++------------------------------+------+---------------------+----------+---------+------+----------+---------+-----------+------+------+--------+-----------+-----------+-----+
+|+ dsp                         |     -|                    -|         -|     4867|     -|        no|     4866|  4.866e+04|  0.39|     -|  1 (1%)|  341 (~0%)|   752 (3%)|    -|
+| + dsp_Outline_samples        |     -|                    -|         -|     4866|     -|        no|     4865|  4.865e+04|  1.49|     -|  1 (1%)|  218 (~0%)|   314 (1%)|    -|
+|  o samples                   |     -|                    -|        76|        -|    64|        no|     4864|  4.864e+04|  7.30|     -|       -|          -|          -|    -|
+|   + dsp_Pipeline_shift_loop  |     -|                    -|         -|       34|     -|       yes|       33|    330.000|  1.68|     -|       -|   13 (~0%)|   64 (~0%)|    -|
+|    o shift_loop              |     -|                    -|         2|        1|    31|       yes|       31|    310.000|  7.30|     -|       -|          -|          -|    -|
+|   + dsp_Pipeline_taps        |     -|                    -|         -|       38|     -|       yes|       37|    370.000|  1.49|     -|  1 (1%)|  112 (~0%)|  116 (~0%)|    -|
+|    o taps                    |     -|                    -|         5|        1|    32|       yes|       35|    350.000|  7.30|     -|       -|          -|          -|    -|
+| + dsp_Pipeline_count         |     -|                    -|         -|      131|     -|       yes|      130|  1.300e+03|  0.39|     -|       -|  119 (~0%)|   423 (2%)|    -|
+|  o count                     |    II|  Resource Limitation|         3|        2|    64|       yes|      128|  1.280e+03|  7.30|     -|       -|          -|          -|    -|
++------------------------------+------+---------------------+----------+---------+------+----------+---------+-----------+------+------+--------+-----------+-----------+-----+
+    II Violation Information: docs.amd.com/access/sources/dita/topic?Doc_Version=2026.2%20English&url=ug1448-hls-guidance&resourceid=200-880.html
+    Name Prefix: '+' for module, 'o' for loop, '*' for dataflow
+
+
+================================================================
+== HW Interfaces
+================================================================
+* AP_MEMORY
++----------------+-----------+----------+
+| Port           | Direction | Bitwidth |
++----------------+-----------+----------+
+| coef_address0  | out       | 5        |
+| coef_q0        | in        | 16       |
+| in_r_address0  | out       | 6        |
+| in_r_q0        | in        | 16       |
+| out_r_address0 | out       | 6        |
+| out_r_d0       | out       | 16       |
++----------------+-----------+----------+
+
+* BRAM
++--------------+------------+---------------+
+| Interface    | Data Width | Address Width |
++--------------+------------+---------------+
+| bins_r_PORTA | 32         | 32            |
+| bins_r_PORTB | 32         | 32            |
+| levels_PORTA | 8          | 32            |
++--------------+------------+---------------+
+
+* TOP LEVEL CONTROL
++-----------+------------+-----------------------------------+
+| Interface | Type       | Ports                             |
++-----------+------------+-----------------------------------+
+| ap_clk    | clock      | ap_clk                            |
+| ap_rst    | reset      | ap_rst                            |
+| ap_ctrl   | ap_ctrl_hs | ap_done ap_idle ap_ready ap_start |
++-----------+------------+-----------------------------------+
+
+
+================================================================
+== SW I/O Information
+================================================================
+* Top Function Arguments
++----------+-----------+-----------------------+
+| Argument | Direction | Datatype              |
++----------+-----------+-----------------------+
+| in       | in        | short const *         |
+| out      | out       | short*                |
+| coef     | in        | short const *         |
+| levels   | in        | unsigned char const * |
+| bins     | inout     | int*                  |
++----------+-----------+-----------------------+
+
+* SW-to-HW Mapping
++----------+----------------+-----------+----------+
+| Argument | HW Interface   | HW Type   | HW Usage |
++----------+----------------+-----------+----------+
+| in       | in_r_address0  | port      | offset   |
+| in       | in_r_ce0       | port      |          |
+| in       | in_r_q0        | port      |          |
+| out      | out_r_address0 | port      | offset   |
+| out      | out_r_ce0      | port      |          |
+| out      | out_r_we0      | port      |          |
+| out      | out_r_d0       | port      |          |
+| coef     | coef_address0  | port      | offset   |
+| coef     | coef_ce0       | port      |          |
+| coef     | coef_q0        | port      |          |
+| levels   | levels_PORTA   | interface |          |
+| bins     | bins_r_PORTA   | interface |          |
+| bins     | bins_r_PORTB   | interface |          |
++----------+----------------+-----------+----------+
+
+
+================================================================
+== Bind Op Report
+================================================================
++--------------------------------------+-----+--------+---------------+--------+-----------+---------+
+| Name                                 | DSP | Pragma | Variable      | Op     | Impl      | Latency |
++--------------------------------------+-----+--------+---------------+--------+-----------+---------+
+| + dsp                                | 1   |        |               |        |           |         |
+|  + dsp_Outline_samples               | 1   |        |               |        |           |         |
+|    icmp_ln10_fu_114_p2               |     |        | icmp_ln10     | seteq  | auto      | 0       |
+|    add_ln10_fu_120_p2                |     |        | add_ln10      | add    | fabric    | 0       |
+|   + dsp_Pipeline_shift_loop          | 0   |        |               |        |           |         |
+|     icmp_ln13_fu_64_p2               |     |        | icmp_ln13     | seteq  | auto      | 0       |
+|     add_ln13_fu_70_p2                |     |        | add_ln13      | add    | fabric    | 0       |
+|   + dsp_Pipeline_taps                | 1   |        |               |        |           |         |
+|     icmp_ln16_fu_92_p2               |     |        | icmp_ln16     | seteq  | auto      | 0       |
+|     add_ln16_fu_98_p2                |     |        | add_ln16      | add    | fabric    | 0       |
+|     mac_muladd_16s_16s_32s_32_4_1_U1 | 1   |        | mul_ln18      | mul    | dsp_slice | 3       |
+|     mac_muladd_16s_16s_32s_32_4_1_U1 | 1   |        | acc_3         | add    | dsp_slice | 3       |
+|  + dsp_Pipeline_count                | 0   |        |               |        |           |         |
+|    icmp_ln29_fu_108_p2               |     |        | icmp_ln29     | seteq  | auto      | 0       |
+|    add_ln29_fu_114_p2                |     |        | add_ln29      | add    | fabric    | 0       |
+|    addr_cmp_fu_138_p2                |     |        | addr_cmp      | seteq  | auto      | 0       |
+|    reuse_select_fu_178_p3            |     |        | reuse_select  | select | auto_sel  | 0       |
+|    sub_ln31_1_fu_150_p2              |     |        | sub_ln31_1    | sub    | fabric    | 0       |
+|    addr_cmp4_fu_164_p2               |     |        | addr_cmp4     | seteq  | auto      | 0       |
+|    reuse_select5_fu_200_p3           |     |        | reuse_select5 | select | auto_sel  | 0       |
++--------------------------------------+-----+--------+---------------+--------+-----------+---------+
+
+
+================================================================
+== Storage Report
+================================================================
++------------------------+--------+------+------+------+--------+--------+----------+------+---------+------------------+
+| Name                   | Usage  | Type | BRAM | URAM | CE_REG | Pragma | Variable | Impl | Latency | Bitwidth, Depth, |
+|                        |        |      |      |      |        |        |          |      |         | Banks            |
++------------------------+--------+------+------+------+--------+--------+----------+------+---------+------------------+
+| + dsp                  |        |      | 0    | 0    |        |        |          |      |         |                  |
+|  + dsp_Outline_samples |        |      | 0    | 0    |        |        |          |      |         |                  |
+|    shift_U             | ram_2p |      |      |      | N      |        | shift    | auto | 1       | 16, 32, 1        |
++------------------------+--------+------+------+------+--------+--------+----------+------+---------+------------------+
+
+
+================================================================
+== Pragma Report
+================================================================
+* Ignored Pragmas
++-----------+--------------------+---------------------------+------------------------------------------------------------------------+
+| Type      | Options            | Location                  | Messages                                                               |
++-----------+--------------------+---------------------------+------------------------------------------------------------------------+
+| INTERFACE | bram port = in     | in fir (fir.cpp:5)        | Ignore interface attribute or pragma which is not used in top function |
+|           |                    |                           | Not implemented                                                        |
+| INTERFACE | bram port = out    | in fir (fir.cpp:6)        | Ignore interface attribute or pragma which is not used in top function |
+|           |                    |                           | Not implemented                                                        |
+| INTERFACE | bram port = coef   | in fir (fir.cpp:7)        | Ignore interface attribute or pragma which is not used in top function |
+|           |                    |                           | Not implemented                                                        |
+| PIPELINE  | II = 1             | in fir (fir.cpp:17)       | Not implemented                                                        |
+| INTERFACE | bram port = in     | in histogram (fir.cpp:26) | Ignore interface attribute or pragma which is not used in top function |
+|           |                    |                           | Not implemented                                                        |
+| INTERFACE | bram port = bins   | in histogram (fir.cpp:27) | Ignore interface attribute or pragma which is not used in top function |
+|           |                    |                           | Not implemented                                                        |
+| PIPELINE  | II = 1             | in histogram (fir.cpp:30) | Not implemented                                                        |
+| INTERFACE | bram port = levels | in dsp (fir.cpp:36)       | Not implemented                                                        |
+| INTERFACE | bram port = bins   | in dsp (fir.cpp:37)       | Not implemented                                                        |
++-----------+--------------------+---------------------------+------------------------------------------------------------------------+
+
+* Inferred Pragmas
++----------------+----------------------+-----------------------------------------------------+-------------------------------+
+| Type           | Options              | Location                                            | Inferred From                 |
++----------------+----------------------+-----------------------------------------------------+-------------------------------+
+| PIPELINE       |                      | loop shift_loop (fir.cpp:13:9) in dsp (fir.cpp:13)  | syn.compile.pipeline_loops=64 |
+| LOOP_TRIPCOUNT | min=31 max=31 avg=31 | loop shift_loop (fir.cpp:13:9) in fir (fir.cpp:13)  | loop tripcount auto inferring |
+| LOOP_TRIPCOUNT | min=32 max=32 avg=32 | loop taps (fir.cpp:16:9) in fir (fir.cpp:16)        | loop tripcount auto inferring |
+| LOOP_TRIPCOUNT | min=64 max=64 avg=64 | loop samples (fir.cpp:10:5) in fir (fir.cpp:10)     | loop tripcount auto inferring |
+| LOOP_TRIPCOUNT | min=64 max=64 avg=64 | loop count (fir.cpp:29:5) in histogram (fir.cpp:29) | loop tripcount auto inferring |
++----------------+----------------------+-----------------------------------------------------+-------------------------------+
+
+

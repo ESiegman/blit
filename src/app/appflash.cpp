@@ -351,8 +351,8 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
             if (program.empty() && fs_kind(at + dir + "/" + name) == 1) program = dir + "/" + name;
     for (const std::string& name : programs)
         if (program.empty()) program = Engine::which(host, name);
-    // (Vivado, seldom on the PATH unless its settings64.sh was sourced: where AMD installs it.)
-    if (program.empty() && tool == "vivado") program = vivado_installed(at);
+    // (Vivado and xsdb, seldom on the PATH unless their settings64.sh was sourced: where AMD installs them.)
+    if (program.empty() && (tool == "vivado" || tool == "xsdb")) program = amd_installed(at, tool);
     // A finder's board with no port (an ESP-IDF or PlatformIO project
     // without a run configuration's board): the one port here that a board
     // of its chip could be on, if there is one; with none or several,

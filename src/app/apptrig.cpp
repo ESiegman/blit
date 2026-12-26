@@ -62,12 +62,6 @@ std::string cannot(const TrigAnalyser& a, std::string why) {
     return std::string(a.title) + " cannot take it. " + why;
 }
 
-std::vector<TrigSignal> signals_of(const std::vector<std::pair<std::string, u32>>& probes) {
-    std::vector<TrigSignal> out;
-    for (const auto& [name, width] : probes) out.push_back({name, width});
-    return out;
-}
-
 }  // namespace
 
 // What a try came to: the sequence's run, and each analyser's.
@@ -343,7 +337,7 @@ void TrigFeature::try_on() {
     const i64 stamp = file_stamp(u.on);
     if (u.wave && (u.wave_of != u.on || u.wave_stamp != stamp)) u.wave = nullptr;
     fill(-1);
-    tasks_.job([this, turn, stamp, on = u.on, seq = u.seq, wave = u.wave, name = leaf(u.path), root = u.root, own = signals_of(hdl_tools_.ila_probes())](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, turn, stamp, on = u.on, seq = u.seq, wave = u.wave, name = leaf(u.path), root = u.root, own = hdl_tools_.ila_probes()](std::stop_token stop) -> std::function<void()> {
         std::shared_ptr<const Wave> w = wave;
         Tried t;
         TrigTaken taken;
@@ -368,6 +362,9 @@ void TrigFeature::try_on() {
             // (With nothing to try it on, for the analyser's own probes.)
             std::vector<TrigSignal> of = probes;
             const bool mine = !t.ran;
+            if (std::string none; a.key == "vivado")  // (what the ILA has for each, where it is connected)
+                for (TrigSignal& p : of)
+                    if (const int i = trig_signal(own, p.name, &none); i >= 0) p.comparators = own[static_cast<size_t>(i)].comparators;
             if (mine) {
                 if (a.key == "vivado") of = own;
                 else if (std::string csv; a.key == "litescope" && fs_read(newest(root, "analyzer.csv"), &csv)) of = litescope_probes(csv, nullptr);
@@ -395,7 +392,7 @@ void TrigFeature::try_on() {
 void TrigFeature::write_out(const TrigAnalyser& a) {
     TrigUi& u = *ui_;
     std::vector<TrigSignal> own;
-    if (a.key == "vivado") own = signals_of(hdl_tools_.ila_probes());
+    if (a.key == "vivado") own = hdl_tools_.ila_probes();
     else if (std::string csv; fs_read(newest(u.root, "analyzer.csv"), &csv)) own = litescope_probes(csv, nullptr);
     std::vector<TrigSignal> probes = own.empty() ? u.tried.signals : own;
     if (probes.empty()) return status_.notify("Its probes' widths are not known: try it on a capture first (t)", 1);
@@ -425,11 +422,15 @@ void TrigFeature::arm(const TrigAnalyser* a) {
     if (const std::vector<std::string> faults = trig_faults(u.seq); !faults.empty()) return status_.notify(faults[0], 1);
     if (a->key == "litescope") return arm_litescope();
     const std::string name = leaf(u.path).substr(0, leaf(u.path).size() - kEnding.size());
-    hdl_tools_.ila_run_program(name, u.minutes, [a, name, seq = u.seq](const std::vector<std::pair<std::string, u32>>& probes, std::string* text, std::string* why) {
+    hdl_tools_.ila_run_program(name, u.minutes, [a, name, seq = u.seq](const std::vector<TrigSignal>& probes, std::string* text, std::string* why) {
         TrigForm form;
-        if (!a->write(seq, name, signals_of(probes), true, &form, why)) return false;
+        if (!a->write(seq, name, probes, true, &form, why)) return false;
         *text = std::move(form.text);
         return true;
+    }, [this, root = u.root](const std::string& capture) {
+        if (ui_->root != root) return;
+        ui_->on = capture;
+        try_on();
     });
 }
 

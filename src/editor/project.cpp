@@ -1592,6 +1592,8 @@ ProjectPlan fpga_plan(const ProjectValues& values) {
     p.files.push_back({xdc, fpga_xdc(b, u)});
     p.files.push_back({"build.tcl", filled(R"(# @NAME@: from the sources to a bitstream, in Vivado's non-project mode (make bit).
 set part @PART@
+# (IP and block designs are made for the project's part, not synth_design's.)
+set_part $part
 file mkdir build
 @READ@ [glob src/*@EXT@]
 # (IP made in Vivado's catalog, kept as sources: ip/NAME/NAME.xci)
@@ -1722,7 +1724,6 @@ int main() {
 part=@PART@
 
 [hls]
-flow_target=vivado
 package.output.format=ip_catalog
 syn.top=@TOP@
 syn.file=src/@TOP@.cpp

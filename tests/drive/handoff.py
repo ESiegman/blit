@@ -398,3 +398,31 @@ def test_what_is_missing(t):
     ports(t, debugger(t, "arm"))  # (the gdb is looked for before the server)
     t.write("bin/xsdb", STANDIN.replace("TOOL", "xsdb"), 0o755)
     t.check("no hw_server: said", said(run(t, DEBUG + "flashwait;debugwait:idle;debugdump", env={"PATH": t.path("bin") + os.pathsep + bare})), "idle error: hw_server is not installed on " + t.machine)
+
+
+def test_where_amd_installs_them(t):
+    # Vivado's and Vitis's programs are on no PATH (settings64.sh puts them
+    # there, for one shell): xsdb and hw_server found where 2026.2 has them,
+    # beside vivado, and AMD's own GCC for its processors, that comes with
+    # Vitis, taken where there is no other.
+    setup(t)
+    design(t, "microblazev.hwh", setup=False)
+    bare = t.path("bare")
+    os.makedirs(bare)
+    gccs = ["riscv64-unknown-elf-gcc", "riscv64-elf-gcc", "riscv32-unknown-elf-gcc", "riscv-none-elf-gcc", "clang"]
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && shift && without "$@"', "sh", t.here, bare, "xsdb", "hw_server"] + gccs, check=True)
+    run(t, MAKE)
+    amd = t.path("amd")
+    t.write("amd/2025.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc", "#!/bin/sh\n", 0o755)
+    t.write("amd/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc", "#!/bin/sh\n", 0o755)
+    env = dict(t.env, PATH=bare, BLIT_VIVADO_HOMES=amd)
+    made = subprocess.run(["make", "-n", "-C", t.path("soc/software")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env).stdout
+    t.check("AMD's GCC, the newest", sorted(set(re.findall(r"\S+-gcc\b", made.replace(t.dir, "@")))), ["@/amd/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc"])
+    # (Its build is out of the way here.)
+    t.write("soc/.blit/run.json", re.sub(r'"build": "[^"]*",? ?', "", read(t.path("soc/.blit/run.json"))))
+    ports(t, debugger(t, "riscv:rv32"))
+    t.write("amd/2026.2/Vivado/bin/xsdb", STANDIN.replace("TOOL", "xsdb"), 0o755)
+    t.write("amd/2026.2/Vivado/bin/hw_server", STANDIN.replace("TOOL", "hw_server") + 'echo "ERROR: no cable" >&2; exit 1\n', 0o755)
+    got = said(run(t, DEBUG + "flashwait;debugwait:idle;debugdump", env={"PATH": bare, "BLIT_VIVADO_HOMES": amd}))
+    t.check("none of them said to be missing", "not installed" in got, False)
+    t.check("AMD's xsdb and hw_server run", [l.split()[0] for l in log(t)][:2], ["xsdb", "hw_server"])

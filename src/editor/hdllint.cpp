@@ -1,8 +1,13 @@
 #include "hdllint.hpp"
+#include "amdtools.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string_view>
 #include <utility>
+
+#include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -107,6 +112,57 @@ std::vector<BuildProblem> lint_lines(const std::string& out, const std::string& 
         found.push_back(std::move(b));
     }
     return found;
+}
+
+// ---------------------------------------------------------------- AMD's own modules
+
+std::string lint_vendor_sh(const std::string& root) {
+    // (Each line: "blit-lint: core NAME", "blit-lint: library PATH", "blit-lint: amd".)
+    return "root=" + sh_word(root) + "; found=$(find \"$root\" -maxdepth 9 \\( -name '*.xci' -o -name '*_stub.v' -o -name '*.xdc' -o -name '*.xpr' \\) ! -path \"$root/.*\" 2>/dev/null | sort); "
+           "amd_said=; set --; while IFS= read -r f; do case $f in "
+           "*.xci) n=${f##*/}; amd_said=1; echo \"blit-lint: core ${n%.xci}\";; "
+           "*_stub.v) n=${f##*/}; n=${n%_stub.v}; case $found in *\"/$n.xci\"*) echo \"blit-lint: library $f\"; set -- \"$@\" -v \"$f\";; esac;; "
+           "?*) amd_said=1;; esac; done <<BLIT_FOUND\n$found\nBLIT_FOUND\n"
+           "[ -z \"$amd_said\" ] || echo 'blit-lint: amd'; ";
+}
+
+std::string lint_verilator_sh(const std::string& root, const std::string& options, const std::string& files) {
+    return "command -v verilator >/dev/null 2>&1 || exit 127; " + amd_function() + "lint() { verilator " + options + " \"$@\" " + files + " 2>&1; }; "
+           "out=$(lint); case $out in *'Cannot find file containing module'*) " + lint_vendor_sh(root) +
+           "if [ -n \"$amd_said\" ]; then v=$(amd vivado); v=${v%/bin/vivado}/data/verilog/src/unisim_comp.v; "
+           "[ ! -f \"$v\" ] || { echo \"blit-lint: library $v\"; set -- \"$@\" -v \"$v\"; }; fi; "
+           "[ $# = 0 ] || out=$(lint \"$@\");; esac; printf '%s\\n' \"$out\"";
+}
+
+bool amd_primitive(std::string_view m) {
+    // (UG953's and UG974's lists of them, by how their names start.)
+    static constexpr std::string_view kStarts[] = {"BUFG", "BUFH", "BUFIO", "BUFMR", "BUFR", "BUFCE", "IBUF", "OBUF", "IOBUF", "MMCM", "PLLE", "DPLL", "RAMB", "FIFO18E", "FIFO36E", "URAM288", "SRL16", "SRLC", "DSP48E",
+                                                   "DSP58", "ISERDES", "OSERDES", "IDELAY", "ODELAY", "IDDR", "ODDR", "GTPE", "GTXE", "GTHE", "GTYE", "GTYP", "CARRY", "CFGLUT", "LUT6CY", "STARTUPE", "ICAPE", "BSCANE",
+                                                   "DNA_PORT", "FRAME_ECCE", "USR_ACCESSE", "XADC", "SYSMON", "PCIE_2_1", "PCIE_3_0", "PCIE4", "HARD_SYNC", "PS7", "PS8", "xpm_"};
+    static constexpr std::string_view kNames[] = {"FDRE", "FDSE", "FDCE", "FDPE", "LDCE", "LDPE", "LUT1", "LUT2", "LUT3", "LUT4", "LUT5", "LUT6", "LUT6_2", "LUT6_D", "LUT6_L", "MUXF7", "MUXF8", "MUXF9", "VCC", "GND", "PULLUP",
+                                                  "PULLDOWN", "KEEPER", "AND2B1L", "OR2L", "INV", "RAM32M", "RAM64M", "RAM32X1S", "RAM32X1D", "RAM64X1S", "RAM64X1D", "RAM128X1S", "RAM128X1D", "RAM256X1S", "RAM256X1D"};
+    return std::ranges::any_of(kStarts, [&](std::string_view s) { return m.starts_with(s); }) || std::ranges::find(kNames, m) != std::end(kNames);
+}
+
+void lint_vendor(const std::string& out, const std::string& dir, std::vector<BuildProblem>* found) {
+    std::set<std::string, std::less<>> cores, files;
+    bool amd = false;
+    for (std::string_view l : str_split(out, '\n')) {
+        constexpr std::string_view kMark = "blit-lint: ", kCore = "core ", kLibrary = "library ";
+        if (!l.starts_with(kMark)) continue;
+        l.remove_prefix(kMark.size());
+        if (l == "amd") amd = true;
+        else if (l.starts_with(kCore)) cores.emplace(l.substr(kCore.size()));
+        else if (l.starts_with(kLibrary)) files.emplace(l[kLibrary.size()] == '/' ? std::string(l.substr(kLibrary.size())) : dir + "/" + std::string(l.substr(kLibrary.size())));
+    }
+    std::erase_if(*found, [&](const BuildProblem& b) {
+        if (files.contains(b.path)) return true;
+        if (b.message.find("Cannot find file containing module") == std::string::npos && b.code != "unknown-module") return false;
+        const size_t from = b.message.find('\''), to = b.message.rfind('\'');
+        if (from == std::string::npos || to <= from + 1) return false;
+        const std::string module = b.message.substr(from + 1, to - from - 1);
+        return cores.contains(module) || (amd && amd_primitive(module));
+    });
 }
 
 }  // namespace blit

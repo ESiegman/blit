@@ -16,6 +16,7 @@ struct IlaProbe {
     u32 width = 0;
     std::string compare;  // TRIGGER_COMPARE_VALUE, as Vivado has it ("": a probe for data only, not for the trigger)
     std::string radix;    // DISPLAY_RADIX
+    u32 comparators = 0;  // COMPARATOR_COUNT: how many ways a trigger can compare it at once (0: not said)
 };
 
 // A VIO's probe (Vivado's Virtual Input/Output): an input the design

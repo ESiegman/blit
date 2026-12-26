@@ -23,6 +23,8 @@ public:
     bool reading() const { return reading_; }
 
 private:
+    bool begin(std::function<void()> again);
+    void over();
     void show_in(const std::string& in, bool find);
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -31,6 +33,7 @@ private:
     LspAccess& code_;
     BufferAccess& docs_;
     bool reading_ = false;  // (a project, a report or a schedule, on a worker)
+    std::function<void()> next_;  // (what was asked for meanwhile)
 };
 
 }  // namespace blit

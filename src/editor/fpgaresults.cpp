@@ -385,18 +385,19 @@ bool sta_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
     return true;
 }
 
-// report_methodology's and report_drc's summary table: "| Rule | Severity | Description | Violations |".
+// report_methodology's and report_drc's summary table: "| Rule | Severity | Description | Violations |"
+// (the last headed "Checks" in 2026.2's report_methodology).
 bool vivado_rules(const std::vector<std::string_view>& lines, std::vector<FpgaCheck>* out) {
     bool table = false, any = false;
     std::vector<FpgaCheck> got;
     for (const std::string_view l : lines) {
         const std::vector<std::string_view> c = box_cells(l);
-        if (c.size() == 4 && c[0] == "Rule" && c[1] == "Severity" && c[3] == "Violations") {
+        if (c.size() == 4 && c[0] == "Rule" && c[1] == "Severity" && (c[3] == "Violations" || c[3] == "Checks")) {
             table = any = true;
             continue;
         }
         if (!table) {
-            if (trim(l).starts_with("Violations found:")) any = true;  // (none broken: no table)
+            if (trim(l).starts_with("Violations found:") || trim(l).starts_with("Checks found:")) any = true;  // (none broken: no table)
             continue;
         }
         if (trim(l).starts_with('+')) continue;
@@ -414,13 +415,15 @@ bool vivado_rules(const std::vector<std::string_view>& lines, std::vector<FpgaCh
 }
 
 // report_cdc's rules: "Critical  CDC-1  4  1-bit unknown CDC circuitry" (its
-// Summary by Type), boxed or set out under dashes.
+// Summary by Type), boxed or set out under dashes; 2026.2's have the rule
+// first, "CDC-3  Info  9  1-bit synchronized with ASYNC_REG property".
 bool vivado_cdc(const std::vector<std::string_view>& lines, FpgaResults* r) {
     std::vector<FpgaCheck> got;
     for (const std::string_view l : lines) {
         std::vector<std::string_view> w;
         if (const std::vector<std::string_view> c = box_cells(l); c.size() >= 4) w = c;
         else w = str_words(l);
+        if (w.size() >= 4 && w[0].starts_with("CDC-")) std::swap(w[0], w[1]);
         if (w.size() < 4 || (w[0] != "Critical" && w[0] != "Warning" && w[0] != "Info") || !w[1].starts_with("CDC-")) continue;
         double n = 0;
         if (!number(w[2], &n)) continue;

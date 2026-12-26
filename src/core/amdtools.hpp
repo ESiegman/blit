@@ -26,6 +26,15 @@ std::string amd_newest(std::initializer_list<std::string_view> tools, std::strin
 // The same for a Makefile's $(shell ...).
 std::string amd_newest_make(std::initializer_list<std::string_view> tools, std::string_view leaf);
 
+// Where a program of AMD's is under a version's folder (2025.1 on; before,
+// the first word's own folder has the version's): "Vivado/bin", and the
+// compilers and gdbs that come with Vitis, "gnu/riscv/lin/bin".
+std::span<const std::string_view> amd_bins();
+
+// An sh function, `amd NAME`, that prints where the newest NAME AMD
+// installed is (nothing: none), in amd_folders() or $BLIT_VIVADO_HOMES.
+std::string amd_function();
+
 // Versions compared as numbers, part by part: 2024.2 before 2025.1, before
 // 2025.1.1 (<0, 0, >0); whether a name is a version at all.
 int amd_version_compare(std::string_view a, std::string_view b);

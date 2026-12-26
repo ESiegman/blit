@@ -44,6 +44,33 @@ std::string cell(std::string s) {
     return s;
 }
 
+// The estimates' table has its columns in another order from one version to
+// the next (2026.2 has a violation's type, the latency after the interval),
+// under a heading of two lines, a word of it over two columns now and then
+// ("Latency", over "(cycles)" and "(ns)"): each column by what is over it.
+struct Columns {
+    std::vector<std::pair<size_t, size_t>> at;  // (each column's place in the line, from the table's +---+---+)
+    std::vector<std::string> names;
+
+    void rule(std::string_view line) {
+        at.clear();
+        for (size_t a = line.find('+'), b; a != std::string_view::npos && (b = line.find('+', a + 1)) != std::string_view::npos; a = b) at.push_back({a, b});
+        names.assign(at.size(), "");
+    }
+    void heading(std::string_view line) {
+        for (size_t k = 0; k < at.size(); ++k) {
+            // (what is between the bars round the column's middle)
+            const size_t mid = (at[k].first + at[k].second) / 2;
+            if (mid >= line.size()) continue;
+            const size_t a = line.rfind('|', mid), b = line.find('|', mid);
+            if (a == std::string_view::npos || b == std::string_view::npos || a == b) continue;
+            const std::string_view word = trim(line.substr(a + 1, b - a - 1));
+            if (!word.empty()) names[k] += (names[k].empty() ? "" : " ") + std::string(word);
+        }
+    }
+    [[nodiscard]] size_t of(std::string_view name) const { return static_cast<size_t>(std::ranges::find(names, name) - names.begin()); }
+};
+
 // "1021 (~0%)" -> "1021 (~0%)"; "-" -> "".
 std::string res(std::string_view s) {
     s = trim(s);
@@ -56,6 +83,7 @@ bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
     HlsReport r;
     const std::vector<std::string_view> lines = str_lines(text);
     bool in_table = false, any = false;
+    Columns columns;
     for (std::string_view line : lines) {
         const std::string_view t = trim(line);
         if (const size_t of = t.find("Report of '"); t.starts_with("== ") && of != std::string_view::npos) {
@@ -78,16 +106,18 @@ bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
         }
         // (The clock, where a module's report gives it: "| ap_clk | 10.00 ns | 7.300 ns | 2.70 ns |".)
         if (const std::vector<std::string_view> c = cells(line); c.size() >= 3 && trim(c[0]) == "ap_clk") {
+            if (!trim(c[1]).ends_with("ns")) continue;  // (the summary's own row of that name: "| ap_clk | clock | ap_clk |")
             r.clock_target = std::string(trim(c[1]));
             r.clock_estimated = std::string(trim(c[2]));
             continue;
         }
-        if (t.starts_with("+ Performance & Resource Estimates")) {
+        if (t.starts_with("+ Performance & Resource Estimates") || t.starts_with("* Performance & Resource Estimates")) {
             in_table = true;
             continue;
         }
         if (in_table && t.starts_with("==")) in_table = false;
         if (!in_table) continue;
+        if (t.starts_with("+--") && columns.at.empty()) columns.rule(line);
         const std::vector<std::string_view> c = cells(line);
         if (c.size() < 9) continue;
         // (A row's first cell: its depth in spaces, '+' or 'o', its name.)
@@ -95,16 +125,22 @@ bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
         size_t depth = 0;
         while (depth < first.size() && first[depth] == ' ') ++depth;
         first.remove_prefix(depth);
-        if (first.size() < 2 || (first[0] != '+' && first[0] != 'o' && first[0] != '*') || first[1] != ' ') continue;
+        if (first.size() < 2 || (first[0] != '+' && first[0] != 'o' && first[0] != '*') || first[1] != ' ') {
+            if (!any) columns.heading(line);
+            continue;
+        }
         HlsRow row;
         row.depth = static_cast<int>(depth);
         row.loop = first[0] == 'o';
         row.name = std::string(trim(first.substr(2)));
-        const auto at = [&](size_t i) { return i < c.size() ? std::string(trim(c[i])) : std::string(); };
-        row.issue = at(1) == "-" ? std::string() : at(1);
-        row.slack = at(2), row.latency = at(3), row.latency_ns = at(4), row.iteration = at(5), row.interval = at(6), row.trip = at(7), row.pipelined = at(8);
-        row.bram = res(at(9)), row.dsp = res(at(10)), row.ff = res(at(11)), row.lut = res(at(12)), row.uram = res(at(13));
-        for (std::string* s : {&row.iteration, &row.trip, &row.slack})
+        const auto at = [&](std::string_view name) {
+            const size_t i = columns.of(name);
+            return i < c.size() ? std::string(trim(c[i])) : std::string();
+        };
+        row.issue = at("Issue Type"), row.why = at("Violation Type"), row.slack = at("Slack"), row.latency = at("Latency (cycles)"), row.latency_ns = at("Latency (ns)");
+        row.iteration = at("Iteration Latency"), row.interval = at("Interval"), row.trip = at("Trip Count"), row.pipelined = at("Pipelined");
+        row.bram = res(at("BRAM")), row.dsp = res(at("DSP")), row.ff = res(at("FF")), row.lut = res(at("LUT")), row.uram = res(at("URAM"));
+        for (std::string* s : {&row.issue, &row.why, &row.iteration, &row.interval, &row.trip, &row.slack})
             if (*s == "-") s->clear();
         r.rows.push_back(std::move(row));
         any = true;
@@ -153,7 +189,7 @@ std::string hls_markdown(const HlsReport& r) {
     std::vector<std::string> look;
     for (const HlsRow& row : r.rows) {
         const std::string what = (row.loop ? "Loop `" : "Module `") + row.name + "`";
-        if (row.issue == "II") look.push_back(what + ": the initiation interval asked for was not met (" + (row.interval.empty() ? std::string("?") : row.interval) + " achieved)");
+        if (row.issue == "II") look.push_back(what + ": the initiation interval asked for was not met (" + (row.interval.empty() ? std::string("?") : row.interval) + " achieved" + (row.why.empty() ? std::string() : "; " + str_lower(row.why)) + ")");
         else if (row.issue == "Timing" || row.issue == "timing") look.push_back(what + ": timing not met (slack " + row.slack + " ns)");
         else if (!row.issue.empty()) look.push_back(what + ": " + row.issue);
         if (row.loop && row.pipelined == "no") look.push_back(what + " is not pipelined: each of its " + (row.trip.empty() ? std::string("") : row.trip + " ") + "iterations takes " + (row.iteration.empty() ? std::string("its") : row.iteration) + " cycles in turn");

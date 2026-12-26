@@ -377,7 +377,9 @@ cables; for each FTDI chip (and each JTAG cable of another maker's it
 knows) its `--detect` (through Digilent's cable for a Digilent board, by
 the chip's serial number) says which FPGA is on it, and each board in
 openFPGALoader's own list with that FPGA on a Digilent cable is a row of
-its own, as no USB string tells a Basys 3 from a Cmod A7-35T. Where an
+its own. The serial number of a board of Digilent's starts with the
+number it is sold as (410-183, a Basys 3, has `210183...`), so that board
+alone is listed; a separate cable's does not say what it is plugged into. Where an
 FPGA's cable is plugged in and openFPGALoader is not installed, the list
 has the cable alone and blit says so (`openFPGALoader is not installed on
 this Mac: the boards on its cables are not named`):
@@ -385,8 +387,6 @@ this Mac: the boards on its cables are not named`):
 ```
 Digilent FT2232 (FPGA)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
 Basys 3 (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
-Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
-Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
 ```
 
 Enter on one writes it as the probe picker writes a probe, and its
@@ -804,7 +804,7 @@ and the summary is `Flashed in 54 s, verified` (the time
 
 ```json
 "board": {
-  "probe": {"kind": "ftdi", "serial": "210183BF7C78", "usb": "0403:6010"},
+  "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},
   "chip": "xc7a35tcpg236-1",
   "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "mx25l3273f-spi-x1_x2_x4"}
 }
@@ -1873,8 +1873,7 @@ unless a part says otherwise.
 - When two files go to one place, the page has the board's own, else the
   newer one, and says so.
 - A bitstream that is compressed or encrypted has its real size only once it is built.
-- Not tried on a real board, nor with files from a real Vivado, ESP-IDF,
-  Zephyr or nRF Connect build: those were written in the layout their
+- Not tried with files from a real ESP-IDF, Zephyr or nRF Connect build: those were written in the layout their
   documentation and sources give. The Lattice bitstreams and the linkers'
   output and maps are the real tools'.
 

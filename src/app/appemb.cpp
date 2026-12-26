@@ -921,7 +921,7 @@ void EmbFeature::perms_check() {
         }
     // Probes and serial adapters plugged in now.
     out.emplace_back("#Plugged in");
-    bool any = false, missing_rule = false;
+    bool any = false, missing_rule = false, probe_denied = false;
     for (const FsEntry& e : fs_list(sys)) {
         if (e.name.find(':') != std::string::npos) continue;
         std::string vid, pid, busnum, devnum, product;
@@ -931,6 +931,8 @@ void EmbFeature::perms_check() {
             while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
         };
         trim(vid), trim(pid);
+        std::string kind;
+        if (fs_read(at + "/bDeviceClass", &kind) && kind.starts_with("09")) continue;  // (a hub: WCH makes those too, by its adapters' number)
         std::string name = udev_rule_for(vid, pid);
         if (name.empty()) continue;
         name = name.substr(0, name.find(':'));  // (its maker: the product is said after)
@@ -942,14 +944,16 @@ void EmbFeature::perms_check() {
         const std::string path = node[0] ? dev + node : std::string();
         const bool rule = installed.find("\"" + str_lower(vid) + "\"") != std::string::npos;
         std::string l = name + " (" + vid + ":" + pid + (product.empty() ? "" : ", " + product) + ")";
-        if (!path.empty() && fs_kind(path) == 1) l += ::access(path.c_str(), R_OK | W_OK) == 0 ? ": yours to open" : ": not yours to open (" + path + ")";
-        if (!rule) l += "; no udev rule gives it to you", missing_rule = true;
+        const bool there = !path.empty() && fs_kind(path) == 1, yours = there && ::access(path.c_str(), R_OK | W_OK) == 0;
+        if (there) l += yours ? ": yours to open" : ": not yours to open (" + path + ")";
+        if (there && !yours) probe_denied = true;
+        if (!rule && !yours) l += "; no udev rule gives it to you", missing_rule = true;
         out.push_back("  " + l);
     }
     if (!any) out.emplace_back("  (no probe or serial adapter blit knows is plugged in)");
     // Serial ports.
     out.emplace_back("#Serial ports");
-    bool port_denied = false;
+    bool port_denied = false, port_any = false;
     std::string port_group;
     for (const FsEntry& e : fs_list(dev)) {
         if (!e.name.starts_with("ttyACM") && !e.name.starts_with("ttyUSB")) continue;
@@ -959,6 +963,7 @@ void EmbFeature::perms_check() {
         if (::stat(p.c_str(), &st) == 0)
             if (const struct group* g = ::getgrgid(st.st_gid)) group = g->gr_name;
         const bool ok = ::access(p.c_str(), R_OK | W_OK) == 0;
+        port_any = true;
         if (!ok) port_denied = true, port_group = group;
         out.push_back("  " + e.name + (group.empty() ? "" : " (group " + group + ")") + (ok ? ": yours to open" : ": not yours to open"));
     }
@@ -971,7 +976,8 @@ void EmbFeature::perms_check() {
         if (g == "plugdev" && !exists("plugdev")) continue;
         const bool yes = in(g);
         out.push_back("  " + g + (yes ? ": you are in it" : ": you are not in it") + (g == serial_group ? " (serial ports)" : " (USB devices, by the rules)"));
-        if (!yes) want.push_back(g);
+        // (Another way in, a rule's TAG+="uaccess" or an ACL, does as well: joined only for what is shut, or before anything is plugged in.)
+        if (!yes && (g == serial_group ? port_denied || !port_any : probe_denied || !any)) want.push_back(g);
     }
     // What to do.
     const std::string rules_path = (cache_dir().empty() ? private_tmp() : cache_dir()) + "/60-blit-probes.rules";

@@ -46,6 +46,16 @@ int main() {
     check("verible",
           flat(lint_lines("rtl/a.sv:5:1-10: Line length exceeds max [Style: line-length] [line-length]\n", "/p", false)),
           "/p/rtl/a.sv:5:1 2 [line-length] Line length exceeds max\n");
+    check("AMD's primitives and macros, by name", std::string(amd_primitive("BUFGCE") && amd_primitive("MMCME2_BASE") && amd_primitive("FDRE") && amd_primitive("xpm_fifo_sync") ? "all" : "not") +
+                                                      (amd_primitive("fifo") || amd_primitive("FDREX") || amd_primitive("bufg") || amd_primitive("") ? " more" : ""), "all");
+    const std::string missing = "blit-lint: core fifo_0\n%Error: top.sv:3:3: Cannot find file containing module: 'fifo_0'\n%Error: top.sv:4:3: Cannot find file containing module: 'BUFG'\n";
+    const auto kept = [&](const std::string& said) {
+        std::vector<BuildProblem> found = lint_lines(said, "/p", true);
+        lint_vendor(said, "/p", &found);
+        return flat(found);
+    };
+    check("a project that is not AMD's: a primitive of its is missing", kept(missing), "/p/top.sv:4:3 1 [] Cannot find file containing module: 'BUFG'\n");
+    check("one that is", kept(missing + "blit-lint: amd\n"), "");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("hdllint: all passed\n");
     return failed ? 1 : 0;

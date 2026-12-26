@@ -16,6 +16,7 @@
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
+#include "pins.hpp"
 #include "remote.hpp"
 #include "rtlmodel.hpp"
 #include "simrun.hpp"
@@ -227,7 +228,7 @@ void DesignGraphFeature::make_constraints(bool again) {
         for (const SrcRead& r : plan_found(root, io).reads)
             if (r.kind == SrcRead::kConstraint && r.there && constraint_file(r.path)) from.push_back(r.path);
         if (from.empty() || (constraint_file(front) && std::ranges::find(from, front) == from.end()))
-            from = found_under(root, constraint_file, {"*.xdc", "*.sdc", "*.pdc", "*.fdc", "*.ldc", "*.lpf", "*.pcf", "*.cst", "*.qsf"});
+            from = pins_project_files(found_under(root, constraint_file, {"*.xdc", "*.sdc", "*.pdc", "*.fdc", "*.ldc", "*.lpf", "*.pcf", "*.cst", "*.qsf"}), found_under(root, pins_core_file, {"*.xci"}));
         Constraints c;
         for (const std::string& f : from)
             if (std::string text; io.read(f, &text)) constraints_read(f, text, &c);

@@ -1,8 +1,8 @@
 // Vitis HLS (hls.hpp): csynth.rpt's modules and loops, the co-simulation
 // report, the page made of them; a project found (the unified flow's
 // config, the classic flow's hls.app) and each step's command. The
-// reports in tests/hls are written by hand in Vitis HLS's layout (see
-// that folder's README).
+// reports in tests/hls are written by hand in Vitis HLS's layout, but
+// schedule/vitis2026's, which Vitis HLS 2026.2 wrote (that folder's README).
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -63,6 +63,16 @@ int main(int argc, char** argv) {
     has("a loop's row", md, "| \xC2\xB7 \xC2\xB7 loop MAC_LOOP | 3979 | 13.130 | 9 | 31 | 128 | yes | II | 2.43 |  |  |  |  |  |\n");
     has("co-simulation row", md, "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |\n");
     if (hls_read_csynth("hello\n", &r, &why) || why.find("not a Vitis HLS") == std::string::npos) std::printf("FAIL: not a report: %s\n", why.c_str()), ++failed;
+
+    // What Vitis HLS 2026.2 wrote: another order of columns, a heading over two of them, why an interval was missed.
+    HlsReport real;
+    if (!hls_read_csynth(slurp(dir + "/schedule/vitis2026/hls/hls/syn/report/csynth.rpt"), &real, &why)) std::printf("FAIL: 2026.2's csynth.rpt not read: %s\n", why.c_str()), ++failed;
+    const std::string page = hls_markdown(real);
+    has("2026.2: heading", page, "# HLS: dsp\n\nVitis HLS 2026.2 \xC2\xB7 xc7a35t-cpg236-1 \xC2\xB7 solution hls\n");
+    has("2026.2: the top", page, "| dsp | 4866 | 4.866e+04 |  | 4867 |  | no |  | 0.39 |  | 1 (1%) | 341 (~0%) | 752 (3%) |  |\n");
+    has("2026.2: a loop short of its interval", page, "loop count | 128 | 1.280e+03 | 3 | 2 | 64 | yes | II | 7.30 |  |  |  |  |  |\n");
+    has("2026.2: and why", page, "- Loop `count`: the initiation interval asked for was not met (2 achieved; resource limitation)\n");
+    has("2026.2: a loop not pipelined", page, "- Loop `samples` is not pipelined: each of its 64 iterations takes 76 cycles in turn\n");
 
     // Projects.
     std::map<std::string, std::string> fs = {{"fir/hls_config.cfg", "part=xczu7ev\n[hls]\nsyn.top=fir\n"}, {"other/x.cfg", "[hls]\n"}, {"board.cfg", "baud=9600\n"}};
@@ -126,6 +136,13 @@ int main(int argc, char** argv) {
         check("either tool", newest(amd_newest({"Vitis", "Vitis_HLS"}, "include/ap_int.h")), "2025.1/Vitis/include/ap_int.h");
         check("found by a step that runs on without it on the PATH", newest("PATH=/usr/bin:/bin; " + std::string("x=$(") + amd_newest({"Vivado"}, "bin/vivado") + "); echo \"$x\""), "2025.10/Vivado/bin/vivado");
     }
+    // Any of its programs, by name, in the folders BLIT_VIVADO_HOMES says.
+    const auto amd = [&](const std::string& name) { return newest("BLIT_VIVADO_HOMES='" + home + "/none:" + home + "/Xilinx'; " + amd_function() + "amd " + name); };
+    tool("2025.2/Vivado/bin/xsdb"), tool("2025.10/Vivado/bin/xsdb"), tool("Vitis/2024.1/gnu/microblaze/lin/bin/mb-gcc"), tool("2025.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gdb");
+    check("xsdb, beside the newest vivado", amd("xsdb"), "2025.10/Vivado/bin/xsdb");
+    check("a compiler that comes with Vitis, before 2025.1", amd("mb-gcc"), "Vitis/2024.1/gnu/microblaze/lin/bin/mb-gcc");
+    check("and after", amd("riscv64-unknown-elf-gdb"), "2025.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gdb");
+    check("one there is not", amd("hw_server"), "");
     std::filesystem::remove_all(home);
     std::string make = amd_newest_make({"Vivado"}, "bin/vivado"), back;
     for (size_t i = 0; i < make.size(); ++i) back += make[i], i += make.substr(i, 2) == "$$";

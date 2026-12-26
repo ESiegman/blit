@@ -412,3 +412,13 @@ def test_permissions(t):
     out = t.once("workdir:%s;frame;command:Check the probe and serial port permissions;embdump:perms" % t.path("usb"), size="1000x700", env=env)
     got = out[-1].replace(t.dir, "~").split("|")
     t.check("a rule for it", [l for l in got if "0483:374e" in l], ["  STMicroelectronics (0483:374e, STLINK-V3)"])
+    # All that is plugged in opens (a rule's uaccess gives it, not a group):
+    # nothing to run, and no group to join. A hub of WCH's, whose number its
+    # serial adapters' maker has, is neither.
+    M = t.path("mine")
+    dev(t, M, "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
+    dev(t, M, "1-9", "1a86", "8091", "09", "wch.cn", "USB HUB", "")
+    got = t.once("workdir:%s;frame;command:Check the probe and serial port permissions;embdump:perms" % M, size="1000x700", env=dict(env, BLIT_USB_ROOT=M))[-1].split("|")
+    t.check("a hub is no probe", [l for l in got if l.startswith("  ")][0], "  STMicroelectronics (0483:374e, STLINK-V3)")
+    t.check("a hub is no probe, nor listed", "1a86" in "".join(got[:got.index("What to run")]), False)
+    t.check("all of it opens: nothing to run, no group to join", got[got.index("What to run") + 1], "  nothing: what is plugged in is yours to open")

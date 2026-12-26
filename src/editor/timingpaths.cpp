@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <utility>
 
 #include "strutil.hpp"
 #include "json.hpp"
@@ -44,11 +45,14 @@ std::vector<TimingPath> vivado(std::string_view text) {
     size_t res_col = 0, type_col = 0;
     int dividers = -1;  // (after the table's header: 1 the source clock's, 2 the data path, 3 after it)
     std::string held_type;
+    std::vector<TimingHop> first;  // (the table's first part, the source clock's; the data path itself in one that starts at no clock: "sw[8] (IN)")
     for (std::string_view l : lines) {
         if (l.ends_with('\r')) l.remove_suffix(1);
         const std::string_view t = trim(l);
         if (t == "Max Delay Paths") max_section = true;
         if (t == "Min Delay Paths") max_section = false;
+        // (A section's own heading, at the line's start, is no field of the path before it.)
+        if (l == "Max Delay Paths" || l == "Min Delay Paths" || l == "Pulse Width Checks" || l.starts_with("Path Group:") || l.starts_with("From Clock:")) p = nullptr;
         if (t.starts_with("Slack")) {
             const size_t colon = t.find(':');
             if (colon == std::string_view::npos) continue;
@@ -56,7 +60,8 @@ std::vector<TimingPath> vivado(std::string_view text) {
             p = &out.back();
             p->setup = max_section;
             const std::vector<std::string_view> w = str_words(t.substr(colon + 1));
-            p->has_slack = !w.empty() && number(w[0], &p->slack);
+            p->timed = w.empty() || w[0] != "inf";
+            p->has_slack = p->timed && !w.empty() && number(w[0], &p->slack);
             dividers = -1;
             continue;
         }
@@ -69,7 +74,8 @@ std::vector<TimingPath> vivado(std::string_view text) {
         } else if (field(t, "Path Group:", &v)) {
             p->group = std::string(v);
         } else if (field(t, "Path Type:", &v)) {
-            p->setup = !v.starts_with("Hold");
+            // ("Setup (Max at Slow Process Corner)", "Removal (Min at ...)"; with no clock "Max at ...")
+            p->setup = !v.starts_with("Hold") && !v.starts_with("Removal") && !v.starts_with("Min");
         } else if (field(t, "Requirement:", &v)) {
             if (!str_words(v).empty()) number(str_words(v)[0], &p->requirement);
         } else if (field(t, "Data Path Delay:", &v)) {
@@ -86,11 +92,14 @@ std::vector<TimingPath> vivado(std::string_view text) {
             res_col = l.find("Netlist Resource");
             type_col = l.find("Delay type");
             dividers = 0;
-            held_type.clear();
+            held_type.clear(), first.clear();
         } else if (dividers >= 0 && t.starts_with("-----")) {
-            ++dividers;
+            if (++dividers == 2) first = std::exchange(p->hops, {}), held_type.clear();
             if (dividers >= 3) dividers = -1;
-        } else if (dividers == 2 && !t.empty()) {
+        } else if (dividers == 2 && t.empty()) {
+            if (p->hops.empty()) p->hops = std::move(first);
+            dividers = -1;
+        } else if (dividers >= 1 && !t.empty()) {
             // A hop: its type (on a line of its own when long), its delay and time, its resource.
             const std::string_view left = l.substr(0, std::min(res_col, l.size()));
             const std::string_view res = res_col < l.size() ? trim(l.substr(res_col)) : std::string_view();
@@ -388,7 +397,9 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
         out = vivado(text);
     }
     std::ranges::stable_sort(out, [](const TimingPath& a, const TimingPath& b) {
+        if (a.timed != b.timed) return a.timed;
         if (a.setup != b.setup) return a.setup;
+        if (!a.timed) return a.delay > b.delay;
         return a.has_slack && (!b.has_slack || a.slack < b.slack);
     });
     return out;

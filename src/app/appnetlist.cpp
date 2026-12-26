@@ -184,7 +184,7 @@ void NetlistFeature::ask_vivado(const std::string& checkpoint, bool only) {
     u.asking = true;
     status_.notify(kAsking);
     hdl_tools_.tcl_send("source .blit/netlist/blit_netlist.tcl; set ::blit_opened 0; "
-                        "if {" + std::string(only ? "1 || " : "") + "[catch {current_design} ::blit_d] || $::blit_d eq {}} {" + open + "}; "
+                        "if {" + std::string(only ? "1 || " : "") + std::string(kVivadoNoDesign) + "} {" + open + "}; "
                         "set ::blit_r [catch {blit_netlist .blit/netlist/vivado.edf} ::blit_e]; "
                         "if {$::blit_opened} {close_design}; if {$::blit_r} {error $::blit_e}; set ::blit_e",
                         [this, dir, root, checkpoint](const TclEvent& e) {

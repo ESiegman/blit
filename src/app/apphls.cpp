@@ -125,21 +125,33 @@ bool read_schedule(const std::string& root, HlsSchedule* out, std::string* why, 
 
 }  // namespace
 
+// One of them reads at a time; what is asked for meanwhile is done after it,
+// the last of them: a co-simulation asked for as the synthesis's report is
+// still being read.
+bool HlsFeature::begin(std::function<void()> again) {
+    if (reading_) return next_ = std::move(again), false;
+    return reading_ = true;
+}
+
+void HlsFeature::over() {
+    reading_ = false;
+    if (const std::function<void()> next = std::exchange(next_, {})) next();
+}
+
 // "Show the HLS schedule".
 void HlsFeature::schedule() {
     const std::string* const root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
-    if (reading_) return;
+    if (!begin([this] { schedule(); })) return;
     std::string file;
     u32 line = 0;
     if (const Doc* const d = docs_.front_doc(); d && !d->diagram && !d->ed.path.empty()) file = d->ed.path, line = static_cast<u32>(d->ed.buf.line_of(d->ed.cursor()) + 1);
-    reading_ = true;
     tasks_.job([this, root = *root, file, line](std::stop_token stop) -> std::function<void()> {
         HlsSchedule s;
         std::string why;
-        if (!read_schedule(root, &s, &why, stop)) return [this, why] { reading_ = false, status_.notify(why.empty() ? "The HLS schedule was not read" : why, 1); };
+        if (!read_schedule(root, &s, &why, stop)) return [this, why] { over(), status_.notify(why.empty() ? "The HLS schedule was not read" : why, 1); };
         return [this, page = hls_schedule_page(s, file, line)] {
-            reading_ = false;
+            over();
             panels_.open_diagram(page);
         };
     });
@@ -148,14 +160,13 @@ void HlsFeature::schedule() {
 void HlsFeature::step(int which) {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
-    if (reading_) return;
-    reading_ = true;
+    if (!begin([this, which] { step(which); })) return;
     tasks_.job([this, root = *root, step = static_cast<HlsStep>(which)](std::stop_token) -> std::function<void()> {
         HlsProject p;
         std::string dir;
         const bool any = hls_project(root, &p, &dir);
         return [this, dir, step, any, p] {
-            reading_ = false;
+            over();
             if (!any) return status_.notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
             const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
             tasks_.run_command(dir, hls_path(p) + hls_command(p, step), title, [this, dir, p, step, title](int status) {
@@ -171,15 +182,15 @@ void HlsFeature::step(int which) {
 void HlsFeature::show() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
-    if (!reading_) show_in(*root, true);
+    show_in(*root, true);
 }
 
 // The newest report under a folder shown (`find`: in the folder of the project
 // found under it, if there is one), found and read on a worker.
 void HlsFeature::show_in(const std::string& in, bool find) {
-    reading_ = true;
+    if (!begin([this, in, find] { show_in(in, find); })) return;
     tasks_.job([this, in, find](std::stop_token) -> std::function<void()> {
-        const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
+        const auto said = [this](std::string why) { return [this, why] { over(), status_.notify(why, 1); }; };
         std::string dir = in;
         std::string place;
         if (HlsProject p; find && hls_project(in, &p, &place)) dir = place + "/" + hls_report_dir(p);
@@ -196,7 +207,7 @@ void HlsFeature::show_in(const std::string& in, bool find) {
             if (!cos.empty() && fs_read(cos, &text)) hls_read_cosim(text, &r);
         }
         return [this, title = "HLS: " + r.top, page = hls_markdown(r)] {
-            reading_ = false;
+            over();
             panels_.open_page(title, page);
         };
     });
@@ -208,17 +219,16 @@ void HlsFeature::show_in(const std::string& in, bool find) {
 void HlsFeature::clangd() {
     const std::string* rootp = workspace_.open_folder();
     if (!rootp) return status_.notify("Open the HLS project's folder first", 1);
-    if (reading_) return;
-    reading_ = true;
+    if (!begin([this] { clangd(); })) return;
     tasks_.job([this, root = *rootp](std::stop_token) -> std::function<void()> {
-        const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
+        const auto said = [this](std::string why) { return [this, why] { over(), status_.notify(why, 1); }; };
         if (fs_kind(root + "/.clangd") != 0) return said("The project has a .clangd already: add -I<Vitis>/include (where ap_int.h is) to its CompileFlags' Add");
         std::string out;
         fs_run(root, hls_clangd(), &out, 20000);
         if (fs_kind(root + "/.clangd") == 0) return said("No .clangd written" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))));
         if (out.find("no Vitis include") != std::string::npos) return said("Wrote .clangd, but found no Vitis include folder (ap_int.h): add -I<Vitis>/include to it");
         return [this] {
-            reading_ = false;
+            over();
             status_.notify("Wrote .clangd: clangd reads ap_int.h and the HLS types from Vitis's include folder");
             code_.restart_servers();
         };
