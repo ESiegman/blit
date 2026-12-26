@@ -29,7 +29,7 @@ public:
         if (!asked_) find();
         if (!strip_.empty()) {
             p.strip.at = p.lines(), p.strip.rows = 3;
-            for (const Piece& s : strip_) p.strip.blocks.push_back({s.label, s.size, &s.heat, s.node});
+            for (const Piece& s : strip_) p.strip.blocks.push_back({s.label, s.size, &s.heat, s.node, (s.label.empty() ? "nothing known" : s.label) + "  " + size_text(s.size)});
             p.strip.chosen = chosen_ == kNone ? kNone - 1 : chosen_;  // (kNone is what lies between them)
             for (int i = 0; i < 4; ++i) p.end();
         }

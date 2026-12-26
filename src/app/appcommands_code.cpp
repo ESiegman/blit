@@ -118,6 +118,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Add this file to a CMake target\xE2\x80\xA6", {}, [this] { cxx_tools().cmake_add_to_target(); });
     cmds.own("Install the Conan dependencies", {}, [this] { cxx_tools().conan_install(); });
     cmds.own("Inspect a binary\xE2\x80\xA6", {}, [this] { binary().inspect(); });
+    cmds.own("Show a tab of the binary inspector\xE2\x80\xA6", {}, [this] { binary().choose_tab(); });
     cmds.own("Work out checksums\xE2\x80\xA6", {}, [this] { binary().checksums(); });
     cmds.own("Look inside the file\xE2\x80\xA6", {}, [this] { binary().contents(); });
     cmds.own("Browse the files inside an image\xE2\x80\xA6", {}, [this] { binary().browse(); });

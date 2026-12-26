@@ -2773,7 +2773,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", kconfig().dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
             if (!settle_until([&] { return kconfig().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig().dump().c_str());
-        } else if (verb == "bindump") {  // the binary inspector in front's lines, joined by |; bindump:strip, its sections' strip; :boxes, its treemap; :click:NAME, one of them pressed (appbinary.cpp)
+        } else if (verb == "bindump") {  // the binary inspector in front's lines, joined by |; bindump:strip, its sections' strip; :boxes, its treemap; :click:NAME, one of them pressed; :at:NAME, where a block is; :says, what the strip says of the one under the mouse (appbinary.cpp)
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
