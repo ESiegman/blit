@@ -1927,7 +1927,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 if (p.err >= 0) ::close(p.err);
                 const int code = r->wait(p.id, 10'000);
                 const u64 held = r->held_most();
-                const std::string how = held <= (8u << 20) ? "held a few MB at most" : "held " + std::to_string(held >> 20) + " MB";
+                // (What was on its way when the agent was told to stop still
+                // comes, more of it on a busy machine. One that is not told,
+                // or does not stop, gets to 16 MB: remote.cpp's kHoldHard.)
+                const std::string how = held < (16u << 20) ? "held a few MB at most" : "held " + std::to_string(held >> 20) + " MB";
                 std::fprintf(stderr, "streamed %llu bytes (exit %d), %s\n", static_cast<unsigned long long>(got), code, how.c_str());
             }
         } else if (verb == "remotefeed") {  // remotefeed:N, N bytes written to a program there that takes none for a second
