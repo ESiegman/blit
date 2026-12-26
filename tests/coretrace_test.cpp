@@ -302,6 +302,9 @@ static void assertions() {
         return wave_property(text, &p, &why) ? p.clock + " / " + p.disable + " / " + p.ante + " / " + p.cons + " / " + std::to_string(p.delay) : "no: " + why;
     };
     check("an assertion", read("assert property (@(posedge clk) disable iff (rst) req |-> ##2 ack);"), "clk / rst / req / ack / 2");
+    check("signals named after operators", read("assert property (@(posedge clk) ack_within_window |-> ##1 until_done);"), "clk /  / ack_within_window / until_done / 1");
+    check("the operator itself", read("assert property (@(posedge clk) a within b);"), "no: Only a ## delay before the consequent is explained yet, not within");
+    check("until_with", read("assert property (@(posedge clk) a until_with b);"), "no: Only a ## delay before the consequent is explained yet, not until_with");
     check("disable iff not closed", read("disable iff (rst req |-> ack"), "no: disable iff ( with no ) to close it");
     check("disable iff not closed, no more", read("disable iff ("), "no: disable iff ( with no ) to close it");
     const auto at = [](const std::string& src, u32 line) {
@@ -337,6 +340,19 @@ static void explained() {
     const std::string want = why("assert property (@(posedge clk) d == 165);");
     check("failed", want.substr(0, 13), "failed at 15:");
     for (const char* literal : {"8'hA5", "8'ha5", "'hA5", "8'b1010_0101", "0xA5", "8'd165"}) check(literal, why(std::string("assert property (@(posedge clk) d == ") + literal + ");"), want);
+    // An attempt over several clocks, its disable up for one of those between and down again at the last: cancelled.
+    const auto pulse = [&](bool reset) {
+        Wave o;
+        VcdReader vr(&o);
+        vr.feed(std::string("$timescale 1ns $end\n$scope module tb $end\n$var wire 1 ! clk $end\n$var wire 1 r rst $end\n$var wire 1 q req $end\n$var wire 1 a ack $end\n$upscope $end\n$enddefinitions $end\n") +
+                "#0\n0!\n0r\n1q\n0a\n#5\n1!\n#10\n0!\n0q\n" + (reset ? "1r\n" : "") + "#15\n1!\n#20\n0!\n0r\n#25\n1!\n#30\n0!\n#35\n1!\n#40\n0!\n");
+        vr.finish();
+        WaveProperty p;
+        std::string no;
+        if (!wave_property("assert property (@(posedge clk) disable iff (rst) req |-> ##3 ack);", &p, &no)) return no;
+        return std::string(wave_explain(o, p, "tb", 40).failed ? "failed" : "held");
+    };
+    check("no reset: failed; a reset between: not", pulse(false) + ", " + pulse(true), "failed, held");
 }
 
 int main(int argc, char** argv) {

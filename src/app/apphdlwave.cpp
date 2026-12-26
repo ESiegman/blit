@@ -48,6 +48,10 @@ struct HdlFeature::HdlWaves {
         u64 key[8] = {};
         std::vector<std::pair<u64, std::vector<u32>>> lines;
         std::vector<std::string> texts;
+        // Whether each line, from the first, starts in a block comment (as far as has been shown), of this revision of the text.
+        std::vector<bool> in_comment;
+        u64 comments_of = 0;
+        bool comment_open = false;  // (at the end of the last of them)
     };
     Notes notes[kMaxViews];  // (each split's own, as the frame points into them: one file can be in two, each at other lines)
     std::vector<GridNote> view_notes[kMaxViews];
@@ -87,15 +91,51 @@ const HdlModule* module_at(const HdlIndex& ix, const std::string& file, u32 line
     return best;
 }
 
+// What a line of code ends with, its comment left out: up to its last
+// character that is not a space ("" for a blank line, or a directive's).
+std::string code_end(std::string_view line, bool vhdl) {
+    bool in_string = false;
+    size_t end = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (in_string) {
+            if (c == '\\' && !vhdl) ++i;
+            else if (c == '"') in_string = false;
+        } else if (c == '"') {
+            in_string = true;
+        } else if (c == (vhdl ? '-' : '/') && i + 1 < line.size() && line[i + 1] == c) {
+            break;
+        }
+        if (c != ' ' && c != '\t' && c != '\r') end = std::min(i + 1, line.size());
+    }
+    const std::string_view code = str_trim(line.substr(0, end));
+    return code.starts_with('`') ? std::string() : std::string(code);
+}
+
+// Whether a line after one of code that ends so goes on with its expression
+// (`if (a &&`, `y <= x when`), and does not start a statement.
+bool goes_on(std::string_view end, bool vhdl) {
+    if (end.empty() || end.ends_with("@*")) return false;
+    if (vhdl) {
+        if (end.ends_with("=>")) return false;  // (a case's choice: its statement comes next)
+        size_t b = end.size();
+        while (b > 0 && word_char(end[b - 1])) --b;
+        const std::string word = str_lower(end.substr(b));
+        for (const std::string_view w : {"and", "or", "xor", "nand", "nor", "xnor", "not", "if", "elsif", "when", "while", "until", "return", "assert", "mod", "rem", "sll", "srl"})
+            if (word == w) return true;
+    }
+    return std::string_view(vhdl ? "(,=&+-*/<>" : "(,=&|^~!+-*/%<>?[").find(end.back()) != std::string_view::npos;
+}
+
 // The words of a line that are names (not in a comment or a string, not a
 // number, not a part after a dot, as `.port(` is), each with its column.
-std::vector<std::pair<size_t, std::string_view>> names_in(std::string_view text) {
+std::vector<std::pair<size_t, std::string_view>> names_in(std::string_view text, bool vhdl) {
     std::vector<std::pair<size_t, std::string_view>> out;
     bool in_string = false;
     for (size_t i = 0; i < text.size();) {
         const char c = text[i];
         if (in_string) {
-            if (c == '\\') ++i;
+            if (c == '\\' && !vhdl) ++i;
             else if (c == '"') in_string = false;
             ++i;
             continue;
@@ -105,7 +145,11 @@ std::vector<std::pair<size_t, std::string_view>> names_in(std::string_view text)
             ++i;
             continue;
         }
-        if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') break;
+        if (c == (vhdl ? '-' : '/') && i + 1 < text.size() && text[i + 1] == c) break;
+        if (vhdl && c == '\'' && i + 2 < text.size() && text[i + 2] == '\'') {  // (a character: '1', '"')
+            i += 3;
+            continue;
+        }
         if (c == '\'' || std::isdigit(static_cast<unsigned char>(c))) {  // (a number: 8'hff, 3'd7, 12)
             ++i;
             while (i < text.size() && (word_char(text[i]) || text[i] == '\'')) ++i;
@@ -333,16 +377,8 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
     auto port_out = [&](const std::string& mod, const std::string& port) {
         const auto pm = ix->modules.find(mod);
         if (pm == ix->modules.end()) return false;
-        const auto ps = pm->second.signals.find(port);
-        if (ps == pm->second.signals.end()) return false;
-        std::string t;
-        if (!hdl_text(ps->second.file, &t)) return false;
-        size_t at = 0;
-        for (u32 l = 1; l < ps->second.line && at != std::string::npos; ++l) at = t.find('\n', at) == std::string::npos ? std::string::npos : t.find('\n', at) + 1;
-        if (at == std::string::npos) return false;
-        const std::string ln = t.substr(at, t.find('\n', at) - at);
-        const std::string before = ln.substr(0, std::min<size_t>(ln.size(), ps->second.col ? ps->second.col - 1 : ln.size()));
-        return before.find("output") != std::string::npos || before.find("inout") != std::string::npos;
+        const auto p = std::ranges::find(pm->second.ports, port, &HdlPort::name);
+        return p != pm->second.ports.end() && p->dir != "input";
     };
     struct Row {
         bool driver;
@@ -355,6 +391,7 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
     for (const HdlInstance& in : m.instances) insts.push_back(&in);
     std::ranges::sort(insts, [](const HdlInstance* a, const HdlInstance* b) { return a->at.line < b->at.line; });
     bool in_block_comment = false;
+    std::string before;  // (what the last line of code before this one ends with)
     u32 ln = 1;
     for (size_t at = 0; at <= text.size() && ln < end_line; ++ln) {
         const size_t nl = std::min(text.find('\n', at), text.size());
@@ -368,7 +405,9 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
             line = str_lower(line);
         }
         blank_block_comments(&line, &in_block_comment, m.vhdl);
-        for (const auto& [col, word] : names_in(line)) {
+        const bool continued = goes_on(before, m.vhdl);
+        if (std::string end = code_end(line, m.vhdl); !end.empty()) before = std::move(end);
+        for (const auto& [col, word] : names_in(line, m.vhdl)) {
             if (word != name) continue;
             if (decl != m.signals.end() && decl->second.line == ln && decl->second.col == col + 1) continue;  // (its declaration)
             if (!m.vhdl && declares_again(line, col, ln == m.at.line)) continue;
@@ -399,7 +438,7 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
                 size_t s = col;
                 while (s > 0 && (line[s - 1] == ' ' || line[s - 1] == '\t')) --s;
                 const std::string_view head = std::string_view(line).substr(0, s);
-                const bool start = s == 0 || head.ends_with(";") || head.ends_with("begin") || head.ends_with("then") || head.ends_with("else") || head.ends_with("=>") ||
+                const bool start = (s == 0 && !continued) || head.ends_with(";") || head.ends_with("begin") || head.ends_with("then") || head.ends_with("else") || head.ends_with("=>") ||
                                    head.ends_with(":") || head.ends_with("generate") || head.ends_with("loop");
                 if (start && e + 1 < line.size() && (line.compare(e, 2, "<=") == 0 || line.compare(e, 2, ":=") == 0)) driver = true;
                 else if (head.ends_with("=>")) {
@@ -420,9 +459,9 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
             } else if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
                 // (`<=` after an `if (` or in a condition is a comparison: only at a statement's start)
                 size_t s = col;
-                while (s > 0 && line[s - 1] == ' ') --s;
+                while (s > 0 && (line[s - 1] == ' ' || line[s - 1] == '\t')) --s;
                 const std::string_view head = std::string_view(line).substr(0, s);
-                const bool start = s == 0 || head.ends_with(";") || head.ends_with("begin") || head.ends_with("else") || head.ends_with(")") || head.ends_with(":") ||
+                const bool start = (s == 0 && !continued) || head.ends_with(";") || head.ends_with("begin") || head.ends_with("else") || head.ends_with(")") || head.ends_with(":") ||
                                    head.ends_with("assign") || head.ends_with("{");
                 driver = line[e] == '=' || start;
             }
@@ -555,6 +594,17 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
                 nt.lines.push_back({l, std::move(box.cells)});
                 nt.texts.push_back(std::to_string(l + 1) + ": " + said);
             };
+            // (Whether a line starts in a block comment: the lines before it looked through, once for each text.)
+            auto comment_at = [&](u64 l, bool vhdl) {
+                if (nt.comments_of != d->ed.revision()) nt.in_comment.clear(), nt.comment_open = false, nt.comments_of = d->ed.revision();
+                while (nt.in_comment.size() <= l) {
+                    const u64 at = nt.in_comment.size(), from = buf.line_start(at);
+                    nt.in_comment.push_back(nt.comment_open);
+                    std::string line = buf.text(from, d->ed.line_end(at) - from);
+                    blank_block_comments(&line, &nt.comment_open, vhdl);
+                }
+                return static_cast<bool>(nt.in_comment[l]);
+            };
             for (u64 l = g.top_line; l < g.bottom() && l < buf.line_count(); ++l) {
                 if (original) {
                     const std::string said = original_values(*map, hdlw_->from.get(), *v, chosen, file, static_cast<u32>(l + 1), buf.text(buf.line_start(l), d->ed.line_end(l) - buf.line_start(l)), &partial);
@@ -571,10 +621,12 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
                 if (chosen >= 0 && static_cast<size_t>(chosen) < map->var_at.size() && map->var_at[static_cast<size_t>(chosen)].first == m->name)
                     if (const auto it = mod->second.find(map->var_at[static_cast<size_t>(chosen)].second); it != mod->second.end()) sigs = &it->second;
                 const u64 start = buf.line_start(l);
-                const std::string text = buf.text(start, d->ed.line_end(l) - start);
+                std::string text = buf.text(start, d->ed.line_end(l) - start);
+                bool inside = comment_at(l, m->vhdl);
+                blank_block_comments(&text, &inside, m->vhdl);
                 std::string said;
                 std::vector<std::string_view> seen;
-                for (const auto& [col, word] : names_in(text)) {
+                for (const auto& [col, word] : names_in(text, m->vhdl)) {
                     const auto s = sigs->find(m->vhdl ? str_lower(word) : std::string(word));
                     if (s == sigs->end() || std::ranges::find(seen, word) != seen.end()) continue;
                     seen.push_back(word);

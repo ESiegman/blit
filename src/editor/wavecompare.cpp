@@ -31,11 +31,16 @@ bool same_value(const Lane& a, u64 i, const Lane& b, u64 j, const WaveFormat& f)
             const u32 width = a.width();
             if (f.bit >= 0 || width == 1) {
                 const u32 bit = f.bit >= 0 ? std::min<u32>(static_cast<u32>(f.bit), width - 1) : 0;
-                return a.bits(i, bit, 1) == b.bits(j, bit, 1) && a.xz(i, bit, 1) == b.xz(j, bit, 1);
+                return a.bits(i, bit, 1) == b.bits(j, bit, 1) && a.xz(i, bit, 1) == b.xz(j, bit, 1) && a.nine(i, bit, 1) == b.nine(j, bit, 1);
             }
             for (u32 at = 0; at < width; at += 64) {
                 const u32 n = std::min<u32>(64, width - at);
                 if (a.bits(i, at, n) != b.bits(j, at, n) || a.xz(i, at, n) != b.xz(j, at, n)) return false;
+            }
+            // (VHDL's U, W, -, L and H, written as such: two bits a bit, so 32 of them a word.)
+            for (u32 at = 0; at < width && (a.has_nine() || b.has_nine()); at += 32) {
+                const u32 n = std::min<u32>(32, width - at);
+                if (a.nine(i, at, n) != b.nine(j, at, n)) return false;
             }
             return true;
         }
@@ -79,10 +84,12 @@ bool wave_lanes_differ(const Lane& a, const Lane& b, i64 offset, const WaveForma
     if (a.kind() != b.kind() || a.width() != b.width()) return true;
     if (hi < lo) return false;
     // The values in force at lo, then at each time either changes, to hi:
-    // both lanes walked once, side by side.
-    u64 ia = a.count_through(lo);
-    u64 ib = static_cast<i64>(lo) - offset < 0 ? 0 : b.count_through(static_cast<u64>(static_cast<i64>(lo) - offset));
+    // both lanes walked once, side by side. (An event is at its time alone:
+    // those at lo are among the ones compared.)
     const bool events = a.kind() == LaneKind::kEvent;
+    const i64 lo_b = static_cast<i64>(lo) - offset;
+    u64 ia = events ? a.count_before(lo) : a.count_through(lo);
+    u64 ib = lo_b < 0 ? 0 : events ? b.count_before(static_cast<u64>(lo_b)) : b.count_through(static_cast<u64>(lo_b));
     if (!events && !same_value(a, ia ? ia - 1 : ~0ull, b, ib ? ib - 1 : ~0ull, f)) return true;
     Walk wa{a}, wb{b};
     constexpr u64 kNone = std::numeric_limits<u64>::max();

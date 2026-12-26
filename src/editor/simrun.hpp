@@ -13,8 +13,8 @@
 //      SystemVerilog source it names;
 //   3. the newest .vcd or .fst under the folder it ran in;
 // each only if it was written during the run (a name in the output or the
-// command is looked for there too, under that folder, for a command that
-// went into another one first).
+// command is looked for where it says, from that folder, and under that
+// folder too, for a command that went into another one first).
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -26,8 +26,9 @@ namespace blit {
 
 // The simulator a command line runs: "Verilator" (`verilator --binary`, or
 // the program it built, obj_dir/V<top> or under its --Mdir), "Icarus"
-// (`iverilog`, `vvp`), "SymbiYosys" (`sby`) or "xsim" (Vivado's simulator:
-// `xvlog`, `xelab`, `xsim`); "" for none of them.
+// (`iverilog`, `vvp`), "SymbiYosys" (`sby`), "xsim" (Vivado's simulator:
+// `xvlog`, `xelab`, `xsim`), "Questa" (`vsim`), "VCS" (`vcs`, `simv`),
+// "Xcelium" (`xrun`), "GHDL" or "nvc"; "" for none of them.
 std::string_view sim_tool(std::string_view cmd);
 
 // The dumps a run's output names, best first (as written: from the folder
@@ -51,8 +52,18 @@ struct SimDump {
 // Of the dumps found under the folder a run ran in (written since it
 // started, newest first), the one it wrote: as said above, from what its
 // output said and its command named (the names its sources give
-// included). "" if there is none.
-std::string sim_choose(const std::vector<SimDump>& found, const std::vector<std::string>& said, const std::vector<std::string>& named);
+// included). `outside`: those of the names that are files elsewhere, by a
+// path out of the folder or into a hidden one of it (sim_named_here), each
+// as it was named. "" if there is none.
+std::string sim_choose(const std::vector<SimDump>& found, const std::vector<std::string>& said, const std::vector<std::string>& named, const std::vector<SimDump>& outside = {});
+
+// Of the names a run's output and command give, whole or from `dir`, the
+// files of this machine written at or after `since` that are not among
+// those found under it.
+std::vector<SimDump> sim_named_here(const std::string& dir, i64 since, const std::vector<std::string>& names, const std::vector<SimDump>& found);
+// The shell command that looks for them on another machine, in that folder
+// (what it prints is read by sim_find_read).
+std::string sim_named_command(const std::vector<std::string>& names);
 
 // The dumps under a folder of this machine written at or after `since`
 // (seconds since 1970; 0: any), newest first: its folders to six deep,

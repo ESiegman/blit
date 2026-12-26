@@ -1463,6 +1463,23 @@ void writer_fst_test(const std::string& scratch) {
     }
 }
 
+// A table of values' names that is only a name (a damaged file's): left out, the rest read.
+void enum_table_fst_test(const std::string& scratch) {
+    const std::string path = scratch + "/enum-table.fst";
+    fstWriterContext* f = fstWriterCreate(path.c_str(), 1);
+    fstWriterSetScope(f, FST_ST_VCD_MODULE, "top", nullptr);
+    fstWriterSetAttrBegin(f, FST_AT_MISC, FST_MT_ENUMTABLE, "state_t", 1);
+    const fstHandle a = fstWriterCreateVar(f, FST_VT_VCD_WIRE, FST_VD_IMPLICIT, 1, "a", 0);
+    fstWriterSetUpscope(f);
+    fstWriterEmitTimeChange(f, 0);
+    fstWriterEmitValueChange(f, a, "0");
+    fstWriterEmitTimeChange(f, 5);
+    fstWriterEmitValueChange(f, a, "1");
+    fstWriterClose(f);
+    const auto w = read_fst_file(path);
+    check(w->error.empty() && w->vars.size() == 1 && w->names.empty() && w->lanes[w->vars[0].lane].size() == 2, "a names' table with no names: " + w->error);
+}
+
 void fst_test(const std::string& dir, const std::string& scratch) {
     struct Run {
         const char* name;
@@ -1483,6 +1500,7 @@ void fst_test(const std::string& dir, const std::string& scratch) {
         damaged_fst_test(fst, scratch, std::string(r.name) + ".fst", 1);
     }
     writer_fst_test(scratch);
+    enum_table_fst_test(scratch);
     // Still being written (caught while their simulations ran: tests/wave
     // says how): Icarus's, its header alone; Verilator's, a header of zeros
     // and then changes; and one still empty. Said, and not read.
@@ -1801,12 +1819,13 @@ int run_analog(u64 seeds) {
     int bad = 0;
     for (u64 seed = 1; seed <= seeds; ++seed) {
         std::mt19937_64 rng(seed);
-        const u32 kind = static_cast<u32>(seed % 3);
-        const u32 width = kind == 0 ? 1 + static_cast<u32>(rng() % 40) : kind == 1 ? 65 + static_cast<u32>(rng() % 60) : 64;
+        const u32 kind = static_cast<u32>(seed % 4);
+        const bool real = kind == 3;  // (a bus's bits a float's: of 16, 32 or 64)
+        const u32 width = kind == 0 ? 1 + static_cast<u32>(rng() % 40) : kind == 1 ? 65 + static_cast<u32>(rng() % 60) : real ? 16u << rng() % 3 : 64;
         Lane lane(kind == 2 ? LaneKind::kReal : LaneKind::kBits, width);
         const bool sign = rng() & 1;
         const u8 frac = static_cast<u8>(rng() % 5);
-        auto range = std::make_shared<const WaveRange>(sign, frac);
+        auto range = std::make_shared<const WaveRange>(sign, frac, real);
         u64 t = 0;
         for (int round = 0; round < 3; ++round) {
             const u64 more = rng() % 5000;
@@ -1824,7 +1843,7 @@ int run_analog(u64 seeds) {
             std::vector<bool> has(lane.size());
             for (u64 i = 0; i < lane.size(); ++i) {
                 double d = 0;
-                has[i] = wave_number(lane, i, sign, frac, &d);
+                has[i] = real ? wave_float(lane, i, &d) : wave_number(lane, i, sign, frac, &d);
                 num[i] = d;
             }
             for (int q = 0; q < 300 && lane.size(); ++q) {
@@ -1841,6 +1860,15 @@ int run_analog(u64 seeds) {
             }
         }
     }
+    // (Its numbers: 1, -2, the greatest half, an infinity and a NaN, which are none.)
+    Lane half(LaneKind::kBits, 16);
+    std::string said;
+    for (u64 k = 0; const u64 v : {0x3c00ull, 0xc000ull, 0x7bffull, 0x7c00ull, 0x7e00ull}) half.add_bits(k++, &v, nullptr);
+    for (u64 i = 0; i < half.size(); ++i) {
+        double d = 0;
+        said += wave_float(half, i, &d) ? std::to_string(static_cast<int>(d)) + " " : "- ";
+    }
+    if (said != "1 -2 65504 - - ") std::printf("half floats: %s\n", said.c_str()), ++bad;
     if (!bad) std::printf("ok\n");
     return bad ? 1 : 0;
 }
@@ -2003,6 +2031,18 @@ int run_wire(const std::string& dir, std::string scratch) {
         bytes.replace(0, kWaveWireMagic1.size(), kWaveWireMagic1);
         Wave back;
         check(is_wave_wire(bytes) && wave_decode(bytes, &back, &why) && same_wave(back, *w), "an older agent's waves: read (" + why + ")");
+    }
+    {  // A variable declared an alias of another of another width (its reader notes it and keeps it): sent as any is.
+        waves.emplace_back("an alias of another width", read_vcd("$timescale 1ns $end\n$var wire 8 ! a [7:0] $end\n$var wire 4 ! b [3:0] $end\n$enddefinitions $end\n#0\nb101 !\n#5\nb111 !\n"));
+        check(waves.back().second->vars.size() == 2 && waves.back().second->vars[0].lane == waves.back().second->vars[1].lane, "an alias of another width: one lane");
+    }
+    {  // A unit of no time at all: refused, not divided by.
+        const auto w = read_vcd("$timescale 1ns $end\n$var wire 1 ! a $end\n$enddefinitions $end\n#0\n0!\n");
+        w->unit_mult = 0;
+        std::string bytes, why;
+        wave_encode(*w, [&](std::string_view piece) { return bytes.append(piece), true; });
+        Wave back;
+        check(!wave_decode(bytes, &back, &why) && back.vars.empty(), "a unit of 0: refused");
     }
     std::mt19937_64 rng(7);
     for (const auto& [name, w] : waves) {

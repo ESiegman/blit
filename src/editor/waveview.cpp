@@ -13,6 +13,7 @@
 #include "fnv.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "waveanalog.hpp"
 
 namespace blit {
 
@@ -115,15 +116,6 @@ std::string shortest(T v) {
     char buf[64];
     const auto r = std::to_chars(buf, buf + sizeof buf, v);
     return std::string(buf, r.ptr);
-}
-
-float half_to_float(u32 h) {
-    const u32 sign = (h >> 15) & 1, exp = (h >> 10) & 0x1F, man = h & 0x3FF;
-    float v;
-    if (exp == 0) v = std::ldexp(static_cast<float>(man), -24);
-    else if (exp == 31) v = man ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
-    else v = std::ldexp(static_cast<float>(man | 0x400), static_cast<int>(exp) - 25);
-    return sign ? -v : v;
 }
 
 // A fixed-point number: v (the n-bit value, sign-extended if it is signed)
@@ -365,12 +357,7 @@ bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out) {
     switch (f.radix) {
         case WaveRadix::kSigned: *out = static_cast<double>(sv); return true;
         case WaveRadix::kFixed: *out = std::ldexp(f.sign ? static_cast<double>(sv) : static_cast<double>(low), -static_cast<int>(std::min<u32>(f.frac, width))); return true;
-        case WaveRadix::kFloat:
-            if (width == 64) *out = std::bit_cast<double>(low);
-            else if (width == 32) *out = std::bit_cast<float>(static_cast<u32>(low));
-            else if (width == 16) *out = half_to_float(static_cast<u32>(low));
-            else *out = static_cast<double>(low);
-            return std::isfinite(*out);
+        case WaveRadix::kFloat: return wave_float(lane, i, out);
         default: *out = static_cast<double>(low); return true;
     }
 }
@@ -449,6 +436,13 @@ std::string wave_var_name(const Wave& w, u32 var) {
     return out;
 }
 
+namespace {
+
+// An ILA capture's own _TRIGGER, _WINDOW and _GAP: its triggers and windows are drawn as markers, not as rows.
+bool drawn_as_marker(const Wave& w, const WaveVar& v) { return w.samples && (v.name == "_TRIGGER" || v.name == "_WINDOW" || v.name == "_GAP"); }
+
+}  // namespace
+
 std::vector<WaveItem> wave_default_items(const Wave& w, u32 most) {
     std::vector<WaveItem> groups;
     std::vector<u8> seen(w.lanes.size(), 0);
@@ -459,8 +453,7 @@ std::vector<WaveItem> wave_default_items(const Wave& w, u32 most) {
         for (const u32 v : w.scopes[scope].vars) {
             if (count >= most) return;
             const WaveVar& var = w.vars[v];
-            // (An ILA capture's own _TRIGGER, _WINDOW and _GAP: its triggers and windows are drawn as markers.)
-            if (w.samples && (var.name == "_TRIGGER" || var.name == "_WINDOW" || var.name == "_GAP")) continue;
+            if (drawn_as_marker(w, var)) continue;
             if (var.lane < seen.size()) {
                 if (seen[var.lane]) continue;
                 seen[var.lane] = 1;
@@ -513,7 +506,7 @@ std::string wave_scope_path(const Wave& w, u32 scope) {
 
 u32 wave_scope_count(const Wave& w, u32 scope, bool below) {
     if (scope >= w.scopes.size()) return 0;
-    u32 n = static_cast<u32>(w.scopes[scope].vars.size());
+    u32 n = static_cast<u32>(std::ranges::count_if(w.scopes[scope].vars, [&](u32 v) { return !drawn_as_marker(w, w.vars[v]); }));
     if (below)
         for (const u32 s : w.scopes[scope].scopes)
             if (s != scope) n += wave_scope_count(w, s, true);
@@ -536,6 +529,7 @@ std::vector<WaveItem> wave_scope_items(const Wave& w, u32 scope, bool below, con
         for (const u32 v : w.scopes[s].vars) {
             if (count >= most) break;
             const WaveVar& var = w.vars[v];
+            if (drawn_as_marker(w, var)) continue;
             if (var.lane < seen.size()) {
                 if (seen[var.lane]) continue;
                 seen[var.lane] = 1;

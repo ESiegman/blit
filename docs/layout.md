@@ -1005,6 +1005,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
 - `simscript.cpp, simscript.hpp`: A board script (.simscript)
 - `simstop.cpp, simstop.hpp`: Stopping a simulation at a line, whichever simulator runs it
+- `simtools.hpp`: The simulators blit knows, by the names they and their programs go by
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink

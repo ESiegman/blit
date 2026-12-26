@@ -288,6 +288,15 @@ bool spi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
     bool xm = false, xi = false;
     int was = -1;
     auto selected = [&](u64 t) { return !cs.given() || cs.at(t) == static_cast<int>(active); };
+    // (The chip select's own edges: where it is one bit of a bus, not the other bits'.)
+    std::vector<u64> cs_edges;
+    if (cs.given()) {
+        const std::vector<u64> all = cs.times();
+        for (u64 i = 0; i < all.size(); ++i)
+            if (i == 0 || cs.level(i) != cs.level(i - 1)) cs_edges.push_back(all[i]);
+    }
+    // (The last of them at or before t: ~0, none.)
+    auto cs_edge = [&](u64 t) { return static_cast<u64>(std::ranges::upper_bound(cs_edges, t) - cs_edges.begin()) - 1; };
     auto finish_at = [&](u64 t) {
         om.end(t);
         oi.end(t);
@@ -303,17 +312,14 @@ bool spi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
             continue;
         }
         const u64 t = ct[i];
-        const u64 e = cs.given() ? cs.lane->at(t) : 0;
+        const u64 e = cs.given() ? cs_edge(t) : 0;
         if (!selected(t)) {
             n = 0;
             continue;
         }
         if (e != epoch) {
             // (Selected anew: a word begun before is dropped, and the last box ends where the chip was let go.)
-            if (epoch != ~0ull && cs.given()) {
-                u64 off = 0;
-                if (cs.lane->next_change(cs.lane->time(epoch), &off) && off <= t) finish_at(off);
-            }
+            if (epoch != ~0ull && epoch + 1 < cs_edges.size() && cs_edges[epoch + 1] <= t) finish_at(cs_edges[epoch + 1]);
             n = 0;
             epoch = e;
         }
@@ -339,10 +345,7 @@ bool spi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
             n = 0;
         }
     }
-    if (cs.given() && epoch != ~0ull) {
-        u64 off = 0;
-        if (cs.lane->next_change(cs.lane->time(epoch), &off)) finish_at(off);
-    }
+    if (epoch != ~0ull && epoch + 1 < cs_edges.size()) finish_at(cs_edges[epoch + 1]);
     if (mosi.given()) out->push_back(std::move(om.d));
     if (miso.given()) out->push_back(std::move(oi.d));
     return true;
@@ -1014,6 +1017,8 @@ bool spectrum_tone(std::span<const double> samples, double rate_hz, WaveTone* ou
     u64 k0 = kDc + 1;
     for (u64 k = kDc + 1; k <= half; ++k)
         if (p[k] > p[k0]) k0 = k;
+    // (A tone of fewer cycles than those bins: what is above them is only its leakage.)
+    if (*std::max_element(p.begin() + 1, p.begin() + kDc + 1) > p[k0]) return *why = "the tone is too near 0 Hz (fewer than " + std::to_string(kDc + 1) + " cycles in the stretch)", false;
     if (k0 + kLobe > half) return *why = "the tone is too near half the sample rate", false;
     std::vector<u8> taken(half + 1, 0);
     for (u64 k = 0; k <= kDc; ++k) taken[k] = 1;

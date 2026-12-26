@@ -763,8 +763,9 @@ are the Build tab's first tasks, under **Tasks**:
   `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
   command (and given to `BuildStart` and `BuildDone`). A task whose
   command runs Verilator (`verilator --binary`, or the program it built,
-  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`) or
-  Vivado's xsim (`xvlog`, `xelab`, `xsim`) is a `simulation` without
+  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`),
+  Vivado's xsim (`xvlog`, `xelab`, `xsim`), Questa (`vsim`), VCS (`vcs`,
+  `simv`), Xcelium (`xrun`), GHDL or nvc (their runs) is a `simulation` without
   saying so; as a run of one ends, the waves it
   wrote open (see [Waves](hdl.md#waves)).
 

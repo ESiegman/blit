@@ -1,6 +1,7 @@
 #include "waveanalog.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -34,6 +35,23 @@ bool wave_number(const Lane& lane, u64 i, bool sign, u8 frac, double* out) {
     return true;
 }
 
+float half_to_float(u32 h) {
+    const u32 sign = (h >> 15) & 1, exp = (h >> 10) & 0x1F, man = h & 0x3FF;
+    float v;
+    if (exp == 0) v = std::ldexp(static_cast<float>(man), -24);
+    else if (exp == 31) v = man ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+    else v = std::ldexp(static_cast<float>(man | 0x400), static_cast<int>(exp) - 25);
+    return sign ? -v : v;
+}
+
+bool wave_float(const Lane& lane, u64 i, double* out) {
+    if (lane.kind() != LaneKind::kBits || (lane.width() != 16 && lane.width() != 32 && lane.width() != 64)) return wave_number(lane, i, false, 0, out);
+    if (i >= lane.size() || lane.xz(i, 0, lane.width())) return false;
+    const u64 low = lane.bits(i, 0, lane.width());
+    *out = lane.width() == 64 ? std::bit_cast<double>(low) : lane.width() == 32 ? std::bit_cast<float>(static_cast<u32>(low)) : half_to_float(static_cast<u32>(low));
+    return std::isfinite(*out);
+}
+
 namespace {
 constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
 }
@@ -54,7 +72,7 @@ void WaveRange::grow(const Lane& lane) {
             for (u64 c = j * kFan; c < (j + 1) * kFan; ++c) {
                 double x = 0, y = 0;
                 if (k == 0) {
-                    if (!wave_number(lane, c, sign_, frac_, &x)) continue;
+                    if (!number(lane, c, &x)) continue;
                     y = x;
                 } else {
                     x = lo_[k - 1][c], y = hi_[k - 1][c];
@@ -86,7 +104,7 @@ bool WaveRange::span(const Lane& lane, u64 a, u64 b, double* lo, double* hi) con
     };
     auto change = [&](u64 i) {
         double x = 0;
-        if (wave_number(lane, i, sign_, frac_, &x)) take(x, x);
+        if (number(lane, i, &x)) take(x, x);
     };
     // (Past what the pyramid covers: each change.)
     if (b > n_) {

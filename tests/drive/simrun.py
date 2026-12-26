@@ -204,6 +204,27 @@ def test_dumpfile(t):
     t.check("a run that wrote no dump: nothing opened", J(run(t, "buildrun:Bench;%s;wavedump;tabsdump" % ENDED)), "no wave tab ;; counter.sv")
 
 
+def test_a_dump_out_of_the_folder(t):
+    # A $dumpfile in a folder beside the one the run ran in: that one, not
+    # another the run wrote under its own.
+    setup(t)
+    fresh(t)
+    os.makedirs(t.path("waves"), exist_ok=True)
+    t.write("proj/tb.v", 'module tb;\n    initial $dumpfile("../waves/tb.vcd");\nendmodule\n')
+    sim(t, "runsim", "", W(t, "icarus.vcd") + " ../waves/tb.vcd", W(t, "yosys.vcd") + " junk.vcd")
+    t.check("$dumpfile beside the folder", heads(run(t, "buildrun:Bench;%s;wavedump" % ENDED)), "tb.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_a_makefiles_simulator(t):
+    # A Makefile's targets that run a simulator, its lines' @ and - before it.
+    setup(t)
+    t.write("mk/Makefile", "all: lint\nsim:\n\t@vsim -c tb\ncosim:\n\t-@vcs tb.sv\nlint:\n\t@verilator --lint-only tb.sv\n")
+    P = t.path("mk")
+    got = J(l for l in t.once("workdir:%s;panel;frame;buildpanel;builddump:rows" % P, P + "/Makefile", size="1600x900") if not l.startswith("["))
+    kinds = {m[0]: "simulation" in m[1] for m in re.findall(r"make (\w+): ([^|]*)", got)}
+    t.check("its kinds", kinds, {"all": False, "sim": True, "cosim": True, "lint": False})
+
+
 def test_the_last_runs_waves(t):
     # "Open the last run's waves": named in the command search with gW; with
     # no run yet, the project's newest dump; after a run (its tab closed),
@@ -313,6 +334,26 @@ def test_rerun_on_save(t):
     t.check("the counter's value differs (it counts by 2 now), the clock doesn't", [l.strip() for l in out[out.index(heads[-1]) + 1:] if l.startswith("   ")] if len(heads) == 2 else [],
             ["tb.q[7:0] = 00 hex differs", "tb.clk = 0", "tb.u.q[7:0] = 00 hex differs"])
     t.check("said", "blit: Rerunning the simulation on each save of an HDL source, its waves compared with the run before" in out, True)
+
+
+def test_no_rerun_for_another_project(t):
+    # With rerunning on, another project's folder opened and a source of it
+    # saved: the last run is not run again; a source of its own project is.
+    setup(t)
+    P = fresh(t)
+    sim(t, "runsim", "", W(t, "icarus.vcd") + " waves.vcd")
+    t.write("other/b.v", "module b;\nendmodule\n")
+    Q = t.path("other")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    log = t.path("runs")
+    t.write("bin/runsim", '#!/bin/sh\necho run >> "%s"\nexec sh "%s" runsim "$@"\n' % (log, os.path.join(t.here, "fake-sim.sh")), 0o755)
+    runs = lambda: len(open(log).read().split()) if os.path.exists(log) else 0
+    start = "buildrun:Bench;%s;command:Rerun the simulation on each save (on or off);" % ENDED
+    run(t, start + "workdir:%s;frame;open:%s/b.v;frame;text:// b;key:cmd+s;frame;%s" % (Q, Q, ENDED))
+    t.check("another project's source saved: the one run", runs(), 1)
+    os.remove(log)
+    run(t, start + "open:%s/counter.sv;frame;text:// c;key:cmd+s;frame;%s" % (P, ENDED))
+    t.check("its own project's: run again", runs(), 2)
 
 
 LOCK = """module lock(input logic clk, input logic rst, input logic [7:0] in, output logic open);
