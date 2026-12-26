@@ -87,6 +87,10 @@ int main(int argc, char** argv) {
     check("the project's own folder: synthesis", hls_command(in, HlsStep::kSynth),
           "printf '%s\\n' 'open_project fir_prj' 'open_solution {sol one}' csynth_design exit > fir_prj/.blit-hls.tcl && vitis_hls -f fir_prj/.blit-hls.tcl");
     check("the project's own folder: its reports", hls_report_dir(in), "fir_prj/sol one");
+    HlsProject odd = c;
+    odd.project = "my [exec x]", odd.solution = "a}{ $b\\";
+    check("names as one Tcl word each", hls_command(odd, HlsStep::kSynth),
+          "printf '%s\\n' 'open_project {my [exec x]}' 'open_solution \"a}{ \\$b\\\\\"' csynth_design exit > .blit-hls.tcl && vitis_hls -f .blit-hls.tcl");
     HlsProject none;
     if (hls_find({"board.cfg", "src/main.c"}, read, &none)) std::printf("FAIL: a .cfg that isn't HLS's taken for one\n"), ++failed;
 

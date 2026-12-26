@@ -6,8 +6,10 @@
 #include <map>
 #include <queue>
 #include <set>
+#include <span>
 #include <tuple>
 
+#include "hdlblocks.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -82,10 +84,12 @@ int pin_rank(std::string_view p) {
 
 
 bool clock_name(std::string_view net) {
+    if (hdl_about_clock(net)) return false;
     const std::string n = str_lower(net);
     return n == "clk" || n == "clock" || n.starts_with("clk_") || n.ends_with("_clk") || n == "aclk" || (n.starts_with("clk") && n.size() <= 5);
 }
 bool reset_name(std::string_view net) {
+    if (hdl_about_clock(net)) return false;
     const std::string n = str_lower(net);
     return n == "rst" || n == "reset" || n == "rst_n" || n == "reset_n" || n == "aresetn" || n == "rstn" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n");
 }
@@ -172,7 +176,9 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         int node = -1, pin = 0;
         size_t at = 0;
     };
-    std::map<i64, Drive> driver;
+    // (Several drive a bit of a tri-state bus, each with a wire to what takes it.)
+    std::map<i64, std::vector<Drive>> driver;
+    std::map<std::pair<int, int>, const std::vector<i64>*> driven;  // an out pin's bits
     // The pins that take bits: a node's in pin, and its bits.
     struct Load {
         int node, pin;
@@ -206,8 +212,9 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         const int me = static_cast<int>(s.nodes.size());
         if (p.dir != NlDir::kOut) {  // (drives what it is wired to inside)
             n.outs.push_back({p.name, w, true});
+            driven[{me, 0}] = &p.bits;
             for (size_t b = 0; b < p.bits.size(); ++b)
-                if (p.bits[b] >= 0) driver[p.bits[b]] = {me, 0, b};
+                if (p.bits[b] >= 0) driver[p.bits[b]].push_back({me, 0, b});
         }
         if (p.dir != NlDir::kIn) n.ins.push_back({p.name, w, false});
         s.nodes.push_back(std::move(n));
@@ -268,8 +275,9 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             if (conn.dir == NlDir::kOut) {
                 const int pin = static_cast<int>(n.outs.size());
                 n.outs.push_back({conn.port, w, true});
+                driven[{me, pin}] = &conn.bits;
                 for (size_t b = 0; b < conn.bits.size(); ++b)
-                    if (conn.bits[b] >= 0) driver[conn.bits[b]] = {me, pin, b};
+                    if (conn.bits[b] >= 0) driver[conn.bits[b]].push_back({me, pin, b});
             } else {
                 const int pin = static_cast<int>(n.ins.size());
                 n.ins.push_back({conn.port, w, false});
@@ -289,6 +297,23 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         const i64 b = p.upto ? p.offset + static_cast<i64>(p.bits.size()) - 1 - static_cast<i64>(lo) : p.offset + static_cast<i64>(lo);
         return a == b ? "[" + std::to_string(a) + "]" : "[" + std::to_string(a) + ":" + std::to_string(b) + "]";
     };
+    // What a run of bits is called: its net's name, with the bits of it they
+    // are where not all; nets of a bit each, from the last to the first
+    // (data[7:0]); "" where no net of a name has them.
+    auto called = [&](std::span<const i64> run) -> std::string {
+        const NlNet* net = run.empty() ? nullptr : named.of(run.front());
+        if (!net || net->hidden || net->name.starts_with('$')) return {};
+        if (const auto at = std::ranges::search(net->bits, run); !at.empty()) {
+            const size_t lo = static_cast<size_t>(at.begin() - net->bits.begin());
+            return net->name + (run.size() == net->bits.size() ? std::string() : range(lo, lo + run.size() - 1));
+        }
+        const NlNet* last = named.of(run.back());
+        if (!last || last == net) return {};
+        const size_t a = net->name.rfind('['), b = last->name.rfind('[');
+        if (a == std::string::npos || b != a || net->name.find(']', a) + 1 != net->name.size() || last->name.find(']', b) + 1 != last->name.size() || net->name.compare(0, a, last->name, 0, b) != 0) return {};
+        return last->name.substr(0, last->name.size() - 1) + ":" + net->name.substr(a + 1);
+    };
+    std::vector<size_t> wire_at;  // each wire's lowest bit of its driver's pin
     // Each load's bits in runs: from one driver's consecutive bits, or
     // constants. Each run has a row of the pin, the most significant first.
     for (const Load& ld : loads) {
@@ -309,39 +334,42 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 size_t j = i;
                 while (j < bits.size() && bits[j] >= 0 && cut.contains(bits[j]) && !driver.contains(bits[j])) ++j;
                 const NlNet* net = named.of(bits[i]);
-                std::string name = net && !net->hidden ? net->name : net ? net->name : std::string("net");
+                std::string name = net ? net->name : std::string("net");
                 // (some of a bus, a net a bit: from its last to its first, data[7:0])
-                if (const NlNet* last = j - i > 1 ? named.of(bits[j - 1]) : nullptr; net && last && last != net) {
-                    const size_t a = net->name.rfind('['), b = last->name.rfind('[');
-                    if (a != std::string::npos && b == a && net->name.find(']', a) + 1 == net->name.size() && last->name.find(']', b) + 1 == last->name.size() && net->name.compare(0, a, last->name, 0, b) == 0)
-                        name = last->name.substr(0, last->name.size() - 1) + ":" + net->name.substr(a + 1);
-                }
+                if (const std::string bus = j - i > 1 ? called(std::span(bits).subspan(i, j - i)) : std::string(); !bus.empty()) name = bus;
                 if (name.starts_with('$')) name = "\xE2\x80\xA6";
                 else name += " \xE2\x80\xA6";
                 s.stubs.push_back({ld.node, ld.pin, false, name, false, runs++});
                 i = j;
                 continue;
             }
-            const auto d = driver.find(bits[i]);
             // (undriven: left unwired; and a port that is both ways is not wired to itself)
-            if (d == driver.end() || d->second.node == ld.node) {
+            const auto drives = [&](i64 bit) {
+                std::vector<Drive> by;
+                if (const auto d = driver.find(bit); d != driver.end())
+                    for (const Drive& x : d->second)
+                        if (x.node != ld.node) by.push_back(x);
+                return by;
+            };
+            const std::vector<Drive> by = drives(bits[i]);
+            if (by.empty()) {
                 ++i;
                 continue;
             }
             size_t j = i + 1;
-            while (j < bits.size() && bits[j] >= 0) {
-                const auto e = driver.find(bits[j]);
-                if (e == driver.end() || e->second.node != d->second.node || e->second.pin != d->second.pin || e->second.at != d->second.at + (j - i)) break;
-                ++j;
+            while (j < bits.size() && bits[j] >= 0 && std::ranges::equal(by, drives(bits[j]), [&](const Drive& x, const Drive& y) { return x.node == y.node && x.pin == y.pin && y.at == x.at + (j - i); })) ++j;
+            for (const Drive& d : by) {
+                SchWire w;
+                w.from = d.node, w.from_pin = d.pin, w.to = ld.node, w.to_pin = ld.pin;
+                w.to_row = runs;
+                w.width = static_cast<u32>(j - i);
+                const u32 dw = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].width;
+                if (w.width != dw) w.slice = part(w.from, d.at, d.at + (j - i) - 1);
+                if (const NlNet* net = named.of(bits[i]); net && !net->hidden) w.net = net->name;
+                s.wires.push_back(std::move(w));
+                wire_at.push_back(d.at);
             }
-            SchWire w;
-            w.from = d->second.node, w.from_pin = d->second.pin, w.to = ld.node, w.to_pin = ld.pin;
-            w.to_row = runs++;
-            w.width = static_cast<u32>(j - i);
-            const u32 dw = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].width;
-            if (w.width != dw) w.slice = part(w.from, d->second.at, d->second.at + (j - i) - 1);
-            if (const NlNet* net = named.of(bits[i]); net && !net->hidden) w.net = net->name;
-            s.wires.push_back(std::move(w));
+            ++runs;
             i = j;
         }
         s.nodes[static_cast<size_t>(ld.node)].ins[static_cast<size_t>(ld.pin)].rows = static_cast<u32>(std::max(1, runs));
@@ -349,35 +377,68 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         for (size_t k = stub0; k < s.stubs.size(); ++k) s.stubs[k].row = runs - 1 - s.stubs[k].row;
     }
 
-    // Clocks, resets and nets that drive many pins: stubs, not wires.
+    // Clocks, resets and nets that drive many pins: stubs, not wires. What
+    // clocks or resets something is told, and named, by the bits of the pin
+    // each wire takes: one bit of a counter that clocks a register says
+    // nothing of the rest of it.
     {
         std::map<std::pair<int, int>, std::vector<size_t>> by_driver;
         for (size_t k = 0; k < s.wires.size(); ++k) by_driver[{s.wires[k].from, s.wires[k].from_pin}].push_back(k);
         std::vector<bool> gone(s.wires.size(), false);
+        std::set<std::tuple<int, int, int>> stubbed;  // (a tri-state bus's drivers have one stub at a pin together)
         for (const auto& [drv, ks] : by_driver) {
-            bool clock = false, reset = false;
-            std::string net;
-            for (const size_t k : ks) {
-                const SchWire& w = s.wires[k];
-                const SchNode& to = s.nodes[static_cast<size_t>(w.to)];
-                // (a pin is a clock or a reset by its name on a register only: a blackbox's C or R may be anything)
-                const std::string& pin = to.ins[static_cast<size_t>(w.to_pin)].name;
-                clock = clock || (to.sym == SchNode::kFlop && clockish(pin));
-                reset = reset || (to.sym == SchNode::kFlop && resetish(pin));
-                if (net.empty()) net = w.net;
-            }
             const SchNode& dn = s.nodes[static_cast<size_t>(drv.first)];
-            if (net.empty() && (dn.kind == SchNode::kIn || dn.kind == SchNode::kInOut)) net = dn.name;
-            clock = clock || clock_name(net);
-            reset = reset || reset_name(net);
-            // (a net with no name is wired however it is used: a stub of it would say nothing)
-            if (!(ks.size() > opt.stub_fanout || (!net.empty() && (clock || reset) && ks.size() >= 2))) continue;
-            if (net.empty()) net = (dn.name.empty() ? dn.label : dn.name) + "." + dn.outs[static_cast<size_t>(drv.second)].name;
-            s.stubs.push_back({drv.first, drv.second, true, net, false, 0});
-            for (const size_t k : ks) {
-                gone[k] = true;
-                s.stubs.push_back({s.wires[k].to, s.wires[k].to_pin, false, net + s.wires[k].slice, false, s.wires[k].to_row});
+            const std::vector<i64>& bits = *driven.at(drv);
+            const std::string pin_name = dn.kind == SchNode::kIn || dn.kind == SchNode::kInOut ? dn.name : std::string();
+            const std::string whole = !pin_name.empty() ? pin_name : called(bits);
+            const std::string its_pin = (dn.name.empty() ? dn.label : dn.name) + "." + dn.outs[static_cast<size_t>(drv.second)].name;
+            // (A run's own name: a port's by its declared bits, else its net's, else its driver's pin.)
+            const auto name_of = [&](size_t k) {
+                const SchWire& w = s.wires[k];
+                if (w.slice.empty() && !whole.empty()) return whole;
+                if (!pin_name.empty()) return pin_name + w.slice;
+                const std::string own = called(std::span(bits).subspan(wire_at[k], w.width));
+                return !own.empty() ? own : (!whole.empty() ? whole : its_pin) + w.slice;
+            };
+            std::map<std::pair<size_t, u32>, std::vector<size_t>> runs;  // the wires of the same bits
+            for (const size_t k : ks) runs[{wire_at[k], s.wires[k].width}].push_back(k);
+            const bool many = ks.size() > opt.stub_fanout;
+            std::vector<std::string> names;
+            size_t taken = 0;
+            for (const auto& [run, rs] : runs) {
+                bool clock = false, reset = false;
+                for (const size_t k : rs) {
+                    const SchNode& to = s.nodes[static_cast<size_t>(s.wires[k].to)];
+                    // (a pin is a clock or a reset by its name on a register only: a blackbox's C or R may be anything)
+                    const std::string& pin = to.ins[static_cast<size_t>(s.wires[k].to_pin)].name;
+                    clock = clock || (to.sym == SchNode::kFlop && clockish(pin));
+                    reset = reset || (to.sym == SchNode::kFlop && resetish(pin));
+                }
+                const std::string& net = !s.wires[rs.front()].net.empty() ? s.wires[rs.front()].net : pin_name;
+                // (a net with no name is wired however it is used: a stub of it would say nothing)
+                if (!many && (net.empty() || rs.size() < 2 || !(clock || reset || clock_name(net) || reset_name(net)))) continue;
+                const std::string name = name_of(rs.front());
+                names.push_back(name);
+                taken += rs.size();
+                for (const size_t k : rs) {
+                    const SchWire& w = s.wires[k];
+                    gone[k] = true;
+                    if (stubbed.insert({w.to, w.to_pin, w.to_row}).second) s.stubs.push_back({w.to, w.to_pin, false, name, false, w.to_row});
+                }
             }
+            if (names.empty()) continue;
+            // (The pin's own: all of it where all its wires are gone, else the parts that are.)
+            std::string said = taken == ks.size() ? whole : std::string();
+            if (said.empty() && std::ranges::all_of(names, [&](const std::string& n) { return n.starts_with(its_pin); })) said = its_pin;
+            if (said.empty())
+                for (size_t i = 0; i < names.size(); ++i) {
+                    if (i == 3) {
+                        said += ", \xE2\x80\xA6";
+                        break;
+                    }
+                    said += (i ? ", " : "") + names[i];
+                }
+            s.stubs.push_back({drv.first, drv.second, true, std::move(said), false, 0, taken < ks.size()});
         }
         std::vector<SchWire> kept;
         for (size_t k = 0; k < s.wires.size(); ++k)
@@ -569,6 +630,10 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             const float below = n.y + n.h;
             s.ticks.push_back({at, {at.x, below + sz * 1.0f}});
             s.labels.push_back({st.net, at.x - sz * 0.3f, below + sz * 1.0f, small, 2, st.value});
+            continue;
+        }
+        if (st.over) {
+            s.labels.push_back({st.net, at.x + sz * 0.3f, at.y - sz * 0.3f, small, 0, false});
             continue;
         }
         const float dir = st.out ? 1.f : -1.f;
@@ -1274,7 +1339,7 @@ std::string schematic_dump(const Schematic& s) {
     for (const SchWire& w : s.wires)
         out += "\nwire " + pin_name(w.from, w.from_pin, true) + " -> " + pin_name(w.to, w.to_pin, false) + (w.net.empty() ? "" : " " + w.net) + (w.slice.empty() ? "" : " " + w.slice) +
                (w.width > 1 ? " :" + std::to_string(w.width) : "") + (w.ripper >= 0 ? " ripper" : "");
-    for (const SchStub& st : s.stubs) out += "\nstub " + pin_name(st.node, st.pin, st.out) + " " + st.net;
+    for (const SchStub& st : s.stubs) out += "\nstub " + pin_name(st.node, st.pin, st.out) + " " + st.net + (st.over ? " over" : "");
     return out;
 }
 

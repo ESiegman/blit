@@ -9,13 +9,29 @@
 
 namespace blit {
 
+bool hdl_about_clock(std::string_view name) {
+    std::string n = str_lower(name);
+    for (const std::string_view end : {"_ni", "_no", "_n", "_i", "_o"})
+        if (n.ends_with(end)) {
+            n.resize(n.size() - end.size());
+            break;
+        }
+    const size_t at = n.rfind('_');
+    if (at == std::string::npos) return false;
+    static constexpr std::string_view kWords[] = {"en",  "ena",   "enable", "ce",    "gate",   "sel",  "select", "div",  "cnt",    "count", "req",    "request", "ack",
+                                                  "ok",  "done",  "valid",  "ready", "rdy",    "lock", "locked", "stop", "status", "cause", "active", "busy",    "pending"};
+    return std::ranges::contains(kWords, std::string_view(n).substr(at + 1));
+}
+
 namespace {
 
 bool clock_port(const std::string& name) {
+    if (hdl_about_clock(name)) return false;
     const std::string n = str_lower(name);
     return n == "clk" || n == "clock" || n == "aclk" || n.starts_with("clk_") || n.ends_with("_clk") || n.ends_with("clk_i") || n.starts_with("i_clk") || n.ends_with("_clock") || n.ends_with("aclk");
 }
 bool reset_port(const std::string& name) {
+    if (hdl_about_clock(name)) return false;
     const std::string n = str_lower(name);
     return n == "rst" || n == "reset" || n == "rst_n" || n == "resetn" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n") || n.ends_with("aresetn") || n.ends_with("_reset") ||
            n.starts_with("i_rst") || n.ends_with("rst_ni") || n.ends_with("rst_i");

@@ -44,6 +44,10 @@ static FuncCov read(const std::string& text) {
     if (!cov_read(text, &c, &why)) std::printf("FAIL: not read: %s\n%s\n", why.c_str(), text.c_str()), ++failed;
     return c;
 }
+static void byte_order_mark() {
+    const std::string xml = R"(<?xml version="1.0"?><report><covergroup name="cg"><coverpoint name="cp"><bin name="a" hits="2"/></coverpoint></covergroup></report>)";
+    if (const FuncCov c = read("\xEF\xBB\xBF" + xml); c.groups.size() != 1 || c.groups[0].name != "cg") std::printf("FAIL: XML after a byte order mark\n"), ++failed;
+}
 static std::string lines(const std::string& text) {
     CovLines at;
     if (!cov_lines_read(text, &at)) return "none";
@@ -439,6 +443,7 @@ static void naming() {
 }
 
 int main() {
+    byte_order_mark();
     questa();
     vcs();
     xcelium();
