@@ -84,6 +84,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `actionrank.cpp, actionrank.hpp`: The likeliest action first
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
 - `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
+- `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
@@ -129,6 +130,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
+- `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `hexfind.cpp, hexfind.hpp`: Bytes looked for in a file's bytes (the hex view's and the binary inspector's "Find bytes…")
 - `hexindex.cpp, hexindex.hpp`: Which byte of the file each row of a hex view starts at, kept as the rows are edited
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
@@ -144,6 +146,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `keptoutput.cpp, keptoutput.hpp`: What a kept terminal's program wrote (termkeep.hpp), as its keeper holds it for the blit that comes back
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `keyreport.cpp, keyreport.hpp`: A key as a terminal's program is told of it
+- `linediff.cpp, linediff.hpp`: Two texts compared by their lines (Myers' algorithm)
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
@@ -554,7 +557,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
 - `gitclone.cpp, gitclone.hpp`: Where a repository is cloned from and to, worked out from what was typed ("Git: Clone a repository…")
 - `giteaapi.cpp, giteaapi.hpp`: Gitea's and Forgejo's API (/api/v1), the same but for the runs of their actions, where each has its own names
-- `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitmail.cpp, gitmail.hpp`: Patches sent by mail with `git send-email` ("Git: Send patches by mail…", src/app/appgitmail.cpp)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
 - `gitremotes.cpp, gitremotes.hpp`: A repository's remotes, as `git remote -v` and `jj git remote list` print them, and the words that add one, rename it, change its address or take it out, in...

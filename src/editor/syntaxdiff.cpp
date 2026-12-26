@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <utility>
 
+#include "linediff.hpp"
 #include "mdtext.hpp"
 #include "utf8.hpp"
 
@@ -214,21 +216,13 @@ std::string squeezed(const std::string& l) {
 
 // The lines that differ (white space aside), with one line around each run.
 std::vector<std::string> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b) {
-    const size_t n = a.size(), m = b.size();
-    if (n * m > 4'000'000) return {"(too long to show line by line)"};
-    std::vector<std::string> sa, sb;
-    for (const std::string& l : a) sa.push_back(squeezed(l));
-    for (const std::string& l : b) sb.push_back(squeezed(l));
-    std::vector<std::vector<u32>> L(n + 1, std::vector<u32>(m + 1));
-    for (size_t i = n; i-- > 0;)
-        for (size_t j = m; j-- > 0;) L[i][j] = sa[i] == sb[j] ? L[i + 1][j + 1] + 1 : std::max(L[i + 1][j], L[i][j + 1]);
+    const auto hashes = [](const std::vector<std::string>& lines) {
+        std::vector<u64> h;
+        for (const std::string& l : lines) h.push_back(std::hash<std::string>{}(squeezed(l)));
+        return h;
+    };
     std::vector<std::string> all;
-    size_t i = 0, j = 0;
-    while (i < n || j < m) {
-        if (i < n && j < m && sa[i] == sb[j]) all.push_back(" " + b[j]), ++i, ++j;
-        else if (j < m && (i == n || L[i][j + 1] >= L[i + 1][j])) all.push_back("+" + b[j++]);
-        else all.push_back("-" + a[i++]);
-    }
+    for (const LineMark& m : diff_marks(hashes(a), hashes(b))) all.push_back((m.mark == '=' ? ' ' : m.mark) + (m.mark == '-' ? a[m.base] : b[m.now]));
     std::vector<std::string> out;
     for (size_t k = 0; k < all.size(); ++k) {
         const bool near = all[k][0] != ' ' || (k > 0 && all[k - 1][0] != ' ') || (k + 1 < all.size() && all[k + 1][0] != ' ');
@@ -271,16 +265,14 @@ std::vector<SynChange> syntax_diff(std::string_view lang, std::string_view old_t
             if (!d.d.name.empty() && old_by.count(d.key)) b[d.parent].push_back(d.key);
         for (auto& [parent, x] : a) {
             const std::vector<std::string>& y = b[parent];
-            const size_t n = x.size(), m = y.size();
-            std::vector<std::vector<u32>> L(n + 1, std::vector<u32>(m + 1));
-            for (size_t i = n; i-- > 0;)
-                for (size_t j = m; j-- > 0;) L[i][j] = x[i] == y[j] ? L[i + 1][j + 1] + 1 : std::max(L[i + 1][j], L[i][j + 1]);
+            const auto hashes = [](const std::vector<std::string>& keys) {
+                std::vector<u64> h;
+                for (const std::string& k : keys) h.push_back(std::hash<std::string>{}(k));
+                return h;
+            };
             std::map<std::string, bool> kept;
-            for (size_t i = 0, j = 0; i < n && j < m;) {
-                if (x[i] == y[j]) kept[x[i]] = true, ++i, ++j;
-                else if (L[i + 1][j] >= L[i][j + 1]) ++i;
-                else ++j;
-            }
+            for (const LineMark& m : diff_marks(hashes(x), hashes(y)))
+                if (m.mark == '=') kept[y[m.now]] = true;
             for (const std::string& k : y)
                 if (!kept.count(k)) moved[k] = true;
         }

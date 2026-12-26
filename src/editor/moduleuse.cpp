@@ -249,32 +249,29 @@ std::string modules_grown_words(const std::vector<ModuleGrowth>& g, size_t most)
     return more ? out + ", " + std::to_string(more) + " more" : out;
 }
 
-namespace {
-
-void boxes_of(const ModuleUse& m, u32 node, size_t kind, float x, float y, float w, float h, int level, int depth, std::vector<ModuleBox>* out) {
-    const ModuleNode& n = m.nodes[node];
-    auto size = [&](const UseCounts& now, const UseCounts& before) { return m.compared ? std::max(now[kind], before[kind]) : now[kind]; };
-    std::vector<double> sizes;
-    for (const u32 k : n.kids) sizes.push_back(size(m.nodes[k].all, m.nodes[k].all_before));
-    const bool alone = std::ranges::all_of(sizes, [](double s) { return s <= 0; });
-    if (alone && level > 1) return;  // (nothing in it but itself: its own box says that)
-    sizes.push_back(size(n.own, n.own_before));
-    for (const SquareBox& b : squarify(sizes, x, y, w, h)) {
-        const bool own = b.item == n.kids.size();
-        const u32 at = own ? node : n.kids[b.item];
-        out->push_back({at, own, b.x, b.y, b.w, b.h, level});
-        // (Within a box: room left at its top for its name.)
-        const float in = 3, top = 18;
-        if (!own && level < depth && b.w > 4 * in + 20 && b.h > top + 2 * in + 20)
-            boxes_of(m, at, kind, b.x + in, b.y + top, b.w - 2 * in, b.h - top - in, level + 1, depth, out);
-    }
-}
-
-}  // namespace
-
 std::vector<ModuleBox> module_treemap(const ModuleUse& m, u32 node, UseKind kind, float w, float h, int depth) {
     std::vector<ModuleBox> out;
-    if (node < m.nodes.size()) boxes_of(m, node, static_cast<size_t>(kind), 0, 0, w, h, 1, depth, &out);
+    if (node >= m.nodes.size()) return out;
+    const size_t of_kind = static_cast<size_t>(kind);
+    const auto size = [&](const UseCounts& now, const UseCounts& before) { return m.compared ? std::max(now[of_kind], before[of_kind]) : now[of_kind]; };
+    SquareNest nest;
+    nest.depth = depth, nest.pad = 3, nest.top = 18, nest.least_w = 26, nest.least_h = 23;
+    // Its modules, and last what is its own.
+    nest.sizes = [&](u32 of, int level) {
+        const ModuleNode& n = m.nodes[of];
+        std::vector<double> sizes;
+        for (const u32 k : n.kids) sizes.push_back(size(m.nodes[k].all, m.nodes[k].all_before));
+        if (level > 1 && std::ranges::all_of(sizes, [](double s) { return s <= 0; })) return std::vector<double>();  // (nothing in it but itself: its own box says that)
+        sizes.push_back(size(n.own, n.own_before));
+        return sizes;
+    };
+    nest.take = [&](u32 of, const SquareBox& b, int level) {
+        const std::vector<u32>& kids = m.nodes[of].kids;
+        const bool own = b.item == kids.size();
+        out.push_back({own ? of : kids[b.item], own, b.x, b.y, b.w, b.h, level});
+        return own ? SquareNest::kLeaf : kids[b.item];
+    };
+    squarify_nested(nest, node, 0, 0, w, h);
     return out;
 }
 

@@ -852,7 +852,7 @@ if(BLIT_DEV)
   add_test(NAME compdefs_read COMMAND blit_compdefs_test ${CMAKE_SOURCE_DIR}/tests/compdefs)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
-  target_link_libraries(blit_syntaxdiff_test PRIVATE blit_base)
+  target_link_libraries(blit_syntaxdiff_test PRIVATE blit_core)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
   # Edits by structure (swap, split or join, blocks, f-strings) and the folds
   # by kind, over text (tests/structedit_test.cpp).

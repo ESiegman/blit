@@ -387,12 +387,7 @@ std::string shown_path(const std::string& path) { return tree_address(path) ? tr
 // working directory is on one), "~" is the home folder there, once the
 // connection has said where that is.
 std::string in_full(std::string_view typed, const std::string& base) {
-    // ("ssh://" or "docker://" typed after the folder the box starts in begins again there.)
-    if (const size_t at = typed.rfind("ssh://"); at != std::string_view::npos) typed.remove_prefix(at);
-    for (const HopKind& k : hop_kinds())
-        if (const size_t at = typed.rfind(std::string(k.scheme) + "://"); at != std::string_view::npos) typed.remove_prefix(at);
-    for (const char* scheme : {"git://", "fw://"})  // (a commit's files, an image's)
-        if (const size_t at = typed.rfind(scheme); at != std::string_view::npos) typed.remove_prefix(at);
+    typed = remote_typed(typed);
     std::string host, there;
     auto home_there = [&](std::string_view rest) {  // rest: what follows "~"
         for (const std::shared_ptr<Remote>& r : Remote::all())

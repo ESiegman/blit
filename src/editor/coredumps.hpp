@@ -16,12 +16,22 @@ struct CoreDump {
     i64 pid = 0;
     std::string exe;
     u64 time = 0;
+    i64 sig = 0;  // the signal it died of (0: not said)
 };
 
 // `coredumpctl list --no-pager --json=short`: the crashes whose cores are
-// still there (corefile "present"), in its order. False where the answer
-// is not a JSON array.
+// still there (corefile "present") and whose program is named, the newest
+// first. False where the answer is not a JSON array.
 bool coredumps_read(std::string_view json, std::vector<CoreDump>* out);
+
+// Those of `dir`'s machine, here or another, asked of its coredumpctl (up to
+// 10 s: on a worker), written since `since` (seconds since 1970; 0: all).
+enum class CoresKept : u8 {
+    kRead,
+    kNone,    // (no coredumpctl there, or it has none)
+    kUnread,  // (what it said is not its JSON)
+};
+CoresKept cores_kept(const std::string& dir, i64 since, std::vector<CoreDump>* out);
 
 // Whether a file of a run's folder is a core the system wrote, by its name
 // and its first bytes: "core" and "core.4312" by the name alone; under a

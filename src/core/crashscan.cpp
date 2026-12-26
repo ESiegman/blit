@@ -40,6 +40,7 @@
 #include "dumpimage.hpp"
 #include "strutil.hpp"
 #include "match.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -185,11 +186,8 @@ const AddrSource* CrashScan::source() {
 }
 
 bool CrashScan::own(const std::string& path) const {
-    std::string_view root = o_.root;
-    if (root.starts_with("ssh://")) {  // (its path there)
-        const size_t slash = root.find('/', 6);
-        root = slash == std::string_view::npos ? std::string_view() : root.substr(slash);
-    }
+    std::string root;  // (its path on its machine)
+    remote_start(o_.root, &root);
     if (root.empty() || path.size() <= root.size() || !path.starts_with(root) || path[root.size()] != '/') return false;
     const std::string_view rest = std::string_view(path).substr(root.size());
     for (const std::string_view not_own : {"/build/", "/managed_components/", "/.pio/", "/_deps/"})
@@ -233,8 +231,8 @@ void CrashScan::end() {
                 break;
             }
     if (!at) return;
-    std::string prefix;  // ("ssh://host" for a project there: its paths are paths there)
-    if (o_.root.starts_with("ssh://")) prefix = o_.root.substr(0, o_.root.find('/', 6));
+    std::string there;
+    const std::string prefix = remote_start(o_.root, &there);  // ("ssh://host" for a project there: its paths are paths there)
     auto full = [&](const std::string& path) { return !prefix.empty() && path.starts_with('/') ? prefix + path : path; };
     BuildProblem p;
     p.path = full(at->path);

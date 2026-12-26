@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "mdtext.hpp"
+#include "remote.hpp"
 #include "strutil.hpp"
 #include "uri.hpp"
 
@@ -208,8 +209,8 @@ bool pdf_link_read(std::string_view link, std::string* path, PdfPassage* p) {
     const std::string_view at = link.substr(0, hash);
     const std::string file = at.starts_with("file://") ? file_uri_path(at) : percent_decoded(at);
     if (!is_pdf(file)) return false;
-    // (https://.../x.pdf is the web's, file:///x.pdf this machine's; ssh:// a file of another's)
-    if (const size_t scheme = file.find("://"); scheme != std::string::npos && file.find('/') > scheme && !file.starts_with("ssh://")) return false;
+    // (https://.../x.pdf is the web's, file:///x.pdf this machine's; ssh:// and the like a file of another's)
+    if (const size_t scheme = file.find("://"); scheme != std::string::npos && file.find('/') > scheme && !is_remote(file)) return false;
     PdfPassage got;
     bool page = false;
     for (std::string_view rest = link.substr(hash + 1); !rest.empty();) {

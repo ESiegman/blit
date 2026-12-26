@@ -37,6 +37,9 @@ std::string matlab_program();
 // and the program in what that printed ("" none there; false: it did not get
 // to its end, so nothing is known). `pinned`: blit.opt.matlab.release.
 std::string matlab_find_command(const std::string& pinned);
+// The matlab program in each of the usual places (below), as patterns for sh
+// (no ' in them: they can go in sh -c '...').
+std::string matlab_patterns();
 bool matlab_found(std::string_view out, std::string* program);
 
 // Every MATLAB installed here: the PATH's, then each release in the usual

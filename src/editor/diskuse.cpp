@@ -165,34 +165,31 @@ bool disk_scan(const std::string& root, std::stop_token stop, DiskTree* out, std
     return true;
 }
 
-namespace {
-
-void lay(const DiskTree& t, u32 node, float x, float y, float w, float h, int level, int depth, float pad, float top, size_t most, std::vector<DiskBox>* out) {
-    const std::vector<u32>& kids = t.nodes[node].kids;  // (largest first: disk_sum)
-    std::vector<double> sizes;
-    const size_t n = std::min(kids.size(), most);
-    sizes.reserve(n + 1);
-    for (size_t k = 0; k < n; ++k) sizes.push_back(static_cast<double>(t.nodes[kids[k]].size));
-    u64 rest = 0;
-    for (size_t k = n; k < kids.size(); ++k) rest += t.nodes[kids[k]].size;
-    if (rest) sizes.push_back(static_cast<double>(rest));
-    for (const SquareBox& s : squarify(sizes, x, y, w, h)) {
-        DiskBox b;
-        b.node = s.item < n ? kids[s.item] : DiskBox::kRest;
-        b.parent = node, b.level = level;
-        b.size = s.item < n ? t.nodes[b.node].size : rest;
-        b.x = s.x, b.y = s.y, b.w = s.w, b.h = s.h;
-        out->push_back(b);
-        if (b.node != DiskBox::kRest && level < depth && t.nodes[b.node].dir && !t.nodes[b.node].kids.empty() && b.w > 2 * pad + 8 && b.h > top + pad + 8)
-            lay(t, b.node, b.x + pad, b.y + top, b.w - 2 * pad, b.h - top - pad, level + 1, depth, pad, top, most, out);
-    }
-}
-
-}  // namespace
-
 std::vector<DiskBox> disk_treemap(const DiskTree& t, u32 node, float x, float y, float w, float h, int depth, float pad, float top, size_t most) {
     std::vector<DiskBox> out;
-    if (node < t.nodes.size()) lay(t, node, x, y, w, h, 1, depth, pad, top, std::max<size_t>(most, 1), &out);
+    if (node >= t.nodes.size()) return out;
+    most = std::max<size_t>(most, 1);
+    // (Its children, largest first (disk_sum); past `most` of them the rest as one.)
+    const auto size = [&](u32 of, size_t k) {
+        const std::vector<u32>& kids = t.nodes[of].kids;
+        if (k < most) return t.nodes[kids[k]].size;
+        u64 rest = 0;
+        for (; k < kids.size(); ++k) rest += t.nodes[kids[k]].size;
+        return rest;
+    };
+    SquareNest nest;
+    nest.depth = depth, nest.pad = pad, nest.top = top;
+    nest.sizes = [&](u32 of, int) {
+        std::vector<double> sizes(std::min(t.nodes[of].kids.size(), most + 1));
+        for (size_t k = 0; k < sizes.size(); ++k) sizes[k] = static_cast<double>(size(of, k));
+        return sizes;
+    };
+    nest.take = [&](u32 of, const SquareBox& s, int level) {
+        const u32 n = s.item < most ? t.nodes[of].kids[s.item] : DiskBox::kRest;
+        out.push_back({n, of, size(of, s.item), s.x, s.y, s.w, s.h, level});
+        return n == DiskBox::kRest || t.nodes[n].kids.empty() ? SquareNest::kLeaf : n;
+    };
+    squarify_nested(nest, node, x, y, w, h);
     return out;
 }
 
