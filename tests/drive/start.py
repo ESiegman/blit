@@ -328,10 +328,13 @@ def test_the_new_project_forms_rows(t):
     setup(t)
     W = t.path("work")
     t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
-    t.write("pc/pkg-config", "#!/bin/sh\necho 'zlib zlib - a library'\n", 0o755)
+    # (A vcpkg of its own, of one library: some machines have a real one.)
+    t.write("vcpkg/scripts/buildsystems/vcpkg.cmake", "")
+    t.write("vcpkg/versions/baseline.json", '{"default": {"zlib": {"baseline": "1.3.1"}}}\n')
+    t.write("vcpkg/ports/zlib/vcpkg.json", '{"name": "zlib", "description": "Compression"}\n')
     t.write("rocm/lib/cmake/hip/x", "")
     t.write("rocm/bin/rocm_agent_enumerator", "#!/bin/sh\necho gfx1100\n", 0o755)
-    env = {"SHELL": t.path("plainsh"), "PATH": t.path("pc") + ":" + os.environ["PATH"], "ROCM_PATH": t.path("rocm")}
+    env = {"SHELL": t.path("plainsh"), "VCPKG_ROOT": t.path("vcpkg"), "ROCM_PATH": t.path("rocm")}
     go = "workdir:%s;frame;newproject;project:where=%s;" % (W, W)
     clicks = "".join("click:300,%d;release;projectwait;frame;finddump;" % y for y in range(215, 300, 6))  # (the rows under the first group's)
     got = lines(t, go + "project:kind=C;project:build=Make;projectfacts;frame;" + clicks, env=env, size="1000x1400")
