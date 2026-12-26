@@ -633,6 +633,10 @@ std::string path_in(const std::string& root, const std::string& path) {
     return split_remote(root, &host, &there) ? remote_prefix(host) + path : path;
 }
 
+std::string typed_path(const std::string& root, const std::string& typed) {
+    return typed.empty() || root.empty() || typed[0] == '/' || is_remote(typed) ? typed : root + "/" + typed;
+}
+
 bool remote_prompt_keepable(std::string_view prompt) {
     std::string p(prompt);
     for (char& c : p) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

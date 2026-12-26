@@ -1073,15 +1073,19 @@ matches its problem matcher's `endsPattern`), and each launch
 configuration a run configuration F5 debugs: `cppdbg` with gdb (its
 `miDebuggerPath`, `-i dap`; a `miDebuggerServerAddress` is a target
 attached to, `setupCommands` run once it has; `MIMode: lldb` is
-lldb-dap), `lldb` (lldb-dap), `debugpy` and `python`, and `cortex-debug`
+lldb-dap), `lldb` (lldb-dap), `debugpy` and `python` (a `program`, or a
+`module` run with `python -m`), and `cortex-debug`
 against an `external` server (`gdbTarget`, `gdbPath`, its `svdFile` for
-the Peripherals tab); its `preLaunchTask` runs first. They are read as VS
+the Peripherals tab); its `preLaunchTask` runs first. One that attaches
+goes to its `processId` (or a debugpy's `connect`), its `program` named
+too. They are read as VS
 Code reads them: comments and trailing commas, the platform's own part
 (`osx`, `linux`) over the rest, `${workspaceFolder}`,
-`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in, and
+`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in (the
+last two from the machine the folder is on), and
 `${file}` and the rest of the file in front's at run time. A task that
 names `${input:...}` or `${command:...}`, or a configuration of a
-debugger blit has not, says so on its row and is not run.
+debugger blit has not or with no program, says so on its row and is not run.
 
 They are not yours, so none runs before the folder is trusted: the first
 time one is run, debugged, profiled, or built before something that needs
@@ -1667,7 +1671,7 @@ away) and the search comes back for the next. Where they come from:
   to write when it installs it. The CMakeLists uses vcpkg's toolchain when
   `VCPKG_ROOT` is set.
 - **ROCm**: the packages in its `lib/cmake` (`ROCM_PATH`, `/opt/rocm`, the
-  newest `/opt/rocm-*`), each linked by the targets its targets file
+  newest `/opt/rocm-*` or `/opt/rocm/core-*`), each linked by the targets its targets file
   makes, to the GPU code alone.
 - **pkg-config**: its modules (`pkg-config --list-all`), as
   `pkg_check_modules`, Meson's `dependency()`, or make's flags. The row

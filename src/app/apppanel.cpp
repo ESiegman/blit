@@ -2292,7 +2292,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     PanelTab* const shown = s.shown();
     if (shown && shown->frame) shown->frame();
     // (A tab may offer the program the build made: drawn again as that changes.)
-    const std::string made = shown && shown->program ? build_program() : std::string();
+    const std::string made = shown && shown->program ? build_program_seen() : std::string();
     const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (shown && shown->gen && shown->gen() != shown->drawn) ||

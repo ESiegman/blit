@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include "appgpu.hpp"
+#include "amdtools.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
@@ -284,8 +285,8 @@ void GpuDumpFeature::hipify_output(u64 term) {
 void GpuDumpFeature::report() {
     std::string host, there;
     if (const std::string* root = workspace_.open_folder()) split_remote(*root, &host, &there);
-    static constexpr const char* kScript =
-        "r=${ROCM_PATH:-/opt/rocm}; echo '== rocm'; if [ -r \"$r/.info/version\" ]; then cat \"$r/.info/version\"; else ls -d /opt/rocm-* 2>/dev/null | tail -n 1; fi; "
+    static const std::string kScript =
+        "r=${ROCM_PATH:-/opt/rocm}; echo '== rocm'; if [ -r \"$r/.info/version\" ]; then cat \"$r/.info/version\"; else " + rocm_newest_command("") + "; fi; "
         "echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
         "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
         "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
@@ -336,7 +337,7 @@ void GpuDumpFeature::report() {
             text += l + "\n";
         };
         put("GPU machine: " + machine_name(host), 3);
-        put("ROCm      " + (rocm.empty() ? std::string("not found (no $ROCM_PATH/.info/version, no /opt/rocm-*)") : rocm), 0);
+        put("ROCm      " + (rocm.empty() ? std::string("not found (no $ROCM_PATH/.info/version, no /opt/rocm-* or /opt/rocm/core-*)") : rocm), 0);
         std::string ag;
         for (const auto& [n, k] : agents) ag += (ag.empty() ? "" : ", ") + n + (k > 1 ? " \xC3\x97 " + std::to_string(k) : std::string());
         put("Agents    " + (ag.empty() ? std::string("none (rocminfo is not there, or names no GPU)") : ag), 0);

@@ -3495,7 +3495,7 @@ const Svd* App::inspector_svd() {
     LabUi& u = *lab_;
     const BuildTask* rc = run_config();
     if (!rc || rc->board.svd.empty()) return nullptr;
-    const std::string path = rc->board.svd[0] == '/' ? rc->board.svd : build_root() + "/" + rc->board.svd;
+    const std::string path = path_in(build_root(), rc->board.svd);
     if (is_remote(path)) return nullptr;
     const i64 t = file_stamp(path);
     if (!u.svd_busy && (u.svd_path != path || u.svd_time != t)) {

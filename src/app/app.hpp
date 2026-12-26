@@ -1917,6 +1917,7 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     bool build_chosen_auto() const;    // (appbuild.cpp) it is blit's default, not one chosen
+    std::string build_program_seen();
     std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)

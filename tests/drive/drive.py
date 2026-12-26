@@ -232,6 +232,13 @@ class Blit:
                 self.transcript.append(({"quit": True}, {"error": "did not end once told to quit: killed"}))
                 self.proc.kill()
                 self.proc.wait()
+        # (Its pipes too: a test that starts many blits keeps them all, and
+        # an account may have only 256 files open.)
+        for pipe in (self.proc.stdin, self.proc.stdout):
+            try:
+                pipe.close()
+            except OSError:  # (what it was never told, as it had ended)
+                pass
 
     def told(self):
         """The transcript, for a failure's report."""

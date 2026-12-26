@@ -461,9 +461,9 @@ std::string unsanitized(const std::string& root, const std::string& program, boo
 
 // (None chosen: the program the folder's build made, if it has made one;
 // looked for each time, so that it is never another folder's.)
-std::string ProfileFeature::prof_program() {
+std::string ProfileFeature::prof_program(bool drawn) {
     const ProfUi& u = *profui_;
-    return !u.program.empty() || !u.matlab.empty() ? u.program : build_.build_program();
+    return !u.program.empty() || !u.matlab.empty() ? u.program : drawn ? build_.build_program_seen() : build_.build_program();
 }
 
 void ProfileFeature::prof_record(bool built) {
@@ -1361,7 +1361,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     prof_gpu_check();
     prof_kind_default();
     // (A Python program's: what records it, as the recording will choose.)
-    const std::string shown_program = prof_program();
+    const std::string shown_program = prof_program(true);
     const bool python = python_program(shown_program);
     const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
     if ((python ? python_kind_at(u.kind) >= std::size(kPythonKinds) : ProfileRequest::python_only(u.kind)) || matlab) u.kind = ProfileRequest::kTime;

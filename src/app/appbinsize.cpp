@@ -82,7 +82,7 @@ void BinaryFeature::sizes(const std::string& before) {
     }
     status_.ask_file("Where the bytes are: the program, library or linker's map", {}, [this](const std::string& typed) {
         if (typed.empty()) return;
-        const std::string p = typed[0] == '/' ? typed : workspace_.build_root() + "/" + typed;
+        const std::string p = typed_path(workspace_.build_root(), typed);
         // (An ELF chosen: the linker's map beside it read with it, for its regions' names and sizes.)
         sizes_read(p, p.ends_with(".map") ? p : bin_map_beside(p), {}, {});
     });

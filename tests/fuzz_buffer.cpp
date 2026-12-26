@@ -6390,13 +6390,35 @@ void tests_test() {
         const std::vector<std::string> env = ctest_env(ce[0], [](const std::string& n) { return n == "PATH" ? std::string("/usr/bin") : std::string(); });
         auto has = [&](const std::string& e) { return std::ranges::find(env, e) != env.end(); };
         check(has("DATA_DIR=/d") && has("MODE=fast-2") && has("PATH=/x/bin:/usr/bin") && has("GONE="), "a CTest test's environment as the debugger is given it");
-        check(ctest_env_words(ce[0]).starts_with("DATA_DIR='/d' MODE='fast' PATH='/x/bin'\"${PATH:+:$PATH}\" "), "and as words before its command in a shell");
+        check(ctest_env_words(ce[0], {}) == "DATA_DIR='/d' MODE='fast-2' PATH='/x/bin'\"${PATH:+:$PATH}\" GONE='' MODE2=\"$MODE2\" ", "and as words before its command in a shell");
+        check(ctest_env_words(ce[0], {"PATH=/given", "MODE2=m"}) == "DATA_DIR='/d' MODE='fast-2' PATH='/x/bin:/given' GONE='' MODE2='m' ", "the run configuration's variables changed by them");
+        TestCase twice;
+        twice.env_changes = {"PATH=path_list_prepend:/a", "PATH=path_list_prepend:/b", "PATH=path_list_append:/z", "PATH=path_list_append:/y", "L=cmake_list_append:p", "L=cmake_list_append:q", "S=string_prepend:x", "S=string_append:y", "S=string_prepend:w"};
+        check(ctest_env_words(twice, {}) == "PATH='/b:/a'\"${PATH:+:$PATH}\"':/z:/y' L=\"${L:+$L;}\"'p;q' S='wx'\"$S\"'y' ", "several changes to one variable: one word for it, all of them in it");
         std::vector<std::string> more;
         std::string emulator;
         check(ctest_launcher(ce[0].command, &more, &emulator) == 2 && emulator.empty(), "valgrind and its options before the program: passed over");
         check(ctest_launcher({"env", "A=1", "/b/t"}, &more, &emulator) == 2 && more == std::vector<std::string>{"A=1"}, "env's settings taken, the program after them");
         check(ctest_launcher({"/usr/bin/qemu-arm", "-L", "/sys", "/b/t"}, &more, &emulator) == 0 && emulator == "qemu-arm", "qemu-user: the program is another machine's");
         check(ctest_launcher({"/b/t", "x"}, &more, &emulator) == 0, "no launcher");
+        emulator.clear();
+        auto launched = [&](const std::vector<std::string>& command) {
+            const size_t at = ctest_launcher(command, &more, &emulator);
+            return at < command.size() && command[at] == "/b/t";
+        };
+        check(launched({"nice", "-n", "10", "/b/t", "-v"}) && launched({"nice", "-10", "/b/t"}) && launched({"nice", "--adjustment", "5", "/b/t"}), "nice, its number apart or not");
+        check(launched({"timeout", "-s", "KILL", "-k", "5", "30", "/b/t"}) && launched({"timeout", "--signal=KILL", "30", "/b/t"}) && launched({"timeout", "30", "/b/t"}), "timeout's signal, then its duration");
+        more.clear();
+        check(launched({"env", "-u", "HOME", "-C", "/d", "A=1", "nice", "-n", "3", "/b/t"}) && more == std::vector<std::string>{"A=1"}, "env's names to unset and folder, a launcher after it");
+        check(launched({"stdbuf", "-o", "L", "-eL", "/b/t"}) && launched({"taskset", "-c", "0-3", "/b/t"}) && launched({"setarch", "x86_64", "-R", "/b/t"}) && launched({"rr", "record", "-o", "/tr", "/b/t"}), "stdbuf's, taskset's, setarch's and rr's");
+    }
+    {  // (Catch2's list with no JSON: its last line counts them, whatever a test is called)
+        std::string names;
+        for (const TestCase& t : parse_framework_list("Catch2", "All available test cases:\n  Reads a test case file\n      [io]\n  3 test cases or more\n  plain\n3 test cases\n\n", "unit", "/b", "/b/unit", "/b")) names += t.name + "|";
+        check(names == "Reads a test case file|3 test cases or more|plain|", "Catch2's names with \"test case\" in them");
+        std::string quiet;
+        for (const TestCase& t : parse_framework_list("Catch2", "Matching test cases:\n  One test case\n1 matching test case\n", "unit", "/b", "/b/unit", "/b")) quiet += t.name + "|";
+        check(quiet == "One test case|", "and its line of those that matched");
     }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");

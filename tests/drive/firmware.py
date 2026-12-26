@@ -351,6 +351,18 @@ build_flags =
     return t.path("fw"), real
 
 
+def test_platformio_sections_and_folders(t):
+    # A section's header with a comment after it; a build folder elsewhere,
+    # its programs found there.
+    platformio(t)
+    t.write("pc/platformio.ini", "[platformio] ; all of it\nbuild_dir = %s\n[env:a]\nplatform = raspberrypi\nboard = pico\n[env:b] ; nano\nplatform = espressif32\nboard = esp32-s3-devkitc-1\n" % t.path("elsewhere"))
+    f = t.path("pc")
+    got = run(t, f, "builddump")
+    t.check("both envs", ("Build (a)" in got, "Build (b)" in got), (True, True))
+    got = t.once("workdir:%s;frame;buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.name == 'Upload (a)' then print(x.program) end end" % f)
+    t.check("the program in its build folder", [l for l in got if "firmware.elf" in l], ["blit: %s/a/firmware.elf" % t.path("elsewhere")])
+
+
 def test_platformio(t):
     f, _ = platformio(t)
     t.check(
@@ -430,6 +442,10 @@ def test_micropython(t):
     t.check("the file in front run on the board", run(t, f, "open:%s/sensors.py;buildrun:Run the file on the board;buildwait;builddump:text" % f), "|mpremote run %s/sensors.py|[done in T]" % f.replace(t.dir, "~"))
     t.write("py/main.py", "print('hello')\n")
     t.check("plain Python: not a board's", "MicroPython" in run(t, t.path("py"), "builddump"), False)
+    t.write("ml/main.py", "import machine_learning\nfrom boards import x\nimport boardgame  # import machine\n")
+    t.check("modules whose names only begin so: nor these", "MicroPython" in run(t, t.path("ml"), "builddump"), False)
+    t.write("tw/main.py", "import time, machine\n")
+    t.check("two modules in one import", "MicroPython" in run(t, t.path("tw"), "builddump"), True)
 
 
 class Board:

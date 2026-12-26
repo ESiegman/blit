@@ -483,8 +483,8 @@ through it as written).
 
 A program with GPU code in it is debugged with its vendor's gdb, where
 there is one: HIP's with ROCm's `rocgdb` (on the PATH, in
-`$ROCM_PATH/bin`, `/opt/rocm/bin` or the newest `/opt/rocm-*/bin`), CUDA's
-with `cuda-gdb` (on the PATH, in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
+`$ROCM_PATH/bin`, `/opt/rocm/bin` or the newest `/opt/rocm-*/bin` or
+`/opt/rocm/core-*/bin`), CUDA's with `cuda-gdb` (on the PATH, in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
 `/usr/local/cuda/bin`, `/opt/cuda/bin` or the newest
 `/usr/local/cuda-*/bin`; of CUDA 13.2 or newer). Where it is missing or too
 old, blit says so and debugs the CPU's code. Everything below is the same

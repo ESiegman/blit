@@ -87,6 +87,15 @@ int main() {
     check("pytest's, by its class", which(py, "tests.test_a", "test_x"), "0");
     check("pytest's, a method", which(py, "tests.test_a.TestK", "test_x"), "1");
     check("pytest's, the other file of that name", which(py, "tests.sub.test_a", "test_x"), "2");
+    // (A folder whose path ends as another's: the whole class first, whichever is listed first.)
+    const std::vector<TestCase> ends = {pytest("tests/test_x.py", "test_a"), pytest("a/tests/test_x.py", "test_a")}, turned = {ends[1], ends[0]};
+    check("pytest's, a file whose path another's ends with", which(ends, "a.tests.test_x", "test_a") + which(ends, "tests.test_x", "test_a") + which(turned, "a.tests.test_x", "test_a") + which(turned, "tests.test_x", "test_a"), "1001");
+    check("run from the folder above: the longest that fits", which(ends, "py.a.tests.test_x", "test_a"), "1");
+    std::vector<size_t> order = {0, 1};
+    TestOutcome of_a;
+    of_a.name = "test_a", of_a.classname = "a.tests.test_x";
+    best_first(ends, of_a, &order);
+    check("a run's report: the same", std::to_string(order[0]), "1");
 
     const std::vector<std::string> dirs = {"/w/build", "/w/build-asan", "/w/build/sub"};
     check("--test-dir", command_test_dir("ctest --test-dir build-asan -V", "/w", dirs), "/w/build-asan");

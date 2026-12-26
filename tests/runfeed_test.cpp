@@ -228,6 +228,17 @@ static void test_kinds() {
     check("idf flash", feed_kind("", "go", "idf.py flash"), "flash");
     check("iverilog", feed_kind("", "tb", "iverilog -o tb tb.v"), "sim");
     check("other", feed_kind("", "Run app", "./app"), "run");
+    check("a folder first", feed_kind("", "fw", "cd fw && make"), "build");
+    check("variables first", feed_kind("", "all", "CC=/usr/bin/clang V=1 make -j8"), "build");
+    check("env first", feed_kind("", "all", "env CC=clang ninja"), "build");
+    check("nice first", feed_kind("", "all", "nice -n 10 make"), "build");
+    check("built, then tested", feed_kind("", "all", "make && ctest"), "test");
+    check("latest is no test", feed_kind("", "Fetch latest", "./fetch latest"), "run");
+    check("contest is no test", feed_kind("", "contest", "./contest"), "run");
+    check("a testbench is no benchmark", feed_kind("", "testbench", "vvp tb"), "sim");
+    check("a simple app is no simulation", feed_kind("", "simple", "./simple"), "run");
+    check("a name in one word", feed_kind("", "RunTests", "sh go.sh"), "test");
+    check("a benchmark by its program", feed_kind("", "go", "./build/app_bench"), "bench");
 }
 
 static void test_summary() {
@@ -246,7 +257,7 @@ static void test_summary() {
 static void test_digest() {
     const std::vector<FeedMetric> before = {{"build time: app", 10, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 2, ""}, {"gone", 1, ""}};
     const std::vector<FeedMetric> now = {{"build time: app", 12.5, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 0, ""}, {"bench: fft", 3.5, "ms"}};
-    const std::vector<FeedRun> rb = {run("build", "app", "a", 1, 0, 1), run("test", "unit", "a", 2, 1, 1), run("test", "lint", "a", 3, 0, 1)};
+    const std::vector<FeedRun> rb = {run("build", "app", "a", 1, 0, 1), run("test", "unit", "a", 2, 1, 1), run("test", "lint", "a", 3, 0, 1), run("run", "old", "a", 3, 0, 1)};
     std::vector<FeedRun> rn = {run("build", "app", "b", 4, 0, 1), run("test", "unit", "b", 5, 1, 1), run("test", "unit", "b", 6, 0, 1), run("test", "lint", "b", 7, 2, 1),
                                run("sim", "tb", "b", 8, 0, 1), run("flash", "board", "b", 9, 3, 1)};
     rn.back().stopped = true;
@@ -259,13 +270,13 @@ static void test_digest() {
     }
     check("runs now (stopped left out)", d.runs_now, 5);
     check("failed now", d.failed_now, 2);
-    check("runs before", d.runs_before, 3);
+    check("runs before", d.runs_before, 4);
     check("failed before", d.failed_before, 1);
-    // unit: failed then ok (last run wins) -> changed; lint ok -> failed; tb new; app unchanged.
-    check("changes", static_cast<i64>(d.runs.size()), 3);
+    // unit: failed then ok (last run wins) -> changed; lint ok -> failed; tb new; old gone; app unchanged.
+    check("changes", static_cast<i64>(d.runs.size()), 4);
     std::string names;
     for (const FeedStatusChange& c : d.runs) names += c.name + ",";
-    check("which changed", names, "unit,lint,tb,");
+    check("which changed", names, "unit,lint,old,tb,");
     const std::string md = feed_digest_markdown(d);
     check("title", md.starts_with("# What changed"));
     check("commits short", md.find("`bbbbbbbbbb` against `aaaaaaaaaa`") != std::string::npos);
@@ -276,6 +287,7 @@ static void test_digest() {
     check("same counted", md.find("1 number is the same at both.") != std::string::npos);
     check("run row", md.find("| test: lint | ok | failed (2) |") != std::string::npos);
     check("new run row", md.find("| sim: tb | not run | ok |") != std::string::npos);
+    check("gone run row", md.find("| run: old | ok | not run |") != std::string::npos);
     check("runs line", md.find("- Runs at `bbbbbbbbbb`: 5 runs (2 failed)") != std::string::npos);
     // (Nothing before: only its own.)
     const std::string alone = feed_digest_markdown(feed_digest("cc", {}, {}, "", {}, {}));

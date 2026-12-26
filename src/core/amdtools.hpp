@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blit {
 
@@ -28,5 +29,12 @@ std::string amd_newest_make(std::initializer_list<std::string_view> tools, std::
 // 2025.1.1 (<0, 0, >0); whether a name is a version at all.
 int amd_version_compare(std::string_view a, std::string_view b);
 bool amd_version(std::string_view name);
+
+// ROCm's installs with a version in their folder's name: /opt/rocm-6.10.0,
+// and from ROCm 10 /opt/rocm/core-10.1. The newest of those given by that
+// version ("" of none), and the sh command that prints the newest that has
+// `leaf` in it ("/bin/rocgdb").
+std::string rocm_newest(const std::vector<std::string>& dirs);
+std::string rocm_newest_command(std::string_view leaf);
 
 }  // namespace blit

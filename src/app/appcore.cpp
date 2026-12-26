@@ -444,6 +444,7 @@ struct App::Lent final : AppCore {
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
+    std::string build_program_seen() override { return app.build_program_seen(); }
     void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
         app.dbg().debug_take_once(program, args, cwd, {});
         app.debug().start();

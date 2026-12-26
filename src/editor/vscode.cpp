@@ -1,6 +1,7 @@
 #include "vscode.hpp"
 
 #include <cstdlib>
+#include <map>
 #include <optional>
 
 #include "fsio.hpp"
@@ -9,6 +10,7 @@
 #include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "sdkfind.hpp"
 #include "windowshost.hpp"
 
 namespace blit {
@@ -29,8 +31,34 @@ const char* os_of(const std::string& root) {
 }
 
 struct Vars {
-    std::string root, base, home;
-    std::string* missing;  // (a variable blit has no answer for: said on the task's row)
+    std::string root, base;
+    std::string away;      // (the folder, on another machine: its home and its variables are that machine's, asked for once, when used)
+    std::string* missing = nullptr;  // (a variable blit has no answer for: said on the task's row)
+    mutable std::map<std::string, std::optional<std::string>> asked = {};
+
+    void none(std::string_view name, const std::string& why) const {
+        if (missing && missing->empty()) *missing = "it uses ${" + std::string(name) + "}, " + why;
+    }
+    // ${userHome} and ${env:NAME}; none: the machine did not say.
+    std::optional<std::string> machine_says(const std::string& name) const {
+        if (away.empty()) {
+            if (name == "userHome") return home_dir();
+            const char* const v = std::getenv(name.c_str() + 4);
+            return v ? v : "";
+        }
+        const auto [it, first] = asked.try_emplace(name);
+        if (!first) return it->second;
+        if (name == "userHome") {
+            if (std::string home = sdk::machine_of(away).home; !home.empty()) it->second = std::move(home);
+            return it->second;
+        }
+        const std::string var = name.substr(4);
+        const bool plain = !var.empty() && !(var[0] >= '0' && var[0] <= '9') &&
+                           var.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+        std::string out;
+        if (plain && fs_run(away, "printf %s \"${" + var + "-}\"", &out)) it->second = std::move(out);
+        return it->second;
+    }
     std::string expand(std::string_view s) const {
         std::string out;
         for (size_t i = 0; i < s.size(); ++i) {
@@ -46,16 +74,15 @@ struct Vars {
             const std::string_view name = s.substr(i + 2, end - i - 2);
             if (name == "workspaceFolder" || name == "workspaceRoot" || name == "cwd") out += root;
             else if (name == "workspaceFolderBasename") out += base;
-            else if (name == "userHome") out += home;
             else if (name == "pathSeparator" || name == "/") out += "/";
-            else if (name.starts_with("env:")) {
-                const std::string n(name.substr(4));
-                if (const char* v = std::getenv(n.c_str())) out += v;
+            else if (name == "userHome" || name.starts_with("env:")) {
+                if (const std::optional<std::string> said = machine_says(std::string(name))) out += *said;
+                else none(name, "which the folder's machine did not say"), out += s.substr(i, end - i + 1);
             } else if (name == "file" || name == "fileDirname" || name == "fileBasename" || name == "fileBasenameNoExtension" || name == "lineNumber" ||
                        name == "selectedText") {
                 out += "${" + std::string(name == "lineNumber" ? "line" : name == "selectedText" ? "selection" : name) + "}";  // (the Build tab's own, at run time)
             } else {
-                if (missing && missing->empty()) *missing = "it uses ${" + std::string(name) + "}, which blit has no answer for";
+                none(name, "which blit has no answer for");
                 out += s.substr(i, end - i + 1);
             }
             i = end;
@@ -142,7 +169,7 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
     Vars v;
     v.root = remote ? there : root;
     v.base = v.root.substr(v.root.rfind('/') + 1);
-    if (!remote) v.home = home_dir();
+    if (remote) v.away = root;
 
     // tasks.json: each a task under "VS Code".
     if (const std::string text = read_text(root + "/.vscode/tasks.json"); !text.empty()) {
@@ -214,8 +241,21 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
             const std::string type(field(c, "type").str());
             std::string program = v.expand(field(c, "program").str());
             if (program.empty()) program = v.expand(field(c, "executable").str());  // (cortex-debug's)
-            if (t.name.empty() || program.empty()) continue;
-            t.program = remote && !program.starts_with("ssh://") ? remote_prefix(host) + whole(v.root, program) : whole(root, program);
+            // (A Python module: python -m's, from the folder, as run.json has it.)
+            const bool python = type == "python" || type == "debugpy";
+            const std::string module = python && program.empty() ? v.expand(field(c, "module").str()) : std::string();
+            if (!module.empty()) program = "-m " + module;
+            if (t.name.empty()) continue;
+            if (program.empty()) {  // (listed all the same, its row saying why it does not run)
+                const bool attach = field(c, "request").str() == "attach";
+                v.missing = nullptr;
+                t.missing = !attach  ? "it names no \"program\"" + std::string(python ? " or \"module\"" : "") + " to run"
+                            : python ? "it attaches to a program it does not name: \"Attach to debugpy listening\xE2\x80\xA6\" and \"Attach debugpy to a Python process\xE2\x80\xA6\" do that"
+                                     : "it attaches to a program it does not name: give it a \"program\", or use \"Attach the debugger to a process\xE2\x80\xA6\"";
+                out.push_back(std::move(t));
+                continue;
+            }
+            t.program = !module.empty() ? program : remote && !program.starts_with("ssh://") ? remote_prefix(host) + whole(v.root, program) : whole(root, program);
             t.args = args_of(field(c, "args"), v);
             if (const std::string cwd = v.expand(field(c, "cwd").str()); !cwd.empty() && cwd != v.root)
                 t.cwd = cwd.starts_with(v.root + "/") ? cwd.substr(v.root.size() + 1) : cwd;
@@ -251,17 +291,32 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                     const std::string_view cmd = s["text"].str();
                     if (!cmd.empty() && !cmd.starts_with("-enable-pretty-printing")) t.debug.after.emplace_back(v.expand(cmd));
                 }
-                if (const json::Value svd = field(c, "svdFile"); svd.is_string()) t.board.svd = whole(root, v.expand(svd.str()));
+                if (const json::Value svd = field(c, "svdFile"); svd.is_string()) t.board.svd = path_in(root, v.expand(svd.str()));
             } else if (type == "lldb" || type == "lldb-dap") {
                 t.debug.adapter = "lldb-dap";
-            } else if (type == "python" || type == "debugpy") {
+            } else if (python) {
                 t.debug.adapter = "debugpy";
             } else if (t.missing.empty()) {
                 t.missing = "its type, " + type + ", is not one blit debugs";
             }
+            // (The process to attach to, by its number: "pid" to gdb and lldb-dap,
+            // "processId" to debugpy; or where a debugpy listens.)
+            if (t.debug.request == "attach" && arguments.empty()) {
+                const json::Value process = field(c, type == "lldb" || type == "lldb-dap" ? "pid" : "processId");
+                const std::optional<std::string> word = json::word_of(process.exists() ? process : field(c, "pid"));
+                const std::string id = word ? v.expand(*word) : std::string();
+                const json::Value at = field(c, "connect");
+                if (!id.empty() && id.find_first_not_of("0123456789") == std::string::npos && id.size() < 10) {
+                    arguments = std::string(python ? "{\"processId\":" : "{\"pid\":") + id + "}";
+                } else if (python && at["port"].number() > 0) {
+                    arguments = "{\"connect\":{\"host\":" + json::quoted(at["host"].str().empty() ? "localhost" : v.expand(at["host"].str())) + ",\"port\":" + std::to_string(static_cast<int>(at["port"].number())) + "}}";
+                } else if (t.missing.empty()) {
+                    t.missing = "it attaches, and says no process (\"processId\") nor server to attach to";
+                }
+            }
             t.debug.arguments = arguments;
             if (t.debug.request != "attach") t.debug.request = "launch";
-            t.cmd = sh_word(remote ? whole(v.root, program) : t.program) + (t.args.empty() ? "" : " " + t.args);
+            t.cmd = (!module.empty() ? "python3 -m " + sh_word(module) : sh_word(remote ? whole(v.root, program) : t.program)) + (t.args.empty() ? "" : " " + t.args);
             if (!t.env.empty()) {
                 std::string line = "env";
                 for (const std::string& e : t.env) line += " " + sh_word(e);

@@ -138,8 +138,8 @@ void VariantFeature::bench_keep() {
     status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
         if (typed.empty()) return;
         const std::string* root = workspace_.open_folder();
-        const std::string full = typed[0] == '/' || !root ? typed : *root + "/" + typed;
-        if (fs_kind(full) != 1) return status_.notify("No such file: " + full, 1);
+        const std::string full = typed_path(root ? *root : std::string(), typed);
+        if (!is_remote(full) && fs_kind(full) != 1) return status_.notify("No such file: " + full, 1);
         bench_keep_all({{full, {}, false}}, {}, {});
     });
 }
@@ -271,7 +271,7 @@ void VariantFeature::bench_compare_pick() {
             status_.ask("Benchmark results (a file)", {}, [this, then](const std::string& typed) {
                 if (typed.empty()) return;
                 const std::string* r = workspace_.open_folder();
-                then(typed[0] == '/' || !r ? typed : *r + "/" + typed);
+                then(typed_path(r ? *r : std::string(), typed));
             });
         });
     };

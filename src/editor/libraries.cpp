@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "missing.hpp"
@@ -152,10 +153,11 @@ std::string rocm_root(const std::string& where) {
         if (fs_run(where, "printf %s \"$ROCM_PATH\"", &out, 5000) && !out.empty() && is_rocm(trim(out))) return trim(out);
     }
     if (is_rocm("/opt/rocm")) return "/opt/rocm";
-    std::string best;
-    for (const FsEntry& e : fs_list(at("/opt")))
-        if (e.dir && e.name.starts_with("rocm-") && e.name > best && is_rocm("/opt/" + e.name)) best = e.name;
-    return best.empty() ? std::string() : "/opt/" + best;
+    std::vector<std::string> found;
+    for (const auto& [dir, head] : {std::pair<std::string, std::string_view>{"/opt", "rocm-"}, {"/opt/rocm", "core-"}})
+        for (const FsEntry& e : fs_list(at(dir)))
+            if (e.dir && e.name.starts_with(head) && is_rocm(dir + "/" + e.name)) found.push_back(dir + "/" + e.name);
+    return rocm_newest(found);
 }
 
 std::vector<VcpkgPort> rocm_packages(const std::string& root) {

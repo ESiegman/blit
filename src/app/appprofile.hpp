@@ -157,7 +157,7 @@ private:
     void prof_open(std::shared_ptr<Profile> p);
     std::string prof_kept_folder() const;
     void prof_list_kept();
-    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
+    std::string prof_program(bool drawn = false);  // what Record runs: the one chosen, else the program the folder's build made
     std::string prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder);
     void prof_open_kept(const std::string& path);
     void prof_thread(struct ProfView& v, int i);
