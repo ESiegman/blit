@@ -37,6 +37,7 @@ std::string clock_text(u64 ns, bool date);
 
 class Term;
 class StreamPlot;  // (streamplot.hpp)
+class VimRegex;    // (regex.hpp)
 class FrameDecoder;  // (embcheck.hpp)
 struct FrameRow;
 
@@ -98,10 +99,21 @@ public:
     bool hex();
     void set_hex(bool on);
     // Everything that comes written to a file as well, from now: each line
-    // after its date and time; false (why) when it cannot be written.
-    bool log_to(const std::string& path, std::string* why);
+    // after its date and time, or (raw) the device's own bytes and nothing
+    // else, for a binary protocol; false (why) when it cannot be written.
+    bool log_to(const std::string& path, std::string* why, bool raw = false);
     void log_stop();
     std::string log_path();
+    // Patterns watched for: a line of the device's that one matches is lit in
+    // that one's colour (those kept too), and said as it comes: at once, then
+    // at most once in kWatchQuiet, with how many came meanwhile. False (why)
+    // for a pattern that is none, is there already, or is one too many.
+    static constexpr size_t kWatchMost = 6;
+    static constexpr u64 kWatchQuiet = 5'000'000'000;  // ns
+    bool watch(const std::string& pattern, std::string* why);
+    void watch_stop(const std::string& pattern);
+    std::vector<std::string> watched();
+    std::vector<std::string> take_matches();  // the lines to say, taken once
     // What the reader has to say (a line that could not be set, a reset
     // done), each with its level for notify; taken once.
     std::vector<std::pair<std::string, int>> take_news();
@@ -195,6 +207,12 @@ protected:
     u64 taken_total() const { return base_ + bytes_.size(); }  // (all that has come since the tab opened: the benchmarks')
     size_t gap_count() const;
     const std::string& log_file() const { return log_path_; }
+    bool log_is_raw() const { return log_raw_; }
+    std::string watch_sum() const;  // " watches ERROR(2)", or ""
+    // A stream whose text is not what came from the device (decoded here):
+    // it gives the raw log what did itself, as it comes.
+    bool raw_apart_ = false;
+    void log_raw(const char* p, size_t n);
     bool stamps_on() const { return stamps_; }
     bool hex_on() const { return hex_; }
     SerialReturn ret_now() const { return ret_; }
@@ -207,6 +225,8 @@ private:
     void keep(const char* p, size_t n, u64 ns);
     void trim();
     void render(const char* p, size_t n, u64 ns);
+    void draw(const char* p, size_t n, u64 ns);
+    void watch_line(u64 ns);  // (a line ended: matched, lit, and said if it is new)
     void render_text(const char* p, size_t n, u64 ns);
     void render_hex(const char* p, size_t n, u64 ns);
     void hex_end_row();
@@ -262,6 +282,22 @@ private:
     FILE* log_ = nullptr;
     std::string log_path_;
     bool log_line_start_ = true;
+    bool log_raw_ = false;
+
+    struct Watch {
+        std::string pattern;
+        std::shared_ptr<const VimRegex> re;
+        u32 mark = 1;            // (its colour: TermCell::mark)
+        u64 lines = 0;           // (matched since it was asked for)
+        u64 said = 0, more = 0;  // when it was last said, and the lines since that were not
+    };
+    std::vector<Watch> watches_;
+    std::string watch_line_;      // what has come of the line being drawn (its first kWatchLine)
+    static constexpr size_t kWatchLine = 16u << 10;
+    bool watch_begins_ = true;    // (the next line drawn is its first)
+    u64 watch_row_ = 0;           // the Term's line it starts on
+    bool watch_new_ = false;      // (what is drawn has just come: it is said)
+    std::vector<std::string> matches_;
 
     // The recogniser, and the line it is to be told once it ends: the
     // reader's, under their own mutex (set from the main thread), never

@@ -369,6 +369,7 @@ public:
     bool table(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop = {});
     void table_close(const std::string& body);  // (its number: not waited for)
     bool reads_tables() const { return agent_level() >= 9; }
+    bool groups_tables() const { return agent_level() >= 18; }  // (and sorts them by several columns)
     static u64 table_fetch_most();  // a CSV or TSV is fetched whole up to this many bytes; a larger one is read there
     bool table_is_large(const std::string& path);  // whether the file there is larger than that (asked: it waits)
     // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.

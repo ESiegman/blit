@@ -846,6 +846,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
     cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");
     cmd("nf", "table's rows as CSV\xE2\x80\xA6", "Save the rows shown as CSV\xE2\x80\xA6");
+    cmd("nF", "group table by column", "Group the table's rows by this column");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
@@ -1305,6 +1306,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hit", "times on / off", "Show or hide the serial port's times");
     cmd("hix", "hex / text", "Show the serial port's bytes as hex, or as text");
     cmd("hil", "log to file\xE2\x80\xA6", "Log the serial port to a file\xE2\x80\xA6");
+    cmd("hiB", "log raw bytes\xE2\x80\xA6", "Log the serial port's raw bytes to a file\xE2\x80\xA6");
+    cmd("hiw", "watch for\xE2\x80\xA6", "Watch the serial port for a pattern\xE2\x80\xA6");
+    cmd("hiW", "stop watching for", "Stop watching the serial port for a pattern");
     cmd("hiL", "stop logging", "Stop logging the serial port");
     cmd("his", "send the lines", "Send the lines to the serial port");
     cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");

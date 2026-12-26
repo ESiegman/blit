@@ -66,6 +66,7 @@ public:
         // an array shown as a picture (P): the .npy at `full`, in the inspector.
         virtual std::function<std::string()> python_for(const std::string& full) = 0;
         virtual void open_picture(const std::string& full) = 0;
+        virtual void open_rows(const std::string& title, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make) = 0;  // rows made on its reader's thread, in a table tab of their own
         virtual void query_buffer(const std::string& db) = 0;  // Q in a database's tab: its query buffer (appsql.cpp)
     };
 
@@ -104,6 +105,9 @@ public:
     // "Save the rows shown as CSV…" (W): sorted, filtered and without the
     // columns hidden, as they are on show, to a file asked for.
     void save_shown(TableView& v);
+    // "Group the rows by this column" (gb): the rows shown counted by the
+    // cursor's column (a block's columns), in a table of its own.
+    void group(TableView& v);
     static bool has_arrays(const TableView& v);  // (a file of arrays' tab: arraystore.hpp)
     bool array_details(TableView& v);             // its array's page (c): chunks, compression, what reading costs; false: none here
     // What the workers have done: a file read, rows sorted, filtered, found, counted.

@@ -422,8 +422,7 @@ struct TableView {
     std::vector<u32> order;  // the source's rows shown, in order (all: every row, in the file's)
     bool all = true;
     std::vector<TableFilter> filters;
-    i64 sort_col = -1;
-    bool sort_asc = true;
+    TableSort sort;
 
     u64 row = 0;  // the cursor: a row of those shown, and a column
     u32 col = 0;
@@ -1048,7 +1047,7 @@ struct TableTabs::Impl {
         v.order.clear();
         v.all = true;
         v.filters.clear();
-        v.sort_col = -1;
+        v.sort.clear();
         v.stats.reset();
         v.info = v.visual = false;
         v.row = row, v.col = 0, v.top = 0, v.left = 0;
@@ -1249,24 +1248,81 @@ struct TableTabs::Impl {
         say(v, "Not an array: nothing to show as a picture");
     }
 
+    // Sorted by a column: up, then down, then not. `more`: after the
+    // columns it is sorted by already, in its place among them; else by it alone.
+    void sort_by(TableView& v, u32 col, bool more) {
+        if (!v.src) return;
+        const auto at = std::ranges::find(v.sort, col, &TableSortKey::col);
+        if (more && at == v.sort.end() && !v.sort.empty() && !v.src->sorts_by_several())
+            return say(v, "blit's agent there is too old to sort by more than one column", true);
+        if (!more && (v.sort.size() != 1 || at == v.sort.end())) v.sort.assign(1, {col, true});
+        else if (at == v.sort.end()) v.sort.push_back({col, true});
+        else if (at->asc) at->asc = false;
+        else v.sort.erase(at);
+        for (const TableSortKey& k : v.sort)  // (a name that just fitted beside its mark: beside an arrow with its place too)
+            if (TableColumn& c = v.cols[k.col]; v.sort.size() > 1 && c.width == width_of(c.name) + 2) ++c.width;
+        reorder(v);
+    }
+
+    // How it is sorted by a column, for its header: an arrow, and its place
+    // among several ("": not by it).
+    static std::string sort_mark(const TableView& v, u32 col) {
+        const auto at = std::ranges::find(v.sort, col, &TableSortKey::col);
+        if (at == v.sort.end()) return {};
+        return (at->asc ? "\xE2\x86\x91" : "\xE2\x86\x93") + (v.sort.size() > 1 ? std::to_string(at - v.sort.begin() + 1) : std::string());
+    }
+
+    // The rows shown grouped by the cursor's column (or a block's), each value
+    // with how many rows have it and the sums of the columns of numbers on
+    // show, in a table of its own, worked out on its reader's thread.
+    void group(TableView& v) {
+        if (!v.src || v.cols.empty()) return say(v, "There is no table to group", true);
+        std::vector<u32> by, sum;
+        const u32 c0 = v.visual ? std::min(v.col, v.vcol) : v.col, c1 = v.visual ? std::max(v.col, v.vcol) : v.col;
+        for (u32 c = 0; c < v.cols.size(); ++c) {
+            if (c < v.hidden.size() && v.hidden[c]) continue;
+            if (c >= c0 && c <= c1) by.push_back(c);
+            else if (v.cols[c].type != ColType::kText) sum.push_back(c);
+        }
+        v.visual = false;
+        if (!by.empty()) once_ordered(v, [this, &v, by, sum] { group_by(v, by, sum); });
+    }
+
+    void group_by(TableView& v, const std::vector<u32>& by, const std::vector<u32>& sum) {
+        std::string names;
+        for (const u32 c : by) names += (names.empty() ? "" : ", ") + v.cols[c].name;
+        host.open_rows(names + " in " + (v.table.empty() ? v.name : v.table), [held = v.src, all = v.all, order = v.all ? std::vector<u32>() : v.order, by, sum](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+            std::string csv;
+            if (held->orders_itself()) {
+                if (!held->group_there(by, sum, &csv, why, stop)) return nullptr;
+            } else {
+                const std::shared_ptr<TableSource> src = every_cell(held, stop);
+                TableGroups g;
+                if (!table_group(*src, order, all, by, sum, &g, why, stop)) return nullptr;
+                if (*why = cells_trouble(src); !why->empty()) return nullptr;
+                csv = table_groups_csv(std::move(g));
+            }
+            return CsvSource::from_bytes(std::move(csv), "groups.csv", stop, {}, why, ',');
+        });
+    }
+
     // The rows shown made again: filtered, then sorted (the cursor kept on its row).
     void reorder(TableView& v) {
         if (!v.src) return;
         if (v.src->orders_itself()) {  // (another machine's, filtered and sorted there: its rows are those shown)
             std::shared_ptr<TableSource> src = v.src;
             const std::vector<TableFilter> filters = v.filters;
-            const i64 col = v.sort_col;
-            const bool asc = v.sort_asc;
+            const TableSort sort = v.sort;
             const i64 keep = v.shown() ? static_cast<i64>(src->number(std::min(v.row, v.shown() - 1))) : -1;
-            job(v, filters.empty() ? "sorting" : "filtering", [src, filters, col, asc, keep](std::stop_token stop, TableDone& d) {
+            job(v, filters.empty() ? "sorting" : "filtering", [src, filters, sort, keep](std::stop_token stop, TableDone& d) {
                 d.kind = TableDone::kOrder;
                 d.all = true;
-                if (!src->reorder(filters, col, asc, keep, &d.keep, &d.why, stop)) d.keep = -1;
+                if (!src->reorder(filters, sort, keep, &d.keep, &d.why, stop)) d.keep = -1;
             });
             v.ordering = true;
             return;
         }
-        if (v.filters.empty() && v.sort_col < 0) {
+        if (v.filters.empty() && v.sort.empty()) {
             if (!v.all && v.row < v.order.size()) v.row = v.order[v.row];
             v.all = true;
             v.order.clear();
@@ -1275,15 +1331,14 @@ struct TableTabs::Impl {
             return;
         }
         if (v.src->rows() > kPartOrderMost && part_source(v.src.get())) {
-            v.filters.clear(), v.sort_col = -1;
+            v.filters.clear(), v.sort.clear();
             return say(v, "Too many rows to sort or filter (" + commas(v.src->rows()) + "; at most " + commas(kPartOrderMost) + ")", true);
         }
         const std::shared_ptr<TableSource> held = v.src;
         const std::vector<TableFilter> filters = v.filters;
-        const i64 col = v.sort_col;
-        const bool asc = v.sort_asc;
+        const TableSort sort = v.sort;
         const i64 keep = v.shown() ? static_cast<i64>(v.source_row(std::min(v.row, v.shown() - 1))) : -1;
-        job(v, filters.empty() ? "sorting" : "filtering", [held, filters, col, asc, keep](std::stop_token stop, TableDone& d) {
+        job(v, filters.empty() ? "sorting" : "filtering", [held, filters, sort, keep](std::stop_token stop, TableDone& d) {
             const std::shared_ptr<TableSource> src = every_cell(held, stop);
             d.kind = TableDone::kOrder;
             if (filters.empty()) {
@@ -1292,7 +1347,7 @@ struct TableTabs::Impl {
             } else {
                 d.order = table_filter(*src, filters, stop);
             }
-            if (col >= 0 && !stop.stop_requested()) table_sort(*src, d.order, static_cast<u32>(col), asc, stop);
+            table_sort(*src, d.order, sort, stop);
             d.all = false;
             if (keep >= 0)
                 for (size_t i = 0; i < d.order.size(); ++i)
@@ -1687,6 +1742,11 @@ void TableTabs::database_changed(TableView& v) {
         else d.src = db->query("SELECT * FROM " + SqlDb::quoted(table), kSqlRowsMost, stop, table, &d.cut, &d.why);
     });
 }
+void TableTabs::group(TableView& v) {
+    impl_->group(v);
+    impl_->host.redraw();
+}
+
 void TableTabs::save_shown(TableView& v) {
     impl_->save_shown(v);
     impl_->host.redraw();
@@ -2044,7 +2104,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 m.say(v, d.why.empty() ? d.text : d.why, !d.why.empty());
                 m.host.saved(d.why.empty() ? d.text : d.why, d.why.empty() ? d.table : std::string());
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
-                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), v.stats.reset(), ++v.rows_gen;
+                if (d.reset) v.all = true, v.order.clear(), v.sort.clear(), v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
             }
             if (after) after();
@@ -2181,10 +2241,11 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 const u32 c = v.col_of[k];
                 const auto [cx, wd] = v.col_at[k];
                 std::string label = v.cols[c].name;
-                const std::string mark = v.sort_col == c ? (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93") : std::string(" ") + type_mark(v.cols[c].type);
+                const std::string sorted = Impl::sort_mark(v, c);
+                const std::string mark = " " + (sorted.empty() ? std::string(type_mark(v.cols[c].type)) : sorted);
                 const u32 room = wd > width_of(mark) ? wd - width_of(mark) : 0;
                 const u32 e = put(0, cx, fit(label, room), 0, Font::kBold);
-                put(0, e, mark, v.sort_col == c ? kInkAccent : kInkMuted);
+                put(0, e, mark, sorted.empty() ? kInkMuted : kInkAccent);
             }
             // The rows.
             std::vector<std::string> cells;
@@ -2277,7 +2338,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                                 (v.pages > 1 ? "slice " + std::to_string(v.page + 1) + " of " + commas(v.pages) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
             if (v.src->total() != rows_n) where += " (" + commas(v.src->total()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
-            if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
+            for (size_t i = 0; i < v.sort.size(); ++i) where += (i ? ", " : " \xC2\xB7 sorted by ") + v.cols[v.sort[i].col].name + (v.sort[i].asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
             for (const TableFilter& f : v.filters) where += " \xC2\xB7 " + v.cols[f.col].name + " " + f.text;
             const std::string lost = v.src->lost();
             if (!lost.empty()) where = lost;
@@ -2471,9 +2532,13 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
                                                      SDLK_I, SDLK_D, SDLK_COMMA, SDLK_PERIOD, SDLK_MINUS, SDLK_EQUALS, SDLK_Y, SDLK_P, SDLK_RETURN, SDLK_KP_ENTER};
         if (std::ranges::find(kOfColumns, k.key) != std::end(kOfColumns) || (shift && (k.key == SDLK_4 || k.key == SDLK_6))) return m.say(v, "The table has no columns"), done();
     }
-    // The second key of g's: gg, g/, gy, gd.
+    // The second key of g's: gg, g/, gy, gd, gb.
     if (v.g) {
         v.g = false;
+        if (k.key == SDLK_B && !shift) {
+            m.group(v);
+            return done();
+        }
         if (k.key == SDLK_D && !shift) {
             const std::string c = n ? m.cell(v, v.row, v.col) : std::string();
             if (c.empty() || !m.host.source_of(v.doc, c)) return m.say(v, "Nothing to go to from this cell", true), done();
@@ -2554,11 +2619,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             m.find(v, !shift);
             return done();
         case SDLK_S:
-            if (shift) return done();
-            if (v.sort_col != v.col) v.sort_col = v.col, v.sort_asc = true;
-            else if (v.sort_asc) v.sort_asc = false;
-            else v.sort_col = -1;
-            m.reorder(v);
+            m.sort_by(v, v.col, shift);
             return done();
         case SDLK_F:
             if (shift) {
@@ -2727,12 +2788,9 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
         const auto [cx, wd] = v.col_at[k];
         if (static_cast<u32>(gx) < cx || static_cast<u32>(gx) >= cx + wd + kGap) continue;
         const u32 c = v.col_of[k];
-        if (gy == 0) {  // the header: sorted by it (then the other way, then not)
-            if (v.sort_col != c) v.sort_col = c, v.sort_asc = true;
-            else if (v.sort_asc) v.sort_asc = false;
-            else v.sort_col = -1;
+        if (gy == 0) {  // the header: sorted by it (then the other way, then not); with Shift, after what it is sorted by
             v.col = c;
-            m.reorder(v);
+            m.sort_by(v, c, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
         } else if (static_cast<u32>(gy) <= v.data_rows() && v.top + static_cast<u64>(gy) - 1 < v.shown()) {
             v.col = c;
             v.row = v.top + static_cast<u64>(gy) - 1;
@@ -2769,7 +2827,7 @@ std::string TableTabs::dump(const TableView& v) const {
     if (array_on_show(v.src.get())) out += " " + Impl::member_place(v);
     else if (const std::string k = v.src->kind(); !k.empty()) out += " " + k;
     out += " | cursor " + std::to_string(v.row + 1) + "," + std::to_string(v.col + 1);
-    if (v.sort_col >= 0) out += " | sorted " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " up" : " down");
+    for (size_t i = 0; i < v.sort.size(); ++i) out += (i ? ", " : " | sorted ") + v.cols[v.sort[i].col].name + (v.sort[i].asc ? " up" : " down");
     for (const TableFilter& f : v.filters) out += " | filter " + v.cols[f.col].name + " " + f.text;
     out += " | cols";
     for (const u32 c : v.col_of) out += " " + v.cols[c].name + type_mark(v.cols[c].type);

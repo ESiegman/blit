@@ -1,6 +1,7 @@
 // A table's rows (src/agentcore/table.hpp): filtered and sorted by numbers a
 // double cannot hold, by a plain word, past NaN and the infinities, and a
-// column's figures over them, as they cross to blit from its agent.
+// column's figures over them, as they cross to blit from its agent; sorted by
+// several columns, and grouped by the values of some.
 #include <cstdio>
 #include <string>
 
@@ -35,12 +36,54 @@ static std::string passing(const std::string& csv, const char* typed) {
     return rows_said(table_filter(*table(csv), {f}, {}));
 }
 
-static std::string sorted(const std::string& csv, bool up) {
+static std::string sorted(const std::string& csv, const TableSort& keys) {
     const auto t = table(csv);
     std::vector<u32> rows;
     for (u32 r = 0; r < t->rows(); ++r) rows.push_back(r);
-    table_sort(*t, rows, 0, up, {});
+    table_sort(*t, rows, keys, {});
     return rows_said(rows);
+}
+static std::string sorted(const std::string& csv, bool up) { return sorted(csv, TableSort{{0, up}}); }
+
+// The rows (all, or some) grouped, as the table of groups has them.
+static std::string grouped(const std::string& csv, const std::vector<u32>& by, const std::vector<u32>& sum, const std::vector<u32>* some = nullptr) {
+    TableGroups g;
+    std::string why;
+    if (!table_group(*table(csv), some ? *some : std::vector<u32>(), !some, by, sum, &g, &why, {})) return "error: " + why;
+    return table_groups_csv(std::move(g));
+}
+
+static void several_columns() {
+    const std::string csv = "city,n,s\nRome,2,a\nOslo,10,b\nRome,1,c\nOslo,,d\nRome,2,e\nOslo,9,f\n";
+    check("by one column: the others as they were", sorted(csv, {{0, true}}), "1 3 5 0 2 4");
+    check("then by a second, empty last", sorted(csv, {{0, true}, {1, true}}), "5 1 3 2 0 4");
+    check("the second the other way, empty still last", sorted(csv, {{0, true}, {1, false}}), "1 5 3 0 4 2");
+    check("three", sorted(csv, {{0, false}, {1, false}, {2, false}}), "4 0 2 1 5 3");
+    check("the order they are given in counts", sorted(csv, {{1, true}, {0, true}}), "2 0 4 5 1 3");
+    check("by none: as they are", sorted(csv, TableSort{}), "0 1 2 3 4 5");
+}
+
+static void groups() {
+    const std::string csv = "city,kind,n,x\nRome,a,2,0.5\nOslo,a,10,\n Rome ,b,1,0.25\n,a,4,1\nRome,a,,nan\nBari,b,7,\n";
+    check("counted, most rows first, then by value, empty last; summed", grouped(csv, {0}, {2, 3}), "city,rows,sum of n,sum of x\nRome,3,3,0.75\nBari,1,7,\nOslo,1,10,\n,1,4,1\n");
+    check("by two columns", grouped(csv, {0, 1}, {2}), "city,kind,rows,sum of n\nRome,a,2,2\nBari,b,1,7\nOslo,a,1,10\nRome,b,1,1\n,a,1,4\n");
+    const std::vector<u32> some = {0, 1, 5};
+    check("of the rows shown alone", grouped(csv, {1}, {2}, &some), "kind,rows,sum of n\na,2,12\nb,1,7\n");
+    const std::vector<u32> none;
+    check("of none", grouped(csv, {1}, {2}, &none), "kind,rows,sum of n\n");
+    check("two columns' values, never run together", grouped("a,b\n1,11\n11,1\n", {0, 1}, {}), "a,b,rows\n1,11,1\n11,1,1\n");
+    check("numbers in their order", grouped("n\n10\n9\n100\n", {0}, {}), "n,rows\n9,1\n10,1\n100,1\n");
+    check("a sum past what a double holds", grouped("k,n\na,9007199254740993\na,2\n", {0}, {1}), "k,rows,sum of n\na,2,9007199254740995\n");
+    check("one past 64 bits: about", grouped("k,n\na,9223372036854775807\na,9223372036854775807\n", {0}, {1}), "k,rows,sum of n\na,2,1.84467440737096e+19\n");
+    check("names and values quoted as CSV has them", grouped("\"a,b\"\n\"x \"\"y\"\"\"\n", {0}, {}), "\"a,b\",rows\n\"x \"\"y\"\"\",1\n");
+    std::string many = "n\n";
+    for (size_t i = 0; i <= kTableGroupsMost; ++i) many += std::to_string(i) + "\n";
+    check("more values than a table of them is for", grouped(many, {0}, {}), "error: " + table_groups_too_many());
+    std::stop_source stop;
+    stop.request_stop();
+    TableGroups g;
+    std::string why;
+    check("stopped", table_group(*table(many), {}, true, {0}, {}, &g, &why, stop.get_token()) ? "made" : "not made", "not made");
 }
 
 int main() {
@@ -110,6 +153,9 @@ int main() {
     const auto told = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why, ','), found = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why);
     check("told a comma", std::to_string(told->columns().size()) + " " + told->columns()[0].name + " " + told->cell(0, 0), "2 Sales | draft | 2 a;b;c");
     check("not told: found", std::string(1, found->separator()), "|");
+
+    several_columns();
+    groups();
 
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("table rows: ok\n");

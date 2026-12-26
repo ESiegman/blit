@@ -643,7 +643,14 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
         const int64_t col = r.i64();
         const bool asc = r.u8() != 0;
         const int64_t keep = r.i64();
-        if (filters.empty() && col < 0) {
+        blit::TableSort sort;
+        if (col >= 0) sort.push_back({static_cast<uint32_t>(col), asc});
+        if (r.ok && r.n > 0)  // (a blit from before it says one column)
+            for (uint32_t n = r.u32(); n > 0 && r.ok; --n) {
+                const uint32_t then = r.u32();
+                sort.push_back({then, r.u8() != 0});
+            }
+        if (filters.empty() && sort.empty()) {
             t->all = true;
             t->order.clear();
         } else {
@@ -654,7 +661,7 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
             } else {
                 order = blit::table_filter(src, filters, stop);
             }
-            if (col >= 0) blit::table_sort(src, order, static_cast<uint32_t>(col), asc, stop);
+            blit::table_sort(src, order, sort, stop);
             if (stop.stop_requested()) return;  // (the rows as they were)
             t->order = std::move(order);
             t->all = false;
@@ -681,6 +688,14 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
     } else if (what == kTableStats) {
         const uint32_t col = r.u32();
         out.str(blit::table_stats_encode(blit::table_stats(src, t->order, t->all, col, stop)));
+    } else if (what == kTableGroup) {
+        std::vector<uint32_t> by, sum;
+        for (std::vector<uint32_t>* of : {&by, &sum})
+            for (uint32_t n = r.u32(); n > 0 && r.ok; --n) of->push_back(r.u32());
+        blit::TableGroups g;
+        std::string why;
+        if (blit::table_group(src, t->order, t->all, by, sum, &g, &why, stop)) out.u8(1).str("").str(blit::table_groups_csv(std::move(g)));
+        else out.u8(0).str(why).str("");
     }
 }
 

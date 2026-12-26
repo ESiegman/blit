@@ -64,12 +64,14 @@ public:
     std::string kind() const override { return kind_; }
     i64 find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const override;
     TableStats stats_there(u32 col, const std::stop_token& stop) const override;
+    bool group_there(const std::vector<u32>& by, const std::vector<u32>& sum, std::string* csv, std::string* why, const std::stop_token& stop) const override;
+    bool sorts_by_several() const override;
     std::string lost() const override { return link_.lost(); }
 
 private:
     RemoteTable(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told) : BlockTable(std::move(told)), link_(std::move(r), there) {}
     bool ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& some, const std::stop_token& stop) const override;
-    bool ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) override;
+    bool ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) override;
 
     mutable TableLink link_;
     std::string kind_;

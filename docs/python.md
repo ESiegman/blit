@@ -559,8 +559,8 @@ A DataFrame (pandas's, or what pandas makes one of: a Series, polars's
 and pyarrow's tables, a NumPy array) is not written out: it is kept in
 the kernel, and the table view asks the kernel for its rows a block at a
 time as they come on show, its columns typed as pandas has them. Sorting,
-filtering, finding (`/`) and a column's figures (`i`) are done in the
-kernel too, so a frame of millions of rows opens at once and only what
+filtering, finding (`/`), grouping (`gb`) and a column's figures (`i`)
+are done in the kernel too, so a frame of millions of rows opens at once and only what
 is drawn crosses (from a kernel on another machine as well). The tab
 lasts while the kernel does.
 

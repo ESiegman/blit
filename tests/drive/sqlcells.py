@@ -194,6 +194,11 @@ def test_every_row(t):
     p = noterun.setup(t, FRAMES + "```sql\nSELECT n, city FROM sales\n```\n", bare=False)
     out = run(t, "command:Run all the cells;noterunwait;save;frame;%s;command:Show the value at the cursor;noterunwait;tablewait;frame;tabledump" % at(20), p, env=env)
     t.check("every row, from the buffer", [re.sub(r"rows 1:.*", "", l) for l in out if "3000 rows" in l][-1:], ["SQL: SELECT n, city FROM sales 3000 rows 2 cols arrow | cursor 1,1 | cols n# cityT | "])
+    # pyarrow's own table, kept in the kernel: sorted by two columns and grouped there.
+    more = "tablewait;frame;key:s;tablewait;key:l;key:shift+s;tablewait;key:shift+s;tablewait;key:g;key:g;frame;tablewait;frame;tabledump;key:0;key:g;key:b;tablewait;frame;tabledump"
+    out = run(t, "command:Run all the cells;noterunwait;frame;vim:/^sales = <CR>;command:Show the value at the cursor;noterunwait;" + more, p, env=env)
+    t.check("a frame sorted by two columns, and grouped", [l.split(" | ", 2)[2] for l in out if " | cols " in l],
+            ["sorted city up, n down | cols cityT n# | rows 3:Oslo,4 6:Oslo,4 9:Oslo,4 12:Oslo,4 15:Oslo,4", "cols cityT rows# sum of n# | rows 1:Oslo,2000,5000 2:Rome,1000,2000"])
     out = run(t, on(p, "SELECT n, city FROM sales") + ";command:Show the value at the cursor;noterunwait;frame", p, env=env)
     t.check("not run yet: said", any("Run the SQL cell first" in l for l in out), True)
 

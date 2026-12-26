@@ -104,6 +104,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show or hide the serial port's times", {}, [this] { serial_mon().stamps(); }).needs |= kNeedStream;
     cmds.own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_mon().hex(); }).needs |= kNeedStream;
     cmds.own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(); }).needs |= kNeedStream;
+    cmds.own("Log the serial port's raw bytes to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(true); }).needs |= kNeedStream;
+    cmds.own("Watch the serial port for a pattern\xE2\x80\xA6", {}, [this] { serial_mon().watch_pick(); }).needs |= kNeedStream;
+    cmds.own("Stop watching the serial port for a pattern", {}, [this] { serial_mon().watch_stop(); }).needs |= kNeedStream;
     cmds.own("Stop logging the serial port", {}, [this] { serial_mon().log_stop(); }).needs |= kNeedStream;
     cmds.own("Plot the numbers in the tab's lines", {}, [this] { serial_mon().plot(); }).needs |= kNeedStream;
     cmds.own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); }).needs |= kNeedMcu;
