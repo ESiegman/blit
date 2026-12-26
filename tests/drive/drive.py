@@ -303,6 +303,10 @@ class Test:
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
                 "BLIT_SECRET_TOOL": os.path.join(HERE, "fake-secret-tool.sh"),  # (the keychain a stand-in's, its secrets files here: never this machine's own, nor a prompt from it)
                 "BLIT_SECRET_STORE": self.path("secrets"),
+                # (Room on every machine's disk, as df would say it: the stand-ins'
+                # is this machine's, and past 95% full blit's word of it came
+                # among the tests' own.)
+                "BLIT_FAKE_DF": self.write("df-room", "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk1 100000000 1000000 99000000 1% /\n"),
                 "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/editor/trust.hpp; a test of trust takes it away)
                 # (The user's shell, which runs the tasks and builds ($SHELL -lc):
                 # /bin/sh with the PATH it is given, as on GitHub's machines,
