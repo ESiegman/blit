@@ -673,7 +673,7 @@ def test_a_log_file_started_over(t):
     b("logwait:11")
     t.check("and followed on", dump()[-1], "5 error ERROR other five")
     t.check("Enter: that line of the file there is now", "> |ERROR other three" in b("key:shift+F;key:Up;key:Up;key:Return;settle;docdump:0"), True)
-    b("command:Close the tab;command:Read the file as a log;logwait:5;settle")
+    b("command:Close the tab;logwait:11;settle")  # (back to the log's tab, with its 11 lines)
     drawn = int(b.last("logfills"))
     began = time.monotonic()
     with open(log, "a") as f:
@@ -681,7 +681,7 @@ def test_a_log_file_started_over(t):
             f.write("INFO quick %d\n" % i)
             f.flush()
             time.sleep(0.005)
-    b("logwait:305;settle")
+    b("logwait:311;settle")
     took = time.monotonic() - began
     drawn = int(b.last("logfills")) - drawn
     t.check("a log that is written fast: drawn at most ten times a second (%d in %.1f s)" % (drawn, took), 1 <= drawn <= took * 10 + 2, True)
