@@ -52,7 +52,8 @@ std::string blit_state_note();
 // opened on first use and kept.
 std::shared_ptr<StateDb> project_state_db(const std::string& root);
 // The same wherever the project is: one on another machine has its own here
-// too, named for its path with the machine (project_state_here). For what
+// too, named for its path with the machine (project_state_here), but for a
+// throwaway container, of which nothing is kept (null). For what
 // this blit saw itself, the runs and their numbers (runfeed.hpp).
 std::shared_ptr<StateDb> project_runs_db(const std::string& root);
 

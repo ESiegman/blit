@@ -15,6 +15,7 @@
 #include "builds.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "hwtools.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
@@ -194,8 +195,10 @@ void RunsFeature::again(size_t i) {
     const std::string dir = r.dir, tmp = private_tmp_on(dir), own = path_there(tmp);
     std::string cmd = feed_command_again(r.cmd, is_remote(dir) ? std::string() : tmp, &plugins);
     const auto go = [this, dir, cmd, task, known] {
+        const bool here = panels_.panel_has_keyboard();
         if (known) build_.run_task(dir, cmd, task);
         else tasks_.run_command(dir, cmd, task.name);
+        if (here) panels_.panel_focus(true);  // (its terminal opened: the keyboard stays in the list)
     };
     // (Tests': blit's modules that they run with, in its own folder there.)
     if (plugins.empty() || own.empty() || !plugins.starts_with(own + "/")) return go();
@@ -212,6 +215,7 @@ void RunsFeature::again(size_t i) {
 void RunsFeature::digest(const std::string& base) {
     const std::string proj = root();
     if (proj.empty()) return status_.notify("What changed: open a project folder first");
+    if (throwaway_path(proj)) return status_.notify("Nothing is kept of the runs in a throwaway container");
     ++pending_;
     tasks_.job_at(is_remote(proj), [this, proj, base](std::stop_token) -> std::function<void()> {
         const GitHead h = git_head_read(proj);

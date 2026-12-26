@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -217,7 +218,7 @@ std::string blit_state_note() {
 std::shared_ptr<StateDb> project_state_db(const std::string& root) { return is_remote(root) ? nullptr : project_runs_db(root); }
 
 std::shared_ptr<StateDb> project_runs_db(const std::string& root) {
-    if (root.empty()) return nullptr;
+    if (root.empty() || throwaway_path(root)) return nullptr;
     const auto file = [&](std::string_view what) { return is_remote(root) ? project_state_here(root, what) : project_state(root, what); };
     std::lock_guard lock(g_mu);
     if (auto it = g_projects.find(root); it != g_projects.end()) return it->second;

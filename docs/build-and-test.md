@@ -121,7 +121,8 @@ it depends on is something blit does not see. `blit.opt.build.provenance
 Every run from blit (builds, flashes, simulations, benchmarks, tests and
 other tasks) is kept as it ends in the project's state folder, whether it
 went well, failed or was stopped. A project on another machine has its
-runs kept too, on this machine: nothing is written there. Each is kept
+runs kept too, on this machine: nothing is written there. (Those in a
+throwaway container are not kept.) Each is kept
 with its kind, its command, the git commit and branch checked out, when
 it started, how long it took, how it ended (its errors and warnings
 counted) and the last 64 KB of its output. The last 2,000 runs are kept.

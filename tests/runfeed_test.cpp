@@ -359,6 +359,7 @@ static void test_elsewhere(const std::string& dir) {
     check("one kept", feed_add(*db, r));
     check("and read", feed_recent(*db, 9).size() == 1 && feed_recent(*db, 9)[0].cmd == "make");
     check("another machine's of the same path: its own", feed_recent(*project_runs_db("ssh://other/home/a/p"), 9).empty());
+    check("a throwaway container's: none", project_runs_db("docker://blit-throwaway-3f2a/work") == nullptr);
     check("in blit's state folder", std::filesystem::exists(project_state_here(root, "state.db")));
 }
 
