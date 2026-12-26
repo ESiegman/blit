@@ -15,20 +15,15 @@ build=${1:?usage: fuzz/run.sh BUILD_DIR [SECONDS] [OUT_DIR]}
 seconds=${2:-120}
 out=${3:-build-fuzz-out}
 top=$(cd "$(dirname "$0")/.." && pwd)
-seed() {  # NAME FILES...: the corpus, seeded once
+seed() {  # NAME FILES...: the corpus, seeded once with the tests' own files
     name=$1
     shift
-    mkdir -p "$out/corpus/$name" "$out/crashes/$name"
+    mkdir -p "$out/corpus/$name"
     for f in "$@"; do
-        [ -f "$f" ] && cp "$f" "$out/corpus/$name/seed-$(basename "$f")"
-    done
-    # (and fuzz/seeds/NAME: inputs made for it, where the tests have none)
-    for f in "$top"/fuzz/seeds/"$name"/*; do
         [ -f "$f" ] && cp "$f" "$out/corpus/$name/seed-$(basename "$f")"
     done
 }
 seed vcd "$top"/tests/wave/*.vcd
-seed wavewire
 seed mat "$top"/tests/matlab/*.mat
 seed arrow "$top"/tests/arrow/*.arrow
 seed matlab "$top"/tests/matlab/checks/*.m
@@ -38,37 +33,26 @@ seed json "$top"/tests/*.json "$top"/tests/*/*.json "$top"/tests/*/*.ipynb "$top
 seed archive "$top"/tests/*/*.zip
 seed nest "$top"/tests/nest/*.* "$top"/tests/nest/packed/*
 seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
-seed math
-seed notequery
 seed notelive "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
-seed htmldoc
-seed sphinxinv
-seed wire
 seed fwimage "$top"/tests/elf/*.elf
-seed mcuboot
-seed fsimage
-seed smp
-seed flashwear
 seed kicad "$top"/tests/kicad/*.kicad_sch "$top"/tests/kicad/*.net
 seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.ioc
-seed can
-seed packet
-seed ble
-seed messages
 seed texture "$top"/tests/images/*.png
-seed audio
 seed graphics "$top"/tests/graphics/*.rdc "$top"/tests/graphics/*.xml
 seed rgp "$top"/tests/graphics/*.rgp
 seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png
 seed pdf "$top"/tests/images/*.pdf
 seed fst "$top"/tests/wave/*.fst
-seed lsp
 failed=0
 names=$(cd "$build" && ls fuzz_* 2>/dev/null | sed 's/^fuzz_//')
 [ -n "$names" ] || { echo "no fuzz_* in $build" >&2; exit 1; }
 for name in $names; do
     mkdir -p "$out/corpus/$name" "$out/crashes/$name"
+    # (fuzz/seeds/NAME: inputs made for it, where the tests have none)
+    for f in "$top"/fuzz/seeds/"$name"/*; do
+        [ -f "$f" ] && cp "$f" "$out/corpus/$name/seed-$(basename "$f")"
+    done
     # (the inputs that crashed it before, each first, alone: still fixed?)
     for f in "$top"/fuzz/corpus/"$name"/*; do
         [ -f "$f" ] || continue

@@ -39,6 +39,7 @@ int devices = 0;               // devices let go of
 int no_swapchain = 0, no_view = 0, no_framebuffer = 0, no_memory = 0;  // how many of each are to fail
 std::set<VkFence> given;                 // the fences handed to the queue
 std::set<VkCommandBuffer> given_cmds;
+VkQueue queue = VK_NULL_HANDLE;          // the last one handed work
 
 template <class F>
 F real(F, const char* name) {
@@ -54,6 +55,7 @@ bool fails(int& n) { return n > 0 && n-- > 0; }
 extern "C" {
 
 VKAPI_ATTR VkResult VKAPI_CALL vkQueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo* s, VkFence f) {
+    queue = q;
     if (f) given.insert(f);
     for (uint32_t i = 0; i < n; ++i)
         for (uint32_t k = 0; k < s[i].commandBufferCount; ++k) given_cmds.insert(s[i].pCommandBuffers[k]);
@@ -180,6 +182,7 @@ int main(int argc, char** argv) {
     check("none without a limit", endless, 0);
     check("nothing let go of", let_go, 0);
     stalled = false;  // (it was only slow: all is let go of)
+    REAL(vkQueueWaitIdle)(queue);
     blit_gpu_destroy(g);
     check("the device let go of, the GPU done after all", devices, 1);
 

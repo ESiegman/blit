@@ -60,12 +60,13 @@ void devices_of(const XmlNode& x, const PackDevice& above, std::vector<PackDevic
 }
 
 // How well a device's name fits the chip's: its length if it does (all of
-// it, or the chip's start, or the chip all of its start; "x" any one
-// character), else -1.
+// it, or the chip's start, or the chip all of its start), else -1. A small
+// "x" in the name as its pack has it is any one character; the chip is in
+// capitals.
 int fits(const std::string& name, const std::string& chip) {
     const size_t n = std::min(name.size(), chip.size());
     for (size_t i = 0; i < n; ++i)
-        if (name[i] != chip[i] && name[i] != 'X') return -1;
+        if (name[i] != 'x' && std::toupper(static_cast<unsigned char>(name[i])) != static_cast<unsigned char>(chip[i])) return -1;
     return static_cast<int>(name.size() == chip.size() ? 1000 : n);
 }
 
@@ -116,7 +117,7 @@ const PackDevice* pack_device(const std::vector<PackDevice>& devices, std::strin
     const PackDevice* best = nullptr;
     int most = 0;
     for (const PackDevice& d : devices) {
-        const int f = fits(str_upper(d.name), chip);
+        const int f = fits(d.name, chip);
         if (f > most) most = f, best = &d;
     }
     return most >= 6 || most == 1000 ? best : nullptr;  // (not "STM32" alone)

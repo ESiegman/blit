@@ -1144,7 +1144,7 @@ blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
 Each setting of it adds its folders (a project's `.blit/init.lua` to the
 user's own); a relative one is the working folder's. The PDFs in them
 (and in the folders inside, eight deep) are read in the background, page
-by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+by page (PDFKit's text, or `pdftotext`'s, some pages a run), into a full-text index in blit's
 cache, which is kept from one run to the next: a file is read again only
 when its size or time changes, and one no longer there is taken out. A
 locked one, or one that cannot be read, is left until it changes (the

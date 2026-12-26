@@ -285,6 +285,42 @@ void blit_frames_free(BlitFrames* f) {
 
 const char* blit_picture_readers(void) { return "ImageIO, AppKit (SVG), PDFKit and CoreGraphics (PDF)"; }
 
+// What a fetch has got so far: given up on as soon as it is known to be
+// more than `most` bytes, not once it is all here.
+@interface BlitFetch : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic, strong) NSMutableData* got;
+@property(nonatomic, copy) NSString* why;  // (nil: it is all here)
+@property(nonatomic) size_t most;
+@property(nonatomic, strong) dispatch_semaphore_t done;
+@end
+
+@implementation BlitFetch
+- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveResponse:(NSURLResponse*)r completionHandler:(void (^)(NSURLSessionResponseDisposition))answer {
+    (void)session, (void)task;
+    if ([r isKindOfClass:[NSHTTPURLResponse class]] && ((NSHTTPURLResponse*)r).statusCode != 200)
+        self.why = [NSString stringWithFormat:@"the server answered %ld", (long)((NSHTTPURLResponse*)r).statusCode];
+    else if (r.expectedContentLength > 0 && (unsigned long long)r.expectedContentLength > self.most)
+        self.why = @"it is too large";
+    [self.got setLength:0];
+    answer(self.why ? NSURLSessionResponseCancel : NSURLSessionResponseAllow);
+}
+- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)d {
+    (void)session;
+    if (self.why) return;
+    if (d.length > self.most - self.got.length) {
+        self.why = @"it is too large";
+        [task cancel];
+        return;
+    }
+    [self.got appendData:d];
+}
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)e {
+    (void)session, (void)task;
+    if (e && !self.why) self.why = e.localizedDescription ?: @"it could not be fetched";
+    dispatch_semaphore_signal(self.done);
+}
+@end
+
 int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size) {
     *data = NULL;
     *size = 0;
@@ -300,35 +336,24 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
         cfg.timeoutIntervalForResource = timeout_ms / 1000.0;
         cfg.HTTPCookieStorage = nil;
         cfg.URLCache = nil;
-        NSURLSession* session = [NSURLSession sessionWithConfiguration:cfg];
-        dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        __block NSData* got = nil;
-        __block NSString* why = nil;
-        NSURLSessionDataTask* task = [session dataTaskWithURL:u completionHandler:^(NSData* d, NSURLResponse* r, NSError* e) {
-            if (e) {
-                why = e.localizedDescription;
-            } else if ([r isKindOfClass:[NSHTTPURLResponse class]] && ((NSHTTPURLResponse*)r).statusCode != 200) {
-                why = [NSString stringWithFormat:@"the server answered %ld", (long)((NSHTTPURLResponse*)r).statusCode];
-            } else {
-                got = d;
-            }
-            dispatch_semaphore_signal(done);
-        }];
-        [task resume];
-        const long late = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_ms + 1000) * NSEC_PER_MSEC));
+        BlitFetch* fetch = [[BlitFetch alloc] init];
+        fetch.got = [NSMutableData data];
+        fetch.most = max_bytes;
+        fetch.done = dispatch_semaphore_create(0);
+        // (The session holds on to it until it is invalidated, below.)
+        NSURLSession* session = [NSURLSession sessionWithConfiguration:cfg delegate:fetch delegateQueue:nil];
+        [[session dataTaskWithURL:u] resume];
+        const long late = dispatch_semaphore_wait(fetch.done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_ms + 1000) * NSEC_PER_MSEC));
         [session invalidateAndCancel];
         if (late) {
             say(err, err_size, "the server took too long");
             return 0;
         }
-        if (!got) {
-            say(err, err_size, why.UTF8String ?: "it could not be fetched");
+        if (fetch.why) {
+            say(err, err_size, fetch.why.UTF8String);
             return 0;
         }
-        if (got.length > max_bytes) {
-            say(err, err_size, "it is too large");
-            return 0;
-        }
+        NSData* got = fetch.got;
         *data = (char*)malloc(got.length ? got.length : 1);
         if (!*data) return 0;
         memcpy(*data, got.bytes, got.length);
@@ -529,7 +554,7 @@ int blit_pdf_text(BlitPdf* pdf, int page, int boxes, BlitPdfText* out) {
                 out->at[++i] = (uint32_t)b;
                 continue;
             }
-            if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;
+            if ((cp >= 0xD800 && cp < 0xE000) || cp == 0) cp = 0xFFFD;  // (a 0 would end the text there)
             char* o = out->text + b;
             if (cp < 0x80) o[0] = (char)cp, b += 1;
             else if (cp < 0x800) o[0] = (char)(0xC0 | (cp >> 6)), o[1] = (char)(0x80 | (cp & 0x3F)), b += 2;

@@ -1,0 +1,26 @@
+name: unicode
+
+# The Unicode tables in src/base/utf8.hpp are made from the Unicode data
+# files by .github/ci/unicode_tables.py. This makes them again, from the
+# files at the version it names, and fails if the header's differ.
+on:
+  push:
+    branches: [main]
+    paths: ['src/base/utf8.hpp', '.github/ci/unicode_tables.py', '.github/workflows/unicode.yml']
+  pull_request:
+    paths: ['src/base/utf8.hpp', '.github/ci/unicode_tables.py', '.github/workflows/unicode.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: unicode-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: python3 .github/ci/unicode_tables.py --check

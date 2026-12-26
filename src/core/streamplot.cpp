@@ -29,7 +29,7 @@ bool number(std::string_view s, double* out) {
 // A name as a VCD's variable has it: no spaces, nor dots (which part scopes).
 std::string name_of(std::string_view s) {
     s = str_trim(s);
-    std::string out(s.substr(0, 64));
+    std::string out(s);
     for (char& c : out)
         if (space(c) || c == '.' || static_cast<u8>(c) < 0x20) c = '_';
     return out;

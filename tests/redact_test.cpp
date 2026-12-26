@@ -85,6 +85,8 @@ int main() {
 
     // Any text (a source file, a terminal's output): shapes and URLs' passwords.
     text("git clone https://ada:pa55@host/x.git", "git clone https://ada:****@host/x.git");
+    text("git clone https://ada:p@55@host/x.git", "git clone https://ada:****@host/x.git");
+    text("https://ada@lab:pa55@host/", "https://ada@lab:****@host/");
     text("ssh://git@host:22/x", "ssh://git@host:22/x");
     text("https://host/a:b@c", "https://host/a:b@c");
     text("password=hunter2", "password=hunter2");

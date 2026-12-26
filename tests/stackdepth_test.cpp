@@ -83,6 +83,15 @@ int main() {
     g.add_su("a.c:7:5:main\t999\tstatic\n", "/b");
     check("the call graph's frame kept", std::to_string(g.fns()[main_fn].frame), "32");
 
+    // A function whose calls are known but not its frame (built without its .su).
+    {
+        StackGraph m;
+        m.add_ci("graph: { title: \"m.c\"\nnode: { title: \"main\" label: \"main\\nm.c:9:5\\n32 bytes (static)\" }\nnode: { title: \"mid\" label: \"mid\\nm.c:5:5\" }\n"
+                 "node: { title: \"leaf\" label: \"leaf\\nm.c:1:5\\n16 bytes (static)\" }\nedge: { sourcename: \"main\" targetname: \"mid\" }\nedge: { sourcename: \"mid\" targetname: \"leaf\" }\n}\n", "/b");
+        m.solve();
+        check("a frame not known, on the way", show(m, m.entries()[0]), "main 48/32 (calls code with no stack data)");
+    }
+
     // Main's worst path, the deepest handler and a frame on top, against the stack's size.
     {
         StackGraph b;

@@ -75,6 +75,14 @@ int main() {
     check("a description: the books and SVD files under the pack's folder, and web addresses", (read ? "" : why) + said,
           "F1: Docs/rm.pdf https://a.invalid/../ds.pdf SVD/f.svd; F2: Docs/rm.pdf https://a.invalid/../ds.pdf SVD/f.svd; F3: Docs/rm.pdf https://a.invalid/../ds.pdf SVD/f3.svd; ");
 
+    // Only a small "x" stands for any character: a chip's name may have an X of its own.
+    const std::vector<PackDevice> chips = {{"STM32F407VGTx", {}, ""}, {"MIMXRT1062", {}, ""}};
+    const auto found = [&](const char* chip) {
+        const PackDevice* d = pack_device(chips, chip);
+        return d ? d->name : std::string("none");
+    };
+    check("a chip's device", found("stm32f407vgt6") + " " + found("MIMXRT1062DVL6A") + " " + found("MIMQRT1062DVL6A"), "STM32F407VGTx MIMXRT1062 none");
+
     std::map<std::string, std::string> got;
     said.clear();
     const bool taken = pack_extract(zip_of({{"Docs/rm.pdf", "manual"}, {"../out.pdf", "out"}, {"/abs.pdf", "abs"}, {"SVD\\f.svd", "svd"}, {"other", "other"}}), {"Docs/rm.pdf", "../out.pdf", "/abs.pdf", "SVD/f.svd"}, &got, &why);

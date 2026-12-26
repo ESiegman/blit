@@ -108,6 +108,8 @@ struct FindScope {
     std::vector<u32> only_of(const FileIndex& ix) const;
     // The globs as typed ("*.cpp src/ !test/"): `!` or `-` in front leaves out.
     static void parse(std::string_view typed, std::vector<std::string>* include, std::vector<std::string>* exclude);
+    // Leaves out what the setting search.ignore says (lines as .gitignore has them; not its comments, nor what a ! would take back).
+    void leave_out(const std::vector<std::string>& rules);
     // Does a glob match a path from the root (see above)?
     static bool matches(std::string_view glob, std::string_view rel);
 };
