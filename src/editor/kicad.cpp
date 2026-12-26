@@ -33,7 +33,12 @@ std::vector<const Sx*> Sx::all(std::string_view key) const {
 std::string Sx::str(size_t i) const { return i < list.size() && !list[i].is_list ? list[i].atom : std::string(); }
 double Sx::num(size_t i) const { return std::strtod(str(i).c_str(), nullptr); }
 
+// (What is nested deeper than any board or netlist is left out: a list's end
+// is found by calls as deep as it is nested.)
+constexpr size_t kSxDeepest = 256;
+
 Sx sx_parse(std::string_view t) {
+    size_t left_out = 0;  // (the lists open past the deepest)
     std::vector<Sx> stack(1);
     stack[0].is_list = true;
     u32 line = 1;
@@ -44,7 +49,11 @@ Sx sx_parse(std::string_view t) {
             ++i;
             continue;
         }
-        if (c == '(') {
+        if (c == '(' && (left_out || stack.size() > kSxDeepest)) {
+            ++left_out, ++i;
+        } else if (c == ')' && left_out) {
+            --left_out, ++i;
+        } else if (c == '(') {
             Sx l;
             l.is_list = true, l.line = line;
             stack.push_back(std::move(l));
@@ -75,7 +84,7 @@ Sx sx_parse(std::string_view t) {
                 while (i < t.size() && t[i] != '(' && t[i] != ')' && t[i] != ' ' && t[i] != '\t' && t[i] != '\n' && t[i] != '\r' && t[i] != '"') ++i;
                 a.atom = std::string(t.substr(s, i - s));
             }
-            stack.back().list.push_back(std::move(a));
+            if (!left_out) stack.back().list.push_back(std::move(a));
         }
     }
     while (stack.size() > 1) {  // (an unclosed list: closed here)

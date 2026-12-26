@@ -47,7 +47,7 @@ std::vector<std::string> dim_names(const X& x, std::string_view name, u32 dim) {
         if (!a.empty() && std::isdigit(static_cast<unsigned char>(a[0])))
             for (u64 k = num(a); k <= num(b) && idx.size() < 4096; ++k) idx.push_back(std::to_string(k));
         else if (a.size() == 1 && b.size() == 1)
-            for (char c = a[0]; c <= b[0]; ++c) idx.push_back(std::string(1, c));
+            for (int c = a[0]; c <= b[0]; ++c) idx.push_back(std::string(1, static_cast<char>(c)));  // (an int: past the last char there is an end)
     } else if (!di.empty()) {
         for (size_t at = 0; at <= di.size();) {
             const size_t c = std::min(di.find(',', at), di.size());

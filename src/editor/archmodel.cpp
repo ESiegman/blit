@@ -2,8 +2,11 @@
 #include "archcycles.hpp"
 #include "strutil.hpp"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -13,7 +16,9 @@
 
 #include "finder.hpp"
 #include "fsio.hpp"
+#include "remote.hpp"
 #include "shell.hpp"
+#include "treehost.hpp"
 
 namespace blit {
 
@@ -54,48 +59,69 @@ struct Said {
 std::vector<Said> other_imports(const std::string& path, const std::string& t) {
     std::vector<Said> out;
     const std::string e = ext_of(path);
-    auto each = [&](const char* pattern, const char* prefix = "") {
+    // What `pattern` gives (its first group that matched) at each of `words`
+    // where one may stand: a word's start, a line's first word, or its first
+    // column. The pattern is matched against the little that follows, never
+    // the whole file: std::regex recurses once per character a repeat takes,
+    // and a long run of blanks (or a quote that is not closed) would overflow
+    // the stack.
+    enum Place : u8 { kWord, kLine, kColumn };
+    constexpr size_t kLongest = 512;
+    auto each = [&](Place place, std::initializer_list<std::string_view> words, const char* pattern, const char* prefix = "") {
         const std::regex re(pattern);
-        for (std::sregex_iterator it(t.begin(), t.end(), re), end; it != end; ++it) {
-            for (size_t g = 1; g < it->size(); ++g)
-                if ((*it)[g].matched) {
-                    out.push_back({prefix + (*it)[g].str(), static_cast<size_t>(it->position(0))});
+        for (size_t at = 0; at < t.size(); ++at) {
+            if (at > 0 && (word_char(t[at - 1]) || (place == kColumn && t[at - 1] != '\n'))) continue;
+            if (std::ranges::none_of(words, [&](std::string_view w) { return std::string_view(t).substr(at).starts_with(w); })) continue;
+            if (place == kLine) {
+                const size_t before = std::string_view(t).substr(0, at).find_last_not_of(" \t\r\f\v");
+                if (before != std::string_view::npos && t[before] != '\n') continue;
+            }
+            const char* const from = t.data() + at;
+            std::cmatch m;
+            if (!std::regex_search(from, from + std::min(kLongest, t.size() - at), m, re, std::regex_constants::match_continuous)) continue;
+            for (size_t g = 1; g < m.size(); ++g)
+                if (m[g].matched) {
+                    out.push_back({prefix + m[g].str(), at});
                     break;
                 }
+            at += static_cast<size_t>(m.length(0)) - 1;
         }
     };
     if (e == "rs") {
-        each(R"x((?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;)x", "mod:");
-        each(R"x((?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\s+((?:crate|self|super)(?:::\w+)+))x");
+        each(kLine, {"pub", "mod"}, R"x((?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;)x", "mod:");
+        each(kLine, {"pub", "use"}, R"x((?:pub(?:\([^)]*\))?\s+)?use\s+((?:crate|self|super)(?:::\w+)+))x");
     } else if (e == "go") {
-        each(R"x(import\s+(?:\w+\s+)?"([^"]+)")x");
+        each(kWord, {"import"}, R"x(import\s+(?:\w+\s+)?"([^"]+)")x");
         const size_t block = t.find("import (");
         if (block != std::string::npos) {
-            const size_t close = t.find(')', block);
-            const std::string inner = t.substr(block, close == std::string::npos ? std::string::npos : close - block);
-            const std::regex q(R"x("([^"]+)")x");
-            for (std::sregex_iterator it(inner.begin(), inner.end(), q), end; it != end; ++it) out.push_back({(*it)[1].str(), block + static_cast<size_t>(it->position(0))});
+            const size_t close = std::min(t.find(')', block), t.size());
+            for (size_t open = t.find('"', block); open < close;) {
+                const size_t end = t.find('"', open + 1);
+                if (end >= close) break;
+                if (end > open + 1) out.push_back({t.substr(open + 1, end - open - 1), open});
+                open = t.find('"', end + 1);
+            }
         }
     } else if (e == "js" || e == "jsx" || e == "mjs" || e == "cjs" || e == "ts" || e == "tsx" || e == "mts" || e == "cts" || e == "vue" || e == "svelte") {
-        each(R"x(\bfrom\s+['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)|\bimport\(\s*['"]([^'"]+)['"]\s*\))x");
+        each(kWord, {"from", "import", "require"}, R"x(from\s+['"]([^'"]+)['"]|import\s+['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)|import\(\s*['"]([^'"]+)['"]\s*\))x");
     } else if (e == "java" || e == "kt" || e == "kts" || e == "scala") {
-        each(R"x((?:^|\n)\s*import\s+(?:static\s+)?([\w.]+))x");
+        each(kLine, {"import"}, R"x(import\s+(?:static\s+)?([\w.]+))x");
     } else if (e == "rb") {
-        each(R"x(\brequire_relative\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
-        each(R"x(\brequire\s*\(?\s*['"]([^'"]+)['"])x");
+        each(kWord, {"require_relative"}, R"x(require_relative\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
+        each(kWord, {"require"}, R"x(require\s*\(?\s*['"]([^'"]+)['"])x");
     } else if (e == "lua") {
-        each(R"x(\brequire\s*\(?\s*['"]([^'"]+)['"])x");
+        each(kWord, {"require"}, R"x(require\s*\(?\s*['"]([^'"]+)['"])x");
     } else if (e == "zig") {
-        each(R"x(@import\(\s*"([^"]+\.zig)"\s*\))x", "rel:");
+        each(kWord, {"@import"}, R"x(@import\(\s*"([^"]+\.zig)"\s*\))x", "rel:");
     } else if (e == "hs") {
-        each(R"x((?:^|\n)import\s+(?:qualified\s+)?([A-Z][\w.]*))x");
+        each(kColumn, {"import"}, R"x(import\s+(?:qualified\s+)?([A-Z][\w.]*))x");
     } else if (e == "jl") {
-        each(R"x(\binclude\(\s*"([^"]+)"\s*\))x", "rel:");
+        each(kWord, {"include"}, R"x(include\(\s*"([^"]+)"\s*\))x", "rel:");
     } else if (e == "dart") {
-        each(R"x(\b(?:import|export|part)\s+'([^']+)')x");
+        each(kWord, {"import", "export", "part"}, R"x((?:import|export|part)\s+'([^']+)')x");
     } else if (e == "php") {
-        each(R"x(\b(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
-        each(R"x((?:^|\n)\s*use\s+([\w\\]+))x");
+        each(kWord, {"require", "include"}, R"x((?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
+        each(kLine, {"use"}, R"x(use\s+([\w\\]+))x");
     }
     return out;
 }
@@ -161,7 +187,19 @@ std::string uncommented(std::string_view s, Lang l) {
             if (close != std::string::npos && close - i < 12) i = close;
             continue;
         }
-        if ((c == '"' && l != kM) || (c == '\'' && l == kPy)) {  // (a string: kept, it may be an #include's)
+        if (l == kM && (c == '"' || c == '\'')) {
+            // MATLAB's "..." and '...' (a quote in one is written twice): a %
+            // there is text. After a value, a ' transposes it.
+            const char before = i > 0 ? out[i - 1] : '\n';
+            if (c == '\'' && (word_char(before) || before == ')' || before == ']' || before == '}' || before == '.' || before == '\'' || before == '"')) continue;
+            for (++i; i < out.size() && out[i] != '\n'; ++i)
+                if (out[i] == c) {
+                    if (i + 1 >= out.size() || out[i + 1] != c) break;
+                    ++i;
+                }
+            continue;
+        }
+        if (c == '"' || (c == '\'' && l == kPy)) {  // (a string: kept, it may be an #include's)
             for (++i; i < out.size() && out[i] != c && out[i] != '\n'; ++i)
                 if (out[i] == '\\') ++i;
             continue;
@@ -227,10 +265,96 @@ bool arch_skips(const std::string& n) {
 
 namespace {
 
+// find's words for the folders not gone into.
+std::string skipped_names() {
+    std::string out;
+    auto name = [&](const std::string& glob) { out += (out.empty() ? "-name " : " -o -name ") + sh_word(glob); };
+    for (const std::string_view d : kSkippedDirs) name(std::string(d));
+    for (const std::string_view s : kSkippedStarts) name(std::string(s) + "?*");  // (not "." itself, where it starts)
+    name("build");
+    name("*" + std::string(kSkippedEnd));
+    return out;
+}
+
+// The links to folders met on a walk, and which of them lead somewhere the
+// walk does not go anyway: one back up the tree would be gone round and
+// round, one to a folder beside it read twice.
+class FolderLinks {
+public:
+    explicit FolderLinks(const std::string& root) : far_(is_remote(root)) {
+        if (std::string host, there; far_) {
+            if (tree_address(root) || !split_remote(root, &host, &there)) return;
+            ask(root);
+        } else if (char* real = ::realpath(root.c_str(), nullptr)) {
+            real_ = real;
+            std::free(real);
+        }
+        if (!real_.empty()) gone_.push_back(real_);
+    }
+    // Where the walk's root really is ("": not known, and every link is followed).
+    const std::string& root() const { return real_; }
+    // The folder `path` (its parent really at `parent`): whether to go in, and where it really is.
+    bool enter(const std::string& path, const std::string& parent, const std::string& name, std::string* real) {
+        real->clear();
+        if (parent.empty()) return true;
+        *real = (parent == "/" ? "" : parent) + "/" + name;
+        std::string to;
+        if (far_) {
+            if (const auto it = links_.find(*real); it != links_.end()) to = it->second;
+        } else if (struct stat st{}; ::lstat(path.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) {
+            if (char* at = ::realpath(path.c_str(), nullptr)) {
+                to = at;
+                std::free(at);
+            }
+        }
+        if (to.empty()) return std::ranges::find(gone_, *real) == gone_.end();  // (a folder: unless a link led to it before)
+        if (std::ranges::any_of(gone_, [&](const std::string& g) { return reached(to, g); })) return false;
+        *real = to;
+        gone_.push_back(to);
+        if (far_) ask(path);  // (its own links)
+        return true;
+    }
+
+private:
+    bool far_;
+    std::string real_;
+    std::vector<std::string> gone_;             // (the root, and where each link followed led)
+    std::map<std::string, std::string> links_;  // (another machine's: where each link to a folder is, and leads)
+
+    // Whether the walk of `from` comes to `to`: it is in it, and in no folder left out.
+    static bool reached(const std::string& to, const std::string& from) {
+        if (to == from) return true;
+        const std::string in = from == "/" ? from : from + "/";
+        if (!to.starts_with(in)) return false;
+        for (size_t at = in.size(); at < to.size();) {
+            const size_t end = std::min(to.find('/', at), to.size());
+            if (arch_skips(to.substr(at, end - at))) return false;
+            at = end + 1;
+        }
+        return true;
+    }
+    // Another machine's links under a folder, in one question: a line of where it is and one of where it leads, each.
+    void ask(const std::string& dir) {
+        std::string out;
+        const std::string each = "for l; do to=$(cd \"$l\" 2>/dev/null && pwd -P) && at=$(cd \"${l%/*}\" && pwd -P) && printf '%s/%s\\n%s\\n' \"${at%/}\" \"${l##*/}\" \"$to\"; done";
+        if (!fs_run(dir, "pwd -P; find . -type d \\( " + skipped_names() + " \\) -prune -o -type l -exec sh -c " + sh_word(each) + " sh {} +; true", &out, 20'000)) return;
+        std::vector<std::string> lines;
+        for (size_t at = 0; at < out.size();) {
+            const size_t nl = std::min(out.find('\n', at), out.size());
+            lines.push_back(out.substr(at, nl - at));
+            at = nl + 1;
+        }
+        if (lines.empty()) return;
+        if (real_.empty()) real_ = lines[0];
+        for (size_t k = 1; k + 1 < lines.size(); k += 2) links_[lines[k]] = lines[k + 1];
+    }
+};
+
 // Each file `wanted` under root, in the order of their paths, till `take` says no more.
 void walk_files(const std::string& root, const std::function<bool(const std::string&)>& skip, const std::function<bool(std::string_view)>& wanted, const std::function<bool(const std::string&)>& take) {
     bool more = true;
-    std::function<void(const std::string&)> walk = [&](const std::string& rel) {
+    FolderLinks links(root);
+    std::function<void(const std::string&, const std::string&)> walk = [&](const std::string& rel, const std::string& at) {
         std::vector<FsEntry> es = fs_list(rel.empty() ? root : root + "/" + rel);
         std::ranges::sort(es, [](const FsEntry& a, const FsEntry& b) { return a.name < b.name; });
         for (const FsEntry& e : es) {
@@ -238,23 +362,19 @@ void walk_files(const std::string& root, const std::function<bool(const std::str
             const std::string p = rel.empty() ? e.name : rel + "/" + e.name;
             if (e.dir ? arch_skips(e.name) : !wanted(p)) continue;
             if (skip && skip(p)) continue;
-            if (e.dir) walk(p);
-            else more = take(p);
+            if (std::string real; !e.dir) more = take(p);
+            else if (links.enter(root + "/" + p, at, e.name, &real)) walk(p, real);
         }
     };
-    walk({});
+    walk({}, links.root());
 }
 
 }  // namespace
 
 std::string arch_search_command(const std::vector<std::string_view>& extensions, std::string_view pattern) {
-    std::string dirs, files;
-    auto name = [](std::string* to, const std::string& glob) { *to += (to->empty() ? "-name " : " -o -name ") + sh_word(glob); };
-    for (const std::string_view d : kSkippedDirs) name(&dirs, std::string(d));
-    for (const std::string_view s : kSkippedStarts) name(&dirs, std::string(s) + "?*");  // (not "." itself, where it starts)
-    name(&dirs, "build");
-    name(&dirs, "*" + std::string(kSkippedEnd));
-    for (const std::string_view e : extensions) name(&files, "*." + std::string(e));
+    const std::string dirs = skipped_names();
+    std::string files;
+    for (const std::string_view e : extensions) files += (files.empty() ? "-name " : " -o -name ") + sh_word("*." + std::string(e));
     // (find gives grep's "no such line" on as a failure of its own: only a
     // program that could not be started at all is one here.)
     const std::string look = "find . -type d \\( " + dirs + " \\) -prune -o -type f \\( " + files + " \\) -exec grep -lE -e " + sh_word(pattern) + " {} +; [ $? -lt 126 ]";
@@ -521,7 +641,7 @@ std::vector<ArchDep> ArchResolver::deps(const std::string& path, const std::stri
             if (const size_t open = ln.find('('); open != std::string::npos && ln.starts_with("from ")) {  // (from a import (b,\n c): its lines as one)
                 const size_t from = t.find('(', at), close = t.find(')', from);
                 if (close != std::string::npos) {
-                    ln = ln.substr(0, open) + t.substr(from + 1, close - from - 1);
+                    ln = ln.substr(0, open) + " " + t.substr(from + 1, close - from - 1);  // (a blank between: "import(b)" too)
                     std::ranges::replace(ln, '\n', ' ');
                     e = std::min(t.size(), t.find('\n', close));
                 }
@@ -962,8 +1082,9 @@ std::vector<ArchStale> arch_stale_refs(std::string_view md, const std::string& m
             const std::string ref = trim(ln.substr(i + 1, close - i - 1));
             i = close;
             if (ref.empty() || ref.find(' ') != std::string::npos || ref.size() > 120) continue;
+            if (ref.starts_with("/") || ref.starts_with("~")) continue;  // (a file of the machine's, not of the project)
             const std::string e2 = ext_of(ref);
-            const bool pathy = (ref.find('/') != std::string::npos && ref.find("://") == std::string::npos && !ref.starts_with("/") && !ref.starts_with("~") && !ref.starts_with("-")) ||
+            const bool pathy = (ref.find('/') != std::string::npos && ref.find("://") == std::string::npos && !ref.starts_with("-")) ||
                                (lang_of(ref) != kNone || e2 == "md" || e2 == "json" || e2 == "toml" || e2 == "yaml" || e2 == "yml" || e2 == "txt" || e2 == "cmake" || e2 == "xdc" ||
                                 e2 == "ld" || e2 == "ioc");
             if (pathy) {

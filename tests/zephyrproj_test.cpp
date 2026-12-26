@@ -103,7 +103,24 @@ static std::string flash(const Board& b) {
     return p.why.empty() ? p.shown : "not: " + p.why;
 }
 
+// A flash address is a number, or nothing is run.
+static void addresses() {
+    Board b;
+    b.set = true, b.chip = "esp32s3", b.port = "/dev/ttyACM0";
+    auto plan = [&](const char* address) {
+        FlashImage image;
+        image.parts.push_back({address, "app.bin"});
+        return flash_plan(b, "esptool", "esptool", image, FlashMode::kFlash);
+    };
+    check("an address in hex", plan("0x10000").why, "");
+    check("in decimal", plan("65536").why, "");
+    check("in it goes", plan("0x10000").shown.find("0x10000 app.bin") != std::string::npos ? "yes" : plan("0x10000").shown, "yes");
+    for (const char* bad : {"0x1 2", "main", "0x", "0x10000\n"})
+        check("not a number: said", plan(bad).why.starts_with("The address of app.bin is not a number: ") && plan(bad).command.empty() ? "yes" : "no: " + plan(bad).why, "yes");
+}
+
 int main() {
+    addresses();
     check("an application", zephyr_app("cmake_minimum_required(VERSION 3.20.0)\nfind_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})\nproject(x)\n") ? "yes" : "no", "yes");
     check("its tests' name for it", zephyr_app("  FIND_PACKAGE( Zephyr COMPONENTS unittest REQUIRED )\n") ? "yes" : "no", "yes");
     check("one commented out", zephyr_app("# find_package(Zephyr)\nproject(x)\n") ? "yes" : "no", "no");

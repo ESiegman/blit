@@ -146,6 +146,13 @@ int main() {
         check("64 bits", std::to_string(svd_words(64)) + " " + value({0x9ABCDEF0, 0x12345678}, 0x100, 64), "2 " + std::to_string(0x123456789ABCDEF0));
         check("not read, or only half of it", value({}, 0, 32) + value({-1}, 0, 32) + value({5}, 0, 64) + value({5, -1}, 0, 64), "-1-1-1-1");
     }
+    {  // (Letters to the last char there is: the range ends.)
+        const std::string xml = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><dim>2</dim><dimIncrement>4</dimIncrement><dimIndex>A-\x7f</dimIndex><name>R%s</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
+        Svd s;
+        std::string why;
+        check("a letter range to the last char", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        check("its first two", std::string(s.reg("P", "RA") ? "RA " : "") + (s.reg("P", "RB") ? "RB" : ""), "RA RB");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("svd: all passed\n");
     return failed ? 1 : 0;
