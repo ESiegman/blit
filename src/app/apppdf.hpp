@@ -27,6 +27,11 @@ struct FrameDesc;
 struct PdfPassage;
 struct PdfView;
 
+// A LaTeX or Typst document: its root file, whole, and the engine its magic comment names ("" none).
+struct TexRoot {
+    std::string file, program;
+};
+
 class PdfFeature {
 public:
     PdfFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame,
@@ -69,9 +74,15 @@ public:
 
 private:
     struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
-    std::string tex_root_of(const std::string& full, std::string* program);
+    template <class Got>
+    void tex_read(const std::string& path, std::function<Got()> read, std::function<void(const Got&)> then);
+    void tex_with_root(const std::string& full, std::function<void(const TexRoot&)> then);
+    void tex_with_pdf(const std::string& pdf, std::function<void(bool there)> then);
+    bool tex_synced(const std::string& pdf) const;
     void tex_build_root(const std::string& file);
-    void tex_show_pdf(const std::string& root, bool built);
+    void tex_run(const TexRoot& r);
+    void tex_show_pdf(const std::string& root, bool there, bool built);
+    void tex_forward_in(const std::string& root, const std::string& place, bool there);
     void tex_inverse(const std::string& pdf, int page, double x, double y);
     void go_point(const std::string& full, int page, double y);
     std::vector<PdfView*> views(bool front) const;  // in their tabs' order (front: those in front of their splits)
@@ -86,6 +97,8 @@ private:
     InputAccess& input_;
     std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
     std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
+    std::set<std::string> tex_synced_;          // (PDFs SyncTeX has the places of, as last looked)
+    std::string tex_waits_;                     // (a file on another machine to be built once it is written there; "" none)
     std::shared_ptr<Pdfs> pdfs_;
 };
 

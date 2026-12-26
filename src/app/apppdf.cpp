@@ -5,7 +5,6 @@
 // their Host).
 #include <SDL3/SDL.h>
 #include <memory>
-#include <sys/stat.h>
 
 #include "apppdf.hpp"
 #include "doc.hpp"
@@ -210,12 +209,9 @@ bool PdfFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     status_.redraw();
     if (b.button == SDL_BUTTON_LEFT && (SDL_GetModState() & kPrimaryMod)) {
         const std::string& pdf = d->ed.path;
-        const std::string stem = pdf.size() > 4 ? pdf.substr(0, pdf.size() - 4) : pdf;
-        struct stat st;
         int page = 0;
         double x = 0, y = 0;
-        if (!is_remote(pdf) && (::stat((stem + ".synctex.gz").c_str(), &st) == 0 || ::stat((stem + ".synctex").c_str(), &st) == 0) &&
-            PdfTabs::point_at(*d->pdf, px, py, &page, &x, &y)) {
+        if (tex_synced(pdf) && PdfTabs::point_at(*d->pdf, px, py, &page, &x, &y)) {
             tex_inverse(pdf, page, x, y);
             return true;
         }

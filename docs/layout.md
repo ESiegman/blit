@@ -382,6 +382,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `cellcost.cpp, cellcost.hpp`: What running a cell took, as it is said beside it and in a table
 - `celldebug.cpp, celldebug.hpp`: A notebook's cells as the Debug tab debugs them
+- `celloutline.cpp, celloutline.hpp`: A "# %%" script's cells as an outline, to go to one of them
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
 - `cellpins.cpp, cellpins.hpp`: What a cell gave, pinned
 - `cellslider.cpp, cellslider.hpp`: A number in a cell's code that a slider sets
@@ -758,6 +759,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matliverun.cpp, matliverun.hpp`: The MATLAB or Octave that live values are worked out in
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
+- `mdcontents.cpp, mdcontents.hpp`: A Markdown text's headings with the names links have for them, and its table of contents
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)
 - `mdtable.cpp`: The Markdown table at the cursor, edited by rows and columns (tableedit.hpp).
 - `memchart.cpp, memchart.hpp`: rocprof-compute's memory chart (report block 3), drawn from its layout
@@ -1022,7 +1024,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
 - `specview.cpp`: A specification's report as it is shown (spec.hpp)
 - `spell.cpp, spell.hpp`: Spelling: the system's checker (NSSpellChecker on a Mac, spell_mac.m; elsewhere Hunspell and its dictionaries, loaded when first wanted), in the languages it...
-- `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
+- `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a name of Python, C or C++ is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
 - `splittree.cpp, splittree.hpp`: How a window is split, and how much room each split gets
 - `sql.cpp, sql.hpp`: SQLite, linked in (third_party/sqlite, compiled as C)

@@ -1406,6 +1406,52 @@ def test_the_html_reader(t):
         server.shutdown()
 
 
+def test_sphinx_names_of_c(t):
+    # K on a C or C++ name: its page in the Sphinx documentation docs.sphinx
+    # names, each looked in in turn (fetched once), before the man pages; a
+    # site that does not answer is not asked again for the next name.
+    import http.server
+    import threading
+    import zlib
+
+    setup(t)
+    P = fresh(t)
+    for site, body in (("py", "mypkg.thing py:function 1 api.html#$ -\n"), ("uv", "uv_run c:function 1 loop.html#c.$ -\nfmt::print cpp:function 1 fmt.html#print -\nuv_run.mode c:functionParam 1 loop.html#c.uv_run -\n")):
+        os.makedirs(t.path("site/" + site), exist_ok=True)
+        with open(t.path("site/%s/objects.inv" % site), "wb") as f:
+            f.write(b"# Sphinx inventory version 2\n# Project: x\n# Version: 1\n# The remainder of this file is compressed using zlib.\n" + zlib.compress(body.encode()))
+    t.write("site/uv/loop.html", '<html><head><title>Event loop</title></head><body><div role="main"><p>Runs it.</p></div></body></html>')
+    t.write("site/uv/fmt.html", '<html><head><title>Formatting</title></head><body><div role="main"><p>Prints.</p></div></body></html>')
+    asked = []
+
+    class Site(http.server.SimpleHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            super().do_GET()
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: Site(*a, directory=t.path("site"), **k))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
+        t.write("c.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.sphinx = { "gone=%sgone/", "mypkg=%spy/", "libuv=%suv/" }\n' % (base, base, base))
+        t.write("bin/man", "#!/bin/sh\nprintf 'NOPE(3)\\n\\nits man page\\n'\n", 0o755)
+        env = {"BLIT_INIT": t.path("c.lua"), "PATH": t.path("bin") + ":/usr/bin:/bin"}
+        t.write("proj/u.c", "uv_run(loop);\nnope();\n")
+        t.write("proj/u.cpp", "fmt::print(x);\n")
+        k = "vim:K;settle;frame;settle;frame;settle;frame;settle;frame;tabsdump;"
+        out = t.once("workdir:%s;frame;%scommand:Go to the split on the left;vim:2G;%s" % (P, k, k), P + "/u.c", size="1400x900", env=env)
+        t.check("a C name: its page there; one no site has: its man page", [l for l in out if l.startswith("Docs: ")], ["Docs: Event loop", "Docs: nope"])
+        t.check("each inventory fetched once, the missing one asked for once", sorted(p for p in asked if p.endswith(".inv")), ["/gone/objects.inv", "/py/objects.inv", "/uv/objects.inv"])
+        t.check("the one that is not there: said", any("Cannot fetch %sgone/objects.inv" % base in l for l in out), True)
+        out = t.once("workdir:%s;frame;%s" % (P, k), P + "/u.cpp", size="1400x900", env=env)
+        t.check("a C++ name, scope and all", [l for l in out if l.startswith("Docs: ")], ["Docs: Formatting"])
+    finally:
+        server.shutdown()
+
+
 def test_devdocs(t):
     # A DevDocs set, downloaded on request ("Download a DevDocs set…", from
     # a stand-in served here: docs.devdocs names it): then, with no network,

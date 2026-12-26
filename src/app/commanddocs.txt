@@ -184,6 +184,7 @@ Continue every MPI rank -- Lets every MPI rank being debugged go on.
 Convert the struct to another layout… -- Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays.
 Copy -- Copies the selection to the clipboard, or the cursor's line with nothing selected.
 Copy a link to this block -- Copies a link to the note's paragraph, list item or table at the cursor.
+Copy a link to this heading -- Copies a Markdown link to the heading the cursor is at or under.
 Copy as WaveDrom -- Copies the waves on show as WaveDrom text.
 Copy mode in the terminal (Vim's keys over its lines) -- Moves over the terminal's lines with Vim's keys, to select and copy.
 Copy the file's path -- Copies the full path of the file in front to the clipboard.
@@ -448,6 +449,7 @@ Go back to the blit before -- Swaps this blit for the one the last update replac
 Go between a compiler definition and its generated code -- Goes from a compiler definition to the code generated from it, or back.
 Go between the note and its source file -- Goes from a line of the note's code to that line of the file it is written to, or back.
 Go forward -- Goes to the place after this one in the history of where you were.
+Go to a cell… -- Lists the cells and the headings of a notebook or a script with cells, to go to one.
 Go to a compiler definition… -- Finds an entry of the compiler's definition files by a part of its name.
 Go to a packet… -- Goes to a packet by its number.
 Go to a symbol in the project -- Finds a function, type or variable of the project by its name.
@@ -535,6 +537,7 @@ Insert a table column on the right -- Adds a column to the right of the cursor's
 Insert a table row above -- Adds a row above the cursor's in the Markdown table.
 Insert a table row below -- Adds a row below the cursor's in the Markdown table.
 Insert an instance of a module… -- Puts an instance of a module at the cursor, with its ports connected.
+Insert or update the table of contents -- Lists the Markdown file's headings below the cursor as links, or brings the list it has up to date.
 Inspect a binary… -- Opens a program, library or object file in the inspector: sections, symbols, strings, sizes and more.
 Install a MATLAB toolbox… -- Installs a MathWorks product by its name, with MATLAB's package manager.
 Install a missing program… -- Lists the programs blit looked for and did not find, and installs one.

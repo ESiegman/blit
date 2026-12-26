@@ -1075,6 +1075,31 @@ def test_links_to_headings(t):
     t.check("one below the other", at == sorted(set(at)), True)
 
 
+def test_contents_and_heading_links(t):
+    # "Insert or update the table of contents": its links go where the
+    # preview goes for them; again after a heading more, only the list is
+    # written; one undo takes it back. "Copy a link to this heading".
+    setup(t)
+    f = t.write("guide.md", "# Guide\n\n## Set up\n\ntext\n\n## Set up\n\n### Last *one*\n" + "\nmore\n" * 60)
+    toc = "command:Insert or update the table of contents;frame;"
+    b = t.blit(f, size="1400x900")
+    b("frame;" + toc + "save")
+    with open(f) as g:
+        t.check("under the title", g.read().split("\n\n### ")[0], "# Guide\n\n<!-- toc -->\n\n- [Set up](#set-up)\n- [Set up](#set-up-1)\n  - [Last one](#last-one)\n\n<!-- tocstop -->\n\n## Set up\n\ntext\n\n## Set up")
+    t.check("again: nothing to do", any("is up to date" in l for l in b(toc)), True)
+    out = b("command:Go to line;text:16;key:Return;frame;command:Copy a link to this heading;frame")
+    t.check("a link to the heading under the cursor, the second of its name", [l for l in out if "Copied" in l], ["blit: Copied [Set up](#set-up-1)"])
+    b("text:## More;key:Return;" + toc + "save")
+    with open(f) as g:
+        t.check("a heading more: in the list", g.read().split("\n")[4:8], ["- [Set up](#set-up)", "- [Set up](#set-up-1)", "- [More](#more)", "  - [Last one](#last-one)"])
+    b("key:cmd+Z;save")
+    with open(f) as g:
+        t.check("undone as one", "(#more)" in g.read(), False)
+    c = t.write("prog.c", "int x;\n")
+    out = t.once("frame;" + toc, c, size="1400x900")
+    t.check("another kind of file: said", any("Not a Markdown file" in l for l in out), True)
+
+
 def test_links_to_files(t):
     """A link in the preview to a file: its name percent-decoded, file://
     addresses too; one that is not there is said, and no tab is opened."""

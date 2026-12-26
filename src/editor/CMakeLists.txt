@@ -224,6 +224,7 @@ target_sources(blit PRIVATE
   doclinks.cpp
   docpdf.cpp
   exportprofile.cpp
+  mdcontents.cpp
   frontput.cpp
   docsearch.cpp
   docsources.cpp
@@ -547,6 +548,7 @@ target_sources(blit PRIVATE
   jupyterspecs.cpp
   celltalk.cpp
   cellsplit.cpp
+  celloutline.cpp
   nativekernel.cpp
   luakernel.cpp
   luacells.cpp

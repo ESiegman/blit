@@ -780,6 +780,8 @@ std::vector<Leaf> leader_tree() {
     cmd("No", "notes on this place", "Show the notes about this place");
     cmd("Nt", "the notes' tags", "Show the notes' tags");
     cmd("NC", "check the notes", "Check the notes for problems");
+    cmd("Nu", "table of contents", "Insert or update the table of contents");
+    cmd("NY", "copy a link to the heading", "Copy a link to this heading");
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
     cmd("Nv", "paste a picture", "Paste the picture and link it");
     cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
@@ -821,6 +823,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nM", "make it Markdown", "Make the cell Markdown");
     cmd("nj", "next cell", "Go to the next cell");
     cmd("nk", "previous cell", "Go to the previous cell");
+    cmd("nG", "go to a cell\xE2\x80\xA6", "Go to a cell\xE2\x80\xA6");
     cmd("nc", "clear outputs", "Clear the cell's outputs");
     cmd("nC", "clear all outputs", "Clear all the outputs");
     cmd("nw", "outputs in browser", "Open the cell's outputs in the browser");
