@@ -62,7 +62,7 @@ struct KernelAsk {
     i64 number = 0;      // which of the kernel's questions
     std::string prompt;
     bool secret = false; // a password: not shown as it is typed
-    u64 since = 0;       // when the cell was sent, or its last question answered (0: before this blit was here)
+    u64 since = 0;       // when the cell was asked for, or its last question answered (0: before this blit was here)
 };
 
 class Kernel {

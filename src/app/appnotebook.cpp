@@ -147,10 +147,11 @@ struct NotebookTab {
         u32 at = 0;  // (its place among the cells, as it was asked for)
         bool saved = false;  // (one run before: its outputs are in the file)
         bool debug = false;  // (under the debugger)
+        u64 asked = 0;       // (when: now_ns(); 0: before this blit was here)
     };
     std::deque<Run> waiting;
     Run running;
-    u64 sent_ns = 0;  // (when the running one was)
+    u64 asked_ns = 0;  // (when the running one was asked for, or a line for one answered since)
     std::optional<KernelAsk> asks;  // (it waits for a line to be typed)
     u64 debug_again = 0;  // (the cell debugged from its start again, once it has ended)
     bool started = false;
@@ -613,7 +614,7 @@ const KernelAsk* NotebookFeature::asks(const Doc& d, u64* line) {
 void NotebookFeature::answer(Doc& d, const std::string& text, bool end) {
     if (!d.nb || !d.nb->asks || !d.nb->kernel) return;
     d.nb->kernel->answer(d.nb->asks->number, text, end);
-    d.nb->sent_ns = now_ns();
+    d.nb->asked_ns = now_ns();
     d.nb->asks.reset();
 }
 
@@ -1412,7 +1413,7 @@ void NotebookFeature::queue(Doc& d, const std::vector<size_t>& cells, bool debug
         NotebookCell& c = model[i];
         if (!c.key) c.key = ++nb.keys;
         c.busy = true;
-        nb.waiting.push_back({c.key, now[i].source, static_cast<u32>(i), false, debug});
+        nb.waiting.push_back({c.key, now[i].source, static_cast<u32>(i), false, debug, now_ns()});
         any = true;
     }
     if (!any) return;
@@ -1672,7 +1673,7 @@ void NotebookFeature::next(Doc& d) {
     nb.started = false;
     nb.outs.clear();
     nb.clear_next = false;
-    nb.sent_ns = now_ns();
+    nb.asked_ns = std::max(nb.asked_ns, nb.running.asked);  // (not now: its Python may have been looked for, or another cell run, while the user went on typing)
     if (is_sql_magic(nb.running.code)) return nb.kernel->run_sql(nb.running.key, sql_of(nb.running.code), nb.running.at);  // (over the frames of the notebook's own kernel, by DuckDB in it)
     if (nb.running.debug) return debug_begin(d);
     nb.kernel->run(nb.running.key, nb.running.code, notebooks_.nb_view_room(d), workspace_.config().python_autoreload, nb.running.at);
@@ -1728,7 +1729,7 @@ void NotebookFeature::sync() {
                     else nb.outs.clear(), touched = true;
                     break;
                 case Kernel::Event::kAsks:
-                    if (its) nb.asks = KernelAsk{nb.running.key, e.count, e.text, e.flag, nb.past ? 0 : nb.sent_ns};
+                    if (its) nb.asks = KernelAsk{nb.running.key, e.count, e.text, e.flag, nb.past ? 0 : nb.asked_ns};
                     break;
                 case Kernel::Event::kAsksNoMore:
                     if (nb.asks && nb.asks->number == e.count) nb.asks.reset();
