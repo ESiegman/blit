@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "cpptests artifactsync jsproject compiledb build loosefile taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "cpptests artifactsync jsproject compiledb build loosefile taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun simtools tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.

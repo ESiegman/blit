@@ -433,6 +433,37 @@ static void same_second(const std::string& root) {
     check("the later of two in one second first", all.size() == 2 ? all[0].path + " " + all[1].path : "not two", "beta alpha");
 }
 
+// The simulators a command runs, and the dump a run named by a path out of its folder.
+static void simulations(const std::string& root) {
+    std::string got;
+    for (const char* cmd : {"vsim -c tb -do 'run -all'", "vcs -sverilog tb.sv", "./simv +x", "xrun tb.sv", "/opt/q/bin/vsim tb", "iverilog -o t tb.v", "vcs import src", "vcs pull", "vlog tb.sv", "verilator --lint-only a.v", "gcc a.c"})
+        got += std::string(sim_tool(cmd)) + "|";
+    check("the simulators", got, "Questa|VCS|VCS|Xcelium|Questa|Icarus||||||");
+    fs::create_directories(root + "/run/.hidden");
+    fs::create_directories(root + "/waves");
+    for (const char* n : {"/run/in.vcd", "/waves/tb.vcd", "/run/.hidden/h.vcd"}) std::ofstream(root + n) << "x";
+    const std::string dir = root + "/run";
+    const std::vector<SimDump> found = sim_find_here(dir, 0);
+    const std::vector<std::string> names = {"in.vcd", "./in.vcd", "../waves/tb.vcd", ".hidden/h.vcd", root + "/waves/tb.vcd", "../none.vcd"};
+    const std::vector<SimDump> outside = sim_named_here(dir, 0, names, found);
+    std::string paths;
+    for (const SimDump& d : outside) paths += (d.path.starts_with(root) ? "ROOT" + d.path.substr(root.size()) : d.path) + " ";
+    check("the files named that are not under the folder", paths, "../waves/tb.vcd .hidden/h.vcd ROOT/waves/tb.vcd ");
+    check("none written since", sim_named_here(dir, i64{1} << 40, names, found).empty());
+    check("the one its output says, not the folder's", sim_choose(found, {"../waves/tb.vcd"}, {}, outside), "../waves/tb.vcd");
+    check("the one its command names", sim_choose(found, {}, {"../waves/tb.vcd"}, outside), "../waves/tb.vcd");
+    check("none named: the folder's", sim_choose(found, {}, {}, outside), "in.vcd");
+    // The same looked for by a shell, as on another machine.
+    std::string out;
+    if (FILE* p = ::popen(("cd '" + dir + "' && " + sim_named_command({"../waves/tb.vcd", "../none.vcd"})).c_str(), "r")) {
+        char b[512];
+        while (std::fgets(b, sizeof b, p)) out += b;
+        ::pclose(p);
+    }
+    const std::vector<SimDump> there = sim_find_read(out, 1000);
+    check("by its command", there.size() == 1 ? there[0].path : out, "../waves/tb.vcd");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return std::printf("usage: asicflows_test SAMPLES\n"), 2;
     std::string dir = (fs::temp_directory_path() / "blit-asicflow-XXXXXX").string();
@@ -444,6 +475,7 @@ int main(int argc, char** argv) {
     scripts(dir + "/py");
     commands(dir);
     same_second(dir + "/second");
+    simulations(dir + "/sims");
     layouts();
     fs::remove_all(dir);
     return failed != 0;

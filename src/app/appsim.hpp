@@ -27,6 +27,7 @@ public:
 
 private:
     struct SimUi;
+    std::string folder_now() const;
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

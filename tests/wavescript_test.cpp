@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "wave.hpp"
+#include "wavecompare.hpp"
 #include "wavemodel.hpp"
 #include "wavescript.hpp"
 
@@ -215,8 +216,41 @@ static void models() {
     check("a function", std::string(wave_m_function("% says\n%{\nfunction no\n%}\nfunction y = fir(x)\n") ? "1" : "0") + (wave_m_function("x = 1;\nfunction y = f(x)\n") ? "1" : "0"), "10");
 }
 
+// Two runs compared (wavecompare.hpp).
+static void compared() {
+    const std::string head = "$timescale 1ns $end\n$scope module t $end\n$var wire 8 a bus [7:0] $end\n$var event 1 e ev $end\n$var wire 1 l l $end\n$upscope $end\n$enddefinitions $end\n#0\nb0 a\n0l\n";
+    const auto one = dump(head + "#10\n1e\n#20\n1e\n#30\n1e\n#40\nb1 a\n1l\n#50\n0l\n");
+    const auto two = dump(head + "#12\n1e\n#20\n1e\n#30\n1e\n#40\nb1 a\nHl\n#50\nLl\n");
+    const auto lane = [](const Wave& w, u32 v) -> const Lane& { return w.lanes[w.vars[v].lane]; };
+    const WaveFormat f;
+    const auto differ = [&](u32 v, u64 lo, u64 hi) { return std::string(wave_lanes_differ(lane(*one, v), lane(*two, v), 0, f, lo, hi) ? "1" : "0"); };
+    check("the bus the same; the event's first at another time; std_logic's H is not 1", differ(0, 0, 50) + differ(1, 0, 50) + differ(2, 0, 50), "011");
+    check("events before the stretch both runs reach are not of it", differ(1, 15, 50), "0");
+}
+
+// Vivado's own _TRIGGER, _WINDOW and _GAP of an ILA's capture are drawn as
+// marks: not rows, neither at first nor of a scope added.
+static void scope_rows() {
+    const auto made = dump("$scope module t $end\n$var wire 1 a a $end\n$var wire 1 b _TRIGGER $end\n$var wire 1 c _WINDOW $end\n$upscope $end\n$enddefinitions $end\n#0\n0a\n1b\n0c\n");
+    const auto rows = [&](const std::vector<WaveItem>& items) {
+        std::string names;
+        for (const WaveItem& it : items) {
+            if (!it.group) names += made->vars[it.sig.var].name + " ";
+            for (const WaveSignal& m : it.members) names += made->vars[m.var].name + " ";
+        }
+        return names;
+    };
+    const u32 scope = made->vars[0].scope;
+    const auto all = [&] { return rows(wave_default_items(*made)) + "| " + rows(wave_scope_items(*made, scope, true, {})) + "| " + std::to_string(wave_scope_count(*made, scope, true)); };
+    check("a simulation's: signals like any", all(), "a _TRIGGER _WINDOW | a _TRIGGER _WINDOW | 3");
+    made->samples = true;
+    check("a capture's: marks", all(), "a | a | 1");
+}
+
 int main() {
     lines();
+    compared();
+    scope_rows();
     values();
     python();
     models();

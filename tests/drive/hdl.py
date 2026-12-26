@@ -651,6 +651,30 @@ def test_drivers_after_a_comment_that_is_none(t):
     t.check("driven and read after them, and not in a comment", got.split(" ;; ")[-1].rstrip(), "pick [] 2 : >drives  3: assign n = a; reads   5: assign q = n;")
 
 
+def test_drivers_over_several_lines(t):
+    # A port whose direction is on the line before it; a comparison that
+    # starts a line inside an expression, which drives nothing.
+    t.init(INIT + 'blit.opt.hdl.drivers = "text"\n')
+    t.write("s/m.sv", "module sub(input logic a, output logic\n  q);\n  assign q = a;\nendmodule\n"
+                      "module m(input logic a, output logic y);\n  logic n;\n  sub u(.a(a), .q(n));\n"
+                      "  always_comb\n    if (a &&\n        n <= 1)\n      y = 1;\n    else\n      y = 0;\nendmodule\n")
+    t.write("s/files.f", "m.sv\n")
+    p = t.path("s")
+    got = run(t, "workdir:%s;vim:6Gfn;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump" % p, p + "/m.sv", cwd=p)
+    t.check("driven by the instance's output, read by the comparison", got.split(" ;; ")[-1].rstrip(), "pick [] 2 : >drives  7: sub u(.a(a), .q(n)); reads   10: n <= 1)")
+
+
+def test_no_values_in_comments(t):
+    # The values at the wave cursor: after the signals a line names, not
+    # those a comment does, of any of the languages' kinds.
+    waves(t)
+    t.write("w/top.sv", TOP.replace("endmodule", "/* clk and\n   rst */\n// clk\nendmodule", 1))
+    p = t.path("w")
+    got = wrun(t, p, "key:cmd+alt+Left;frame;frame;hdlvalues").split(" ;; ")[-1]
+    lines = [l.split(":")[0] for l in got.split(" | ")]
+    t.check("Verilog's: only the lines of code", lines, ["1", "2", "8", "9", "10"])
+
+
 def test_drivers_in_a_state_machine(t):
     t.write("u/uart_rx.sv", UART)
     t.write("u/files.f", "uart_rx.sv\n")

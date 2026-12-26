@@ -305,7 +305,9 @@ void make(Look& c) {
         std::vector<std::string> heads;
         each_line(c.read(file), [&](std::string_view line) {
             if (line.starts_with('\t')) {
-                for (const std::string& h : heads) recipes[h] += std::string(line.substr(1)) + "\n";
+                // (Its prefixes are make's: `@` says nothing, `-` lets it fail, `+` runs it in a dry run too.)
+                const std::string_view command = line.substr(std::min(line.find_first_not_of("\t @-+"), line.size()));
+                for (const std::string& h : heads) recipes[h] += std::string(command) + "\n";
                 return;
             }
             if (line.empty() || line[0] == '#') return;
