@@ -92,12 +92,12 @@ static std::string gif(const std::string& colours, const std::string& after = ";
 
 // A WebP of this size, from its headers alone: `frames` frames said, none with a picture in it.
 static std::string webp(uint32_t w, uint32_t h, int frames) {
-    const auto le = [](uint32_t v, int n) {
+    const auto le = [](uint64_t v, int n) {
         std::string s;
         for (int i = 0; i < n; ++i) s += static_cast<char>(v >> (8 * i));
         return s;
     };
-    const auto riff = [&](const char* type, const std::string& d) { return type + le(static_cast<uint32_t>(d.size()), 4) + d + (d.size() & 1 ? std::string(1, '\0') : ""); };
+    const auto riff = [&](const char* type, const std::string& d) { return type + le(d.size(), 4) + d + (d.size() & 1 ? std::string(1, '\0') : ""); };
     // (A VP8L picture's header, 1 by 1, and too little after it.)
     const std::string pixel = riff("VP8L", std::string("\x2f\0\0\0\0\0\0\0", 8));
     std::string body = "WEBP" + riff("VP8X", le(2, 4) + le(w - 1, 3) + le(h - 1, 3)) + riff("ANIM", le(0, 4) + le(0, 2));
