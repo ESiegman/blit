@@ -160,6 +160,33 @@ def test_counters(t):
             "failed: rocprof-compute could not profile it: Detected GPU architecture: gfx1100 is currently NOT supported by the profile mode.; Cannot find a supported arch in rocminfo.")
 
 
+def test_an_input_file_there(t):
+    # The Profile tab's input file with the program on another machine: a file
+    # there, given to the program by rocprofv3's run of it, and through perf.
+    setup(t)
+    there = t.path("there")
+    t.write("there/in put.txt", "one\ntwo\n")
+    t.write("there/saxpy", SAXPY + "while read -r l; do echo \"$l\" >> %s; done\n" % t.path("read"), 0o755)
+
+    def read():
+        if not os.path.exists(t.path("read")):
+            return "nothing"
+        with open(t.path("read")) as f:
+            got = f.read().split()
+        os.remove(t.path("read"))
+        return " ".join(got)
+
+    given = "profpanel;prof:program=ssh://box%s/saxpy;prof:input=ssh://box%s/%%s;prof:kind=%%s;profrecord;profwait;frame;profdump" % (there, there)
+    run(t, given % ("in put.txt", "gputrace"))
+    t.check("rocprofv3 there: the program reads the file, by a shell that becomes it", log(t).split(" -- ")[-1], '/bin/sh -c exec "$@" < "$0" @/there/in put.txt @/there/saxpy')
+    t.check("and all of it", read(), "one two")
+    t.check("one that is not there: said, and nothing run", run(t, given % ("gone", "gputrace")) + " | " + log(t) + read(), "failed: cannot read the input file @/there/gone on box | nothing")
+    t.write("bin/perf", '#!/bin/sh\nif [ "$1" = record ]; then while [ "$1" != -- ]; do shift; done; shift; exec "$@"; fi\ncat %s\n' % os.path.join(t.here, "profile", "perf-script.txt"), 0o755)
+    t.write("level", "1\n")
+    run(t, given % ("in put.txt", "time"), env={"BLIT_PERF_PARANOID": t.path("level")})
+    t.check("perf there: the program read all of it", read(), "one two")
+
+
 def test_compared_runs(t):
     setup(t)
     here = t.path("here")

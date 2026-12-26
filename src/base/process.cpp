@@ -104,6 +104,7 @@ bool process_start(const ProcessSpec& spec, Process* p, std::string* why) {
     switch (spec.in) {
         case Stdio::kNull: posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0); break;
         case Stdio::kPipe: posix_spawn_file_actions_adddup2(&fa, in[0], 0); break;
+        case Stdio::kFile: posix_spawn_file_actions_addopen(&fa, 0, spec.in_file.c_str(), O_RDONLY, 0); break;
         default: break;
     }
     switch (spec.out) {
@@ -116,7 +117,8 @@ bool process_start(const ProcessSpec& spec, Process* p, std::string* why) {
         case Stdio::kPipe: posix_spawn_file_actions_adddup2(&fa, err[1], 2); break;
         case Stdio::kOut: posix_spawn_file_actions_adddup2(&fa, 1, 2); break;
         case Stdio::kAppend: posix_spawn_file_actions_addopen(&fa, 2, spec.log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644); break;
-        case Stdio::kInherit: break;
+        case Stdio::kInherit:
+        case Stdio::kFile: break;
     }
     if (!spec.cwd.empty()) {
 #if defined(__APPLE__) && defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0

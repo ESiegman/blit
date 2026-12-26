@@ -57,6 +57,11 @@ int main() {
     check("not an operator", parts("void my_operator<int>(int)"), "my_operator | my_operator");
     check("Rust's hash, GCC's clone, Fortran's, Python's", symbol_last_name("crate::body::step::h0123456789abcdef") + " " + symbol_last_name("step.constprop.0.cold") + " " + symbol_last_name("__body_MOD_step") + " " + symbol_last_name("orbits.Body.step"),
           "step step step step");
+    const auto has = [](std::string_view n, std::string_view typed) { return std::string(symbol_name_has(n, typed) ? "yes" : "no"); };
+    check("a name that has what is typed, in any case", has("geo::Body::step(double)", "body::ST") + " " + has("geo::Body::step(double)", "stop"), "yes no");
+    check("every word, in any order", has("geo::Body::step(double)", " step  geo ") + " " + has("geo::Body::step(double)", "step run"), "yes no");
+    check("as the list shows it", has("std::__1::vector<int, std::__1::allocator<int>>::push_back(int)", "std::vector<int>::push"), "yes");
+    check("nothing typed: every name", has("main", " "), "yes");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("profnames: all passed\n");
     return failed ? 1 : 0;

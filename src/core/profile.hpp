@@ -152,6 +152,13 @@ private:
 // the callers the time), and so are their indices.
 Profile invert_profile(const Profile& p);
 
+// The call tree of one function: every path to it merged, so that what it
+// called is seen once with all of its time, whoever called it; for all
+// threads and for each. The root weighs what the function did in all (its
+// outermost call on a path: one inside it, a recursion's, is in its tree).
+// The functions, threads and lines are the same, and so are their indices.
+Profile focus_profile(const Profile& p, u32 func);
+
 // The profile as it was between two times (seconds from its first sample)
 // only: the same functions, nodes and threads, each weighing what its
 // samples in that stretch weighed (and the functions' weights, the whole's
@@ -271,9 +278,10 @@ struct ProfileRequest {
     std::vector<std::string> args;
     std::vector<std::string> env;   // "NAME=value", given it on top of what it would have
     std::string cwd;                // where it runs (another machine's: ssh://host/path); empty: the program's folder
+    std::string input;              // the file it reads as its stdin, on its own machine (ssh://host/path there); empty: it has none (not for a MATLAB statement)
     // A process already running, recorded from now until stopped (or it
     // ends): perf record -p, xctrace record --attach; program its name.
-    // (Time, memory and waiting only; args, env and cwd not used.)
+    // (Time, memory and waiting only; args, env, cwd and input not used.)
     i64 pid = 0;
     u32 frequency = 999;            // samples a second
     bool dwarf = false;             // perf: walk stacks with DWARF (for code built without frame pointers)

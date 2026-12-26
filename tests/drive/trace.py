@@ -112,6 +112,20 @@ def test_moving_about(t):
     t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.4 ms", "at 500 µs", "Xeon → gfx942"])
 
 
+def test_back_to_the_mark(t):
+    setup(t)
+    db = t.path("proj/run_results.db")
+    got = opened(t, db, "key:w;key:m;key:w;key:w;frame;tracedump:status")
+    t.check("m: how far the cursor is from the mark", "from the mark" in got[-1], True)
+    got = opened(t, db, "key:w;key:m;key:w;key:w;key:shift+M;frame;tracedump:status")
+    t.check("M: back at the mark, its span the one under the cursor", got[-1].split(" \u00b7 ")[0:3] + got[-1].split(" \u00b7 ")[-1:], ["hipLaunchKernel", "100 \u00b5s", "at 2.1 ms", "0 s from the mark"])
+    got = opened(t, db, "key:w;key:m;key:z;key:shift+L;key:shift+L;key:shift+M;frame;tracedump")
+    lo, hi = [float(x) for x in re.findall(r"([0-9.]+) ms", got[2])[:2]]
+    t.check("and the window follows", lo <= 2.1 <= hi, True)
+    got = opened(t, db, "key:shift+M;frame;toastdump")
+    t.check("none set: said", "No mark in this trace: m sets one" in " ".join(got), True)
+
+
 def test_on_the_time_bus(t):
     # The time bus (apptimebus.cpp): a trace's clock is its own (from its
     # start), so its tab neither moves nor follows the shared cursor until it

@@ -12,7 +12,7 @@
 // the correlation id joins (an API call's dispatch or copy, and back); K the span's fields;
 // Enter or gd its source; z zoom to the span; Space folds a group; x hides
 // a track, X shows them all; c the calls between modules as a sequence
-// diagram (tracecalls.hpp); m marks the ruler; Esc lets go of the find,
+// diagram (tracecalls.hpp); m marks the ruler, M goes back to the mark; Esc lets go of the find,
 // the mark, the fields.
 #include <cmath>
 #include <memory>
@@ -586,7 +586,11 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             else v.hide();
             break;
         case SDLK_C: trace_calls_pick(); return true;
-        case SDLK_M: v.mark = v.cursor; break;
+        case SDLK_M:
+            if (!shift) v.mark = v.cursor;
+            else if (v.mark < 0) return status_.notify("No mark in this trace: m sets one"), true;
+            else v.go_time(v.mark);
+            break;
         case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor, t.drag_range = false; break;
         case SDLK_G: t.g_pending = !shift; return true;
         case SDLK_D:

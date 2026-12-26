@@ -93,7 +93,7 @@ void recordings() {
 #if defined(__linux__)
 // A program recorded by the stand-in, which runs it and ends as it did: the
 // profile's note, or why there is none.
-std::string recorded(const std::string& script, bool with_check) {
+std::string recorded(const std::string& script, bool with_check, const std::string& input = {}) {
     const std::string program = dir + "/prog";
     spill(program, "#!/bin/sh\n" + script + "\n");
     ::chmod(program.c_str(), 0755);
@@ -101,11 +101,13 @@ std::string recorded(const std::string& script, bool with_check) {
     ProfileRequest r;
     r.program = program;
     r.cwd = dir;
+    r.input = input;
     if (with_check)
         r.check = [](const std::string& of) { return std::string(of.ends_with("/prog") ? "not the thread that asked" : "another program"); };
     ProfileJob job(std::move(r), [] {});
     for (int i = 0; i < 3000 && job.state() != ProfileJob::kDone && job.state() != ProfileJob::kFailed; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     if (job.state() != ProfileJob::kDone) return "no: " + job.error() + " (" + job.status() + ")";
+    if (!input.empty()) return job.result()->args + ": " + job.result()->output;
     return job.result()->note;
 }
 
@@ -117,6 +119,11 @@ void programs() {
     check("ended by a signal", crash(recorded("kill -SEGV $$", false)), "The program crashed (SIGSEGV)");
     const std::string asked = recorded("exit 0", true);
     check("what is to be said first of it, asked before it is done", asked.substr(0, asked.find(';')), "not the thread that asked");
+    spill(dir + "/its input", "one\ntwo\n");
+    check("given a file as its input", recorded("while read -r l; do echo \"got $l\"; done", false, dir + "/its input"), "< its input: got one\ngot two\n");
+    check("an input file that is not there", recorded("exit 0", false, dir + "/none"), "no: cannot read the input file " + dir + "/none (Failed)");
+    check("one that is a folder", recorded("exit 0", false, dir), "no: cannot read the input file " + dir + " (Failed)");
+    check("one on another machine", recorded("exit 0", false, "ssh://box/in.txt"), "no: The input file has to be on the program's own machine: ssh://box/in.txt (Failed)");
 }
 #endif
 
@@ -134,6 +141,46 @@ void crashes() {
     // (Instruments: the status is xctrace's.)
     check("not known: a word of it is not enough", crash_said("checks for Segmentation fault: ok\nTraceback (most recent call last):\n  f()\nKeyError: handled\n", -1), "");
     check("not known: a runtime's last words", crash_said("libc++abi: terminating due to uncaught exception of type int\n", -1), "The program crashed while it was recorded: libc++abi: terminating due to uncaught exception of type int.");
+}
+
+// A tree's nodes under `n`: "f=40/10(g=30/30)", each its total and its own.
+std::string tree(const Profile& p, u32 n) {
+    std::string out;
+    for (const u32 k : p.nodes[n].kids) {
+        const std::string under = tree(p, k);
+        out += (out.empty() ? "" : " ") + p.funcs[p.nodes[k].func].name + "=" + std::to_string(p.nodes[k].total) + "/" + std::to_string(p.nodes[k].self) + (under.empty() ? "" : "(" + under + ")");
+    }
+    return out;
+}
+
+// One function's paths merged: every caller's in one tree, a call of it
+// inside itself left where it is, each thread's its own.
+void focused() {
+    Profile p;
+    const auto add = [&](u64 tid, u64 w, const std::vector<std::string_view>& names) {
+        std::vector<Profile::Frame> f;
+        for (const std::string_view n : names) f.push_back({n, "/t/prog", {}, 0});
+        p.add(f, w, tid, {}, 0.1 * static_cast<double>(p.samples));
+    };
+    add(1, 10, {"leaf", "solve", "a", "main"});
+    add(1, 5, {"solve", "a", "main"});
+    add(1, 20, {"leaf", "solve", "b", "main"});
+    add(1, 7, {"other", "main"});
+    add(2, 40, {"solve", "leaf", "solve", "work"});
+    p.finish();
+    u32 solve = 0, other = 0;
+    for (u32 f = 0; f < p.funcs.size(); ++f) {
+        if (p.funcs[f].name == "solve") solve = f;
+        if (p.funcs[f].name == "other") other = f;
+    }
+    const Profile q = focus_profile(p, solve);
+    check("every path to it merged", tree(q, 0), "solve=75/5(leaf=70/30(solve=40/40))");
+    check("what it did in all, of the whole", std::to_string(q.nodes[0].total) + " of " + std::to_string(q.weight), "75 of 82");
+    std::string threads;
+    for (const ProfileThread& t : q.by_thread) threads += std::to_string(t.id) + ": " + std::to_string(q.nodes[t.root].total) + " " + tree(q, t.root) + "; ";
+    check("and in each thread", threads, "1: 35 solve=35/5(leaf=30/30); 2: 40 solve=40/0(leaf=40/0(solve=40/40)); ");
+    check("turned over: where its time went", tree(invert_profile(q), 0), "solve=45/45(leaf=40/0(solve=40/0)) leaf=30/30(solve=30/0)");
+    check("one that calls nothing", tree(focus_profile(p, other), 0), "other=7/7");
 }
 
 void readers() {
@@ -183,6 +230,7 @@ int main(int argc, char** argv) {
     ::setenv("PATH", (dir + "/bin:" + (path ? path : "/usr/bin:/bin")).c_str(), 1);
     crashes();
     readers();
+    focused();
     recordings();
 #if defined(__linux__)
     programs();
