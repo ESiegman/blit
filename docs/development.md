@@ -1072,6 +1072,11 @@ through sudo. On Linux the services cannot see `/home` or `/mnt`, and
 containers are rootless Podman. On the Mac the tools are Homebrew's,
 installed by hand: the jobs install nothing there.
 
+The last step of each job there stops what it left running, for a
+cancelled one too (`.github/ci/leftovers.py`): the account's programs
+started in the job's own folders, and its containers. Tests started by hand
+run on.
+
 A fork's pull request can change the workflow it runs, so the machine looks
 at each job itself before it starts (`runner/job-started.sh`, which root
 owns): it runs a push, a run by hand, a schedule, or a pull request from the
