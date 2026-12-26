@@ -56,6 +56,9 @@ std::string loop_words(const SourceLoop& l);
 // counts. `text` is the file's they are all of.
 void drop_outer_loops(std::string_view text, std::vector<SourceLoop>* loops);
 
+// The loops written in a text: each one's first line and last (from 1).
+std::vector<std::pair<u32, u32>> source_loops(std::string_view text);
+
 struct LoopReporter {
     std::string name;  // "GCC"
     bool (*makes)(std::string_view version);  // whether a compiler is this one, by its --version

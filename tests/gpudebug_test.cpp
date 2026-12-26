@@ -246,7 +246,7 @@ void test_reports() {
        "E - Target application doesn't exist or is not a valid executable\n");
     is("another tool's ruler is not one", scanned("========= 1 failed, 3 passed in 0.12s =========\n========= short summary info ==========\n"), "");
     is("nor after one", scanned("========= COMPUTE-SANITIZER\n========= ERROR SUMMARY: 0 errors\n========= 2 passed in 0.12s =========\n", &sum), "");
-    is("none found", sum, "0 GPU errors");
+    is("none found, beside the tests' own count", sum, "2 passed \xC2\xB7 0 GPU errors");
     is("AMD's GPUs', through AddressSanitizer", scanned(slurp(folder + "/amdgpu-asan.txt")), slurp(folder + "/amdgpu-asan.want"));
 }
 

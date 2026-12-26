@@ -345,6 +345,7 @@ bool read_problems(std::string_view text, const std::string& path, const std::fu
             p.col = r.col;
             p.severity = 2;
             p.message = message_of(r.message + (r.function.empty() ? "" : " (in " + r.function + ")"));
+            p.heat = r.hotness;
             p.code = r.pass + (r.name.empty() ? "" : "/" + r.name);
             out->push_back(std::move(p));
         }

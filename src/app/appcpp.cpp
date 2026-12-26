@@ -28,6 +28,7 @@
 #include "lsp.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
+#include "remarkheat.hpp"
 #include "remarks.hpp"
 #include "shell.hpp"
 #include "tests.hpp"
@@ -52,12 +53,13 @@ void CppDepthFeature::remarks_pick() {
 // GCC's .opt-record.json.gz): what each loop became, at its line; what was
 // not done, as problems (Builds::build_read); and every remark, as a table
 // of them by pass (a TSV in blit's cache, whose Place column Enter goes to).
+// Both by how hot each place is in the profile on show, if there is one.
 void CppDepthFeature::remarks_open(const std::string& given) {
     if (is_remote(given)) return status_.notify("Optimisation remarks are read from this machine");
     std::string path = full_path(given);
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     build_.build_read(path);
-    tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, path, lines = line_heat(perf_.profile_shown())](std::stop_token stop) -> std::function<void()> {
         const std::vector<std::string> files = fs_kind(path) == 2 ? files_under(path, kRemarksEndings, 8, 5000) : std::vector<std::string>{path};
         std::vector<std::pair<std::string, Remark>> all;
         std::map<std::string, std::vector<SourceLoop>> loops;  // (by their file)
@@ -98,10 +100,17 @@ void CppDepthFeature::remarks_open(const std::string& given) {
             if (fs_read(file, &text, u64{64} << 20)) drop_outer_loops(text, &list);
         }
         if (all.empty()) return [this, path] { status_.notify("No optimisation remarks in " + path + " (-fsave-optimization-record writes them)", 1); };
+        // (By the profile on show, where it has anything on these lines.)
+        std::vector<u64> heat;
+        if (lines) {
+            RemarkHeat of(*lines, [](const std::string& file, std::string* text) { return fs_read(file, text, u64{64} << 20); });
+            for (const auto& [target, r] : all) heat.push_back(of.of(r.file, r.line));
+            if (std::ranges::none_of(heat, [](u64 h) { return h > 0; })) heat.clear();
+        }
         const std::string base = path.substr(path.find_last_of('/') + 1);
         const std::string tsv = cache_dir() + "/remarks/" + base + " remarks.tsv";
         std::string err;
-        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
+        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all, heat, [&](u64 h) { return heat_share(h, lines->total); }), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
         auto kept = std::make_shared<const std::vector<std::pair<std::string, Remark>>>(std::move(all));
         return [this, tsv, kept, loops = std::move(loops), oldest]() mutable {
             speed_.take_loops(std::move(loops), oldest);

@@ -19,6 +19,7 @@ struct CmakeTarget {
     std::string name, type;               // type: EXECUTABLE, STATIC_LIBRARY, SHARED_LIBRARY, MODULE_LIBRARY, OBJECT_LIBRARY, INTERFACE_LIBRARY, UTILITY
     std::vector<std::string> artifacts;   // whole paths of what it makes (an executable's program)
     std::vector<std::string> sources;     // whole paths of its sources compiled
+    std::vector<std::string> others;      // and of what it names and does not compile: headers (not what the build itself makes)
     std::vector<std::string> commands;    // each source's command (a shell line), as compile_commands.json has it
 };
 

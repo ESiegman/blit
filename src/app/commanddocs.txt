@@ -62,6 +62,7 @@ Build the Python package -- Builds the project's wheel and source package.
 Build the document (LaTeX or Typst) -- Builds the LaTeX or Typst document and lists its errors.
 Build the filesystem image… -- Packs a folder of files as a LittleFS, SPIFFS or FAT image for the board.
 Build the project -- Builds the project with the active configuration.
+Build the target of the file in front -- Builds the CMake or Meson target that compiles the file you are in, and nothing else.
 Build with profile-guided optimization (PGO, BOLT) -- Builds the program with a profile of its own run (PGO, then BOLT) and times it against the plain build.
 CI: Cancel the run -- Stops the CI run in front.
 CI: Check the workflows (actionlint) -- Checks the workflow files with `actionlint` and lists what it finds in Problems.

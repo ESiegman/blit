@@ -88,6 +88,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
+- `buildgo.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildgpu.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildhdlgen.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildmatch.cpp, buildmatch.hpp`: init.lua's patterns for a build's output (blit.build.matcher), made once into a table that the thread reading the output runs (buildmatch.cpp)
@@ -350,6 +351,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `buildtargets.cpp, buildtargets.hpp`: A build folder's targets, whichever system made it
 - `buildzephyr.cpp`: Zephyr's applications, found natively
 - `bundle.cpp, bundle.hpp`: A debug bundle (.blitbundle)
 - `bundleclean.cpp, bundleclean.hpp`: What a debug bundle must not carry, taken out of what goes in it (appbundle.cpp)
@@ -559,6 +561,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
+- `gotests.cpp, gotests.hpp`: Go's tests for the Tests tab, as `go test` runs them
 - `gpuamd.cpp`: AMD's GPU code (gpucode.hpp's adapter)
 - `gpuamdflow.cpp`: What each of an AMD GPU's instructions does to the wave's lanes, for gpuflow.hpp.
 - `gpucheck.cpp, gpucheck.hpp`: The checkers that run a program and watch its GPU kernels' memory and threads (compute-sanitizer for CUDA's, AddressSanitizer for HIP's), one row each
@@ -933,6 +936,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
 - `regspace.cpp, regspace.hpp`: A system's registers in one address space, whatever described them
+- `remarkheat.cpp, remarkheat.hpp`: Optimisation remarks by how hot the code they are of is
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.

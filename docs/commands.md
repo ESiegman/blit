@@ -1015,6 +1015,7 @@ are show.
 |---|---|---|---|---|
 | Write compile_commands.json from Bazel | `\rZ` |  |  | Asks Bazel how each file is compiled, and writes it down for other programs. |
 | Build the project | `\rb` |  |  | Builds the project with the active configuration. |
+| Build the target of the file in front | `\rH` |  |  | Builds the CMake or Meson target that compiles the file you are in, and nothing else. |
 | Run the chosen task | `\rB` | `Cmd+Shift+B` | `Ctrl+Shift+B` | Runs the task chosen in the Build tab. |
 | Stop the build | `\rs` | `Cmd+.` | `Ctrl+.` | Stops the build or run under way. |
 | Stop a running task… | `\rq` |  |  | Lists the running tasks and stops one. |

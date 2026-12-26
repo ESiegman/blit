@@ -356,7 +356,7 @@ std::string remarks_target(std::string_view path) {
     return "host";
 }
 
-std::string remarks_table(const std::vector<std::pair<std::string, Remark>>& by_target) {
+std::string remarks_table(const std::vector<std::pair<std::string, Remark>>& by_target, const std::vector<u64>& heat, const std::function<std::string(u64)>& share) {
     auto cell = [](std::string s) {
         std::ranges::replace(s, '\t', ' ');
         std::ranges::replace(s, '\n', ' ');
@@ -366,17 +366,21 @@ std::string remarks_table(const std::vector<std::pair<std::string, Remark>>& by_
     for (const auto& [target, r] : by_target) ++count[r.pass];
     std::vector<const std::pair<std::string, Remark>*> rows;
     for (const auto& x : by_target) rows.push_back(&x);
+    const auto hot = [&](const auto* x) { return heat.empty() ? x->second.hotness : heat[static_cast<size_t>(x - by_target.data())]; };
+    const bool any = std::ranges::any_of(rows, [&](const auto* x) { return hot(x) > 0; });
     std::ranges::stable_sort(rows, [&](const auto* a, const auto* b) {
+        if (hot(a) != hot(b)) return hot(a) > hot(b);
         const size_t ca = count[a->second.pass], cb = count[b->second.pass];
         if (ca != cb) return ca > cb;
         if (a->second.pass != b->second.pass) return a->second.pass < b->second.pass;
         if (a->second.file != b->second.file) return a->second.file < b->second.file;
         return a->second.line < b->second.line;
     });
-    std::string out = "Kind\tPass\tName\tFunction\tPlace\tTarget\tMessage\n";
+    std::string out = std::string(!any ? "" : heat.empty() ? "Hotness\t" : "Profile\t") + "Kind\tPass\tName\tFunction\tPlace\tTarget\tMessage\n";
     for (const auto* x : rows) {
         const Remark& r = x->second;
         std::string place = r.file.empty() ? std::string() : r.file + (r.line ? ":" + std::to_string(r.line) + (r.col ? ":" + std::to_string(r.col) : "") : "");
+        if (any) out += (heat.empty() ? std::to_string(hot(x)) : hot(x) ? share(hot(x)) : std::string()) + "\t";
         out += cell(r.kind) + "\t" + cell(r.pass) + "\t" + cell(r.name) + "\t" + cell(r.function) + "\t" + cell(place) + "\t" + cell(x->first) + "\t" + cell(r.message) + "\n";
     }
     return out;

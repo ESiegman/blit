@@ -357,7 +357,12 @@ Clang's (`.opt.yaml`) or GCC's (`.opt-record.json.gz`), or every one in a
 build folder (a HIP program's device's among them, by its GPU): what the optimiser did not do (an
 inlining it missed, a loop it did not vectorise) as warnings at their
 places, its pass as their code; and every remark, done or not, as a table
-by pass. Its loops are marked at their lines, too
+by pass. With a profile open in the Profile tab that has time on any of
+those lines, both begin with the hottest: a remark weighs what its line
+does, one at a loop's first line what the whole loop does, and the table
+has the share in a column of its own. (With none, the counts of a compiler
+that had a profile, PGO's, order them.) They are ordered as they are read:
+read them again after another profile. Its loops are marked at their lines, too
 ([Loops left slow](c-cpp.md#loops-left-slow)).
 
 ```lua
