@@ -775,6 +775,7 @@ target_sources(blit PRIVATE
   goldenfiles.cpp
   langdebug.cpp
   testmatch.cpp
+  unittests.cpp
   testpick.cpp
   testtally.cpp
   testresults.cpp

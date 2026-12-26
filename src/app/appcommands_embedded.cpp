@@ -95,7 +95,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show what differed between the simulator and the board", {}, [this] { sim_compare().show(); });
     cmds.own("Edit how the simulator and the board are compared", {}, [this] { sim_compare().edit(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
-    cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
+    cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF, vcpkg: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
     cmds.own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });
     cmds.own("Open the board's serial monitor", {}, [this] { serial_mon().board(); }).needs |= kNeedMcu | kNeedReady;

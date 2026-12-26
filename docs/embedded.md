@@ -191,7 +191,8 @@ reconfigure) so that the language server finds the new headers. On an
 compiler did not find (`'Adafruit_BME280.h' file not found`) offers "Add a
 library for Adafruit_BME280.h to the project…" among its fixes (Option+Enter).
 For ESP-IDF, a name typed whole (`espressif/led_strip`) is added as typed
-if the registry cannot be reached.
+if the registry cannot be reached. In a CMake project with none of these
+systems the same command adds one of [vcpkg's ports](build-and-test.md#vcpkg-in-a-project).
 
 ## Zephyr
 

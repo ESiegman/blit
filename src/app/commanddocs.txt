@@ -16,7 +16,7 @@ Add a conditional breakpoint… -- Puts a breakpoint on the cursor's line that s
 Add a folder beside the project… -- Opens another folder in the same window, beside the project's.
 Add a folder of notes… -- Opens another folder beside your notes, under a name that links to its notes use.
 Add a folder to MATLAB's path… -- Adds a folder to the running MATLAB's path.
-Add a library to the project… -- Finds a library in the registry of the project's build system and adds it.
+Add a library to the project… -- Finds a library in the registry of the project's build system, or among vcpkg's ports for a CMake project, and adds it.
 Add a logpoint… -- Prints a message each time the cursor's line is reached, without stopping.
 Add a region to the memory map… -- Asks for a region's name, start and size and adds it to the memory map.
 Add a section to the memory map… -- Asks for a section and the region it goes in and adds it to the memory map.

@@ -23,8 +23,10 @@ std::vector<FwLib> arduino_search_parse(std::string_view json);
 std::vector<FwLib> idf_search_parse(std::string_view json);
 
 // The header an #include line names, without its folder or extension
-// ("#include <ArduinoJson.h>": ArduinoJson); "" for none.
-std::string include_wanted(std::string_view line);
+// ("#include <ArduinoJson.h>": ArduinoJson); "" for none. `folder`: by its
+// first folder where it is in one, as C++ libraries keep theirs
+// ("#include <fmt/core.h>": fmt).
+std::string include_wanted(std::string_view line, bool folder = false);
 // The header a compiler's "file not found" problem names ("'Wire.h' file
 // not found", clangd's pp_file_not_found); "" for another problem.
 std::string header_not_found(std::string_view code, std::string_view message);

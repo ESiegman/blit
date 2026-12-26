@@ -158,6 +158,31 @@ def test_recent_runs_and_what_changed(t):
     t.check("the builds' numbers kept", "build time: Build app" in md or "warnings: Build app" in md or "the same at both" in md, True)
 
 
+def test_a_run_run_again(t):
+    # Shift+R on a run in the Runs tab: its command as it was, where it ran,
+    # also in a blit started later and once the task says something else.
+    setup(t)
+    P = t.path("ra")
+    tasks = '{ "tasks": [ { "label": "Note", "command": "echo %s >>noted.txt" }, { "label": "Other", "command": "true" } ] }\n'
+    t.write("ra/.blit/tasks.json", tasks % "one")
+    f = t.write("ra/a.txt", "a\n")
+    noted = lambda: open(P + "/noted.txt").read().split()
+    t.once("workdir:%s;frame;buildsettle;buildrun:Note;buildwait;buildrun:Other;buildwait;runswait" % P, f)
+    t.check("run once", noted(), ["one"])
+    t.write("ra/.blit/tasks.json", tasks % "two")
+    out = t.once("workdir:%s;frame;buildsettle;command:Show the recent runs;runswait;frame;key:Down;key:shift+R;settle;buildwait;runswait;runsdump" % P, f)
+    t.check("again, as it was then", noted(), ["one", "one"])
+    t.check("and listed", [l for l in out if l.startswith("runs: ")], ["runs: run Note ok | run Other ok | run Note ok"])
+    # One no task ran (a command of blit's own): run again too.
+    P = t.path("rb")
+    t.write("rb/pyproject.toml", '[project]\nname = "p"\n[build-system]\nrequires = []\n')
+    t.write("rb/.venv/bin/python", '#!/bin/sh\n[ "$2" = build ] && echo built >>noted.txt\nexit 0\n', 0o755)
+    f = t.write("rb/a.py", "\n")
+    t.once("workdir:%s;frame;buildsettle;command:Build the Python package;settle;buildwait;runswait" % P, f)
+    out = t.once("workdir:%s;frame;buildsettle;command:Show the recent runs;runswait;frame;key:shift+R;settle;buildwait;runswait;runsdump" % P, f)
+    t.check("a command's run again", (noted(), [l for l in out if l.startswith("runs: ")]), (["built", "built"], ["runs: build Build the package ok | build Build the package ok"]))
+
+
 def test_a_run_whose_tab_was_closed(t):
     # Closed while it runs: kept as a run stopped, as Stop's is.
     setup(t)

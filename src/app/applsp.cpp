@@ -1518,12 +1518,12 @@ void LspFeature::sync_lsp() {
                     x.command += "]}";
                     own.push_back(std::move(x));
                 }
-                for (const std::string& h : lsp_headers_missing()) {  // (a firmware project's header not found: a library that has it)
+                for (const std::string& h : lsp_headers_missing()) {  // (a header not found, in firmware or a CMake project: a library that has it)
                     LspAction x;
                     x.title = "Add a library for " + h + " to the project\xE2\x80\xA6";
                     x.kind = "quickfix";
                     x.command = R"({"command":"blit.addLibrary","arguments":[)";
-                    json::quote(x.command, include_wanted("#include <" + h + ">"));
+                    json::quote(x.command, h);
                     x.command += "]}";
                     own.push_back(std::move(x));
                 }
@@ -2867,8 +2867,7 @@ std::vector<std::string> LspFeature::lsp_headers_missing() {
     for (const Diagnostic& x : *diags)
         if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
             if (std::string h = header_not_found(x.code, x.message); !h.empty() && std::ranges::find(out, h) == out.end()) out.push_back(std::move(h));
-    BuildTask sys;
-    if (!out.empty() && !board_.fw_system_task(&sys, nullptr)) out.clear();
+    if (!out.empty() && !board_.lib_add_here()) out.clear();
     return out;
 }
 
@@ -5482,8 +5481,8 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
     const json::Value v = doc.root();
     const std::string name(v["command"].str());
     const json::Value args = v["arguments"];
-    if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
-        board_.fw_lib_add(std::string(args.at(0).str()));
+    if (name == "blit.addLibrary") {  // (blit's own fix for a header not found: lsp_headers_missing)
+        board_.lib_add(std::string(args.at(0).str()));
         return true;
     }
     if (name == "blit.signature") {  // (a declaration and its definition made to match: appsigsync.cpp)

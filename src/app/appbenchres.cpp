@@ -176,7 +176,7 @@ void VariantFeature::bench_keep_all(std::vector<BenchFrom> from, const std::stri
             }
             said.emplace_back("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at->power + ")" + bench_failed_words(runs.back()), runs.back().failed.empty() ? 0 : 1);
             // (Its numbers kept at the commit too, for "What changed": the last run's.)
-            if (root.empty() || is_remote(root)) continue;
+            if (root.empty()) continue;
             std::vector<FeedMetric> m;
             for (const BenchRow& row : runs.back().rows) m.push_back({"bench: " + row.name, row.value, row.unit});
             feed_keep_metrics(root, m);

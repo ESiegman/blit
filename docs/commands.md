@@ -1397,7 +1397,7 @@ are show.
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
 | Flash the board | `\hf` | `Cmd+Ctrl+B` | `Alt+Shift+B` | Builds the firmware and writes it to the board, unless the board has it already. |
-| Add a library to the project… | `\h+` |  |  | Finds a library in the registry of the project's build system and adds it. |
+| Add a library to the project… | `\h+` |  |  | Finds a library in the registry of the project's build system, or among vcpkg's ports for a CMake project, and adds it. |
 | Flash anyway | `\hF` |  |  | Flashes the board even if it already holds the same firmware. |
 | Choose the probe… | `\hp` |  |  | Chooses which debug probe the board's commands use. |
 | Show the devices | `\h.` |  |  | Lists the probes, boards, cables and instruments plugged in. |

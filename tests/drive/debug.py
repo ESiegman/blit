@@ -1994,6 +1994,22 @@ def test_debug_the_pytest_test(t):
     check(t, "python.pytest_args given to a debugged test", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_one","-x","-q","--tb=short","-k","not slow"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
 
 
+def test_debug_the_unittest_test(t):
+    # Where the project's Python has no pytest: debugpy runs blit's own
+    # module on the unittest test at the cursor, found through PYTHONPATH.
+    wheel_setup(t)
+    fakedap(t)
+    U = t.path("ut")
+    venv(U + "/.venv")
+    t.write("ut/test_u.py", "import unittest\n\n\nclass TestU(unittest.TestCase):\n    def test_one(self):\n        pass\n")
+    log = t.path("dap.log")
+    unpacked(t, t.path("data/blit/debugpy/1.8.22"))
+    got = run(t, "workdir:%s;testdump;vim:5G;command:Debug the test at the cursor;settle;debugwait:stopped;key:shift+F5;debugwait:idle" % U, U + "/test_u.py", env={"BLIT_FAKE_DAP_LOG": log})
+    launch = next((json.loads(l[7:]) for l in read(log).split("\n") if l.startswith("launch ")), {})
+    module = launch.get("env", {}).get("PYTHONPATH", "").split(":")[0]
+    t.check("debug the unittest test at the cursor", (got.split(" ;; ")[0], launch.get("module"), launch.get("args", [])[:1], os.path.basename(module)[:12]), ("test_u.py: .test_one | here: 5.", "blit_unittest", ["test_u.py::TestU::test_one"], "blit-pytest-"))
+
+
 def uvown(*args, cwd=None):
     """uv with its own data folder, where its Pythons are: not the tests'."""
     env = dict(os.environ)

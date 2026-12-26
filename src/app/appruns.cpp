@@ -9,10 +9,13 @@
 #include <ctime>
 
 #include "amount.hpp"
+#include "apptest.hpp"
 #include "blitstate.hpp"
 #include "buildkeep.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
+#include "fsio.hpp"
+#include "hwtools.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -24,6 +27,7 @@ namespace blit {
 namespace {
 
 constexpr size_t kListed = 300;  // the runs the tab lists at most
+constexpr size_t kMostCommand = 32u << 10;  // the longest command kept (to run again)
 constexpr const char* kKinds[] = {"", "build", "flash", "sim", "bench", "test", "run"};
 
 std::string when_text(i64 t) {
@@ -51,12 +55,14 @@ std::string RunsFeature::root() {
 }
 
 void RunsFeature::over(const BuildRunOver& o) {
-    if (o.dir.empty() || is_remote(o.dir)) return;  // (kept on this machine only: a project's state.db is)
+    if (o.dir.empty()) return;
     const std::string proj = feed_root(o.dir, workspace_.open_folder());
     FeedRun r;
     r.kind = feed_kind(o.kind, o.name, o.cmd);
     r.name = o.name.empty() ? o.cmd.substr(0, 80) : o.name;
-    r.cmd = o.cmd, r.dir = o.dir, r.status = o.status, r.stopped = o.stopped, r.errors = o.errors, r.warnings = o.warnings, r.seconds = o.seconds, r.log = o.log;
+    r.cmd = o.line.empty() ? o.cmd : o.line;
+    if (r.cmd.size() > kMostCommand) r.cmd.clear();
+    r.dir = o.dir, r.status = o.status, r.stopped = o.stopped, r.errors = o.errors, r.warnings = o.warnings, r.seconds = o.seconds, r.log = o.log;
     r.ended = static_cast<i64>(std::time(nullptr));
     r.started = o.started_at > 0 ? o.started_at : r.ended - static_cast<i64>(o.seconds);
     // (A build that went well: the program it made, its size kept with its numbers.)
@@ -74,17 +80,18 @@ void RunsFeature::over(const BuildRunOver& o) {
     }
     const u64 doc = o.doc;
     ++pending_;
-    tasks_.job([this, r = std::move(r), proj, program, doc](std::stop_token) mutable -> std::function<void()> {
+    tasks_.job_at(is_remote(proj), [this, r = std::move(r), proj, program, doc](std::stop_token) mutable -> std::function<void()> {
         const GitHead h = git_head_read(proj);
         r.commit = h.commit, r.branch = h.branch;
-        const std::shared_ptr<StateDb> db = project_state_db(proj);
+        const std::shared_ptr<StateDb> db = project_runs_db(proj);
         if (!db || !feed_add(*db, r)) return [this] { --pending_; };
         struct stat st{};
         if (!program.empty() && !is_remote(program) && ::stat(program.c_str(), &st) == 0 && S_ISREG(st.st_mode))
             (void)feed_metrics_add(*db, r.commit, r.branch, r.id, r.ended, {{"program size: " + program.substr(program.rfind('/') + 1), static_cast<double>(st.st_size), "B"}});
         db->trim();
         // (A build Ninja ran: how long each file took to compile, for "Find what makes the build slow".)
-        if (r.kind == "build")
+        // (Not on another machine: its .ninja_log is there.)
+        if (r.kind == "build" && !is_remote(proj))
             for (const std::string& build : ninja_build_dirs(proj, r.started)) compile_times_keep(proj, build);
         const i64 id = r.id;
         return [this, id, doc, proj] {
@@ -98,7 +105,7 @@ void RunsFeature::over(const BuildRunOver& o) {
 
 void RunsFeature::refresh() {
     const std::string proj = root();
-    if (proj.empty() || is_remote(proj)) {
+    if (proj.empty()) {
         runs_ = std::make_shared<std::vector<FeedRun>>();
         listed_ = proj;
         ++gen_;
@@ -108,7 +115,7 @@ void RunsFeature::refresh() {
     ++pending_;
     tasks_.job([this, proj](std::stop_token) -> std::function<void()> {
         auto got = std::make_shared<std::vector<FeedRun>>();
-        if (const std::shared_ptr<StateDb> db = project_state_db(proj)) *got = feed_recent(*db, kListed);
+        if (const std::shared_ptr<StateDb> db = project_runs_db(proj)) *got = feed_recent(*db, kListed);
         return [this, got, proj] {
             --pending_;
             loading_ = false;
@@ -141,12 +148,14 @@ void RunsFeature::open(size_t i) {
     ++pending_;
     tasks_.job([this, proj, id](std::stop_token) -> std::function<void()> {
         std::optional<FeedRun> got;
-        if (const std::shared_ptr<StateDb> db = project_state_db(proj)) got = feed_get(*db, id);
+        if (const std::shared_ptr<StateDb> db = project_runs_db(proj)) got = feed_get(*db, id);
         return [this, got = std::move(got)] {
             --pending_;
             if (!got) return status_.notify("That run is no longer kept");
             const FeedRun& k = *got;
-            std::string head = k.kind + ": " + k.name + "\n$ " + k.cmd + "\nin " + k.dir + ", " + when_text(k.started) + ", " + time_text(k.seconds * 1e9) + ", " + k.summary;
+            // (One in a clean environment is the script that makes that first: its first line.)
+            const size_t line = k.cmd.find('\n');
+            std::string head = k.kind + ": " + k.name + "\n$ " + k.cmd.substr(0, line) + (line == std::string::npos ? "" : "\xE2\x80\xA6") + "\nin " + k.dir + ", " + when_text(k.started) + ", " + time_text(k.seconds * 1e9) + ", " + k.summary;
             if (!k.commit.empty()) head += "\nat " + k.commit.substr(0, 10) + (k.branch.empty() ? std::string() : " (" + k.branch + ")");
             head += "\n\n";
             const u32 body = static_cast<u32>(head.size());
@@ -157,14 +166,51 @@ void RunsFeature::open(size_t i) {
     });
 }
 
+// The run's command as it was, in the folder it ran in, as the task of that
+// name if there is one still (its kind, its problems' patterns, its row in
+// the Build tab): what ran, not what the task is now, which the Build tab
+// runs.
+void RunsFeature::again(size_t i) {
+    const std::vector<size_t> rows = shown();
+    if (i >= rows.size()) return;
+    const FeedRun& r = (*runs_)[rows[i]];
+    if (r.cmd.empty()) return status_.notify("The command of " + r.name + " was not kept with its run: start it where it was started from");
+    if (const std::string tool = hardware_tool_in_shell(r.cmd); !tool.empty() && !status_.hardware_armed("run " + tool + " (" + r.name + ")")) return;
+    BuildTask task;
+    bool known = false;
+    for (const BuildTask& t : build_.build_tasks())
+        if (!known && t.name == r.name) task = t, known = true;
+    // (The project's own files say what it runs where blit's state is kept among them.)
+    const std::string proj = listed_;
+    task.name = r.name, task.cmd = r.cmd;
+    task.foreign = task.foreign || (!is_remote(proj) && project_state(proj, "state.db").starts_with(proj + "/"));
+    if (!build_.trusted_for(proj, task)) return;
+    std::string plugins, host, there;
+    const std::string dir = r.dir, tmp = private_tmp_on(dir), own = path_there(tmp);
+    std::string cmd = feed_command_again(r.cmd, is_remote(dir) ? std::string() : tmp, &plugins);
+    const auto go = [this, dir, cmd, task, known] {
+        if (known) build_.run_task(dir, cmd, task);
+        else tasks_.run_command(dir, cmd, task.name);
+    };
+    // (Tests': blit's modules that they run with, in its own folder there.)
+    if (plugins.empty() || own.empty() || !plugins.starts_with(own + "/")) return go();
+    if (split_remote(dir, &host, &there)) plugins = remote_path(host, plugins);
+    tasks_.job_at(is_remote(dir), [this, plugins, go](std::stop_token) -> std::function<void()> {
+        const bool ok = TestsFeature::plugins_write(plugins);
+        return [this, plugins, go, ok] {
+            if (!ok) return status_.notify("Not run again: blit's modules that run the tests could not be written in " + plugins, 1);
+            go();
+        };
+    });
+}
+
 void RunsFeature::digest(const std::string& base) {
     const std::string proj = root();
     if (proj.empty()) return status_.notify("What changed: open a project folder first");
-    if (is_remote(proj)) return status_.notify("Runs are kept on this machine only");
     ++pending_;
-    tasks_.job([this, proj, base](std::stop_token) -> std::function<void()> {
+    tasks_.job_at(is_remote(proj), [this, proj, base](std::stop_token) -> std::function<void()> {
         const GitHead h = git_head_read(proj);
-        const std::shared_ptr<StateDb> db = project_state_db(proj);
+        const std::shared_ptr<StateDb> db = project_runs_db(proj);
         if (!db) return [this] {
             --pending_;
             status_.notify("The project's state could not be opened", 1);
@@ -182,12 +228,12 @@ void RunsFeature::digest(const std::string& base) {
 
 void RunsFeature::digest_pick() {
     const std::string proj = root();
-    if (proj.empty() || is_remote(proj)) return status_.notify("What changed: open a project folder on this machine first");
-    tasks_.job([this, proj](std::stop_token) -> std::function<void()> {
+    if (proj.empty()) return status_.notify("What changed: open a project folder first");
+    tasks_.job_at(is_remote(proj), [this, proj](std::stop_token) -> std::function<void()> {
         std::vector<std::string> commits;
         std::vector<std::string> items;
         const std::string now = git_head_read(proj).commit;
-        if (const std::shared_ptr<StateDb> db = project_state_db(proj)) {
+        if (const std::shared_ptr<StateDb> db = project_runs_db(proj)) {
             for (const std::string& c : feed_commits(*db)) {
                 if (c == now) continue;
                 const std::vector<FeedRun> runs = feed_runs_of(*db, c);
@@ -248,8 +294,8 @@ void RunsFeature::panel_draw(TextBox& box, bool focused) {
                 for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
         }
     }
-    static constexpr Hint kKeys[] = {{"Enter", "open"}, {"d", "what changed"}, {"D", "since\xE2\x80\xA6"}, {"k", "kind"}, {"r", "again"}};
-    static constexpr Hint kFewer[] = {{"Enter", "open"}, {"d", "what changed"}};
+    static constexpr Hint kKeys[] = {{"Enter", "open"}, {"d", "what changed"}, {"D", "since\xE2\x80\xA6"}, {"k", "kind"}, {"R", "run again"}};
+    static constexpr Hint kFewer[] = {{"Enter", "open"}, {"R", "run again"}};
     if (rows > 3 && hints_width(kKeys, font) <= cols) put_hints(box, font, rows - 1, 0, kKeys);
     else if (rows > 3 && hints_width(kFewer, font) <= cols) put_hints(box, font, rows - 1, 0, kFewer);
 }
@@ -278,7 +324,10 @@ bool RunsFeature::panel_key(const SDL_KeyboardEvent& k) {
             sel_ = top_ = 0;
             break;
         }
-        case SDLK_R: refresh(); break;
+        case SDLK_R:
+            if (shift) again(sel_);
+            else refresh();
+            break;
         default: return false;
     }
     ++gen_;

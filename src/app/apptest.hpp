@@ -117,6 +117,7 @@ public:
     std::string stress_dump();                      // (the tests: its tab's text, once it has ended)
     std::string failure_dump();  // (the tests: the failure tab's lines)
     void after_build(u64 doc, int status);
+    static bool plugins_write(const std::string& dir);  // blit's Python modules that run tests, in a folder (a run kept, run again)
 
 private:
     struct TestUi;
@@ -151,7 +152,7 @@ private:
     void row_open(u32 row);  // (Enter, a double click)
     std::vector<size_t> meant(bool in_tab);
     i64 property_meant(bool in_tab);  // (the test whose failing case is meant; -1: none, and said)
-    static bool plugins_write(const std::string& dir);
+    void debug_unittest(size_t i, const TestSeed* seed);
     void junit_read(const std::string& path, bool say, i64 was = -1);  // a JUnit report's results, unless it is as it was then (its change time)
     void junit_take(const std::string& path, const std::string& xml, bool read, i64 when, bool say);
     // The same for a run asked for before it could start: its tests by their keys, how many times.

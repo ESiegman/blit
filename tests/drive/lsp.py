@@ -1051,6 +1051,23 @@ def test_an_import_not_resolved(t):
     t.check("the package offered among the actions", [l for l in out if l.startswith("pick")][-1:], ["pick [] 4 : >Add the import's package to the project (nosuchmod) Make it capitals Add a comment above Not now (it never is)"])
 
 
+def test_a_header_not_found(t):
+    # A header clangd did not find, in a CMake project: "Add a library for it"
+    # among the actions, first, which looks among vcpkg's ports by its folder.
+    setup(t)
+    P = fresh(t)
+    t.write("proj/CMakeLists.txt", "project(p CXX)\n")
+    t.write("proj/inc.cpp", "int a;\n#include <nosuchlib/core.h>\n")
+    t.write("vcpkg/scripts/buildsystems/vcpkg.cmake", "")
+    t.write("vcpkg/versions/baseline.json", '{"default": {"nosuchlib": {"baseline": "1.0"}, "zlib": {"baseline": "1.3.1"}}}\n')
+    t.write("vcpkg/ports/nosuchlib/vcpkg.json", '{"name": "nosuchlib", "description": "Found"}\n')
+    t.write("vcpkg/ports/zlib/vcpkg.json", '{"name": "zlib", "description": "Compression"}\n')
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;diagwait;key:Down;key:alt+Return;lspwait;finddump;key:Return;settle;frame;finddump" % P, P + "/inc.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua"), "VCPKG_ROOT": t.path("vcpkg")})
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("the library offered among the actions", picks[:1], ["pick [] 3 : >Add a library for nosuchlib/core.h to the project… Add a comment above Not now (it never is)"])
+    t.check("and looked for", picks[1:], ["pick [nosuchlib] 1 : >nosuchlib  1.0  \u2014 Found"])
+
+
 LONG = "int y = 0; call(alpha, beta, gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(1, 2, 3);"
 DRAWN = "int y = 0; call(first: alpha, second: beta, third: gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(first: 1, second: 2, third: 3);"
 

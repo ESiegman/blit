@@ -17,6 +17,7 @@
 #include "scratch.hpp"
 #include "blitstate.hpp"
 #include "fpgaresults.hpp"
+#include "fsio.hpp"
 #include "runfeed.hpp"
 #include "sizemap.hpp"
 #include "statedb.hpp"
@@ -333,6 +334,34 @@ static void test_size() {
     }
 }
 
+// A run's command run again by a later blit, whose folder of its own is another.
+static void test_again() {
+    std::string plugins;
+    check("a command as it was", feed_command_again("make -j8 all", "/tmp/blit-NEW123", &plugins), "make -j8 all");
+    check("no modules of blit's in it", plugins, "");
+    check("tests': the folder this blit has", feed_command_again("PYTHONPATH=/tmp/blit-aB3k9Q/blit-pytest-77\"${PYTHONPATH:+:$PYTHONPATH}\" python3 -m pytest --junitxml=/tmp/blit-aB3k9Q/r-1.xml", "/tmp/blit-NEW123", &plugins),
+          "PYTHONPATH=/tmp/blit-NEW123/blit-pytest-77\"${PYTHONPATH:+:$PYTHONPATH}\" python3 -m pytest --junitxml=/tmp/blit-NEW123/r-1.xml");
+    check("and the modules' folder", plugins, "/tmp/blit-NEW123/blit-pytest-77");
+    check("a folder that is not one of those", feed_command_again("cat /tmp/blit-reduce-Xb3k9Q/a /tmp/blit-ab/c", "/tmp/blit-NEW123", &plugins), "cat /tmp/blit-reduce-Xb3k9Q/a /tmp/blit-ab/c");
+    check("on another machine: as it is there", feed_command_again("PYTHONPATH='/home/a b/.cache/blit/blit-pytest-9' python3", "", &plugins), "PYTHONPATH='/home/a b/.cache/blit/blit-pytest-9' python3");
+}
+
+// The runs of a project on another machine, kept on this one.
+static void test_elsewhere(const std::string& dir) {
+    ::setenv("BLIT_STATE_DIR", (dir + "/state").c_str(), 1);
+    const std::string root = "ssh://box/home/a/p";
+    check("none of its other state here", project_state_db(root) == nullptr);
+    const std::shared_ptr<StateDb> db = project_runs_db(root);
+    check("a store of its runs", db != nullptr);
+    if (!db) return;
+    FeedRun r;
+    r.kind = "build", r.name = "Build", r.cmd = "make", r.dir = root, r.commit = "c1";
+    check("one kept", feed_add(*db, r));
+    check("and read", feed_recent(*db, 9).size() == 1 && feed_recent(*db, 9)[0].cmd == "make");
+    check("another machine's of the same path: its own", feed_recent(*project_runs_db("ssh://other/home/a/p"), 9).empty());
+    check("in blit's state folder", std::filesystem::exists(project_state_here(root, "state.db")));
+}
+
 int main() {
     std::string tmpl_name = scratch_name("blit-runfeed-XXXXXX");
     char* const tmpl = tmpl_name.data();
@@ -345,6 +374,8 @@ int main() {
     test_kinds();
     test_summary();
     test_digest();
+    test_again();
+    test_elsewhere(dir);
     test_fpga();
     test_size();
     std::error_code ec;
