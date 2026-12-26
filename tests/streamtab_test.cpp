@@ -24,6 +24,9 @@ static void check(const char* what, const std::string& got, const std::string& w
 
 struct Tab : StreamTab {
     using StreamTab::StreamTab;
+    using StreamTab::gap_begin;
+    using StreamTab::gap_end;
+    using StreamTab::gap_open;
     std::string title() override { return "t"; }
     std::string name() override { return "t"; }
     std::string dump() override { return {}; }
@@ -42,7 +45,67 @@ struct Slow : StreamScan {
     }
 };
 
+// The Term's rows with something on them, joined by |, a gap's times left out.
+static std::string shown(const Term& t) {
+    std::string out;
+    for (u32 r = 0; r < t.rows(); ++r) {
+        std::string s = t.row_text(r);
+        while (!s.empty() && s.back() == ' ') s.pop_back();
+        if (s.starts_with("[gone")) s = s.starts_with("[gone at") ? "[gone at" + s.substr(s.find(" (")) : "[gone from .. to";
+        if (!s.empty()) out += (out.empty() ? "" : "|") + s;
+    }
+    return out;
+}
+
+// A note while the stream is gone goes above the waiting line, and the gap still ends.
+static void note_in_a_gap() {
+    std::mutex mu;
+    Term term(80, 24);
+    Tab tab(SerialReturn{}, mu, term);
+    tab.take("one\n", 4, 1'000'000'000);
+    {
+        std::lock_guard lock(mu);
+        tab.gap_begin("unplugged", 2'000'000'000, "waiting for X");
+    }
+    tab.add_note("stopped sending ping");
+    check("the waiting line stays", shown(term), "one|stopped sending ping|[gone at (unplugged); waiting for X]");
+    tab.set_stamps(true), tab.set_stamps(false);
+    check("drawn again, the same", shown(term), "one|stopped sending ping|[gone at (unplugged)]");
+    {
+        std::lock_guard lock(mu);
+        check("still open", tab.gap_open() ? "yes" : "no", "yes");
+        check("closed as it comes back", tab.gap_end(3'000'000'000) ? "yes" : "no", "yes");
+    }
+    tab.take("two\n", 4, 4'000'000'000);
+    check("its end is said", shown(term), "one|stopped sending ping|[gone from .. to|two");
+}
+
+// The device draws earlier rows again (from the middle of a line, so the first
+// has no beginning of its own): each line after it has its new time.
+static void rows_drawn_again() {
+    std::mutex mu;
+    Term term(80, 24);
+    Tab tab(SerialReturn{}, mu, term);
+    const auto take = [&](const std::string& s, u64 ns) { tab.take(s.data(), s.size(), ns); };
+    take("a\n", 1), take("b\n", 2), take("c\n", 3);
+    take("\x1b[3A", 4);
+    take("A\n", 5), take("B\n", 6);
+    u64 at = 0;
+    tab.line_time(1, &at);
+    check("a line drawn again", std::to_string(at), "6");
+    take("C\n", 7), take("d\n", 8);
+    std::string got;
+    for (u64 line = 0; line < 4; ++line) {
+        u64 ns = 0;
+        tab.line_time(line, &ns);
+        got += std::to_string(ns) + " ";
+    }
+    check("each line's time", got, "1 6 7 8 ");
+}
+
 int main() {
+    note_in_a_gap();
+    rows_drawn_again();
     std::mutex mu;
     Term term(80, 24);
     Tab tab(SerialReturn{}, mu, term);

@@ -235,21 +235,21 @@ std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::st
     return s;
 }
 
-std::unique_ptr<CsvSource> CsvSource::from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
+std::unique_ptr<CsvSource> CsvSource::from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why, char sep) {
     std::unique_ptr<CsvSource> s(new CsvSource);
     s->owned_ = std::move(bytes);
     s->map_ = s->owned_.data();
     s->size_ = s->owned_.size();
     s->to_utf8();
-    if (!s->index(name, stop, progress, why)) return nullptr;
+    if (!s->index(name, stop, progress, why, sep)) return nullptr;
     return s;
 }
 
-bool CsvSource::index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
+bool CsvSource::index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why, char sep) {
     const char* const d = map_;
     const size_t n = size_;
     size_t at = n >= 3 && std::memcmp(d, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;  // (a byte order mark before the header)
-    sep_ = ends_with_nocase(name, ".tsv") ? '\t' : sniff(std::string_view(d + at, std::min<size_t>(n - at, 64 * 1024)));
+    sep_ = sep ? sep : ends_with_nocase(name, ".tsv") ? '\t' : sniff(std::string_view(d + at, std::min<size_t>(n - at, 64 * 1024)));
 
     // The rows' starts: a line break ends one but in a quoted field.
     std::vector<u64> starts;

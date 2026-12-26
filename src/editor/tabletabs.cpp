@@ -950,7 +950,9 @@ struct TableTabs::Impl {
     bool cursor_point(const TableView& v, float* x, float* y) const {
         if (!v.plot_image || v.chart.series.empty() || !v.src || v.plot_ys.empty() || v.row >= v.shown()) return false;
         if (v.plot_counts) {
-            std::string val(trimmed(v.src->cell(v.source_row(v.row), v.plot_ys[0])));
+            const u64 row = v.source_row(v.row);
+            std::string val(trimmed(v.src->cell(row, v.plot_ys[0])));
+            if (!v.src->here(row)) return false;  // (another machine's, asked for now: its value once it has come, not an empty one's bar)
             if (val.empty()) val = "(empty)";
             for (const ChartFrame::Mark& k : v.frame.marks)
                 if (k.point < v.chart.x.names.size() && v.chart.x.names[k.point] == val) return *x = k.x, *y = k.y, true;
@@ -988,8 +990,10 @@ struct TableTabs::Impl {
     }
 
     void say(TableView& v, std::string text, bool bad = false) {
+        if (v.message == text && v.message_bad == bad) return;
         v.message = std::move(text);
         v.message_bad = bad;
+        ++v.gen;  // (drawn)
     }
 
     // A job on the view's worker (a newer one stops the one before): what
@@ -1216,15 +1220,18 @@ struct TableTabs::Impl {
         if (v.members && v.src == v.listing) return say(v, "Open an array first (Enter)");
         if (v.data == DataKind::kNpy) return host.open_picture(v.path);
         if (v.data == DataKind::kNpz && v.data_bytes) {
-            std::string one, why;
-            if (!npz_member(*v.data_bytes, v.member, &one, &why)) return say(v, why, true);
             std::string safe = v.name + "-" + v.member;
             for (char& c : safe)
                 if (c == '/' || c == ':') c = '_';
-            const std::string out = cache_dir() + "/arrays/" + safe + ".npy";
-            std::string err;
-            if (!fs_mkdirs(cache_dir() + "/arrays", &err) || !fs_write(out, one, &err)) return say(v, "Could not write " + out + ": " + err, true);
-            return host.open_picture(out);
+            const std::string dir = cache_dir() + "/arrays";
+            say(v, "Reading " + v.member + "\xE2\x80\xA6");
+            return away(v, [bytes = v.data_bytes, member = v.member, dir, out = dir + "/" + safe + ".npy"](std::stop_token stop) -> std::string {
+                std::string one, why;
+                if (!npz_member(*bytes, member, &one, &why)) return "picture-failed:" + why;
+                if (stop.stop_requested()) return "picture-failed:stopped";
+                if (!fs_mkdirs(dir, &why) || !fs_write(out, one, &why)) return "picture-failed:Could not write " + out + ": " + why;
+                return "picture:" + out;
+            });
         }
         if (v.data == DataKind::kMat73) {
             std::string host_name, there = v.path;
@@ -2520,7 +2527,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             if (v.hidden[v.col]) v.col = m.step_col(v, v.col, 1);
             return done();
         case SDLK_END:
-            v.col = m.step_col(v, static_cast<u32>(v.cols.size() - 1), 0);
+            v.col = m.step_col(v, static_cast<u32>(v.cols.size() - 1), v.hidden.back() ? -1 : 0);
             return done();
         case SDLK_4:
             if (shift) v.col = m.step_col(v, static_cast<u32>(v.cols.size() - 1), v.hidden.back() ? -1 : 0);  // ($)

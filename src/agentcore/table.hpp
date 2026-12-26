@@ -79,7 +79,8 @@ public:
     // be read; stopped, null with *why empty. progress(done, total) now and
     // then, on the calling thread.
     static std::unique_ptr<CsvSource> open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
-    static std::unique_ptr<CsvSource> from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+    // (`sep`: the separator, where what wrote the bytes says it; 0: found as above.)
+    static std::unique_ptr<CsvSource> from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why, char sep = 0);
 
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return starts_.empty() ? 0 : starts_.size() - 1; }
@@ -90,7 +91,7 @@ public:
 
 private:
     CsvSource() = default;
-    bool index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+    bool index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why, char sep = 0);
     void unmap();
     void to_utf8();
     std::string_view line(u64 r) const;  // (data row r, its line break and a CR before it left off)

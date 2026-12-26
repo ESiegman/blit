@@ -506,7 +506,7 @@ def tex_want(fmt, chans, value, at):
     fin = [v for v in vals if v == v and abs(v) != float("inf")]
     lines = ["tex %s %dx%dx%d lo %.9g hi %.9g nans %d infs %d sum %.17g" % (fmt, TW, TH, chans, min(fin), max(fin),
                                                                            sum(1 for v in vals if v != v), sum(1 for v in vals if abs(v) == float("inf")), sum(fin))]
-    names = "RGBA"
+    names = ("grey", "A") if chans == 2 and fmt.startswith("PNG") else "RGBA"
     for (x, y), rgba in at:
         lines.append("tex at %d,%d%s  rgba %s" % (x, y, "".join("  %s %s" % ("" if chans == 1 else names[c], "%.6g" % value(x, y, c)) for c in range(chans)), rgba))
     return lines

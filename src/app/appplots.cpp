@@ -232,7 +232,10 @@ def _series_of(fig):
         if getattr(ax, "name", "rectilinear") != "rectilinear":
             continue
         k = 0
-        for kind, things in (("Line", ax.get_lines()), ("Scatter", ax.collections)):
+        # (A scatter's points are at offsets in the data. fill_between's area
+        # and error bars' lines have none, and say one at 0, 0.)
+        at_points = [c for c in ax.collections if c.get_offset_transform().contains_branch(ax.transData)]
+        for kind, things in (("Line", ax.get_lines()), ("Scatter", at_points)):
             for t in things:
                 k += 1
                 try:
@@ -407,8 +410,7 @@ try:
         @staticmethod
         def show(*args, **kwargs):
             global _wait_at_end
-            if kwargs.get("block") is False:
-                _wait_at_end = False
+            _wait_at_end = kwargs.get("block", args[0] if args else None) is not False  # (as the last one asks)
             from matplotlib._pylab_helpers import Gcf
             for m in Gcf.get_all_fig_managers():
                 show_figure(m.canvas.figure)
@@ -424,6 +426,10 @@ def pil_viewer():
     class BlitViewer(ImageShow.Viewer):
         def show(self, image, **options):
             buf = io.BytesIO()
+            if image.mode not in ("1", "L", "LA", "I", "I;16", "P", "RGB", "RGBA"):  # (what a PNG holds)
+                from PIL.Image import getmodebase
+                to = {"La": "LA", "PA": "RGBA", "RGBa": "RGBA"}.get(image.mode)
+                image = image.convert(to or ("L" if getmodebase(image.mode) == "L" else "RGB"))
             image.save(buf, format="PNG")
             send_png(buf.getvalue(), options.get("title") or "Image")
             return 1
@@ -804,6 +810,7 @@ struct PlotsFeature::Plots {
     // A drag panning an axes: which, its limits when it started, and where.
     struct Drag {
         bool on = false;
+        std::string fig;            // (its figure's picture: another shown since ends the drag)
         size_t axes = 0;
         double lim[4] = {};
         double ix = 0, iy = 0;
@@ -1178,6 +1185,7 @@ void PlotsFeature::take() {
         p.figs.push_back(std::move(f));
     }
     p.at = p.figs.size() - 1;
+    (void)dragging();
     show(true);
 }
 
@@ -1428,6 +1436,14 @@ const std::vector<PlotSeries>& PlotsFeature::series(size_t fig) {
     return f.series;
 }
 
+// Whether a drag is on, of the figure shown: one begun on a figure that is
+// not shown any more (a new one came, or it was dropped) is over.
+bool PlotsFeature::dragging() {
+    Plots& p = *plots_;
+    if (p.drag.on && (p.figs.empty() || p.figs[p.at].path != p.drag.fig)) p.drag.on = false, p.where.clear();
+    return p.drag.on;
+}
+
 bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) {
     if (!plots_ || !doc || doc->id != plots_->tab || !doc->image || b.button != SDL_BUTTON_LEFT) return false;
     Plots& p = *plots_;
@@ -1446,6 +1462,7 @@ bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, flo
     }
     p.drag = {};
     p.drag.on = true;
+    p.drag.fig = f.path;
     p.drag.axes = static_cast<size_t>(i);
     std::copy(std::begin(f.axes[static_cast<size_t>(i)].lim), std::end(f.axes[static_cast<size_t>(i)].lim), p.drag.lim);
     p.drag.ix = p.drag.at_x = ix, p.drag.iy = p.drag.at_y = iy;
@@ -1463,7 +1480,7 @@ bool PlotsFeature::mouse_motion(float px, float py, bool held) {
     Plots::Fig& f = p.figs[p.at];
     double ix = 0, iy = 0;
     if (f.axes.empty() || !ImageTabs::picture_at(*d->image, px, py, &ix, &iy)) return false;
-    if (p.drag.on && held && p.drag.axes < f.axes.size()) {
+    if (dragging() && held && p.drag.axes < f.axes.size()) {
         p.drag.at_x = ix, p.drag.at_y = iy;
         if (!p.drag.moved && std::hypot(ix - p.drag.ix, iy - p.drag.iy) < 3 * p.drag.scale) return true;  // (a click yet)
         p.drag.moved = true;
@@ -1516,6 +1533,7 @@ size_t PlotsFeature::brushed(std::vector<double>* xs, std::vector<double>* ys) {
         for (size_t k = 0; k < s.x.size(); ++k) {
             double ix = 0, iy = 0;
             picture_of(a, s.x[k], s.y[k], &ix, &iy);
+            if (!std::isfinite(ix) || !std::isfinite(iy)) continue;  // (a gap in the line)
             if (ix < x0 || ix > x1 || iy < y0 || iy > y1) continue;
             ++n;
             if (xs) xs->push_back(s.x[k]), ys->push_back(s.y[k]);
@@ -1525,7 +1543,7 @@ size_t PlotsFeature::brushed(std::vector<double>* xs, std::vector<double>* ys) {
 }
 
 bool PlotsFeature::mouse_up() {
-    if (!plots_ || !plots_->drag.on) return false;
+    if (!plots_ || !dragging()) return false;
     Plots& p = *plots_;
     p.drag.on = false;
     if (p.figs.empty() || p.drag.axes >= p.figs[p.at].axes.size()) return true;

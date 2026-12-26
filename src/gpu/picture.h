@@ -49,8 +49,9 @@ void blit_frames_free(BlitFrames* f);
 
 /* The bytes at a web address (http or https), fetched by the system
  * (NSURLSession), at most max_bytes of them, in at most timeout_ms. 0, and
- * why in err, if they cannot be had. *data is malloc'd. */
-int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size);
+ * why in err, if they cannot be had. *data is malloc'd. stopped, unless it
+ * is NULL, is asked a few times a second: not 0 has it given up. */
+int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, int (*stopped)(void* with), void* with, char** data, size_t* size, char* err, size_t err_size);
 
 /* PDF documents (the system's CoreGraphics on Apple's systems, and PDFKit
  * for their text, links and outline; on Linux poppler's programs, run

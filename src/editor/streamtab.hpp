@@ -48,7 +48,7 @@ struct StreamFrames {
     std::string name;
     std::unique_ptr<FrameDecoder> decoder;  // (null: Lua's)
     std::string pending;                    // (Lua's: what came, not yet given to it)
-    std::vector<FrameRow> rows;             // the frames found, the last kKept
+    std::deque<FrameRow> rows;              // the frames found, the last kKept
     u64 total = 0;                          // (every frame found since the decoder was chosen)
     static constexpr size_t kKept = 20000;
     ~StreamFrames();
@@ -170,8 +170,9 @@ protected:
     void status(const std::string& text);  // (the last line, rewritten as what is waited for changes)
     void status_end(const std::string& last);  // (and that line made `last`, or taken away: "")
     std::string gap_text(const Event& e, const std::string& waiting = {}) const;
-    // A dim line of blit's own among what came (a waiting line taken away
-    // first), kept with it and logged: drawn again with it.
+    // A dim line of blit's own among what came (above a waiting line, or a
+    // gap still open, which stays the last), kept with it and logged: drawn
+    // again with it.
     void note(const std::string& text, u64 ns);
     // What the reader has to say, for notify.
     void say(std::string text, int level) { news_.emplace_back(std::move(text), level); }
@@ -241,6 +242,7 @@ private:
     // The status line on the tab's last row while the stream is down: the
     // row it starts on, counted as the Term counts lines (~0: none).
     u64 status_row_ = ~0ull;
+    std::string status_text_;  // (what it says)
 
     FILE* log_ = nullptr;
     std::string log_path_;

@@ -22,6 +22,7 @@ struct TextureData {
     // Its values' extent, NaN and Inf not counted, and how many of those.
     float lo = 0, hi = 0;
     u64 nans = 0, infs = 0;
+    bool grey_alpha = false;  // two channels: a grey and how opaque it is (a PNG's), not two of an array's
     bool encoded = false;  // the values are already for display (a PNG's, gamma encoded): shown without sRGB's curve at first
     float at(int x, int y, int c) const { return px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * static_cast<size_t>(channels) + static_cast<size_t>(c)]; }
 };

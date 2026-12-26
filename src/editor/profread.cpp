@@ -365,7 +365,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
         std::string ignore;
         if (read_isa_samples(samples, {}, isa.get(), &ignore)) p.isa = std::move(isa);
     }
-    auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why);
+    auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why, ',');
     if (!s) return false;
     const i64 c_time = column_of(*s, "Sample_Timestamp"), c_dispatch = column_of(*s, "Dispatch_Id"), c_where = column_of(*s, "Instruction_Comment"),
               c_kernel = column_of(*s, "Kernel_Name"), c_stall = column_of(*s, "Stall_Reason");
@@ -377,7 +377,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     std::unordered_map<std::string, Dispatch> dispatches;
     if (!kernels.empty()) {
         std::string ignore;
-        if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore)) {
+        if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore, ',')) {
             const i64 id = column_of(*k, "Dispatch_Id"), name = column_of(*k, "Kernel_Name"), agent = column_of(*k, "Agent_Id");
             if (id >= 0 && name >= 0)
                 for (u64 r = 0; r < k->rows() && !stop.stop_requested(); ++r)
@@ -425,7 +425,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
 
 bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why, std::stop_token stop) {
     Profile& p = *out;
-    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why);
+    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why, ',');
     if (!s) return false;
     const i64 c_insn = column_of(*s, "Instruction"), c_hits = column_of(*s, "Hitcount"), c_lat = column_of(*s, "Latency"), c_stall = column_of(*s, "Stall"),
               c_idle = column_of(*s, "Idle"), c_src = column_of(*s, "Source");

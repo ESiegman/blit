@@ -320,6 +320,19 @@ def test_compared(t):
     t.check("one workload and none beside it: nothing to compare with, said", "messagewait:" in run(t, "tablewait;key:b;comparewait;frame;messagewait:%s" % said, one), False)
 
 
+def test_compared_with_a_folder_beside_it(t):
+    # The workload folders beside a database: each one's GPU read from its
+    # sysinfo.csv, a comma in a quoted field and all; and where the
+    # database's own is not among them, said under the list.
+    t.init(INIT)
+    os.makedirs(t.path("b/other/workload"))
+    t.write("b/other/workload/sysinfo.csv", 'workload_name,command,gpu_arch,"gpu_model"\nother,"./a, ""b"", c",gfx942,MI300X\n')
+    p = make_analysis(t.path("b", "rocprof_compute_vadd.db"))
+    got = run(t, "tablewait;key:b;comparewait;frame;finddump;findfoot", p)
+    t.check("the folder, with its GPU; and that this one's own is not there", got,
+            "pick [] (This database's own workload folder is not beside it) 1 : >other \u00b7 gfx942 ;; This database's own workload folder is not beside it")
+
+
 def test_tables_and_sql(t):
     t.init(INIT)
     p = make_analysis(t.path("rocprof_compute_vadd.db"))

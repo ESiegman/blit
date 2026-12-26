@@ -231,12 +231,12 @@ if(BLIT_DEV)
   add_executable(blit_tracecpu_test tests/tracecpu_test.cpp src/editor/traceuftrace.cpp src/editor/tracefxt.cpp src/editor/tracecpufiles.cpp src/editor/traceprofile.cpp src/editor/traceindex.cpp src/editor/traceview.cpp)
   target_link_libraries(blit_tracecpu_test PRIVATE blit_archive blit_core)
   # A cluster's ranks on one clock: OTF2 archives and Nsight Systems' exports (tests/ranktrace_test.cpp).
-  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/xmltree.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_ranktrace_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME ranktrace_readers COMMAND blit_ranktrace_test)
   add_dependencies(blit blit_ranktrace_test)
   # A GPU's memory and copies over one program's trace by each vendor's tools (tests/gpumemory_test.cpp).
-  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/xmltree.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_gpumemory_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME gpumemory COMMAND blit_gpumemory_test)
   # GPU memory accesses worked out from their index, against counts taken on real GPUs (tests/bankpattern_test.cpp).
@@ -244,7 +244,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_bankpattern_test PRIVATE blit_core)
   add_test(NAME bankpattern COMMAND blit_bankpattern_test)
   # What GPUs sent each other, and over which link: Nsight Systems', rocpd's and rocprofv3's traces, nvidia-smi's and amd-smi's links (tests/gpulinks_test.cpp).
-  add_executable(blit_gpulinks_test tests/gpulinks_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_gpulinks_test tests/gpulinks_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/xmltree.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_gpulinks_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME gpulinks_readers COMMAND blit_gpulinks_test)
   add_dependencies(blit blit_gpulinks_test)

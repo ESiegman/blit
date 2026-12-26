@@ -102,6 +102,13 @@ int main() {
     const std::string sent = table_stats_encode(s);
     check("an older agent's", table_stats_decode(std::string_view(sent).substr(0, sent.size() - 8), &there) ? std::to_string(there.infinite) : "not read", "0");
 
+    // An engine's CSV, whose separator is known: found from the first line, its headers would be cut at |.
+    const std::string piped = "Sales | draft | 2,n\na;b;c,1\n";
+    std::string why;
+    const auto told = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why, ','), found = CsvSource::from_bytes(piped, "t.csv", {}, {}, &why);
+    check("told a comma", std::to_string(told->columns().size()) + " " + told->columns()[0].name + " " + told->cell(0, 0), "2 Sales | draft | 2 a;b;c");
+    check("not told: found", std::string(1, found->separator()), "|");
+
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("table rows: ok\n");
     return 0;
