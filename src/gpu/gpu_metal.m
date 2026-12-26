@@ -31,8 +31,8 @@ enum { kSeen = 16 };  // the frames that reached the screen kept until they are 
 // megabyte), and a bigger picture's (a page, a photograph) its own.
 enum { kStagings = 4, kStagingMost = 4 << 20 };
 // The longest a frame's memory is waited for: a GPU that has not finished a
-// frame in this long is behind for good (it has stopped): the frame fails,
-// rather than the event loop waiting on it for ever.
+// frame in this long is behind for good (it has stopped) and is taken as
+// lost, rather than the event loop waiting on it for ever.
 static const int64_t kFrameWaitNs = 10 * (int64_t)NSEC_PER_SEC;
 
 static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
@@ -82,6 +82,7 @@ static void say(char* err, size_t size, NSString* what, NSError* why) {
     // GPU removed (an eGPU unplugged) or its use taken away. Set from the
     // completion handlers' thread (__atomic builtins).
     int lost;
+    BOOL hung;  // it did not finish something in kFrameWaitNs (lost is set too): not waited for again
     // The first window's frames that have reached the screen, as its images
     // say so (on a thread of the system's: under the lock).
     os_unfair_lock seen_lock;
@@ -99,13 +100,34 @@ static void say(char* err, size_t size, NSString* what, NSError* why) {
 
 static BlitMetal* M(const BlitGpu* g) { return (__bridge BlitMetal*)(const void*)g; }
 
+static void took_too_long(BlitMetal* m) {
+    if (!m->hung) fprintf(stderr, "blit: metal: the GPU has not finished its work in %lld s: taken as lost\n", (long long)(kFrameWaitNs / (int64_t)NSEC_PER_SEC));
+    m->hung = YES;
+    __atomic_store_n(&m->lost, 1, __ATOMIC_RELEASE);
+}
+
 // A command buffer that ended in an error that leaves the device unusable:
 // noted in `lost` (the BlitMetal's own, which outlives every command buffer:
-// blit_gpu_destroy waits for them).
+// blit_gpu_destroy waits for them, and leaves it be if they do not end).
 static void note_error(id<MTLCommandBuffer> c, int* lost) {
     if (c.status != MTLCommandBufferStatusError || !c.error) return;
     const NSInteger code = c.error.code;
     if (code == MTLCommandBufferErrorDeviceRemoved || code == MTLCommandBufferErrorAccessRevoked) __atomic_store_n(lost, 1, __ATOMIC_RELEASE);
+}
+
+// Waits for a command buffer to end, for so long: one that has not by then
+// never will, and the device is taken as lost. NO then (and at once for any
+// asked about after that which has not ended either).
+static BOOL wait_done(BlitMetal* m, id<MTLCommandBuffer> c) {
+    if (!c || c.status >= MTLCommandBufferStatusCompleted) return YES;
+    if (m->hung) return NO;
+    // (Metal's own wait has no limit: made on a thread of the system's,
+    // which stays with a command buffer that does not end.)
+    dispatch_group_t ended = dispatch_group_create();
+    dispatch_group_async(ended, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{ [c waitUntilCompleted]; });
+    if (dispatch_group_wait(ended, dispatch_time(DISPATCH_TIME_NOW, kFrameWaitNs)) == 0) return YES;
+    took_too_long(m);
+    return NO;
 }
 
 static id<MTLLibrary> library(id<MTLDevice> device, BlitGpuShader s, NSError** e) {
@@ -267,8 +289,11 @@ void blit_gpu_destroy(BlitGpu* g) {
     blit_gpu_wait_idle(g);
     // Every frame's completion handler must have signalled before the semaphore
     // goes: libdispatch aborts on one released below its starting value.
-    for (int i = 0; i < M(g)->frames; ++i) dispatch_semaphore_wait(M(g)->free_frames, DISPATCH_TIME_FOREVER);
-    for (int i = 0; i < M(g)->frames; ++i) dispatch_semaphore_signal(M(g)->free_frames);
+    const dispatch_time_t until = dispatch_time(DISPATCH_TIME_NOW, M(g)->hung ? 0 : kFrameWaitNs);
+    int ended = 0;
+    while (ended < M(g)->frames && dispatch_semaphore_wait(M(g)->free_frames, until) == 0) ++ended;
+    for (int i = 0; i < ended; ++i) dispatch_semaphore_signal(M(g)->free_frames);
+    if (ended < M(g)->frames) return;  // (a frame that does not end, using all this still: left as it is)
     if (M(g)->caching) dispatch_group_wait(M(g)->caching, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));  // (the cache, written)
     BlitMetal* m = (__bridge_transfer BlitMetal*)(void*)g;  // (let go of here)
     (void)m;
@@ -352,6 +377,7 @@ int blit_gpu_window_use(BlitGpu* g, int id) {
 int blit_gpu_set_offscreen(BlitGpu* g, int w, int h) {
     BlitMetal* m = M(g);
     blit_gpu_wait_idle(g);
+    if (m->hung) return 0;  // (the GPU may still be drawing into it, and frames do not keep what they use; the same below)
     m->offscreen = nil;
     m->off_w = m->off_h = 0;
     if (w <= 0 || h <= 0) return 1;
@@ -368,6 +394,7 @@ int blit_gpu_set_offscreen(BlitGpu* g, int w, int h) {
 int blit_gpu_set_atlas(BlitGpu* g, int w, int h) {
     BlitMetal* m = M(g);
     blit_gpu_wait_idle(g);  // (frames under way read the old one)
+    if (m->hung) return 0;
     MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:(NSUInteger)w height:(NSUInteger)h mipmapped:NO];
     td.usage = MTLTextureUsageShaderRead;
     td.storageMode = MTLStorageModePrivate;
@@ -382,6 +409,7 @@ int blit_gpu_set_colours(BlitGpu* g, int w, int h) {
     BlitMetal* m = M(g);
     if (w <= 0 || h <= 0) return 0;
     blit_gpu_wait_idle(g);
+    if (m->hung) return 0;
     MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:(NSUInteger)w height:(NSUInteger)h mipmapped:NO];
     td.usage = MTLTextureUsageShaderRead;
     td.storageMode = MTLStorageModeShared;
@@ -402,6 +430,7 @@ void blit_gpu_colour_rows(BlitGpu* g, const uint8_t* rgba, int y0, int y1) {
     if (y1 > m->colours_h) y1 = m->colours_h;
     if (y1 <= y0) return;
     blit_gpu_wait_idle(g);  // (no frame under way reads it as it changes)
+    if (m->hung) return;
     [m->colours replaceRegion:MTLRegionMake2D(0, (NSUInteger)y0, (NSUInteger)m->colours_w, (NSUInteger)(y1 - y0)) mipmapLevel:0
                     withBytes:rgba + (size_t)y0 * (size_t)m->colours_w * 4 bytesPerRow:(NSUInteger)m->colours_w * 4];
 }
@@ -526,18 +555,21 @@ void blit_gpu_atlas_rows(BlitGpu* g, const uint8_t* pixels, int y0, int y1) {
         // Outside a frame: now, and waited for.
         @autoreleasepool {
             id<MTLBuffer> src = [m->device newBufferWithBytes:pixels + (size_t)y0 * row length:bytes options:MTLResourceStorageModeShared];
+            if (!src) return;  // (no memory for it)
             id<MTLCommandBuffer> cb = [m->queue commandBuffer];
             id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
             [b copyFromBuffer:src sourceOffset:0 sourceBytesPerRow:row sourceBytesPerImage:bytes sourceSize:MTLSizeMake(row, (NSUInteger)(y1 - y0), 1)
                     toTexture:m->atlas destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, (NSUInteger)y0, 0)];
             [b endEncoding];
             [cb commit];
-            [cb waitUntilCompleted];
             m->last = cb;
+            wait_done(m, cb);
         }
         return;
     }
-    m->staging[m->slot] = buffer_at_least(m, m->staging[m->slot], bytes);
+    id<MTLBuffer> to = buffer_at_least(m, m->staging[m->slot], bytes);
+    if (!to) return;  // (no memory for it: the rows staged before are still there)
+    m->staging[m->slot] = to;
     memcpy(m->staging[m->slot].contents, pixels + (size_t)y0 * row, bytes);
     m->atlas_pending = YES;
     m->atlas_y0 = y0;
@@ -551,7 +583,8 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
     const uint64_t t0 = now_ns();
     if (dispatch_semaphore_wait(m->free_frames, dispatch_time(DISPATCH_TIME_NOW, kFrameWaitNs)) != 0) {
         if (t) t->free_ns = now_ns() - t0, t->target_ns = 0;
-        return BLIT_FRAME_FAILED;  // (the GPU is far behind: the frame is given up, the semaphore still owed by the frame it waits for)
+        took_too_long(m);  // (the semaphore is still owed by the frame it waits for)
+        return BLIT_FRAME_LOST;
     }
     const uint64_t t1 = now_ns();
     uint64_t t2 = t1;
@@ -740,7 +773,7 @@ int blit_gpu_shown(BlitGpu* g, BlitGpuShown* out, int max) {
 
 void blit_gpu_wait_idle(BlitGpu* g) {
     BlitMetal* m = M(g);
-    if (m->last) [m->last waitUntilCompleted];
+    wait_done(m, m->last);  // (one queue: the last to be given is the last to end)
 }
 
 int blit_gpu_read_pixels(BlitGpu* g, uint8_t* rgba, int w, int h) {
@@ -750,13 +783,15 @@ int blit_gpu_read_pixels(BlitGpu* g, uint8_t* rgba, int w, int h) {
     @autoreleasepool {
         const NSUInteger row = (NSUInteger)w * 4, bytes = row * (NSUInteger)h;
         id<MTLBuffer> out = [m->device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        if (!out) return 0;  // (no memory for it)
         id<MTLCommandBuffer> cb = [m->queue commandBuffer];
         id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
         [b copyFromTexture:m->offscreen sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1)
                   toBuffer:out destinationOffset:0 destinationBytesPerRow:row destinationBytesPerImage:bytes];
         [b endEncoding];
         [cb commit];
-        [cb waitUntilCompleted];
+        m->last = cb;
+        if (!wait_done(m, cb)) return 0;
         memcpy(rgba, out.contents, bytes);
     }
     if (m->format == MTLPixelFormatBGRA8Unorm)

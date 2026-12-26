@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <format>
 #include <initializer_list>
 #include <optional>
@@ -268,10 +269,11 @@ void find_partitions(const FlashAsk& ask, std::stop_token stop, std::vector<Flas
             const FlashPiece& p = main->pieces.back();
             // (A program with no header of the bootloader's starts after the room for it.)
             const bool is_signed = own.find(".signed.") != std::string::npos;
+            const u32 align = static_cast<u32>(std::strtoul(mcuboot_layout(dts, {}, {}).align.c_str(), nullptr, 10));
             for (FlashLayout& l : all) {
                 l.update = p.size, l.update_name = std::string(path_base(own));
                 for (FlashSlot& s : l.slots) {
-                    if (s.program && (!boot.empty() || is_signed)) s.tail = kMcubootTrailerTail;
+                    if (s.program && (!boot.empty() || is_signed)) s.tail = mcuboot_trailer_size(align);
                     if (!is_signed && s.program && p.at > s.at && p.at - s.at < s.size) s.program = false, l.notes.push_back("The program is not signed: it starts " + mem_words(p.at - s.at) + " into " + s.name + ", after the room for its header");
                 }
             }

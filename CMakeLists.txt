@@ -727,6 +727,10 @@ if(BLIT_DEV)
   add_executable(blit_font_test tests/font_test.cpp)
   target_link_libraries(blit_font_test PRIVATE blit_view)
   add_test(NAME font COMMAND blit_font_test)
+  # Masks and the marks for white space are on the cells the fill made (tests/grid_test.cpp).
+  add_executable(blit_grid_test tests/grid_test.cpp)
+  target_link_libraries(blit_grid_test PRIVATE blit_view)
+  add_test(NAME grid COMMAND blit_grid_test)
   # The squarified treemap the size view and the disk use draw (tests/squarify_test.cpp).
   add_executable(blit_squarify_test tests/squarify_test.cpp)
   target_link_libraries(blit_squarify_test PRIVATE blit_base)
@@ -1816,6 +1820,10 @@ if(BLIT_DEV)
     add_executable(blit_apng_test tests/apng_test.cpp)
     target_link_libraries(blit_apng_test PRIVATE blit_gpu ZLIB::ZLIB)
     add_test(NAME apng COMMAND blit_apng_test)
+    # A GPU that stops answering, a window's images that cannot be made (tests/gpufail_test.cpp: Vulkan's functions stood in for).
+    add_executable(blit_gpufail_test tests/gpufail_test.cpp)
+    target_link_libraries(blit_gpufail_test PRIVATE blit_gpu ${CMAKE_DL_LIBS})
+    add_test(NAME gpufail COMMAND blit_gpufail_test ${CMAKE_SOURCE_DIR}/shaders/gen)
   endif()
   # What a debugger says, read: values, names, signals, threads, DAP's answers (tests/debugtext_test.cpp).
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp)

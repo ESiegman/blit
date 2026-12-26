@@ -24,6 +24,7 @@ namespace {
 
 constexpr u64 kTileLines = 1024;  // (one or two on show: a draw each)
 constexpr u32 kColumns = 100;  // characters of a line drawn
+constexpr size_t kFarTiles = 12;  // (tiles kept of a file, far from the view drawn)
 
 }  // namespace
 
@@ -31,6 +32,7 @@ struct Minimap {
     struct Tile {
         u32 image = 0;
         u64 made = ~0ull;      // the state it was made for (see key)
+        u64 used_ns = 0;       // when it was last drawn
         std::vector<u8> rgba;  // (what it was made of: one made again the same is not sent to the GPU again)
     };
     std::map<u64, Tile> tiles;  // by the number of its first line / kTileLines
@@ -302,6 +304,7 @@ void App::minimap_layout(FrameDesc& fd) {
                 m.gen_of[t] = m.gen;
             }
             if (!tile.image) continue;
+            tile.used_ns = now;
             PictureDraw& pd = fd.pictures[fd.picture_count++];
             pd = {};
             pd.image = tile.image;
@@ -322,13 +325,17 @@ void App::minimap_layout(FrameDesc& fd) {
             pd.rect[0] = static_cast<float>(x0), pd.rect[1] = static_cast<float>(std::max<double>(y0, tiles_end)), pd.rect[2] = static_cast<float>(x1), pd.rect[3] = static_cast<float>(y1);
             pd.clip[0] = x0, pd.clip[1] = y0, pd.clip[2] = x1, pd.clip[3] = y1;
         }
-        // (Tiles far from the view let go of.)
-        for (auto it = m.tiles.begin(); it != m.tiles.end();) {
-            if (it->first + 8 < t0 || it->first > t1 + 8) {
+        // (Tiles far from the view let go of, but for those drawn last: the
+        // file may be in other splits and windows too, each at its own place.)
+        std::vector<std::pair<u64, u64>> far;  // (when each was drawn, its number)
+        for (const auto& [t, tile] : m.tiles)
+            if (t + 8 < t0 || t > t1 + 8) far.emplace_back(tile.used_ns, t);
+        if (far.size() > kFarTiles) {
+            std::ranges::sort(far, std::greater{});
+            for (size_t i = kFarTiles; i < far.size(); ++i) {
+                const auto it = m.tiles.find(far[i].second);
                 if (it->second.image) gpu_->image_drop(it->second.image);
-                it = m.tiles.erase(it);
-            } else {
-                ++it;
+                m.tiles.erase(it);
             }
         }
         // The view's place: a lighter box across the column.

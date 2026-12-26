@@ -588,6 +588,44 @@ def test_a_file_as_a_log(t):
     t.check("Enter: the line in the file", "> |UVM_ERROR tb.sv(12) mismatch" in parts[3:], True)
 
 
+def test_a_log_file_started_over(t):
+    # A log file followed as it grows, then cut short and written again
+    # (logrotate's copytruncate), then another put in its place (its create):
+    # the new lines come, numbered from 1, and Enter goes to theirs. Many
+    # lines at once are drawn a few times a second, not once each time they come.
+    t.init(INIT)
+    log = t.write("sim.log", "INFO one\nINFO two\nINFO three\nWARN last")
+    b = t.blit(log)
+    dump = lambda: b.last("logdump").split(" | ")
+    b("command:Read the file as a log;logwait:4;settle")
+    with open(log, "w") as f:  # (shorter; the line before it had no end)
+        f.write("INFO again one\nWARN again two\n")
+    b("logwait:6")
+    t.check("cut short, and written again: its lines, from 1", dump()[1:], ["1 info INFO one", "2 info INFO two", "3 info INFO three", "4 warning WARN last", "1 info INFO again one", "2 warning WARN again two"])
+    t.write("next.log", "INFO other one\nINFO other two\nERROR other three\nINFO other four\n")
+    os.replace(t.path("next.log"), log)
+    b("logwait:10")
+    t.check("another file in its place: the same", dump()[-4:], ["1 info INFO other one", "2 info INFO other two", "3 error ERROR other three", "4 info INFO other four"])
+    with open(log, "a") as f:
+        f.write("ERROR other five\n")
+    b("logwait:11")
+    t.check("and followed on", dump()[-1], "5 error ERROR other five")
+    t.check("Enter: that line of the file there is now", "> |ERROR other three" in b("key:shift+F;key:Up;key:Up;key:Return;settle;docdump:0"), True)
+    b("command:Close the tab;command:Read the file as a log;logwait:5;settle")
+    drawn = int(b.last("logfills"))
+    began = time.monotonic()
+    with open(log, "a") as f:
+        for i in range(300):
+            f.write("INFO quick %d\n" % i)
+            f.flush()
+            time.sleep(0.005)
+    b("logwait:305;settle")
+    took = time.monotonic() - began
+    drawn = int(b.last("logfills")) - drawn
+    t.check("a log that is written fast: drawn at most ten times a second (%d in %.1f s)" % (drawn, took), 1 <= drawn <= took * 10 + 2, True)
+    t.check("and its last line is there", b.last("docdump:3").count("quick 299") + b.last("logdump").count("quick 299") >= 1, True)
+
+
 def test_a_structured_log(t):
     # JSON lines as a table: the loggers' time, level and message, the other
     # fields as columns, the time between rows, a line that is not JSON kept;

@@ -660,3 +660,9 @@ def test_todos(t):
     got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
     t.check("listed: each in a comment, in its file's order", got.split(" : ")[0], "quickfix [TODOs: 3 (1 TODO, 1 FIXME, 1 HACK)] 3 at 0")
     t.check("where they are", sorted(got.split(" : ")[1].split(" ")), ["main.cpp:1", "main.cpp:4", "tool.py:1"])
+    # A search that could not look, or not everywhere, is not "none": said, with why.
+    t.write("bin/grep", "#!/bin/sh\n[ \"$FAKE_GREP\" = some ] && echo './src/tool.py:1:# HACK: until numpy 2'\necho 'grep: src/deep: Permission denied' >&2\nexit 2\n", 0o755)
+    out = lambda how: t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800", env={"PATH": t.path("bin") + ":" + os.environ["PATH"], "FAKE_GREP": how})
+    t.check("could not look: said, and why", any("The TODOs could not be looked for: grep: src/deep: Permission denied" in l for l in out("none")), True)
+    got = out("some")
+    t.check("not everywhere: what was found, and that", (any("quickfix [TODOs: 1 (1 HACK)]" in l for l in got), any("Not every file could be looked through for TODOs: grep: src/deep: Permission denied" in l for l in got)), (True, True))

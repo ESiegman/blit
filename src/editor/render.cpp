@@ -865,7 +865,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             AnchorCache* const anchors = v.anchors ? v.anchors : &anchors_;
             fill_grid(*v.buf, vf, text, text_cells, anchors);
             if (text.guide_step) guide_grid(*v.buf, text, text_cells, v.guides ? *v.guides : guides_);
-            if (text.whitespace) whitespace_grid(*v.buf, vf, text, text_cells);
+            if (text.whitespace) whitespace_grid(*v.buf, vf, text, text_cells, anchors);
             if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells, anchors);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);

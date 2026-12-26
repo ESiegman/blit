@@ -6,6 +6,7 @@
 // the split it was asked from.
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "app.hpp"
 #include "appsnippet.hpp"
@@ -37,7 +38,9 @@ void App::peek_show(LspLocation loc) {
         if (!host) host = pane_;
     }
     focus_pane(host);
-    host->peek_line = host->doc->ed.buf.line_of(host->doc->ed.cursor());
+    host->doc->peek_from.at = host->doc->ed.cursor();
+    host->doc->ed.listen(&host->doc->peek_from);
+    host->peek_doc = host->doc->id;
     Pane* p = add_pane();
     p->floating = true;
     p->host = host->id;
@@ -76,13 +79,21 @@ void App::peek_show(LspLocation loc) {
     dirty_ = true;
 }
 
+// The line of the split's text the peek was asked from, wherever edits (in
+// the box itself, in another split) have moved it.
+u64 App::peek_line(Pane& host) {
+    Doc* const d = find_doc(host.peek_doc);
+    if (d) host.peek_line = d->peek_from.line_in(d->ed.buf);
+    return host.peek_line;
+}
+
 // Where the box goes: under the line it was asked from, across the split,
 // a dozen lines or so (above the line, if there is more room there).
 void App::peek_place(Pane& p, Pane& host) {
     const int ch = font_->cell_h();
     Pane* const keep = pane_;
     pane_ = &host;
-    const i64 line_y = host.text_y + static_cast<i64>(row_of_line(host.peek_line)) * ch - std::llround(host.scroll_y);
+    const i64 line_y = host.text_y + static_cast<i64>(row_of_line(peek_line(host))) * ch - std::llround(host.scroll_y);
     pane_ = keep;
     // Under the line, at most a dozen lines or so; above it if there is more
     // room there; never over the line itself.
@@ -116,6 +127,7 @@ void App::peek_close() {
         for (const std::unique_ptr<Pane>& q : panes_)
             if (q.get() != p && !q->floating) host = q.get();
     if (!host) return;
+    if (Doc* const d = find_doc(std::exchange(host->peek_doc, 0))) d->ed.unlisten(&d->peek_from);
     for (size_t i = p->docs.size(); i-- > 0;)
         if (p->docs[i]->ed.modified() && views_of(p->docs[i].get()) == 1) {
             const bool last = p->docs.size() == 1;
@@ -177,7 +189,7 @@ std::string App::peek_dump() {
     Pane* host = nullptr;
     for (const std::unique_ptr<Pane>& q : panes_)
         if (q->id == p->host) host = q.get();
-    if (host) out += p->y0 >= host->text_y && p->y1 <= host->y1 ? " | inside" : " | outside";
+    if (host) out += std::string(p->y0 >= host->text_y && p->y1 <= host->y1 ? " | inside" : " | outside") + " | under " + std::to_string(peek_line(*host) + 1);
     return out;
 }
 

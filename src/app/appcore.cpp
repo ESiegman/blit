@@ -2509,7 +2509,7 @@ struct App::Features {
     SpackFeature spack{core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
-    LibraryFeature doc_library{core, core, core, core};
+    LibraryFeature doc_library{core, core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};

@@ -108,12 +108,14 @@ constexpr VkDeviceSize kSpareStagingMost = 4 << 20;
 // The copies made between two frames are one command buffer, one fence and
 // one submit, made just before the next frame's (a theme's or a scale's
 // change makes hundreds of labels at once: one submit each was hundreds of
-// kernel calls on the main thread).
+// kernel calls on the main thread). So is anything else handed to the GPU
+// whose end was waited for in vain (run_now, drop_held).
 struct Upload {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence done = VK_NULL_HANDLE;
     std::vector<Buffer> staging;
     VkDeviceSize bytes = 0;
+    VkSemaphore waited = VK_NULL_HANDLE;  // (drop_held's)
 };
 // Past this much staged, the copies go to the GPU without waiting for a
 // frame (a window not drawn while it is hidden, pictures still being made).
@@ -191,6 +193,11 @@ struct BlitGpu {
     bool mutable_format = false;
     bool srgb_only = false;  // (the first window has neither: drawn in its sRGB format, colours too light)
     bool lost = false;       // the device or a surface is gone (BLIT_FRAME_LOST): nothing more is drawn with it
+    // The GPU did not finish something in kFenceWaitNs (lost is set too). It
+    // may still be using all it was given, and no driver has said otherwise:
+    // nothing is waited for again, and nothing it may be using is let go of.
+    bool hung = false;
+    std::vector<std::unique_ptr<Target>> left;  // the windows dropped since (their swapchains among those things)
     char info[256] = "";
     // (All compatible: the pipelines are made with one. A window's image is
     // drawn from nothing the first time, and from as it was shown after.)
@@ -209,6 +216,7 @@ struct BlitGpu {
     bool present_wait = false;
     PFN_vkWaitForPresentKHR wait_for_present = nullptr;  // (an extension's: the loader does not export it)
     std::vector<VkSemaphore> free_sems;  // for acquiring images
+    std::vector<VkSemaphore> unusable;   // and those left signalled, until the end
 
     Image offscreen;
     VkFramebuffer off_fb = VK_NULL_HANDLE;
@@ -300,9 +308,12 @@ bool buffer_make(BlitGpu* g, Buffer& b, VkDeviceSize size, VkBufferUsageFlags us
 // tell). Only for a buffer no frame under way uses.
 bool buffer_at_least(BlitGpu* g, Buffer& b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool cpu_reads = false, bool* made = nullptr) {
     if (b.buf && b.size >= bytes) return true;
+    Buffer larger;  // (made first: without the memory for it, what the old one has staged is still there)
+    if (!buffer_make(g, larger, bytes + bytes / 2, usage, cpu_reads)) return false;
     buffer_free(g, b);
+    b = larger;
     if (made) *made = true;
-    return buffer_make(g, b, bytes + bytes / 2, usage, cpu_reads);
+    return true;
 }
 
 void image_free(BlitGpu* g, Image& im) {
@@ -383,9 +394,27 @@ VkFence fence(BlitGpu* g) {
 bool gone(BlitGpu* g, VkResult r);
 bool batch_send(BlitGpu* g);
 
+// Waits for something the GPU was given to be done, for so long: a GPU that
+// has not finished it by then is taken as lost (VK_TIMEOUT), and what is
+// asked after that is only whether it is done by now.
+VkResult wait_done(BlitGpu* g, VkFence f) {
+    const VkResult r = vkWaitForFences(g->dev, 1, &f, VK_TRUE, g->hung ? 0 : kFenceWaitNs);
+    if (r == VK_TIMEOUT) {
+        if (!g->hung) std::fprintf(stderr, "blit: vulkan: the GPU has not finished its work in %llu s: taken as lost\n", static_cast<unsigned long long>(kFenceWaitNs / 1'000'000'000ull));
+        g->hung = g->lost = true;
+    }
+    gone(g, r);
+    return r;
+}
+
 // Commands outside the frames (setting things up, reading the offscreen
-// image back), run now and waited for.
-bool run_now(BlitGpu* g, VkCommandBuffer cmd) {
+// image back), run now and waited for. uses: the buffer they copy from or
+// to, taken over if the GPU does not finish them (it may still be at it).
+bool run_now(BlitGpu* g, VkCommandBuffer cmd, Buffer* uses = nullptr) {
+    if (g->hung) {
+        vkFreeCommandBuffers(g->dev, g->commands, 1, &cmd);
+        return false;
+    }
     batch_send(g);  // (the pictures' copies first, in the order they were asked for)
     vkEndCommandBuffer(cmd);
     VkFence f = fence(g);
@@ -393,9 +422,15 @@ bool run_now(BlitGpu* g, VkCommandBuffer cmd) {
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cmd;
     VkResult r = f ? vkQueueSubmit(g->queue, 1, &si, f) : VK_ERROR_OUT_OF_HOST_MEMORY;
-    if (r == VK_SUCCESS) r = vkWaitForFences(g->dev, 1, &f, VK_TRUE, kFenceWaitNs);
-    if (r == VK_TIMEOUT) g->lost = true;
-    gone(g, r);
+    if (r != VK_SUCCESS) gone(g, r);
+    else if (r = wait_done(g, f); r == VK_TIMEOUT) {
+        Upload under_way;
+        under_way.cmd = cmd;
+        under_way.done = f;
+        if (uses) under_way.staging.push_back(*uses), *uses = Buffer{};
+        g->uploads.push_back(std::move(under_way));
+        return false;
+    }
     const bool ok = r == VK_SUCCESS;
     if (f) vkDestroyFence(g->dev, f, nullptr);
     vkFreeCommandBuffers(g->dev, g->commands, 1, &cmd);
@@ -463,8 +498,9 @@ void collect(BlitGpu* g) {
         for (Picture& p : g->dropped)
             if (p.upload == u.done) p.upload = VK_NULL_HANDLE;
         vkDestroyFence(g->dev, u.done, nullptr);
-        vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
+        if (u.cmd) vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
         for (Buffer& b : u.staging) spare_staging(g, b);
+        if (u.waited) g->free_sems.push_back(u.waited);
         g->uploads[i] = g->uploads.back();
         g->uploads.pop_back();
     }
@@ -507,7 +543,7 @@ bool batch_send(BlitGpu* g) {
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
     si.pCommandBuffers = &b.cmd;
-    const VkResult r = vkQueueSubmit(g->queue, 1, &si, b.done);
+    const VkResult r = g->hung ? VK_TIMEOUT : vkQueueSubmit(g->queue, 1, &si, b.done);
     if (r != VK_SUCCESS) {
         gone(g, r);
         for (auto& [id, p] : g->pictures)
@@ -539,12 +575,11 @@ bool gone(BlitGpu* g, VkResult r) {
 // not finish it is taken as lost).
 void finish(BlitGpu* g, Frame& f) {
     if (!f.pending) return;
-    const VkResult r = vkWaitForFences(g->dev, 1, &f.done, VK_TRUE, kFenceWaitNs);
+    const VkResult r = wait_done(g, f.done);
+    if (r == VK_TIMEOUT) return;  // (still under way, for all anyone knows)
     f.pending = false;
     if (r != VK_SUCCESS) {
-        if (r == VK_TIMEOUT && !g->lost) std::fprintf(stderr, "blit: vulkan: the GPU has not finished a frame in %llu s: taken as lost\n", static_cast<unsigned long long>(kFenceWaitNs / 1'000'000'000ull));
         g->lost = true;
-        gone(g, r);
         return;
     }
     vkResetFences(g->dev, 1, &f.done);
@@ -555,11 +590,26 @@ void finish(BlitGpu* g, Frame& f) {
     }
 }
 
+// Waits for all the GPU was given (what waits for it on the queue after its
+// fences, the presents, takes no time). Not for good: g->hung is set, and
+// nothing the GPU may be using is to be let go of, if it does not finish.
 void idle(BlitGpu* g) {
-    vkQueueWaitIdle(g->queue);
     for (Frame& f : g->frames) finish(g, f);
-    g->done_serial = g->serial;
+    for (Upload& u : g->uploads) wait_done(g, u.done);
+    if (!g->hung) {
+        vkQueueWaitIdle(g->queue);
+        g->done_serial = g->serial;
+    }
     collect(g);
+}
+
+// After a wait that ended in vain: whether the GPU is still at something.
+bool under_way(const BlitGpu* g) {
+    for (const Frame& f : g->frames)
+        if (f.pending && vkGetFenceStatus(g->dev, f.done) == VK_NOT_READY) return true;
+    for (const Upload& u : g->uploads)
+        if (vkGetFenceStatus(g->dev, u.done) == VK_NOT_READY) return true;
+    return false;
 }
 
 // An image held from a frame not drawn: its acquire is waited out, and it
@@ -568,14 +618,23 @@ void drop_held(BlitGpu* g) {
     if (!g->t->held) return;
     g->t->held = false;
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    Upload wait;
+    wait.waited = g->t->held_sem;
+    wait.done = fence(g);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = 1;
-    si.pWaitSemaphores = &g->t->held_sem;
+    si.pWaitSemaphores = &wait.waited;
     si.pWaitDstStageMask = &stage;
-    vkQueueSubmit(g->queue, 1, &si, VK_NULL_HANDLE);
-    vkQueueWaitIdle(g->queue);
-    g->free_sems.push_back(g->t->held_sem);
     g->t->held_sem = VK_NULL_HANDLE;
+    if (const VkResult r = !wait.done ? VK_ERROR_OUT_OF_HOST_MEMORY : g->hung ? VK_TIMEOUT : vkQueueSubmit(g->queue, 1, &si, wait.done); r != VK_SUCCESS) {
+        gone(g, r);
+        if (wait.done) vkDestroyFence(g->dev, wait.done, nullptr);
+        g->unusable.push_back(wait.waited);  // (signalled, or about to be: not for another acquire)
+        return;
+    }
+    wait_done(g, wait.done);
+    g->uploads.push_back(std::move(wait));
+    collect(g);
 }
 
 void swapchain_free_views(BlitGpu* g) {
@@ -607,15 +666,17 @@ VkFramebuffer framebuffer(BlitGpu* g, VkRenderPass pass, VkImageView view, int w
     fi.height = static_cast<uint32_t>(h);
     fi.layers = 1;
     VkFramebuffer fb = VK_NULL_HANDLE;
-    vkCreateFramebuffer(g->dev, &fi, nullptr, &fb);
-    return fb;
+    return vkCreateFramebuffer(g->dev, &fi, nullptr, &fb) == VK_SUCCESS ? fb : VK_NULL_HANDLE;
 }
 
 // The swapchain, made (again) at the window's size: 0 if it cannot be,
-// -1 if there is nothing to draw into (a minimized window).
+// -1 if there is nothing to draw into (a minimized window). Until one is
+// made whole, the target is stale: the next frame tries again.
 int swapchain_make(BlitGpu* g, int want_w, int want_h) {
+    g->t->stale = true;
     drop_held(g);
     idle(g);
+    if (g->hung) return 0;  // (the GPU may still be drawing into the one there is)
     g->t->asked_w = want_w, g->t->asked_h = want_h;
     VkSurfaceCapabilitiesKHR caps;
     if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->phys, g->t->surface, &caps); r != VK_SUCCESS) {
@@ -669,6 +730,7 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     si.oldSwapchain = g->t->swapchain;
     VkSwapchainKHR made = VK_NULL_HANDLE;
     const VkResult r = vkCreateSwapchainKHR(g->dev, &si, nullptr, &made);
+    if (r != VK_SUCCESS) made = VK_NULL_HANDLE;
     swapchain_free_views(g);
     if (g->t->swapchain) vkDestroySwapchainKHR(g->dev, g->t->swapchain, nullptr);
     g->t->swapchain = made;
@@ -678,9 +740,9 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
         return 0;
     }
     uint32_t n = 0;
-    vkGetSwapchainImagesKHR(g->dev, made, &n, nullptr);
+    if (vkGetSwapchainImagesKHR(g->dev, made, &n, nullptr) != VK_SUCCESS || n == 0) return 0;
     g->t->images.resize(n);
-    vkGetSwapchainImagesKHR(g->dev, made, &n, g->t->images.data());
+    if (vkGetSwapchainImagesKHR(g->dev, made, &n, g->t->images.data()) != VK_SUCCESS) return 0;
     g->t->shown.assign(n, 0);
     g->t->holds.assign(n, 0);
     for (VkImage img : g->t->images) {
@@ -692,14 +754,16 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
         VkImageView v = VK_NULL_HANDLE;
         if (vkCreateImageView(g->dev, &vi, nullptr, &v) != VK_SUCCESS) return 0;
         g->t->views.push_back(v);
-        g->t->framebuffers.push_back(framebuffer(g, g->pass_window, v, static_cast<int>(extent.width), static_cast<int>(extent.height)));
+        const VkFramebuffer fb = framebuffer(g, g->pass_window, v, static_cast<int>(extent.width), static_cast<int>(extent.height));
+        if (!fb) return 0;
+        g->t->framebuffers.push_back(fb);
     }
     // (Kept from one swapchain to the next: a present may still be waiting
     // on one when the swapchain it was for goes.)
     while (g->t->drawn.size() < n) {
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VkSemaphore s = VK_NULL_HANDLE;
-        vkCreateSemaphore(g->dev, &sci, nullptr, &s);
+        if (vkCreateSemaphore(g->dev, &sci, nullptr, &s) != VK_SUCCESS) return 0;
         g->t->drawn.push_back(s);
     }
     g->t->sc_w = static_cast<int>(extent.width);
@@ -1271,11 +1335,18 @@ void blit_gpu_destroy(BlitGpu* g) {
             }
             idle(g);
         }
+        if (g->hung && (under_way(g) || !g->left.empty())) {
+            // The GPU may still be using the device's memory, and a driver
+            // may wait for it for good as the device goes: left as it is.
+            if (g->caching.joinable()) g->caching.join();
+            return;
+        }
         vkDeviceWaitIdle(g->dev);
         if (g->batch.cmd) g->uploads.push_back(std::move(g->batch));  // (recorded, never sent)
         for (Upload& u : g->uploads) {  // (copies a lost device never finished)
             if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
             for (Buffer& b : u.staging) buffer_free(g, b);
+            if (u.waited) vkDestroySemaphore(g->dev, u.waited, nullptr);
         }
         g->uploads.clear();
         for (auto& [id, p] : g->pictures) picture_free(g, p);
@@ -1291,6 +1362,7 @@ void blit_gpu_destroy(BlitGpu* g) {
         }
         for (auto& t : g->targets) swapchain_free(g, t.get());
         for (VkSemaphore s : g->free_sems) vkDestroySemaphore(g->dev, s, nullptr);
+        for (VkSemaphore s : g->unusable) vkDestroySemaphore(g->dev, s, nullptr);
         if (g->off_fb) vkDestroyFramebuffer(g->dev, g->off_fb, nullptr);
         image_free(g, g->offscreen);
         image_free(g, g->atlas);
@@ -1430,6 +1502,12 @@ void blit_gpu_window_drop(BlitGpu* g, int id) {
     g->t = t;
     drop_held(g);
     idle(g);
+    if (g->hung) {  // (the GPU may still be drawing into it)
+        g->t = was;
+        g->left.push_back(std::move(*it));
+        g->targets.erase(it);
+        return;
+    }
     vkDeviceWaitIdle(g->dev);  // (its presents too)
     swapchain_free(g, t);
     if (t->surface) vkDestroySurfaceKHR(g->instance, t->surface, nullptr);
@@ -1449,6 +1527,7 @@ int blit_gpu_window_use(BlitGpu* g, int id) {
 
 int blit_gpu_set_offscreen(BlitGpu* g, int w, int h) {
     blit_gpu_wait_idle(g);
+    if (g->hung) return 0;  // (it may still be using what there is; the same below)
     if (g->off_fb) vkDestroyFramebuffer(g->dev, g->off_fb, nullptr);
     g->off_fb = VK_NULL_HANDLE;
     image_free(g, g->offscreen);
@@ -1478,6 +1557,7 @@ int blit_gpu_set_offscreen(BlitGpu* g, int w, int h) {
 int blit_gpu_set_colours(BlitGpu* g, int w, int h) {
     if (w <= 0 || h <= 0) return 0;
     blit_gpu_wait_idle(g);
+    if (g->hung) return 0;
     image_free(g, g->colours);
     g->colours_w = g->colours_h = 0;
     for (Frame& f : g->frames) f.text_stale = true;
@@ -1503,6 +1583,7 @@ void blit_gpu_colour_rows(BlitGpu* g, const uint8_t* rgba, int y0, int y1) {
     if (y1 > g->colours_h) y1 = g->colours_h;
     if (y1 <= y0) return;
     blit_gpu_wait_idle(g);  // (no frame under way reads it as it changes)
+    if (g->hung) return;
     const size_t row = static_cast<size_t>(g->colours_w) * 4, bytes = row * static_cast<size_t>(y1 - y0);
     Buffer src;
     if (!buffer_make(g, src, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return;
@@ -1517,13 +1598,14 @@ void blit_gpu_colour_rows(BlitGpu* g, const uint8_t* rgba, int y0, int y1) {
         vkCmdCopyBufferToImage(cmd, src.buf, g->colours.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
         barrier(cmd, g->colours.img, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-        run_now(g, cmd);
+        run_now(g, cmd, &src);
     }
     buffer_free(g, src);
 }
 
 int blit_gpu_set_atlas(BlitGpu* g, int w, int h) {
     blit_gpu_wait_idle(g);  // (frames under way read the old one)
+    if (g->hung) return 0;
     image_free(g, g->atlas);
     g->atlas_w = g->atlas_h = 0;
     g->atlas_pending = false;
@@ -1714,7 +1796,7 @@ void blit_gpu_atlas_rows(BlitGpu* g, const uint8_t* pixels, int y0, int y1) {
             g->atlas_y0 = y0;
             g->atlas_y1 = y1;
             record_atlas(g, cmd, src);
-            run_now(g, cmd);
+            run_now(g, cmd, &src);
         }
         buffer_free(g, src);
         return;
@@ -1779,6 +1861,7 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
                 seen(g->t, g->t->presented + 1 - ahead, t1);
             const uint64_t asked = now_ns();
             VkSemaphore sem = semaphore(g);
+            if (!sem) return BLIT_FRAME_FAILED;
             VkResult r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, kAcquireWaitNs, sem, VK_NULL_HANDLE, &g->index);
             if (r == VK_ERROR_OUT_OF_DATE_KHR && swapchain_make(g, want_w, want_h) > 0)
                 r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, kAcquireWaitNs, sem, VK_NULL_HANDLE, &g->index);
@@ -1991,6 +2074,7 @@ void blit_gpu_wait_idle(BlitGpu* g) {
 int blit_gpu_read_pixels(BlitGpu* g, uint8_t* rgba, int w, int h) {
     if (!g->off_fb || w != g->off_w || h != g->off_h) return 0;
     blit_gpu_wait_idle(g);
+    if (g->hung) return 0;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
     Buffer out;
     if (!buffer_make(g, out, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) return 0;
@@ -2001,7 +2085,7 @@ int blit_gpu_read_pixels(BlitGpu* g, uint8_t* rgba, int w, int h) {
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
         vkCmdCopyImageToBuffer(cmd, g->offscreen.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.buf, 1, &c);
-        ok = run_now(g, cmd);
+        ok = run_now(g, cmd, &out);
     }
     if (ok) std::memcpy(rgba, out.map, static_cast<size_t>(bytes));
     buffer_free(g, out);

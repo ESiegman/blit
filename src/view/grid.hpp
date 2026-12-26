@@ -214,7 +214,7 @@ void guide_grid(const Buffer& buf, const GridSpec& g, u32* cells, GuideCache& ca
 // Shows the spaces and tabs in cells fill_grid() made (g.whitespace): a
 // faint dot for a space, an arrow for a tab. Call after guide_grid(), which
 // reads the blanks.
-void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
+void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, AnchorCache* anchors = nullptr);
 // Draws the spec's masks: each cell of a masked character a dot (•), in
 // its ink. Call after whitespace_grid(), before decorate_grid().
 void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, AnchorCache* anchors = nullptr);
