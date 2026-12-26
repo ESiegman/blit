@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string>
 
+#include "armtools.hpp"
 #include "project.hpp"
 
 using namespace blit;
@@ -51,7 +52,16 @@ static std::string line_with(const std::string& text, const std::string& what) {
     return text.substr(start, text.find('\n', at) - start);
 }
 
+// Arm's GCC looked for in one list of places: the toolchain file's globs, and the start screen's patterns for sh.
+static void arm_places() {
+    check("the STM32 kind's toolchain file", line_with(made("STM32", {}, "cmake/arm-none-eabi.cmake"), "file(GLOB"), "file(GLOB _arm_bins " + arm_gcc_cmake() + ")");
+    check("as CMake has them", arm_gcc_cmake(), "$ENV{HOME}/.local/opt/arm-gnu-toolchain*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain*/bin");
+    check("as sh has them", arm_gcc_patterns(),
+          "\"$ARM_TOOLCHAIN/bin/arm-none-eabi-gcc\" ~/.local/opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc /Applications/ArmGNUToolchain/*/arm-none-eabi/bin/arm-none-eabi-gcc /opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc");
+}
+
 int main() {
+    arm_places();
     check("a name for code", project_ident("my-app.2"), "my_app_2");
     check("one that starts with a digit", project_ident("3d"), "_3d");
     check("a word of C's or C++'s", project_ident("class") + " " + project_ident("new") + " " + project_ident("std") + " " + project_ident("restrict"), "class_ new_ std_ restrict_");

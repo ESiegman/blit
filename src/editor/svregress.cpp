@@ -9,6 +9,7 @@
 #include <set>
 
 #include "strutil.hpp"
+#include "svlog.hpp"
 #include "json.hpp"
 #include "yaml.hpp"
 
@@ -34,19 +35,6 @@ std::vector<std::string> list_of(json::Value v) {
     return out;
 }
 
-bool starts_ci(std::string_view s, std::string_view with) {
-    if (s.size() < with.size()) return false;
-    for (size_t i = 0; i < with.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(with[i]))) return false;
-    return true;
-}
-
-bool contains_ci(std::string_view s, std::string_view what) {
-    for (size_t i = 0; i + what.size() <= s.size(); ++i)
-        if (starts_ci(s.substr(i), what)) return true;
-    return false;
-}
-
 // A line as a simulator's transcript has it, its "# " (Questa's) left off.
 std::string_view bare(std::string_view l) {
     while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
@@ -69,43 +57,14 @@ bool summary_count(std::string_view l, std::string_view sev, u32* n) {
     return true;
 }
 
-bool error_line(std::string_view l, bool* fatal) {
-    *fatal = false;
-    if (l.starts_with("UVM_FATAL") && !l.starts_with("UVM_FATAL :")) return *fatal = true;
-    if (l.starts_with("UVM_ERROR") && !l.starts_with("UVM_ERROR :")) return true;
-    if (l.starts_with("** Fatal") || l.starts_with("%Fatal") || l.find(": *F,") != std::string_view::npos || l.starts_with("Fatal:") || l.starts_with("FATAL:")) return *fatal = true;
-    if (l.starts_with("** Error") || l.starts_with("%Error") || l.find(": *E,") != std::string_view::npos || l.starts_with("Error-[") || l.starts_with("ERROR: ") || l.starts_with("Error: "))
-        return true;
-    if (contains_ci(l, "TEST FAILED") || l.find("*** FAILED") != std::string_view::npos || l.find("Assertion failed") != std::string_view::npos) return true;
-    return false;
-}
-
-// What VHDL's simulators and libraries say of a failure: GHDL's "tb.vhd:12:5:
-// @50ns:(assertion error): ...", and the alerts of OSVVM and UVVM, which a
-// test may expect (its end then says that it passed: `alert`).
-bool vhdl_error(std::string_view l, std::string_view next2, bool* alert, std::string* said) {
-    *alert = false;
-    if (const size_t at = l.find(":@"); at != std::string_view::npos && l.find("assertion error):", at) != std::string_view::npos) return *said = std::string(l), true;
-    if (const size_t at = l.find(":@"); at != std::string_view::npos && (l.find("(report error):", at) != std::string_view::npos || l.find("(report failure):", at) != std::string_view::npos || l.find("assertion failure):", at) != std::string_view::npos))
-        return *said = std::string(l), true;
-    if (l.starts_with("%%")) {
-        const size_t a = l.find(" Alert ");
-        if (a == std::string_view::npos || a > 40) return false;
-        std::string_view rest = l.substr(a + 7);
-        while (!rest.empty() && rest[0] == ' ') rest.remove_prefix(1);
-        if (!rest.starts_with("ERROR") && !rest.starts_with("FAILURE")) return false;
-        *alert = true;
-        for (const char c : rest)
-            if (c != ' ' || said->empty() || said->back() != ' ') *said += c;
-        return true;
-    }
-    if (l.starts_with("***  ") && l.ends_with("***") && l.find(" #") != std::string_view::npos && (l.find("ERROR #") != std::string_view::npos || l.find("FAILURE #") != std::string_view::npos)) {
-        *alert = true;
-        const std::string_view sev = l.substr(5, l.find(" #") - 5);
-        *said = std::string(sev) + ": " + std::string(next2);
-        return true;
-    }
-    return false;
+// What an alert says, on one line: OSVVM's from its severity on, its spaces
+// run together; UVVM's severity, and what it is of (the line after the next).
+std::string alert_text(std::string_view l, std::string_view next2) {
+    if (!l.starts_with("%%")) return std::string(l.substr(5, l.find(" #") - 5)) + ": " + std::string(next2);
+    std::string said;
+    for (const char c : bare(l.substr(l.find(" Alert ") + 7)))
+        if (c != ' ' || said.empty() || said.back() != ' ') said += c;
+    return said;
 }
 
 bool unit_word(std::string_view w) { return w == "fs" || w == "ps" || w == "ns" || w == "us" || w == "ms" || w == "s" || w == "FS" || w == "PS" || w == "NS" || w == "US" || w == "MS"; }
@@ -229,8 +188,9 @@ void LogJudge::line(std::string_view raw, std::string_view next2) {
         return l.starts_with("UVVM:") ? bare(l.substr(5)) : l;
     };
     const std::string_view l = plain(raw);
-    if (l.starts_with(">> Simulation SUCCESS") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" PASSED ") != std::string_view::npos)) passed_said_ = true;
-    else if (l.starts_with(">> Simulation FAILED") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" FAILED ") != std::string_view::npos)) failed_said_ = true, passed_said_ = false;
+    const LogMark mark = log_mark(l);
+    if (mark.kind == LogMark::kPassed) passed_said_ = true;
+    else if (mark.kind == LogMark::kFailed) failed_said_ = true, passed_said_ = false;
     u32 c = 0;
     if (summary_count(l, "UVM_ERROR", &c)) {
         summary_ = true, sum_err_ = c;
@@ -245,21 +205,14 @@ void LogJudge::line(std::string_view raw, std::string_view next2) {
         return;
     }
     if (l.starts_with("UVM_WARNING")) ++line_warn_;
-    bool fatal = false, alert = false;
-    if (std::string said; vhdl_error(l, plain(next2), &alert, &said)) {
-        if (alert) {
-            if (!alerts_++) alert_said_ = std::move(said), alert_line_ = n_;
-        } else {
-            ++line_err_, ++own_err_;
-            own(said);
-            if (v_.error.empty()) v_.error = std::move(said), v_.line = n_;
-        }
+    if (mark.sev < LogSev::kError || mark.kind == LogMark::kFailed) return;
+    if (mark.kind == LogMark::kAlert) {
+        if (!alerts_++) alert_said_ = alert_text(l, plain(next2)), alert_line_ = n_;
         return;
     }
-    if (!error_line(l, &fatal)) return;
-    if (fatal) ++line_fatal_;
-    else ++line_err_;
-    if (!l.starts_with("UVM_")) {
+    const bool fatal = mark.sev == LogSev::kFatal;
+    ++(fatal ? line_fatal_ : line_err_);
+    if (!l.starts_with("UVM_") || mark.test_failed) {
         ++(fatal ? own_fatal_ : own_err_);
         own(l);
     }

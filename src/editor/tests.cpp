@@ -16,11 +16,13 @@
 #include "cpptests.hpp"
 #include "entities.hpp"
 #include "escapes.hpp"
+#include "gotests.hpp"
 #include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
 #include "shell.hpp"
 #include "json.hpp"
+#include "linediff.hpp"
 
 namespace blit {
 
@@ -333,6 +335,8 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
         // its settings; every program built, then asked for its tests.)
         {"Cargo", {"Cargo.toml"}, "", cargo_test_list(), "", "", "", "", ".config/nextest.toml", &cargo_test_adapter()},
         {"nextest", {".config/nextest.toml"}, "", nextest_test_list(), "", "", "", "", "", &nextest_adapter()},
+        // (Go's: every package's, built and asked.)
+        {"Go", {"go.mod", "go.work"}, "", go_test_list(), "", "", "", "", "", &go_test_adapter()},
         // (Bazel's: each test target a test, of any language its rules have.)
         {"Bazel", {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"}, "", bazel_test_list(), "", "", "", "", "", &bazel_test_adapter()},
         // (Compilers' test suites, found by the project's builds.)
@@ -711,30 +715,13 @@ std::vector<std::string> value_lines(std::string_view v) {
 }
 
 std::vector<std::pair<char, std::string>> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    const auto hashes = [](const std::vector<std::string>& lines) {
+        std::vector<u64> out;
+        for (const std::string& l : lines) out.push_back(std::hash<std::string>{}(l));
+        return out;
+    };
     std::vector<std::pair<char, std::string>> out;
-    // (The longest common subsequence, by a table; past 2000 lines a side,
-    // the common start and end and the rest as removed and added.)
-    size_t pre = 0, post = 0;
-    while (pre < a.size() && pre < b.size() && a[pre] == b[pre]) ++pre;
-    while (post + pre < a.size() && post + pre < b.size() && a[a.size() - 1 - post] == b[b.size() - 1 - post]) ++post;
-    for (size_t i = 0; i < pre; ++i) out.emplace_back('=', a[i]);
-    const size_t n = a.size() - pre - post, m = b.size() - pre - post;
-    if (n > 2000 || m > 2000) {
-        for (size_t i = 0; i < n; ++i) out.emplace_back('-', a[pre + i]);
-        for (size_t j = 0; j < m; ++j) out.emplace_back('+', b[pre + j]);
-    } else {
-        std::vector<u32> t((n + 1) * (m + 1), 0);
-        for (size_t i = n; i-- > 0;)
-            for (size_t j = m; j-- > 0;)
-                t[i * (m + 1) + j] = a[pre + i] == b[pre + j] ? t[(i + 1) * (m + 1) + j + 1] + 1 : std::max(t[(i + 1) * (m + 1) + j], t[i * (m + 1) + j + 1]);
-        size_t i = 0, j = 0;
-        while (i < n || j < m) {
-            if (i < n && j < m && a[pre + i] == b[pre + j]) out.emplace_back('=', a[pre + i]), ++i, ++j;
-            else if (j < m && (i == n || t[i * (m + 1) + j + 1] >= t[(i + 1) * (m + 1) + j])) out.emplace_back('+', b[pre + j++]);
-            else out.emplace_back('-', a[pre + i++]);
-        }
-    }
-    for (size_t i = a.size() - post; i < a.size(); ++i) out.emplace_back('=', a[i]);
+    for (const LineMark& m : diff_marks(hashes(a), hashes(b))) out.emplace_back(m.mark, m.mark == '-' ? a[m.base] : b[m.now]);
     return out;
 }
 
@@ -976,18 +963,36 @@ std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_vi
     return out;
 }
 
-std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind) {
+CoverageKind coverage_kind(std::string_view text) {
+    const auto has = [](std::string_view in, std::string_view what) { return in.find(what) != std::string_view::npos; };
     const size_t first = text.find_first_not_of(" \t\r\n");
     const std::string_view t = first == std::string_view::npos ? std::string_view() : text.substr(first);
-    if (t.starts_with("TN:") || t.starts_with("SF:")) return *kind = "lcov", parse_lcov(text, dir);
     if (t.starts_with('{')) {
-        if (t.find("\"gcc_version\"") != std::string_view::npos || t.find("\"format_version\"") != std::string_view::npos) return *kind = "gcov's JSON", parse_gcov_json(text, dir);
-        if (t.find("\"executed_lines\"") != std::string_view::npos) return *kind = "coverage.py's JSON", parse_coverage_py(text, dir);
+        if (has(t, "\"gcc_version\"") || has(t, "\"format_version\"")) return CoverageKind::kGcovJson;
+        return has(t, "\"executed_lines\"") ? CoverageKind::kCoveragePy : CoverageKind::kNone;
     }
-    if (t.starts_with('<') && t.find("<coverage") != std::string_view::npos && t.find("<class ") != std::string_view::npos) return *kind = "Cobertura", parse_cobertura(text, dir);
-    if (t.find(":    0:Source:") != std::string_view::npos || t.find(":0:Source:") != std::string_view::npos) return *kind = "gcov's text", parse_gcov_text(text, dir);
-    *kind = {};
+    if (t.starts_with('<')) return has(t, "<coverage") && has(t, "<class ") ? CoverageKind::kCobertura : CoverageKind::kNone;
+    if (has(t, ":    0:Source:") || has(t, ":0:Source:")) return CoverageKind::kGcovText;
+    return t.starts_with("TN:") || t.starts_with("SF:") || has(t, "\nSF:") ? CoverageKind::kLcov : CoverageKind::kNone;
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage(CoverageKind kind, std::string_view text, const std::string& dir) {
+    switch (kind) {
+        case CoverageKind::kLcov: return parse_lcov(text, dir);
+        case CoverageKind::kGcovJson: return parse_gcov_json(text, dir);
+        case CoverageKind::kGcovText: return parse_gcov_text(text, dir);
+        case CoverageKind::kCoveragePy: return parse_coverage_py(text, dir);
+        case CoverageKind::kCobertura: return parse_cobertura(text, dir);
+        case CoverageKind::kNone: break;
+    }
     return {};
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind) {
+    constexpr const char* kNames[] = {"", "lcov", "gcov's JSON", "gcov's text", "coverage.py's JSON", "Cobertura"};  // (as CoverageKind has them)
+    const CoverageKind k = coverage_kind(text);
+    *kind = kNames[static_cast<size_t>(k)];
+    return parse_coverage(k, text, dir);
 }
 
 std::vector<TestCase> parse_framework_list(std::string_view framework, std::string_view text, const std::string& group, const std::string& dir, const std::string& program,

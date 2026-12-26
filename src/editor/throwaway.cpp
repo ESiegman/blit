@@ -2,7 +2,6 @@
 
 #include <cstdlib>
 
-#include "hops.hpp"
 #include "shell.hpp"
 
 namespace blit {
@@ -22,11 +21,6 @@ std::string_view next_line(std::string_view* text) {
 std::string throwaway_folder() {
     const char* own = std::getenv("BLIT_THROWAWAY_FOLDER");
     return own && *own ? own : "/work";
-}
-
-bool throwaway_path(std::string_view path) {
-    if (!hop_scheme(path)) return false;
-    return path.substr(path.find("://") + 3).starts_with(kThrowawayName);
 }
 
 std::string container_engine_word(std::string_view engine) {

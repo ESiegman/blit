@@ -54,13 +54,18 @@ std::string plain_path(const std::string& path);
 // Whether two paths name one file: the same path, or (here) one file on
 // disk under two names (a link, letters of another case where that is one).
 bool is_same_file(const std::string& a, const std::string& b);
-// The folder's entries, sorted by name (none if it cannot be read).
-std::vector<FsEntry> fs_list(const std::string& dir);
+// The folder's entries, sorted by name (none if it cannot be read, and *why
+// then says so). A link to nothing here is one of them, unless only what can
+// be opened is wanted (kWorking: a plugin folder's link to a folder since
+// removed must not stop blit).
+enum class FsLinks : u8 { kAll, kWorking };
+std::vector<FsEntry> fs_list(const std::string& dir, FsLinks links = FsLinks::kAll, std::string* why = nullptr);
 // The files of a folder here not written to for `seconds` taken away (its
 // folders, and what is in them, left).
 void fs_drop_old(const std::string& dir, i64 seconds);
-// 0: nothing there, 1: a file, 2: a folder.
-int fs_kind(const std::string& path);
+// 0: nothing there (a link to nothing too), 1: a file, 2: a folder. *why is
+// set where it could not be asked, and left as it is when nothing is there.
+int fs_kind(const std::string& path, std::string* why = nullptr);
 // Whether it is known that nothing is there (false too where it cannot be
 // told: another machine that does not answer, a folder not to be looked in).
 bool fs_missing(const std::string& path);
@@ -139,6 +144,9 @@ i64 fs_stamp(const std::string& path);
 // The folder and those above it that are not there yet.
 // A file removed, wherever it is (one that is not there: nothing).
 void fs_forget(const std::string& path);
+// The same of a file made for one tab to show (Doc::made_file), with the
+// part of a picture that may be beside it (NAME-part.npy).
+void fs_forget_made(const std::string& path);
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.

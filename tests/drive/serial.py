@@ -479,6 +479,32 @@ def test_a_log(t):
         dev.stop()
 
 
+def test_a_raw_log(t):
+    # The device's own bytes, and nothing else: no dates, no line for a gap.
+    dev = setup(t)
+    o = opened(dev)
+    try:
+        got = run(t, dev, o + ";command:Log the serial port's raw bytes to a file…;key:ctrl+u;text:%s;key:Return;fake:ticks 2;termwait:tick 2;fake:hangup;serialstate:gone;serialdump;command:Stop logging the serial port" % t.path("board.bin"), lines=2)
+        with open(t.path("board.bin"), "rb") as f:
+            log = f.read()
+        t.check("a log of the bytes alone", (log, "raw log board.bin" in got, got.split(" ~ ")[-1]), (b"tick 1\r\ntick 2\r\n", True, "blit: Logged to @/board.bin"))
+    finally:
+        dev.stop()
+
+
+def test_a_pattern_watched_for(t):
+    # A line that matches is lit and said, until it is watched for no more.
+    dev = setup(t)
+    o = opened(dev)
+    try:
+        watch, stop = "command:Watch the serial port for a pattern…;text:%s;key:Return;", "command:Stop watching the serial port for a pattern;frame;serialdump"
+        got = run(t, dev, o + ";" + watch % "tick [24]" + "fake:ticks 3;termwait:tick 3;frame;serialdump;" + watch % "a\\(" + stop, lines=5).split(" ~ ")
+        t.check("said, and counted; one that is no pattern; stopped", (got[0], " watches tick [24](1) " in got[1], got[2:4], "watches" in got[4]),
+                ("blit: ttyACM9 115200: tick 2", True, ["blit: E54: Unmatched \\(", "blit: No longer watching for tick [24]"], False))
+    finally:
+        dev.stop()
+
+
 def crc8(data):
     c = 0
     for b in data:

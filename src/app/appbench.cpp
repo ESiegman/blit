@@ -1430,12 +1430,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             handle(e);
             script_mouse_x = e.button.x;
             script_mouse_y = e.button.y;
-        } else if (verb == "release") {  // (where the mouse last was, as a real one says)
+        } else if (verb == "release") {  // (where the mouse last was, as a real one says; release:alt, release:cmd: with that held)
+            const SDL_Keymod held = SDL_GetModState();
+            SDL_SetModState(static_cast<SDL_Keymod>(held | (arg == "alt" ? SDL_KMOD_ALT : arg == "cmd" ? kPrimaryMod : SDL_KMOD_NONE)));
             e.type = SDL_EVENT_MOUSE_BUTTON_UP;
             e.button.button = SDL_BUTTON_LEFT;
             e.button.x = script_mouse_x;
             e.button.y = script_mouse_y;
             handle(e);
+            SDL_SetModState(held);
         } else if (verb == "save") {
             save();
         } else if (verb == "open") {
@@ -1968,7 +1971,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 std::fprintf(stderr, "fed %llu bytes, it read %llu (exit %d), %s\n", static_cast<unsigned long long>(fed.load()), std::strtoull(out.c_str(), nullptr, 10), code,
                              how.c_str());
             }
-        } else if (verb == "prof") {  // prof:what=value (program, args, cwd, dwarf, annotate, kind: time, memory, waiting, allocations, gputrace, gpusamples, gpucounters)
+        } else if (verb == "prof") {  // prof:what=value (program, args, input, cwd, dwarf, annotate, kind: time, memory, waiting, allocations, gputrace, gpusamples, gpucounters)
             const size_t eq = arg.find('=');
             profiling().prof_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
         } else if (verb == "profpanel") {  // the side panel's Profile tab
@@ -2419,7 +2422,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
-        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
+        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended, and shows them (10 s at most)
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');

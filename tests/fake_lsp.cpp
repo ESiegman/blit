@@ -432,6 +432,14 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
         json::quote(m, source);
         m += R"(,"code":"reportMissingImports","message":"Import \")" + t.substr(at + 7, e - at - 7) + R"(\" could not be resolved"})";
     }
+    // (A header not found, as clangd says it: "#include <nosuchlib/a.h>".)
+    for (size_t at = t.find("<nosuch"); at != std::string::npos; at = t.find("<nosuch", at + 7)) {
+        const size_t e = t.find('>', at);
+        if (e == std::string::npos) break;
+        m += ",{\"range\":";
+        range_json(m, at, e + 1, t);
+        m += R"(,"severity":1,"source":"clang","code":"pp_file_not_found","message":"')" + t.substr(at + 1, e - at - 1) + R"(' file not found"})";
+    }
     // (And a value left unused, as basedpyright says of a bare name.)
     for (size_t at = t.find("UNUSED"); at != std::string::npos; at = t.find("UNUSED", at + 6)) {
         m += ",{\"range\":";

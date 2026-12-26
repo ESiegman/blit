@@ -176,6 +176,9 @@ Ink editor_value_ink(const TabLooks& lk, std::string_view value) {
     return ink::kText;
 }
 
+// The frame a request is asked of, as an argument after its others.
+std::string frame_arg(i64 id) { return ",\"frameId\":" + std::to_string(id); }
+
 // What native() says, then the debuggers it found none of, when it found none.
 constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 
@@ -519,6 +522,8 @@ struct DebugSession {
     };
     std::vector<Frame> frames;
     u32 frame = 0;
+    // The frame shown, as a request names it ("" with none).
+    std::string shown_frame_arg() const { return frame < frames.size() ? frame_arg(frames[frame].id) : std::string(); }
     // Frames past those read (the stack is read 64 at first): how many, as
     // the debugger said (totalFrames); -1, some, it did not say how many.
     i64 frames_more = 0;
@@ -2367,8 +2372,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
 // `root`): debugpy runs pytest on it there, with the project's Python,
 // stopping at the first failure; once debugpy is there for that Python.
 // python.pytest_args go after blit's own words, as in the Tests tab's runs.
-void Debugger::debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more, const std::vector<std::string>& env) {
-    if (!host_.py_debug_ready(root, [this, root, id, more, env] { debug_pytest(root, id, more, env); })) return;
+void Debugger::debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more, const std::vector<std::string>& env, const std::string& module) {
+    if (!host_.py_debug_ready(root, [this, root, id, more, env, module] { debug_pytest(root, id, more, env, module); })) return;
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     if (!debug_open({}, root, true)) return;
@@ -2378,11 +2383,11 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id, cons
     const bool exe = !python_exe.empty();
     std::string args = json::quoted(id) + ",\"-x\",\"-q\"";
     for (const std::string& a : more) args += "," + json::quoted(a);
-    for (const std::string& a : host_.pytest_args()) args += "," + json::quoted(a);
+    for (const std::string& a : module == "pytest" ? host_.pytest_args() : std::vector<std::string>()) args += "," + json::quoted(a);
     std::string vars;
     for (const std::string& e : env)
         if (const size_t eq = e.find('='); eq != std::string::npos) vars += (vars.empty() ? "" : ",") + json::quoted(e.substr(0, eq)) + ":" + json::quoted(e.substr(eq + 1));
-    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + args + "],\"cwd\":" + json::quoted(u.there(root)) +
+    debug_begin("launch", "{\"module\":" + json::quoted(module) + ",\"args\":[" + args + "],\"cwd\":" + json::quoted(u.there(root)) +
                               (exe ? ",\"python\":" + json::quoted(python_exe) : std::string()) +
                               (vars.empty() ? std::string() : ",\"env\":{" + vars + "}") +
                               ",\"type\":\"python\",\"request\":\"launch\",\"console\":\"internalConsole\",\"justMyCode\":true}");
@@ -2597,27 +2602,12 @@ void Debugger::debug_core_look(const std::string& file, std::function<void(bool 
 void Debugger::debug_core_pick() {
     const std::string dir = host_.default_workdir();
     host_.job([this, dir](std::stop_token) -> std::function<void()> {
-        std::string out;
-        const bool ok = fs_run(dir, "coredumpctl list --json=short --no-pager -r 2>/dev/null", &out, 10000);
+        std::vector<CoreDump> cores;
+        cores_kept(dir, 0, &cores);
+        if (cores.size() > 30) cores.resize(30);
         // (A Mac's, where it is told to keep them: files of its /cores.)
         const std::vector<CoreFile> files = is_remote(dir) || system_cores().empty() ? std::vector<CoreFile>{} : cores_in(system_cores(), 30);
-        return [this, dir, ok, files, out = std::move(out)] {
-            struct Core {
-                std::string exe, label;
-                i64 pid = 0;
-            };
-            std::vector<Core> cores;
-            json::Doc doc;
-            if (ok && doc.parse(std::string(out)))
-                for (const json::Value c : doc.root()) {
-                    if (c["corefile"].str() != "present" || c["exe"].str().empty() || cores.size() >= 30) continue;
-                    const i64 pid = c["pid"].integer();
-                    const std::string when = core_when(c["time"].integer() / 1'000'000);
-                    const std::string exe(c["exe"].str());
-                    cores.push_back({exe, base_name(exe) + "  (pid " + std::to_string(pid) + (c["sig"].integer() ? ", signal " + std::to_string(c["sig"].integer()) : std::string()) +
-                                              (when.empty() ? when : ", " + when) + ")  " + exe,
-                                     pid});
-                }
+        return [this, dir, files, cores = std::move(cores)] {
             auto of_file = [this](const std::string& core) {
                 debug_core_look(full_path(core), [this, core](bool dump) {
                     if (dump) return debug_dump({}, full_path(core));
@@ -2634,7 +2624,10 @@ void Debugger::debug_core_pick() {
             };
             if (cores.empty() && files.empty()) return any_file();
             std::vector<std::string> items;
-            for (const Core& c : cores) items.push_back(c.label);
+            for (const CoreDump& c : cores) {
+                const std::string when = core_when(static_cast<i64>(c.time / 1'000'000));
+                items.push_back(base_name(c.exe) + "  (pid " + std::to_string(c.pid) + (c.sig ? ", signal " + std::to_string(c.sig) : std::string()) + (when.empty() ? when : ", " + when) + ")  " + c.exe);
+            }
             for (const CoreFile& f : files) items.push_back(base_name(f.path) + "  (" + core_when(f.time) + ")  " + f.path);
             items.push_back("Another core file\xE2\x80\xA6");
             host_.choose_item("Debug a core file (recent cores, newest first)", items, [this, dir, cores, files, of_file, any_file](int i) {
@@ -2642,7 +2635,7 @@ void Debugger::debug_core_pick() {
                 const size_t at = static_cast<size_t>(i);
                 if (at >= cores.size() + files.size()) return any_file();
                 if (at >= cores.size()) return of_file(files[at - cores.size()].path);
-                const Core& c = cores[at];
+                const CoreDump& c = cores[at];
                 debug_core_kept(dir, c.exe, c.pid);
             });
         };
@@ -3409,7 +3402,7 @@ void Debugger::debug_mix_ask() {
     if (u.python.empty() || !u.dap || u.frames.empty() || u.py_tid) return;
     const u64 stop = u.stops;
     const std::string expr = "(__import__('threading').get_native_id(), __import__('sys').version_info[1])";
-    u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + ",\"frameId\":" + std::to_string(u.frames.front().id) + ",\"context\":\"watch\"}", [this, stop](const Dap::Message& m) {
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame_arg(u.frames.front().id) + ",\"context\":\"watch\"}", [this, stop](const Dap::Message& m) {
         State& v = *s_;
         if (!m.success || v.stops != stop || v.state != State::kStopped) return;
         const std::string r(m.body()["result"].str());  // ("(4242, 12)")
@@ -3655,7 +3648,7 @@ void Debugger::debug_reverse(const std::string& how) {
     State& u = *s_;
     if (!u.dap || !u.back()) return host_.notify("Stepping back is a recording's: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint (gdb)");
     if (u.state != State::kStopped) return;
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     u.dap->request("evaluate", "{\"expression\":" + json::quoted("reverse-" + how + " &") + frame + ",\"context\":\"repl\"}", [this, how, stops = u.stops](const Dap::Message& m) {
         if (!m.success) debug_refused(stops, "reverse-" + how, m.message);
     });
@@ -3784,7 +3777,7 @@ void Debugger::debug_origin(const std::string& asked) {
     if (!u.back()) return host_.notify("Where a value came from goes back through a recording: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint first");
     if (expr.empty()) return host_.notify("No expression: the cursor on a name, or a variable chosen in the Debug tab");
     if (u.origin_watch || u.sweep != State::kSweepNone) return host_.notify("Already going back: a moment");
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr](const Dap::Message& m) {
         State& v = *s_;
@@ -5066,7 +5059,7 @@ std::shared_ptr<const LockRecord> Debugger::debug_locks(std::string* state) cons
 void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then, bool framed) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return then(false, "No session is stopped");
-    const std::string frame = framed && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = framed ? u.shown_frame_arg() : std::string();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(line) + frame + ",\"context\":\"repl\"}", [this, then](const Dap::Message& m) {
         State& v = *s_;
@@ -5122,7 +5115,7 @@ void Debugger::debug_fault_look() {
                 g.pseudo = pseudo;
                 g.in_panic = true;
                 ++v.asking;
-                v.dap->request("evaluate", "{\"expression\":\"frame\",\"frameId\":" + std::to_string(ids[i]) + ",\"context\":\"watch\"}", [this, gen](const Dap::Message& m) {
+                v.dap->request("evaluate", "{\"expression\":\"frame\"" + frame_arg(ids[i]) + ",\"context\":\"watch\"}", [this, gen](const Dap::Message& m) {
                     State& w = *s_;
                     if (w.asking) --w.asking;
                     if (gen != w.fault_gen) return;
@@ -5242,7 +5235,7 @@ void Debugger::debug_fault_task(u64 gen, size_t i) {
     if (gen != u.fault_gen) return;
     if (i >= std::size(kExprs) || !u.dap || u.frames.empty()) return debug_fault_done(gen);
     ++u.asking;
-    u.dap->request("evaluate", "{\"expression\":" + json::quoted(kExprs[i]) + ",\"frameId\":" + std::to_string(u.frames[0].id) + ",\"context\":\"watch\"}",
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(kExprs[i]) + frame_arg(u.frames[0].id) + ",\"context\":\"watch\"}",
                    [this, gen, i](const Dap::Message& m) {
                        State& v = *s_;
                        if (v.asking) --v.asking;
@@ -6192,7 +6185,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // (A test debugged under pytest, or a cell in its kernel: the exception
                        // they catch to report is stopped at where the person's code raised it,
                        // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)
-                       if (!v.python.empty() && (arguments.find("pytest") != std::string::npos || !v.cell.empty()))
+                       if (!v.python.empty() && (arguments.find("pytest") != std::string::npos || arguments.find("blit_unittest") != std::string::npos || !v.cell.empty()))
                            for (State::Filter& f : v.filters)
                                if (f.id == "userUnhandled") f.on = true;
                        v.can_restart = c["supportsRestartRequest"].boolean();
@@ -6607,7 +6600,7 @@ void Debugger::debug_watch_eval() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
     const u64 gen = ++u.watch_gen;
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     for (size_t i = 0; i < u.watches.size(); ++i) {
         const std::string expr = u.watches[i].expr;
         ++u.asking;
@@ -6693,7 +6686,7 @@ bool Debugger::debug_stop_call() {
         if (v.asking) --v.asking;
         if (v.state != State::kStopped || v.stops != stops) return;
         std::string frame;
-        for (const json::Value f : r.body()["stackFrames"]) frame = ",\"frameId\":" + std::to_string(f["id"].integer());
+        for (const json::Value f : r.body()["stackFrames"]) frame = frame_arg(f["id"].integer());
         if (v.gdb) ++v.stop_calls;
         ++v.asking;
         v.dap->request("evaluate", "{\"expression\":" + json::quoted(v.stop_call.expression) + frame + ",\"context\":\"watch\"}", [this](const Dap::Message& m) {
@@ -7336,7 +7329,7 @@ void Debugger::debug_evaluate(const std::string& start) {
     host_.ask(Host::kText, "Evaluate", start.empty() ? host_.expr_at_cursor() : start, [this](const std::string& e) {
         State& v = *s_;
         if (!v.dap || e.empty()) return;
-        const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        const std::string frame = v.shown_frame_arg();
         ++v.asking;  // (debug_wait waits for the answer too)
         v.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
             State& w = *s_;
@@ -7392,7 +7385,7 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     std::string path = dir + "/blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     // (One expression: exec of the writer, given the value and the path.)
     const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyValues) + "_blit_file(path, _blit_table, x)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, remote = u.remote, path, done](const Dap::Message& m) {
         State& w = *s_;
@@ -7415,7 +7408,7 @@ bool Debugger::debug_python(std::string_view code, std::string_view ask, std::fu
     // (One expression, its answer in hexadecimal: what an evaluate gives is a value's repr.)
     const std::string py = "(lambda own, names: (__import__('builtins').exec(" + py_literal(code) + ", own), own['answer'](names, __import__('json').loads(" + py_literal(ask) +
                            ")))[1].encode().hex())({'__name__': 'blit'}, {**globals(), **locals()})";
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, then = std::move(then)](const Dap::Message& m) {
         State& w = *s_;
@@ -7462,7 +7455,7 @@ void Debugger::debug_picture(const std::string& expr, std::function<void(const s
                            ", (lambda a: np.moveaxis(a, 0, -1) if a.ndim == 3 and a.shape[0] in (1, 3, 4) and a.shape[2] > 4 else a)"
                            "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), __import__('os'), (" +
                            expr + "))";
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, remote = u.remote, path, done](const Dap::Message& m) {
         State& w = *s_;
@@ -7539,7 +7532,7 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
             if (--left == 0 && done) std::exchange(done, nullptr)(root, {});
         }
     };
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, done](const Dap::Message& m) {
         State& v = *s_;
@@ -7566,7 +7559,7 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         if (r.pointer || r.addr || !v.dap) return start();
         // (Where a struct is, which gdb does not say: its address asked for,
         // so that a pointer back to it is known as it.)
-        const std::string where = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        const std::string where = v.shown_frame_arg();
         ++v.asking;
         v.dap->request("evaluate", "{\"expression\":" + json::quoted("&(" + expr + ")") + where + ",\"context\":\"watch\"}", [this, w, start](const Dap::Message& a) {
             State& x = *s_;
@@ -7587,7 +7580,7 @@ namespace {
 void Debugger::debug_complete(const std::string& typed) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(utf16_units(typed) + 1) + frame + "}", [this, typed](const Dap::Message& m) {
         if (!m.success || host_.find_typed() != typed) return;  // (typed on meanwhile, or the box shut)
         const std::vector<std::string> all = completions_of(typed, m.body()["targets"], false);
@@ -7654,7 +7647,7 @@ void Debugger::debug_watch_writes(u32 i, const std::string& access) {
         }
         if (expr.empty()) return host_.notify("gdb watches a member through its console: type watch -l and the member's whole expression (watch -l inv->count) in the debug console");
         const std::string command = access == "read" ? "rwatch" : access == "readWrite" ? "awatch" : "watch";
-        const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+        const std::string frame = u.shown_frame_arg();
         ++u.asking;
         u.dap->request("evaluate", "{\"expression\":" + json::quoted(command + " -l " + expr) + frame + ",\"context\":\"repl\"}", [this, v, expr, frame_of, access, doing](const Dap::Message& m) {
             State& x = *s_;
@@ -8019,7 +8012,7 @@ void Debugger::debug_memory_at(const std::string& expr, const std::string& name,
 
 void Debugger::debug_memory_value(const std::string& expr, const std::string& name, const std::string& space) {
     State& v = *s_;
-    const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+    const std::string frame = v.shown_frame_arg();
     ++v.asking;
     v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space](const Dap::Message& m) {
         State& w = *s_;
@@ -8092,7 +8085,7 @@ void Debugger::debug_memory_as(bool picture) {
             if (!mem_shape(spec, &shape, &why)) return host_.notify(why);
             State& v = *s_;
             if (!v.dap || v.state != State::kStopped) return;
-            const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+            const std::string frame = v.shown_frame_arg();
             ++v.asking;
             v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, picture, expr, shape](const Dap::Message& m) {
                 State& w = *s_;
@@ -8373,7 +8366,7 @@ void Debugger::debug_disasm_at() {
         State& v = *s_;
         const std::string e = trimmed(typed);
         if (e.empty() || !v.dap || v.state != State::kStopped) return;
-        const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        const std::string frame = v.shown_frame_arg();
         // (A function's name evaluates to its address; "&f" to the same.)
         ++v.asking;
         v.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
@@ -9776,7 +9769,7 @@ void Debugger::debug_console_send() {
                                                           t.find(" unlock") != std::string::npos))))
         host_.flash_forget();
     if (const std::string t = trimmed(line); !u.gdb && u.compiled() && (t == "monitor" || t.starts_with("monitor "))) expr = "`process plugin packet monitor" + t.substr(7);
-    const std::string frame = u.state == State::kStopped && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.state == State::kStopped ? u.shown_frame_arg() : std::string();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"repl\"}", [this](const Dap::Message& m) {
         State& v = *s_;
@@ -9850,7 +9843,7 @@ void Debugger::debug_console_complete() {
     State& u = *s_;
     if (!u.dap || u.state == State::kIdle || u.state == State::kStarting) return;
     const std::string typed = u.con_input.substr(0, u.con_at), rest = u.con_input.substr(u.con_at);
-    const std::string frame = u.state == State::kStopped && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.state == State::kStopped ? u.shown_frame_arg() : std::string();
     u.dap->request("completions", "{\"text\":" + json::quoted(typed) + ",\"column\":" + std::to_string(utf16_units(typed) + 1) + frame + "}", [this, typed, rest](const Dap::Message& m) {
         State& v = *s_;
         if (!m.success || v.con_input != typed + rest || v.con_at != typed.size()) return;  // (typed on meanwhile)
@@ -10620,7 +10613,7 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
 bool Debugger::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     const char* context = u.can.hover_evaluate ? "hover" : "watch";
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"" + context + "\"}", [then = std::move(then)](const Dap::Message& m) {
         if (!m.success) return;
@@ -10637,7 +10630,7 @@ bool Debugger::debug_hover_value(const std::string& expr, std::function<void(std
 bool Debugger::debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = u.shown_frame_arg();
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [then = std::move(then)](const Dap::Message& m) {
         if (!m.success) return then(false, m.message, std::string());
         then(true, std::string(m.body()["result"].str()), std::string(m.body()["type"].str()));
@@ -11605,7 +11598,7 @@ void Debugger::debug_all_threads(std::function<void(std::vector<HungThread>, con
                 if (const auto ask = hung_lock_ask(h.frames); ask && w.dap) {
                     const i64 frame = h.frames[ask->frame].id;
                     auto eval = [&w, frame](const std::string& e, std::function<void(const Dap::Message&)> then) {
-                        w.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + ",\"frameId\":" + std::to_string(frame) + ",\"context\":\"watch\"}", std::move(then));
+                        w.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + frame_arg(frame) + ",\"context\":\"watch\"}", std::move(then));
                     };
                     job->waiting += 2;
                     eval(ask->address, [job, finish, i](const Dap::Message& a) {

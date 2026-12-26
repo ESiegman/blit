@@ -1071,6 +1071,7 @@ void App::menu_create() {
         {"Find the next bytes in the hex view", "View the file as"},
         {"Find the previous bytes in the hex view", "View the file as"},
         {"Save the rows shown as CSV\xE2\x80\xA6", "View the file as"},
+        {"Group the table's rows by this column", "View the file as"},
         {"Copy the picture", "View the file as"},
         {"Show as a tree", "View the file as"},
         {"Read the bytes as messages\xE2\x80\xA6", "View the file as"},

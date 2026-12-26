@@ -182,13 +182,13 @@ bool is_test_file(const std::string& name) { return name.ends_with("_test.lua") 
 void find_tests(const std::string& dir, std::set<std::pair<dev_t, ino_t>>* seen, std::vector<std::string>* out) {
     struct stat st{};
     if (::stat(dir.c_str(), &st) != 0 || !seen->insert({st.st_dev, st.st_ino}).second) return;
-    std::vector<DirEntry> all = list_dir(dir);
+    std::vector<FsEntry> all = fs_list(dir, FsLinks::kWorking);
     // (The links last, so that a folder goes by its own name.)
-    std::ranges::stable_partition(all, [&](const DirEntry& e) {
+    std::ranges::stable_partition(all, [&](const FsEntry& e) {
         struct stat own{};
         return ::lstat((dir + "/" + e.name).c_str(), &own) == 0 && !S_ISLNK(own.st_mode);
     });
-    for (const DirEntry& e : all) {
+    for (const FsEntry& e : all) {
         if (e.name.starts_with(".")) continue;
         const std::string path = dir == "." ? e.name : dir + "/" + e.name;
         if (e.dir) {
@@ -269,15 +269,15 @@ int App::run_headless() {
 
     if (opt_.lua_test) {
         std::vector<std::string> files, paths = opt_.lua_args;
-        if (paths.empty()) paths.push_back(kind_of("tests/lua") ? "tests/lua" : ".");
+        if (paths.empty()) paths.push_back(fs_kind("tests/lua") ? "tests/lua" : ".");
         for (std::string p : paths) {
             while (p.size() > 1 && p.ends_with("/")) p.pop_back();
-            const char* k = kind_of(p);
-            if (!k) {
+            const int kind = fs_kind(p);
+            if (!kind) {
                 std::fprintf(stderr, "blit: %s: no such file or folder\n", p.c_str());
                 return 2;
             }
-            if (std::strcmp(k, "dir") == 0) {
+            if (kind == 2) {
                 std::vector<std::string> found;
                 std::set<std::pair<dev_t, ino_t>> seen;
                 find_tests(p, &seen, &found);

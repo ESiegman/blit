@@ -400,6 +400,11 @@ def test_sections_in_place(t):
                   "mdwait;imagewait;mdwait;nbdump;celldump" % P, P + "/sec.m")
     got = [re.sub(r"([135]): [0-9.]+ (?:\u00b5s|ms|s)(?= \|)", r"\1: TIME", l) for l in got]
     t.check("each section's outputs under it, with its time; the cursor in the last", got[-2:], ["1: TIME | 2:      1     2     3 | 3: TIME | 4: [image/png] | 5: TIME | 6: MATLAB: boom", "code:x = 1:3 | code:plot(x, x) | *code:error('boom')"])
+    # The value at the cursor there is MATLAB's (no Python kernel is started for it).
+    got = session(t, "workdir:%s;frame;matlabwait;key:ctrl+Return;matlabanswered;vim:2G0;command:Show the value at the cursor;matlabanswered;tablewait;tabledump;"
+                  "key:cmd+w;frame;command:Show the array at the cursor as a picture;nbkernel" % P, P + "/sec.m")
+    t.check("the value at the cursor, from MATLAB", [l for l in got if l.startswith("x 1x3")], ["x 1x3 double 3 rows 1 cols | cursor 1,1 | cols Value. | rows 1:1 2:2 3:3"])
+    t.check("its picture: not MATLAB's; no Python started", (any(l.startswith("Not for MATLAB") for l in got), any("pid" in l for l in got)), (True, False))
 
 
 def test_workspace(t):

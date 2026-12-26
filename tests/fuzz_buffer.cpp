@@ -7963,6 +7963,33 @@ void vim_test() {
         vim.keys(ed, "<CR>");
         if (ed.buf.text(0, ed.buf.size()) != "a\nb\nb\na") fail("a range with ;", 0, 0);
     }
+    // What :s's preview shows is what the command then does.
+    for (const auto& [text, before, typed, all, with, want] : std::initializer_list<std::tuple<const char*, const char*, const char*, bool, const char*, const char*>>{
+             {"foo Foo\nbar", "/fo\\+<CR>", ":%s//x/gi", true, "x", "x x\nbar"},             // (i with the last search's pattern)
+             {"a a a\na a a", ":2s/a/b/g<CR>1G", ":s/a/c/&", true, "c", "c c c\nb b b"},      // (& for the last one's flags)
+             {"foo\nbar", "/bar<CR>1G", ":/foo/s//~x/", false, "x", "x\nbar"},              // (an address's pattern is the last one)
+             {"a/b", "", ":s/\\//-/", false, "-", "a-b"}}) {
+        Editor ed;
+        ed.insert(text);
+        ed.move_to(0, false);
+        Vim vim;
+        vim.resume(ed);
+        vim.keys(ed, before);
+        vim.keys(ed, typed);
+        const Vim::SubPreview shown = vim.sub_preview();
+        if (!shown.on || shown.all != all || shown.with != with) fail(typed, shown.on, shown.all);
+        vim.keys(ed, "<CR>");
+        if (ed.buf.text(0, ed.buf.size()) != want) fail(typed, 1, ed.buf.size());
+    }
+    // A :s that will not run shows no replacement.
+    for (const char* typed : {":s/a/\\=1/", ":s/a/b/|p"}) {
+        Editor ed;
+        ed.insert("a");
+        Vim vim;
+        vim.resume(ed);
+        vim.keys(ed, typed);
+        if (vim.sub_preview().on) fail("a :s that will not run", 0, 0);
+    }
     // The last search after a restart: its pattern alone, its offset and its direction with it.
     for (const auto& [typed, keys, want] : {std::array<const char*, 3>{"/foo/", "n", "2"}, {"/foo/e", "n", "4"}, {"?foo?e", "N", "4"}, {"/a\\/b/", "n", "12"}, {"/zip/;/foo/e", "n", "4"}, {"/foo<CR>//e", "n", "4"}}) {
         Editor ed;
@@ -9643,6 +9670,11 @@ void git_test(int seeds) {
                   "Cobertura: each class's file from the source, its lines");
             std::string kind;
             check(parse_coverage_file(cob, "/r", &kind).size() == 2 && kind == "Cobertura", "Cobertura: known as such");
+            for (const auto& [text, want] : std::initializer_list<std::pair<const char*, CoverageKind>>{
+                     {"TN:\nSF:a.c\n", CoverageKind::kLcov}, {"# made by a tool\nSF:a.c\n", CoverageKind::kLcov}, {"{\"gcc_version\": \"15\"}", CoverageKind::kGcovJson},
+                     {" {\"files\": {\"a.py\": {\"executed_lines\": [1]}}}", CoverageKind::kCoveragePy}, {"        -:    0:Source:a.c\n", CoverageKind::kGcovText},
+                     {"<coverage><line/></coverage>", CoverageKind::kNone}, {"{\"name\": 1}", CoverageKind::kNone}, {"", CoverageKind::kNone}})
+                check(coverage_kind(text) == want, text);
         }
         {
             // A tar cut off: said, not shown as if it were all of it; one
@@ -10424,6 +10456,17 @@ void elf_test(int seeds) {
         for (size_t n = 0; n <= text.size(); ++n) {
             scan(n, &cut);
             if (cut != whole) fail("crash: fed in two pieces", n, 0);
+        }
+        // A project on another machine, however it is reached: its paths are paths there.
+        for (const std::string machine : {"ssh://box", "docker://dev", "slurm://48211@login"}) {
+            CrashOptions o;
+            o.root = machine + "/blit-fixture";
+            o.elf = [&](std::string*) { return shared; };
+            CrashScan c(o);
+            std::vector<CrashScan::Insert> ins;
+            c.feed(text, &ins);
+            c.finish();
+            if (c.found().size() != 1 || c.found()[0].path != machine + "/blit-fixture/motor.c") fail("crash: another machine's", 0, 0);
         }
         // Built again (or for the first time) between two dumps of one run:
         // the second is decoded with what is there now.

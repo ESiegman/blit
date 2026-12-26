@@ -30,6 +30,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
 - `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
+- `sockets.cpp, sockets.hpp`: Sockets as every one of blit's is made
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
@@ -83,10 +84,12 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `actionrank.cpp, actionrank.hpp`: The likeliest action first
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
 - `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
+- `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
+- `buildgo.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildgpu.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildhdlgen.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildmatch.cpp, buildmatch.hpp`: init.lua's patterns for a build's output (blit.build.matcher), made once into a table that the thread reading the output runs (buildmatch.cpp)
@@ -127,6 +130,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
+- `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `hexfind.cpp, hexfind.hpp`: Bytes looked for in a file's bytes (the hex view's and the binary inspector's "Find bytes…")
 - `hexindex.cpp, hexindex.hpp`: Which byte of the file each row of a hex view starts at, kept as the rows are edited
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
@@ -142,6 +146,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `keptoutput.cpp, keptoutput.hpp`: What a kept terminal's program wrote (termkeep.hpp), as its keeper holds it for the blit that comes back
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `keyreport.cpp, keyreport.hpp`: A key as a terminal's program is told of it
+- `linediff.cpp, linediff.hpp`: Two texts compared by their lines (Myers' algorithm)
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
@@ -155,6 +160,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `package.cpp, package.hpp`: The package this blit came in, if a package manager (apt, dnf, pacman, Flatpak) put it in place rather than the installer or a person
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
+- `problemfilter.cpp, problemfilter.hpp`: What the Problems tab and F8 leave out
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...
 - `profilematch.cpp, profilematch.hpp`: Which theme and font profiles apply (overrides.hpp's SettingsProfile)
 - `remarks.cpp, remarks.hpp`: Optimisation remarks
@@ -348,6 +354,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `buildtargets.cpp, buildtargets.hpp`: A build folder's targets, whichever system made it
 - `buildzephyr.cpp`: Zephyr's applications, found natively
 - `bundle.cpp, bundle.hpp`: A debug bundle (.blitbundle)
 - `bundleclean.cpp, bundleclean.hpp`: What a debug bundle must not carry, taken out of what goes in it (appbundle.cpp)
@@ -550,13 +557,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
 - `gitclone.cpp, gitclone.hpp`: Where a repository is cloned from and to, worked out from what was typed ("Git: Clone a repository…")
 - `giteaapi.cpp, giteaapi.hpp`: Gitea's and Forgejo's API (/api/v1), the same but for the runs of their actions, where each has its own names
-- `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitmail.cpp, gitmail.hpp`: Patches sent by mail with `git send-email` ("Git: Send patches by mail…", src/app/appgitmail.cpp)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
 - `gitremotes.cpp, gitremotes.hpp`: A repository's remotes, as `git remote -v` and `jj git remote list` print them, and the words that add one, rename it, change its address or take it out, in...
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
+- `gotests.cpp, gotests.hpp`: Go's tests for the Tests tab, as `go test` runs them
 - `gpuamd.cpp`: AMD's GPU code (gpucode.hpp's adapter)
 - `gpuamdflow.cpp`: What each of an AMD GPU's instructions does to the wave's lanes, for gpuflow.hpp.
 - `gpucheck.cpp, gpucheck.hpp`: The checkers that run a program and watch its GPU kernels' memory and threads (compute-sanitizer for CUDA's, AddressSanitizer for HIP's), one row each
@@ -931,6 +938,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
 - `regspace.cpp, regspace.hpp`: A system's registers in one address space, whatever described them
+- `remarkheat.cpp, remarkheat.hpp`: Optimisation remarks by how hot the code they are of is
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
@@ -1117,6 +1125,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
 - `units.cpp, units.hpp`: Units and what they measure
+- `unittests.cpp, unittests.hpp`: Python's unittest tests where pytest is not installed (apptest.cpp)
 - `updatekeep.cpp, updatekeep.hpp`: What the updater (src/app/appupdate.cpp) knows without a window
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
 - `usbpower.cpp, usbpower.hpp`: A USB port's power switched, for a board (or anything) plugged into it
@@ -1303,7 +1312,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
 - `appfwimage.cpp, appfwimage.hpp`: Firmware on a board: its flash read back and compared with its image
-- `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
+- `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp), a firmware project's from its registry, a CMake one's from vcpkg
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp, appgit.hpp`: Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it and runs its actions), the marks in the line numbers for lines changed since the last...
@@ -1581,6 +1590,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `docsaccess.hpp`: DocsAccess: documentation
 - `forgeaccess.hpp`: ForgeAccess: the forge the repository's origin is on
 - `forgeserver.cpp, forgeserver.hpp`: ForgeServer: a server that has the repository's pull requests and CI runs, asked for what apppr.cpp and appci.cpp show and told what they tell it
+- `forgetab.cpp, forgetab.hpp`: The tab of something on the server origin is on, a pull request or an issue
 - `frameaccess.hpp`: FrameAccess: the frame as a feature draws in it
 - `gitaccess.hpp`: GitAccess: git as a feature sees it
 - `hdlaccess.hpp`: HdlAccess: the HDL tools as a feature sees them

@@ -49,8 +49,10 @@ public:
     void return_pick();
     void stamps();
     void hex();
-    void log_pick();
+    void log_pick(bool raw = false);  // (raw: the device's own bytes, no times)
     void log_stop();
+    void watch_pick();  // a pattern the tab's lines are lit and said for
+    void watch_stop();
     void plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
     void plot_stop();
     void plot_save();  // as CSV

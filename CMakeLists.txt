@@ -185,7 +185,7 @@ if(BLIT_DEV)
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
   set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_include_directories(blit_fuzz SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
   target_link_libraries(blit_fuzz PRIVATE blit_lexbor blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
@@ -478,6 +478,10 @@ if(BLIT_DEV)
   add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
+  # Optimisation remarks by how hot a profile has their lines (tests/remarkheat_test.cpp).
+  add_executable(blit_remarkheat_test tests/remarkheat_test.cpp src/editor/remarkheat.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
+  target_link_libraries(blit_remarkheat_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME remarkheat COMMAND blit_remarkheat_test)
   # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
   add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/codetokens.cpp src/editor/threadcalls.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
@@ -585,6 +589,10 @@ if(BLIT_DEV)
   add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteoutput_test PRIVATE blit_lexbor blit_core blit_microtex)
   add_test(NAME noteoutput COMMAND blit_noteoutput_test)
+  # A notebook's outputs read and drawn: a terminal's colours, HTML tables, an output or a widget in a line, a running cell's (tests/nboutput_test.cpp).
+  add_executable(blit_nboutput_test tests/nboutput_test.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_nboutput_test PRIVATE blit_lexbor blit_core blit_microtex)
+  add_test(NAME nboutput COMMAND blit_nboutput_test)
   # A Jupyter notebook as a note and back, every cell, output and their order kept (tests/notebooknote_test.cpp).
   add_executable(blit_notebooknote_test tests/notebooknote_test.cpp src/editor/notebooknote.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_notebooknote_test PRIVATE blit_lexbor blit_core blit_microtex)
@@ -844,7 +852,7 @@ if(BLIT_DEV)
   add_test(NAME compdefs_read COMMAND blit_compdefs_test ${CMAKE_SOURCE_DIR}/tests/compdefs)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
-  target_link_libraries(blit_syntaxdiff_test PRIVATE blit_base)
+  target_link_libraries(blit_syntaxdiff_test PRIVATE blit_core)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
   # Edits by structure (swap, split or join, blocks, f-strings) and the folds
   # by kind, over text (tests/structedit_test.cpp).
@@ -1014,7 +1022,7 @@ if(BLIT_DEV)
   add_executable(blit_framepace_test tests/framepace_test.cpp src/editor/framepace.cpp)
   target_link_libraries(blit_framepace_test PRIVATE blit_core)
   add_test(NAME framepace COMMAND blit_framepace_test)
-  # Firmware libraries: the registries' searches read, the commands that add one (tests/fwlibs_test.cpp).
+  # Libraries added to a project: the registries' searches read, the commands that add one, vcpkg.json changed (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
   add_test(NAME fwlibs COMMAND blit_fwlibs_test)
@@ -1068,7 +1076,7 @@ if(BLIT_DEV)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
   # A kernel's table while the kernel is busy: nothing drawn or let go of waits for it (tests/kerneltable_test.cpp).
-  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp src/editor/blocktable.cpp)
+  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp src/editor/kerneldatapy.cpp src/editor/blocktable.cpp)
   target_link_libraries(blit_kerneltable_test PRIVATE blit_core)
   add_test(NAME kerneltable COMMAND blit_kerneltable_test)
   # What a table whose rows come a block at a time keeps, asks for and drops (tests/blocktable_test.cpp).
@@ -1461,6 +1469,10 @@ if(BLIT_DEV)
   add_executable(blit_folds_test tests/folds_test.cpp src/editor/folds.cpp)
   target_link_libraries(blit_folds_test PRIVATE blit_core)
   add_test(NAME folds COMMAND blit_folds_test)
+  # What the Problems tab leaves out, and a problem as it is copied (tests/problemfilter_test.cpp).
+  add_executable(blit_problemfilter_test tests/problemfilter_test.cpp)
+  target_link_libraries(blit_problemfilter_test PRIVATE blit_core)
+  add_test(NAME problemfilter COMMAND blit_problemfilter_test)
   # A Verilator warning waived in the source or a .vlt (tests/lintwaive_test.cpp).
   add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)
@@ -1982,7 +1994,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
   # Tests' expected files that changed, and C++ tests where they are defined (tests/goldenfiles_test.cpp).
-  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
   add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
   # A Jujutsu repository read from what jj prints, and Git's and Jujutsu's actions side by side (tests/jjread_test.cpp).
@@ -1998,9 +2010,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_yaml_test PRIVATE blit_base)
   add_test(NAME yaml COMMAND blit_yaml_test)
   # Which test a report's outcome, a command's output or a definition is; one file's coverage from two reports (tests/testmatch_test.cpp).
-  add_executable(blit_testmatch_test tests/testmatch_test.cpp src/editor/testmatch.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  add_executable(blit_testmatch_test tests/testmatch_test.cpp src/editor/testmatch.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_testmatch_test PRIVATE blit_core)
   add_test(NAME testmatch COMMAND blit_testmatch_test)
+  # unittest's tests listed where pytest is not installed (tests/unittests_test.cpp).
+  add_executable(blit_unittests_test tests/unittests_test.cpp src/editor/unittests.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_unittests_test PRIVATE blit_core)
+  add_test(NAME unittests COMMAND blit_unittests_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
@@ -2082,9 +2098,17 @@ if(BLIT_DEV)
   target_link_libraries(blit_memplace_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memplace COMMAND blit_memplace_test)
   # Rust: Cargo.toml, cargo test's and cargo-nextest's lists, runs and reports, rustc's errors, the debuggers' scripts for its types (tests/cargo_test.cpp).
-  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
+  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
   target_link_libraries(blit_cargo_test PRIVATE blit_core)
   add_test(NAME cargo COMMAND blit_cargo_test)
+  # Go: go test's lists, runs and output, the tests in a file (tests/gotests_test.cpp).
+  add_executable(blit_gotests_test tests/gotests_test.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp)
+  target_link_libraries(blit_gotests_test PRIVATE blit_core)
+  add_test(NAME gotests COMMAND blit_gotests_test)
+  # CMake's and Meson's targets, those a file is built into, Meson's choices in its commands (tests/buildtargets_test.cpp).
+  add_executable(blit_buildtargets_test tests/buildtargets_test.cpp src/editor/buildtargets.cpp)
+  target_link_libraries(blit_buildtargets_test PRIVATE blit_core)
+  add_test(NAME buildtargets COMMAND blit_buildtargets_test)
   # Bazel: BUILD files, aquery as a compile database, its tests listed, run and read; Spack's environments (tests/bazel_test.cpp, tests/bazel).
   add_executable(blit_bazel_test tests/bazel_test.cpp src/editor/bazel.cpp src/editor/bazeltests.cpp src/editor/spack.cpp src/editor/tests.cpp)
   target_link_libraries(blit_bazel_test PRIVATE blit_core)
@@ -2391,6 +2415,8 @@ if(BLIT_DEV)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     # Rust: Cargo, its tests, rust-analyzer and the debugger, with a stand-in for cargo and with the real one.
     blit_drive_test(rust)
+    # Go's tests: listed, run, a panic at its line, with a stand-in for go and with the real one.
+    blit_drive_test(golang)
     # Bazel workspaces and Spack environments with nothing set up, by stand-ins for both.
     blit_drive_test(spackbazel)
     blit_drive_test(tree)

@@ -5,6 +5,7 @@
 #include "shell.hpp"
 #include "json.hpp"
 
+#include <optional>
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -142,6 +143,21 @@ std::vector<KernelResources> read_amdgpu_metadata(std::string_view text) {
     return out;
 }
 
+namespace {
+
+// The architectures an option at argv[*i] names (--offload-arch=a,b or in
+// the word after it, which *i is then at); nothing for any other word.
+std::optional<std::string_view> hip_arch_word(const std::vector<std::string>& argv, size_t* i) {
+    const std::string_view w = argv[*i];
+    for (const std::string_view opt : {"--offload-arch", "--cuda-gpu-arch", "--amdgpu-target"}) {
+        if (w == opt && *i + 1 < argv.size()) return argv[++*i];
+        if (w.starts_with(opt) && w.size() > opt.size() && w[opt.size()] == '=') return w.substr(opt.size() + 1);
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
 bool hip_command(const std::vector<std::string>& argv, std::string_view file) {
     if (file.ends_with(".hip")) return true;
     if (argv.empty()) return false;
@@ -151,48 +167,46 @@ bool hip_command(const std::vector<std::string>& argv, std::string_view file) {
         const std::string& w = argv[i];
         if (w == "-xhip" || (w == "-x" && i + 1 < argv.size() && argv[i + 1] == "hip")) return true;
         // (An architecture of NVIDIA's, "sm_90": clang's compile of CUDA.)
-        const bool arch = w.starts_with("--offload-arch") || w.starts_with("--cuda-gpu-arch") || w.starts_with("--amdgpu-target");
-        const std::string_view named = !arch ? std::string_view() : w.find('=') != std::string::npos ? std::string_view(w).substr(w.find('=') + 1) : i + 1 < argv.size() ? std::string_view(argv[i + 1]) : std::string_view();
-        if (arch && !named.starts_with("sm_")) return true;
+        if (const std::optional<std::string_view> named = hip_arch_word(argv, &i); named && !named->starts_with("sm_")) return true;
     }
     return false;
 }
 
-void hip_device_command(std::vector<std::string>* argv, const std::string& arch, std::vector<std::string>* archs, std::string* chosen) {
-    std::vector<std::string> out, named;
-    auto take = [&](std::string_view list) {
-        for (size_t at = 0; at <= list.size();) {
-            size_t comma = list.find(',', at);
-            if (comma == std::string_view::npos) comma = list.size();
-            const std::string a(trim(list.substr(at, comma - at)));
-            if (!a.empty() && std::find(named.begin(), named.end(), a) == named.end()) named.push_back(a);
-            at = comma + 1;
-        }
-    };
-    for (size_t i = 0; i < argv->size(); ++i) {
-        const std::string& w = (*argv)[i];
-        bool arg_named = false;
-        for (const std::string_view opt : {"--offload-arch", "--cuda-gpu-arch", "--amdgpu-target"}) {
-            if (w == opt && i + 1 < argv->size()) {
-                take((*argv)[++i]);
-                arg_named = true;
-            } else if (w.starts_with(opt) && w.size() > opt.size() && w[opt.size()] == '=') {
-                take(std::string_view(w).substr(opt.size() + 1));
-                arg_named = true;
-            }
-        }
-        if (arg_named) continue;
-        // (Not for the device's code alone, or not to the standard output as text.)
-        if (w == "--cuda-host-only" || w == "--cuda-device-only" || w == "--offload-host-only" || w == "--offload-device-only" || w == "-fgpu-rdc" ||
-            w == "--offload-compress" || w == "-emit-llvm" || w.starts_with("--offload-new-driver") || w.starts_with("-flto"))
+std::vector<std::string> hip_archs(const std::vector<std::string>& argv, std::vector<std::string>* rest) {
+    std::vector<std::string> named;
+    for (size_t i = 0; i < argv.size(); ++i) {
+        const size_t at = i;
+        const std::optional<std::string_view> list = hip_arch_word(argv, &i);
+        if (!list) {
+            if (rest) rest->push_back(argv[at]);
             continue;
-        out.push_back(w);
+        }
+        for (const std::string_view part : str_split(*list, ',')) {
+            const std::string a(trim(part));
+            if (!a.empty() && std::ranges::find(named, a) == named.end()) named.push_back(a);
+        }
     }
-    *chosen = !arch.empty() ? arch : !named.empty() ? named.front() : "native";
+    return named;
+}
+
+void hip_one_pass(std::vector<std::string>* argv, bool device, const std::string& arch, std::vector<std::string>* archs, std::string* chosen) {
+    std::vector<std::string> out;
+    const std::vector<std::string> named = hip_archs(*argv, device ? &out : nullptr);
+    if (device) *argv = std::move(out);
+    const std::string of = !arch.empty() ? arch : !named.empty() ? named.front() : "native";
     if (archs) *archs = named;
-    if (out.empty()) return;
-    out.insert(out.begin() + 1, {"--cuda-device-only", "--offload-arch=" + *chosen, "-Rpass-analysis=kernel-resource-usage"});
-    *argv = std::move(out);
+    if (chosen) *chosen = of;
+    std::erase_if(*argv, [](const std::string& w) { return w == "--cuda-host-only" || w == "--cuda-device-only" || w == "--offload-host-only" || w == "--offload-device-only"; });
+    if (argv->empty()) return;
+    if (device) argv->insert(argv->begin() + 1, {"--cuda-device-only", "--offload-arch=" + of});
+    else argv->insert(argv->begin() + 1, "--cuda-host-only");
+}
+
+void hip_device_command(std::vector<std::string>* argv, const std::string& arch, std::vector<std::string>* archs, std::string* chosen) {
+    // (What would not write the device's code to the standard output as text.)
+    std::erase_if(*argv, [](const std::string& w) { return w == "-fgpu-rdc" || w == "--offload-compress" || w == "-emit-llvm" || w.starts_with("--offload-new-driver") || w.starts_with("-flto"); });
+    hip_one_pass(argv, true, arch, archs, chosen);
+    if (!argv->empty()) argv->insert(argv->begin() + 3, "-Rpass-analysis=kernel-resource-usage");
 }
 
 const char* const kRocmPath = "${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}:/opt/rocm/bin:/opt/rocm/llvm/bin";

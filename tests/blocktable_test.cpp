@@ -45,8 +45,8 @@ struct Played final : BlockTable {
         }
         return !stop.stop_requested();
     }
-    bool ask_order(const std::vector<TableFilter>&, i64 col, bool, i64, i64* kept, u64* rows, std::string* why, const std::stop_token&) override {
-        if (col < 0) return *why = "no such column", false;
+    bool ask_order(const std::vector<TableFilter>&, const TableSort& sort, i64, i64* kept, u64* rows, std::string* why, const std::stop_token&) override {
+        if (sort.empty()) return *why = "no such column", false;
         std::lock_guard lock(mu);
         order = 1000, there = 300;
         *kept = 5, *rows = there;
@@ -110,16 +110,16 @@ int main() {
     i64 kept = -1;
     std::string why;
     for (int i = 0; i < 2000 && t.took().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    check("ordered", t.reorder({}, 0, true, -1, &kept, &why, {}) ? std::to_string(kept) + " " + std::to_string(t.rows()) + " of " + std::to_string(t.total()) : why, "5 300 of 100000");
+    check("ordered", t.reorder({}, {{0, true}}, -1, &kept, &why, {}) ? std::to_string(kept) + " " + std::to_string(t.rows()) + " of " + std::to_string(t.total()) : why, "5 300 of 100000");
     t.hold(false);
     t.settle();
     check("the old order's block is dropped", t.here(50'000) ? "kept" : "dropped", "dropped");
     check("the new one's rows", t.row_waited(299, row, {}) ? row[0] + " number " + std::to_string(t.number(299)) : "none", "1299 number 1299");
-    const std::string refused = t.reorder({}, -1, true, -1, &kept, &why, {}) ? "made" : why;
+    const std::string refused = t.reorder({}, {}, -1, &kept, &why, {}) ? "made" : why;
     check("one that cannot be made leaves the rows", refused + (t.here(299) ? ", here" : ", gone"), "no such column, here");
     std::stop_source stopped;
     stopped.request_stop();
-    check("stopped before it began", t.reorder({}, 0, true, -1, &kept, &why, stopped.get_token()) ? "made" : why, "stopped");
+    check("stopped before it began", t.reorder({}, {{0, true}}, -1, &kept, &why, stopped.get_token()) ? "made" : why, "stopped");
 
     // No rows where there are some: not kept, so asked for again.
     t.none = true;

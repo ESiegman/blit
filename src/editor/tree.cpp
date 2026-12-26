@@ -4,6 +4,7 @@
 
 #include "strutil.hpp"
 #include "remote.hpp"
+#include "carry.hpp"
 #include "fsio.hpp"
 #include "treehost.hpp"
 
@@ -132,8 +133,8 @@ bool archive_file(const std::string& path, i64* modified) {
 }
 
 // Names the tree leaves out: version control's own folder and the Finder's
-// droppings.
-bool left_out(std::string_view name) { return name == ".git" || name == ".jj" || name == ".DS_Store" || name == "." || name == ".."; }
+// droppings; and what is being copied, till it has its own name (carry.cpp).
+bool left_out(std::string_view name) { return name == ".git" || name == ".jj" || name == ".DS_Store" || name == "." || name == ".." || name.starts_with(".blit-copying-"); }
 
 // Folders first, then by name whatever the case of its letters (and of two
 // that differ only in that, capitals first).
@@ -778,11 +779,13 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
     return true;
 }
 
-bool FileTree::rename(Node* node, const std::string& new_name, std::string* err) {
+bool FileTree::rename(Node* node, const std::string& new_name, std::string* err, bool* far) {
+    bool there = false;
+    if (!far) far = &there;
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
     if (only_to_read(path_of(node), err)) return false;
-    if (new_name.find('/') != std::string::npos) return rename_to(node, new_name, err);
+    if (new_name.find('/') != std::string::npos) return rename_to(node, new_name, err, far);
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
     const std::string from = path_of(node), to = path_join(path_of(node->parent), new_name);
@@ -799,10 +802,8 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
         *err = "\"" + new_name + "\" is already there";
         return false;
     }
-    if (!SDL_RenamePath(from.c_str(), to.c_str())) {
-        *err = std::string("cannot rename: ") + SDL_GetError();
-        return false;
-    }
+    std::string why;
+    if (!rename_here(from, to, far, &why)) return *err = "cannot rename: " + why, false;
     node->name = new_name;  // shown at once; the re-read puts it in its sorted place
     rows_stale_ = true;
     ++generation_;
@@ -813,7 +814,7 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
 // A rename with a path in it ("../python", "src/x.c"): a move, from the
 // folder it is in, to a place inside the top folder it is under; folders that are
 // not there yet made (on this machine).
-bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
+bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err, bool* far) {
     // (Paths compared as written, "." and "//" left out and ".." taking the
     // name before it away: the folder's own may have them, as a TMPDIR with
     // a "/" at its end makes "T//x". Another machine's: its parts after the host.)
@@ -859,7 +860,7 @@ bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
     if (exists(to)) return *err = "\"" + to.substr(top == "/" ? 1 : top.size() + 1) + "\" is already there", false;
     std::string why;
     if (!fs_mkdirs(to.substr(0, to.rfind('/')), &why)) return *err = why, false;
-    if (!SDL_RenamePath(from.c_str(), to.c_str())) return *err = std::string("cannot move: ") + SDL_GetError(), false;
+    if (!rename_here(from, to, far, &why)) return *err = "cannot move: " + why, false;
     rows_stale_ = true;
     ++generation_;
     // (Both folders read again: it goes from one, comes in the other, where that one is shown.)
@@ -869,7 +870,9 @@ bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
     return true;
 }
 
-bool FileTree::move(Node* node, Node* folder, std::string* err) {
+bool FileTree::move(Node* node, Node* folder, std::string* err, bool* far) {
+    bool there = false;
+    if (!far) far = &there;
     if (!node || !folder || node == root_.get() || !node->parent || !folder->dir) return false;
     if (node->archive == 2 || folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
     if (node->parent == folder) return true;
@@ -888,10 +891,7 @@ bool FileTree::move(Node* node, Node* folder, std::string* err) {
         *err = "\"" + node->name + "\" is already in " + folder->name;
         return false;
     }
-    if (!SDL_RenamePath(from.c_str(), to.c_str())) {
-        *err = std::string("cannot move: ") + SDL_GetError();
-        return false;
-    }
+    if (std::string why; !rename_here(from, to, far, &why)) return *err = "cannot move: " + why, false;
     rows_stale_ = true;
     ++generation_;
     request(node->parent);  // (both folders read again: the node goes from one, comes in the other)

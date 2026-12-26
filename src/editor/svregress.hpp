@@ -79,6 +79,7 @@ void regress_own_ids(std::vector<RegressJob>* jobs);
 // Verilator's "%Error", "$fatal", "TEST FAILED", "Assertion failed", GHDL's
 // "(assertion error)"), or an alert of OSVVM's or UVVM's, unless their
 // report at its end says that the test passed (alerts it expected).
+// What a line is, log_mark says (svlog.hpp), as it does for the log's view.
 struct LogVerdict {
     bool passed = true;
     std::string error;

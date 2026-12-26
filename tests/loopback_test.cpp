@@ -1,9 +1,12 @@
 // The loopback link (loopback.hpp): one the other end closes as soon as it
 // opens tried again less and less often, one that lasts tried again soon,
-// and one stopped while its connection is being made. And a port listened on
+// and one stopped while its connection is being made; and how a socket is
+// made and given up on (sockets.hpp). And a port listened on
 // for "localhost" (pump.hpp): 127.0.0.1 and ::1 together, or not at all.
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -15,9 +18,11 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "loopback.hpp"
 #include "pump.hpp"
+#include "sockets.hpp"
 
 using namespace blit;
 using Clock = std::chrono::steady_clock;
@@ -61,6 +66,64 @@ int main() {
         peer.request_stop();
         peer.join();
         ::close(fd);
+    }
+
+    // ---- a socket as blit's are: not handed to the programs it starts, never waited in, small writes gone at once
+    {
+        std::string why;
+        u16 port = 0;
+        const int listener = loopback_listen(0, &port, &why);
+        const auto kind = [](int fd) {
+            int quick = 0;
+            socklen_t len = sizeof quick;
+            ::getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &quick, &len);
+            return std::string(::fcntl(fd, F_GETFD) & FD_CLOEXEC ? "own" : "handed on") + (::fcntl(fd, F_GETFL) & O_NONBLOCK ? ", no waiting" : ", waits") + (quick ? ", quick" : "");
+        };
+        LoopbackEnd end;
+        end.port = port;
+        const LoopbackConn c = loopback_dial_tcp(end, &why);
+        pollfd p{listener, POLLIN, 0};
+        ::poll(&p, 1, 2000);
+        const int taken = net_accept(listener);
+        check("a port listened on", kind(listener), "own, no waiting");
+        check("a connection made", kind(c.in), "own, no waiting, quick");
+        check("one taken", kind(taken), "own, no waiting, quick");
+        u16 other = 0;
+        check("a port that is taken", loopback_listen(port, &other, &why) < 0 ? why : "had", "port " + std::to_string(port) + " is in use");
+        for (const int fd : {listener, c.in, taken}) ::close(fd);
+        check("nobody listens", loopback_dial_tcp(end, &why).in < 0 ? why : "connected", "connection refused");
+    }
+
+    // ---- a connection that is not answered: given up in time, or as soon as it is not wanted
+    {
+        // (A listener whose queue is full answers no more.)
+        const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t len = sizeof a;
+        ::bind(listener, reinterpret_cast<const sockaddr*>(&a), sizeof a);
+        ::listen(listener, 0);
+        ::getsockname(listener, reinterpret_cast<sockaddr*>(&a), &len);
+        const int port = ntohs(a.sin_port);
+        std::vector<int> queued;
+        NetFail fail;
+        for (int i = 0; i < 300; ++i) {
+            const int fd = net_connect("127.0.0.1", port, 100, net_wait({}), &fail);
+            if (fd < 0) break;
+            queued.push_back(fd);
+        }
+        if (fail.err == ETIMEDOUT) {  // (a system that refuses them instead has nothing to wait for)
+            const auto from = Clock::now();
+            check("no answer", net_connect("127.0.0.1", port, 300, net_wait({}), &fail) < 0 && fail.err == ETIMEDOUT ? "timed out" : "not", "timed out");
+            check("in the time it was given", ms_since(from) >= 250 && ms_since(from) < 3000 ? "yes" : std::to_string(ms_since(from)) + " ms", "yes");
+            const auto again = Clock::now();
+            check("not wanted any more", net_connect("127.0.0.1", port, 60'000, net_wait([&] { return ms_since(again) > 50; }), &fail) < 0 && fail.called_off ? "called off" : "not", "called off");
+            check("which is soon heard", ms_since(again) < 5000 ? "soon" : "late", "soon");
+        }
+        for (const int fd : queued) ::close(fd);
+        ::close(listener);
+        check("a name with no address", net_connect("no such host", 1, 100, net_wait({}), &fail) < 0 && !fail.lookup.empty() ? "said" : "not", "said");
     }
 
     // ---- stopped while its connection is being made

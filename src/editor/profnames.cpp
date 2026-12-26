@@ -6,6 +6,7 @@
 
 #include "cxxtext.hpp"
 #include "framename.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -140,6 +141,20 @@ std::string symbol_last_name(std::string_view whole) {
     while (!s.empty() && (s.back() == ')' || s.back() == '*')) s.pop_back();  // ("main.(*Body)": the receiver's)
     s.erase(0, std::min(s.size(), s.find_first_not_of("(*")));
     return s;
+}
+
+bool symbol_name_has(std::string_view whole, std::string_view typed) {
+    const std::string name = str_lower(whole), words = str_lower(typed);
+    std::string shown;  // (as the list has it, made for the first word the whole name lacks)
+    for (size_t at = 0; (at = words.find_first_not_of(' ', at)) != std::string::npos;) {
+        const size_t end = std::min(words.find(' ', at), words.size());
+        const std::string_view word(words.data() + at, end - at);
+        at = end;
+        if (name.find(word) != std::string::npos) continue;
+        if (shown.empty()) shown = str_lower(short_symbol_name(whole));
+        if (shown.find(word) == std::string::npos) return false;
+    }
+    return true;
 }
 
 }  // namespace blit

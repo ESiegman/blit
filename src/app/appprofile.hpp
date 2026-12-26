@@ -32,7 +32,8 @@ struct ProfileFunc;  // (profile.hpp)
 // What the Profile tab runs, for a measurement (another feature's too: appcounters.cpp).
 struct MeasureRun {
     std::string program, there;    // as the tab has it; its path on its machine
-    std::string host, name, args;  // (host "": this machine; args: a shell's words)
+    std::string host, name, args;  // (host "": this machine; args: a shell's words, " < file" after them where it is given an input file)
+    bool reads = false;            // (it is: a tool that runs it several times has to be given a shell that opens it each time)
     std::string dir;               // where it runs, for fs_run
     std::vector<std::string> env;  // "NAME=value"
     std::string command() const;   // the shell's words that start it, its environment set
@@ -163,6 +164,12 @@ private:
     std::string prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder);
     void prof_open_kept(const std::string& path);
     void prof_thread(struct ProfView& v, int i);
+    void prof_regrow(struct ProfView& v);  // (the tree shown made again: after another stretch, way up or function focused)
+    void prof_filter_ask(u64 tab);         // "/": the functions whose names have what is typed
+    void prof_filter(struct ProfView& v, const std::string& typed);
+    void prof_relate(struct ProfView& v, u32 func);
+    bool prof_view_key(struct ProfView& v, const SDL_KeyboardEvent& k);  // (the keys that choose what the tab shows)
+    bool prof_input(const std::string& program, std::string* there);     // (the input file, as its machine has it; false, and said: not one the program can read)
     void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
     void prof_narrow(struct ProfView& v);
     void prof_view_init(struct ProfView& v);

@@ -113,11 +113,12 @@ bool start_keeper(const std::vector<std::string>& argv, int* in, int* out, std::
     return true;
 }
 
-constexpr const char* kChoose =
-    "if [ -x .venv/bin/python ]; then exec .venv/bin/python \"$@\"; fi; "
-    "if [ -x venv/bin/python ]; then exec venv/bin/python \"$@\"; fi; "
-    "if [ -e uv.lock ] || grep -q -e uv_build -e '\\[tool\\.uv' pyproject.toml 2>/dev/null; then exec uv run python \"$@\"; fi; "
-    "exec python3 \"$@\"";
+std::string choose_sh() {
+    return "if [ -x .venv/bin/python ]; then exec .venv/bin/python \"$@\"; fi; "
+           "if [ -x venv/bin/python ]; then exec venv/bin/python \"$@\"; fi; "
+           "if " + std::string(kUvProjectSh) + "; then exec uv run python \"$@\"; fi; "
+           "exec python3 \"$@\"";
+}
 
 }  // namespace
 
@@ -329,7 +330,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
         if (!c->make_dir(cache, true, &why) || !c->write(part, helper_text(), &why) || !c->rename(part, helper, &why))
             return failed("cannot write the kernel's helper there: " + why);
     }
-    std::string choose = kChoose;  // (none given: chosen there, run under the wrap's words all the same)
+    std::string choose = choose_sh();  // (none given: chosen there, run under the wrap's words all the same)
     for (size_t at = 0; (at = choose.find("exec ", at)) != std::string::npos; at += 5 + wrap.size()) choose.insert(at + 5, wrap);
     if (talk) what.argv = {"/bin/sh", "-c", exports};
     else what.argv = {"/bin/sh", "-c", exports + (python.empty() ? choose : "exec " + wrap + python + " \"$@\""), "sh", helper, notebook_dir};
@@ -1836,19 +1837,24 @@ pending = {"stdout": [], "stderr": []}
 pipes = {}  # the descriptors' read ends, and a decoder for each
 
 
+def drain(name):  # (what has come by the descriptor, after what was written before it; io_lock held)
+    if name not in pipes:
+        return
+    fd, dec = pipes[name]
+    while True:
+        try:
+            b = os.read(fd, 65536)
+        except OSError:  # (BlockingIOError: no more for now)
+            break
+        if not b:
+            break
+        pending[name].append(dec.decode(b))
+
+
 def flush_streams():
     with io_lock:
-        for name, (fd, dec) in pipes.items():
-            while True:
-                try:
-                    b = os.read(fd, 65536)
-                except BlockingIOError:
-                    break
-                except OSError:
-                    break
-                if not b:
-                    break
-                pending[name].append(dec.decode(b))
+        for name in pipes:
+            drain(name)
         for name in ("stdout", "stderr"):
             if pending[name]:
                 text = "".join(pending[name])
@@ -1866,6 +1872,7 @@ class Stream:
         if not isinstance(s, str):
             raise TypeError("write() argument must be str, not " + type(s).__name__)
         with io_lock:
+            drain(self.name)  # (what a program the cell ran has written since comes before this)
             pending[self.name].append(s)
         return len(s)
 

@@ -15,6 +15,7 @@
 // All are read into the same Remark: as problems where one says what was not
 // done (missed vectorisation and inlining beside the code), as a table of
 // every remark, by pass, and as the loops they are of (loopreport.hpp).
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -50,7 +51,10 @@ bool remarks_file(std::string_view path);
 std::string remarks_target(std::string_view path);
 // Remarks as a table's text (TSV): kind, pass, name, function, place
 // ("file:line:col", for Enter), target, message; the passes in the order
-// of how many remarks each has, the remarks of a pass by place.
-std::string remarks_table(const std::vector<std::pair<std::string, Remark>>& by_target);
+// of how many remarks each has, the remarks of a pass by place. With how
+// much a profile has at each (`heat`, one for each remark, in words `share`:
+// "34%"), or, with none, how hot the compiler said each is: the hottest
+// first, in a column before the others.
+std::string remarks_table(const std::vector<std::pair<std::string, Remark>>& by_target, const std::vector<u64>& heat = {}, const std::function<std::string(u64)>& share = {});
 
 }  // namespace blit

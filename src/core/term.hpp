@@ -60,7 +60,10 @@ struct TermCell {
         kWideTail = 256,  // and its right half (no character of its own)
         kWrapped = 512,   // (a row's last cell) the line went on into the next row: one line, not two
         kPad = 1024,      // (a row's last cell) left blank where a wide character did not fit: not part of the line
+        kMark = 7 * 2048,  // (three bits) lit by blit, not by the program: 1 to 6, one of six colours behind it (mark_line)
     };
+    static constexpr u32 kMarkShift = 11;
+    u32 mark() const { return (attr & kMark) >> kMarkShift; }
     u16 link = 0;  // the link it is part of (OSC 8): Term::link's number, 0 none (it fits where the cell had padding)
     bool operator==(const TermCell&) const = default;
 };
@@ -140,6 +143,10 @@ public:
     size_t history() const { return alt_ ? 0 : history_.size(); }
     const std::vector<TermCell>& history_line(size_t i) const { return history_[i]; }
     void clear_history();
+    // The text of a line, counted from the first there ever was (lines_gone()
+    // the oldest kept), lit in one of six colours (1 to 6; 0: not lit). None
+    // on the alternate screen.
+    void mark_line(u64 line, u32 mark);
     // The pictures on the screen and in the history, oldest first; how many
     // lines have gone off the top of the history (a picture's line, less
     // this, is its row in the history and the screen together); and a count

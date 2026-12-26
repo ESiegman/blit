@@ -1,5 +1,5 @@
 #include "share.hpp"
-#include "process.hpp"
+#include "sockets.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -531,49 +531,13 @@ bool share_open(ShareKeys& k, std::string* in, std::vector<std::string>* lines, 
     return ok;
 }
 
-namespace {
-
-void nonblocking(int fd) {
-    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-}
-
-void no_sigpipe([[maybe_unused]] int fd) {
-#ifdef SO_NOSIGPIPE
-    int one = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-}
-
-#ifdef MSG_NOSIGNAL
-constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-constexpr int kSendFlags = 0;
-#endif
-
-bool make_pipe(int* r, int* w) {
-    int p[2];
-    if (!pipe_cloexec(p)) return false;
-    nonblocking(p[0]);
-    nonblocking(p[1]);
-    *r = p[0];
-    *w = p[1];
-    return true;
-}
-
-void drain(int fd) {
-    char buf[64];
-    while (::read(fd, buf, sizeof buf) > 0) {
-    }
-}
-
-}  // namespace
-
 int share_dial(const ShareAddr& a, std::string* why) {
     if (!a.path.empty()) {
         sockaddr_un sa{};
         if (a.path.size() >= sizeof sa.sun_path) return *why = "the socket's path is too long", -1;
         const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd < 0) return *why = std::strerror(errno), -1;
+        socket_own(fd);
         sa.sun_family = AF_UNIX;
         std::memcpy(sa.sun_path, a.path.c_str(), a.path.size() + 1);
         if (::connect(fd, reinterpret_cast<const sockaddr*>(&sa), sizeof sa) != 0) {
@@ -581,16 +545,13 @@ int share_dial(const ShareAddr& a, std::string* why) {
             ::close(fd);
             return -1;
         }
-        nonblocking(fd);
-        no_sigpipe(fd);
+        fd_nonblocking(fd);
         return fd;
     }
     LoopbackEnd end;
     end.host = a.host;
     end.port = a.port;
-    const LoopbackConn c = loopback_dial_tcp(end, why, 3000);
-    if (c.in >= 0) no_sigpipe(c.in);
-    return c.in;
+    return loopback_dial_tcp(end, why, 3000).in;
 }
 
 std::string share_lan_address() {
@@ -615,13 +576,11 @@ constexpr size_t kSealAtOnce = 64u << 10;  // (small lines sealed together, to g
 
 ShareLink::ShareLink(int fd, ShareKeys keys, std::string already, std::function<void()> wake)
     : fd_(fd), wake_(std::move(wake)), in_(std::move(already)), keys_(keys), keyed_(true) {
-    if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
     thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 ShareLink::ShareLink(int fd, std::string token, std::function<void()> wake) : fd_(fd), wake_(std::move(wake)), token_(std::move(token)) {
     out_ = share_hello(token_, &greeting_) + "\n";
-    if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
     thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
@@ -633,20 +592,11 @@ ShareLink::~ShareLink() {
     }
     for (int i = 0; closing && !gone_ && i < 100; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));  // (what close() left to write: a second for it)
     thread_.request_stop();
-    poke();
+    poll_wake_.poke();
     if (thread_.joinable()) thread_.join();
     if (fd_ >= 0) ::close(fd_);
-    if (wake_r_ >= 0) ::close(wake_r_);
-    if (wake_w_ >= 0) ::close(wake_w_);
     crypto_wipe(&keys_, sizeof keys_);
     crypto_wipe(&greeting_, sizeof greeting_);
-}
-
-void ShareLink::poke() {
-    if (wake_w_ >= 0) {
-        const char c = 1;
-        [[maybe_unused]] const ssize_t k = ::write(wake_w_, &c, 1);
-    }
 }
 
 bool ShareLink::send(std::string_view line) {
@@ -657,7 +607,7 @@ bool ShareLink::send(std::string_view line) {
         lines_.emplace_back(line);
         lines_bytes_ += line.size();
     }
-    poke();
+    poll_wake_.poke();
     return true;
 }
 
@@ -676,7 +626,7 @@ void ShareLink::close() {
         std::lock_guard lock(mu_);
         closing_ = true;
     }
-    poke();
+    poll_wake_.poke();
 }
 
 void ShareLink::fail(const std::string& why) {
@@ -722,7 +672,7 @@ void ShareLink::run(std::stop_token stop) {
             keyed_ = true;
             crypto_wipe(&greeting_, sizeof greeting_);
             token_.clear();
-            poke();  // (the lines waiting for the keys)
+            poll_wake_.poke();  // (the lines waiting for the keys)
         }
         if (in_.size() >= 4) {
             const unsigned char* p = reinterpret_cast<const unsigned char*>(in_.data());
@@ -769,8 +719,8 @@ void ShareLink::run(std::stop_token stop) {
             fail("closed");
             break;
         }
-        pollfd p[2] = {{fd_, static_cast<short>(POLLIN | (want_out ? POLLOUT : 0)), 0}, {wake_r_, POLLIN, 0}};
-        const int r = ::poll(p, wake_r_ >= 0 ? 2 : 1, closing ? 100 : 1000);
+        pollfd p[2] = {{fd_, static_cast<short>(POLLIN | (want_out ? POLLOUT : 0)), 0}, {poll_wake_.fd(), POLLIN, 0}};
+        const int r = ::poll(p, 2, closing ? 100 : 1000);
         if (r < 0 && errno != EINTR) {
             fail(std::strerror(errno));
             break;
@@ -780,7 +730,7 @@ void ShareLink::run(std::stop_token stop) {
             break;
         }
         if (r <= 0) continue;
-        if (p[1].revents) drain(wake_r_);
+        if (p[1].revents) poll_wake_.drain();
         if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
             const ssize_t k = ::read(fd_, buf, sizeof buf);
             if (k == 0) {
@@ -846,29 +796,13 @@ std::unique_ptr<ShareListener> ShareListener::open(Options o, std::function<void
             return nullptr;
         }
         ::chmod(l->o_.path.c_str(), 0600);
-        nonblocking(fd);
+        socket_own(fd);
+        fd_nonblocking(fd);
         l->fd_ = fd;
     } else {
-        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) return *why = std::strerror(errno), nullptr;
-        nonblocking(fd);
-        int one = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_port = htons(l->o_.port);
-        a.sin_addr.s_addr = htonl(l->o_.lan ? INADDR_ANY : INADDR_LOOPBACK);
-        if (::bind(fd, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 || ::listen(fd, 4) != 0) {
-            *why = errno == EADDRINUSE ? "port " + std::to_string(l->o_.port) + " is in use" : std::string(std::strerror(errno));
-            ::close(fd);
-            return nullptr;
-        }
-        socklen_t len = sizeof a;
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len);
-        l->port_ = ntohs(a.sin_port);
-        l->fd_ = fd;
+        l->fd_ = net_listen(l->o_.port, l->o_.lan, &l->port_, why);
+        if (l->fd_ < 0) return nullptr;
     }
-    if (!make_pipe(&l->wake_r_, &l->wake_w_)) l->wake_r_ = l->wake_w_ = -1;
     ShareListener* raw = l.get();
     l->thread_ = jthread_start([raw](std::stop_token stop) { raw->run(stop); });
     return l;
@@ -876,18 +810,13 @@ std::unique_ptr<ShareListener> ShareListener::open(Options o, std::function<void
 
 ShareListener::~ShareListener() {
     thread_.request_stop();
-    if (wake_w_ >= 0) {
-        const char c = 1;
-        [[maybe_unused]] const ssize_t k = ::write(wake_w_, &c, 1);
-    }
+    poll_wake_.poke();
     if (thread_.joinable()) thread_.join();
     if (fd_ >= 0) ::close(fd_);
     if (!o_.path.empty()) {
         ::unlink(o_.path.c_str());
         ::rmdir(o_.path.substr(0, o_.path.rfind('/')).c_str());
     }
-    if (wake_r_ >= 0) ::close(wake_r_);
-    if (wake_w_ >= 0) ::close(wake_w_);
     std::lock_guard lock(mu_);
     for (const Guest& g : ready_) ::close(g.fd);
 }
@@ -960,15 +889,13 @@ bool ShareListener::hello(int fd, std::stop_token stop, Guest* g) {
 
 void ShareListener::run(std::stop_token stop) {
     while (!stop.stop_requested()) {
-        pollfd p[2] = {{fd_, POLLIN, 0}, {wake_r_, POLLIN, 0}};
-        const int r = ::poll(p, wake_r_ >= 0 ? 2 : 1, 1000);
+        pollfd p[2] = {{fd_, POLLIN, 0}, {poll_wake_.fd(), POLLIN, 0}};
+        const int r = ::poll(p, 2, 1000);
         if (r <= 0) continue;
-        if (p[1].revents) drain(wake_r_);
+        if (p[1].revents) poll_wake_.drain();
         if (!(p[0].revents & POLLIN)) continue;
-        const int c = ::accept(fd_, nullptr, nullptr);
+        const int c = net_accept(fd_);
         if (c < 0) continue;
-        nonblocking(c);
-        no_sigpipe(c);
         Guest g;
         if (hello(c, stop, &g)) {
             bool now = false;  // (the token has not been changed meanwhile)

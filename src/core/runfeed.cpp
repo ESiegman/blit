@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -70,7 +71,7 @@ GitHead git_head_read(const std::string& dir) {
             found = true;
             break;
         }
-        if (at == "/") break;
+        if (std::string host, there; at == "/" || (split_remote(at, &host, &there) && there.size() <= 1)) break;
         at = folder_of(at);
     }
     std::string gitdir, common, text;
@@ -347,13 +348,37 @@ std::string feed_root(const std::string& dir, const std::string* folder) {
 }
 
 void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m) {
-    if (m.empty() || root.empty() || is_remote(root)) return;
+    if (m.empty() || root.empty()) return;
     const GitHead h = git_head_read(root);
     if (h.commit.empty()) return;
-    if (const std::shared_ptr<StateDb> db = project_state_db(root)) {
+    if (const std::shared_ptr<StateDb> db = project_runs_db(root)) {
         (void)feed_metrics_add(*db, h.commit, h.branch, 0, static_cast<i64>(std::time(nullptr)), m);
         db->trim();
     }
+}
+
+std::string feed_command_again(std::string cmd, const std::string& tmp, std::string* plugins) {
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+    // (/tmp/blit-Xb3k9Q/..., as private_tmp names them.)
+    constexpr size_t kRandom = 6;
+    if (tmp.size() > kRandom) {
+        const std::string head = tmp.substr(0, tmp.size() - kRandom);
+        for (size_t at = 0; (at = cmd.find(head, at)) != std::string::npos;) {
+            const size_t end = at + tmp.size();
+            const bool one = end < cmd.size() && cmd[end] == '/' && std::ranges::all_of(cmd.substr(at + head.size(), kRandom), word);
+            if (one) cmd.replace(at, tmp.size(), tmp);
+            at += one ? tmp.size() : head.size();
+        }
+    }
+    constexpr std::string_view kPlugins = "/blit-pytest-";
+    plugins->clear();
+    if (const size_t at = cmd.find(kPlugins); at != std::string::npos) {
+        size_t from = at, to = at + kPlugins.size();
+        while (from && !std::string_view(" ='\":;").contains(cmd[from - 1])) --from;
+        while (to < cmd.size() && std::isdigit(static_cast<unsigned char>(cmd[to]))) ++to;
+        if (cmd[from] == '/' && to > at + kPlugins.size()) *plugins = cmd.substr(from, to - from);
+    }
+    return cmd;
 }
 
 FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>& now, const std::vector<FeedRun>& runs_now, const std::string& base,

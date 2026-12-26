@@ -40,15 +40,9 @@ void PyAsyncFeature::show() {
                                     "\"$exe\" -m asyncio pstree " + p;
             tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, pid, root](int code, const std::string& said, const std::string& err) {
                 std::vector<PyAsyncNode> nodes;
-                std::string error;
-                pyasync_tree(said + err, &nodes, &error);
-                if (nodes.empty() && error.empty()) {
-                    std::string why = err.empty() ? said : err;
-                    while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
-                    if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-                    if (code == 0) return status_.notify("Process " + std::to_string(pid) + " has no asyncio tasks", 0);
-                    return status_.notify("Its asyncio tasks could not be read" + (why.empty() ? std::string() : ": " + why), 1);
-                }
+                std::string error, why;
+                if (!pyasync_said(code, said, err, &nodes, &error, &why)) return status_.notify("Its asyncio tasks could not be read" + (why.empty() ? std::string() : ": " + why), 1);
+                if (nodes.empty() && error.empty()) return status_.notify("Process " + std::to_string(pid) + " has no asyncio tasks", 0);
                 panels_.open_page("asyncio tasks", pyasync_markdown(nodes, error, pid, root));
             });
         });

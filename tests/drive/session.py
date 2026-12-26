@@ -148,6 +148,20 @@ def test_brought_back(t):
     check(t, "and Recent says nothing of it", run(t, "frame;startdump", init="off"), START + "1:~/work/ 2:~/work/src/main.cpp 3:~/work/long.txt 4:~/work/notes.txt")
 
 
+def test_what_the_problems_tab_hides(t):
+    # What the Problems tab leaves out is the folder's: kept with its
+    # session, and not carried into another folder.
+    doc_end = setup(t)
+    W, other = t.path("work"), t.path("other")
+    left(t, doc_end)
+    hides = lambda script, *arg: [l for l in run(t, script, *arg).split(" ;; ") if l.startswith("problems\t")]
+    few = "frame;command:Show fewer kinds of problems;command:Show only this file's problems, or every file's;frame;"
+    run(t, few + "quit", W)
+    t.check("kept as the window closes", [l for l in kept_lines(t, W) if l.startswith("problems")], ["problems\t2\t1"])
+    t.check("and as it comes back", hides("frame;sessiondump", W), ["problems\t2\t1"])
+    t.check("another folder: all shown", hides("frame;folder:%s;frame;open:%s/x.txt;frame;sessiondump" % (other, other), W), [])
+
+
 def test_the_panels_tab_and_width(t):
     # The panel's tab and width, as kept.
     doc_end = setup(t)

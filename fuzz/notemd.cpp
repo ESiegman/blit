@@ -14,7 +14,7 @@
 
 // (Whether a notes folder is there, which notefolders.cpp asks: no note reaches it.)
 namespace blit {
-int fs_kind(const std::string&) { return 0; }
+int fs_kind(const std::string&, std::string*) { return 0; }
 }  // namespace blit
 
 namespace {

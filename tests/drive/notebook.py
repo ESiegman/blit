@@ -928,6 +928,30 @@ def test_value_at_the_cursor(t):
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
 
 
+def test_value_of_a_name_with_accents(t):
+    # A name in any alphabet is a name, for the value at the cursor too.
+    setup(t)
+    plain(t)
+    path = t.path("plain", "u.ipynb")
+    write_json(path, {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src("gr\u00f6\u00dfe = [[1, 2], [3, 4]]")}],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabsdump" % path)
+    t.check("all of the name", any("Value: gr\u00f6\u00dfe (2 rows)" in l for l in out), True)
+
+
+def test_a_programs_output_in_its_place(t):
+    # What a program that a cell runs writes comes where it was written:
+    # after what the cell printed before it, before what it printed after.
+    setup(t)
+    plain(t)
+    path = t.path("plain", "order.ipynb")
+    code = "import subprocess\nfor i in range(3):\n    print('cell', i, flush=True)\n    _ = subprocess.run(['echo', 'program %d' % i])\nprint('end')"
+    write_json(path, {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(code)}],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;save" % path)
+    t.check("in the order written", outputs(path), "1: stream(cell 0\nprogram 0\ncell 1\nprogram 1\ncell 2\nprogram 2\nend)")
+
+
 def test_script_in_a_kernel(t):
     # "Run the cell in a kernel (# %%)": a Python script's cells run as a
     # notebook's, in a kernel of its own; the notebook's view beside it with
@@ -1025,6 +1049,13 @@ def test_dataframe_grid(t):
             "Value: df (3000 rows) 3000 rows 3 cols kernel | cursor 1,1 | cols nameT score. cityT | rows 1:r0,0.0,Rome 2:r1,1.5,Oslo 3:r2,3.0,Oslo 4:r3,4.5,Rome 5:r4,6.0,Oslo")
     t.check("rows past the first block, fetched", "cursor 3000,1" in last("key:shift+G;tablewait;frame;tabledump") and "2962:r2961,76.5,Rome" in last("key:shift+G;tablewait;frame;tabledump"), True)
     t.check("sorted in the kernel", "sorted score up | cols nameT score. cityT | rows 1:r0,0.0,Rome 98:r97,0.0,Oslo" in last("key:l;key:s;tablewait;frame;tabledump"), True)
+    t.check("sorted there by two columns", last("key:l;key:l;key:s;tablewait;key:h;key:shift+s;tablewait;key:shift+s;tablewait;key:g;key:g;frame;tablewait;frame;tabledump").split(" | cols")[0].split(" | ")[-1] + " "
+            + " ".join(last("key:l;key:l;key:s;tablewait;key:h;key:shift+s;tablewait;key:shift+s;tablewait;key:g;key:g;frame;tablewait;frame;tabledump").split(" | rows ")[-1].split(" ")[:3]),
+            "sorted city up, score down 194:r193,144.0,Oslo 291:r290,144.0,Oslo 485:r484,144.0,Oslo")
+    # (0 to 96 times 1.5, by thirds; the one empty left out of its sum.)
+    n = range(3000)
+    rome, oslo = (sum(i % 97 * 1.5 for i in n if (i % 3 == 0) == r and i != 5) for r in (True, False))
+    t.check("grouped there, the empty ones in no sum", last("key:l;key:l;key:g;key:b;tablewait;frame;tabledump", "city in "), "city in Value: df (3000 rows) 2 rows 3 cols ',' | cursor 1,1 | cols cityT rows# sum of score. | rows 1:Oslo,2000,%.15g 2:Rome,1000,%.15g" % (oslo, rome))
     t.check("a text filter", "(1000 shown)" in last("key:l;key:l;key:f;text:== Rome;key:Return;tablewait;frame;tabledump"), True)
     t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
     t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
@@ -1032,6 +1063,7 @@ def test_dataframe_grid(t):
     write_json(path, {"cells": [code("import pandas as pd\ndf = pd.DataFrame({'id': [2**53, 2**53 + 1, 2**53 + 2], 'v': [0.0000001, 0.0000002, 3]})"), code("df")],
                       "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
     t.check("64-bit numbers one apart told apart", last("key:f;text:== %d;key:Return;tablewait;frame;tabledump" % (2**53 + 1)).split(" | rows ")[-1].split(":")[0], "2")
+    t.check("grouped, whole numbers added to the last digit", last("command:Group the table's rows by this column;tablewait;frame;tabledump", "id in ").split(" | rows ")[-1].split(" ")[-1], "3:%d,1,3" % (2**53 + 2))
     t.check("a small number as it was typed", last("key:l;key:f;text:> 1.5e-7;key:Return;tablewait;frame;tabledump").split("(")[2].split(")")[0], "2 shown")
 
 
@@ -1139,6 +1171,12 @@ def test_stale_cells_and_gathering(t):
     init = t.write("reactive.lua", INIT + "blit.opt.notebook.reactive = true\n")
     out = once(t, go + ";vim:2G;key:shift+Return;nbwait;nbwait;mdwait;nbdump;nbview", env={"BLIT_INIT": init})
     t.check("reactive: cell 1 run again, the cells below that read it after it by themselves", ([l for l in out if "stale:" in l], [l for l in out if "Out[" in l]), ([], ["6: Out[7]: 2", "10: Out[8]: 11"]))
+    # A kernel that ends while those cells wait: the next run is followed by its own.
+    n = t.write("plain/n", "1")
+    s = t.write("plain/end.py", "# %%%%\nx = int(open('%s').read())\n\n# %%%%\nimport os\ny = os._exit(3) if x == 2 else x\n\n# %%%%\nx + 1\n" % n)
+    put = lambda k: "lua:io.open('%s', 'w'):write('%d'):close()" % (n, k)
+    out = once(t, "open:%s;vim:2G;command:Run the cell in a kernel (# %%%%);nbwait;command:Run all the cells;nbwait;%s;vim:2G;key:shift+Return;nbwait;nbwait;%s;vim:2G;key:shift+Return;nbwait;nbwait;mdwait;nbview" % (s, put(2), put(5)), env={"BLIT_INIT": init})
+    t.check("after a kernel that ended, too", [re.sub(r"Out\[\d+\]", "Out[N]", l) for l in out if "Out[" in l], ["9: Out[N]: 6"])
 
 
 TOTAL = "def total(xs):\n    # example: total([1, 2, 3])\n    s = 0\n    for x in xs:\n        s += x\n    return s\n\n\nif __name__ == \"__main__\":\n    print(total([5]))\n"
@@ -1397,13 +1435,28 @@ def test_values_files_are_ones_own(t):
     write_json(path, {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
                                  "source": src("cols = [[1, 'x'], [2, 'y']]\nend = 1")}],
                       "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
-    b = t.blit(path, size=SIZE)
+    tmp = t.path("tmp")  # (its own: other tests' blits, which are ended and do not quit, leave theirs in the shared one)
+    os.makedirs(tmp)
+    env = {"TMPDIR": tmp}
+
+    def made():
+        return [os.path.join(d, f) for d, _, fs in os.walk(tmp) for f in fs if re.match(r"blit-value-\d+-\d+\.csv$", f)]
+
+    b = t.blit(path, size=SIZE, env=env)
     try:
         a = b._send({"script": "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump" % path})
         out = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value-PID-N", l) for l in rs(a.get("log", []) + a.get("out", [])) if l.startswith("blit-value-")]
         t.check("the value", "blit-value-PID-N.csv 2 rows 2 cols" in (out[-1] if out else ""), True)
-        tmp = t.env.get("TMPDIR") or os.environ.get("TMPDIR") or "/tmp"
-        found = [os.path.join(d, f) for d, _, fs in os.walk(tmp) for f in fs if re.match(r"blit-value-\d+-\d+\.csv$", f)]
+        found = made()
         t.check("its folder: this user's alone", sorted({(oct(stat.S_IMODE(os.stat(os.path.dirname(f)).st_mode)), os.path.realpath(os.path.dirname(f)) != os.path.realpath(tmp)) for f in found}), [("0o700", True)])
+        # It goes with its tab; one still open when blit quits, with blit.
+        b._send({"script": "key:%s;frame;settle" % t.close})
+        t.check("its tab closed: the file is gone", made(), [])
+        b._send({"script": "open:%s;frame;vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame" % path})
+        t.check("shown again: another", len(made()), 1)
     finally:
         b.close()
+    for f in made():
+        os.remove(f)
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:2G0;save;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump;quit" % path, env=env)
+    t.check("blit quit: its file is gone too", (any(l.startswith("blit-value-") for l in out), made()), (True, []))

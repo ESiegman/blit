@@ -364,22 +364,14 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     run.job = dir + "/last", run.count = c->triggers;
     std::weak_ptr<SvUi::Checks> grid;
     if (cell >= 0) grid = u.checks;
-    auto go = [this, r = *root, conf = *c, dir, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
+    auto go = [this, r = *root, conf = *c, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
         SvUi& u2 = ui();
         u2.again_waits = false;
         u2.again = nullptr;
-        u2.run_log = dir + "/last.log";
-        u2.waves_for(conf, dir);
-        u2.run_name = id;
-        u2.run_again = [this, j2] { job_again(j2); };
-        u2.run_job = run.job;
-        u2.run_grid = grid, u2.run_cell = cell;
         std::string compile;
         for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; }";
-        const std::string status = dir + "/last.status";
-        const std::string body = (compile.empty() ? std::string() : "{ " + compile + "; } && ") + sim_run_command(conf, flat, dir, run);
-        u2.run_term = terms_.term_run(r, "rm -rf " + shq(run.job) + "; mkdir -p " + shq(run.job) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u2.run_log) + "; exit $(cat " + shq(status) + ")",
-                                      "Simulation: " + id);
+        run_start(r, conf, compile, flat, run, id, [this, j2] { job_again(j2); });
+        u2.run_grid = grid, u2.run_cell = cell;
     };
     if (built) return go({});
     u.again_waits = true;
@@ -405,18 +397,23 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     const std::string dir = build_dir(*root, c->name);
     SimRun run;
     run.test = test, run.seed = seed;
-    const std::string compile = sim_compile_command(*c, fl, flat, dir);
-    const std::string go = sim_run_command(*c, flat, dir, run);
-    u.run_log = dir + "/last.log";
-    u.waves_for(*c, dir);
-    u.run_job.clear(), u.run_grid.reset();
-    u.run_again = [this, test, seed] { run_once(test, seed); };
-    u.run_name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
-    // (its output kept as the log, and its status kept through the pipe)
-    const std::string status = dir + "/last.status";
-    const std::string body = compile.empty() ? go : compile + " && " + go;
-    const std::string cmd = "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")";
-    u.run_term = terms_.term_run(*root, cmd, "Simulation: " + u.run_name);
+    const std::string name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
+    run_start(*root, *c, sim_compile_command(*c, fl, flat, dir), flat, run, name, [this, test, seed] { run_once(test, seed); });
+}
+
+// One run in the output terminal, compiled first (`compile`, "": built
+// already): what is kept of it for its end (its log, its waves), and how it
+// is run once more (`again`).
+void SvFeature::run_start(const std::string& root, const SimConfig& c, const std::string& compile, const std::string& flat, const SimRun& run, const std::string& name, std::function<void()> again) {
+    SvUi& u = ui();
+    const std::string dir = build_dir(root, c.name);
+    u.run_log = sim_run_log(dir);
+    u.waves_for(c, dir);
+    u.run_job = run.job;
+    u.run_grid.reset(), u.run_cell = -1;
+    u.run_name = name;
+    u.run_again = std::move(again);
+    u.run_term = terms_.term_run(root, sim_logged_run(c, compile, flat, dir, run), "Simulation: " + name);
 }
 
 // "Profile the simulation (Verilator)": the active configuration built

@@ -62,6 +62,21 @@ int main() {
     check("one not there", !is_same_file(d + "/a/x.txt", d + "/none"));
     check("another machine's of that name", !is_same_file(d + "/a/x.txt", "ssh://box" + d + "/a/x.txt"));
 
+    // A folder's list: by name, a link as what it leads to, one to nothing left out where only what works is wanted.
+    fs::create_symlink("gone", d + "/broken");
+    const auto listed = [](const std::vector<FsEntry>& all) {
+        std::string out;
+        for (const FsEntry& e : all) out += (out.empty() ? "" : " ") + e.name + (e.dir ? "/" : "");
+        return out;
+    };
+    std::string why;
+    check("a folder's list", listed(fs_list(d, FsLinks::kAll, &why)) + why, "a/ broken c/ link/ x");
+    check("what works of it", listed(fs_list(d, FsLinks::kWorking, &why)) + why, "a/ c/ link/ x");
+    check("no folder: nothing, and why", listed(fs_list(d + "/none", FsLinks::kAll, &why)) + why, "there is no such folder");
+    check("a file's", listed(fs_list(d + "/a/x.txt", FsLinks::kAll, &why)) + why, "it is not a folder");
+    why.clear();
+    check("kinds", std::to_string(fs_kind(d + "/link", &why)) + std::to_string(fs_kind(d + "/x", &why)) + std::to_string(fs_kind(d + "/broken", &why)) + why, "210");
+
     fs::remove_all(d);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("ok\n");

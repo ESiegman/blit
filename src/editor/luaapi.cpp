@@ -37,26 +37,6 @@ extern const luaL_Reg kTop[];
 extern const char* const kPrelude;
 }  // namespace script
 
-namespace {
-// The sections of blit.opt whose names are the user's own, and what each
-// name in them is set to, as lua-language-server's types say it.
-constexpr struct {
-    std::string_view name;
-    const char* type;
-} kOpenSections[] = {
-    {"themes", "table<string, table>"},
-    {"lsp.servers", "table<string, table>"},
-    {"syntax.grammars", "table<string, table>"},
-    {"syntax.styles", "table<string, string>"},
-    {"format.programs", "table<string, string|string[]>"},
-    {"remote.hosts", "table<string, table>"},
-    {"remote.ports", "table<string, table>"},
-    {"paths.map", "table<string, string>"},
-    {"git.forges", "table<string, string>"},
-    {"git.forge_urls", "table<string, string>"},
-};
-}  // namespace
-
 template <>
 struct ScriptApi::Area<CoreLua> : ScriptApi {
     // Whether a task that runs a slice at a time may stop here and go on at
@@ -139,22 +119,6 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     // Every setting of the settings file, by the same names: blit.opt.font.size.
     // A name some setting's goes on from is a section, a table of its own (and
     // a few are open-ended: their names are the user's, as lsp.servers.NAME).
-    static bool opt_is_key(std::string_view key) {
-        for (const char* k : config_keys())
-            if (key == k) return true;
-        return false;
-    }
-
-    static bool opt_is_section(std::string_view key) {
-        for (const char* k : config_keys()) {
-            const std::string_view name(k);
-            if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
-        }
-        for (const auto& [open, type] : kOpenSections)
-            if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
-        return false;
-    }
-
     // The table of a section (made once), on the stack.
     static void push_section(lua_State* L, std::string_view prefix) {
         App::ScriptUi& s = ui(L);
@@ -165,28 +129,11 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             return;
         }
         lua_pop(L, 1);
-        lua_newtable(L);
-        lua_createtable(L, 0, 2);
-        lua_pushlstring(L, prefix.data(), prefix.size());
-        lua_pushcclosure(L, api<opt_index>, 1);
-        lua_setfield(L, -2, "__index");
-        lua_pushlstring(L, prefix.data(), prefix.size());
-        lua_pushcclosure(L, api<opt_newindex>, 1);
-        lua_setfield(L, -2, "__newindex");
-        lua_setmetatable(L, -2);
+        opt_section(L, prefix, api<opt_index>, api<opt_newindex>);
         lua_pushlstring(L, prefix.data(), prefix.size());
         lua_pushvalue(L, -2);
         lua_rawset(L, -4);
         lua_remove(L, -2);
-    }
-
-    // The setting's whole name: the section's, a dot, the field's.
-    static std::string opt_name(lua_State* L, int field) {
-        const std::string_view prefix = str_at(L, lua_upvalueindex(1));
-        lua_pushvalue(L, field);  // (a copy: a number made a string in place would not do)
-        std::string name = (prefix.empty() ? std::string() : std::string(prefix) + ".") + std::string(str_at(L, -1));
-        lua_pop(L, 1);
-        return name;
     }
 
     static int opt_index(lua_State* L) {
@@ -198,38 +145,17 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 1;
     }
 
-    // A setting set: a table of fields (not a list) sets each, by its name under this one.
-    static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth = 0) {
-        if (depth > 16 || !lua_checkstack(L, 8)) return fail("%s: settings are nested too deeply", key.c_str());
-        value = lua_absindex(L, value);
-        if (lua_istable(L, value)) {
-            const bool list = lua_rawgeti(L, value, 1) != LUA_TNIL;
-            lua_pop(L, 1);
-            lua_pushnil(L);
-            const bool any = lua_next(L, value);
-            if (any) lua_pop(L, 2);
-            if (!list && any) {
-                lua_pushnil(L);
-                while (lua_next(L, value)) {
-                    lua_pushvalue(L, -2);
-                    const std::string sub = key + "." + std::string(str_at(L, -1));
-                    lua_pop(L, 1);
-                    if (opt_put(L, sub, -1, where, depth + 1) < 0) return -1;
-                    lua_pop(L, 1);
-                }
-                return 0;
-            }
-        }
-        std::string text;
-        if (!toml_of(L, value, &text)) return fail("%s: a setting is true or false, a number, a string or a list of strings", key.c_str());
-        const std::string wrong = app(L).script_set(key, text, where);
-        if (wrong.empty()) ui(L).setting_owners[key] = owner(L);
-        if (!wrong.empty()) {
-            std::string said = wrong.substr(0, wrong.size() - (wrong.ends_with('\n') ? 1 : 0));
-            if (said.starts_with(where + ": ")) said.erase(0, where.size() + 2);  // (the error is raised with its place)
-            return fail("%s", said.c_str());
-        }
-        return 0;
+    // A setting set, or a table of them, each by its name under this one.
+    static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where) {
+        std::string why;
+        const bool ok = opt_each(L, key, value, &why, [&](const std::string& name, int, const std::string& text) {
+            why = app(L).script_set(name, text, where);
+            if (why.ends_with('\n')) why.pop_back();
+            if (why.starts_with(where + ": ")) why.erase(0, where.size() + 2);  // (the error is raised with its place)
+            if (why.empty()) ui(L).setting_owners[name] = owner(L);
+            return why.empty();
+        });
+        return ok ? 0 : fail("%s", why.c_str());
     }
 
     static int opt_newindex(lua_State* L) {
@@ -1833,7 +1759,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.set_workdir: a folder is wanted");
         App& a = app(L);
         const std::string dir = full_path(std::string(str_at(L, 1)));
-        if (kind_of(dir) != std::string_view("dir")) return fail("blit.set_workdir: %s is not a folder", dir.c_str());
+        if (fs_kind(dir) != 2) return fail("blit.set_workdir: %s is not a folder", dir.c_str());
         a.panel_set_workdir(dir);
         return 0;
     }
@@ -2055,7 +1981,6 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     }
 };
 
-
 namespace {
 using Api = ScriptApi::Area<CoreLua>;
 }  // namespace
@@ -2064,7 +1989,7 @@ using Api = ScriptApi::Area<CoreLua>;
 int ScriptApi::on_events(lua_State* L) { return Api::on_events(L); }
 int script::preview_done(lua_State* L) { return api<Api::preview_done>(L); }
 int script::snippet_plain(lua_State* L) { return api<Api::snippet_plain>(L); }
-int ScriptApi::opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth) { return Api::opt_put(L, key, value, where, depth); }
+int ScriptApi::opt_put(lua_State* L, const std::string& key, int value, const std::string& where) { return Api::opt_put(L, key, value, where); }
 
 namespace script {
 

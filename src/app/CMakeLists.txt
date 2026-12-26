@@ -15,6 +15,7 @@ add_executable(blit
   appartifacts.cpp
   appasm.cpp
   appaudio.cpp
+  appautosave.cpp
   appbenchres.cpp
   appgraphics.cpp
   appbinary.cpp
@@ -142,6 +143,7 @@ add_executable(blit
   appgit.cpp
   appgitea.cpp
   forgeserver.cpp
+  forgetab.cpp
   appgithub.cpp
   appgithunk.cpp
   appgitlab.cpp
@@ -406,8 +408,7 @@ add_executable(blit
 # and compared (appbenchres.cpp), what a soak test measures (appsoak.cpp).
 if(BLIT_DEV)
   target_sources(blit PRIVATE
-    appautosave.cpp
-  appbench.cpp
+    appbench.cpp
     appdrive.cpp
     appmanual.cpp
     appsoak.cpp

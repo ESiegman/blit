@@ -31,6 +31,7 @@ enum class Stdio : u8 {
     kNull,     // /dev/null
     kPipe,     // a pipe, its other end Process::in, out or err
     kInherit,  // blit's own
+    kFile,     // (stdin only) the file ProcessSpec::in_file
     kOut,      // (stderr only) where stdout goes
     kAppend,   // (stderr only) appended to ProcessSpec::log, made if it is not there
 };
@@ -41,6 +42,7 @@ struct ProcessSpec {
     const std::vector<std::string>* env = nullptr;  // the whole environment, NAME=value each; null: blit's own
     Stdio in = Stdio::kNull, out = Stdio::kPipe, err = Stdio::kNull;
     std::string log;        // for err == kAppend
+    std::string in_file;    // for in == kFile: a full path
     bool group = false;     // a process group of its own, killed whole (and not ended by what ends blit's)
     bool session = false;   // a session of its own (setsid): no terminal; a group of its own too
 };

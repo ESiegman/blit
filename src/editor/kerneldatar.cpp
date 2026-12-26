@@ -221,14 +221,32 @@ local({
             keep <- if (is.null(keep)) m else keep & m
         }
         pos <- if (is.null(keep)) NULL else which(keep)
-        if (msg$col >= 0) {
-            x <- column(g, msg$col)
+        for (k in rev(msg$sort)) {  # (each stable: the first one last)
+            x <- column(g, k[[1]])
             if (!is.null(pos)) x <- x[pos]
             if (is.list(x) || is.factor(x)) x <- texts(x)
-            by <- order(x, decreasing = !isTRUE(msg$asc), na.last = TRUE, method = "radix")
+            by <- order(x, decreasing = !isTRUE(k[[2]]), na.last = TRUE, method = "radix")
             pos <- if (is.null(pos)) by else pos[by]
         }
         pos
+    }
+
+    groups <- function(g, msg) {  # (the rows shown by what some columns hold: their values, how many, sums; NULL: too many)
+        by <- lapply(msg$by, function(c) trimws(texts(viewed(g, c))))
+        key <- do.call(paste, c(lapply(by, function(v) paste0(nchar(v), ":", v)), sep = ""))
+        first <- which(!duplicated(key))
+        if (length(first) > msg$most) return(NULL)
+        at <- match(key, key[first])
+        sums <- lapply(msg$sum, function(c) {
+            x <- as.double(viewed(g, c))
+            some <- !is.na(x)
+            total <- vapply(split(x[some], factor(at[some], levels = seq_along(first))), sum, 0)
+            s <- sprintf("%.15g", total)
+            s[tabulate(at[some], length(first)) == 0] <- ""
+            s
+        })
+        rows <- tabulate(at, length(first))
+        lapply(seq_along(first), function(i) list(lapply(by, function(v) v[[first[i]]]), rows[i], lapply(sums, function(s) s[[i]])))
     }
 
     find <- function(g, msg) {
@@ -301,6 +319,9 @@ local({
         }
         g <- grids[[id]]
         if (is.null(g)) stop("the frame is no longer kept (the kernel restarted?)")
+        # (As kerneldatapy.cpp's: the rows of the order blit names, not of one it gave up waiting for.)
+        order_of <- function(n) if (is.null(n)) "0" else format(n, scientific = FALSE)
+        if (msg$op != "table_order" && !is.null(at <- g$views[[order_of(msg$order)]])) g["view"] <- at
         if (msg$op == "table_rows") {
             n <- min(msg$count, max(0, shown(g) - msg$start))
             pos <- seq_len(n) + msg$start
@@ -310,11 +331,20 @@ local({
         }
         if (msg$op == "table_order") {
             pos <- order_rows(g, msg)
+            views <- list()
+            was <- g$views[[order_of(msg$was)]]
+            views[[order_of(msg$was)]] <- if (is.null(was)) list(NULL) else was
+            views[[order_of(msg$order)]] <- list(pos)
             grids[[id]]["view"] <<- list(pos)
+            grids[[id]]["views"] <<- list(views)
             at <- if (msg$keep < 0) NA else if (is.null(pos)) msg$keep + 1 else match(msg$keep + 1, pos)
             return(list(kept = if (is.na(at)) -1 else at - 1, rows = if (is.null(pos)) nrow(g$df) else length(pos)))
         }
         if (msg$op == "table_find") return(list(found = find(g, msg)))
+        if (msg$op == "table_group") {
+            found <- groups(g, msg)
+            return(if (is.null(found)) list(many = TRUE) else list(groups = found))
+        }
         list(stats = stats(g, msg$col))
     }
 

@@ -297,14 +297,16 @@ def test_every_key(t):
     setup(t)
 
     def told(flags, keys, last, where="workdir:%s;" % t.path("work"), after=""):
-        ask = r"printf '\033[>%du' && stty -icanon -echo -isig && echo rea''dy && cat -v;key:Return;termwait:ready;" % flags
+        # (One program to the end, not the shell and then cat: a key told in
+        # between is the shell's, as after a crash.)
+        ask = r"""sh -c 'printf "\033[>%du" && stty -icanon -echo -isig && echo rea""dy && exec cat -v';key:Return;termwait:ready;""" % flags
         out = run(t, where + "term;frame;termwait:$;text:" + ask + keys + ";termwait:" + last + ";termdump" + after)
         return out[out.index("|ready|") + 7 :].split(" @")[0]
 
     ctrl_i = "key:ctrl+I;key:Tab;key:Escape"
     t.check("Ctrl+I told from Tab, and Esc from a sequence", told(1, ctrl_i, "[27u"), "^[[105;5u       ^[[27u")
     t.check("on another machine too", told(1, ctrl_i, "[27u", "workdir:ssh://box%s/proj;" % t.path("there")), "^[[105;5u       ^[[27u")
-    t.check("asked for nothing, as ever", told(0, "key:ctrl+A;key:Up;key:Escape;key:x;text:x", "x"), "^A^[[A^[x")
+    t.check("asked for nothing, as ever", told(0, "key:ctrl+A;key:Up;key:Escape;key:x;text:x", "[x"), "^A^[[A^[x")
     t.check(
         "a key held and let go of, and one whose press was not told",
         told(3, "key:Up;keyrepeat:Up;keyup:Up;keyup:Down;key:a;text:a;keyup:a;key:ctrl+B;keyup:B;key:Escape", "[27u"),
@@ -339,7 +341,8 @@ def test_keys_broadcast(t):
     setup(t)
     on = "command:Broadcast typing to this terminal (on or off)"
     cat = "stty -icanon -echo && echo rea''dy && cat -v;key:Return;termwait:ready;"
-    out = "\n".join(lines(t, "term;frame;termwait:$;text:" + cat + on + r";term;frame;termwait:$;text:printf '\033[>1u' && " + cat + on + ";key:ctrl+A;key:x;text:x;termwait:x;termdump;command:Go to the previous tab;frame;termwait:x;termdump"))
+    asks = r"""sh -c 'printf "\033[>1u" && stty -icanon -echo && echo rea""dy && exec cat -v';key:Return;termwait:ready;"""  # (one program to the end: test_every_key)
+    out = "\n".join(lines(t, "term;frame;termwait:$;text:" + cat + on + ";term;frame;termwait:$;text:" + asks + on + ";key:ctrl+A;key:x;text:x;termwait:ux;termdump;command:Go to the previous tab;frame;termwait:x;termdump"))
     t.check("each as its program asked", re.findall(r"ready\|(\S+)", out), ["^[[97;5ux", "^Ax"])
 
 

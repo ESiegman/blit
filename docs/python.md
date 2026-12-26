@@ -67,7 +67,8 @@ For a Python file, the status bar names it, "Python 3.12 (.venv)" (with
 what chose it: `.venv`, `venv`, `uv`, `conda NAME`, `pinned`, `chosen`,
 `pixi`, `poetry`, `hatch`, or nothing for the PATH's), or, where what would run it is not installed,
 that (`python3 is not installed on this Mac`, `uv is not installed on
-lab` for a uv project); a click on it, or "Choose the project's
+lab` for a uv project; `The Python chosen is gone: ~/old/bin/python` for
+one that was chosen, or set in the settings, and is no longer there); a click on it, or "Choose the project's
 Python…", lists the Pythons there are: the project's venvs (any folder
 in it with a `pyvenv.cfg`, pixi's environments in `.pixi/envs`), Poetry's
 and Hatch's for a project of theirs, uv's for a uv project and those uv has
@@ -85,6 +86,15 @@ it. `blit.opt.python.activate = false` leaves terminals as the shell
 makes them.
 
 ## The project's packages
+
+A pip project with no virtual environment has a **Create .venv** task in
+the [Build tab](build-and-test.md#building). It runs `python3 -m venv
+.venv`, then installs `requirements.txt` in it, or the project itself (`pip
+install -e .`) where that has none. The project then uses it everywhere.
+Where that Python cannot make one with pip in it (Debian's without
+`python3-venv`), what it began is taken away and its words are in the
+output. Projects of uv, Poetry, PDM, Hatch, Pipenv, pixi and conda have
+those tools' own environments, and no such task.
 
 These are in the `\` leader's **y** (python) group and the command palette:
 
@@ -551,7 +561,8 @@ dict of columns (any other dict: a key and a value a row), a list of
 rows (dicts, a column each key; or lists) or of values. The Python
 console and a program paused in the debugger show a value the same way.
 Its tab is named by the expression and its rows; up to a million rows
-are written (to a CSV in the temporary folder of the kernel's machine;
+are written (to a CSV in the temporary folder of the kernel's machine,
+removed when the tab is closed or blit quits;
 100,000 from a Jupyter kernel, whose messages they come in), more said
 with a "+". A value that is no table is said, with its kind.
 
@@ -559,8 +570,8 @@ A DataFrame (pandas's, or what pandas makes one of: a Series, polars's
 and pyarrow's tables, a NumPy array) is not written out: it is kept in
 the kernel, and the table view asks the kernel for its rows a block at a
 time as they come on show, its columns typed as pandas has them. Sorting,
-filtering, finding (`/`) and a column's figures (`i`) are done in the
-kernel too, so a frame of millions of rows opens at once and only what
+filtering, finding (`/`), grouping (`gb`) and a column's figures (`i`)
+are done in the kernel too, so a frame of millions of rows opens at once and only what
 is drawn crosses (from a kernel on another machine as well). The tab
 lasts while the kernel does.
 

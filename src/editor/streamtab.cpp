@@ -11,8 +11,12 @@
 
 #include "amount.hpp"
 #include "embcheck.hpp"
+#include "escapes.hpp"
+#include "regex.hpp"
 #include "streamplot.hpp"
+#include "strutil.hpp"
 #include "term.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -136,7 +140,7 @@ void StreamTab::set_hex(bool on) {
     rebuild();
 }
 
-bool StreamTab::log_to(const std::string& path, std::string* why) {
+bool StreamTab::log_to(const std::string& path, std::string* why, bool raw) {
     FILE* f = std::fopen(path.c_str(), "ab");
     if (!f) {
         *why = "Cannot write " + path + ": " + std::strerror(errno);
@@ -147,6 +151,7 @@ bool StreamTab::log_to(const std::string& path, std::string* why) {
     log_ = f;
     log_path_ = path;
     log_line_start_ = true;
+    log_raw_ = raw;
     return true;
 }
 
@@ -157,6 +162,48 @@ void StreamTab::log_stop() {
     std::fclose(log_);
     log_ = nullptr;
     log_path_.clear();
+    log_raw_ = false;
+}
+
+bool StreamTab::watch(const std::string& pattern, std::string* why) {
+    VimRegex::Options o;
+    o.ignore_case = o.smart_case = true;
+    std::shared_ptr<const VimRegex> re = VimRegex::compile(pattern, o, why);
+    if (!re) return false;
+    if (re->backtracks()) return *why = "Look-around and back-references are not looked for in a stream (they can hold it up)", false;
+    std::lock_guard lock(mu_);
+    if (std::ranges::contains(watches_, pattern, &Watch::pattern)) return *why = "Watched for already: " + pattern, false;
+    if (watches_.size() >= kWatchMost) return *why = "The tab watches for " + std::to_string(kWatchMost) + " patterns already: stop one first", false;
+    Watch w;
+    w.pattern = pattern;
+    w.re = std::move(re);
+    while (std::ranges::contains(watches_, w.mark, &Watch::mark)) ++w.mark;
+    watches_.push_back(std::move(w));
+    rebuild();
+    return true;
+}
+
+void StreamTab::watch_stop(const std::string& pattern) {
+    std::lock_guard lock(mu_);
+    if (std::erase_if(watches_, [&](const Watch& w) { return w.pattern == pattern; })) rebuild();
+}
+
+std::vector<std::string> StreamTab::watched() {
+    std::lock_guard lock(mu_);
+    std::vector<std::string> out;
+    for (const Watch& w : watches_) out.push_back(w.pattern);
+    return out;
+}
+
+std::vector<std::string> StreamTab::take_matches() {
+    std::lock_guard lock(mu_);
+    return std::exchange(matches_, {});
+}
+
+std::string StreamTab::watch_sum() const {
+    std::string out;
+    for (const Watch& w : watches_) out += (out.empty() ? " watches " : ", ") + w.pattern + "(" + std::to_string(w.lines) + ")";
+    return out;
 }
 
 std::string StreamTab::log_path() {
@@ -278,6 +325,8 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     Aside gap = set_aside();  // (bytes that came before it went, told of late: another machine's)
     keep(p, n, ns);
     exchange_add(false, std::string_view(p, n), ns);
+    if (!raw_apart_) log_raw(p, n);
+    watch_new_ = true;
     size_t at = 0;
     for (auto& [end, text] : notes_) {
         log_bytes(p + at, end - at, ns);
@@ -295,6 +344,7 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     }
     log_bytes(p + at, n - at, ns);
     render(p + at, n - at, ns);
+    watch_new_ = false;
     put_back(std::move(gap));
     return term_.take_reply();
 }
@@ -409,6 +459,36 @@ constexpr char kHexDigitsLower[] = "0123456789abcdef";
 }  // namespace
 
 void StreamTab::render(const char* p, size_t n, u64 ns) {
+    if (watches_.empty()) return draw(p, n, ns);
+    while (n > 0) {  // (a line at a time: each looked at as it ends)
+        const void* nl = std::memchr(p, '\n', n);
+        const size_t len = nl ? static_cast<size_t>(static_cast<const char*>(nl) - p) + 1 : n;
+        if (watch_line_.size() < kWatchLine) watch_line_.append(p, std::min(len, kWatchLine - watch_line_.size()));
+        draw(p, len, ns);
+        if (nl) watch_line(ns);
+        p += len, n -= len;
+    }
+}
+
+void StreamTab::watch_line(u64 ns) {
+    while (!watch_line_.empty() && (watch_line_.back() == '\n' || watch_line_.back() == '\r')) watch_line_.pop_back();
+    const std::string text = without_escapes(watch_line_);
+    watch_line_.clear();
+    watch_begins_ = true;
+    const auto w = std::ranges::find_if(watches_, [&](const Watch& x) { return x.re->found_in(text); });
+    if (w == watches_.end()) return;
+    const u64 here = term_.lines_gone() + term_.history() + term_.cursor_row();  // (the line after it)
+    for (u64 row = std::max(watch_row_, here > kWatchLine ? here - kWatchLine : 0); row < here; ++row) term_.mark_line(row, w->mark);
+    if (!watch_new_) return;
+    ++w->lines;
+    if (w->said && ns < w->said + kWatchQuiet) return void(++w->more);
+    std::string said(utf8_head(str_trim(text, " \t"), 200));
+    if (w->more) said += " (" + std::to_string(w->more) + " more since the last said)";
+    matches_.push_back(std::move(said));
+    w->said = std::max<u64>(ns, 1), w->more = 0;
+}
+
+void StreamTab::draw(const char* p, size_t n, u64 ns) {
     if (hex_) render_hex(p, n, ns);
     else render_text(p, n, ns);
     render_at_ += n;
@@ -569,6 +649,7 @@ void StreamTab::end_line() {
 
 void StreamTab::line_begins(u64 ns) {
     const u64 row = term_.lines_gone() + term_.history() + term_.cursor_row();
+    if (std::exchange(watch_begins_, false)) watch_row_ = row;
     while (!line_rows_.empty() && line_rows_.back().first >= row) line_rows_.pop_back();  // (lines drawn over: a status line's place, or the device's own, its cursor moved up)
     line_rows_.emplace_back(row, ns);
     // (Those gone from the Term's history let go of, now and then.)
@@ -676,6 +757,7 @@ void StreamTab::rebuild() {
     line_rows_.clear();
     line_start_ = true, after_cr_ = false, hex_open_ = false;
     utf8_open_.clear();
+    watch_line_.clear(), watch_begins_ = true;
     status_row_ = ~0ull;
     const u64 end = base_ + bytes_.size();
     const u64 want = kViewLines + term_.rows();
@@ -722,8 +804,14 @@ void StreamTab::rebuild() {
 
 // ---------------------------------------------------------------- the log
 
+void StreamTab::log_raw(const char* p, size_t n) {
+    if (!log_ || !log_raw_) return;
+    std::fwrite(p, 1, n, log_);
+    std::fflush(log_);
+}
+
 void StreamTab::log_bytes(const char* p, size_t n, u64 ns) {
-    if (!log_) return;
+    if (!log_ || log_raw_) return;
     size_t i = 0;
     while (i < n) {
         if (log_line_start_) {
@@ -741,7 +829,7 @@ void StreamTab::log_bytes(const char* p, size_t n, u64 ns) {
 }
 
 void StreamTab::log_line(const std::string& text, u64 ns) {
-    if (!log_) return;
+    if (!log_ || log_raw_) return;
     if (!log_line_start_) std::fputc('\n', log_);
     std::fprintf(log_, "%s %s\n", clock_text(ns, true).c_str(), text.c_str());
     log_line_start_ = true;

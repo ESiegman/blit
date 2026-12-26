@@ -81,7 +81,10 @@ void PyImportsFeature::regex_test() {
         regex_last_ = pattern;
         bool sel = false;
         u64 from_line = 0;
-        auto text = std::make_shared<std::string>(docs_.front_chosen(8u << 20, &from_line, &sel));
+        auto text = std::make_shared<std::string>(docs_.front_chosen(kRegexText + 1, &from_line, &sel));
+        const bool cut = text->size() > kRegexText;
+        while (text->size() > kRegexText || (cut && !text->empty() && (static_cast<unsigned char>(text->back()) & 0xC0) == 0x80)) text->pop_back();  // (whole characters)
+        if (cut && !text->empty() && static_cast<unsigned char>(text->back()) >= 0xC0) text->pop_back();
         const u32 first = static_cast<u32>(from_line) + 1;
         const std::string front = docs_.front_path();
         const std::string path = is_remote(front) ? std::string() : front;
@@ -92,7 +95,7 @@ void PyImportsFeature::regex_test() {
         const std::string here = workspace_.open_folder() && !is_remote(*workspace_.open_folder()) ? *workspace_.open_folder() : dir;
         std::string py = "python3";
         if (const std::string known = python_.python_for(here); !known.empty()) py = known;
-        tasks_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel](int code, const std::string& out, const std::string& errs) {
+        tasks_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, pattern, text, path, first, sel, cut](int code, const std::string& out, const std::string& errs) {
             if (code != 0) {
                 if (code == 127) return status_.notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
                 std::string why = errs;
@@ -100,9 +103,9 @@ void PyImportsFeature::regex_test() {
                 return status_.notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);
             }
             const PyReRun r = regex_parse(out);
-            panels_.open_page("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first));
+            panels_.open_page("Regex: " + (pattern.size() > 40 ? pattern.substr(0, 40) + "\xE2\x80\xA6" : pattern), regex_markdown(r, pattern, *text, path, first, cut));
             if (!r.error.empty()) return status_.notify("The regular expression does not compile: " + r.error, 1);
-            status_.notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : ""));
+            status_.notify(std::to_string(r.matches.size()) + (r.more ? "+" : "") + (r.matches.size() == 1 ? " match" : " matches") + (sel ? " in the selection" : "") + (cut ? ", in its first 8 MB" : ""));
         });
     });
 }

@@ -51,6 +51,13 @@ std::string remote_path(std::string_view host, std::string_view there);
 // What a host's paths start with: "ssh://host", or a hop's "docker://NAME"
 // (whose host is "docker:NAME"), "slurm://48211@login" ("slurm:48211@login").
 std::string remote_prefix(std::string_view host);
+// What a path starts with, as it is written, up to where its machine's own
+// path begins, and that path: "ssh://lab" and "/work/a.c". One here: "", and
+// the path as it is.
+std::string remote_start(std::string_view path, std::string* there);
+// What was typed into a box, from the last address in it on: "ssh://" or
+// "docker://" typed after the folder the box starts in begins again there.
+std::string_view remote_typed(std::string_view typed);
 // A path that a project's settings name (.blit/run.json's program, elf,
 // svd): one that is not whole is from the project's folder, and a whole one
 // in a project on another machine is a path there.
@@ -369,6 +376,7 @@ public:
     bool table(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop = {});
     void table_close(const std::string& body);  // (its number: not waited for)
     bool reads_tables() const { return agent_level() >= 9; }
+    bool groups_tables() const { return agent_level() >= 18; }  // (and sorts them by several columns)
     static u64 table_fetch_most();  // a CSV or TSV is fetched whole up to this many bytes; a larger one is read there
     bool table_is_large(const std::string& path);  // whether the file there is larger than that (asked: it waits)
     // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.

@@ -1783,10 +1783,12 @@ left, each job's state, time and first error as it ends, and the failures
 grouped by cause, the largest group first. A job failed if its status was
 not 0, UVM reported errors or fatals (its summary's counts, else the
 lines), or a simulator's error line, `$fatal`, "TEST FAILED" or
-"Assertion failed" is in its log, or, for a VHDL testbench, GHDL's
+"Assertion failed" is in its log (one that the line itself calls a warning,
+as `$warning` prints it, is none), or, for a VHDL testbench, GHDL's
 `(assertion error)` or an alert of OSVVM's or UVVM's of the severity error
 or worse (unless the library's report at the end says that the test
-passed: alerts it expected); its cause is that first error with
+passed: alerts it expected). The log's tab shows the same lines as errors.
+Its cause is that first error with
 UVM's place, time and component left off and hex, numbers, paths and
 times masked, so the same failure in many seeds is one group. Enter on a
 job opens its log at its first error; `r` runs that job again exactly

@@ -10,7 +10,9 @@
 #include <string>
 #include <thread>
 
+#include "kerneldata.hpp"
 #include "kerneltable.hpp"
+#include "process.hpp"
 
 using namespace blit;
 
@@ -57,6 +59,44 @@ struct Stand {
     }
 };
 
+// The kernel's side of it (kerneldatapy.cpp's), run by the machine's Python
+// over a stand-in for a frame of four rows: an order made after blit gave up
+// waiting for it is not the one its rows are then taken in.
+static void orders_given_up_on() {
+    static const char kOrders[] = R"PY(
+class Four:
+    names, view = ["n"], None
+    def rows(self, start, count):
+        at = list(range(4)) if self.view is None else self.view
+        return [[str(i)] for i in at[start:start + count]], at[start:start + count]
+    def order(self, filters, sort, keep):
+        self.view = sorted(range(4), key=lambda i: [(i % 2 if col else i) * (1 if asc else -1) for col, asc in sort])
+        return -1
+    def groups(self, by, sum, most):
+        return [[[str(i)], 1, []] for i in self.view or range(4)]
+    def shown(self):
+        return 4
+grids[7] = Four()
+def ask(op, **msg):
+    return call("table_" + op, dict(msg, of=7, op="table_" + op))
+rows = lambda order: ask("rows", order=order)["numbers"]
+said = [rows(0)]
+ask("order", order=1, was=0, sort=[[0, False]])
+said += [rows(0), rows(1)]
+ask("order", order=2, was=1, sort=[[0, True]])
+said += [[int(g[0][0]) for g in ask("group", order=1, by=[0], sum=[], most=9)["groups"]]]
+ask("order", order=3, was=1, sort=[[1, True], [0, False]])
+said += [rows(1), rows(3)]
+print(said)
+)PY";
+    ProcessSpec spec;
+    spec.argv = {"python3", "-I", "-"};
+    spec.in = spec.out = spec.err = Stdio::kPipe;
+    std::string out, err;
+    process_run(spec, &out, 60000, {}, std::string(kernel_data_python()) + kOrders, &err);
+    check("rows and groups are those of the order named", out + err, "[[0, 1, 2, 3], [0, 1, 2, 3], [3, 2, 1, 0], [3, 2, 1, 0], [3, 2, 1, 0], [2, 0, 3, 1]]\n");
+}
+
 static i64 ms_of(const std::function<void()>& what) {
     const auto from = std::chrono::steady_clock::now();
     what();
@@ -70,6 +110,14 @@ int main() {
     std::vector<std::string> row;
     check("its first rows are here", t->here(3) && t->cell(3, 0) == "3");
     check("a row farther down, waited for", t->row_waited(600, row, {}) && row.size() == 1 && row[0] == "600");
+
+    {
+        i64 kept = -1;
+        std::string why;
+        check("an order", t->reorder({}, {{0, false}}, -1, &kept, &why, {}) && kernel.last.find("\"order\":1,\"was\":0") != std::string::npos);
+        check("its rows asked for as of it", t->row_waited(600, row, {}) && kernel.last.find("\"order\":1,") != std::string::npos);
+    }
+    orders_given_up_on();
 
     kernel.set(true);
     check("a cell running: a row not here is empty, at once", ms_of([&] { check("empty", t->cell(300, 0), ""); }) < 1000);
@@ -88,10 +136,13 @@ int main() {
         stop.request_stop();
         i64 kept = -1;
         std::string why;
-        check("an order asked for and stopped is not made", ms_of([&] { check("not made", !t->reorder({}, 0, true, -1, &kept, &why, stop.get_token())); }) < 5000);
+        check("an order asked for and stopped is not made", ms_of([&] { check("not made", !t->reorder({}, {{0, true}}, -1, &kept, &why, stop.get_token())); }) < 5000);
         check("nor a column counted", ms_of([&] { (void)t->stats_there(0, stop.get_token()); }) < 5000);
         check("nor anything looked for", ms_of([&] { check("found", t->find_there(0, "x", 0, true, stop.get_token()) < 0); }) < 5000);
     }
+    kernel.set(false);
+    check("an order given up on: the rows still of the one before", t->row_waited(900, row, {}) && kernel.last.find("\"order\":1,") != std::string::npos);
+    kernel.set(true);
     check("let go of while the cell runs: nothing is waited for", ms_of([&] { t.reset(); }) < 5000);
     check("and the kernel told", kernel.closed == 1 && kernel.last.find("7") != std::string::npos);
     if (!failed) std::printf("a kernel's table: ok\n");

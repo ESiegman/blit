@@ -41,11 +41,17 @@ std::vector<KernelResources> read_amdgpu_metadata(std::string_view text);
 // Whether a compile command compiles HIP: `-x hip`, a .hip file, an
 // --offload-arch, or hipcc/amdclang++ as its compiler.
 bool hip_command(const std::vector<std::string>& argv, std::string_view file);
+// The architectures a command names (--offload-arch=, --cuda-gpu-arch=,
+// --amdgpu-target=), each once, in its order; *rest: its other words.
+std::vector<std::string> hip_archs(const std::vector<std::string>& argv, std::vector<std::string>* rest = nullptr);
+// A HIP command made one that compiles only the host's code, or only the
+// `device`'s, for one architecture: `arch` if given, else the first the
+// command names (*archs), else "native", clang's own look at this machine's
+// GPU. *chosen: that one.
+void hip_one_pass(std::vector<std::string>* argv, bool device, const std::string& arch, std::vector<std::string>* archs = nullptr, std::string* chosen = nullptr);
 // The command (asm_command's: writing assembly to the standard output) made
-// into one for the GPU's code alone, for one architecture: `arch` if given
-// (and the command's own if not; "native", clang's own look at this
-// machine's GPU, if it names none), with the resource remarks asked for.
-// *archs: those the command names, in its order.
+// into one for the GPU's code alone, for one architecture (hip_one_pass),
+// with the resource remarks asked for.
 void hip_device_command(std::vector<std::string>* argv, const std::string& arch, std::vector<std::string>* archs, std::string* chosen);
 // A command run with ROCm's programs found after the PATH's ($ROCM_PATH's,
 // /opt/rocm's and its LLVM's): sh -c with the words after it.

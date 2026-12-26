@@ -124,6 +124,43 @@ def test_opened_lately(t):
     t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
 
 
+def test_taken_off_the_list(t):
+    # Delete on one of those opened lately: off the list, not off the disk;
+    # the one after it chosen, or with none after the one before.
+    setup(t)
+    W = t.path("work")
+
+    def fill():
+        with open(t.path("recent"), "w") as f:
+            f.write("f\t%s/notes.txt\nd\t%s/src\nf\t%s/src/main.cpp\n" % (W, W, W))
+
+    def kept():
+        with open(t.path("recent")) as f:
+            return f.read().replace(t.dir, "~").split("\n")[:-1]
+
+    t.write("narrow.lua", INIT + "blit.opt.editor.toolbar = false\n")
+    for page, init in (("the welcome page", None), ("the plain page", "narrow")):
+        fill()
+        up = "key:End;frame;"
+        there = lambda script: run(t, script + "frame;startdump", init=init).split(" 1:", 1)
+        if init:
+            got = there(up + "key:Up;key:Delete;")
+            t.check(page + ": the second taken off, the next one chosen", (got[1], kept()), ("~/work/notes.txt >2:~/work/src/main.cpp", ["f\t~/work/notes.txt", "f\t~/work/src/main.cpp"]))
+            fill()
+            got = there(up + "key:Backspace;")
+            t.check(page + ": the last (Backspace): the one before", (got[1], kept()), ("~/work/notes.txt >2:~/work/src/", ["f\t~/work/notes.txt", "d\t~/work/src"]))
+            fill()
+            got = there(up + "key:Delete;frame;key:Delete;frame;key:Delete;")
+            t.check(page + ": all of them", (len(got), " >n:New file " in got[0], kept()), (1, True, []))
+        else:
+            got = run(t, "key:Down;key:Down;key:Delete;frame;startdump", size="1800x1400").split(" >1:", 1)
+            t.check(page + ": the first", (got[1], kept()), ("~/work/src/ 2:~/work/src/main.cpp", ["d\t~/work/src", "f\t~/work/src/main.cpp"]))
+    t.check("still on disk", os.path.exists(W + "/notes.txt") and os.path.exists(W + "/src/main.cpp"), True)
+    fill()
+    run(t, "key:Delete;frame")
+    t.check("on a button: nothing", len(kept()), 3)
+
+
 def test_two_at_once(t):
     # Two blits at once: what one opens is not lost when the other adds its own.
     setup(t)
@@ -176,6 +213,9 @@ def test_recent_notes(t):
     on_page = "key:Tab;" * 11  # (past the big buttons and the small ones)
     t.check("Tab goes through them after the buttons", run(t, on_page + "frame;startdump", size="1800x1400").split(" >")[1], ":~/Vault/a.md :~/Vault/b.md")
     t.check("one chosen: for the Notes window", [l for l in lines(t, "frame;" + on_page + "key:Return;settle:3000", size="1800x1400") if "Notes window" in l], ["blit: opens the Notes window: ~/Vault ~/Vault/a.md"])
+    t.check("Delete: off the list, the next one chosen", run(t, on_page + "key:Delete;frame;startdump", size="1800x1400").split("Quit")[1], " :~/Vault/in/c.md >:~/Vault/b.md :~/Vault/d.md")
+    with open(t.path("notes/recent")) as f:
+        t.check("its own list, the folder's others kept", ("/a.md" in f.read(), os.path.exists(notes + "/a.md")), (False, True))
 
 
 def test_arrows_on_the_welcome_page(t):

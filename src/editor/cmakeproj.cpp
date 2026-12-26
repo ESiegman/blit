@@ -95,7 +95,10 @@ bool cmake_read(const std::string& build, CmakeModel* out, std::string* why) {
             group_cmd.push_back(std::move(cmd));
         }
         for (const json::Value s : r["sources"]) {
-            if (!s["compileGroupIndex"].exists()) continue;
+            if (!s["compileGroupIndex"].exists()) {
+                if (!s["isGenerated"].boolean()) ct.others.push_back(whole(out->source, s["path"].str()));
+                continue;
+            }
             const size_t gi = static_cast<size_t>(s["compileGroupIndex"].integer());
             if (gi >= group_cmd.size()) continue;
             const std::string file = whole(out->source, s["path"].str());

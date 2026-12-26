@@ -869,7 +869,7 @@ void RemoteFeature::copy_pick(bool here) {
         typed = (fs_kind(h + "/Downloads") == 2 ? "~/Downloads/" : "~/") + base_name(from);
     } else {
         std::string host, there;
-        typed = split_remote(from, &host, &there) ? "ssh://" + host + "/~/" + base_name(from) : "ssh://";
+        typed = split_remote(from, &host, &there) ? remote_prefix(host) + "/~/" + base_name(from) : "ssh://";
     }
     session_.ask_copy_to(typed, from, here);
 }

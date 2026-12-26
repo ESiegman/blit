@@ -150,7 +150,7 @@ FpgaRead read_results(const FpgaLook& l, SourceState sources) {
         if (before) (void)fs_write(kept.substr(0, kept.size() - 5) + ".before.json", was_text, &err);  // (a cache, as below)
         (void)fs_write(kept, fpga_results_json(r), &err);  // (a cache, for "what changed since": the results are shown either way)
     }
-    if (!is_remote(l.root)) feed_keep_metrics(l.root, fpga_results_metrics(r, l.name));  // (its numbers at the commit: "what changed")
+    feed_keep_metrics(l.root, fpga_results_metrics(r, l.name));  // (its numbers at the commit: "what changed")
     if (out.words.empty()) out.words = fpga_results_words(r, before ? &was : nullptr);  // (a flow that failed: where)
     out.page = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name);
     return out;

@@ -97,9 +97,12 @@ enum Op : uint8_t {
                  //   kTableRows: u32 table, u64 from, u32 count -> u32 n, n * (u64 row's number, u32 cells, cells * str)
                  //     (rows of its order: the file's, until kTableOrder gives it another)
                  //   kTableOrder: u32 table, u32 n, n * (u32 column, str filter as typed), i64 sort column (-1: none), u8 ascending,
-                 //     i64 keep (a row's number) -> u8 ok, str error, u64 rows, i64 where keep is in them (-1: not)
+                 //     i64 keep (a row's number), from agent 18 u32 n, n * (u32 column, u8 ascending: sorted by after it)
+                 //     -> u8 ok, str error, u64 rows, i64 where keep is in them (-1: not)
                  //   kTableFind: u32 table, u64 from, str needle, i64 column (-1: any), u8 forward -> i64 found (-1: none)
                  //   kTableStats: u32 table, u32 column -> bytes (table_stats_encode)
+                 //   kTableGroup (from agent 18): u32 table, u32 n, n * u32 column grouped by, u32 n, n * u32 column summed
+                 //     -> u8 ok, str error, str the groups as CSV (table_groups_csv)
                  //   kTableClose: u32 table -> nothing
                  //   A table the agent does not have (it was opened over a connection that has gone): u8 kTableGone alone,
                  //     an answer shorter than any other of these. (An older agent: no rows, or "the table is closed".)
@@ -179,7 +182,7 @@ enum : uint8_t { kNoGenerated = 1 };
 enum : uint8_t { kAskSecret = 1, kAskConfirm = 2 };
 enum : uint8_t { kCancelled = 0, kAnswered = 1, kTimedOut = 2 };
 // kTable's what.
-enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
+enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose, kTableGroup };
 constexpr uint8_t kTableGone = 0xff;
 // kWave's what.
 enum : uint8_t { kWaveRead = 1, kWaveDone, kWaveOpen, kWaveLanes, kWaveClose };
@@ -217,13 +220,13 @@ constexpr size_t kQueryMost = 256u << 20;
 // terminal), and each volume's own trash; 14: kTrash says where it went,
 // kUntrash; 15: `--kernel`, `--kernels`, `--kernel-end`, kernels that
 // outlive blit and the agent: kernelkeep.hpp; 16: kCopy; 17: kGrep's flags, UTF-16 files and letters past
-// ASCII in either case searched), so that
+// ASCII in either case searched; 18: kTableGroup, and kTableOrder by several columns), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 17;
+constexpr uint32_t kAgentLevel = 18;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

@@ -141,11 +141,13 @@ The [side panel](code.md#side-panel):
 | In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
 | Rename (the name is selected, not its extension: typing replaces it; an arrow key types onto it; Cmd+A selects it all) | F2 | F2 (Ctrl+A) |
+| Duplicate (all those chosen) / copy into a folder | Cmd+D / Option+drag | Ctrl+D / Alt+drag or Ctrl+drag |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
 | Choose one more / the rows from the selected one | Cmd+click / Shift+click | Ctrl+click / Shift+click |
 | Read the folders again | Cmd+R | Ctrl+R |
 | The menu a right click opens (then Up/Down, Enter) | Shift+F10 or the Menu key | same |
 | The folder above the working folder | Cmd+Up | Ctrl+Up |
+| In Problems: copy the problem picked as `path:line:col: message` | Cmd+C | Ctrl+C |
 | Next tab of the panel (while it has the keyboard) | Ctrl+Tab | Ctrl+Tab |
 
 With a [language server](code.md#language-servers) running:
@@ -172,7 +174,10 @@ line is in it once, and walking back from the end first notes where the
 cursor is, for forward to come back to.
 
 In a profile's tab: Up/Down choose a function, Enter opens its source,
-Space zooms the flame graph into it (again: back out), Esc zooms out. In a
+Space zooms the flame graph into it (again: back out), Esc zooms out, `/`
+finds functions by name, `f` merges every path to the chosen one, `v`
+chooses a stretch of the time (Left and Right move its start, `o` its end).
+In a trace's, `m` marks a moment and `M` goes back to it. In a
 terminal: Cmd+A selects all of it, history included, for Cmd+C (on Linux
 Ctrl+Shift+A and Ctrl+Shift+C: Ctrl alone is the program's there).
 
@@ -551,6 +556,7 @@ are show.
 | Copy the file's path | `\f:p` |  |  | Copies the full path of the file in front to the clipboard. |
 | Copy the file's path in the project | `\f:r` |  |  | Copies the file's path from the project folder to the clipboard. |
 | Copy the file's path and line | `\f:l` |  |  | Copies the file's path in the project and the cursor's line, as src/main.c:42. |
+| Duplicate the file | `\f:d` |  |  | Copies the file in front, or what is chosen in Files, beside itself under a free name. |
 | Rename the file… | `\f:n` |  |  | Renames the file in front, or moves it when you type a path. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
@@ -1010,6 +1016,7 @@ are show.
 |---|---|---|---|---|
 | Write compile_commands.json from Bazel | `\rZ` |  |  | Asks Bazel how each file is compiled, and writes it down for other programs. |
 | Build the project | `\rb` |  |  | Builds the project with the active configuration. |
+| Build the target of the file in front | `\rH` |  |  | Builds the CMake or Meson target that compiles the file you are in, and nothing else. |
 | Run the chosen task | `\rB` | `Cmd+Shift+B` | `Ctrl+Shift+B` | Runs the task chosen in the Build tab. |
 | Stop the build | `\rs` | `Cmd+.` | `Ctrl+.` | Stops the build or run under way. |
 | Stop a running task… | `\rq` |  |  | Lists the running tasks and stops one. |
@@ -1204,6 +1211,7 @@ are show.
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |
 | Save the rows shown as CSV… | `\nf` |  |  | Saves a table's rows as they are sorted and filtered, without its hidden columns. |
+| Group the table's rows by this column | `\nF` |  |  | Opens a table of each value, how many rows have it and the sums of the number columns. |
 | Open TensorBoard's logs… | `\nt` |  |  | Plots the training runs in a folder of TensorBoard logs. |
 
 ### `\d`: Debug
@@ -1411,7 +1419,7 @@ are show.
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
 | Flash the board | `\hf` | `Cmd+Ctrl+B` | `Alt+Shift+B` | Builds the firmware and writes it to the board, unless the board has it already. |
-| Add a library to the project… | `\h+` |  |  | Finds a library in the registry of the project's build system and adds it. |
+| Add a library to the project… | `\h+` |  |  | Finds a library in the registry of the project's build system, or among vcpkg's ports for a CMake project, and adds it. |
 | Flash anyway | `\hF` |  |  | Flashes the board even if it already holds the same firmware. |
 | Choose the probe… | `\hp` |  |  | Chooses which debug probe the board's commands use. |
 | Show the devices | `\h.` |  |  | Lists the probes, boards, cables and instruments plugged in. |
@@ -1642,6 +1650,9 @@ are show.
 | Show or hide the serial port's times | `\hit` |  |  | Shows or hides the time each line came from the serial port. |
 | Show the serial port's bytes as hex, or as text | `\hix` |  |  | Switches the serial tab between text and hex. |
 | Log the serial port to a file… | `\hil` |  |  | Writes what the serial port sends to a file, each line with its time. |
+| Log the serial port's raw bytes to a file… | `\hiB` |  |  | Writes the bytes the serial port sends to a file as they are, with no times, to replay or parse. |
+| Watch the serial port for a pattern… | `\hiw` |  |  | Colours the lines that match in the serial tab, and says each as it comes. |
+| Stop watching the serial port for a pattern | `\hiW` |  |  | Stops colouring and saying the lines that match a pattern. |
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
 | Send the lines to the serial port | `\his` |  |  | Sends the selected lines, or the cursor's line, to the serial or RTT tab, each ended as Return is sent. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |
@@ -1877,6 +1888,11 @@ are show.
 | Stop or start a language server… | `\xS` |  |  | Stops a language server that is running, or starts one that stopped. |
 | Show the files the language servers could not read | `\xf` |  |  | Lists the files a language server gave up on, and why. |
 | Show the toolchains and PATH | `\xT` |  |  | Lists the compilers and build tools that blit would run, and where each comes from. |
+| Copy the problem's message | `\xy` |  |  | Copies the place and the message of the problem picked, or of the one on the cursor's line. |
+| Show fewer kinds of problems | `\xV` |  |  | Shows errors and warnings in Problems, then errors alone, then every kind. |
+| Show only this file's problems, or every file's | `\xF` |  |  | Limits Problems and F8 to the file in front, or not. |
+| Hide the problem's rule | `\xH` |  |  | Leaves problems of the same rule out of Problems and F8. |
+| Show every problem again | `\xU` |  |  | Takes away every limit on what Problems shows. |
 | Merge the build's and the language servers' problems, or keep them apart | `\xb` |  |  | Lists the build's and the language servers' problems together, or by where they came from. |
 | Show the system log | `\xg` |  |  | Follows the system's log, here or on the file's machine. |
 | Read the file as a log | `\xL` |  |  | Shows a file as a log: coloured by level, with filters and times. |

@@ -232,7 +232,7 @@ void App::term_sync() {
                 shown = true;
                 if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
             }
-            if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
+            if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.matches.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
                 n.progress || n.steps || (n.ended && !d.term_closed) || (!n.title.empty() && n.title != d.title && d.title_own.empty()))
                 shown = true;
             // A program's notifications: the system's, while blit is behind
@@ -278,6 +278,10 @@ void App::term_sync() {
             }
             if (n.monitor) {  // (a serial monitor's, a board's stream's: named for its port and speed, what its reader has to say, and the crashes it found)
                 for (auto& [text, level] : n.notices) notify(text, level);
+                for (const std::string& line : n.matches) {  // (watched for: said as a terminal's own notifications are)
+                    if (!front_ && cfg_.term_notify && notify_missing().empty()) system_say(d.title, line, d.id);
+                    else notify_act(d.title + ": " + line, 1, "Show it", [this, id = d.id] { tab_go(id); });
+                }
                 if (std::string& own = d.title_own.empty() ? d.title : d.title_own; own != n.title) {
                     own = std::move(n.title);
                     builds().build_crashes(d.id, d.title, {});

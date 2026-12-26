@@ -1,4 +1,5 @@
 #include "bitfields.hpp"
+#include "codetext.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -143,24 +144,6 @@ bool svd_fields(const Svd& svd, const std::string& periph, const std::string& re
 
 namespace {
 
-// The text without its comments.
-std::string uncommented(std::string_view t) {
-    std::string out;
-    out.reserve(t.size());
-    for (size_t i = 0; i < t.size();) {
-        if (t.compare(i, 2, "//") == 0) {
-            while (i < t.size() && t[i] != '\n') ++i;
-        } else if (t.compare(i, 2, "/*") == 0) {
-            const size_t e = t.find("*/", i + 2);
-            i = e == std::string_view::npos ? t.size() : e + 2;
-            out += ' ';
-        } else {
-            out += t[i++];
-        }
-    }
-    return out;
-}
-
 constexpr u32 kWidest = 1u << 20;  // (a range past this is a mistake, or meant to overflow)
 
 // "[A:B]" at the start of s (spaces before it passed): its width; 0 if not plain numbers. s moved past it.
@@ -219,7 +202,7 @@ std::vector<std::string_view> words(std::string_view s) {
 }  // namespace
 
 std::vector<PackedStruct> packed_structs(std::string_view text) {
-    const std::string t = uncommented(text);
+    const std::string t = code_uncommented(text, code_style("systemverilog"));
     std::vector<PackedStruct> out;
     struct Known {
         u32 width;

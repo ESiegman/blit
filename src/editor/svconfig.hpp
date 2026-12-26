@@ -115,6 +115,12 @@ std::vector<std::string> sim_seed_args(std::string_view tool, std::string_view s
 // compile is "" for a configuration with a command of its own.
 std::string sim_compile_command(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir);
 std::string sim_run_command(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run);
+// The line a terminal runs for one run by itself: `compile` ("": it is
+// built), then the run, their output kept in sim_run_log too, and the
+// status they ended with the line's own (kept through the pipe). A run
+// with a folder of its own (run.job) starts with it empty.
+std::string sim_logged_run(const SimConfig& c, const std::string& compile, const std::string& flat, const std::string& dir, const SimRun& run);
+std::string sim_run_log(const std::string& dir);  // (`dir`/last.log)
 // (the same without the configuration's bin put ahead of the PATH)
 std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir);
 std::string sim_run_line(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run);

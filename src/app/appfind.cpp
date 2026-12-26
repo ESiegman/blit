@@ -387,12 +387,7 @@ std::string shown_path(const std::string& path) { return tree_address(path) ? tr
 // working directory is on one), "~" is the home folder there, once the
 // connection has said where that is.
 std::string in_full(std::string_view typed, const std::string& base) {
-    // ("ssh://" or "docker://" typed after the folder the box starts in begins again there.)
-    if (const size_t at = typed.rfind("ssh://"); at != std::string_view::npos) typed.remove_prefix(at);
-    for (const HopKind& k : hop_kinds())
-        if (const size_t at = typed.rfind(std::string(k.scheme) + "://"); at != std::string_view::npos) typed.remove_prefix(at);
-    for (const char* scheme : {"git://", "fw://"})  // (a commit's files, an image's)
-        if (const size_t at = typed.rfind(scheme); at != std::string_view::npos) typed.remove_prefix(at);
+    typed = remote_typed(typed);
     std::string host, there;
     auto home_there = [&](std::string_view rest) {  // rest: what follows "~"
         for (const std::shared_ptr<Remote>& r : Remote::all())
@@ -1378,6 +1373,7 @@ void App::Find::load_commands(App& a) {
             {"Copy the file's path", " copy full absolute path of active file"},
             {"Copy the file's path in the project", " copy relative path of active file"},
             {"Copy the file's path and line", " copy path:line number reference location"},
+            {"Duplicate the file", " copy file folder save a copy"},
             {"Rename the file\xE2\x80\xA6", " move file"},
             {"Revert to disk", " revert file reload discard changes"},
             {"Stop trusting this folder", " untrust restricted mode"},
@@ -3432,7 +3428,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // In the UI face but for what is typed, the lines found (paths and
         // code) and the preview: those in the code font.
         f.code_from.assign(rows, 0xFFFF);
-        for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(label_w + 2, 0xFFFE));
+        // (A label longer than half of it is cut: what is typed starts there.)
+        for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(std::min(label_w, std::max<u32>(cols / 2, 8)) + 2, 0xFFFE));
         for (u32 r = fields; r < rows - 1; ++r) {
             if (text || (under && r >= fields + f.list_rows)) f.code_from[r] = 0;
             else if (f.pv_beside) f.code_from[r] = static_cast<u16>(lc);

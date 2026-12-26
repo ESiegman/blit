@@ -366,6 +366,7 @@ std::string folder_in(const std::string& root, const std::string& cwd);
 // "" if it cannot be).
 std::vector<std::string> cmake_preset_names(const std::string& root);
 std::string cmake_preset_dir(const std::string& root, std::string_view preset);
+std::string cmake_build_preset_dir(const std::string& root, std::string_view preset);  // (a build preset's: its configure preset's)
 // A configure preset's toolchain file, through what it inherits (its
 // ${sourceDir} filled in, a relative one made whole); "" if it has none.
 std::string cmake_preset_toolchain(const std::string& root, std::string_view preset);
@@ -431,5 +432,9 @@ struct BuildCounts {
     u64 prob_gen = 1;  // the problems changed
     u32 errors = 0, warnings = 0;
 };
+
+// Whether the folder a shell is in is a uv project, as its test: a uv.lock,
+// or uv named in pyproject.toml (its build backend, or a [tool.uv] table).
+inline constexpr const char* kUvProjectSh = "{ [ -e uv.lock ] || grep -q -e uv_build -e '\\[tool\\.uv' pyproject.toml 2>/dev/null; }";
 
 }  // namespace blit

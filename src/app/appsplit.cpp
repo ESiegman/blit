@@ -217,6 +217,10 @@ void App::forget_doc(Doc* d) {
     debug().doc_closed(*d);        // (a paused program's value: the file written for it)
     embedded().doc_closed(d->id);  // (its CubeMX blocks)
     binary().forget(d->id);        // (the file its inspector read)
+    if (!d->made_file.empty()) {  // (the file made for it alone goes with it)
+        if (!is_remote(d->made_file)) fs_forget_made(d->made_file);
+        else (void)remote().errand([path = d->made_file](std::stop_token) -> std::function<void()> { return fs_forget_made(path), nullptr; });
+    }
     for (const std::unique_ptr<Pane>& p : panes_) p->places.erase(d->id);
 }
 
@@ -832,7 +836,7 @@ bool App::splits_mouse_up(const SDL_MouseButtonEvent& b) {
         panel_activate(path);
         return true;
     }
-    if (d.kind == kDragFile && d.moving && panel_drop(d.path, b.x, b.y)) {  // (let go over the tree: moved into a folder)
+    if (d.kind == kDragFile && d.moving && panel_drop(d.path, b.x, b.y)) {  // (let go over the tree: moved or copied into a folder)
         d.kind = kDragNone;
         d.moving = d.away = false;
         d.over = 0;

@@ -355,6 +355,8 @@ static void siliconcompiler(const std::string& samples, const std::string& root)
     put(job + "mac.pkg.json", begun);
     put(job + "floorplan.power_grid/0/outputs/mac.pkg.json", sofar);
     fs::last_write_time(job + "mac.pkg.json", fs::last_write_time(job + "job.log") - std::chrono::hours(1));
+    // (The next step starts once this one has said what it came to: its log is no older, also where the second changes between the two.)
+    fs::last_write_time(job + "floorplan.pin_placement/0/sc_floorplan.pin_placement_0.log", fs::last_write_time(job + "floorplan.power_grid/0/outputs/mac.pkg.json"));
     const FlowRun going = run("dense");
     check("still going", std::string(going.over ? "over" : "going") + ", " + flow_run_words(going), "going, at 9 floorplan.pin_placement");
     check("what is over so far", line(going, "8"), "OpenROAD floorplan.power_grid, done in 2.8 s: ");

@@ -8,7 +8,7 @@
 #include "windowshost.hpp"
 #include "cxxtext.hpp"
 #include "fsio.hpp"
-#include "hops.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -87,12 +87,9 @@ std::string tidy_path(std::string_view path) {
 BuildScan::BuildScan(std::string dir, std::function<bool(const std::string&)> exists, std::function<std::string(const std::string&)> by_name)
     : exists_(std::move(exists)), by_name_(std::move(by_name)) {
     made_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();  // (as buildprogress.cpp's now_s)
-    if (dir.starts_with("ssh://") || hop_scheme(dir)) {
-        const size_t slash = dir.find('/', dir.find("://") + 3);
-        prefix_ = dir.substr(0, slash);
-        dir = slash == std::string::npos ? "/" : dir.substr(slash);
-    }
-    base_ = tidy_path(dir);
+    std::string there;
+    prefix_ = remote_start(dir, &there);
+    base_ = tidy_path(there);
     windows_ = windows_folder(base_);
 }
 
@@ -208,6 +205,7 @@ void BuildScan::finish(bool ended) {
     matcher_end();
     tool_end();
     rust_panic_end();
+    go_end({}, false);
     hdlgen_end();
     test_end(ended);
     tested_.clear();
@@ -295,7 +293,7 @@ void BuildScan::line(std::string_view text) {
         }
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
-    if (hdlgen_line(text) || rust_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (hdlgen_line(text) || rust_line(text) || go_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
     if (tex_line(text)) return;
     compiler_line(text);
 }

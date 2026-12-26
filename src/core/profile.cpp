@@ -173,52 +173,94 @@ Profile narrow_profile(const Profile& p, double t0, double t1) {
     return q;
 }
 
-Profile invert_profile(const Profile& p) {
+namespace {
+
+// Another tree of a profile's: the same functions, threads and lines, its
+// nodes made again under a root for all threads and one for each.
+struct Regrown {
     Profile q;
-    q.program = p.program, q.args = p.args, q.backend = p.backend, q.host = p.host, q.when = p.when;
-    q.weight = p.weight, q.samples = p.samples, q.seconds = p.seconds, q.threads = p.threads;
-    q.unit = p.unit, q.kind = p.kind, q.funcs = p.funcs, q.lines = p.lines, q.output = p.output, q.note = p.note;
-    q.insns = p.insns, q.insn_base = p.insn_base, q.cpus = p.cpus;
-    if (p.nodes.empty()) return q;
-    q.nodes.push_back({p.nodes[0].func, 0, p.nodes[0].total, 0, {}});
-    std::vector<bool> is_root(p.nodes.size(), false);
-    std::vector<u32> root_of(p.nodes.size(), 0);  // (an original root -> its root here)
-    is_root[0] = true;
-    for (const ProfileThread& t : p.by_thread) {
-        is_root[t.root] = true;
-        root_of[t.root] = static_cast<u32>(q.nodes.size());
-        q.nodes.push_back({p.nodes[t.root].func, 0, p.nodes[t.root].total, 0, {}});
-        ProfileThread nt = t;
-        nt.root = root_of[t.root];
-        q.by_thread.push_back(nt);
+    std::vector<bool> is_root;  // (of the profile's nodes)
+    std::vector<u32> root_of;   // (an original root -> its root here)
+
+    explicit Regrown(const Profile& p) : is_root(p.nodes.size(), false), root_of(p.nodes.size(), 0) {
+        q.program = p.program, q.args = p.args, q.backend = p.backend, q.host = p.host, q.when = p.when;
+        q.weight = p.weight, q.samples = p.samples, q.seconds = p.seconds, q.threads = p.threads;
+        q.unit = p.unit, q.kind = p.kind, q.funcs = p.funcs, q.lines = p.lines, q.output = p.output, q.note = p.note;
+        q.insns = p.insns, q.insn_base = p.insn_base, q.cpus = p.cpus;
+        if (p.nodes.empty()) return;
+        q.nodes.push_back({p.nodes[0].func, 0, p.nodes[0].total, 0, {}});
+        is_root[0] = true;
+        for (const ProfileThread& t : p.by_thread) {
+            is_root[t.root] = true;
+            root_of[t.root] = static_cast<u32>(q.nodes.size());
+            q.nodes.push_back({p.nodes[t.root].func, 0, p.nodes[t.root].total, 0, {}});
+            ProfileThread nt = t;
+            nt.root = root_of[t.root];
+            q.by_thread.push_back(nt);
+        }
     }
-    std::unordered_map<u64, u32> ids;  // parent << 32 | func
-    auto child = [&](u32 parent, u32 func) {
+    u32 child(u32 parent, u32 func) {
         const u64 key = static_cast<u64>(parent) << 32 | func;
-        if (const auto it = ids.find(key); it != ids.end()) return it->second;
+        if (const auto it = ids_.find(key); it != ids_.end()) return it->second;
         const u32 id = static_cast<u32>(q.nodes.size());
         q.nodes.push_back({func, parent, 0, 0, {}});
         q.nodes[parent].kids.push_back(id);
-        ids.emplace(key, id);
+        ids_.emplace(key, id);
         return id;
-    };
+    }
+    Profile done() {  // (the kids in order)
+        for (ProfileNode& node : q.nodes)
+            std::ranges::sort(node.kids, [&](u32 a, u32 b) { return q.nodes[a].total != q.nodes[b].total ? q.nodes[a].total > q.nodes[b].total : q.funcs[q.nodes[a].func].name < q.funcs[q.nodes[b].func].name; });
+        return std::move(q);
+    }
+
+private:
+    std::unordered_map<u64, u32> ids_;  // parent << 32 | func
+};
+
+}  // namespace
+
+Profile invert_profile(const Profile& p) {
+    Regrown g(p);
     for (u32 n = 1; n < p.nodes.size(); ++n) {
-        if (is_root[n] || p.nodes[n].self == 0) continue;
+        if (g.is_root[n] || p.nodes[n].self == 0) continue;
         const u64 w = p.nodes[n].self;
         u32 r = n;  // (the root it is under)
-        while (!is_root[r]) r = p.nodes[r].parent;
-        u32 at = root_of[r];
+        while (!g.is_root[r]) r = p.nodes[r].parent;
+        u32 at = g.root_of[r];
         bool first = true;
-        for (u32 m = n; !is_root[m]; m = p.nodes[m].parent) {
-            at = child(at, p.nodes[m].func);
-            q.nodes[at].total += w;
-            if (first) q.nodes[at].self += w;  // (its own time: where it was spent)
+        for (u32 m = n; !g.is_root[m]; m = p.nodes[m].parent) {
+            at = g.child(at, p.nodes[m].func);
+            g.q.nodes[at].total += w;
+            if (first) g.q.nodes[at].self += w;  // (its own time: where it was spent)
             first = false;
         }
     }
-    for (ProfileNode& node : q.nodes)
-        std::ranges::sort(node.kids, [&](u32 a, u32 b) { return q.nodes[a].total != q.nodes[b].total ? q.nodes[a].total > q.nodes[b].total : q.funcs[q.nodes[a].func].name < q.funcs[q.nodes[b].func].name; });
-    return q;
+    return g.done();
+}
+
+Profile focus_profile(const Profile& p, u32 func) {
+    Regrown g(p);
+    for (ProfileNode& root : g.q.nodes) root.total = 0;
+    // Each node's place in the new tree (kNone: not under the function), its
+    // parent's found before it: a node comes after its parent.
+    constexpr u32 kNone = ~0u;
+    std::vector<u32> at(p.nodes.size(), kNone), root(p.nodes.size(), 0);
+    for (u32 n = 0; n < p.nodes.size(); ++n) {
+        const ProfileNode& node = p.nodes[n];
+        if (g.is_root[n]) {
+            root[n] = g.root_of[n];
+            continue;
+        }
+        root[n] = root[node.parent];
+        const u32 above = at[node.parent];
+        if (!node.total || (above == kNone && node.func != func)) continue;  // (none: left out of a stretch)
+        at[n] = g.child(above == kNone ? root[n] : above, node.func);
+        g.q.nodes[at[n]].total += node.total;
+        g.q.nodes[at[n]].self += node.self;
+        if (above == kNone) g.q.nodes[root[n]].total += node.total;
+    }
+    return g.done();
 }
 
 ProfileDiff diff_profiles(const Profile& before, const Profile& after, bool by_share) {
@@ -1225,11 +1267,20 @@ struct Run {
     }
 };
 
+// A command given a file as its stdin, by a shell that becomes it.
+std::vector<std::string> reading_from(const std::string& input, const std::vector<std::string>& argv) {
+    std::vector<std::string> out{"/bin/sh", "-c", "exec \"$@\" < \"$0\"", input};
+    out.insert(out.end(), argv.begin(), argv.end());
+    return out;
+}
+
 // (env: more of the environment, "NAME=value", put in the program's own:
 // here only, and not through a program, so that a Mac keeps DYLD_ ones.)
+// (input: the file it reads as its stdin, there; "": it reads nothing.)
 bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, Run* run, std::string* err,
-           const std::vector<std::string>& env = {}) {
+           const std::vector<std::string>& env = {}, const std::string& input = {}) {
     run->remote = remote;
+    if (remote && !input.empty()) return start(remote, reading_from(input, argv), cwd, run, err, env);
     if (remote) {
         RemoteProc p;
         p.keep = p.work = true;  // (a long run outlives a dropped connection, and counts as working)
@@ -1250,6 +1301,7 @@ bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>
     spec.argv = argv;
     spec.cwd = cwd;
     spec.env = env.empty() ? nullptr : &vars;
+    if (!input.empty()) spec.in = Stdio::kFile, spec.in_file = input;
     spec.err = Stdio::kPipe;
     spec.group = true;
     Process p;
@@ -1779,6 +1831,7 @@ struct ProfileJob::Impl {
     std::string status = "Starting", error;
     std::shared_ptr<Profile> result, held;
     std::string database;  // (GPU counters: the analysis database)
+    std::string input;  // (the file the program reads as its stdin, on its machine: work() sets it)
     std::string trace, report;  // (a Python program's: VizTracer's trace; what the helper wrote)
     std::function<void()> notify;
     std::string (*check)(const std::string&) = nullptr;  // (ProfileRequest::check)
@@ -1816,11 +1869,11 @@ struct ProfileJob::Impl {
     // exit status: none if it could not be started (*err says why). While it
     // is recording, Stop ends it as Ctrl-C would, and it then keeps what it
     // has; while what was recorded is read, its reader ending kills it. The
-    // end of what it prints is kept.
+    // end of what it prints is kept. (reads: the file that is its stdin.)
     std::optional<int> run_tool(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, State st, const std::string& what, std::string* out, std::string* err,
-                                const std::vector<std::string>& env = {}) {
+                                const std::vector<std::string>& env = {}, const std::string& reads = {}) {
         Run r;
-        if (!start(remote, argv, cwd, &r, err, env)) return std::nullopt;
+        if (!start(remote, argv, cwd, &r, err, env, reads)) return std::nullopt;
         {
             std::lock_guard lock(mu);
             run = r;
@@ -1857,7 +1910,7 @@ struct ProfileJob::Impl {
         std::vector<std::string> argv{there};
         argv.insert(argv.end(), req.args.begin(), req.args.end());
         std::string output, rec_err;
-        if (!run_tool(nullptr, argv, cwd, kRecording, "Recording allocations", &output, &rec_err, env)) {
+        if (!run_tool(nullptr, argv, cwd, kRecording, "Recording allocations", &output, &rec_err, env, input)) {
             clean();
             return fail(rec_err);
         }
@@ -1978,7 +2031,7 @@ struct ProfileJob::Impl {
         else argv.push_back(there);
         argv.insert(argv.end(), req.args.begin(), req.args.end());
         std::string output, rec_err;
-        const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, std::string(memory ? "Recording its memory" : "Recording") + where, &output, &rec_err);
+        const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, std::string(memory ? "Recording its memory" : "Recording") + where, &output, &rec_err, {}, input);
         if (!ran) {
             clean();
             return fail(rec_err);
@@ -2199,6 +2252,11 @@ struct ProfileJob::Impl {
         }
         program.push_back(there);
         program.insert(program.end(), req.args.begin(), req.args.end());
+        if (!input.empty()) {  // (given to the program itself: rocprof-compute runs it once for each pass)
+            const std::vector<std::string> reads = reading_from(input, {program.begin() + 1, program.end()});
+            program.assign(1, "--");
+            program.insert(program.end(), reads.begin(), reads.end());
+        }
 
         // (Through a shell that has ROCm's own folder after the PATH, where
         // ROCm puts its tools, which a PATH may not have. rocprof-compute's:
@@ -2387,6 +2445,17 @@ struct ProfileJob::Impl {
             system = "Linux";
 #endif
         }
+        input = req.pid || !req.matlab.empty() ? std::string() : req.input;
+        if (!input.empty()) {
+            std::string on, file = input;
+            const bool far = split_remote(input, &on, &file);
+            if (far != (remote != nullptr) || (far && on != host)) return fail("The input file has to be on the program's own machine: " + input);
+            input = file;
+            Run look;
+            std::string out, err;
+            if (!start(remote, {"/bin/sh", "-c", "[ -f \"$1\" ] && [ -r \"$1\" ]", "sh", input}, "", &look, &err)) return fail(err);
+            if (finish(look, &out, &err, std::string::npos, quit.token()) != 0) return fail("cannot read the input file " + input + (host.empty() ? std::string() : " on " + host));
+        }
         if (cwd.empty()) {
             const size_t slash = there.find_last_of('/');
             cwd = slash == std::string::npos || slash == 0 ? "/" : there.substr(0, slash);
@@ -2398,6 +2467,7 @@ struct ProfileJob::Impl {
         auto p = std::make_shared<Profile>();
         p->program = there;
         for (const std::string& a : req.args) p->args += (p->args.empty() ? "" : " ") + a;
+        if (!input.empty()) p->args += (p->args.empty() ? "< " : " < ") + input.substr(input.find_last_of('/') + 1);
         p->backend = req.gpu() ? std::string(req.kind == ProfileRequest::kGpuCounters ? "rocprof-compute" : "rocprofv3") : tool;
         p->host = host;
         {
@@ -2493,6 +2563,7 @@ struct ProfileJob::Impl {
             argv.insert(argv.end(), {"--no-prompt", "--output", dir + "/profile.trace"});
             if (!req.pid) {
                 argv.insert(argv.end(), {"--target-stdout", "-"});
+                if (!input.empty()) argv.insert(argv.end(), {"--target-stdin", "-"});  // (xctrace's own: the file)
                 for (const std::string& e : req.env) argv.insert(argv.end(), {"--env", e});
                 argv.push_back("--launch");
             }
@@ -2526,8 +2597,9 @@ struct ProfileJob::Impl {
         for (int attempt = 0; attempt < 3; ++attempt) {
             output.clear();
             rec_err.clear();
-            const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording" + where, &output, &rec_err);
-            if (!ran) {
+            const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording" + where, &output, &rec_err, {}, input);
+            const bool none = ran && *ran == 127 && remote && !input.empty() && rec_err.find(tool + ": ") != std::string::npos;  // (the shell that gives it its input says so)
+            if (!ran || none) {
                 clean();
                 return fail(rec_err.find("No such file") != std::string::npos || rec_err.find("not found") != std::string::npos
                                 ? tool + " is not installed" + where

@@ -250,6 +250,16 @@ bool plain(const TermCell& c) { return c.cp == ' ' && c.fg == kTermDefault && c.
 
 }  // namespace
 
+void Term::mark_line(u64 line, u32 mark) {
+    if (alt_ || line < lines_gone_) return;
+    const u64 at = line - lines_gone_;
+    if (at >= history_.size() + rows_) return;
+    std::vector<TermCell>& row = at < history_.size() ? history_[at] : cells_[at - history_.size()];
+    size_t n = row.size();
+    while (n > 0 && plain(row[n - 1])) --n;  // (its text alone: what is blank after it stays so, for a new width)
+    for (size_t c = 0; c < n; ++c) row[c].attr = static_cast<u16>((row[c].attr & ~TermCell::kMark) | std::min(mark, 6u) << TermCell::kMarkShift);
+}
+
 // The main screen's lines and the history's, wrapped again at a new width
 // (and laid out on `rows` rows): rows that a line went on across (kWrapped)
 // are one line again, cut into rows of the new width, a wide character

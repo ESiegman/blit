@@ -679,6 +679,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
                 items.push_back({"Copy the path", command_keys("Copy the file's path"), [this, file] { copy_path(file, false); }});
                 items.push_back({"Copy the path in the project", command_keys("Copy the file's path in the project"), [this, file] { copy_path(file, true); }});
                 items.push_back({"Rename\xE2\x80\xA6", command_keys("Rename the file\xE2\x80\xA6"), [this] { file_rename(); }});
+                items.push_back({"Duplicate", command_keys("Duplicate the file"), [this] { file_duplicate(); }});
             }
             if (pane_->docs[i]->term) {
                 items.push_back({});
@@ -1464,6 +1465,7 @@ BLIT_COMMANDS(Tabs, 600) {
         const Editor& ed = pane_->doc->ed;
         copy_path(file_front(), true, ed.path.empty() ? 0 : ed.buf.line_of(ed.cursor()) + 1);  // (a page of a file's has no lines of it)
     });
+    cmds.own("Duplicate the file", {}, [this] { file_duplicate(); });
     cmds.own("Rename the file\xE2\x80\xA6", {}, [this] { file_rename(); });
 }
 

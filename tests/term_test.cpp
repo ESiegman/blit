@@ -48,6 +48,38 @@ static void again() {
     check("nor since a reset", row("a\x1b" "c\x1b[5bx"), "x");
 }
 
+// Lines lit (mark_line): their text alone, by their number, kept as they
+// scroll up and as they wrap to another width.
+static void marked() {
+    Term t(10, 3);
+    const auto lit = [&] {
+        std::string out;
+        for (u32 r = 0; r < t.rows(); ++r, out += '|')
+            for (u32 c = 0; c < t.cols(); ++c)
+                if (t.at(r, c).cp != ' ') out += static_cast<char>('0' + t.at(r, c).mark());
+        return out;
+    };
+    t.feed("one\r\n\x1b[1mtwo\x1b[0m\r\nthree");
+    t.mark_line(1, 3);
+    check("its text", lit(), "000|333|00000|");
+    check("and nothing after it", t.at(1, 5).mark(), 0);
+    check("what it was drawn with stays", t.at(1, 0).attr & TermCell::kBold, TermCell::kBold);
+    t.feed("\r\nfour");
+    check("scrolled up a line", lit(), "333|00000|0000|");
+    t.mark_line(0, 2);
+    t.mark_line(99, 2);
+    t.resize(4, 4);
+    const auto all = [&] {  // (the scrollback and the screen: a digit for each row's first cell)
+        std::string out;
+        for (size_t i = 0; i < t.history(); ++i) out += static_cast<char>('0' + t.history_line(i)[0].mark());
+        for (u32 r = 0; r < t.rows(); ++r) out += static_cast<char>('0' + t.at(r, 0).mark());
+        return out;
+    };
+    check("wrapped anew, the scrollback's too", all().substr(0, 5), "23000");
+    t.mark_line(1, 0);
+    check("lit no more", all().substr(0, 5), "20000");
+}
+
 static void colours() {
     Term t(24, 4);
     t.feed("\x1b[58;2;1;4;7mA\x1b[0m\x1b[58;5;9mB\x1b[0;58:2::1:4:7mC\x1b[0;58;5;1;31mD");
@@ -125,6 +157,7 @@ int main() {
     tabs();
     again();
     colours();
+    marked();
     pictures();
     prompts();
     links();

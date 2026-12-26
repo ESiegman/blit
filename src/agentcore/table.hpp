@@ -31,6 +31,15 @@ struct TableColumn {
 struct TableFilter;
 struct TableStats;
 
+// What rows are sorted by: the first column, then the next among the rows
+// the ones before it leave equal. None: the source's own order.
+struct TableSortKey {
+    u32 col = 0;
+    bool asc = true;
+    bool operator==(const TableSortKey&) const = default;
+};
+using TableSort = std::vector<TableSortKey>;
+
 // Where a table's rows come from.
 class TableSource {
 public:
@@ -51,13 +60,19 @@ public:
     virtual bool orders_itself() const { return false; }
     virtual bool here(u64 /*r*/) const { return true; }
     virtual bool row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& /*stop*/) const { return row(r, out), true; }
-    virtual bool reorder(const std::vector<TableFilter>&, i64 /*col*/, bool /*asc*/, i64 /*keep*/, i64* /*kept*/, std::string* why, const std::stop_token& /*stop*/) {
+    virtual bool reorder(const std::vector<TableFilter>&, const TableSort&, i64 /*keep*/, i64* /*kept*/, std::string* why, const std::stop_token& /*stop*/) {
         return *why = "not here", false;
     }
     virtual u64 number(u64 r) const { return r; }
     virtual u64 total() const { return rows(); }
     virtual i64 find_there(u64 /*from*/, std::string_view /*needle*/, i64 /*col*/, bool /*forward*/, const std::stop_token& /*stop*/) const { return -1; }
     virtual TableStats stats_there(u32 col, const std::stop_token& stop) const;
+    // Its rows as they are shown there, grouped as table_group's, as CSV
+    // (table_groups_csv). False, and why, if they cannot be.
+    virtual bool group_there(const std::vector<u32>& /*by*/, const std::vector<u32>& /*sum*/, std::string* /*csv*/, std::string* why, const std::stop_token& /*stop*/) const {
+        return *why = "not here", false;
+    }
+    virtual bool sorts_by_several() const { return true; }  // (an agent from before it cannot)
     virtual bool fetching() const { return false; }  // rows asked for that have not come yet (the tests wait for them)
     virtual std::string lost() const { return {}; }   // why its rows cannot be read any more ("": they can)
     // A row that opens into a table of its own (a MAT-file's variable, a
@@ -146,8 +161,8 @@ struct TableStats {
 
 // The source's rows that pass every filter, in order.
 std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop);
-// `rows` sorted by column `col` (numbers as numbers, empty cells last), stably.
-void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, std::stop_token stop);
+// `rows` sorted by `keys` (numbers as numbers, empty cells last), stably.
+void table_sort(const TableSource& src, std::vector<u32>& rows, const TableSort& keys, std::stop_token stop);
 // The next row (in `rows`' order, or the source's when it is empty) after
 // `from` (before it, going back) with a cell holding `needle` (any column,
 // or column col), wrapping round; -1 for none. Smart case: a capital in it
@@ -155,6 +170,27 @@ void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool as
 i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop);
 // Column col's figures over `rows` (every row, with `all`).
 TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, bool all, u32 col, std::stop_token stop);
+
+// Rows counted by what they hold: a group for each set of values found in
+// some columns, with how many rows have it and the sum of each of some
+// others over them (whole numbers to the last digit while they fit 64 bits).
+struct TableGroups {
+    std::vector<std::string> by, sums;  // the columns' names
+    struct Group {
+        std::vector<std::string> values;  // (as the cells have them, spaces round them left off; an empty cell's "")
+        u64 rows = 0;
+        std::vector<std::string> sums;  // ("": no number among them)
+    };
+    std::vector<Group> groups;
+};
+constexpr size_t kTableGroupsMost = 250'000;
+std::string table_groups_too_many();  // (why not: more values than that)
+// `rows` (every row, with `all`) grouped by the columns `by`, the columns `sum`
+// added up. False: stopped, or *why.
+bool table_group(const TableSource& src, const std::vector<u32>& rows, bool all, const std::vector<u32>& by, const std::vector<u32>& sum, TableGroups* out, std::string* why, std::stop_token stop);
+// Them as a CSV: the values, "rows", and "sum of X" for each summed; most
+// rows first, then in the values' order (numbers as numbers, empty last).
+std::string table_groups_csv(TableGroups g);
 
 // As kTable sends a column's figures (protocol.hpp), and back.
 std::string table_stats_encode(const TableStats& s);

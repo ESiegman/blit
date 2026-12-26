@@ -1,4 +1,5 @@
 #include "archmodel.hpp"
+#include "codetext.hpp"
 #include "archcycles.hpp"
 #include "strutil.hpp"
 
@@ -153,69 +154,8 @@ std::string normal(const std::string& p) {
     return out;
 }
 
-// The text with comments blanked (C's and SystemVerilog's // and /* */, Python's and MATLAB's # and %),
-// and what is inside C++'s raw strings and Python's long ones (code written there is not the file's).
-std::string uncommented(std::string_view s, Lang l) {
-    std::string out(s);
-    auto blank = [&](size_t from, size_t to) {
-        for (size_t k = from; k < to && k < out.size(); ++k)
-            if (out[k] != '\n') out[k] = ' ';
-    };
-    for (size_t i = 0; i < out.size(); ++i) {
-        const char c = out[i];
-        if (l == kC && c == '"' && i > 0 && out[i - 1] == 'R' && (i < 2 || !word_char(out[i - 2]) || out[i - 2] == 'L' || out[i - 2] == 'u' || out[i - 2] == 'U' || out[i - 2] == '8')) {
-            const size_t open = out.find('(', i);
-            if (open != std::string::npos && open - i <= 17) {
-                const std::string end = ")" + out.substr(i + 1, open - i - 1) + "\"";
-                const size_t close = std::min(out.find(end, open), out.size());
-                blank(open + 1, close);
-                i = std::min(close + end.size(), out.size()) - 1;
-                continue;
-            }
-        }
-        if (l == kPy && (c == '"' || c == '\'')) {
-            const std::string three(3, c);
-            if (out.compare(i, 3, three) == 0) {
-                const size_t close = std::min(out.find(three, i + 3), out.size());
-                blank(i + 3, close);
-                i = std::min(close + 3, out.size()) - 1;
-                continue;
-            }
-        }
-        if (l == kC && c == '\'' && i + 2 < out.size() && (i == 0 || !word_char(out[i - 1]) || out[i - 1] == 'L' || out[i - 1] == 'u' || out[i - 1] == 'U')) {  // ('"', '\\'': not a digit's separator)
-            const size_t close = out.find('\'', i + (out[i + 1] == '\\' ? 3 : 2));
-            if (close != std::string::npos && close - i < 12) i = close;
-            continue;
-        }
-        if (l == kM && (c == '"' || c == '\'')) {
-            // MATLAB's "..." and '...' (a quote in one is written twice): a %
-            // there is text. After a value, a ' transposes it.
-            const char before = i > 0 ? out[i - 1] : '\n';
-            if (c == '\'' && (word_char(before) || before == ')' || before == ']' || before == '}' || before == '.' || before == '\'' || before == '"')) continue;
-            for (++i; i < out.size() && out[i] != '\n'; ++i)
-                if (out[i] == c) {
-                    if (i + 1 >= out.size() || out[i + 1] != c) break;
-                    ++i;
-                }
-            continue;
-        }
-        if (c == '"' || (c == '\'' && l == kPy)) {  // (a string: kept, it may be an #include's)
-            for (++i; i < out.size() && out[i] != c && out[i] != '\n'; ++i)
-                if (out[i] == '\\') ++i;
-            continue;
-        }
-        if ((l == kC || l == kHdl) && out.compare(i, 2, "//") == 0) {
-            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
-        } else if ((l == kC || l == kHdl) && out.compare(i, 2, "/*") == 0) {
-            for (; i < out.size() && out.compare(i, 2, "*/") != 0; ++i)
-                if (out[i] != '\n') out[i] = ' ';
-            if (i + 1 < out.size()) out[i] = out[i + 1] = ' ', ++i;
-        } else if ((l == kPy && c == '#') || (l == kM && c == '%')) {
-            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
-        }
-    }
-    return out;
-}
+// The language's row in codetext.hpp's table (one with no comments for the others).
+const CodeStyle& style_of(Lang l) { return code_style(l == kC ? "cpp" : l == kPy ? "python" : l == kM ? "matlab" : l == kHdl ? "systemverilog" : ""); }
 
 // C's and POSIX's headers with an ending: <time.h> is never the project's own time.h.
 bool c_header(const std::string& name) {
@@ -386,7 +326,7 @@ bool arch_source(std::string_view path) {
     return l != kNone && l != kOther;
 }
 
-std::string arch_uncommented(const std::string& path, std::string_view text) { return uncommented(text, lang_of(path)); }
+std::string arch_uncommented(const std::string& path, std::string_view text) { return code_uncommented(text, style_of(lang_of(path))); }
 
 static std::vector<ArchFile> read_files(const std::string& root, size_t most, const std::function<bool(const std::string&)>& skip, const std::function<bool(std::string_view)>& wanted,
                                         const std::stop_token& stop) {
@@ -435,7 +375,7 @@ ArchFacts arch_facts(const std::string& path, const std::string& text) {
         const CxxUnit u = cxx_module_unit(text);
         f.unit = u.module, f.exported = u.exported;
     } else if (l == kHdl) {
-        const std::string t = uncommented(text, kHdl);
+        const std::string t = code_uncommented(text, style_of(kHdl));
         for (size_t at = t.find("module"); at != std::string::npos; at = t.find("module", at + 6)) {
             if ((at > 0 && word_char(t[at - 1])) || (at + 6 < t.size() && word_char(t[at + 6]))) continue;
             size_t i = at + 6;
@@ -593,7 +533,7 @@ std::string ArchResolver::other(const std::string& from, const std::string& said
 std::vector<ArchDep> ArchResolver::deps(const std::string& path, const std::string& text) const {
     std::vector<ArchDep> out;
     const Lang l = lang_of(path);
-    const std::string t = l == kOther ? text : uncommented(text, l);
+    const std::string t = l == kOther ? text : code_uncommented(text, style_of(l));
     std::set<std::string> seen;
     auto add = [&](const std::string& to, size_t off) {
         if (to.empty() || to == path || !seen.insert(to).second) return;

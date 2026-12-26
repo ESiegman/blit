@@ -1355,6 +1355,14 @@ def test_a_task_that_ends_there(t):
         # (git there asked again too: its answer waited for, the file's changed line
         # and the two files the task changed counted.)
         check(t, 'and the open file changed here: kept, and said', run(there, "remotewait;panel;frame;gitwait;open:%s/notes.txt;remotewait;frame;text:X;buildrun;buildwait;ranwait;remotewait;gitwait;frame;lsptext;statusdump" % rr, rr, init=there.git), 'blit: notes.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; Xone /  ;; box main ~1 2 files changed notes.txt ● | Ln 1, Col 2 Spaces: 4 LF Plain text')
+        # The run there kept here, in this machine's own state, with the commit
+        # checked out there; listed by a blit started later, run again, compared.
+        os.remove(ran + "/made.txt")
+        got = lines_of(there, "remotewait;panel;frame;gitwait;command:Show the recent runs;runswait;frame;runsdump;key:shift+R;buildwait;runswait;frame;runsdump;command:What changed since the last commit;runswait;lsptext", rr, init=there.git)
+        t.check("runs there: listed, and one run again", ([l.count(" ok") for l in got if l.startswith("runs: build ")][-1:], os.path.exists(ran + "/made.txt")), ([3], True))
+        t.check("what changed there: its commit", "`%s`" % subprocess.run(["git", "rev-parse", "HEAD"], cwd=ran, stdout=subprocess.PIPE, text=True).stdout[:10] in got[-1], True)
+        t.check("nothing kept there", os.path.exists(ran + "/.blit"), False)
+        subprocess.run(["git", "checkout", "-q", "notes.txt"], cwd=ran, check=True)
         check(t, 'two that end together: looked at once', run(there, "remotewait;panel;frame;buildrun;buildwait;buildrun;buildwait;ranwait;ranwait", rr), 'ranwait: nothing ended there')
         t.write("ranhere/Makefile", read(ran + "/Makefile"))
         t.write("ranhere/notes.txt", "one\n")

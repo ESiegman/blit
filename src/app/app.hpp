@@ -484,6 +484,8 @@ class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
 struct FrameRow;     // a serial port's decoded frame (embcheck.hpp)
+struct ProblemFile;   // (lsp.hpp)
+struct ProblemFilter; // (problemfilter.hpp)
 class Lsp;           // the language servers' client (lsp.hpp)
 enum class LspPlaceKind : u8;
 struct LspWorkspaceEdit;
@@ -1331,9 +1333,15 @@ private:
     std::string project_sig_root_, project_sig_, project_db_;
     bool project_heard_ = false;
     int watch_wait_ms() const;
+    bool panel_owns_key(const SDL_KeyboardEvent& k) const;  // a key that is a command's elsewhere, and the side panel's own while it has the keyboard
     bool panel_drop(const std::string& path, float x, float y);
     void panel_move(const std::vector<std::string>& moving, const std::string& dest, const std::string& into_name);
     void panel_rename(const std::string& at, const std::string& typed, const std::string& to);
+    void panel_move_far(std::vector<std::pair<std::string, std::string>> moves, const std::string& what);  // (to another disk: copied on a thread, then deleted where they were)
+    void panel_copy(const std::vector<std::string>& from, const std::string& dest, bool open = false);  // files and folders copied into a folder, under free names; `open`: the copy, in a tab
+    void panel_duplicate(const std::string& path);  // (and the others chosen with it)
+    void file_duplicate();  // "Duplicate the file": what is chosen in the tree while it has the keyboard, else the file in front
+    int panel_copies_ = 0;  // copies and moves of the tree's under way on threads
     std::string tree_dump();
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
@@ -1580,7 +1588,7 @@ private:
     std::string pipe_mark_, pipe_mark_from_;  // the selection marked to compare, and whose it was
     std::string pipe_struct_last_;
     void hex_unlay();  // the struct no longer drawn over the bytes
-    // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
+    // "Add a library to the project…" for PlatformIO, Arduino, ESP-IDF and CMake with vcpkg (appfwlibs.cpp).
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).
@@ -1889,6 +1897,7 @@ private:
     void start_sync();  // what the start screen shows has been found (Wake::kStart)
     void project_libraries(const std::string& typed = {});
     void recent_add(const std::string& path, bool dir);
+    void recent_drop(size_t item);  // an item of the start page taken off its list
 
     // Sessions (appsession.cpp): what was open in each project folder (the
     // tabs and splits, each file's cursor and view, the side panel, the
@@ -2014,6 +2023,17 @@ private:
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
     // generator expressions and targets; a compiler cache's hits;
     // undefined references; two compilers' assembly.
+    const std::vector<ProblemFile>& problem_files();  // the language servers' problems the Problems tab shows: all, or what its filter leaves
+    bool problem_built_shown(size_t i) const;         // (and of the build's, problem i; after problem_files)
+    void problems_filter(const ProblemFilter& f);     // (and says what is hidden now)
+    void problems_filter_severity(u8 most);
+    void problem_hide_rule();  // the rule of the one picked, or on the cursor's line
+    void problem_copy();       // its place and message (a note's, where one is picked)
+    void problem_menu(int x, int y);
+    i64 problem_at_hand();     // the one picked while the tab has the keyboard, else the one on the cursor's line, else the one picked (-1: none shown)
+    std::string problem_rule(size_t i);
+    std::string problems_kept() const;  // the filter as a folder's session has it
+    void problems_keep(const std::string& kept);
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,

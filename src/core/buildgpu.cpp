@@ -89,7 +89,8 @@ bool BuildScan::gpu_line(std::string_view text) {
         gpu_end();
         if (const size_t sum = t.find("ERROR SUMMARY: "); sum == 0) {
             const std::string_view n = t.substr(15);
-            if (summary_.empty()) summary_ = std::string(n.substr(0, n.find(' '))) + " GPU " + std::string(n.substr(std::min(n.find(' ') + 1, n.size())));
+            outcome_.gpu = std::string(n.substr(0, n.find(' '))) + " GPU " + std::string(n.substr(std::min(n.find(' ') + 1, n.size())));
+            outcome_changed();
             return true;
         }
         if (t.find("SUMMARY: ") != std::string_view::npos || t.starts_with("Target application returned")) return true;

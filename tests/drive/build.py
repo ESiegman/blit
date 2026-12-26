@@ -398,6 +398,10 @@ def test_problems_a_build_reports(t):
     setup(t)
     f = fb(t)
     t.check("a build's problems: a file's together, in the order the files came", run(t, f, "buildrun:make errors;buildwait;problemsdump"), "button: ▶ make errors · 4 errors | make errors 7 · failed (exit 2) | file src/a.c | >E 3:9 'x' undeclared | E 7:9 second | file src/b.h | W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
+    shown = lambda script: rows(run(t, f, "buildrun:make errors;buildwait;" + script + ";problemsdump"))
+    t.check("errors only: the warnings hidden, and said", run(t, f, "buildrun:make errors;buildwait;command:Show fewer kinds of problems;command:Show fewer kinds of problems;problemsdump"), "button: ▶ make errors · 4 errors | make errors 4 · failed (exit 2) | filter: errors only, hides 3 | file src/a.c | >E 3:9 'x' undeclared | E 7:9 second | file lib/c.c | E 4:3 bad | file tool.py | E 2 ValueError: boom")
+    t.check("F8 passes over what is hidden", shown("command:Show fewer kinds of problems;command:Show fewer kinds of problems;key:F8;key:F8;key:F8"), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file lib/c.c | >E 4:3 bad | file tool.py | E 2 ValueError: boom")
+    t.check("a compiler's option hidden from the menu: the next one picked", shown("key:F8;key:F8;key:F8;key:cmd+shift+m;key:shift+F10;frame;contextpick:Hide -Wunused;frame").count("-Wunused"), 0)
     t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 Spaces: 4 LF Plain text')
     t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Spaces: 4 LF C')
     t.check('and the Problems tab picks it', rows(run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;problemsdump")), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file src/b.h | >W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
@@ -651,6 +655,85 @@ def test_cmake_build_type_and_target(t):
     subprocess.run([cmake, "--preset", "dev"], cwd=tp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     got = run(t, tp, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Up;key:Return;buildwait;key:Down;key:Return;frame;buildrun:Build (dev);buildwait;builddump")
     t.check("a preset's build: the target chosen, and built so", "%s %s" % (got, ls(tp + "/build/dev", ("app", "tool"))), 'CMake: Configure (dev) >Build (dev) (last: 0) app ')
+
+
+MESON_TARGETS = """[
+{"name": "util", "type": "static library", "defined_in": "@/meson.build", "filename": ["@/build/libutil.a"], "extra_files": [], "target_sources": [{"language": "c", "sources": ["@/util.c"], "generated_sources": []}]},
+{"name": "app", "type": "executable", "defined_in": "@/meson.build", "filename": ["@/build/app"], "extra_files": [], "target_sources": [{"language": "c", "sources": ["@/app.c", "@/both.c"], "generated_sources": []}]},
+{"name": "tool", "type": "executable", "defined_in": "@/meson.build", "filename": ["@/build/tool"], "extra_files": [], "target_sources": [{"language": "c", "sources": ["@/tool.c", "@/both.c"], "generated_sources": []}]}]"""
+
+
+def meson_folder(t):
+    """A folder Meson 1.13 set up (what it wrote of its targets), and a stand-in for it that says what it was asked."""
+    setup(t)
+    m = t.path("mes")
+    t.write("mes/meson.build", "project('two', 'c')\nutil = static_library('util', 'util.c')\nexecutable('app', 'app.c', 'both.c', link_with: util)\nexecutable('tool', 'tool.c', 'both.c')\n")
+    for f in ("util.h", "util.c", "both.c", "lone.c"):
+        t.write("mes/" + f, "int %s;\n" % f[0])
+    for f in ("app.c", "tool.c"):
+        t.write("mes/" + f, "int main(void) { return 0; }\n")
+    t.write("mes/build/meson-private/x", "")
+    t.write("mes/build/meson-info/intro-targets.json", MESON_TARGETS.replace("@", m))
+    t.write("mesbin/meson", '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' % t.path("meson.txt"), 0o755)
+    t.env["PATH"] = t.path("mesbin") + os.pathsep + t.env["PATH"]
+    return m
+
+
+def asked(t):
+    """What the stand-in was asked, and forgotten."""
+    p = t.path("meson.txt")
+    got = " / ".join(read(p).splitlines()) if os.path.exists(p) else ""
+    if os.path.exists(p):
+        os.remove(p)
+    return got
+
+
+def test_meson_build_type_and_target(t):
+    # Meson's build type and target, as CMake's are: a list each in the
+    # Build tab, kept for the project, put into its tasks' commands.
+    m = meson_folder(t)
+    types = "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;finddump"
+    got = run(t, m, types)
+    t.check("its types", got, "pick [] 6 : >The project's own  (chosen) debug debugoptimized release minsize plain")
+    got = run(t, m, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait;finddump")
+    t.check("its targets, from what it wrote when it was set up", got, "pick [] 4 : >all util app tool")
+    run(t, m, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;key:Down;key:Down;key:Down;key:Return;frame;key:Down;key:Return;buildwait;key:Down;key:Down;key:Return;frame")
+    asked(t)
+    run(t, m, "buildrun:Build;buildwait")
+    t.check("kept, and built so", asked(t), "configure build --buildtype=release / compile -C build app")
+    run(t, m, "buildrun:Clean;buildwait")
+    t.check("a clean: of it all", asked(t), "compile -C build --clean")
+
+
+def test_the_target_of_the_file_in_front(t):
+    m = meson_folder(t)
+    this = "command:Build the target of the file in front;buildwait;frame"
+
+    def built(f, then=""):
+        out = t.once("workdir:%s;buildsettle;frame;%s%s" % (m, this, then), m + "/" + f, size="1000x700")
+        return " ".join([asked(t)] + [l for l in out if l.startswith(("blit: No ", "pick "))])
+
+    t.check("Meson: a source's", built("util.c"), "compile -C build util")
+    t.check("a header's: that of the source of its name", built("util.h"), "compile -C build util")
+    t.check("a source of two: which", built("both.c", ";finddump;key:Down;key:Return;frame;buildwait"), "compile -C build tool pick [] 2 : >app  (executable) tool  (executable)")
+    t.check("a source of none", built("lone.c"), " blit: No target builds lone.c, nor a source of its name")
+    t.check("the Target row is as it was", (run(t, m, "buildrun:Build;buildwait"), asked(t))[1], "compile -C build")
+
+    cmake = t.tool("cmake")
+    c = t.path("own")
+    t.write("own/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(two C)\nadd_library(core STATIC src/core.c include/named.h)\nadd_executable(app app.c)\nadd_executable(tool tool.c)\n")
+    for f in ("src/core.c", "include/named.h"):
+        t.write("own/" + f, "int c;\n")
+    for f in ("app.c", "tool.c"):
+        t.write("own/" + f, "int main(void) { return 0; }\n")
+    target = "workdir:%s;buildsettle;frame;%s;builddump" % (c, this)
+    out = t.once(target, c + "/app.c", size="1000x700")
+    t.check("CMake, not configured: said", "blit: Configure the project first: its targets are the build folder's" in out, True)
+    subprocess.run([cmake, "-S", ".", "-B", "build"], cwd=c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t.once(target, c + "/app.c", size="1000x700")
+    t.check("CMake (asked what it has, which configures it again): a source's, and nothing else", ls(c + "/build", ("app", "tool", "libcore.a")), "app ")
+    t.once(target, c + "/include/named.h", size="1000x700")
+    t.check("a header its target names", ls(c + "/build", ("app", "tool", "libcore.a")), "app libcore.a ")
 
 
 def test_the_sanitizers_reports(t):
@@ -950,6 +1033,14 @@ def files_in(path):
         for n in names:
             out.append("./" + os.path.relpath(os.path.join(root, n), path))
     return "".join(f + " " for f in sorted(out, key=lambda s: s.encode()))
+
+
+def test_pytests_count(t):
+    # pytest's last line, as a task prints it: with its rules, and quiet (-q).
+    setup(t)
+    t.write("py/Makefile", "loud:\n\t@echo '=========== 1 failed, 2 passed, 1 skipped, 3 warnings, 1 error in 75.02s (0:01:15) ==========='; exit 1\nquiet:\n\t@echo '3 passed, 1 xfailed in 0.12s'\nnone:\n\t@echo '============ no tests ran in 0.01s ============'\n")
+    for how, want in (("loud", "(last: 2) (2 passed, 2 failed, 1 skipped)"), ("quiet", "(last: 0) (3 passed, 1 skipped)"), ("none", "(last: 0)")):
+        t.check("pytest's count, " + how, last(run(t, t.path("py"), "buildrun:make %s;buildwait;builddump" % how)), want)
 
 
 def test_new_projects(t):
@@ -1562,6 +1653,70 @@ def test_a_task_finds_what_blit_finds(t):
 
     t.check("the task ran the Vivado blit found", run(t.path("xilinx")), ["button: ▶ implement"])
     t.check("(none found: named, behind nice)", run(t.path("nowhere")), ["button: ▶ implement · failed (vivado is not installed)"])
+
+
+# A python3 whose venv makes a stand-in, and whose pip writes what it is asked: nothing is fetched.
+FAKE_PYTHON = """#!/bin/sh
+case "$1 $2" in
+"-m venv")
+    mkdir -p "$3/bin"
+    cp "$0" "$3/bin/python"
+    [ -e nopip ] && exit 1  # (Debian's without python3-venv: the folder made, no pip in it)
+    cp "$0" "$3/bin/pip" ;;
+"-m pip") shift 2; echo "$0 $*" >>pip.txt ;;
+*) exit 1 ;;
+esac
+"""
+
+
+def test_a_virtual_environment_made(t):
+    # A Python project with no environment of its own: a task makes one and
+    # installs what it needs; none where there is one, or another tool's.
+    setup(t)
+    t.write("bin/python3", FAKE_PYTHON, 0o755)
+    env = {"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"])}
+    p = t.path("ve")
+    t.write("ve/main.py", "print(1)\n")
+    t.write("ve/requirements.txt", "rich\n")
+    make = "buildsettle;buildrun:Create .venv;buildwait;settle;frame;builddump"
+    pip = lambda: open(p + "/pip.txt").read() if os.path.exists(p + "/pip.txt") else ""
+    t.check("offered", run(t, p, "buildsettle;builddump", env=env), "Python: >Run Run the file Install requirements Create .venv")
+    t.write("ve/nopip", "")
+    run(t, p, make, env=env)
+    t.check("no pip to be had: nothing left behind, nothing installed", (os.path.exists(p + "/.venv"), pip()), (False, ""))
+    os.remove(p + "/nopip")
+    t.check("made: it is the project's, and not offered again", run(t, p, make, env=env), "Python: >Run Run the file Install requirements (last: 0)")
+    t.check("the requirements installed in it", pip(), ".venv/bin/python -m pip install -r requirements.txt\n".replace("-m pip ", ""))
+    p = t.path("vp")
+    t.write("vp/pyproject.toml", '[project]\nname = "p"\n')
+    run(t, p, make, env=env)
+    t.check("a package: installed in it", pip(), ".venv/bin/python install -e .\n")
+    t.write("vo/pyproject.toml", '[tool.poetry]\nname = "p"\n')
+    t.check("Poetry's: not offered", "Create .venv" in run(t, t.path("vo"), "buildsettle;builddump", env=env), False)
+
+
+def test_a_vcpkg_library_added(t):
+    # "Add a library to the project…" in a CMake project: vcpkg's ports, the
+    # one chosen put in vcpkg.json (made, then added to; an open tab's text),
+    # and its CMake lines said for the project's own target.
+    setup(t)
+    p = t.path("vl")
+    t.write("vl/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(Tally CXX)\nadd_executable(tally main.cpp)\n")
+    m = t.write("vl/main.cpp", "#include <fmt/core.h>\nint main() {}\n")
+    j = p + "/vcpkg.json"
+    add = "buildsettle;command:Add a library to the project…;settle;frame;finddump"
+    out = t.once("workdir:%s;frame;%s;key:Return;settle;frame;lsptext" % (p, add), m)
+    t.check("the ports, looked for by the #include's folder", [l for l in out if l.startswith("pick")], ["pick [fmt] 1 : >fmt  11.0.2  — Formatting"])
+    with open(j) as f:
+        t.check("vcpkg.json made", f.read(), '{\n  "name": "tally",\n  "version-string": "0.1.0",\n  "dependencies": [\n    "fmt"\n  ]\n}\n')
+    t.check("how it is used, by the target here", "find_package(fmt CONFIG REQUIRED) / target_link_libraries(tally PRIVATE fmt::fmt)" in out[-1], True)
+    out = t.once("workdir:%s;frame;%s;key:Return;settle" % (p, add), m)
+    t.check("one there already: said", out[-1], "blit: vcpkg.json asks for fmt already")
+    t.once("workdir:%s;frame;open:%s;%s;text:zlib;key:Return;settle" % (p, j, add), m)
+    with open(j) as f:
+        t.check("another, in the open tab and saved", f.read(), '{\n  "name": "tally",\n  "version-string": "0.1.0",\n  "dependencies": [\n    "fmt",\n    "zlib"\n  ]\n}\n')
+    got = run(t, p, "buildsettle;command:Add a library to the project…;settle", env={"VCPKG_ROOT": t.path("none"), "PATH": "/usr/bin:/bin"})
+    t.check("no vcpkg here: said", got, "blit: vcpkg is not to be found: VCPKG_ROOT says where it is, or clone it to ~/vcpkg")
 
 
 def test_a_build_file_made_in_blit(t):

@@ -9,17 +9,16 @@
 // then takes the container and its volumes away (--rm), and the script the
 // image, where it was fetched for this. Nothing of the folder is mounted, so
 // what runs in the container changes nothing here. blit keeps no session, no
-// recent entry and no history of paths in one (throwaway_path).
+// recent entry, no history and no runs of paths in one (throwaway_path, hops.hpp).
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "hops.hpp"
+
 namespace blit {
 
-// A container's name: this and a few letters.
-inline constexpr std::string_view kThrowawayName = "blit-throwaway-";
 std::string throwaway_folder();  // the copy, in it: /work (or $BLIT_THROWAWAY_FOLDER: the tests' containers have this machine's files)
-bool throwaway_path(std::string_view path);  // whether it is in one ("docker://blit-throwaway-3f2a/work/a.c")
 
 // The engine's program as a word of sh's: "docker" or "podman" (or what the
 // tests name in its place).

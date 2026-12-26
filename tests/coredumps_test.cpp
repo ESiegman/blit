@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -49,11 +50,16 @@ int main() {
     core_files();
     std::vector<CoreDump> cores;
     const bool ok = coredumps_read(R"([{"time":1700000000000000,"pid":42,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/home/me/app"},)"
-                                   R"({"time":1700000001000000,"pid":43,"corefile":"missing","exe":"/usr/bin/x"}])",
+                                   R"({"time":1700000001000000,"pid":43,"corefile":"missing","exe":"/usr/bin/x"},)"
+                                   R"({"time":1700000003000000,"pid":45,"corefile":"present","exe":null},)"
+                                   R"({"time":1700000002000000,"pid":44,"sig":6,"corefile":"present","exe":"/home/me/b"}])",
                                    &cores);
-    std::string got;
-    for (const CoreDump& c : cores) got += std::to_string(c.pid) + " " + c.exe + " " + std::to_string(c.time) + "|";
-    check("present ones", std::string(ok ? "" : "no ") + got, "42 /home/me/app 1700000000000000|");
+    const auto listed_as = [](const std::vector<CoreDump>& of) {
+        std::string said;
+        for (const CoreDump& c : of) said += std::to_string(c.pid) + " " + c.exe + " " + std::to_string(c.time) + " " + std::to_string(c.sig) + "|";
+        return said;
+    };
+    check("present ones whose program is named, the newest first", std::string(ok ? "" : "no ") + listed_as(cores), "44 /home/me/b 1700000002000000 6|42 /home/me/app 1700000000000000 11|");
     check("not JSON", coredumps_read("No coredumps found.", &cores) ? "yes" : "no", "no");
     // Written out, by a coredumpctl that says what it was asked in place of a core.
     namespace fs = std::filesystem;
@@ -66,6 +72,21 @@ int main() {
     ::setenv("PATH", (dir + "/bin:" + std::getenv("PATH")).c_str(), 1);
     ::setenv("SHELL", "/bin/sh", 1);  // (fs_run's: a CI runner's account may have /usr/bin/false)
     const std::string folder = dir + "/the cores";
+    // Those it keeps, by a coredumpctl that says what it was asked as the program's name; one with none; one blit cannot read.
+    const auto kept_as = [&](const char* script, i64 since) {
+        std::ofstream(dir + "/bin/coredumpctl") << "#!/bin/sh\n" << script << "\n";
+        std::vector<CoreDump> of;
+        const CoresKept k = cores_kept(dir, since, &of);
+        return std::string(k == CoresKept::kRead ? "read " : k == CoresKept::kNone ? "none " : "unread ") + listed_as(of);
+    };
+    std::ifstream was(dir + "/bin/coredumpctl");
+    const std::string writes((std::istreambuf_iterator<char>(was)), {});
+    constexpr const char* kSays = R"(echo "[{\"time\":5,\"pid\":1,\"corefile\":\"present\",\"exe\":\"$*\"}]")";
+    check("all it keeps", kept_as(kSays, 0), "read 1 list --no-pager --json=short 5 0|");
+    check("those since a time", kept_as(kSays, 1700000000), "read 1 list --no-pager --json=short -S @1700000000 5 0|");
+    check("none", kept_as("exit 1", 0) + kept_as("true", 0), "none none ");
+    check("not its JSON", kept_as("echo No coredumps found.", 0), "unread ");
+    std::ofstream(dir + "/bin/coredumpctl") << writes;
     auto write = [&](i64 pid) {
         std::string said;
         fs_run(dir, core_write_command(pid, folder), &said, 20'000);

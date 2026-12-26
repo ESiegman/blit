@@ -1012,9 +1012,13 @@ where its threads waited:
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](remote.md#working-on-another-machine)).
 - **Arguments** (split as a shell splits them, by spaces outside quotes,
-  with nothing expanded) and **Working directory** (the program's folder
-  unless set), then **Record**. What you set here stays when blit takes
-  the folder's run configuration again. **Stop** ends the recording early and keeps what
+  with nothing expanded), **Input file** (what the program reads as its
+  standard input, a file on the program's machine; without one it reads the
+  end of file at once; Backspace on the row takes it away) and **Working
+  directory** (the program's folder unless set), then **Record**. The
+  measurements below ("Count…", "Measure…", "Show…") give the program the
+  same arguments and input. What you set here stays when blit takes the
+  folder's run configuration again. **Stop** ends the recording early and keeps what
   was recorded. Where the folder has a build (its run configuration's
   `build`, else the Build tab's Build), Record runs it first, and records
   only if it went well.
@@ -1118,12 +1122,19 @@ Each recording opens in a tab of its own:
   `vector::operator[]`).
 - The **functions**, by self time, with total time and source line. Up
   and Down choose one (its frames light up in the graph); Enter or a
-  double click opens its source. A name is whole, without libc++'s
+  double click opens its source. `/` lists only the functions with what you
+  type in their names (every word, in any case), and the heading says how
+  many of how many; Esc lists all of them again. A name is whole, without libc++'s
   `__1::` and `[abi:…]` or a container's default allocator; in a narrow
   tab the source column goes before the name is cut short.
 - **Bottom-up**: `b` turns the graph over: the functions the time was
   spent in at the bottom, each as wide as its own time, with what called
   them above, out to the outermost caller. `b` again goes back.
+- **Every path to a function, merged**: `f` makes the graph the chosen
+  function's own: whoever called it, what it did is seen once, with all of
+  its time (Space zooms into only the one path it was heaviest on). With
+  `b` that tree is turned over: where the function's time was spent. The shares stay those of the whole program. `f` again, or Esc, gives the
+  whole graph back.
 - **Callers and callees**: `c` shows, in place of the list, the chosen
   function's callers and the functions it calls, each with the share it
   had there; Enter on one (or a double click) makes it the function
@@ -1132,7 +1143,11 @@ Each recording opens in a tab of its own:
   threads (six at most) across the time recorded, how much each ran in
   each stretch as a bar, a dot where it did not. Drag across it to choose
   a stretch: the graph and the list are then of that stretch alone (the
-  heading says which); a click or Esc gives all of it back.
+  heading says which); a click or Esc gives all of it back. From the
+  keyboard, `v` chooses all of it, Left and Right then move the stretch's
+  start by a column (with Shift by ten), and `o` makes it the end they
+  move, and back; `v` again lets it go. They move the ends of a stretch
+  dragged out as well.
 - **Comparing**: "Compare with a profile…" in a profile's tab chooses
   another of those made or opened as the earlier, and opens the two
   compared. The heading says what it came to in all ("0.72 s → 0.09 s
@@ -1799,10 +1814,11 @@ machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
 `/` finds functions by name, or by their arguments or source, `n` and `N` go
-through their calls, `v` and then Enter makes a profile of a range: each
-function's own time in it. Dragging the mouse over the tracks makes a range
-too (a click lets it go), and dragging over the map of the whole trace above
-them moves the window. A
+through their calls. `m` marks a moment, from which the line with the
+cursor's time counts, and `M` goes back to it. `v` and then Enter makes a
+profile of a range: each function's own time in it. Dragging the mouse over
+the tracks makes a range too (a click lets it go), and dragging over the map
+of the whole trace above them moves the window. A
 recording of gigabytes opens too, the tab saying how far it is: 1 GB
 (33 million calls) takes about 4 seconds and 2 GB of memory, and moves as a
 small one does.

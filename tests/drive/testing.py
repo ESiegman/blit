@@ -199,6 +199,54 @@ def test_the_projects_pytest(t):
         t.check("with no pytest: why none were found", got, "said")
 
 
+# A Python that has no pytest, whatever this machine's has: the rest as python3 does.
+NO_PYTEST = """#!/bin/sh
+if [ "$1" = -m ] && [ "$2" = pytest ]; then
+    echo "$0: No module named pytest" >&2
+    exit 1
+fi
+exec python3 "$@"
+"""
+TEST_U = """import unittest
+
+
+class TestSums(unittest.TestCase):
+    def test_adds(self):
+        self.assertEqual(1 + 1, 2)
+
+    def test_fails(self):
+        self.assertEqual(2 + 2, 5)
+
+    @unittest.skip("not now")
+    def test_later(self):
+        pass
+"""
+
+
+def test_unittest_without_pytest(t):
+    # A project whose tests are unittest's, its Python with no pytest: they
+    # are listed, run (all, one, those that failed) and marked as pytest's are.
+    setup(t)
+    t.tool("python3")
+    U = t.path("ut")
+    t.write("ut/tests/__init__.py", "")
+    f = t.write("ut/tests/test_u.py", TEST_U)
+    t.write("ut/tests/test_bad.py", "import nosuch\n")
+    t.write("ut/requirements.txt", "")
+    t.write("ut/.venv/bin/python", NO_PYTEST, 0o755)
+    got = out(t, "workdir:%s;frame;testdump" % U, f)
+    t.check("listed; a file that cannot be imported: said, and why", last(got, unsaid), "Not listed: tests/test_bad.py: ModuleNotFoundError: No module named 'nosuch' | tests/test_u.py: .test_adds .test_fails .test_later | here: 5. 8. 12.")
+    os.remove(U + "/tests/test_bad.py")
+    got = out(t, "workdir:%s;frame;testdump;command:Run the tests;testdump;vim:5G;command:Run the test at the cursor;testdump;command:Run the failed tests again;testdump" % U, f)
+    lines = [l for l in got if l.startswith("tests/test_u.py: ")]
+    t.check("run: each as it went", lines[1:2], ["tests/test_u.py: +test_adds xtest_fails -test_later | here: 5+ 8x 12."])
+    t.check("one alone, and the failed again: the same", lines[2:], [lines[1]] * 2)
+    # Run again from Recent Runs, by a blit started later: with blit's module written for it again.
+    got = out(t, "workdir:%s;frame;command:Show the recent runs;runswait;frame;key:End;key:shift+R;settle;buildwait;runswait;runsdump;frame;key:cmd+alt+Down;termend;termdump" % U, f)
+    t.check("run again later", any("No module named blit_unittest" in l for l in got), False)
+    t.check("and it ran", [l.count("exit 1") for l in got if l.startswith("runs: ")], [3])
+
+
 def test_found_before_the_project_was_chosen(t):
     # The file opened first: its own folder is the one worked in, and the
     # tests there are found with the PATH's python3 (nothing above it says

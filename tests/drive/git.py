@@ -1421,7 +1421,7 @@ def test_ci_runs(t):
     check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
     # Its artefacts: Enter on one, asked first, downloaded into the cache
     # (gh takes the zip apart), and what blit reads in it read: SARIF into
-    # the Problems tab, JUnit into the Tests tab, lcov as coverage; its
+    # the Problems tab, JUnit into the Tests tab, coverage files as coverage; its
     # files in a tab, Enter opening one. An expired one: said, not asked.
     cache = t.path("cache")
     shutil.rmtree(cache, ignore_errors=True)
@@ -1435,9 +1435,9 @@ def test_ci_runs(t):
     t.check("its tab", "CI artefact: reports" in got, True)
     text = [l for l in out if l.startswith("\U0001f4e6 reports")]
     check(t, "what it holds and what was read", re.sub(r" / /[^ ]*/ci/7001/reports / ", " / DIR / ", text[-1] if text else ""),
-          "\U0001f4e6 reports  from tests #12 / DIR / 1 problem in the Problems tab; 2 tests (1 failed); coverage of 1 file of the project /  / \u2717 poem.loud: too loud /  /     lcov.info  \u00b7 coverage of 1 file /     lint.sarif  \u00b7 1 problem /     notes.txt /     sub/junit.xml  \u00b7 2 tests, 1 failed")
+          "\U0001f4e6 reports  from tests #12 / DIR / 1 problem in the Problems tab; 2 tests (1 failed); coverage of 3 files of the project /  / \u2717 poem.loud: too loud /  /     lcov.info  \u00b7 coverage of 1 file /     lint.sarif  \u00b7 1 problem /     notes.txt /     sub/coverage.json  \u00b7 coverage of 1 file /     sub/coverage.xml  \u00b7 coverage of 1 file /     sub/data.json /     sub/junit.xml  \u00b7 2 tests, 1 failed")
     t.check("the SARIF's problem, in the file here", "poem.txt | >W 3:1 a quiet word" in got, True)
-    t.check("the lcov's coverage, in the file here", "poem.txt=67%" in got, True)
+    t.check("the lcov's coverage, in the file here, and Cobertura's and coverage.py's", [x in got for x in ("poem.txt=67%", "other.txt=50%", "rhyme.py=100%")], [True] * 3)
     t.write("gh.log", "")
     got = " ;; ".join(lines(t, art + ";asked;tabsdump", poem, env=env))
     t.check("downloaded once: not asked again", "Download the artefact" in got or bool(read(log).count("run download")), False)
@@ -1546,6 +1546,13 @@ def test_issues(t):
     check(t, "closed as not planned, asked first", run(t, poem, tab + ";command:Git: Close the issue\u2026;frame;key:Down;key:Return;luawait;asked"), "Close issue #7 on GitHub (not planned)?")
     check(t, "(gh closed it)", "\n".join(gh("issue close")), "issue close 7 --reason not planned")
     check(t, "opened again, asked first", run(t, poem, tab + ";command:Git: Open the issue again;luawait;asked"), "Open issue #7 again on GitHub?")
+    t.write("gh.log", "")
+    # Two open, neither in front: the one opened last is meant, not the one with the highest number.
+    two = tab + ";command:Git: Issues;luawait;frame;key:Down;key:Return;luawait;frame"
+    got = lines(t, two + ";command:Go to the last tab;frame;command:Go to the next tab;frame;tabsdump;lsptext;command:Git: Comment on the issue\u2026;text:To you;key:Return;luawait;asked", poem)
+    check(t, "both open", got[0] if got else "", "poem.txt | Issue #7 | Issue #5")
+    t.check("the text in front of them", len(got) > 1 and not got[1].startswith("#"), True)
+    t.check("of two open the last opened is the one a comment goes to", ("Post this comment on issue #5 on GitHub?" in got, gh("issue comment")), (True, ["issue comment 5 --body To you"]))
     t.write("gh.log", "")
     got = run(t, poem, "frame;gitwait;command:Git: New issue\u2026;frame;text:Louder;key:Return;frame;text:Much louder;key:Return;luawait;asked")
     check(t, "a new one, asked first", got, "Make an issue on GitHub: \u201cLouder\u201d?")
@@ -2123,7 +2130,7 @@ def test_a_diff_by_syntax(t):
         "| `main` | 3 of 31 tokens changed | 19 |",
         "| `gone` | removed | 14 |",
     ])
-    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['+    printf("%d\\n", sum(square(2), twice(cube(3))));', '-    printf("%d\\n", sum(square(2), cube(3)));'])
+    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['-    printf("%d\\n", sum(square(2), cube(3)));', '+    printf("%d\\n", sum(square(2), twice(cube(3))));'])
 
 
 def test_a_diff_by_syntax_of_verilog(t):

@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Bazel](#bazel) · [Spack environments](#spack-environments) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [Go's tests](#gos-tests) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -17,7 +17,8 @@ make (with its targets), autotools and Ninja for C, C++ and HIP,
 [ESP-IDF and PlatformIO](embedded.md#esp-idf-and-platformio) for firmware, and uv
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
 for a package with a `__main__`, and `uv run --script` for a script with
-PEP 723's `# /// script` block, which names its own dependencies), and
+PEP 723's `# /// script` block, which names its own dependencies; one
+with no environment of its own has [a task that makes it](python.md#the-projects-packages)), and
 [Cargo](rust.md#building-and-running) for Rust, [Bazel](#bazel) for any
 language its rules have, the [Spack environment](#spack-environments) all of
 them run in, and the tasks of two task
@@ -117,9 +118,11 @@ it depends on is something blit does not see. `blit.opt.build.provenance
 
 ### Recent runs and what changed
 
-Every run from blit on this machine (builds, flashes, simulations,
-benchmarks, tests and other tasks) is kept as it ends in the project's
-state folder, whether it went well, failed or was stopped. Each is kept
+Every run from blit (builds, flashes, simulations, benchmarks, tests and
+other tasks) is kept as it ends in the project's state folder, whether it
+went well, failed or was stopped. A project on another machine has its
+runs kept too, on this machine: nothing is written there. (Those in a
+throwaway container are not kept.) Each is kept
 with its kind, its command, the git commit and branch checked out, when
 it started, how long it took, how it ended (its errors and warnings
 counted) and the last 64 KB of its output. The last 2,000 runs are kept.
@@ -131,6 +134,12 @@ still open, else the output kept, under a heading that says what ran,
 where, at which commit and how it ended. **k** shows one kind of run at a
 time in turn (build, flash, sim, bench, test, run, then all again) and
 **r** reads the list again.
+
+**Shift+R** runs the chosen one again: the same command, in the folder it
+ran in, whatever its task says now (the Build tab runs the task as it is).
+Tests are run again the same way, by the names they had. A command longer
+than 32 KB is not kept, and the runs of an older blit that were no task's
+have none: those say so.
 
 Numbers are kept at each commit as well, the last 50,000 of them: each
 build's time, warnings and errors, and the size of the program a build
@@ -148,8 +157,8 @@ the first time). "What changed since a commit…" (`\` r G) lists the other
 commits kept, with their branch, their runs and when, to set the commit
 checked out against the one you choose. In the Runs tab, **d** and **D**
 do the same.
-The commit is read from git's own files, so nothing is run for it. Runs
-in a folder on another machine are not kept.
+The commit is read from git's own files, so nothing is run for it, on
+another machine either. The size of a program made there is not kept.
 
 ### What makes the build slow
 
@@ -502,6 +511,21 @@ build type; a preset's build is given the target
 (`cmake --build --preset debug --target app`). The targets are listed on
 a thread of their own (on another machine, a round trip), and the
 picker opens once they are.
+
+**Meson** has the same two rows: its build types (`debug`,
+`debugoptimized`, `release`, `minsize`, `plain`), and the targets it
+described when it set the build folder up. A set up is given
+`--buildtype`; a folder that is there is told it first
+(`meson configure build --buildtype=release && meson compile -C build app`).
+A target whose name another has too is listed as `meson compile` wants it,
+by its folder (`./app`, `sub/app`).
+
+**Build the target of the file in front** (Command search) builds the one
+CMake or Meson target the file is compiled in, once, and leaves the Target
+row as it was. For a header no target names, it is the target of the source
+of its name (`geo.h`: `geo.cpp`'s). A file in several targets asks which. A
+CMake folder that has not yet said what is in its targets is configured
+again first, as it was.
 
 **Choose the CMake configuration…** (Command search) makes one of the
 project's build folders its active configuration: a configure preset (as
@@ -1111,7 +1135,7 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
 `python3 -m pytest`), Rust's ([cargo test or
-nextest](rust.md#tests)), [Bazel's test targets](#bazel), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
+nextest](rust.md#tests)), [Go's](#gos-tests), [Bazel's test targets](#bazel), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
 (each package's own runner, from its `node_modules`), and a compiler's
 [lit, FileCheck and DejaGnu suites](compiler-tests.md), and [hardware
 tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task that runs the tests (`make
@@ -1128,6 +1152,14 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
+Where the project's Python has no pytest, its **unittest** tests are
+listed instead, under a heading that ends in "(unittest)": those in
+`test*.py` files, looked for by unittest's own loader. They run with that
+Python alone, one, some or all, are marked as each ends, debugged, and
+run with coverage, as pytest's are. A file that cannot be imported is
+said, with why. What pytest itself does (fixtures shown as a graph,
+replayed properties, `blit.opt.python.pytest_args`) needs pytest.
+
 ![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
 Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
@@ -1136,7 +1168,7 @@ it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
 **r** replays a property-based test's
 [failing case](#replay-a-propertys-failing-case),
 **e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
-as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
+as CTest has it), a Rust or Go test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
 comparison such as `verifyEqual`: the elements that differ, as its failure
@@ -1193,6 +1225,19 @@ your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
 xdist -n 4"`), after blit's and before the tests' ids; a test debugged
 (**d** in the tab, "Debug the test at the cursor") gets them too, after
 blit's `-x -q`.
+
+### Go's tests
+
+A folder with a `go.mod` has its tests listed by package, with
+`go test -list`: each `Test`, `Example` and `Fuzz` function (a fuzz test
+runs its seeds). In a workspace (`go.work`) they are those of all its
+modules. They run with `go test -v -count=1`, and are marked once their
+package is done. A failed one shows what it logged, and what its subtests
+did, by their names; each of those lines is a problem at its place, and so
+is a panic at the first line of yours in its trace. A benchmark is not a
+test here. **d** builds the package's test program with no optimisation, in
+Go's own build cache, and runs that test alone in the debugger. What a
+Build tab task prints of `go test` is read the same way.
 
 ### A failure as a diff
 
@@ -1704,6 +1749,21 @@ used`). On another machine all of this is that machine's: its vcpkg,
 ROCm, GPUs, uv and pkg-config.
 
 ### vcpkg in a project
+
+"Add a library to the project…" (`\` h +) in a CMake project lists
+vcpkg's ports (vcpkg is found as above; on another machine, that one's).
+On an `#include` line the search starts with the header's folder or name
+(`fmt` for `#include <fmt/core.h>`). A header the compiler did not find
+offers "Add a library for fmt/core.h to the project…" among its fixes
+(Option+Enter). The one chosen goes into the
+dependencies of the `vcpkg.json` beside `CMakeLists.txt`, the rest of
+which stays as it is. Where there is none it is made, with vcpkg's
+commit as its baseline. "Undo the last change to files" takes it back.
+A page then shows what to write in `CMakeLists.txt`, from the port's usage
+notes, for the program the project makes. vcpkg installs the library at
+the next configure, through its toolchain. The CMake tasks give `cmake`
+that toolchain where there is a `vcpkg.json` and `VCPKG_ROOT` is set. A
+build folder configured before without it is to be made again.
 
 "Show vcpkg's state" opens a table of what
 `vcpkg.json` asks for (each port's version constraint or override, its

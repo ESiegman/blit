@@ -192,6 +192,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f:p", "copy path", "Copy the file's path");
     cmd("f:r", "copy path in project", "Copy the file's path in the project");
     cmd("f:l", "copy path:line", "Copy the file's path and line");
+    cmd("f:d", "duplicate", "Duplicate the file");
     cmd("f:n", "rename\xE2\x80\xA6", "Rename the file\xE2\x80\xA6");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
@@ -656,6 +657,7 @@ std::vector<Leaf> leader_tree() {
 
     group("r", "run / build");
     cmd("rb", "build", "Build the project");
+    cmd("rH", "build the target of this file", "Build the target of the file in front");
     cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
     cmd("rq", "stop a running task\xE2\x80\xA6", "Stop a running task\xE2\x80\xA6");
@@ -847,6 +849,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
     cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");
     cmd("nf", "table's rows as CSV\xE2\x80\xA6", "Save the rows shown as CSV\xE2\x80\xA6");
+    cmd("nF", "group table by column", "Group the table's rows by this column");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
@@ -1306,6 +1309,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hit", "times on / off", "Show or hide the serial port's times");
     cmd("hix", "hex / text", "Show the serial port's bytes as hex, or as text");
     cmd("hil", "log to file\xE2\x80\xA6", "Log the serial port to a file\xE2\x80\xA6");
+    cmd("hiB", "log raw bytes\xE2\x80\xA6", "Log the serial port's raw bytes to a file\xE2\x80\xA6");
+    cmd("hiw", "watch for\xE2\x80\xA6", "Watch the serial port for a pattern\xE2\x80\xA6");
+    cmd("hiW", "stop watching for", "Stop watching the serial port for a pattern");
     cmd("hiL", "stop logging", "Stop logging the serial port");
     cmd("his", "send the lines", "Send the lines to the serial port");
     cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");
@@ -1547,6 +1553,11 @@ std::vector<Leaf> leader_tree() {
     cmd("xS", "stop a server\xE2\x80\xA6", "Stop or start a language server\xE2\x80\xA6");
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xT", "toolchains and PATH", "Show the toolchains and PATH");
+    cmd("xy", "copy problem", "Copy the problem's message");
+    cmd("xV", "errors / + warnings / all", "Show fewer kinds of problems");
+    cmd("xF", "this file's / every file's", "Show only this file's problems, or every file's");
+    cmd("xH", "hide problem's rule", "Hide the problem's rule");
+    cmd("xU", "show every problem", "Show every problem again");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xL", "file as a log", "Read the file as a log");

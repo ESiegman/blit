@@ -15,7 +15,6 @@
 #include "appcpp.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
-#include "coredumps.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "paths.hpp"
@@ -28,6 +27,7 @@
 #include "lsp.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
+#include "remarkheat.hpp"
 #include "remarks.hpp"
 #include "shell.hpp"
 #include "tests.hpp"
@@ -52,12 +52,13 @@ void CppDepthFeature::remarks_pick() {
 // GCC's .opt-record.json.gz): what each loop became, at its line; what was
 // not done, as problems (Builds::build_read); and every remark, as a table
 // of them by pass (a TSV in blit's cache, whose Place column Enter goes to).
+// Both by how hot each place is in the profile on show, if there is one.
 void CppDepthFeature::remarks_open(const std::string& given) {
     if (is_remote(given)) return status_.notify("Optimisation remarks are read from this machine");
     std::string path = full_path(given);
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     build_.build_read(path);
-    tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, path, lines = line_heat(perf_.profile_shown())](std::stop_token stop) -> std::function<void()> {
         const std::vector<std::string> files = fs_kind(path) == 2 ? files_under(path, kRemarksEndings, 8, 5000) : std::vector<std::string>{path};
         std::vector<std::pair<std::string, Remark>> all;
         std::map<std::string, std::vector<SourceLoop>> loops;  // (by their file)
@@ -98,10 +99,17 @@ void CppDepthFeature::remarks_open(const std::string& given) {
             if (fs_read(file, &text, u64{64} << 20)) drop_outer_loops(text, &list);
         }
         if (all.empty()) return [this, path] { status_.notify("No optimisation remarks in " + path + " (-fsave-optimization-record writes them)", 1); };
+        // (By the profile on show, where it has anything on these lines.)
+        std::vector<u64> heat;
+        if (lines) {
+            RemarkHeat of(*lines, [](const std::string& file, std::string* text) { return fs_read(file, text, u64{64} << 20); });
+            for (const auto& [target, r] : all) heat.push_back(of.of(r.file, r.line));
+            if (std::ranges::none_of(heat, [](u64 h) { return h > 0; })) heat.clear();
+        }
         const std::string base = path.substr(path.find_last_of('/') + 1);
         const std::string tsv = cache_dir() + "/remarks/" + base + " remarks.tsv";
         std::string err;
-        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
+        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all, heat, [&](u64 h) { return heat_share(h, lines->total); }), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
         auto kept = std::make_shared<const std::vector<std::pair<std::string, Remark>>>(std::move(all));
         return [this, tsv, kept, loops = std::move(loops), oldest]() mutable {
             speed_.take_loops(std::move(loops), oldest);
@@ -276,24 +284,21 @@ void CppDepthFeature::crash_pick() {
 #else
     // (coredumpctl asked on a worker: through a login shell, up to 10 s.)
     tasks_.job([this, dir = workspace_.default_workdir()](std::stop_token) -> std::function<void()> {
-        std::string out;
-        const bool ok = fs_run(dir, "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) && !out.empty();
-        return [this, ok, out = std::move(out)] { crash_cores(ok, out); };
+        std::vector<CoreDump> cores;
+        const CoresKept kept = cores_kept(dir, 0, &cores);
+        return [this, kept, cores = std::move(cores)] { crash_cores(kept, cores); };
     });
 #endif
 }
 
 #if !defined(__APPLE__)
-void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
-    if (!listed) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
-    using Core = CoreDump;
-    std::vector<Core> cores;
-    if (!coredumps_read(out, &cores)) return status_.notify("coredumpctl said what blit cannot read");
+void CppDepthFeature::crash_cores(CoresKept kept, std::vector<CoreDump> cores) {
+    if (kept == CoresKept::kNone) return status_.notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+    if (kept == CoresKept::kUnread) return status_.notify("coredumpctl said what blit cannot read");
     if (cores.empty()) return status_.notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
-    std::ranges::sort(cores, [](const Core& a, const Core& b) { return a.time > b.time; });
     if (cores.size() > 200) cores.resize(200);
     std::vector<std::string> items;
-    for (const Core& c : cores) {
+    for (const CoreDump& c : cores) {
         const std::time_t t = static_cast<std::time_t>(c.time / 1000000);
         char when[32];
         std::tm local{};
@@ -303,7 +308,7 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     }
     status_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
         if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
-        const Core& c = cores[static_cast<size_t>(i)];
+        const CoreDump& c = cores[static_cast<size_t>(i)];
         debug_.debug_core_kept(workspace_.default_workdir(), c.exe, c.pid);
     });
 }
@@ -347,21 +352,15 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
                         status_.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [this, path] { build_.build_read(path); });
                     };
 #else
-            std::string out;
-            if (fs_run(dir, "coredumpctl list --no-pager --json=short -S @" + std::to_string(started_at) + " 2>/dev/null", &out, 10000) && !out.empty()) {
-                if (std::vector<CoreDump> cores; coredumps_read(out, &cores)) {
-                    i64 pid = 0;
-                    std::string exe;
-                    for (const CoreDump& c : cores)
-                        if (c.exe.substr(c.exe.find_last_of('/') + 1) == program) pid = c.pid, exe = c.exe;
-                    if (pid)
-                        return [this, program, how, pid, exe] {
-                            status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
-                                debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
-                            });
-                        };
-                }
-            }
+            std::vector<CoreDump> cores;
+            cores_kept(dir, started_at, &cores);
+            for (const CoreDump& c : cores)
+                if (base_name(c.exe) == program && c.pid)
+                    return [this, program, how, pid = c.pid, exe = c.exe] {
+                        status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
+                            debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
+                        });
+                    };
 #endif
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && (e.name == "core" || e.name.starts_with("core.")) && file_stamp(dir + "/" + e.name) >= started_at * 1'000'000'000 && core_file(e.name, file_head(dir + "/" + e.name)))

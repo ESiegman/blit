@@ -38,6 +38,7 @@
 #include "boarddebug.hpp"
 #include "boardfind.hpp"
 #include "buildread.hpp"
+#include "buildtargets.hpp"
 #include "cmakeproj.hpp"
 #include "threadstart.hpp"
 #include "trust.hpp"
@@ -350,6 +351,7 @@ struct Builds::State {
     struct Run : Held {
         u64 doc = 0;
         std::string key, name, kind, cmd;
+        std::string line;  // (what its terminal ran, where that is not cmd: BuildRunOver)
         std::string dir;  // (where it ran)
         bool lasting = false, running = true, stopped = false;
         int status = -1;
@@ -504,6 +506,7 @@ struct Builds::State {
     // CMake's build type and target, chosen in the Build tab (empty: the
     // project's own, and all), put into its tasks as they run.
     std::string cmake_type, cmake_target, cmake_options;
+    std::string meson_type, meson_target;  // (and Meson's: its types and names are not CMake's)
     std::string cmake_for;  // (the project they were read for, from where they are kept)
     // run.json's environments, and the one chosen in the Build tab (empty:
     // none), laid over each run configuration's own variables.
@@ -515,8 +518,18 @@ struct Builds::State {
         bool ran = false;  // (else: CMake listed none)
         std::string missing;  // (none, as cmake is not installed there: said)
         std::vector<std::string> targets;
+        bool meson = false;  // (Meson's, not CMake's)
     };
     std::optional<Listed> listed;  // (mu)
+    // The targets a file is built into, looked for so (build_of_file).
+    struct Owners {
+        std::string root, key, file, by;  // (key: the task that builds; by: the source the file is taken with, targets_of_file's)
+        std::vector<BuildTarget> targets;
+        std::string why;  // (they are not known)
+    };
+    std::optional<Owners> owners;  // (mu)
+    std::optional<Owners> owned;   // (the same, taken: build_of_file_take's)
+    bool owning = false;
     // A task's choices, printed by a command (BuildTask::choices_from).
     struct Choices {
         std::string root, key, why;  // (why: it could not list them)
@@ -621,10 +634,12 @@ constexpr int kTypeRow = -2, kTargetRow = -3;  // (the Build tab's rows for CMak
 constexpr int kEnvRow = -4;                     // (and for the run configurations' environment)
 constexpr int kNoteRow = -5;                    // (a line of what a system needs that is not there, said once under its heading)
 constexpr int kOptionsRow = -6;                 // (CMake's cache options for a configure: -DSANITIZE=ON)
+constexpr int kMesonTypeRow = -7, kMesonTargetRow = -8;  // (Meson's build type and target)
 constexpr int kJobRow = -100;                   // (a batch job's row: kJobRow - its number among them)
 bool is_job(int task) { return task <= kJobRow; }
 size_t job_of(int task) { return static_cast<size_t>(kJobRow - task); }
-bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || task == kOptionsRow || is_job(task); }
+bool option_row(int task) { return task == kTypeRow || task == kTargetRow || task == kEnvRow || task == kOptionsRow || task == kMesonTypeRow || task == kMesonTargetRow; }
+bool choosable(int task) { return task >= 0 || option_row(task) || is_job(task); }
 
 // A CMake task's command with the build type and target chosen: a
 // configure given -DCMAKE_BUILD_TYPE (and, where a build is all it does, a
@@ -849,6 +864,7 @@ void Builds::build_sync() {
     }
     std::optional<State::Found> f;
     std::optional<State::Listed> l;
+    std::optional<State::Owners> looked;
     std::optional<State::Read> r;
     std::optional<State::Choices> pick;
     {
@@ -857,6 +873,11 @@ void Builds::build_sync() {
         f.swap(u.found);
         l.swap(u.listed);
         r.swap(u.read);
+        looked.swap(u.owners);
+    }
+    if (looked) {
+        u.owned = std::move(looked);
+        build_of_file_take();
     }
     if (r) {
         u.reading = false;
@@ -902,12 +923,13 @@ void Builds::build_sync() {
         if (!l->missing.empty()) {
             host_.notify(l->missing, 1);
         } else if (!l->ran) {
-            host_.notify("CMake did not list the targets");
+            host_.notify(l->meson ? "Set the project up first: its targets are the build folder's" : "CMake did not list the targets");
         } else {
-            host_.choose_item("Target", l->targets, [this, targets = l->targets](int i) {
+            host_.choose_item("Target", l->targets, [this, targets = l->targets, meson = l->meson](int i) {
                 if (i < 0 || static_cast<size_t>(i) >= targets.size()) return;
-                s_->cmake_target = i == 0 ? std::string() : targets[static_cast<size_t>(i)];
-                cmake_choice_set(s_->root, "target", s_->cmake_target);
+                const std::string target = i == 0 ? std::string() : targets[static_cast<size_t>(i)];
+                (meson ? s_->meson_target : s_->cmake_target) = target;
+                cmake_choice_set(s_->root, meson ? "meson target" : "target", target);
                 ++c_.gen;
                 host_.redraw();
             });
@@ -941,6 +963,7 @@ void Builds::build_sync() {
     if (!u.root.empty() && u.root != f->root) {
         u.cmake_target.clear();
         u.cmake_type.clear();
+        u.meson_type.clear(), u.meson_target.clear();
         u.taken.clear();
         host_.folder_left(u.root, f->root);
         // (The task chosen is the folder's: kept for when the build comes
@@ -959,6 +982,8 @@ void Builds::build_sync() {
         u.cmake_type = cmake_choice(u.root, "type");
         u.cmake_target = cmake_choice(u.root, "target");
         u.cmake_options = cmake_choice(u.root, "options");
+        u.meson_type = cmake_choice(u.root, "meson type");
+        u.meson_target = cmake_choice(u.root, "meson target");
     }
     build_environment_apply();  // (the one chosen stays chosen while the file has it)
     u.looked = !u.again;  // (what the worker found may be from before the change)
@@ -1183,7 +1208,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
         }, no);
         return;
     }
-    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)))) : b.cmd;
+    const std::string asked = with_choices(b, b.cmd, &type), cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), asked) : asked;
     const u64 doc = build_command(folder_in(u.root, b.cwd), with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
@@ -1366,6 +1391,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         r.dir = dir;
         // (A task that runs a simulator is a simulation, said or not: simrun.hpp.)
         if (task) r.key = task_key(*task), r.kind = task->kind.empty() && !sim_tool(cmd).empty() ? "simulation" : task->kind, r.cmd = cmd;
+        else r.line = cmd;
         if (task && task->service) {
             r.service = true;
             r.ready = !task->ready.any();
@@ -1732,7 +1758,16 @@ std::string Builds::file_command(const BuildTask& t) const {
     return loose_command(s_->root, file, true);
 }
 
-// CMake's build type, target and options as the Build tab has them, in its tasks' commands.
+// CMake's build type, target and options, and Meson's type and target, as the
+// Build tab has them, in their tasks' commands (`type`, `target`: these in
+// place of its own; `target` is of the task's own system).
+std::string Builds::with_choices(const BuildTask& t, const std::string& cmd, const std::string* type, const std::string* target) const {
+    const State& u = *s_;
+    if (t.system == "Meson") return with_meson(cmd, u.meson_type, target ? *target : u.meson_target);
+    if (t.system != "CMake") return cmd;
+    return with_cmake(cmd, type ? *type : u.cmake_type, target ? *target : u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
+}
+
 std::string Builds::task_command(const BuildTask& t) {
     State& u = *s_;
     const std::string cmd = t.system == kLooseSystem ? file_command(t) : t.cmd;
@@ -1742,9 +1777,8 @@ std::string Builds::task_command(const BuildTask& t) {
         if (!host_.python_for(root, &python, {}) || python.empty() || python == sh_word((split_remote(root, &host, &there) ? there : root) + "/" + t.python)) return cmd;
         return with_python(cmd, t.python, python);
     }
-    if (t.system != "CMake") return cmd;
-    const std::string asked = with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
-    return t.config ? asked : cmake_asked(t.cwd.empty() ? u.root : std::string(), asked);
+    const std::string asked = with_choices(t, cmd);
+    return t.config || t.system != "CMake" ? asked : cmake_asked(t.cwd.empty() ? u.root : std::string(), asked);
 }
 
 bool Builds::may_run(const BuildTask& t, const std::string& chosen) {
@@ -2028,8 +2062,7 @@ void Builds::build_watch_end_pick() {
 std::string Builds::clean_task(const BuildTask& t) {
     State& u = *s_;
     if (t.system == kLooseSystem) return file_command(t);
-    const std::string cmd = build_from_nothing(u.root, t);
-    return t.system == "CMake" ? with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : cmd;
+    return with_choices(t, build_from_nothing(u.root, t));
 }
 
 void Builds::run_clean(int index, const std::string& chosen) {
@@ -2091,7 +2124,7 @@ void Builds::run_clean(int index, const std::string& chosen) {
         const u64 doc = build_command(s_->root, clean_command(r), run.name, run.problems, &run);
         if (!doc) return;
         s_->last_key = task_key(run);
-        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->cmd = r.task;
+        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->line = std::exchange(x->cmd, r.task);
     });
 }
 
@@ -2471,6 +2504,7 @@ void Builds::run_kept(u64 doc, double took) {
     const State::Run* const r = s_->run_of(doc);
     if (!r) return;
     Host::RunOver o{doc, r->name, r->kind, r->cmd, r->dir, {}, r->status, r->stopped, r->errors, r->warnings, took, r->started_at};
+    o.line = r->line;
     if (TermLines lines; host_.term_lines(doc, &lines)) o.log = std::move(lines.text);
     host_.run_over(o);
 }
@@ -2939,20 +2973,28 @@ void Builds::build_go(size_t i) {
 
 // F8 (Shift+F8, back): the next of the build's problems, round the ends,
 // and which of how many it is on the bottom line.
-bool Builds::build_step(int by) {
+bool Builds::build_step(int by, const std::function<bool(size_t)>& shown) {
     State& u = *s_;
     const i64 n = static_cast<i64>(u.problems.size());
-    if (!n) return false;
-    i64 at = u.at < 0 ? (by < 0 ? n - 1 : 0) : ((u.at + by) % n + n) % n;
+    std::vector<i64> list;  // (those there are to step through)
+    for (i64 k = 0; k < n; ++k)
+        if (!shown || shown(static_cast<size_t>(k))) list.push_back(k);
+    if (list.empty()) return false;
+    i64 at = by < 0 ? list.back() : list.front();  // (round the ends)
+    if (u.at >= 0 && by > 0) {
+        if (const auto it = std::ranges::upper_bound(list, u.at); it != list.end()) at = *it;
+    } else if (u.at >= 0) {
+        if (const auto it = std::ranges::lower_bound(list, u.at); it != list.begin()) at = *(it - 1);
+    }
     if (u.at < 0 && by > 0)  // (the first F8: the first error, where a warning was said before it)
-        for (i64 k = 0; k < n; ++k)
+        for (const i64 k : list)
             if (u.problems[static_cast<size_t>(k)].severity == 1) {
                 at = k;
                 break;
             }
     build_go(static_cast<size_t>(at));
     const std::string& m = u.problems[static_cast<size_t>(at)].message;
-    host_.notify("Problem " + std::to_string(at + 1) + " of " + std::to_string(n) + ": " + m.substr(0, m.find('\n')));
+    host_.notify("Problem " + std::to_string(std::ranges::lower_bound(list, at) - list.begin() + 1) + " of " + std::to_string(list.size()) + ": " + m.substr(0, m.find('\n')));
     return true;
 }
 
@@ -2984,6 +3026,10 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
                 u.rows.push_back({kTypeRow, "Build type", 0});
                 u.rows.push_back({kTargetRow, "Target", 0});
                 u.rows.push_back({kOptionsRow, "Options", 0});
+            }
+            if (t.system == "Meson") {
+                u.rows.push_back({kMesonTypeRow, "Build type", 0});
+                u.rows.push_back({kMesonTargetRow, "Target", 0});
             }
             if (t.config && !u.environments.list.empty()) u.rows.push_back({kEnvRow, "Environment", 0});  // (the run configurations', chosen here)
             // (What its tasks need that is not there, its SDK: said once,
@@ -3071,11 +3117,12 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     for (u32 r = 0; r < u.body && u.top + r < u.rows.size(); ++r) {
         const State::Row& row = u.rows[u.top + r];
         const u32 y = 2 + r;
-        if (row.task == kTypeRow || row.task == kTargetRow || row.task == kEnvRow || row.task == kOptionsRow) {  // CMake's build type, target and options, the environment: what is chosen, or the project's own
-            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : row.task == kOptionsRow ? u.cmake_options : u.environment;
+        if (option_row(row.task)) {  // CMake's build type, target and options, Meson's, the environment: what is chosen, or the project's own
+            const bool type = row.task == kTypeRow || row.task == kMesonTypeRow;
+            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : row.task == kOptionsRow ? u.cmake_options : row.task == kMesonTypeRow ? u.meson_type : row.task == kMesonTargetRow ? u.meson_target : u.environment;
             const u32 c = put(box, font, y, 2, row.text, ink::kText);
             if (c + 4 < cols)
-                put(box, font, y, c + 2, fit_text(v.empty() ? (row.task == kTypeRow ? "the project's" : row.task == kEnvRow || row.task == kOptionsRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
+                put(box, font, y, c + 2, fit_text(v.empty() ? (type ? "the project's" : row.task == kEnvRow || row.task == kOptionsRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
             if (u.top + r == u.sel) light_row(box, y, focused);
             continue;
         }
@@ -3108,7 +3155,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.system == kLooseSystem ? "the one in front, built and run" : t.cmd;
+        std::string after = t.system == kLooseSystem ? "the one in front, built and run" : with_choices(t, t.cmd);
         Ink in = ink::kMuted;
         if (t.foreign && !t.missing.empty()) after = t.missing;  // (another editor's entry blit does not run, and why)
 
@@ -3305,7 +3352,19 @@ i64 Builds::run_config_pid() {
     return 0;
 }
 
-// CMake's build type, the next in turn; or its target, chosen from those
+namespace {
+
+// A folder Meson set up: its targets. (On a worker: a round trip on another machine.)
+std::vector<BuildTarget> meson_targets(const std::string& dir, std::string* why) {
+    std::string text;
+    if (!fs_read(dir + "/meson-info/intro-targets.json", &text, 64u << 20)) return *why = "Set the project up first: its targets are the build folder's", std::vector<BuildTarget>{};
+    std::string host, there;
+    return meson_build_targets(text, split_remote(dir, &host, &there) ? there : dir);
+}
+
+}  // namespace
+
+// CMake's build type or its target (or Meson's), chosen from those
 // the build folder has (CMake's own "help" target lists them, for make and
 // Ninja alike): the folder of the CMake task the Run button runs, or else
 // the first that builds.
@@ -3335,18 +3394,43 @@ void Builds::build_option(int row) {
         });
         return;
     }
-    if (row == kTypeRow) {  // (a list of them, the one chosen marked: not a cycle read one Enter at a time)
-        static const char* const kTypes[] = {"", "Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
+    const bool meson = row == kMesonTypeRow || row == kMesonTargetRow;
+    if (row == kTypeRow || row == kMesonTypeRow) {  // (a list of them, the one chosen marked: not a cycle read one Enter at a time)
+        static const std::vector<std::string> kCmakeTypes = {"", "Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
+        const std::vector<std::string>& types = meson ? meson_types() : kCmakeTypes;
         std::vector<std::string> items;
-        for (const char* t : kTypes) items.push_back(std::string(*t ? t : "The project's own") + (u.cmake_type == t ? "  (chosen)" : ""));
-        host_.choose_item("CMake build type", std::move(items), [this](int i) {
+        for (const std::string& t : types) items.push_back((t.empty() ? "The project's own" : t) + ((meson ? u.meson_type : u.cmake_type) == t ? "  (chosen)" : ""));
+        host_.choose_item(meson ? "Meson build type" : "CMake build type", std::move(items), [this, meson, &types](int i) {
             State& v = *s_;
-            if (i < 0 || static_cast<size_t>(i) >= std::size(kTypes)) return;
-            v.cmake_type = kTypes[i];
-            cmake_choice_set(v.root, "type", v.cmake_type);
+            if (i < 0 || static_cast<size_t>(i) >= types.size()) return;
+            (meson ? v.meson_type : v.cmake_type) = types[static_cast<size_t>(i)];
+            cmake_choice_set(v.root, meson ? "meson type" : "type", types[static_cast<size_t>(i)]);
             ++c_.gen;
             host_.redraw();
         });
+        return;
+    }
+    if (meson) {
+        // (As Meson described them when it set the folder up: nothing run.)
+        std::string dir;
+        for (const BuildTask& t : u.tasks)
+            if (t.system == "Meson" && (dir.empty() || task_key(t) == u.current))
+                if (std::string its = build_dir_named(t.cmd); !its.empty()) dir = folder_in(u.root, t.cwd) + "/" + its;
+        if (u.listing) return;
+        u.listing = true;
+        thread_start([wp = std::weak_ptr<State>(s_), dir] {
+            State::Listed l;
+            l.meson = true;
+            std::string why;
+            l.targets.push_back("all");
+            for (BuildTarget& t : meson_targets(dir, &why)) l.targets.push_back(std::move(t.name));
+            l.ran = why.empty();
+            if (const std::shared_ptr<State> sp = wp.lock()) {
+                std::lock_guard lock(sp->mu);
+                sp->listed = std::move(l);
+            }
+            wake();
+        }).detach();
         return;
     }
     std::string build;
@@ -3399,6 +3483,100 @@ void Builds::build_option(int row) {
     }).detach();
 }
 
+// The target the file in front is built into, built once: found in what
+// CMake or Meson says of the build folder (off the main thread: CMake may
+// have to be asked first, which configures again), chosen where it is in
+// several. The Build tab's Target row is left as it was.
+void Builds::build_of_file() {
+    build_when_ready([this] {
+        State& u = *s_;
+        const std::string file = host_.vars().file;
+        if (file.empty()) return host_.notify("Build the target of a file: a saved file of a CMake or Meson project", 1);
+        if (u.owning) return;
+        std::string host, there;
+        if (!split_remote(u.root, &host, &there)) there = u.root;
+        // The task that builds: the one of the folder nearest the file, then the chosen one, then the first.
+        const BuildTask* t = nullptr;
+        std::tuple<size_t, bool, bool> best;
+        for (const BuildTask& b : u.tasks) {
+            if ((b.system != "CMake" && b.system != "Meson") || b.config || build_dir_named(b.cmd).empty() || b.cmd.find("--target") != std::string::npos || b.cmd.find("--clean") != std::string::npos) continue;
+            const std::string in = folder_in(there, b.cwd);
+            const std::tuple<size_t, bool, bool> is{file.starts_with(in + "/") ? in.size() : 0, task_key(b) == u.current, b.def};
+            if (!t || is > best) t = &b, best = is;
+        }
+        if (!t) return host_.notify("No CMake or Meson build here to build a file's target with", 1);
+        if (!t->missing.empty()) return host_.notify(t->missing, 1);
+        if (!host_.trusted_for(u.root, *t)) return;
+        const std::string base = folder_in(u.root, t->cwd);
+        std::string dir = build_dir_named(t->cmd);
+        if (dir == "--preset") {  // (its build preset's folder: the active one, else the one its configure preset has)
+            std::string_view preset = std::string_view(t->cmd).substr(t->cmd.find("cmake --build --preset ") + 23);
+            preset = preset.substr(0, preset.find(' '));
+            dir = !is_remote(u.root) && t->cwd.empty() ? cmake_active_build(u.root) : std::string();
+            if (dir.empty()) dir = cmake_build_preset_dir(base, preset);
+            if (dir.empty()) return host_.notify("The build folder of the preset " + std::string(preset) + " is not known", 1);
+        }
+        const std::string build = dir.starts_with('/') ? (host.empty() ? dir : remote_path(host, dir)) : base + "/" + dir;
+        u.owning = true;
+        host_.notify("Looking for the target of " + file.substr(file.rfind('/') + 1) + "\xE2\x80\xA6");
+        thread_start([wp = std::weak_ptr<State>(s_), root = u.root, key = task_key(*t), meson = t->system == "Meson", setup = t->setup, base, build, file, remote = !host.empty()] {
+            State::Owners o{root, key, file, {}, {}, {}};
+            std::vector<BuildTarget> targets;
+            if (meson) {
+                targets = meson_targets(build, &o.why);
+            } else {
+                CmakeModel m;
+                std::string why, said, on, path;
+                if (fs_kind(build + "/CMakeCache.txt") != 1) {
+                    o.why = "Configure the project first: its targets are the build folder's";
+                } else if (!cmake_read(build, &m, &why)) {
+                    // (Not asked yet: asked, and the folder configured again, as it was.)
+                    const std::string cmd = (setup.empty() ? std::string() : setup + " && ") + "cmake " + sh_word(split_remote(build, &on, &path) ? path : build);
+                    why.clear();
+                    if (!cmake_query(build, &why) || !fs_run(base, project_env_exports(project_env(base).vars) + cmd + " 2>&1", &said, 600'000)) o.why = "CMake could not configure the build folder again to say its targets" + (why.empty() ? std::string(": the Configure task shows why") : ": " + why);
+                    else if (!cmake_read(build, &m, &why)) o.why = "CMake did not say its targets: " + why;
+                }
+                targets = cmake_build_targets(m);
+            }
+            o.targets = targets_of_file(targets, file, &o.by);
+            // (A folder reached through a link: the tools have its real path.)
+            if (o.targets.empty() && !remote) o.targets = targets_of_file(targets, real_path(file), &o.by);
+            const std::shared_ptr<State> sp = wp.lock();
+            if (!sp) return;
+            {
+                std::lock_guard lock(sp->mu);
+                sp->owners = std::move(o);
+            }
+            wake();
+        }).detach();
+    });
+}
+
+void Builds::build_of_file_take() {
+    State& u = *s_;
+    const State::Owners o = std::move(*std::exchange(u.owned, {}));
+    u.owning = false;
+    host_.unnotify_starting("Looking for the target of ");
+    if (o.root != u.root) return;  // (the folder left since)
+    const std::string name = o.file.substr(o.file.rfind('/') + 1);
+    if (!o.why.empty()) return host_.notify(o.why, 1);
+    if (o.targets.empty()) return host_.notify("No target builds " + name + ", nor a source of its name", 1);
+    const auto go = [this, key = o.key, name, by = o.by](const std::string& target) {
+        const std::vector<BuildTask>& tasks = s_->tasks;
+        const auto t = std::ranges::find_if(tasks, [&](const BuildTask& b) { return task_key(b) == key; });
+        if (t == tasks.end()) return;
+        host_.notify("Building " + target + ", the target of " + (by.empty() ? name : by.substr(by.rfind('/') + 1) + ", taken for " + name + "'s"));
+        const std::string cmd = with_choices(*t, t->cmd, nullptr, &target);
+        build_run(static_cast<int>(t - tasks.begin()), t->system == "CMake" ? cmake_asked(t->cwd.empty() ? s_->root : std::string(), cmd) : cmd);
+    };
+    if (o.targets.size() == 1) return go(o.targets[0].name);
+    std::vector<std::string> items;
+    for (const BuildTarget& t : o.targets) items.push_back(t.name + "  (" + t.kind + ")");
+    host_.choose_item(name + " is in " + std::to_string(items.size()) + " targets", std::move(items), [go, targets = o.targets](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < targets.size()) go(targets[static_cast<size_t>(i)].name);
+    });
+}
+
 // A run that failed, with no error in what it printed: said so, wherever
 // its problems are (the Run button, the Problems tab, F8), so that a red
 // button never stands over "No problems".
@@ -3419,8 +3597,9 @@ std::string Builds::build_failure() const {
 void Builds::build_read(const std::string& path) {
     State& u = *s_;
     u.reading = true;
-    thread_start([wp = std::weak_ptr<State>(s_), path] {
+    thread_start([wp = std::weak_ptr<State>(s_), path, order = host_.remarks_order()] {
         State::Read r;
+        constexpr std::string_view kRemarks = "optimisation remarks";
         r.path = path;
         std::string text;
         if (!is_remote(path) && fs_kind(path) == 2) {
@@ -3431,16 +3610,19 @@ void Builds::build_read(const std::string& path) {
                 struct stat st;
                 return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
             };
+            constexpr size_t kMost = 200000;  // (more than are shown: the hottest of them are)
             std::vector<std::string> kinds;
             for (const std::string& f : files) {
                 std::string one, kind, ignore;
                 std::vector<BuildProblem> found;
-                if (r.found.size() >= BuildScan::kMaxProblems || !fs_read_whole(f, &one, &ignore, 256ull << 20, std::stop_token())) continue;
+                if (r.found.size() >= kMost || !fs_read_whole(f, &one, &ignore, 256ull << 20, std::stop_token())) continue;
                 if (!read_problems(one, f, exists, &found, &kind)) continue;
                 if (std::ranges::find(kinds, kind) == kinds.end()) kinds.push_back(kind);
                 for (BuildProblem& p : found)
-                    if (r.found.size() < BuildScan::kMaxProblems) r.found.push_back(std::move(p));
+                    if (r.found.size() < kMost) r.found.push_back(std::move(p));
             }
+            if (order && kinds == std::vector<std::string>{std::string(kRemarks)}) order(&r.found);
+            if (r.found.size() > BuildScan::kMaxProblems) r.found.resize(BuildScan::kMaxProblems);
             r.ok = !files.empty();
             r.kind = std::to_string(files.size()) + (files.size() == 1 ? " file" : " files");
             for (size_t i = 0; i < kinds.size(); ++i) r.kind += (i ? ", " : ": ") + kinds[i];
@@ -3455,6 +3637,7 @@ void Builds::build_read(const std::string& path) {
                     return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
                 };
             r.ok = read_problems(text, path, exists, &r.found, &r.kind);
+            if (order && r.kind == kRemarks) order(&r.found);
         }
         const std::shared_ptr<State> sp = wp.lock();
         if (!sp) return;
@@ -3716,7 +3899,7 @@ std::string Builds::build_wait_left() const {
 
 bool Builds::build_idle() const {
     const State& u = *s_;
-    return !u.running && !u.chain && !u.listing && !u.reading && !u.choosing && u.python_waits.empty() && !(u.first && u.first->ended);
+    return !u.running && !u.chain && !u.listing && !u.owning && !u.reading && !u.choosing && u.python_waits.empty() && !(u.first && u.first->ended);
 }
 
 bool Builds::build_live() const {
@@ -3727,7 +3910,7 @@ u64 Builds::build_overs() const { return s_->overs; }
 
 bool Builds::build_busy() const {
     const State& u = *s_;
-    return u.looking || u.listing || u.reading || u.choosing || !u.when_ready.empty() || !u.python_waits.empty();
+    return u.looking || u.listing || u.owning || u.reading || u.choosing || !u.when_ready.empty() || !u.python_waits.empty();
 }
 
 }  // namespace blit
