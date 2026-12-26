@@ -15,6 +15,7 @@
 #include "cargotests.hpp"
 #include "cpptests.hpp"
 #include "entities.hpp"
+#include "escapes.hpp"
 #include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
@@ -424,7 +425,45 @@ std::string test_runner_command(const TestRunner& r, const std::vector<std::stri
     return out;
 }
 
-std::vector<TestOutcome> parse_junit(std::string_view xml) {
+// Every runner writes an ESC its own way, as XML may not hold one.
+std::string report_plain(std::string_view xml) {
+    static constexpr std::string_view kEsc[] = {"#x1B", "&#x1b;", "&#x1B;", "&#27;", "[NON-XML-CHAR-0x1B]", "\x1b"};  // (pytest's, others', CTest's)
+    static constexpr std::string_view kBel[] = {"#x07", "&#x7;", "&#x07;", "&#7;", "[NON-XML-CHAR-0x7]", "\x07"};
+    const auto spelt = [&](size_t at, const auto& ways) {
+        for (const std::string_view w : ways)
+            if (xml.substr(at).starts_with(w)) return w.size();
+        return size_t{0};
+    };
+    std::string out;
+    size_t kept = 0;  // (what is before this is in `out`)
+    for (size_t at = 0; (at = xml.find_first_of("#&[\x1b", at)) != std::string_view::npos;) {
+        const size_t esc = spelt(at, kEsc);
+        if (!esc || at + esc >= xml.size() || std::string_view("[]()").find(xml[at + esc]) == std::string_view::npos) {
+            ++at;
+            continue;
+        }
+        // (A sequence whole on its line, in one element's text: else it is left as it reads.)
+        EscapeScan scan;
+        scan.take('\x1b');
+        size_t to = at + esc;
+        while (scan.inside() && to < xml.size() && xml[to] != '\n' && xml[to] != '<') {
+            const size_t e = spelt(to, kEsc), b = e ? 0 : spelt(to, kBel);
+            scan.take(e ? '\x1b' : b ? '\x07' : xml[to]);
+            to += e ? e : b ? b : 1;
+        }
+        if (scan.inside()) {
+            at += esc;
+            continue;
+        }
+        out += xml.substr(kept, at - kept);
+        kept = at = to;
+    }
+    return out += xml.substr(kept);
+}
+
+std::vector<TestOutcome> parse_junit(std::string_view written) {
+    const std::string plain = report_plain(written);
+    const std::string_view xml = plain;
     std::vector<TestOutcome> out;
     for (size_t at = 0; (at = xml.find("<testcase", at)) != std::string_view::npos;) {
         const size_t close = xml.find('>', at);

@@ -5,6 +5,7 @@
 
 #include "bazel.hpp"
 #include "entities.hpp"
+#include "escapes.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -222,8 +223,8 @@ std::vector<TestOutcome> parse_bazel_events(std::string_view text) {
     for (TestOutcome& o : out) {
         const auto it = printed.find(o.classname);
         if (o.result != TestCase::kFailed || it == printed.end()) continue;
-        o.failure_text = it->second;
-        if (o.message.empty()) o.message = failure_line(it->second);
+        o.failure_text = without_escapes(it->second);
+        if (o.message.empty()) o.message = failure_line(o.failure_text);
     }
     for (const auto& [label, why] : bad) unbuilt.push_back({label, why});
     for (const Unbuilt& u : unbuilt) {

@@ -213,6 +213,7 @@ public:
         std::string name;
         ShareKeys keys;
         std::string rest;  // (sealed) bytes that came after the first line sealed, the guest's name
+        std::string token;  // the one it proved
     };
     static std::unique_ptr<ShareListener> open(Options o, std::function<void()> wake, std::string* why);
     ~ShareListener();  // no longer listening (the socket's file taken away), its thread joined
@@ -222,6 +223,9 @@ public:
     u16 port() const { return port_; }
     const std::string& path() const { return o_.path; }
     std::vector<Guest> take();
+    // Another token from now on: a guest who proved the last one and has not
+    // been taken is let go.
+    void set_token(const std::string& token);
     int bad() const { return bad_; }
     bool refused() const { return refused_; }  // it stopped, after too many wrong tokens
 
@@ -230,7 +234,7 @@ private:
     void run(std::stop_token stop);
     bool hello(int fd, std::stop_token stop, Guest* g);
 
-    Options o_;
+    Options o_;  // (its token: mu_)
     std::function<void()> wake_;
     int fd_ = -1;
     int wake_r_ = -1, wake_w_ = -1;

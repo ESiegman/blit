@@ -19,6 +19,10 @@ struct HtmlDoc {
 };
 
 HtmlDoc html_read(std::string_view html, const std::string& url);
+// What was selected on a page and copied, as Markdown with no newline at its
+// end: all of it, where html_read keeps a page's main part and leaves its
+// headers, sidebars and forms out ("" where it says nothing).
+std::string html_copied(std::string_view html);
 
 // A link on a page at `base` made whole: http(s), file, a path from the
 // page's folder, from the host's root, or a #fragment of the page itself.

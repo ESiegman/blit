@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <utility>
 
+#include "escapes.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -129,7 +130,7 @@ std::vector<TestOutcome> lit_report(std::string_view text) {
         o.result = code == "PASS" || code == "FLAKYPASS" || code == "XFAIL" ? TestCase::kPassed : code == "UNSUPPORTED" || code == "SKIPPED" || code == "EXCLUDED" ? TestCase::kSkipped : TestCase::kFailed;
         o.seconds = t["elapsed"].number();
         if (o.result == TestCase::kFailed) {
-            o.failure_output = std::string(t["output"].str()).substr(0, 1u << 20);
+            o.failure_output = without_escapes(t["output"].str()).substr(0, 1u << 20);
             if (code == "XPASS") o.message = "it passed, and is marked XFAIL";
             else if (code == "TIMEOUT") o.message = "it ran out of time";
             else if (const std::vector<CheckFailure> c = lit_checks(o.failure_output, {}, {}); !c.empty()) o.message = check_line(c[0]) + (c.size() > 1 ? " (+" + std::to_string(c.size() - 1) + " more)" : "");

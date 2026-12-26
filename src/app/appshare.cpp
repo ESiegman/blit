@@ -140,6 +140,8 @@ struct ShareFeature::Ui {
         // their view.
         u64 doc = 0, cursor = 0, anchor = 0, top = 0;
         bool moved = false;  // (since a follower last went with them)
+        bool read_only = false;  // (the host's: what they type and save is not taken)
+        bool removed = false;    // (the host's: told to go, nothing more taken from them)
     };
     std::vector<Peer> peers;
     Peer* peer(u64 id) {
@@ -182,6 +184,7 @@ struct ShareFeature::Ui {
     std::string host_name, ended;      // (ended: why the session went, once it has)
     u64 my_id = 0;
     bool welcomed = false;
+    bool read_only = false;  // (the host lets this one read, not type)
     struct Copy {
         u64 sid = 0;  // its number at the host
         u64 doc = 0;  // the tab here
@@ -250,6 +253,11 @@ std::string msg_peer(u64 id, const std::string& name) {
 std::string msg_at(u64 from, u64 doc, u64 cursor, u64 anchor, u64 top) {
     json::Writer w;
     return w.begin_object().member("t", "at").member("from", from).member("id", doc).member("cursor", cursor).member("anchor", anchor).member("top", top).end_object().out;
+}
+
+std::string msg_mode(bool read_only) {
+    json::Writer w;
+    return w.begin_object().member("t", "mode").member("read_only", read_only).end_object().out;
 }
 
 std::string msg_bye(const std::string& why) {
@@ -684,6 +692,7 @@ void ShareFeature::sync() {
         for (Ui::Peer& p : s.peers) {
             if (!p.link) continue;
             for (const std::string& line : p.link->take()) {
+                if (p.removed) break;
                 json::Doc j;
                 if (!j.parse(line)) continue;
                 const json::Value m = j.root();
@@ -694,6 +703,10 @@ void ShareFeature::sync() {
                 if (t == "op") {
                     if (!sh || !d) continue;
                     ShareOps ops = get_ops(m["ops"]);
+                    if (p.read_only) {  // (typed before they heard, or by a blit that does not know of it: the file as it is, again)
+                        p.link->send(msg_doc(sid, sh->name, sh->ot.version, d->ed.buf.text(0, d->ed.buf.size())));
+                        continue;
+                    }
                     const u64 base = static_cast<u64>(m["base"].integer());
                     if (!sh->ot.receive(base, ops) || !ops_fit(d->ed.buf.size(), ops)) {  // (too old to place, or not of this text: the file sent whole)
                         p.link->send(msg_doc(sid, sh->name, sh->ot.version, d->ed.buf.text(0, d->ed.buf.size())));
@@ -720,7 +733,7 @@ void ShareFeature::sync() {
                         if (&o != &p && o.link) o.link->send(at);
                     status_.redraw();
                 } else if (t == "save") {
-                    if (!sh || !d) continue;
+                    if (!sh || !d || p.read_only) continue;
                     session_.save_docs({sid});
                     if (Doc* after = docs_.find_doc(sid); after && !after->ed.modified()) {
                         status_.notify(p.name + " saved " + sh->name);
@@ -735,7 +748,7 @@ void ShareFeature::sync() {
         std::erase_if(s.peers, [&](Ui::Peer& p) {
             if (!p.link || !p.link->gone()) return false;
             const std::string why = p.link->why();
-            status_.notify(p.name + (why == "closed" || why == "closed by the other end" ? " left" : " left (" + why + ")"));
+            if (!p.removed) status_.notify(p.name + (why == "closed" || why == "closed by the other end" ? " left" : " left (" + why + ")"));
             user_event(docs_, scripts_, "ShareLeft", p.name);
             for (Ui::Peer& o : s.peers)
                 if (&o != &p && o.link && !o.link->gone()) o.link->send(msg_simple("gone", p.id));
@@ -801,6 +814,7 @@ void ShareFeature::sync() {
                     nd->no_numbers = true;
                     nd->ed.doc_end(false);
                 } else {
+                    nd->read_only = s.read_only;
                     nd->lang = Syntax::language_for(name, text.substr(0, std::min<size_t>(text.size(), text.find('\n'))), workspace_.config().grammars);
                 }
                 Ui::Copy cp;
@@ -871,6 +885,14 @@ void ShareFeature::sync() {
                 status_.redraw();
             } else if (t == "saved") {
                 if (c) status_.notify(s.host_name + " saved " + c->name);
+            } else if (t == "mode") {
+                const bool on = m["read_only"].boolean();
+                if (on == s.read_only) continue;
+                s.read_only = on;
+                for (const Ui::Copy& x : s.copies)
+                    if (Doc* y = docs_.find_doc(x.doc); y && !x.term) y->read_only = on;
+                status_.notify(s.host_name + (on ? " lets you read the session's files, not change them" : " lets you change the session's files again"));
+                status_.redraw();
             } else if (t == "bye") {
                 s.ended = std::string(m["why"].str());
             }
@@ -963,9 +985,61 @@ bool ShareFeature::save(Doc& d) {
     if (!owned(d)) return false;
     Ui::Copy* c = share_->copy_of_doc(d.id);
     if (!c || c->term || !share_->link) return true;
+    if (share_->read_only) return status_.notify(share_->host_name + " lets you read the session's files, not save them"), true;
     share_->link->send(msg_simple("save", c->sid));
     status_.notify("Asked " + share_->host_name + " to save " + c->name);
     return true;
+}
+
+// ---------------------------------------------------------------- the host's say over each guest
+
+// "Remove a guest from the session…", "Make a guest of the session read
+// only, or let them edit…": which one, chosen.
+void ShareFeature::guest_pick(bool remove) {
+    if (!share_ || share_->role != Ui::kHost) return status_.notify("Only the one who shares a session says what its guests may do");
+    std::vector<std::string> items, names;
+    std::vector<bool> read_only;
+    for (const Ui::Peer& p : share_->peers) {
+        if (p.removed) continue;
+        items.push_back(p.name + (remove ? p.read_only ? "  (reads only)" : "" : p.read_only ? "  (reads only: let them edit)" : "  (edits: make them read only)"));
+        names.push_back(p.name);
+        read_only.push_back(p.read_only);
+    }
+    if (items.empty()) return status_.notify("No guest is in the session");
+    status_.choose(remove ? "Remove from the session" : "Read only, or edit", std::move(items), [this, remove, names, read_only](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+        const size_t k = static_cast<size_t>(i);
+        if (remove) guest_remove(names[k]);
+        else guest_read_only(names[k], !read_only[k]);
+    });
+}
+
+// The guest told and their connection ended; the token changed, so that the
+// join string they came with is of no use to come back with.
+void ShareFeature::guest_remove(const std::string& name) {
+    Ui::Peer* const p = share_ && share_->role == Ui::kHost ? share_->peer_named(name) : nullptr;
+    if (!p || !p->link || p->removed) return status_.notify("No guest named " + name + " is in the session", 1);
+    Ui& s = *share_;
+    p->removed = true;
+    p->link->send(msg_bye(s.me + " removed you from the session"));
+    p->link->close();
+    std::string said = "Removed " + name + " from the session";
+    if (s.listener) {
+        s.token = share_token();
+        s.listener->set_token(s.token);
+        if (!s.join.empty()) s.join = s.join.substr(0, s.join.rfind('#') + 1) + s.token;
+        said += ". The join string they had no longer works: \"Copy the join string\" copies the new one";
+    }
+    status_.notify(said);
+    status_.redraw();
+}
+
+void ShareFeature::guest_read_only(const std::string& name, bool on) {
+    Ui::Peer* const p = share_ && share_->role == Ui::kHost ? share_->peer_named(name) : nullptr;
+    if (!p || !p->link || p->removed) return status_.notify("No guest named " + name + " is in the session", 1);
+    p->read_only = on;
+    p->link->send(msg_mode(on));
+    status_.notify(name + (on ? " reads the session's files now, and cannot change or save them" : " can change the session's files again"));
 }
 
 // ---------------------------------------------------------------- the others, drawn
@@ -1073,7 +1147,7 @@ std::string ShareFeature::dump() {
     else out = "guest " + s.me + " of " + (s.welcomed ? s.host_name : "(joining)");
     out += " | peers:";
     for (const Ui::Peer& p : s.peers) {
-        out += " " + p.name;
+        out += " " + p.name + (p.read_only ? " (read only)" : "");
         if (p.doc) out += "@" + name_of(p.doc) + ":" + std::to_string(p.cursor) + (p.anchor != p.cursor ? "-" + std::to_string(p.anchor) : "") + " top " + std::to_string(p.top);
     }
     out += " | files:";
@@ -1081,7 +1155,7 @@ std::string ShareFeature::dump() {
         for (const Ui::Shared& sh : s.shared) out += " " + sh.name + " v" + std::to_string(sh.ot.version);
         if (s.term_doc) out += " | terminal shown";
     } else {
-        for (const Ui::Copy& c : s.copies) out += " " + c.name + (c.term ? " (terminal)" : " v" + std::to_string(c.ot.version) + (c.ot.awaiting || !c.ot.buffer.empty() ? " (sending)" : ""));
+        for (const Ui::Copy& c : s.copies) out += " " + c.name + (c.term ? " (terminal)" : " v" + std::to_string(c.ot.version) + (s.read_only ? " (read only)" : "") + (c.ot.awaiting || !c.ot.buffer.empty() ? " (sending)" : ""));
     }
     if (s.follow != ~0ull)
         if (const Ui::Peer* p = s.peer(s.follow)) out += " | following " + p->name;

@@ -897,6 +897,13 @@ std::vector<ShareListener::Guest> ShareListener::take() {
     return std::exchange(ready_, {});
 }
 
+void ShareListener::set_token(const std::string& token) {
+    std::lock_guard lock(mu_);
+    o_.token = token;
+    for (const Guest& g : ready_) ::close(g.fd);
+    ready_.clear();
+}
+
 // The first line from a connection, within three seconds: a hello that
 // proves the token (answered with the keys, or a refusal), then the first
 // line sealed, with the guest's name.
@@ -920,7 +927,11 @@ bool ShareListener::hello(int fd, std::stop_token stop, Guest* g) {
             const size_t nl = in.find('\n');
             if (nl == std::string::npos) continue;
             std::string answer, why;
-            if (!share_answer(o_.token, std::string_view(in).substr(0, nl), &answer, &g->keys, &why)) {
+            {
+                std::lock_guard lock(mu_);
+                g->token = o_.token;
+            }
+            if (!share_answer(g->token, std::string_view(in).substr(0, nl), &answer, &g->keys, &why)) {
                 if (why == "not a hello") return false;
                 if (why == "wrong token") bad_.fetch_add(1);
                 json::Writer w;
@@ -960,11 +971,13 @@ void ShareListener::run(std::stop_token stop) {
         no_sigpipe(c);
         Guest g;
         if (hello(c, stop, &g)) {
+            bool now = false;  // (the token has not been changed meanwhile)
             {
                 std::lock_guard lock(mu_);
-                ready_.push_back(std::move(g));
+                if ((now = g.token == o_.token)) ready_.push_back(std::move(g));
             }
-            if (wake_) wake_();
+            if (!now) ::close(c);
+            else if (wake_) wake_();
             continue;
         }
         ::close(c);

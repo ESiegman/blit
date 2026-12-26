@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
+#include "strutil.hpp"
 #include "termblocks.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
@@ -232,7 +233,7 @@ void App::term_sync() {
                 if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
             }
             if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
-                n.progress || n.steps || (n.ended && !d.term_closed) || (!n.title.empty() && n.title != d.title))
+                n.progress || n.steps || (n.ended && !d.term_closed) || (!n.title.empty() && n.title != d.title && d.title_own.empty()))
                 shown = true;
             // A program's notifications: the system's, while blit is behind
             // another window (terminal.notify), else the bottom line.
@@ -277,8 +278,8 @@ void App::term_sync() {
             }
             if (n.monitor) {  // (a serial monitor's, a board's stream's: named for its port and speed, what its reader has to say, and the crashes it found)
                 for (auto& [text, level] : n.notices) notify(text, level);
-                if (d.title != n.title) {
-                    d.title = std::move(n.title);
+                if (std::string& own = d.title_own.empty() ? d.title : d.title_own; own != n.title) {
+                    own = std::move(n.title);
                     builds().build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
@@ -293,7 +294,7 @@ void App::term_sync() {
             if (!n.results.empty() || n.outcome) build_outcome(d.id, std::move(n.results), n.outcome ? &*n.outcome : nullptr);
             if (n.progress) builds().build_progress(d.id, *n.progress);
             if (n.steps) builds().build_steps(d.id, *n.steps);
-            if (!n.title.empty() && d.title != n.title) d.title = n.title;
+            if (!n.title.empty()) (d.title_own.empty() ? d.title : d.title_own) = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;
             if (const auto then = term_ended_.find(d.id); then != term_ended_.end()) {  // (one asked to be told: rr's recording, offered for replay)
@@ -1085,7 +1086,7 @@ void App::terms_stay() {
 // folder (one gone: the project's); then what else was left running with
 // this folder open (a build). In the split along the bottom, the keyboard
 // left where it is.
-void App::term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells) {
+void App::term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, const std::vector<std::string>& names, bool shells) {
     std::vector<KeptInfo> left;
     if (ids && terms_keep()) {
         left = kept_list();
@@ -1094,17 +1095,47 @@ void App::term_restore(const std::vector<std::string>& dirs, const std::vector<s
     if (left.empty() && (dirs.empty() || !shells)) return;
     Pane* const from = pane_;
     const std::string* root = panel_root();
+    const auto named = [&](Doc* d, size_t i) {
+        if (d && i < names.size() && !names[i].empty()) term_name(*d, names[i]);
+    };
     for (size_t i = 0; i < dirs.size(); ++i) {
         if (const auto k = std::ranges::find(left, ids && i < ids->size() ? (*ids)[i] : std::string(), &KeptInfo::id); k != left.end()) {
-            term_join(*k, false);
+            named(find_doc_any(term_join(*k, false)), i);
             left.erase(k);
         } else if (shells) {
             const std::string& dir = dirs[i];
+            const std::vector<Doc*> before = terms().all();
             TermDock::enter(*this, true, is_remote(dir) || fs_kind(dir) == 2 ? dir : root ? *root : default_workdir());
+            for (Doc* d : terms().all())
+                if (std::ranges::find(before, d) == before.end()) named(d, i);
         }
     }
     for (const KeptInfo& k : left) term_join(k, false);
     if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == from; })) focus_pane(from);
+    dirty_ = true;
+}
+
+// ---------------------------------------------------------------- a terminal's name
+
+// "Rename the terminal…": the name typed stays on its tab whatever its
+// program calls itself, and comes back with the session; an empty one lets
+// the program name it again.
+void App::term_rename() {
+    const Doc& d = *pane_->doc;
+    if (!d.term) return notify("Show the terminal to rename in front first", 1);
+    find_choose(kFindInput, "Name of the terminal (empty: as its program calls it)", d.title, [this, id = d.id](const std::string& typed) {
+        Doc* const t = find_doc_any(id);
+        if (t && t->term) term_name(*t, typed);
+    });
+}
+
+void App::term_name(Doc& d, const std::string& name) {
+    std::string kept;
+    for (const char c : name) kept += static_cast<unsigned char>(c) < 0x20 ? ' ' : c;  // (one line of the session's, and of the tab bar's)
+    kept = str_trim(kept, " ");
+    const std::string own = d.title_own.empty() ? d.title : d.title_own;
+    d.title = kept.empty() ? own : kept;
+    d.title_own = kept.empty() ? std::string() : own;
     dirty_ = true;
 }
 
@@ -1163,6 +1194,7 @@ BLIT_COMMANDS(Terminals, 1000) {
     cmds.own("Show or hide the terminal", {key(SDLK_GRAVE, ctl())}, [this] { term_toggle(); }).state = [this] { return dock_pane() ? 1 : 0; };
     cmds.own("New terminal", {key(SDLK_GRAVE, ctl() | kS)}, [this] { term_new(); });
     cmds.own("New terminal on this machine", {}, [this] { term_new_here(); });
+    cmds.own("Rename the terminal\xE2\x80\xA6", {}, [this] { term_rename(); });
     cmds.own("Open the Python console", {}, [this] { py_console(true); });
     cmds.own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
     cmds.own("Show the kept terminals", {}, [this] { kept_terms().open(); });

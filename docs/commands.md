@@ -598,6 +598,7 @@ are show.
 | Cut | `\Ex` | `Cmd+X` | `Ctrl+X` or `Ctrl+Shift+X` | Cuts the selection to the clipboard, or the cursor's line with nothing selected. |
 | Copy | `\Ec` | `Cmd+C` | `Ctrl+C` or `Ctrl+Shift+C` | Copies the selection to the clipboard, or the cursor's line with nothing selected. |
 | Paste | `\Ep` | `Cmd+V` | `Ctrl+V` or `Ctrl+Shift+V` | Pastes the clipboard's text, or a copied picture into a note. |
+| Paste as Markdown | `\Em` |  |  | Pastes what a browser or a document copied with its headings, lists, links, tables and code written as Markdown. |
 | Paste the copy before, in its place | `\EP` | `Option+Y` | `Alt+Y` | Puts the clipboard entry before it in place of the text just pasted. |
 | Paste the copy after, in its place | `\EV` | `Option+Shift+Y` | `Alt+Shift+Y` | Puts the clipboard entry after it in place of the text just pasted. |
 | Edit a macro… | `\E@` |  |  | Opens a recorded macro's keys as text, to change and save them. |
@@ -1828,6 +1829,7 @@ are show.
 | Recent runs in the drawer | `\tR` |  |  | Shows the recent runs in the drawer. |
 | New terminal | `\tn` | `` Ctrl+Shift+` `` | `` Ctrl+Shift+` `` | Opens another terminal in the project's folder. |
 | New terminal on this machine | `\th` |  |  | Opens a terminal on this machine, whichever machine the project is on. |
+| Rename the terminal… | `\tN` |  |  | Gives the terminal in front a name that its programs do not change. An empty name lets them again. |
 | Send the lines to the Python console | `\ts` |  |  | Runs the selected lines, or the cursor's line, in the Python console. |
 | Copy mode in the terminal (Vim's keys over its lines) | `\tc` |  |  | Moves over the terminal's lines with Vim's keys, to select and copy. |
 | Broadcast typing to this terminal (on or off) | `\tb` |  |  | Adds this terminal to those that get what you type in any of them. |
@@ -2052,6 +2054,8 @@ are show.
 | Join a shared session… | `\RSj` |  |  | Joins a session another blit shares, from its join string. |
 | Follow someone in the session… | `\RSf` |  |  | Keeps your view where one person in the shared session is, until you type. |
 | Show the terminal to the session's guests, or stop | `\RSt` |  |  | Shows the terminal in front to the session's guests as a read-only tab, or stops. |
+| Make a guest of the session read only, or let them edit… | `\RSo` |  |  | Chooses a guest of the session you share and stops them from changing and saving its files, or lets them again. |
+| Remove a guest from the session… | `\RSr` |  |  | Ends a guest's part in the session you share and makes a new join string, as the old one no longer works. |
 | Copy the join string | `\RSc` |  |  | Copies the string that guests use to join the shared session. |
 | Stop sharing, or leave the shared session | `\RSx` |  |  | Ends the shared session at the host, or leaves it as a guest. |
 

@@ -2,6 +2,7 @@
 // listening, those a terminal printed, a URL made a forward's, a forward
 // as typed (-L and -R).
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "forwardspec.hpp"
@@ -50,6 +51,13 @@ int main() {
     check("-R PORT:PORT", forward_spec_remote("9000:3000", &there, &target) ? std::to_string(there) + " " + target : "no", "9000 localhost:3000");
     std::string typed = "-R 9000:host:3000";
     check("-R said", forward_spec_reverse(&typed) ? typed : "no", "9000:host:3000");
+    // (Written as "Reach a port…" takes it, which reads the same port again.)
+    check("written: the same port here as there", forward_spec_text(false, 8888, "localhost:8888"), "8888");
+    check("written: another port here", forward_spec_text(false, 9000, "localhost:8888"), "9000:localhost:8888");
+    check("written: a host as that machine names it", forward_spec_text(false, 5432, "db:5432"), "5432:db:5432");
+    check("written: -R", forward_spec_text(true, 9000, "localhost:9000") + " | " + forward_spec_text(true, 9000, "localhost:3000") + " | " + forward_spec_text(true, 9000, "db:3000"),
+          "-R 9000 | -R 9000:3000 | -R 9000:db:3000");
+    for (const char* spec : {"8888", "9000:localhost:8888", "5432:db:5432"}) check("and read again", forward_spec_local(spec, &target, &local) ? forward_spec_text(false, local ? local : static_cast<u16>(std::atoi(target.c_str() + target.rfind(':') + 1)), target) : "no", spec);
     check("parses", std::string(forward_spec_parses("R 70000") ? "y" : "n") + (forward_spec_parses("L 8000") ? "y" : "n"), "ny");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("forwardspec: all passed\n");

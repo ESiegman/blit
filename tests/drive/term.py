@@ -451,6 +451,19 @@ def test_the_terminals_split(t):
     t.check("a build brings the hidden split back, the keyboard staying in the text", run(t, "workdir:%s;%s;key:ctrl+`;frame;buildrun;buildwait;dump" % (t.path("mk"), open_)), "V(>[untitled*] / [Terminal make*])0.70")
 
 
+def test_a_name_of_its_own(t):
+    # "Rename the terminal…": the name stays though the program says another
+    # title (OSC 2), and an empty one shows the program's again.
+    setup(t)
+    t.write("work/say", "printf '\\033]2;%s\\007%s\\n' \"$1\" \"$2\"\n")
+    say = lambda name, done: "text:sh say %s ''%s'';key:Return;termwait:%s;frame" % (name, "''".join(done), done)  # (what is typed is not what is waited for)
+    rename = "command:Rename the terminal…;key:ctrl+U;%skey:Return;frame"
+    open_ = "term;frame;termwait:$;key:space;"
+    t.check("the program's title", run(t, open_ + say("server", "one") + ";dump"), ">[untitled server*]")
+    t.check("a name given, and the program's next title not shown", run(t, open_ + say("server", "one") + ";" + rename % "text:web app;" + ";" + say("worker", "two") + ";dump"), ">[untitled web app*]")
+    t.check("an empty name: what the program says now", run(t, open_ + rename % "text:web app;" + ";" + say("worker", "two") + ";" + rename % "" + ";dump"), ">[untitled worker*]")
+
+
 def test_on_another_machine(t):
     # On another machine: the connection is made by the terminal itself.
     setup(t)

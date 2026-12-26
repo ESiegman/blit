@@ -190,6 +190,7 @@ std::string python_module(const std::string& python, const char* module) {
 // raised), its seconds, its message's first line.
 constexpr std::string_view kPytestPlugin = R"PY("""blit's: each test's outcome as it ends, for blit's Tests tab."""
 import os
+import re
 
 _config = None
 
@@ -200,7 +201,8 @@ def pytest_configure(config):
 
 
 def _clean(s):
-    return " ".join(str(s).replace("\x1b", " ").replace("\x07", " ").replace("\t", " ").split())[:500]
+    s = re.sub(r"\x1b\[[0-9;:?]*[ -/]*[@-~]", "", str(s))  # (pytest's own colours)
+    return " ".join(s.replace("\x1b", " ").replace("\x07", " ").replace("\t", " ").split())[:500]
 
 
 def _id(s):  # (as it is, spaces and all: what blit finds the test by)

@@ -583,6 +583,7 @@ MATLAB: stop on errors (on or off) -- Has MATLAB's debugger stop where an error 
 MATLAB: stop on warnings (on or off) -- Has MATLAB's debugger stop where a warning is given.
 Make a Renode board from the devicetree -- Writes the Zephyr board as a Renode platform, .blit/sim/BOARD.repl, and opens it.
 Make a clock (PLL or MMCM)… -- Works out the settings of an FPGA's PLL for the clocks you want, and writes the module.
+Make a guest of the session read only, or let them edit… -- Chooses a guest of the session you share and stops them from changing and saving its files, or lets them again.
 Make a secure boot signing key (espsecure) -- Makes the signing key that the project's sdkconfig names.
 Make a simulation configuration from a core… -- Makes a simulation configuration from a FuseSoC core or Bender package.
 Make an f-string of the string or word -- Makes a Python f-string of the string or word at the cursor.
@@ -717,6 +718,7 @@ Organize imports -- Sorts the file's imports and removes the unused ones, as its
 Outdent the list item -- Moves the list item and what is under it one level out.
 Package the MATLAB toolbox (.mltbx) -- Has MATLAB pack the project as a toolbox that others can install.
 Paste -- Pastes the clipboard's text, or a copied picture into a note.
+Paste as Markdown -- Pastes what a browser or a document copied with its headings, lists, links, tables and code written as Markdown.
 Paste the copy after, in its place -- Puts the clipboard entry after it in place of the text just pasted.
 Paste the copy before, in its place -- Puts the clipboard entry before it in place of the text just pasted.
 Paste the picture and link it -- Saves the clipboard's picture beside the note and puts in a link to it.
@@ -826,6 +828,7 @@ Regenerate the IP (.xci) -- Has Vivado make the IP's output files again.
 Reject every expected change -- Keeps all expected files as they were.
 Reject this expected change -- Keeps the expected file as it was.
 Remove a folder added beside the project… -- Takes a folder opened beside the project out of the window.
+Remove a guest from the session… -- Ends a guest's part in the session you share and makes a new join string, as the old one no longer works.
 Remove a setting of this workspace… -- Takes back a setting that holds only in this workspace.
 Remove every breakpoint -- Takes away all breakpoints.
 Remove the block around the cursor, keeping its lines -- Takes away the block around the cursor and moves its lines out by one step.
@@ -838,6 +841,7 @@ Rename or move this note… -- Renames or moves the note in front and rewrites e
 Rename the file… -- Renames the file in front, or moves it when you type a path.
 Rename the symbol, showing each edit… -- Renames a symbol after showing every edit as a diff, to tick or untick.
 Rename the symbol… -- Renames the symbol at the cursor everywhere it is used.
+Rename the terminal… -- Gives the terminal in front a name that its programs do not change. An empty name lets them again.
 Reopen the closed tab -- Opens the file whose tab was closed last again, where its cursor was; again, the one before it.
 Reopen the last finder -- Opens the last search box again as it was.
 Repeat the last command -- Runs the last command again with the same answers.

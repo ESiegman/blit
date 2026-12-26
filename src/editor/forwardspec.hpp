@@ -50,6 +50,10 @@ bool forward_spec_remote(std::string t, u16* there, std::string* target);
 // "-R ..." or "-L ..." (or "R ...", "L ..."): which, and the rest.
 bool forward_spec_reverse(std::string* t);
 
+// A forward as it would be typed, the shortest that means it: "8888",
+// "9000:localhost:8888", "-R 9000:3000".
+std::string forward_spec_text(bool reverse, u16 port, const std::string& target);
+
 // Whether what was typed is a forward (-L or -R) the two above read.
 bool forward_spec_parses(std::string t);
 

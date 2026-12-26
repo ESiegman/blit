@@ -803,6 +803,16 @@ exit $status
 """
 
 
+def test_a_failure_in_colour(t):
+    # pytest run in colour: its report cannot hold an ESC and writes each as
+    # #x1B; the failure's text, what the test printed and the diff have none.
+    setup(t)
+    t.write("d/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
+    t.write("d/.venv/bin/python", DIFF_PYTHON.replace("E       assert [1, 2, 3] == [1, 2, 4]", "#x1B[1m#x1B[31mE       assert [1, 2, 3] == [1, 2, 4]#x1B[0m"), 0o755)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's failure;testfailure" % t.path("d"), t.path("d/tests/test_d.py")))
+    t.check("no colour codes in the failure", ("x1B" in got, "[31m" in got, "E       assert [1, 2, 3] == [1, 2, 4] | " in got), (False, False, True))
+
+
 def test_a_failure_as_a_diff_until_it_fails(t):
     # "Show the test's failure": the values the assertion compared, under
     # each other, where they differ lit, above the failure's text. "Run the

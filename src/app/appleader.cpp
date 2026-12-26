@@ -239,6 +239,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
+    cmd("Em", "paste as Markdown", "Paste as Markdown");
     cmd("EP", "paste copy before", "Paste the copy before, in its place");
     cmd("EV", "paste copy after", "Paste the copy after, in its place");
     cmd("E@", "edit a macro\xE2\x80\xA6", "Edit a macro\xE2\x80\xA6");
@@ -1497,6 +1498,7 @@ std::vector<Leaf> leader_tree() {
     cmd("tR", "recent runs, drawer", "Recent runs in the drawer");
     cmd("tn", "new", "New terminal");
     cmd("th", "new, this machine", "New terminal on this machine");
+    cmd("tN", "rename\xE2\x80\xA6", "Rename the terminal\xE2\x80\xA6");
     cmd("tp", "python console", "Open the Python console");
     cmd("ts", "send lines \xE2\x86\x92 python", "Send the lines to the Python console");
     cmd("tr", "send lines \xE2\x86\x92 terminal", "Send the lines to the terminal");
@@ -1715,6 +1717,8 @@ std::vector<Leaf> leader_tree() {
     cmd("RSj", "join\xE2\x80\xA6", "Join a shared session\xE2\x80\xA6");
     cmd("RSf", "follow\xE2\x80\xA6", "Follow someone in the session\xE2\x80\xA6");
     cmd("RSt", "show terminal", "Show the terminal to the session's guests, or stop");
+    cmd("RSo", "guest reads only\xE2\x80\xA6", "Make a guest of the session read only, or let them edit\xE2\x80\xA6");
+    cmd("RSr", "remove a guest\xE2\x80\xA6", "Remove a guest from the session\xE2\x80\xA6");
     cmd("RSc", "copy join string", "Copy the join string");
     cmd("RSx", "stop / leave", "Stop sharing, or leave the shared session");
 

@@ -1488,11 +1488,14 @@ private:
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
+    std::string clip_own_html_;  // (and the same as a browser copies it, HTML: the tests)
     std::string clip_own_primary_;  // (and its PRIMARY: clip_primary_set)
     std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
     bool clip_whole_ = false;  // (and ClipEntry::whole)
     void clip_set(const std::string& text, std::vector<std::string> pieces = {}, bool whole = false);
     std::string clip_get();
+    std::string clip_html();     // what is on it as HTML, as a browser copies text ("" none)
+    void paste_markdown();       // that pasted as Markdown
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
     void clip_put_picture(std::string png);
@@ -2142,6 +2145,8 @@ private:
     void term_toggle();
     void term_new();
     void term_new_here();
+    void term_rename();                                // the terminal in front given a name, asked for
+    void term_name(Doc& d, const std::string& name);  // that name on its tab whatever its program says ("": its program's again)
     Pane* dock_show(Pane* above);  // on show, brought back, or made below `above` (nullptr: no room)
     Pane* dock_pane() const;       // on show: the split; else nullptr
     bool dock_hidden_is(u64 id) const;  // (that split is the one hidden)
@@ -2195,7 +2200,7 @@ private:
     // bottom: those still running joined (ids: each shell's in the session,
     // "" for one not kept), and, if `shells`, new shells for the rest in the
     // folders theirs were in. (ids null: a layout's, new shells alone.)
-    void term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells);
+    void term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, const std::vector<std::string>& names, bool shells);
     void fold_lines(Doc& d, std::vector<std::pair<u64, u64>>* out);  // every fold of the file as it is on show, by its first and last lines (zj, [z)
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
     // A follow-file tab: the file in front (or `path`), followed as it grows

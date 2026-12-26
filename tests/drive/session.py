@@ -514,6 +514,10 @@ def test_folds_and_terminals(t):
         run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:sub;termlast:$;termdump" % pwd, W),
         "V(>[f.py*] / [Terminal*])0.70 ;; %s|$ %s|work/sub|$ @3,2 4x61" % ("\u2303` back to the file" if t.mac else "Ctrl+` back to the file", pwd),
     )
+    # A name given to the terminal: kept beside its folder, and on its tab again.
+    run(t, "frame;key:ctrl+`;frame;termwait:$;command:Rename the terminal…;key:ctrl+U;text:web app;key:Return;frame;quit", W)
+    check(t, "kept: the terminal's name", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("term")), "termname\tweb app ;; term\t~/work/sub")
+    check(t, "brought back under it", run(t, "frame;dump", W), "V(>[f.py*] / [web app*])0.70")
 
 
 def test_several_folders(t):

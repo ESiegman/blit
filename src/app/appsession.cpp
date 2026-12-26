@@ -227,6 +227,8 @@ struct App::Session {
     std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
     std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
     std::vector<std::string> term_ids;  // (as long) and each one's number, if it was left running ("": it was not): termkeep.hpp
+    std::vector<std::string> term_names;  // (as long) and the name each was given ("": none)
+    std::vector<std::pair<std::string, std::string>> forwards;  // the ports of other machines reached: the machine, and what as "Reach a port…" takes it
     std::vector<std::string> roots;  // the session's other folders, beside the first (appprojects.cpp)
     std::map<std::string, std::vector<std::string>> run_args;  // the arguments each run configuration was run with ("Run with arguments…"), newest first
     std::vector<std::pair<std::string, std::string>> paths;  // the paths printed mapped to the project's (the debugger's sources chosen)
@@ -235,7 +237,7 @@ struct App::Session {
 
     // Reads one; false if it is not a session of this folder.
     bool parse(std::string_view text, const std::string& want) {
-        std::string term_kept;  // (the number of the terminal the next line is of)
+        std::string term_kept, term_name;  // (the number and the name of the terminal the next line is of)
         std::vector<std::string_view> lines;
         while (!text.empty()) {
             const size_t nl = text.find('\n');
@@ -269,8 +271,10 @@ struct App::Session {
                 }
             }
             if (f[0] == "termkept" && f.size() >= 2) term_kept = f[1];  // termkept, the number of the next line's terminal
+            if (f[0] == "termname" && f.size() >= 2) term_name = fields(l, 2)[1];  // termname, the name the next line's terminal was given
+            if (f[0] == "forward" && f.size() >= 3 && forwards.size() < 64) forwards.emplace_back(f[1], fields(l, 3)[2]);  // forward, the machine, the ports
             if (f[0] == "term" && f.size() >= 2 && terms.size() < 16)  // term, the folder (it may have tabs)
-                terms.emplace_back(fields(l, 2)[1]), term_ids.emplace_back(std::exchange(term_kept, {}));
+                terms.emplace_back(fields(l, 2)[1]), term_ids.emplace_back(std::exchange(term_kept, {})), term_names.emplace_back(std::exchange(term_name, {}));
             if (f[0] == "root" && f.size() >= 2 && roots.size() < 32) roots.emplace_back(fields(l, 2)[1]);  // root, another folder of the session (it may have tabs)
             if (f[0] == "runargs" && f.size() >= 2) {  // runargs, the configuration, its arguments (last: they may have tabs), newest first
                 const std::vector<std::string_view> x = fields(l, 3);
@@ -593,7 +597,7 @@ bool App::project_open(const std::string& path) {
         if (!was.empty() && !restoring_) session_leave(was, dir);
         snap_restore(snap_dir(u.dir, dir), {});  // (texts a crash left all the same, before its first session was written)
         const std::vector<std::string> none;
-        term_restore(none, &none, false);  // (what was left running with it open is its own all the same)
+        term_restore(none, &none, none, false);  // (what was left running with it open is its own all the same)
         return false;
     }
     const OpenScope why(*this, OpenBy::kSession, {}, "blit.opt.editor.restore = false");
@@ -701,8 +705,11 @@ std::string App::session_text() {
         if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
             if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) {
                 if (const std::string id = TermTabs::kept_id(*d->term); !id.empty()) out += "termkept\t" + id + "\n";
+                if (!d->title_own.empty()) out += "termname\t" + d->title + "\n";
                 out += "term\t" + dir + "\n";
             }
+    // The ports of other machines reached from here.
+    for (const auto& [host, spec] : forwards().reached(u.folder)) out += "forward\t" + host + "\t" + spec + "\n";
     // The arguments each run configuration was run with.
     for (const auto& [config, list] : run_args_)
         if (config.find_first_of("\t\n") == std::string::npos)
@@ -1424,7 +1431,7 @@ void App::session_apply(Session& st) {
     if (!layout_applying_ || !st.terms.empty()) {
         bool shells = false;
         for (Doc* d : terms().all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
-        term_restore(st.terms, layout_applying_ ? nullptr : &st.term_ids, !shells);
+        term_restore(st.terms, layout_applying_ ? nullptr : &st.term_ids, st.term_names, !shells);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_ && !st.roots.empty() && !opt_.notes) panel_extras_set(st.roots);  // (the folder's others, beside it; the Notes window's: NotesFeature::folders_check)
@@ -1434,6 +1441,7 @@ void App::session_apply(Session& st) {
         python().session_take(st.python);
         pins_ = std::move(st.pins);
         for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
+        forwards().reach_again(st.folder, st.forwards);
         u.tabs[st.folder] = static_cast<int>(files);
     }
     ref_restore(st.ref);  // (the reference slot, beside the splits)

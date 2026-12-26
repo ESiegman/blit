@@ -180,6 +180,9 @@ struct TestOutcome {
     std::string from = {};       // (the report it is in, where that says which build folder's test it is: a whole path, or one in a CI run's artefact)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
+// A report without the terminal's colours and links in what its tests
+// printed, however the runner wrote their ESC (parse_junit reads it so).
+std::string report_plain(std::string_view xml);
 
 // The two values an assertion compared, as a failure's text says them:
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",

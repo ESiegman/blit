@@ -45,6 +45,11 @@ public:
     void follow_pick();
     void follow(const std::string& name);  // ("": no longer)
     void term();     // the terminal in front shown to the guests, read only (or no longer)
+    // At the host: a guest chosen and removed, or made to read only (or let
+    // edit again); those done to one by name.
+    void guest_pick(bool remove);
+    void guest_remove(const std::string& name);
+    void guest_read_only(const std::string& name, bool on);
     void copy_join();
     std::string join_string() const;  // (the host's; "" while not known)
     void sync();     // (Wake::kShare: guests come, messages, links gone)

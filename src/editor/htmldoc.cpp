@@ -82,15 +82,17 @@ std::string on_one_line(std::string_view s) {
     return out;
 }
 
-// Left out: what is not the page's text.
-bool chrome(Node* n) {
-    static constexpr std::string_view kSkip[] = {"script", "style", "noscript", "template", "nav", "header", "footer", "aside", "form", "button",
-                                                 "svg", "iframe", "select", "input", "textarea", "head", "object", "canvas"};
+// Left out: what is not the page's text. (`copied`: of what was selected and
+// copied, only what cannot be read; the rest was chosen.)
+bool chrome(Node* n, bool copied = false) {
+    static constexpr std::string_view kSkip[] = {"script", "style", "noscript", "template", "button", "svg", "iframe", "select", "input", "textarea", "head", "object", "canvas"};
+    static constexpr std::string_view kAround[] = {"nav", "header", "footer", "aside", "form"};
     const std::string_view name = name_of(n);
     if (std::ranges::find(kSkip, name) != std::end(kSkip)) return true;
+    if (!copied && std::ranges::find(kAround, name) != std::end(kAround)) return true;
     if (n->type != LXB_DOM_NODE_TYPE_ELEMENT) return false;
     if (lxb_dom_element_has_attribute(lxb_dom_interface_element(n), reinterpret_cast<const lxb_char_t*>("hidden"), 6)) return true;
-    if (attr(n, "aria-hidden") == "true" || attr(n, "role") == "navigation") return true;
+    if (attr(n, "aria-hidden") == "true" || (!copied && attr(n, "role") == "navigation")) return true;
     std::string style(attr(n, "style"));
     std::erase(style, ' ');
     if (style.find("display:none") != std::string::npos) return true;
@@ -125,6 +127,7 @@ constexpr int kMostDepth = 200;
 
 struct Writer {
     std::string base;
+    bool copied = false;       // (html_copied's: what chrome() leaves out)
     std::string out;
     int depth = 0;             // (how deep in the page's elements this writer, and those that wrote what it is in, are)
     int list = 0;            // how deep in lists
@@ -167,6 +170,7 @@ struct Writer {
     std::string inline_of(Node* n) {
         Writer w;
         w.base = base;
+        w.copied = copied;
         w.depth = depth;
         w.inline_only = true;
         w.children(n);
@@ -180,7 +184,7 @@ struct Writer {
     }
     void node(Node* n) {
         if (n->type == LXB_DOM_NODE_TYPE_TEXT) return text(text_of(n));
-        if (n->type != LXB_DOM_NODE_TYPE_ELEMENT || chrome(n) || depth >= kMostDepth) return;
+        if (n->type != LXB_DOM_NODE_TYPE_ELEMENT || chrome(n, copied) || depth >= kMostDepth) return;
         ++depth;
         element(n);
         --depth;
@@ -257,6 +261,7 @@ struct Writer {
             if (!t.empty()) out += "*" + t + "*";
             return;
         }
+        if (name == "b" && attr(n, "style").find("font-weight:normal") != std::string_view::npos) return children(n);  // (what Google Docs puts around all it copies)
         if (name == "strong" || name == "b") {
             const std::string t = inline_of(n);
             if (!t.empty()) out += "**" + t + "**";
@@ -304,6 +309,7 @@ struct Writer {
             if (inline_only) return children(n);
             Writer w;
             w.base = base;
+            w.copied = copied;
             w.depth = depth;
             w.children(n);
             std::string q = w.out;
@@ -331,6 +337,7 @@ struct Writer {
             if (!at_line_start()) out += '\n';
             Writer w;
             w.base = base;
+            w.copied = copied;
             w.depth = depth;
             w.children(n);
             std::string d = w.out;
@@ -341,7 +348,7 @@ struct Writer {
             return;
         }
         static constexpr std::string_view kBlocks[] = {"p", "div", "section", "article", "main", "figure", "figcaption", "center", "dl", "address",
-                                                       "details", "summary", "body", "html", "caption"};
+                                                       "details", "summary", "body", "html", "caption", "header", "footer", "nav", "aside", "form"};
         const bool is_block = std::ranges::find(kBlocks, name) != std::end(kBlocks);
         if (is_block) block();
         children(n);
@@ -417,6 +424,22 @@ struct Writer {
         block();
     }
 };
+
+// Blank lines no more than one at a time, spaces at the ends of lines off.
+std::string tidied(const std::string& out) {
+    std::string tidy;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        std::string l = out.substr(at, nl - at);
+        while (!l.empty() && l.back() == ' ') l.pop_back();
+        at = nl + 1;
+        if (l.empty() && (tidy.empty() || tidy.ends_with("\n\n"))) continue;
+        tidy += l + "\n";
+    }
+    while (tidy.ends_with("\n\n")) tidy.pop_back();
+    return tidy;
+}
 
 }  // namespace
 
@@ -508,20 +531,7 @@ HtmlDoc html_read(std::string_view html, const std::string& url) {
     Writer w;
     w.base = url;
     w.node(start ? start : body ? body : root);
-    std::string& out = w.out;
-    // (blank lines no more than one at a time; spaces at the ends of lines off)
-    std::string tidy;
-    for (size_t at = 0; at < out.size();) {
-        size_t nl = out.find('\n', at);
-        if (nl == std::string::npos) nl = out.size();
-        std::string l = out.substr(at, nl - at);
-        while (!l.empty() && l.back() == ' ') l.pop_back();
-        at = nl + 1;
-        if (l.empty() && (tidy.empty() || tidy.ends_with("\n\n"))) continue;
-        tidy += l + "\n";
-    }
-    while (tidy.ends_with("\n\n")) tidy.pop_back();
-    doc.markdown = std::move(tidy);
+    doc.markdown = tidied(w.out);
     if (doc.title.empty())  // (its first heading that says anything)
         each_node(start ? start : body ? body : root, [&](Node* n) {
             if (!doc.title.empty() || chrome(n)) return false;
@@ -539,6 +549,21 @@ HtmlDoc html_read(std::string_view html, const std::string& url) {
         });
     lxb_html_document_destroy(d);
     return doc;
+}
+
+std::string html_copied(std::string_view html) {
+    lxb_html_document_t* d = lxb_html_document_create();
+    if (!d) return {};
+    std::string out;
+    if (lxb_html_document_parse(d, reinterpret_cast<const lxb_char_t*>(html.data()), html.size()) == LXB_STATUS_OK) {
+        Writer w;
+        w.copied = true;
+        if (lxb_html_body_element_t* const body = lxb_html_document_body_element(d)) w.node(lxb_dom_interface_node(body));
+        out = tidied(w.out);
+        while (out.ends_with('\n')) out.pop_back();
+    }
+    lxb_html_document_destroy(d);
+    return out;
 }
 
 }  // namespace blit

@@ -148,6 +148,9 @@ struct Doc {
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
+    // A terminal given a name ("Rename the terminal…"): `title` is that name,
+    // and this what its program calls it meanwhile ("": none was given).
+    std::string title_own;
     // The file a page like that is of (the binary inspector's), and the one
     // the tab in front stands for: what is done with "the file in front"
     // (compared, its history, shown in its folder) is done with it.
