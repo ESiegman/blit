@@ -232,7 +232,7 @@ def test_a_wsl_distribution(t):
         w.distros("")
         b = t.blit("ssh://box/C:/src/app")
         b("remotewait;frame")
-        t.check("none installed: said", said(b, "command:Open a WSL distribution\u2026;frame", "WSL"), "blit: No WSL distribution is installed on box (wsl --install -d Ubuntu, in a terminal there)")
+        t.check("none installed: said", said(b, "command:Open a WSL distribution\u2026;frame", "WSL distribution is"), "blit: No WSL distribution is installed on box (wsl --install -d Ubuntu, in a terminal there)")
         b.close()
     finally:
         w.end()
@@ -245,7 +245,7 @@ def test_a_machine_with_no_windows(t):
     try:
         b = t.blit("ssh://box" + w.linux + "/code")
         b("remotewait;frame")
-        t.check("WSL asked of a Linux machine", said(b, "command:Open a WSL distribution\u2026;frame", "WSL"), "blit: box is not a Windows machine: WSL is Windows's")
+        t.check("WSL asked of a Linux machine", said(b, "command:Open a WSL distribution\u2026;frame", "WSL is"), "blit: box is not a Windows machine: WSL is Windows's")
         b.close()
         b = t.blit("wsl://Ubuntu@box/home/me")
         b("remotewait;frame")

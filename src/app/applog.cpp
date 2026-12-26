@@ -605,11 +605,12 @@ u64 LogFeature::fills() const {
     return d && d->log ? d->log->fills : 0;
 }
 
-// (The tests: until the tab in front has kept `n` entries, or ended; 10 s at most.)
+// (The tests: until the tab in front has kept `n` entries, or ended, and shows
+// all it has: they are drawn kFillNs after the last time; 10 s at most.)
 void LogFeature::wait(u64 n) {
     tasks_.settle_until([&] {
         Doc* d = docs_.front_doc();
-        return !d || !d->log || d->log->kept.size() >= n || d->log->ended;
+        return !d || !d->log || ((d->log->kept.size() >= n || d->log->ended) && !d->log->stale());
     }, 10'000);
 }
 
