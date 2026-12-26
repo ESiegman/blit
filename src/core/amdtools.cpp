@@ -61,4 +61,17 @@ int amd_version_compare(std::string_view a, std::string_view b) {
     return 0;
 }
 
+std::string rocm_newest(const std::vector<std::string>& dirs) {
+    auto version = [](std::string_view dir) { return dir.substr(std::min(dir.find('-', dir.rfind('/') + 1), dir.size() - 1) + 1); };
+    std::string best;
+    for (const std::string& d : dirs)
+        if (!d.empty() && (best.empty() || amd_version_compare(version(d), version(best)) > 0)) best = d;
+    return best;
+}
+
+std::string rocm_newest_command(std::string_view leaf) {
+    const std::string l(leaf);
+    return "ls -d /opt/rocm-*" + l + " /opt/rocm/core-*" + l + " 2>/dev/null | sort -t- -k2 -V | tail -n 1";
+}
+
 }  // namespace blit

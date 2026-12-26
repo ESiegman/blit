@@ -88,7 +88,11 @@ public:
     // shows, after each piece fed (screen), not from its bytes as lines.
     bool wants_screen() const;
     void screen(const std::vector<std::string>& rows);
-    void finish();  // the end: the last line, and what waited on lines after it
+    // The end: the last line, and what waited on lines after it. Not `ended`:
+    // a followed output gone quiet, which may go on (a timing not met is
+    // said of it only once it is the run's last word: the figures after
+    // placement are not).
+    void finish(bool ended = true);
     // init.lua's patterns the output is read with (blit.build.matcher), given
     // before the first bytes; none: none of them.
     void use_matchers(std::shared_ptr<const BuildMatchers> m);
@@ -130,7 +134,7 @@ private:
     bool tool_line(std::string_view text);        // buildtools.cpp: linkers, assemblers, HDL tools, shader compilers, Python's tools
     void tool_end();
     bool test_line(std::string_view text);        // buildtests.cpp: test frameworks' results, sizes, timing
-    void test_end();
+    void test_end(bool ended);
     bool rust_line(std::string_view text);        // buildrust.cpp: Rust's test programs, a panic's place
     void rust_panic_end();
     bool hdlgen_line(std::string_view text);      // buildhdlgen.cpp: Veryl's errors and tests, SpinalHDL's, sbt's and mill's
@@ -292,7 +296,7 @@ private:
     std::string tool_ld_source(std::string_view where, u32* line);
     // A problem held for the lines under it (its path as written): what
     // they add to it depends on the tool's.
-    enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldTsc, kHeldTscSource, kHeldMacUndefined, kHeldMacDuplicate } tool_held_ = kHeldNone;
+    enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldTsc, kHeldTscSource, kHeldMacUndefined, kHeldMacDuplicate, kHeldIcarus } tool_held_ = kHeldNone;
     BuildProblem tool_problem_;
     u32 tool_diagram_line_ = 0;  // (the source line a diagram is at)
     bool tool_vl_timed_ = false;  // (the problem held is a Verilator model's, said as it ran: its $stop folds into it)
@@ -308,11 +312,12 @@ private:
     u32 tool_ld_found_ = 0;
     size_t tool_ld_last_ = 0;  // (count_ after ld's last problem was added: for a note under it)
     // Icarus's cascade of "syntax error" and "error: Invalid module item."
-    // lines, folded into the problem its first made (while it is the last
-    // added): how many, to which line, and a "sorry:" in it to lead with.
-    bool tool_icarus(std::string_view file, u32 line, std::string_view m);
+    // lines, folded into the problem its first made (held: kHeldIcarus): how
+    // many, to which line, and a "sorry:" in it to lead with.
+    static bool icarus_says(std::string_view m);
+    void tool_icarus(std::string_view file, u32 line, std::string_view m);
     u32 tool_icarus_n_ = 0, tool_icarus_to_ = 0;
-    size_t tool_icarus_at_ = 0;
+    u64 tool_icarus_at_ = 0;  // (the output's line it began on)
     std::string tool_icarus_sorry_, tool_icarus_hint_;
     // Whose bare "ERROR:" and "Warning:" lines these are (Yosys's or
     // nextpnr's), and the files their commands named, as make echoed them.
@@ -466,6 +471,7 @@ private:
         std::string name;
         double mhz = 0, wanted = 0;
         bool pass = true;
+        bool last = false;  // the routed design's: a miss said as an error or a warning (the estimate after placement: "Info: ")
         bool error = false;  // nextpnr stopped for it ("ERROR: Max frequency ..."), rather than let it fail
     };
     std::vector<Clock> clocks_;
@@ -473,6 +479,7 @@ private:
     double wns_ = 0, tns_ = 0, whs_ = 0;
     u32 failing_ = 0;
     bool vivado_read_ = false;
+    bool vivado_over_ = false;  // ("Exiting Vivado" after its last summary)
     bool timing_said_ = false;  // (Vivado's timing not met: said once a run)
     void vivado_timing_said();
     std::string constraints_;  // (as written)
@@ -503,6 +510,16 @@ struct TextPlace {
     i32 exp = 0;
 };
 bool place_in_text(std::string_view text, size_t at, TextPlace* out, bool times = false);
+
+// The places at byte `at` whose path has spaces in it, as `text` may have
+// them ("My Project/src/a.c:3", which place_in_text takes for
+// "Project/src/a.c"): the location's word with one more word before it, two
+// more, and so on. Which of them is a file is the caller's to look.
+std::vector<TextPlace> places_with_spaces(std::string_view text, size_t at);
+
+// Whether a build's output names a file, by its name alone: "main.c" in
+// "src/main.c:3", "main.c.o" and "main.c", not in "domain.c" or "main.cpp".
+bool output_names_file(std::string_view output, std::string_view name);
 
 // A test program as `cargo test` names it before it runs it ("Running
 // unittests src/lib.rs (target/debug/deps/app-0f3c)"): its source and its

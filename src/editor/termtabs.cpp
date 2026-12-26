@@ -1002,9 +1002,9 @@ struct TermView {
             if (r > 0 && p[2].revents) waker.drain();
             send_due();
             if (follow && scan && scan_fed && now_ns() - scan_fed >= kQuietNs) {
-                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end)
+                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end; it may go on)
                 scan_fed = 0;
-                scan->finish();
+                scan->finish(false);
                 scan_hand_over();
                 if (!told.exchange(true)) wake();
             }
@@ -3752,8 +3752,9 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
     const bool windows = windows_system(remote_system(v.dir));
     if (windows && at != std::string::npos) text = windows_line(text, &at);
     TextPlace place;
-    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
-    if (place.time) return host_.go_to_time(place);
+    if (at == std::string::npos) return false;
+    const bool found = place_in_text(text, at, &place, host_.waves_open());
+    if (found && place.time) return host_.go_to_time(place);
     if (windows) std::ranges::replace(place.path, '\\', '/');
     if (!cwd.empty()) dirs.push_back(prefix + cwd);
     {
@@ -3761,17 +3762,23 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
         for (size_t i = v.scan_dirs.size(); i-- > 0;) dirs.push_back(v.scan_dirs[i]);
     }
     dirs.push_back(v.dir);
-    std::string path;
-    if (place.path.starts_with('/')) {
-        path = prefix + tidy_path(place.path);
-    } else {
-        for (const std::string& d : dirs) {
-            const std::string full = prefix + tidy_path(d.substr(std::min(prefix.size(), d.size())) + "/" + place.path);
-            if (!prefix.empty() || SDL_GetPathInfo(full.c_str(), nullptr)) {
-                path = full;
-                break;
+    const auto in_dirs = [&](const std::string& named) {
+        if (named.starts_with('/')) return prefix + tidy_path(named);
+        for (const std::string& d : dirs)
+            if (const std::string full = prefix + tidy_path(d.substr(std::min(prefix.size(), d.size())) + "/" + named); !prefix.empty() || SDL_GetPathInfo(full.c_str(), nullptr)) return full;
+        return std::string();
+    };
+    std::string path = found ? in_dirs(place.path) : std::string();
+    // (No such file: a path with spaces in it, "My Project/src/a.c:3", the
+    // shortest that is one. Here only: another machine's is not looked at.)
+    if (prefix.empty() && (path.empty() || !SDL_GetPathInfo(path.c_str(), nullptr)))
+        for (const TextPlace& wider : places_with_spaces(text, at))
+            if (const std::string full = in_dirs(wider.path); !full.empty() && SDL_GetPathInfo(full.c_str(), nullptr)) {
+                host_.go_to(full, wider.line, wider.col);
+                return true;
             }
-        }
+    if (!found) return false;
+    if (!place.path.starts_with('/')) {
         if (path.empty() && place.path.find('/') == std::string::npos) {  // (a bare name: the project's one file of it, once the build's scan has listed them)
             std::lock_guard lock(v.scan_mu);
             if (v.scan_files) path = file_named(*v.scan_files, place.path);

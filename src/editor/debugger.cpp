@@ -179,7 +179,7 @@ constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 // protocol: gdb -i dap); debugpy for Python. A program with HIP's code for
 // the GPU in it ($BLIT_DEBUG_PROGRAM has a .hipFatBinSegment) gets ROCm's rocgdb
 // where there is one (on the PATH, in $ROCM_PATH/bin, /opt/rocm/bin or the
-// newest /opt/rocm-*/bin), and one with CUDA's (.nvFatBinSegment) cuda-gdb
+// newest /opt/rocm-*/bin or /opt/rocm/core-*/bin), and one with CUDA's (.nvFatBinSegment) cuda-gdb
 // (gpudebug.hpp): a gdb that sees the GPU's waves as threads, its
 // kernels' frames and variables. `want` (a run configuration's
 // debug.adapter) is "lldb-dap" or "gdb" for that one alone, wherever it is.
@@ -4777,7 +4777,7 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = c, .elf = elf, .attach = attach, .go_on = start.go_on, .again = start.again, .device = {}});
     if (!board_simulated(plan.preset)) u.hold->device = board_device(c.board, device_host(root));
     if (!start.again) std::erase_if(u.lent, [&](const BoardHold& h) { return same_device(h.device, u.hold->device); });  // (this one instead)
-    u.svd_path = c.board.svd.empty() || c.board.svd[0] == '/' ? c.board.svd : root + "/" + c.board.svd;  // (its peripherals' description)
+    u.svd_path = path_in(root, c.board.svd);  // (its peripherals' description)
     u.board_chip = c.board.chip;
     u.svd_no_read = c.board.svd_no_read;
     u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
@@ -8611,7 +8611,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
         }
         // (None chosen: the program the folder's build made, which F5 takes.)
-        if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty()) {
+        if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program_seen() : std::string(); !made.empty()) {
             const std::string root = host_.build_root(), path = made.starts_with(root + "/") ? made.substr(root.size() + 1) : shown(made);
             const bool room = width_of(path) + 2 + 14 <= cols;  // (the note where the path fits whole beside it, else the path alone)
             Row& r = add(State::kProgram, 0, fit_text(path, cols > 2 ? cols - 2 : 1, true), ink::kText, 2);

@@ -65,6 +65,13 @@ int main() {
         const std::unique_ptr<XmlNode> ok = xml_parse("<r><a x=\"1\">t</a><b/></r>");
         check("xml: a file that reads, as before", ok->kids.size() == 1 && ok->kids[0]->kids.size() == 2 && ok->kids[0]->kid("a")->attr("x") == "1" && ok->kids[0]->get("a") == "t");
     }
+    {
+        const std::unique_ptr<XmlNode> x = xml_parse("<!DOCTYPE r [ <!ENTITY e \"a>b\"> ]><r><a when=\"x > 1\" to='\"/>'>t<![CDATA[ if (a < b && c > d) ]]>u</a><b y=\"/\"/><c>5 &lt; 6</c></r>");
+        const XmlNode* const r = x->kids.size() == 1 ? x->kids[0].get() : nullptr;
+        check("xml: a > in a quoted value, and in a DOCTYPE", r && r->kids.size() == 3 && r->kid("a")->attr("when") == "x > 1" && r->kid("a")->attr("to") == "\"/>");
+        check("xml: a CDATA section is text as it is", r && r->get("a") == "t if (a < b && c > d) u" && r->get("c") == "5 < 6");
+        check("xml: a quote or a CDATA section left open", xml_parse("<r><a x=\"1>t</a></r>")->kids.size() == 1 && xml_parse("<r><![CDATA[ a").get() != nullptr);
+    }
     // SVD: a register array of 4 billion, in a cluster of 4 billion.
     {
         const std::string svd =

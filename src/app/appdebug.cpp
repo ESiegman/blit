@@ -163,6 +163,7 @@ struct DebugFeature::Host final : Debugger::Host {
     void run_config_take() override { f.build_.run_config_take(); }
     bool run_config_trusted() override { return f.build_.run_config_trusted(); }
     std::string build_program() override { return f.build_.build_program(); }
+    std::string build_program_seen() override { return f.build_.build_program_seen(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
     std::string boards_root() override { return f.build_.boards_root(); }

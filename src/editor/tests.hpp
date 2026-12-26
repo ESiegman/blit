@@ -143,8 +143,9 @@ std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string&
 // debugger that runs the test's program itself.
 std::vector<std::string> ctest_env(const TestCase& t, const std::function<std::string(const std::string&)>& now);
 // The same as words before a command in a shell ("NAME='value' PATH='x':\"$PATH\" "), which
-// takes what each has there; "" for none.
-std::string ctest_env_words(const TestCase& t);
+// takes what each has there; "" for none. `given`: "NAME=value"s set before
+// them on that command line (the run configuration's), which they change.
+std::string ctest_env_words(const TestCase& t, const std::vector<std::string>& given);
 // A launcher CTest puts before a test's program (valgrind, env, timeout,
 // rr record, CROSSCOMPILING_EMULATOR's qemu-user): how many of the
 // command's words are its (0: none), the environment `env NAME=value`
@@ -202,6 +203,8 @@ std::vector<std::string> value_lines(std::string_view v);
 // Whether an outcome is that test's: CTest by name; pytest by its node id's
 // module (and class) as the report writes them, dotted.
 bool outcome_is(const TestOutcome& o, const TestCase& t);
+// How well it is that test's, for the best of several: 0, not at all.
+size_t outcome_fit(const TestOutcome& o, const TestCase& t);
 
 // Which lines of a file a run ran and missed (from 1), and the share of its
 // lines that ran.

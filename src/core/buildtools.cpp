@@ -118,6 +118,33 @@ std::string_view glslang_message(std::string_view m) {
     return m;
 }
 
+// Whether a line is a build going on: make's own word, Ninja's "[3/9]",
+// CMake's "[ 50%]", or a compiler or build tool's command, echoed.
+bool runs_command(std::string_view s) {
+    if (s.starts_with("make: ") || s.starts_with("make[") || s.starts_with("gmake: ") || s.starts_with("gmake[") || s.starts_with("ninja: ")) return true;
+    if (s.starts_with('[')) {
+        size_t i = s.find_first_not_of(' ', 1);
+        u32 n = 0;
+        if (i == std::string_view::npos || !digit(s[i])) return false;
+        number_at(s, &i, &n);
+        if (s.substr(i).starts_with("%] ")) return true;
+        if (i + 1 >= s.size() || s[i] != '/' || !digit(s[i + 1])) return false;
+        number_at(s, &++i, &n);
+        return s.substr(i).starts_with("] ");
+    }
+    if (s.starts_with("cd "))
+        if (const size_t then = s.find(" && "); then != std::string_view::npos) s = s.substr(then + 4);
+    const size_t sp = s.find(' ');
+    if (sp == std::string_view::npos) return false;
+    std::string_view w = s.substr(0, sp), arg = s.substr(sp + 1);
+    arg = arg.substr(0, arg.find(' '));
+    if (!arg.starts_with('-') && arg.find_first_of("./=") == std::string_view::npos) return false;  // (words that say something: "make sure ...")
+    w = w.substr(w.rfind('/') + 1);
+    if (const size_t v = w.find_last_not_of("0123456789."); v != std::string_view::npos && v && w[v] == '-') w = w.substr(0, v);  // ("g++-16")
+    static constexpr std::string_view kTools[] = {"cc", "c++", "gcc", "g++", "clang", "clang++", "ld", "ar", "nvcc", "hipcc", "rustc", "cargo", "cmake", "ctest", "make", "gmake", "ninja", "iverilog", "vvp", "verilator", "yosys", "vivado"};
+    return std::ranges::find(kTools, w) != std::end(kTools) || w.ends_with("-gcc") || w.ends_with("-g++") || w.starts_with("nextpnr-");
+}
+
 void set(BuildProblem& p, std::string_view path, u32 line, u32 col, u8 severity, std::string_view message, std::string_view code) {
     p.path = std::string(path);
     p.line = std::max(line, 1u);
@@ -348,7 +375,7 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (m.starts_with("Error: ") || m.starts_with("ERROR: ")) sev = 1, m.remove_prefix(7);
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }
-                if (hdl(ext) && !p.col && (m == "syntax error" || m.starts_with("sorry: ") || m == "error: Invalid module item.") && tool_icarus(p.path, p.line, m)) return true;  // Icarus's
+                if (hdl(ext) && !p.col && icarus_says(m)) return tool_icarus(p.path, p.line, m), true;
                 if (!sev && m == "syntax error") sev = 1;  // Icarus's
                 if (!sev && m.starts_with("sorry: ")) sev = 2;  // (Icarus's "not supported here" note: it goes on, so a passing run is not failed by it; one it cannot go past fails the build by its status)
                 if (!sev && hdl(ext) && p.col) {  // Verible's: "a.sv:4:1-9: syntax error at token ...", "a.sv:2:1: message [Style: tabs] [no-tabs]"
@@ -429,22 +456,25 @@ bool BuildScan::tool_place(std::string_view text) {
     return false;
 }
 
+// What Icarus says of a construct it cannot read, with no more to it.
+bool BuildScan::icarus_says(std::string_view m) { return m == "syntax error" || m.starts_with("sorry: ") || m == "error: Invalid module item."; }
+
 // Icarus's errors with no more to them than that the parser lost its way:
 // "a.sv:3: syntax error", "a.sv:3: error: Invalid module item.", a line
 // each of the construct it cannot read, and its "sorry: ... not supported".
 // The run of them on lines one after another is one problem ("syntax error,
 // and 5 more to line 8"), led by its "sorry:" where there is one; one that
-// begins at a construct Icarus has not got (a covergroup) says so.
-bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m) {
-    const std::string path = resolve(file);
-    const bool on = tool_icarus_n_ && !found_.empty() && found_.size() == count_ && count_ == tool_icarus_at_ && found_.back().path == path && line >= found_.back().line &&
-                    line <= tool_icarus_to_ + 2;
-    if (!on) {
+// begins at a construct Icarus has not got (a covergroup) says so. It is held
+// until a line that is not of the run, however the output comes in.
+void BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m) {
+    BuildProblem& b = tool_problem_;
+    if (tool_held_ != kHeldIcarus) {
         // (A "sorry:" alone a warning: Icarus goes on, so a run that passes
         // is not failed by it; a syntax error in its run makes it an error.)
-        BuildProblem* added = add(file, std::max(line, 1u), 0, m.starts_with("sorry: ") ? 2 : 1, m.starts_with("error: ") ? m.substr(7) : m);
-        if (!added) return true;
-        tool_icarus_n_ = 1, tool_icarus_to_ = line, tool_icarus_at_ = count_;
+        set(b, file, line, 0, m.starts_with("sorry: ") ? 2 : 1, m.starts_with("error: ") ? m.substr(7) : m, "");
+        tool_held_ = kHeldIcarus;
+        const std::string path = resolve(file);
+        tool_icarus_n_ = 1, tool_icarus_to_ = line, tool_icarus_at_ = lines_;
         tool_icarus_sorry_.clear(), tool_icarus_hint_.clear();
         if (m.starts_with("sorry: ")) tool_icarus_sorry_ = std::string(m);
         // (What is on its line: a construct Icarus has not got, said.)
@@ -464,10 +494,9 @@ bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
                 }
                 std::fclose(f);
             }
-        if (!tool_icarus_hint_.empty()) added->message += ". " + tool_icarus_hint_;
-        return true;
+        if (!tool_icarus_hint_.empty()) b.message += ". " + tool_icarus_hint_;
+        return;
     }
-    BuildProblem& b = found_.back();
     if (m == "syntax error" || m == "error: Invalid module item.") {
         b.severity = 1;
         if (line > tool_icarus_to_) ++tool_icarus_n_;
@@ -479,7 +508,6 @@ bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
     if (tool_icarus_n_ > 1) said += std::format(" (and {} more, to line {})", tool_icarus_n_ - 1, tool_icarus_to_);
     if (!tool_icarus_hint_.empty()) said += ". " + tool_icarus_hint_;
     b.message = std::move(said);
-    return true;
 }
 
 // A line after "ERROR: ", "WARNING: ", "FATAL: ": Vivado's "[Synth 8-439]
@@ -704,6 +732,14 @@ bool BuildScan::tool_more(std::string_view text) {
                 }
             }
             return true;
+        case kHeldIcarus: {  // another line of its run, of the same file
+            Place q;
+            if (!place_at_start(text, &q) || q.col || !q.rest.starts_with(": ") || q.path != p.path || q.line < p.line || q.line > tool_icarus_to_ + 2) return false;
+            const std::string_view m = q.rest.substr(2);
+            if (!icarus_says(m)) return false;
+            tool_icarus(q.path, q.line, m);
+            return true;
+        }
         case kHeldPyright:  // its message's other lines, four spaces in
             if (!text.starts_with("    ")) return false;
             if (p.message.size() < kMaxJoined) p.message += "; " + std::string(trim(text).substr(0, kMaxJoined - p.message.size()));
@@ -816,6 +852,7 @@ void BuildScan::tool_flush() {
     if (BuildProblem* added = add(p.path, p.line, p.col, p.severity, p.message)) {
         added->code = std::move(p.code);
         added->notes = std::move(p.notes);
+        if (held == kHeldIcarus) added->out_line = tool_icarus_at_;  // (the line its run began on)
     }
     p = {};
 }
@@ -824,6 +861,7 @@ void BuildScan::tool_flush() {
 // that failed ("cd /p && /usr/bin/qsb ..."): the files its tool's lines
 // leave out, and whose bare "ERROR:" lines are whose.
 void BuildScan::tool_command(std::string_view text) {
+    if (tool_hook_ && runs_command(text)) tool_hook_ = false;  // (pre-commit is done: what comes after is the build's)
     size_t sp = text.find(' ');
     if (sp == std::string_view::npos) return;
     std::string_view w = text.substr(0, sp);
@@ -885,6 +923,7 @@ void BuildScan::tool_command(std::string_view text) {
 
 void BuildScan::tool_end() {
     tool_flush();
+    tool_hook_ = false;
     tool_header_.clear();
 }
 

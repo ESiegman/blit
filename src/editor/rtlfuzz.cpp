@@ -94,6 +94,7 @@ using CovArray = std::remove_reference_t<decltype(cov_counts((V@TOP@___024root*)
 constexpr size_t kPoints = std::extent<CovArray>::value;  // (C++14: what Verilator builds with on a Mac)
 struct Port { int at, bytes; };
 const Port kPorts[] = {@PORTS@};
+constexpr size_t kConstantCount = @CONSTANT_COUNT@;  // (none: a 0 to be an array)
 const uint64_t kConstants[] = {@CONSTANTS@};
 
 void drive(V@TOP@& t, const uint8_t* b) {
@@ -191,9 +192,9 @@ int main(int argc, char** argv) {
                     case 1: in[at] = static_cast<uint8_t>(rng()); break;
                     case 2: in[at] = in[rng() % in.size()]; break;
                     default: {  // (one of the design's constants, into an input at a cycle)
-                        if (!sizeof(kConstants) || !kConstants[0]) break;
+                        if (!kConstantCount) break;
                         const Port& p = kPorts[rng() % (sizeof(kPorts) / sizeof(kPorts[0]))];
-                        const uint64_t v = kConstants[rng() % (sizeof(kConstants) / sizeof(kConstants[0]))];
+                        const uint64_t v = kConstants[rng() % (kConstantCount ? kConstantCount : 1)];
                         const size_t c = rng() % kCycles;
                         for (int i = 0; i < p.bytes && i < 8; ++i) in[c * kPer + p.at + i] = static_cast<uint8_t>(v >> (8 * i));
                     }
@@ -361,6 +362,7 @@ std::string fuzz_harness(const FuzzPlan& p, const std::vector<u64>& constants) {
     s = replaced(s, "@CYCLES@", std::to_string(p.cycles));
     s = replaced(s, "@PER@", std::to_string(at));
     s = replaced(s, "@PORTS@", ports);
+    s = replaced(s, "@CONSTANT_COUNT@", std::to_string(constants.size()));
     s = replaced(s, "@CONSTANTS@", consts);
     s = replaced(s, "@DRIVE@", drive);
     s = replaced(s, "@RESET_ON@", on);

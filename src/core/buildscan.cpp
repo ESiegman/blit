@@ -191,7 +191,7 @@ void BuildScan::cr_redraw() {
     cr_ = false;
 }
 
-void BuildScan::finish() {
+void BuildScan::finish(bool ended) {
     if (!line_.empty()) line(line_);
     line_.clear();
     line_new_ = false;
@@ -209,7 +209,7 @@ void BuildScan::finish() {
     tool_end();
     rust_panic_end();
     hdlgen_end();
-    test_end();
+    test_end(ended);
     tested_.clear();
     progress_end();
     matlab_end();
@@ -460,7 +460,7 @@ bool BuildScan::python_line(std::string_view text) {
 // problem).
 bool BuildScan::sanitizer_line(std::string_view text) {
     const std::string_view t = trim_left(text);
-    for (const std::string_view kind : {"AddressSanitizer: ", "LeakSanitizer: ", "ThreadSanitizer: ", "MemorySanitizer: ", "HWAddressSanitizer: "}) {
+    for (const std::string_view kind : {"HWAddressSanitizer: ", "AddressSanitizer: ", "LeakSanitizer: ", "ThreadSanitizer: ", "MemorySanitizer: "}) {
         const size_t at = t.find(kind);
         if (at == std::string_view::npos || t.starts_with("SUMMARY:") || !(t.find("ERROR: ") < at || t.find("WARNING: ") < at)) continue;
         std::string_view what = t.substr(at);
@@ -821,13 +821,16 @@ constexpr std::pair<std::string_view, i32> kTimeUnits[] = {{"fs", -15}, {"ps", -
 
 bool letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 
+// Whether a full stop at s[i] ends a sentence: nothing of a word or a number after it.
+bool full_stop(std::string_view s, size_t i) { return i < s.size() && s[i] == '.' && (i + 1 == s.size() || !ident(s[i + 1])); }
+
 // A unit of time at s[i]: its power of ten and its length. Not one that
 // runs on into a word ("seconds") or is a rate's ("4.2 ms/s").
 bool time_unit(std::string_view s, size_t i, i32* exp, size_t* len) {
     for (const auto& [name, e] : kTimeUnits) {
         if (!s.substr(i).starts_with(name)) continue;
         const size_t j = i + name.size();
-        if (j < s.size() && (ident(s[j]) || s[j] == '/')) continue;
+        if (j < s.size() && ((ident(s[j]) && !full_stop(s, j)) || s[j] == '/')) continue;
         *exp = e, *len = name.size();
         return true;
     }
@@ -875,7 +878,7 @@ bool time_in_text(std::string_view text, size_t at, TextPlace* out) {
             t.end = m + len + 1;
         } else {
             // Bare: in the dump's unit, where the line says it is a time.
-            if (n < text.size() && (ident(text[n]) || text[n] == '/')) continue;
+            if (n < text.size() && ((ident(text[n]) && !full_stop(text, n)) || text[n] == '/')) continue;
             t.end = n;
             size_t p = from;
             while (p > 0 && blank(text[p - 1])) --p;
@@ -900,6 +903,12 @@ bool time_in_text(std::string_view text, size_t at, TextPlace* out) {
     return false;
 }
 
+// What a word of a line ends at: spaces, quotes and brackets.
+bool apart(char c) {
+    return c == ' ' || c == '\t' || c == '"' || c == '\'' || c == '`' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == '<' ||
+           c == '>' || c == ',' || c == ';' || c == '|';
+}
+
 // A path and a line in a line of text (place_in_text's first shapes).
 bool place_in_line(std::string_view text, size_t at, TextPlace* out) {
     // Python's: File "path", line N
@@ -916,10 +925,6 @@ bool place_in_line(std::string_view text, size_t at, TextPlace* out) {
         return !out->path.empty();
     }
     // A word of the line, up to spaces, quotes and brackets: "path:line[:col]" in it.
-    auto apart = [](char c) {
-        return c == ' ' || c == '\t' || c == '"' || c == '\'' || c == '`' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == '<' ||
-               c == '>' || c == ',' || c == ';' || c == '|';
-    };
     if (at >= text.size() || apart(text[at])) return false;
     size_t b = at, e = at;
     while (b > 0 && !apart(text[b - 1])) --b;
@@ -939,6 +944,45 @@ bool place_in_line(std::string_view text, size_t at, TextPlace* out) {
 }
 
 }  // namespace
+
+std::vector<TextPlace> places_with_spaces(std::string_view text, size_t at) {
+    constexpr size_t kMostWords = 8;
+    std::vector<TextPlace> out;
+    if (at >= text.size() || (apart(text[at]) && text[at] != ' ')) return out;
+    // Each word from the one at `at` on, while only spaces are between them.
+    for (size_t b = at, words = 0; b < text.size() && words <= kMostWords; ++words) {
+        while (b < text.size() && text[b] == ' ') ++b;
+        if (b >= text.size() || apart(text[b])) break;
+        TextPlace p;
+        if (place_in_line(text, b, &p) && p.begin <= b) {
+            // (Back a word at a time, to where a path cannot go on.)
+            for (size_t n = 0; n < kMostWords; ++n) {
+                size_t from = p.begin;
+                while (from > 0 && text[from - 1] == ' ') --from;
+                if (from == p.begin || from == 0 || apart(text[from - 1])) break;
+                while (from > 0 && !apart(text[from - 1])) --from;
+                p.path.insert(0, text.substr(from, p.begin - from));
+                p.begin = from;
+                if (at >= p.begin && at < p.end) out.push_back(p);
+            }
+            break;
+        }
+        while (b < text.size() && !apart(text[b])) ++b;
+    }
+    return out;
+}
+
+bool output_names_file(std::string_view output, std::string_view name) {
+    if (name.empty()) return false;
+    const auto of_name = [](char c) { return letter(c) || digit(c) || c == '_' || c == '-' || c == '+' || static_cast<unsigned char>(c) >= 0x80; };
+    for (size_t at = 0; (at = output.find(name, at)) != std::string_view::npos; ++at) {
+        const size_t end = at + name.size();
+        if (at > 0 && (of_name(output[at - 1]) || output[at - 1] == '.')) continue;
+        if (end < output.size() && of_name(output[end])) continue;
+        return true;
+    }
+    return false;
+}
 
 bool place_in_text(std::string_view text, size_t at, TextPlace* out, bool times) {
     *out = TextPlace{};

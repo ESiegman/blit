@@ -36,11 +36,16 @@ void OutcomeNames::of(const TestOutcome& o, std::vector<size_t>* out) const {
     out->erase(std::ranges::unique(*out).begin(), out->end());
 }
 
+void best_first(const std::vector<TestCase>& tests, const TestOutcome& o, std::vector<size_t>* which) {
+    if (which->size() > 1) std::ranges::stable_sort(*which, std::ranges::greater{}, [&](size_t i) { return outcome_fit(o, tests[i]); });
+}
+
 std::vector<size_t> outcome_tests(const std::vector<TestCase>& tests, const OutcomeNames& names, const TestOutcome& o) {
     std::vector<size_t> out;
     names.of(o, &out);
     std::erase_if(out, [&](size_t i) { return tests[i].runner == TestCase::kOutput || tests[i].runner == TestCase::kHardware || !outcome_is(o, tests[i]); });
     if (out.size() < 2) return out;
+    best_first(tests, o, &out);
     // (The first, and the same test in the other build folders: not another
     // program's, or another runner's, that has one of that name too.)
     const TestCase& first = tests[out.front()];

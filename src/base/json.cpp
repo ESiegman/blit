@@ -500,6 +500,7 @@ Writer& Writer::value(double n) {
 }
 
 std::string plain(std::string_view s, bool script) {
+    if (s.starts_with("\xEF\xBB\xBF")) s.remove_prefix(3);  // (a byte order mark, as some editors on Windows save one)
     std::string out;
     out.reserve(s.size() + (script ? 64 : 0));
     const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };

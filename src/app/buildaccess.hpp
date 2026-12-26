@@ -59,6 +59,7 @@ public:
     // its arguments and folder); the program the folder's build made.
     virtual void debug_target(std::string* program, std::string* args, std::string* cwd) = 0;
     virtual std::string build_program() = 0;
+    virtual std::string build_program_seen() = 0;  // (for what is drawn each frame: the last answer, looked for again on a worker)
 
     // A run configuration's command run there as the build runs it (its
     // problems read as its tool's).

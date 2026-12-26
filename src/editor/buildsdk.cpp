@@ -318,8 +318,8 @@ struct Ini {
                 *value += (value->empty() ? "" : "\n") + std::string(v);
                 return;
             }
-            if (t.front() == '[' && t.back() == ']') {
-                const std::string name(trim(t.substr(1, t.size() - 2)));
+            if (v.front() == '[' && v.back() == ']') {
+                const std::string name(trim(v.substr(1, v.size() - 2)));
                 sec = nullptr;
                 for (Section& s : sections)
                     if (s.name == name) sec = &s;
@@ -506,7 +506,7 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
     const std::string build_dir = ini.get("platformio", "build_dir").value_or(".pio/build");
     const std::string core = ini.get("platformio", "core_dir").value_or(place.core);
     const std::string test_dir = ini.get("platformio", "test_dir").value_or("test");
-    const bool tests = test_dir.find('/') == std::string::npos ? std::ranges::any_of(files, [&](const FsEntry& e) { return e.dir && e.name == test_dir; }) : fs_kind(root + "/" + test_dir) == 2;
+    const bool tests = test_dir.find('/') == std::string::npos ? std::ranges::any_of(files, [&](const FsEntry& e) { return e.dir && e.name == test_dir; }) : fs_kind(path_in(root, test_dir)) == 2;
     if (order.empty()) {  // (a project with no env yet: pio's own default)
         a.add("Build", "pio run", true);
         a.add("Clean", "pio run -t clean");
@@ -535,7 +535,7 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
         board.baud = std::atoi(ini.get(section, "monitor_speed").value_or("9600").c_str());  // (PlatformIO's default)
         if (board.baud <= 0) board.baud = 9600;
         board.elf = build_dir + "/" + env + "/firmware.elf";
-        const std::string program = root + "/" + board.elf;
+        const std::string program = path_in(root, board.elf);  // (build_dir may be a path of its own)
         // Uploading: blit's own flash where it can (an RP2040's or RP2350's
         // with picotool, or the .uf2 copied to its boot ROM's volume for
         // "mbed"); else PlatformIO's own upload.
@@ -743,6 +743,25 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
 
 // ---------------------------------------------------------------- MicroPython
 
+// Whether a line of Python imports one of a board's own modules, by its
+// whole name ("import machine", "from machine import Pin", "import time,
+// board"; not "import machine_learning").
+static bool imports_board(std::string_view line) {
+    line = trim(line.substr(0, line.find('#')));
+    const bool from = line.starts_with("from ");
+    if (!from && !line.starts_with("import ")) return false;
+    line.remove_prefix(from ? 5 : 7);
+    for (bool more = true; more;) {
+        const size_t comma = from ? std::string_view::npos : line.find(',');
+        more = comma != std::string_view::npos;
+        std::string_view name = trim(line.substr(0, comma));
+        name = name.substr(0, name.find_first_of(" \t.;"));
+        if (name == "machine" || name == "micropython" || name == "board") return true;  // (board: CircuitPython's)
+        if (more) line.remove_prefix(comma + 1);
+    }
+    return false;
+}
+
 // A board's files: main.py or boot.py that import machine (or a MicroPico
 // project's .micropico, Pymakr's pymakr.conf). mpremote runs main.py and
 // the file in front on the board, copies the folder's .py files and lib/
@@ -754,8 +773,7 @@ bool find_micropython(const std::string& root, const std::vector<FsEntry>& files
         if (board || !file(name)) continue;
         std::string text;
         if (!fs_read(root + "/" + name, &text, 1u << 20)) continue;
-        board = text.find("import machine") != std::string::npos || text.find("from machine ") != std::string::npos || text.find("import micropython") != std::string::npos ||
-                text.find("import board") != std::string::npos;  // (CircuitPython's)
+        each_line(text, [&](std::string_view line) { board |= imports_board(line); });
     }
     if (!board) return false;
     const Machine m = machine_of(root);

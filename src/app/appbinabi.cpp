@@ -35,7 +35,8 @@ void BinaryFeature::abi_file(const std::string& prompt, std::function<void(const
     if (front_view(&here) && !here.empty()) return go(here);
     if (here = docs_.front_path(); reads(here)) return go(here);
     const std::string root = workspace_.build_root();
-    if (is_remote(root)) return status_.notify("A library on another machine is not read here: copy it to this one first", 1);
+    constexpr const char* kAway = "A library on another machine is not read here: copy it to this one first";
+    if (is_remote(root)) return status_.notify(kAway, 1);
     std::vector<std::string> found = files_under(root, {".so"}, 6, 200);
     if (found.size() == 1) return go(found.front());
     if (!found.empty()) {
@@ -45,8 +46,9 @@ void BinaryFeature::abi_file(const std::string& prompt, std::function<void(const
             if (i >= 0) go(found[static_cast<size_t>(i)]);
         });
     }
-    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [root, go](const std::string& typed) {
-        if (!typed.empty()) go(typed[0] == '/' ? typed : root + "/" + typed);
+    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [this, root, go](const std::string& typed) {
+        if (is_remote(typed)) return status_.notify(kAway, 1);
+        if (!typed.empty()) go(typed_path(root, typed));
     });
 }
 
