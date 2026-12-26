@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "apptodos.hpp"
+#include "config.hpp"
+#include "finder.hpp"
 #include "todos.hpp"
 #include "remote.hpp"
 
@@ -26,7 +28,9 @@ void TodosFeature::show() {
         const size_t end = std::min(err.find('\n'), err.size());
         const std::string why = err.empty() ? "it ended with exit code " + std::to_string(code) : err.substr(0, end), more = end + 1 < err.size() ? err : std::string();
         std::vector<TodoItem> items = todo_read(out);
-        std::erase_if(items, [](const TodoItem& t) { return t.state == "done"; });  // (moved there on the project board)
+        FindScope scope;
+        scope.leave_out(workspace_.config().search_ignore);
+        std::erase_if(items, [&](const TodoItem& t) { return t.state == "done" || !scope.lets_in(t.path); });  // (done: moved there on the project board)
         if (items.empty() && failed) return status_.notify("The TODOs could not be looked for: " + why, 2, more);
         if (items.empty()) return status_.notify("No TODO, FIXME, XXX, HACK or BUG comments in " + root);
         std::vector<ResultHit> hits;

@@ -1294,6 +1294,14 @@ if(BLIT_DEV)
   add_executable(blit_wokwi_test tests/wokwi_test.cpp src/editor/wokwi.cpp)
   target_link_libraries(blit_wokwi_test PRIVATE blit_core)
   add_test(NAME wokwi COMMAND blit_wokwi_test)
+  # vcpkg's triplet for a CMake toolchain file (tests/vcpkgstate_test.cpp).
+  add_executable(blit_vcpkgstate_test tests/vcpkgstate_test.cpp)
+  target_link_libraries(blit_vcpkgstate_test PRIVATE blit_core)
+  add_test(NAME vcpkgstate COMMAND blit_vcpkgstate_test)
+  # The rules about characters that are code, against Unicode's tables (tests/unicodetables_test.cpp).
+  add_executable(blit_unicodetables_test tests/unicodetables_test.cpp)
+  target_link_libraries(blit_unicodetables_test PRIVATE blit_base)
+  add_test(NAME unicodetables COMMAND blit_unicodetables_test)
   # Cython's annotation (tests/cython_test.cpp).
   add_executable(blit_cython_test tests/cython_test.cpp src/editor/cython.cpp)
   target_link_libraries(blit_cython_test PRIVATE blit_core)

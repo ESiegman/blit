@@ -3425,6 +3425,8 @@ void diagram_test() {
         check(said("stateDiagram-v2\n A --> B : go; B --> C\n classDef hot fill:#990000;\n class C hot;\n") == said("stateDiagram-v2\n A --> B : go\n B --> C\n"), "diagram: a state diagram's statements on one line");
         const std::string seq = said("sequenceDiagram\n A->>B: one #59; #quot;two#quot;; B->>A: three\n");
         check(seq.find("one ; \"two\"") != std::string::npos && seq.find("three") != std::string::npos && seq.find("->>") == std::string::npos, "diagram: a sequence diagram's: " + seq);
+        const std::string who = said("sequenceDiagram\n participant A@{ \"alias\": \"Parts, by type: {all}\", \"type\": \"database\" }\n participant B@{ type: queue, alias: Plain }\n A->>B: hi\n");
+        check(who.find("Parts, by type: {all}") != std::string::npos && who.find("Plain") != std::string::npos, "diagram: a participant's alias in quotes, commas and braces in it: " + who);
         // Every left with every right of an & line: too many are refused before they are made.
         {
             std::string many = "graph TD\n a0";

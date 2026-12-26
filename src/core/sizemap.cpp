@@ -278,8 +278,14 @@ bool read_gnu(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
         if (l.starts_with("Allocating common symbols") || l.starts_with("Cross Reference Table")) { part = kNone; continue; }
         if (part == kArchive) {
             if (l.empty()) continue;
-            if (l[0] != ' ') member = std::string(l);
-            else if (!member.empty()) whys[member] = std::string(str_words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
+            if (l[0] != ' ') {
+                member = std::string(l);
+                // (A short one has its reason beside it, from the 31st column on.)
+                constexpr size_t kReason = 30;
+                if (l.size() <= kReason || l[kReason - 1] != ' ' || l[kReason] == ' ') continue;
+                const std::string_view head = str_trim(l.substr(0, kReason));
+                if (head.ends_with(')')) whys[std::string(head)] = std::string(l.substr(kReason)), member.clear();
+            } else if (!member.empty()) whys[member] = std::string(str_words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
             continue;
         }
         const std::vector<std::string_view> w = str_words(l);

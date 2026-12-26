@@ -303,8 +303,7 @@ bool TreeHost::walk(const std::string& root, const FinderOptions& o, FileIndex* 
     const Entry* dir = find(root);
     if (!dir || dir->kind != kFolder) return false;
     FindScope out;  // (what the settings leave out; no .gitignore: what a commit or an image has is there on purpose)
-    for (const std::string& rule : o.ignore)
-        if (!rule.empty() && rule[0] != '#' && rule[0] != '!') out.exclude.push_back(rule);
+    out.leave_out(o.ignore);
     const size_t cut = dir->path.empty() ? 0 : dir->path.size() + 1;
     const auto [first, last] = range(dir->path);
     for (size_t i = first; i < last; ++i) {

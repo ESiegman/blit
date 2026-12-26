@@ -24,7 +24,7 @@ static std::string parsed(const char* line) {
     std::vector<std::pair<std::string, double>> out;
     if (!plot_parse(line, &out)) return "no";
     std::string s;
-    char buf[64];
+    char buf[128];
     for (const auto& [n, v] : out) {
         std::snprintf(buf, sizeof buf, "%s%s=%g", s.empty() ? "" : " ", n.c_str(), v);
         s += buf;
@@ -53,6 +53,9 @@ int main() {
     check("nothing", parsed("   "), "no");
     check("not a number", parsed("nan"), "no");
     check("Teleplot's text", parsed(">state:idle|t"), "no");
+
+    const std::string longest(70, 'n');
+    check("long names alike at their start: each its own", parsed((longest + "_a=1 " + longest + "_b=2").c_str()), longest + "_a=1 " + longest + "_b=2");
 
     std::string dir_name = scratch_name("blit-streamplot-XXXXXX");
     char* const dir = dir_name.data();

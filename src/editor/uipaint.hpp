@@ -108,7 +108,10 @@ private:
     int text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most);
     int width_in(int face, std::string_view s, float pt);
     void put(const Entry& e, float x, float y, float w, float h, float radius = 0, float opacity = 1, bool clear = true);
-    int shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<int>* xs);
+    // Its width, each character, and where each starts (the end of the last after them), in pixels.
+    double shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<double>* xs);
+    // How many bytes of s, with an ellipsis after them, are at most `most` pixels wide.
+    size_t fit(int face, std::string_view s, float pt, int most);
 
     std::vector<std::unique_ptr<Face>> faces_;  // regular, semibold, then fallbacks for characters they lack
     static std::unique_ptr<Face> load(const std::string& file, int index, int weight);
@@ -126,6 +129,7 @@ private:
     std::unordered_map<u64, Entry> cache_;
     u32 device_gen_ = 0;  // (the renderer's device its pictures are on: one made again, they are made again)
     std::unordered_map<u64, int> widths_;
+    std::unordered_map<u64, size_t> fits_;  // (fit's answers)
 };
 
 }  // namespace blit

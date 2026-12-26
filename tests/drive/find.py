@@ -660,6 +660,11 @@ def test_todos(t):
     got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
     t.check("listed: each in a comment, in its file's order", got.split(" : ")[0], "quickfix [TODOs: 3 (1 TODO, 1 FIXME, 1 HACK)] 3 at 0")
     t.check("where they are", sorted(got.split(" : ")[1].split(" ")), ["main.cpp:1", "main.cpp:4", "tool.py:1"])
+    # What search.ignore leaves out of a search is left out here too.
+    t.init(INIT + "blit.opt.search.ignore = {\"# theirs\", \"*.py\"}\n")
+    got = last(t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800"))
+    t.check("without what search.ignore leaves out", got.split(" : ")[0], "quickfix [TODOs: 2 (1 TODO, 1 FIXME)] 2 at 0")
+    t.init(INIT)
     # A search that could not look, or not everywhere, is not "none": said, with why.
     t.write("bin/grep", "#!/bin/sh\n[ \"$FAKE_GREP\" = some ] && echo './src/tool.py:1:# HACK: until numpy 2'\necho 'grep: src/deep: Permission denied' >&2\nexit 2\n", 0o755)
     out = lambda how: t.once("workdir:%s;frame;command:Show the TODOs;settle;frame;qfdump" % w, w + "/README.md", size="1400x800", env={"PATH": t.path("bin") + ":" + os.environ["PATH"], "FAKE_GREP": how})

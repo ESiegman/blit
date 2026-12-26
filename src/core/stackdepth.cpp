@@ -182,7 +182,7 @@ void StackGraph::solve() {
             }
             if (state[c] == kNew) visit(c);
             const StackFn& g = fns_[c];
-            if (!g.known && g.calls.empty()) flags |= kUnknown;
+            if (!g.known) flags |= kUnknown;
             flags |= g.flags;
             if (worst == ~0u || g.depth > best) best = g.depth, worst = c;
         }

@@ -151,7 +151,8 @@ void fold_case(std::string& s) {
 std::shared_ptr<const PdfText> take_text(BlitPdfText& t) {
     auto out = std::make_shared<PdfText>();
     const size_t n = static_cast<size_t>(std::max(0, t.count));
-    out->text.assign(t.text ? t.text : "");
+    // (By its length: its characters' places are within it whatever it has in it.)
+    if (t.text) out->text.assign(t.text, t.at ? t.at[n] : std::strlen(t.text));
     if (t.at) out->at.assign(t.at, t.at + n + 1);
     else out->at.assign(1, 0);
     out->folded = out->text;
@@ -437,7 +438,7 @@ struct PdfTabs::Impl {
                 working = true;
             }
             Done d;
-            // (Quitting: the program that reads a whole document's text is not waited for.)
+            // (Quitting: the program that reads pages' text is not waited for.)
             if (job.file) blit_pdf_stop_when(job.file->pdf, [](void* with) { return static_cast<int>(static_cast<std::stop_token*>(with)->stop_requested()); }, &st);
             switch (job.kind) {
                 case PdfJob::kRead: {
@@ -487,6 +488,7 @@ struct PdfTabs::Impl {
                     break;
                 }
                 case PdfJob::kFind: {
+                    if (st.stop_requested()) return;
                     if (!find_slice(job)) {  // (more to search: it goes on later, unless a newer one has come)
                         std::lock_guard l(mu);
                         working = false;
@@ -497,7 +499,7 @@ struct PdfTabs::Impl {
                     break;
                 }
                 case PdfJob::kCopy:
-                    for (int k = job.page; k <= job.page2 && k < blit_pdf_pages(job.file->pdf); ++k) {
+                    for (int k = job.page; k <= job.page2 && k < blit_pdf_pages(job.file->pdf) && !st.stop_requested(); ++k) {
                         const PdfText& t = job.file->text_of(k);
                         const u32 a = k == job.page ? std::min(job.at, t.count()) : 0, b = k == job.page2 ? std::min(job.at2, t.count()) : t.count();
                         if (k > job.page && !d.copied.empty() && d.copied.back() != '\n') d.copied += '\n';
@@ -511,18 +513,18 @@ struct PdfTabs::Impl {
                     u32 at = std::min(job.at, f.text_of(a).count()), at2 = std::min(job.at2, f.text_of(b).count());
                     auto spaces = [](const PdfText& t, u32 i) { return pdf_passage_key(std::string_view(t.text).substr(t.at[i], t.at[i + 1] - t.at[i])).empty(); };
                     auto before = [&] { return a < b || (a == b && at < at2); };
-                    while (before()) {
+                    while (before() && !st.stop_requested()) {
                         if (at >= f.text_of(a).count() && a < b) ++a, at = 0;
                         else if (at < f.text_of(a).count() && spaces(f.text_of(a), at)) ++at;
                         else break;
                     }
-                    while (before()) {
+                    while (before() && !st.stop_requested()) {
                         if (at2 == 0 && b > a) --b, at2 = f.text_of(b).count();
                         else if (at2 > 0 && spaces(f.text_of(b), at2 - 1)) --at2;
                         else break;
                     }
-                    if (!before()) break;  // (nothing but spaces)
-                    for (int k = a; k <= b && d.copied.size() <= kMostSaved; ++k) {
+                    if (!before() || st.stop_requested()) break;  // (nothing but spaces)
+                    for (int k = a; k <= b && d.copied.size() <= kMostSaved && !st.stop_requested(); ++k) {
                         const PdfText& t = f.text_of(k);
                         const u32 from = k == a ? at : 0, to = k == b ? at2 : t.count();
                         if (k > a) d.copied += '\n';
@@ -533,6 +535,7 @@ struct PdfTabs::Impl {
                 }
                 case PdfJob::kPlaces:
                     for (const PdfPassage& p : job.passages) {
+                        if (st.stop_requested()) break;
                         PdfFile& f = *job.file;
                         const PdfPlace at = pdf_passage_find(p, blit_pdf_pages(f.pdf), [&](int k) { return std::string_view(f.text_of(k).text); });
                         if (at.page < 0) d.places.push_back({});

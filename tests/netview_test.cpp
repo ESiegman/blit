@@ -122,6 +122,8 @@ int main(int argc, char** argv) {
         check(std::string(file) + ": a path through it", std::to_string(way.size()) + " " + std::to_string(missing), "4 0");
     }
 
+    check("a pin's cell: a long pin's name too", timing_cell("u0/mem_reg/ADDRARDADDR[9]") + " " + timing_cell("cpu/r1/Q"), "u0/mem_reg cpu/r1");
+
     // A large design: 200 modules of 500 cells, each a chain from the one before it.
     std::string big = "// Synplify Pro\n";
     constexpr int kModules = 200, kCells = 500;

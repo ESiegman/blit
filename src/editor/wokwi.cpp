@@ -28,7 +28,8 @@ WokwiToml wokwi_toml(std::string_view text) {
         at = nl + 1;
         if (line.empty() || line[0] == '#') continue;
         if (line[0] == '[') {
-            in = line == "[wokwi]";
+            const size_t end = line.find(']');  // (a comment may follow)
+            in = end != std::string::npos && trim(std::string_view(line).substr(1, end - 1)) == "wokwi";
             continue;
         }
         if (!in) continue;

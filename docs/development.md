@@ -659,6 +659,13 @@ Delete and Vim's commands take it whole. It takes the cells Unicode's
 widths say: an accent none (drawn over its letter, lifted clear of a
 capital), an emoji two.
 
+The tables behind that, in `src/base/utf8.hpp`, are written by
+`.github/ci/unicode_tables.py` from Unicode's own files (`--check` says
+whether they still match; CI's `unicode` workflow runs it when they
+change). For a new Unicode version, follow the steps at the top of that
+script. The rules that are code are held against the tables by the test
+`unicodetables`.
+
 Emoji come from the system's colour font: Apple Color Emoji on a Mac, the
 one fontconfig names for emoji elsewhere (such as Noto Color Emoji). Past
 U+1F000 the colour font is asked first; an older pictograph (a heart, an
