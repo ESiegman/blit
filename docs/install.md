@@ -435,6 +435,13 @@ with more than one hard link is written in place. It is a save like any
 other: written in the file's own encoding, and asked about first when
 another program has changed the file since.
 
+A file on another machine is saved with that machine's `sudo`: a save it
+refuses for want of permission asks the same question, and "Save with sudo"
+does it at once. The text goes to a file there only you can read, sudo's
+password (where it asks for one) is asked in blit's box, which names the
+machine, and the file is replaced as one here is. A Windows machine has no
+such way.
+
 ### The system's file dialogs
 
 With `blit.opt.files.native_dialogs =

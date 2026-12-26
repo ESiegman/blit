@@ -140,6 +140,41 @@ def test_enter_without_vim(t):
     t.check("a language chosen for the file: its rules from then on", run(t, "key:End;key:Return;statusclick:Plain;text:python;key:Return;text:if y:;key:Return;text:z", t.path("r.txt")), "x / if y: /     z /  @ 3:6")
 
 
+def test_lines_copied_cut_and_deleted(t):
+    # Nothing selected: Copy and Cut take the cursor's line, which goes back
+    # above the line it is pasted on. "Delete the lines" leaves the clipboard.
+    setup(t)
+    l = t.path("l.txt")
+    t.check("copied, and pasted above the line it is pasted on, the cursor where it was in it",
+            carets(t, "key:Right;key:cmd+c;key:Down;key:Down;key:Right;key:cmd+v;text:_", l), "one / two / one / th_ree / four @ *4:4")
+    t.check("cut", carets(t, "key:Down;key:Right;key:cmd+x", l), "one / three / four @ *2:2")
+    t.check("cut and pasted: the line moved, and one undo each", carets(t, "key:Right;key:cmd+x;key:Down;key:cmd+v;key:cmd+z", l), "two / three / four @ *2:2")
+    t.check("the last line, which has no end: cut with the one before it, pasted as a line", carets(t, "key:Down;key:Down;key:Down;key:cmd+x;key:Up;key:cmd+v", l), "one / four / two / three @ *3:1")
+    t.check("over what is selected: put in its place", carets(t, "key:cmd+c;key:Down;key:shift+End;key:cmd+v", l), "one / one /  / three / four @ *3:1")
+    t.check("what is selected, copied: pasted where the cursor is, as before", carets(t, "key:shift+End;key:cmd+c;key:Down;key:cmd+v", l), "one / twoone / three / four @ *2:7")
+    delete = "command:Delete the lines"
+    t.check("Delete the lines: the cursor's", carets(t, "key:Down;key:Right;" + delete, l), "one / three / four @ *2:2")
+    t.check("those the selection is on", carets(t, "key:Right;key:shift+Down;" + delete, l), "three / four @ *1:2")
+    t.check("the last one, with the line end before it", carets(t, "key:Down;key:Down;key:Down;" + delete, l), "one / two / three @ *3:1")
+    t.check("the only one: an empty file", carets(t, delete, t.write("only.txt", "abc")), " @ *1:1")
+    t.check("at several carets, lines apart, one step to undo", carets(t, "%s;%s;%s" % (BELOW, BELOW, delete), l), "four @ *1:1")
+    t.check("and undone", carets(t, "%s;%s;%s;key:cmd+z" % (BELOW, BELOW, delete), l).split(" @")[0], "one / two / three / four")
+    t.check("the clipboard as it was", carets(t, "key:cmd+c;key:Down;%s;key:cmd+v" % delete, l), "one / one / three / four @ *3:1")
+
+
+def test_text_dropped(t):
+    # Text dragged from another program, as SDL gives it: a line at a time,
+    # then that it is whole. In where it is dropped, as a paste.
+    setup(t)
+    l = t.path("l.txt")
+    t.check("where it was dropped, the cursor after it", carets(t, "frame;droptext:big |3|3", l), "one / two / thbig ree / four @ *3:7")
+    t.check("lines, one step to undo", carets(t, "frame;droptext:A\nB|2|1", l).split(" @")[0], "one / A / Btwo / three / four")
+    t.check("and undone", carets(t, "frame;droptext:A\nB|2|1;key:cmd+z", l).split(" @")[0], "one / two / three / four")
+    t.check("what was selected stays", carets(t, "key:shift+End;frame;droptext:x|2|1", l), "one / xtwo / three / four @ *2:2")
+    t.check("the same text as a line copied whole: in where it was dropped all the same", carets(t, "key:cmd+c;frame;droptext:one|2|2", l).split(" @")[0], "one / tonewo / three / four")
+    t.check("a tab that is not to be typed in: said", any("not one to put text in" in x for x in t.once("command:Show the disk use;diskwait;frame;droptext:x|1|1", l, size="900x500")), True)
+
+
 def test_enter_in_markdown(t):
     # Enter in any Markdown file's list or quote: the next item (its bullet,
     # number or [ ] put in) or the quote's next line, the end of either from
@@ -206,8 +241,8 @@ def test_more_carets_than_one(t):
     each = "%s;%s;key:shift+End;key:cmd+c;key:End;text:-;key:cmd+v" % (BELOW, BELOW)
     t.check("nothing selected at the first caret", carets(t, each, t.write("e1.txt", "\nab\ncd\n")).split("  @")[0], "- / ab-ab / cd-cd /")
     t.check("nor at the last", carets(t, each, t.write("e2.txt", "ab\ncd\n")).split(" @")[0], "ab-ab / cd-cd / -")
-    t.check("nothing selected at any: the clipboard stays as it was",
-            carets(t, "key:shift+End;key:cmd+c;key:Down;%s;key:cmd+c;key:cmd+x;key:Escape;key:cmd+v" % BELOW, t.path("l.txt")).split(" @")[0], "one / twoone / three / four")
+    t.check("nothing selected at any: the line of each, whole, cut", carets(t, "key:Down;key:Right;%s;key:cmd+x" % BELOW, t.path("l.txt")), "one / four @ *2:2")
+    t.check("and pasted at as many carets, each above its line", carets(t, "key:Right;%s;key:cmd+c;key:Down;key:cmd+v" % BELOW, t.path("l.txt")), "one / one / two / two / three / four @ *3:2 5:2")
     # Whole lines copied at each go back whole, one to each caret; pasted
     # elsewhere they are those lines, with no empty ones between.
     whole = "%s;key:shift+Down;key:cmd+c;" % BELOW
@@ -445,10 +480,23 @@ def test_large_files_and_hidden_characters(t):
     inv = t.write("inv.c", "int a;\nint b\u200b = 1; /* \u202e } \u2066 */\n")
     said = [l for l in t.once("frame", inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
     t.check("invisible characters: counted, the first named, bidi said", said[-1:],
-            ['blit: 3 invisible characters, the first a zero width space (U+200B) on line 2 (bidi controls can make code read other than it runs). "Go to the next invisible character" finds them.'])
+            ['blit: 3 invisible characters, the first a zero width space (U+200B) on line 2 (bidi controls can make code read other than it runs). "Go to the next invisible character" finds them, "Remove the invisible characters" takes them out.'])
     out = wr(t, "command:Go to the next invisible character;frame;statusdump;command:Go to the next invisible character;frame;statusdump;vim:G$;command:Go to the next invisible character;frame;statusdump", inv)
     t.check("go to the next: each in turn, then round to the first", [ln_col(l) for l in out[-3:]], ["2:6", "2:15", "2:6"])
     t.check("none: said", t.once("frame;command:Go to the next invisible character", t.write("plain.c", "int a;\n"), size="900x500", env={"BLIT_INIT": t.path("vim.lua")})[-1], "blit: No invisible characters in this file")
+    b = t.blit(inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")})
+    text = lambda: b.last("lsptext")
+    said = lambda: [l for l in b("command:Remove the invisible characters;frame") if l.startswith("blit: ")][-1:]
+    was = text()
+    b("frame;vim:G$;frame")
+    t.check("removed, all of them, and said", said(), ["blit: Removed 3 invisible characters"])
+    t.check("the text without them, the cursor at its place in it", (text(), ln_col(b.last("frame;statusdump"))), ("int a; / int b = 1; /*  }  */ / ", "2:20"))
+    b("text:u;frame")
+    t.check("one step to undo", text(), was)
+    b("text:i\u200b\u200d;key:Escape;frame")
+    t.check("a joiner that counts only once the one before it is gone: gone too", (said(), text()), (["blit: Removed 5 invisible characters"], "int a; / int b = 1; /*  }  */ / "))
+    t.check("none left: said", said(), ["blit: No invisible characters in this file"])
+    b.close()
     mixed = t.write("mixed.txt", "one\r\ntwo\r\nthree\nfour\r\n")
     said = [l for l in t.once("frame", mixed, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
     t.check("mixed line ends: counted", said[-1:], ['blit: Mixed line ends: 3 CRLF, 1 LF. "Make the line ends LF" (or CRLF) makes them one kind.'])

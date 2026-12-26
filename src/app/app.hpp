@@ -729,6 +729,8 @@ private:
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
     bool carets_text(std::string* out, std::vector<std::string>* pieces) const;
+    bool carets_lines_text(std::string* out, std::vector<std::string>* pieces) const;  // the line of each caret, whole, where none has anything selected
+    void lines_delete();  // the lines the carets and what they have selected are on
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -1460,6 +1462,7 @@ private:
         i64 when = 0;
         bool blockwise = false;  // (yanked as a rectangle)
         std::vector<std::string> pieces = {};  // (copied from several carets: what each had selected)
+        bool whole = false;  // (the cursor's line, copied with nothing selected: pasted as a line above the cursor's)
     };
     std::vector<ClipEntry> clip_hist_;
     // The paste last made (Cmd+V, one from the history, Vim's puts), for
@@ -1477,14 +1480,18 @@ private:
         size_t at = 0, first = 0;
     } paste_last_;
     void carets_paste(const ClipEntry& e, bool fit = false);
-    void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
+    // Text pasted at its carets, or over what they have selected (from: the
+    // copy it is; else the one on the clipboard, or of the history, that has this text).
+    void paste_text(Doc& d, const std::string& text, const ClipEntry* from = nullptr);
+    static void paste_line(Editor& ed, std::string line);  // whole lines put above the cursor's, the cursor where it was in its own
     bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
     std::string clip_own_primary_;  // (and its PRIMARY: clip_primary_set)
     std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
-    void clip_set(const std::string& text, std::vector<std::string> pieces = {});
+    bool clip_whole_ = false;  // (and ClipEntry::whole)
+    void clip_set(const std::string& text, std::vector<std::string> pieces = {}, bool whole = false);
     std::string clip_get();
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
@@ -1500,6 +1507,16 @@ private:
     bool clip_primary_get(std::string* text);
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
+    void paste_at(u64 at, const std::string& text);  // text pasted there in the tab in front, the cursor after it
+    // Text dragged here from another program: SDL gives it a line at a time
+    // (without the blank ones), then says that it is whole, and it goes in
+    // where it was let go.
+    struct TextDrop {
+        bool any = false;
+        std::string text;
+        float x = 0, y = 0;
+    } text_drop_;
+    void text_dropped(const TextDrop& drop);
     void clip_handoff();
     void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: paste_clean, then paste_fit)
     void paste_clean(const Doc& d, std::string* text);  // (the scripts' "paste" pipe, and prompts off where the settings say so)
@@ -1716,6 +1733,7 @@ private:
     void text_note(Doc& d);  // a file as it opens: large (no server, no wrap), invisible characters, mixed line ends, said once (appbigfile.cpp)
     void large_allow();
     void invisible_next();
+    void invisible_remove();
     void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
@@ -1904,6 +1922,7 @@ private:
     int autosave_wait_ms() const;
     bool autosave_wants(Doc& d);   // it may be saved with nobody asked
     bool autosave_conflict(Doc& d);  // (another machine's, saved so, had changed there: said, not asked)
+    bool autosave_sent(const Doc& d);  // whether the last save of it there was by itself (told once)
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_soon();           // (one due in a while from now, whatever was)
     void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);

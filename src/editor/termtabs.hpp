@@ -221,6 +221,7 @@ public:
     // Text pasted, as Cmd+V pastes it (bracketed when the program asked for
     // it), and Return after it if `run` (a line sent from a file's tab).
     void paste_text(TermView& v, const std::string& text, bool run = false);
+    void paste(TermView& v, const std::string& text);  // (asked about first where a shell would run each line as it comes)
 
     // Copy mode: Vim's Normal mode over the lines the terminal keeps
     // (Ctrl+\ Ctrl+N); left with i, a, q or Esc.
@@ -378,7 +379,6 @@ private:
     u64 guesses_until_ns_ = 0;
     void copy(TermView& v);
     std::string selected_text(TermView& v);
-    void paste(TermView& v, const std::string& text);  // (asked about first where a shell would run each line as it comes)
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
     bool type_key(TermView& v, const TermKey& k);
     bool guess(TermView& v, const char* text);  // predictive echo: what is typed guessed where it will show

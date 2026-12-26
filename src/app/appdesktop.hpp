@@ -1,6 +1,7 @@
 #pragma once
 // Living on a desktop (appdesktopfeature.cpp): a file blit's user cannot write
-// saved as root (pkexec, sudo, a Mac's administrator prompt), the system's own
+// saved as root (pkexec, sudo, a Mac's administrator prompt; on another
+// machine, its sudo), the system's own
 // dialogs for opening and saving (files.native_dialogs), an input method's
 // text being composed drawn at the cursor (fcitx5, IBus), whether the desktop
 // asks for less motion, and its keys that are blit's commands' too. A feature
@@ -51,7 +52,8 @@ public:
     // that was not why).
     void save_sudo();
     bool sudo_busy() const;
-    bool save_denied(const Doc& d, bool over = false);  // (over: it was to be written whatever is on disk)
+    // (over: it was to be written whatever is on disk; why: what another machine said, for a file there)
+    bool save_denied(const Doc& d, bool over = false, const std::string& why = {});
 
     // What the system's dialog is for (App's kFindOpen, kFindSave, kFindFolder).
     enum : int { kOpen = 2, kSave = 3, kFolder = 4 };
@@ -85,6 +87,8 @@ public:
 
 private:
     struct SavedAsRoot;
+    void sudo_there(Doc& d, bool over);
+    static void write_there(SavedAsRoot* x, std::string text, const std::stop_token& stop);
     void sudo_done(const SavedAsRoot& x);
 
     BufferAccess& docs_;

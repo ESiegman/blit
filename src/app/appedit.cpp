@@ -723,6 +723,79 @@ bool App::carets_text(std::string* out, std::vector<std::string>* pieces) const 
     return any;
 }
 
+// With nothing selected at any caret, Copy and Cut take the lines they are
+// on: each once, with its end (one put after the file's last line where it
+// has none). False: something is selected, or the tab has no text of its own.
+bool App::carets_lines_text(std::string* out, std::vector<std::string>* pieces) const {
+    const Editor& ed = pane_->doc->ed;
+    out->clear();
+    pieces->clear();
+    if (!pane_->doc->has_own_text() || ed.buf.size() == 0) return false;
+    std::vector<u64> lines;
+    for (const Editor::Caret& c : ed.all_carets()) {
+        if (c.cursor != c.anchor) return false;
+        lines.push_back(ed.buf.line_of(c.cursor));
+    }
+    std::ranges::sort(lines);
+    lines.erase(std::ranges::unique(lines).begin(), lines.end());
+    for (const u64 l : lines) {
+        const u64 from = ed.buf.line_start(l), to = l + 1 < ed.buf.line_count() ? ed.buf.line_start(l + 1) : ed.buf.size();
+        std::string text = ed.buf.text(from, to - from);
+        if (!text.ends_with('\n')) text += '\n';
+        *out += pieces->emplace_back(std::move(text));
+    }
+    if (pieces->size() == 1) pieces->clear();
+    return true;
+}
+
+// "Delete the lines": those the carets (and what each has selected) are on,
+// as one undo step. Each caret goes to the line that follows, in its
+// column; after the last line of the file, to the one before.
+void App::lines_delete() {
+    Doc& d = *pane_->doc;
+    if (d.drawn_over()) return;
+    const Editor& ed = d.ed;
+    struct Run {
+        u64 l0, l1;
+        u32 col;
+    };
+    std::vector<Run> runs;
+    for (const auto& [lo, hi] : carets_chosen()) {
+        Run r{0, 0, 0};
+        chosen_lines(ed, lo, hi, &r.l0, &r.l1);
+        const u64 at = lo == hi ? lo : std::clamp(ed.cursor(), lo, hi);
+        r.col = ed.col_between(ed.buf.line_start(ed.buf.line_of(at)), at);
+        runs.push_back(r);
+    }
+    std::ranges::sort(runs, {}, &Run::l0);
+    std::vector<Run> joined;  // (lines beside each other are taken out as one)
+    for (const Run& r : runs) {
+        if (!joined.empty() && r.l0 <= joined.back().l1 + 1) joined.back().l1 = std::max(joined.back().l1, r.l1);
+        else joined.push_back(r);
+    }
+    std::vector<TextChange> changes;
+    std::vector<u64> carets;
+    u64 gone = 0;  // (bytes taken out before)
+    for (const Run& r : joined) {
+        const bool last = r.l1 + 1 >= ed.buf.line_count();
+        const u64 from = last && r.l0 > 0 ? ed.line_end(r.l0 - 1) : ed.buf.line_start(r.l0);
+        const u64 to = last ? ed.buf.size() : ed.buf.line_start(r.l1 + 1);
+        if (last) carets.push_back(r.l0 > 0 ? ed.off_at(r.l0 - 1, r.col) - gone : 0);
+        else carets.push_back(ed.off_at(r.l1 + 1, r.col) - gone - (to - from));
+        gone += to - from;
+        if (to > from) changes.push_back({from, to, {}});
+    }
+    if (!changes.empty()) (void)text_changes(changes, carets);
+}
+
+// (A line pasted as a line: App::paste_text.)
+void App::paste_line(Editor& ed, std::string line) {
+    if (!line.ends_with('\n')) line += '\n';
+    const u64 at = ed.cursor(), size = ed.buf.size();
+    const u64 start = ed.buf.line_start(ed.buf.line_of(at));
+    if (ed.replace(start, start, line)) ed.move_to(at + (ed.buf.size() - size), false);
+}
+
 // Pasted with more carets than one: copied from as many, each has its own
 // back; as many lines as carets, a line each; else all of it at each. What
 // is pasted at each as one caret's is (App::paste_prepare): its prompts off,
@@ -750,8 +823,11 @@ void App::carets_paste(const ClipEntry& e, bool fit) {
     size_t k = 0;
     ed.each_caret([&] {
         std::string here = spread ? lines[k++] : text;
-        paste_fit(d, &here, ed.sel_min(), fit);
-        ed.insert(here);
+        const bool line = e.whole && !ed.has_selection();
+        if (line && !here.ends_with('\n')) here += '\n';
+        paste_fit(d, &here, line ? ed.buf.line_start(ed.buf.line_of(ed.cursor())) : ed.sel_min(), fit);
+        if (line) paste_line(ed, std::move(here));
+        else ed.insert(here);
     });
 }
 
@@ -835,6 +911,7 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Comment or uncomment the lines", {key(SDLK_SLASH, kP)}, [this] { comment_lines(); });
     cmds.own("Move the lines up", {key(SDLK_UP, kA)}, [this] { lines_move(-1); });
     cmds.own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
+    cmds.own("Delete the lines", {}, [this] { lines_delete(); }).needs |= kNeedText;
     cmds.own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     cmds.own("Calculator\xE2\x80\xA6", {}, [this] { scratchpad().open(); });

@@ -63,7 +63,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Select | Shift with any movement, drag, double-click (word), triple-click (line) | same |
 | Delete word | Option+Backspace/Delete | Ctrl+Backspace/Delete |
 | Delete to line start | Cmd+Backspace | |
-| Copy / cut / paste | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
+| Copy / cut / paste (with nothing selected, copy and cut take the cursor's line, which is pasted as a line above the cursor's) | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
 | The last paste changed for the copy before it / after it | Option+Y / Option+Shift+Y (`[y` `]y`) | Alt+Y / Alt+Shift+Y (`[y` `]y`) |
 | Undo / redo | Cmd+Z / Shift+Cmd+Z | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
@@ -72,6 +72,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Fold or unfold every `#ifdef` branch / comment / function body | the command search, or `\ E I` / `\ E C` / `\ E B` | same |
 | Swap the argument, item or statement with the next / the one before; split a list or join it ([Structure edits](editing.md#structure-edits)) | `g)` / `g(`; `g\|` in Vim's Normal mode, or the command search | same |
 | Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
+| Delete the line (or the lines chosen) | the command search, or `\ E D` | same |
 | Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
 | Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
@@ -241,7 +242,9 @@ none), set `blit.keys["Show Build"] = "<C-S-y>"` (or `false`) in init.lua.
 
 Scroll with the wheel or touchpad, or drag the bar at the right edge. Drop a
 file on the window to open it in a tab, or a folder to work in it (as `d`
-does). `blit --help` lists the options ([The command line](#the-command-line)).
+does). Text dragged from another program goes in where you drop it, in a
+file or a terminal, as a paste (without its blank lines, which SDL leaves
+out). `blit --help` lists the options ([The command line](#the-command-line)).
 
 ### Help inside blit
 
@@ -603,6 +606,7 @@ are show.
 | Shrink the selection | `\EE` | `Cmd+Ctrl+Shift+Left` | `Alt+Shift+-` | Goes back one step of "Expand the selection". |
 | Move the lines up | `\Ek` | `Option+Up` | `Alt+Up` | Moves the selected lines, or the cursor's line, up one line. |
 | Move the lines down | `\Ej` | `Option+Down` | `Alt+Down` | Moves the selected lines, or the cursor's line, down one line. |
+| Delete the lines | `\ED` |  |  | Deletes the lines the selection is on, or the cursor's line; at several carets, the lines of each. |
 | Copy the lines up | `\EK` | `Option+Shift+Up` | `Alt+Shift+Up` | Copies the selected lines, or the cursor's line, above themselves. |
 | Copy the lines down | `\EJ` | `Option+Shift+Down` | `Alt+Shift+Down` | Copies the selected lines, or the cursor's line, below themselves. |
 | Add the next match to the carets | `\En` | `Cmd+D` | `Ctrl+D` or `Alt+D` | Selects the next place the selected text or word is found, too, with a caret on it. |
@@ -2077,6 +2081,7 @@ are show.
 | Highlight this large file anyway | `\uh` |  |  | Colours the syntax of a file so large that blit leaves it plain. |
 | Use the language server and soft wrap in this large file | `\uH` |  |  | Turns on for this file what blit leaves off in very large ones. |
 | Go to the next invisible character | `\uI` |  |  | Goes to the next character of the text that cannot be seen. |
+| Remove the invisible characters | `\uX` |  |  | Deletes every zero-width, direction-changing and other invisible character blit warns about in this file, as one undo step. |
 | Show or hide the Inspector | `\ui` | `Cmd+Option+I` | `Ctrl+Alt+I` | Shows the Inspector, for values, pictures and arrays, or hides it. |
 
 ### `\H`: Help

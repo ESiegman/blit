@@ -1308,7 +1308,9 @@ can make code read other than it runs. A zero width joiner or non-joiner
 after a letter that is not ASCII, as in Persian or an emoji, is part of
 the text and not counted. It says how many there are and where the first
 is; "Go to the next invisible character" (`\uI`) moves the cursor to each
-in turn, then round to the first.
+in turn, then round to the first. "Remove the invisible characters"
+(`\uX`) deletes every one that is counted, in the whole file, as one step
+to undo.
 
 A file whose lines end some in CRLF and some in LF says how many of each
 as it opens. "Make the line ends LF" (`\f-`) and "Make the line ends

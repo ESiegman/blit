@@ -1799,7 +1799,9 @@ machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
 `/` finds functions by name, `n` and `N` go through their calls, `v` and
-then Enter makes a profile of a range: each function's own time in it. A
+then Enter makes a profile of a range: each function's own time in it.
+Dragging the mouse over the tracks makes a range too (a click lets it go),
+and dragging over the map of the whole trace above them moves the window. A
 recording of gigabytes opens too, the tab saying how far it is: 1 GB
 (33 million calls) takes about 4 seconds and 2 GB of memory, and moves as a
 small one does.
@@ -1862,8 +1864,8 @@ for each call from one to another. It reads any trace the Trace tab opens
 (Chrome's JSON, Perfetto's, rocprofv3's, strace's...), and the same run gives the
 same diagram whichever of them it was written as.
 
-1. In the Trace tab, zoom to the stretch you want, or mark a range (`v`, then
-   move the cursor). The calls that start in it are drawn.
+1. In the Trace tab, zoom to the stretch you want, or mark a range (drag over the
+   tracks, or `v`, then move the cursor). The calls that start in it are drawn.
 2. Press `c` and choose the modules. The first row takes the few with the most
    calls between them; one module takes it and those it talks to; `Tab` marks
    several.

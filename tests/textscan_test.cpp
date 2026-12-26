@@ -142,6 +142,15 @@ int main() {
     check("invisible_char: isolate", invisible_char(0x2068), 1);
     check("invisible_char: a letter", invisible_char('a'), 0);
 
+    // Each of them told as it is counted: where it starts, and its length.
+    {
+        std::string told;
+        TextScanner s(true, [&](u64 at, u32 cp) { told += std::to_string(at) + "+" + std::to_string(invisible_bytes(cp)) + " "; });
+        const std::string text = "\xEF\xBB\xBFx\xE2\x80\x8By\xC2\xADz\xF0\x9F\x91\xA8\xE2\x80\x8D\n";
+        for (const char c : text) s.feed(std::string_view(&c, 1));
+        check_str("told of each", told, "4+3 8+2 ");
+    }
+
     // In pieces: the same as whole.
     same("crlf split", "a\r\nb\r\nc\nd");
     same("characters split", "x\xE2\x80\x8By\xC2\xAD\xEF\xBB\xBF\xE2\x81\xA6z\n\xF0\x9F\x91\xA8\xE2\x80\x8D\n");

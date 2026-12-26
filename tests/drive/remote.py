@@ -2250,3 +2250,76 @@ def test_a_file_there_saved_by_itself(t):
         b("key:Escape;frame")
     finally:
         there.end()
+
+
+# The sudo there: a password asked for ("pw" is right), what it runs then
+# allowed to write in a folder its user may not.
+SUDO_THERE = """#!/bin/sh
+echo "$*" | tr '\\n' ' ' >>"$SUDO_LOG"; echo >>"$SUDO_LOG"
+[ "$1" = -n ] && { echo "sudo: a password is required" >&2; exit 1; }
+while [ $# -gt 0 ]; do case $1 in -k|-S) shift;; -p) shift 2;; *) break;; esac; done
+read -r pw
+[ "$pw" = pw ] || { echo "Sorry, try again." >&2; echo "sudo: 1 incorrect password attempt" >&2; exit 1; }
+chmod u+w "$SUDO_DIR" "$SUDO_DIR/app.conf"
+"$@"
+rc=$?
+chmod "$SUDO_MODE" "$SUDO_DIR"
+exit $rc
+"""
+
+
+def test_saved_with_sudo_there(t):
+    # A file there blit's user cannot write: a save refused offers its sudo,
+    # whose password is asked in blit's box; one changed there meanwhile is
+    # asked about first; the copy it was written from is gone after.
+    there = There(t)
+    etc = os.path.join(there.home, "etc")
+    f = t.write("there/etc/app.conf", "a = 1\n")
+    real = t.write("there/etc/real.conf", "r = 1\n")
+    os.symlink("real.conf", os.path.join(etc, "link.conf"))
+    os.makedirs(t.path("there/tmp"))
+    # (A Mac's /etc/profile puts the system's folders first, whose sudo is a real one.)
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % os.path.join(t.here, "fake-host-bin"))
+    t.env.update({"BLIT_FAKE_SUDO": t.write("fake-sudo", SUDO_THERE, 0o755), "SUDO_LOG": t.path("sudolog"), "SUDO_DIR": etc, "SUDO_MODE": "555", "TMPDIR": t.path("there/tmp"),
+                  "BLIT_SUDO": "/bin/false", "BLIT_HISTORY_DIR": t.path("data")})
+    addr = "ssh://box" + f
+    box = lambda out: [l for l in out if l.startswith(("pick", "ask"))][-1:]
+    said = lambda out: [there.clean([l]) for l in out if l.startswith("blit: ")][-1:]
+    os.chmod(f, 0o440)
+    os.chmod(etc, 0o555)
+    try:
+        b = t.blit(addr)
+        b("remotewait;frame;%s;text:b = 2;key:Return;frame" % DOCEND)
+        if os.geteuid() != 0:  # (root may write anything: nothing refused)
+            t.check("a save refused: its machine's sudo offered", box(b("save;remotewait;frame;finddump")),
+                    ["pick [] (app.conf cannot be written by this user on box) 2 : >Save with sudo Leave it unsaved"])
+            t.check("left unsaved", (read(f), "\u25cf" in b.last("key:Escape;frame;statusdump")), ("a = 1\n", True))
+            b("save;remotewait;frame;key:Return;askwait")
+        else:
+            b("command:Save with sudo;askwait")
+        t.check("its password asked, the machine and the file named", ["sudo's password on box, to save app.conf" in l for l in box(b("finddump"))], [True])
+        t.check("a wrong one: said, not saved", (said(b("text:no;key:Return;settle;frame")), read(f)), (["blit: Not saved as root (sudo on box): the password was not right"], "a = 1\n"))
+        out = b("command:Save with sudo;askwait;text:pw;key:Return;settle;frame")
+        t.check("the right one: written there, its mode kept", (said(out), read(f), oct(os.stat(f).st_mode & 0o777)), (["blit: Saved app.conf as root (sudo on box)"], "a = 1\nb = 2\n", "0o640"))
+        t.check("the tab saved, and nothing left there", ("\u25cf" in b.last("statusdump"), os.listdir(t.path("there/tmp")), sorted(os.listdir(etc))), (False, [], ["app.conf", "link.conf", "real.conf"]))
+        t.check("the password in no argument", " pw" in read(t.path("sudolog")), False)
+        # Changed there since: asked first, and both kept in the local history.
+        b("text:3;frame")
+        os.chmod(f, 0o640)
+        with open(f, "w", encoding="utf-8") as g:
+            g.write("another program's\n")
+        out = b("command:Save with sudo;settle;frame;finddump")
+        t.check("changed there: asked first, nothing written", (box(out), read(f)),
+                (["pick [] (app.conf changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk"], "another program's\n"))
+        out = b("key:Return;askwait;text:pw;key:Return;settle;frame")
+        t.check("Save over it: written", (said(out), read(f)), (["blit: Saved app.conf as root (sudo on box)"], "a = 1\nb = 2\n3"))
+        b("open:ssh://box%s/link.conf;remotewait;frame;%s;text:x;frame" % (etc, DOCEND))
+        b("command:Save with sudo;askwait;text:pw;key:Return;settle;frame")
+        t.check("a symbolic link: the file it leads to written, the link left", (read(real), os.path.islink(os.path.join(etc, "link.conf"))), ("r = 1\nx", True))
+        b.close()
+        t.env.pop("BLIT_FAKE_SUDO")
+        t.check("a machine whose sudo refuses: why, in its words", said(t.once("remotewait;frame;text:z;command:Save with sudo;settle;frame", addr)),
+                ["blit: Not saved as root (sudo on box): sudo: a stand-in: $BLIT_FAKE_SUDO names none"])
+    finally:
+        os.chmod(etc, 0o755)
+        there.end()
