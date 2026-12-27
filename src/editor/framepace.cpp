@@ -105,9 +105,10 @@ u64 FramePacer::ahead(u64 gap) const { return queued_ && gap == period_ns() ? kA
 u64 FramePacer::due(u64 now_ns, bool soon) const {
     if (!period_ns_ || !begun_ns_) return now_ns;
     // (Held back by the window system: once is enough. But it knows nothing
-    // of a fade's fewer frames.)
+    // of a fade's fewer frames, and where the refreshes are told of, following
+    // it would keep a queue of frames that filled up once full for good.)
     const u64 one = period_ns(), gap = soon ? one : gap_ns();
-    if (held_ && gap == one) return now_ns;
+    if (held_ && gap == one && !link_ns_) return now_ns;
     const u64 next = next_begin(gap), early = ahead(gap);
     return next > now_ns + early ? next - early : now_ns;
 }
