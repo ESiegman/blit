@@ -1333,8 +1333,9 @@ After its value come the fields the line names, or, where it names none,
 those that changed and those that are not zero, up to four (`+3`: how many
 more). While the board runs they are read live, as often as the live watch
 is and through the same connection (OpenOCD's Tcl port or QEMU); with
-another debug server they are read at each stop, and say `(at the last
-stop)` while it runs. What changed is in the accent colour: at a stop,
+another debug server, and on an ESP32, ESP32-S2 or ESP32-S3 (whose memory
+can be read only while the program is stopped), they are read at each stop,
+and say `(at the last stop)` while it runs. What changed is in the accent colour: at a stop,
 since the stop before; while it runs, since the last stop. Only the
 registers named in view are read, each whole, in one access of its own
 size, and never one that reading changes or one that is write only: those
@@ -1906,8 +1907,8 @@ unless a part says otherwise.
 - When two files go to one place, the page has the board's own, else the
   newer one, and says so.
 - A bitstream that is compressed or encrypted has its real size only once it is built.
-- Not tried with files from a real ESP-IDF, Zephyr or nRF Connect build: those were written in the layout their
-  documentation and sources give. The Lattice bitstreams and the linkers'
+- Tried with a real ESP-IDF 6.1 build and its ESP32-S3, not with a real Zephyr or nRF Connect build: those files
+  were written in the layout their documentation and sources give. The Lattice bitstreams and the linkers'
   output and maps are the real tools'.
 
 ## Board actions
@@ -2841,6 +2842,12 @@ file the clock is the one it says.
 | SPI | STM32, ATmega, RP2040 and RP2350 (Arm PL022), ESP32 |
 | I2C | STM32 with `TIMINGR` or with `CCR`, ATmega, RP2040 and RP2350 (Synopsys DW_apb_i2c), ESP32 |
 | CAN | STM32 bxCAN, Bosch M_CAN with CAN FD (STM32 G0, G4, H5, H7, L5 and U5, ATSAM), ESP32 TWAI, MCP2515, NXP FlexCAN |
+
+The ESP32's family differs: the S3 and the C, H and P chips have a smaller
+UART and SPI divider, and their I2C, like the S2's, keeps SCL high for the
+sum of two registers. Each has its own entry, and the board's is the one marked. (The
+ESP32-S3's I2C was measured on a board; the others' are from ESP-IDF's
+driver.)
 
 A row marked `!` breaks a rule of the bus, which is said below it: a UART
 more than 2 % off, I2C's SCL low or high for less than its specification
