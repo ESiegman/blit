@@ -4516,7 +4516,9 @@ Tcl port and no gdb port, J-Link's GDB server with `-nohalt`, pyOCD's
 gdb server with `-M attach`, or probe-rs's DAP server (its RTT and
 semihosting come as events; its defmt channels are decoded by probe-rs
 itself, and its down-channels take nothing). With the board's debug
-session under way, it shows that session's tabs. "Stop the board's RTT
+session under way, it shows that session's tabs. Either way the board's first
+tab takes the keyboard, as the serial monitor does: what you type next goes to
+the firmware. "Stop the board's RTT
 server" ends it. A debug session or a flash that needs the probe has the
 server stop, and it starts again afterwards. A tool that is not installed is said, naming it and the
 machine (`openocd is not installed on this Mac`).
