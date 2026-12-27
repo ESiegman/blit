@@ -10,6 +10,7 @@
 #include "paths.hpp"
 #include "shell.hpp"
 #include "engine.hpp"
+#include "espidf.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
@@ -38,6 +39,7 @@ struct Recipe {
     std::vector<Way> ways;      // tried in order: the first the machine has, whose packages are there
     const char* also = nullptr; // what it needs installed with it (another recipe's key)
     const char* title = nullptr;
+    const char* about = nullptr;  // what it is and how big, for the managers that say no size
     const char* else_from = nullptr;  // where its makers have it, for a machine whose managers have not
 };
 
@@ -116,6 +118,13 @@ const std::vector<Recipe>& recipes() {
         {"ruff", {{"uv", "ruff"}, {"pacman", "ruff"}, {"dnf", "ruff"}, {"apk", "ruff"}, {"brew", "ruff"}}},
         {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
+        // (Ubuntu's PlatformIO, 4.3.4, is too old for any Python it has: apt's is left out.)
+        {"arduino-cli", {{"pacman", "arduino-cli"}, {"brew", "arduino-cli"}, {"port", "arduino-cli"}, {"apt", "arduino-cli"}, {"apk", "arduino-cli"}}, nullptr, nullptr, "about 10 MB; each board's core is fetched on its own"},
+        {"platformio", {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, nullptr, "PlatformIO",
+         "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
+        {"mpremote", {{"uv", "mpremote"}, {"brew", "mpremote"}}},
+        {"pio", {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, nullptr, nullptr,
+         "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
         {"cppcheck", {{"pacman", "cppcheck"}, {"apt", "cppcheck"}, {"dnf", "cppcheck"}, {"zypper", "cppcheck"}, {"apk", "cppcheck"}, {"brew", "cppcheck"}, {"port", "cppcheck"}}},
         {"clang-tidy", {{"pacman", "clang"}, {"apt", "clang-tidy"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}, {"uv", "clang-tidy"}}},
         {"semgrep", {{"uv", "semgrep"}, {"brew", "semgrep"}}},
@@ -129,13 +138,13 @@ const std::vector<Recipe>& recipes() {
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
         // The open-source FPGA tools: place and route, and the bitstreams'
         // packers, a set for each maker's parts.
-        {"nextpnr-ice40", {{"apt", "nextpnr-ice40"}, {"apk", "nextpnr-ice40"}, {"brew", "nextpnr-ice40"}}, nullptr, nullptr, kOssCad},
-        {"icepack", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, kOssCad},
-        {"iceprog", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, kOssCad},
-        {"nextpnr-ecp5", {{"apt", "nextpnr-ecp5"}, {"apk", "nextpnr-ecp5"}}, nullptr, nullptr, kOssCad},
-        {"ecppack", {{"pacman", "prjtrellis"}, {"apt", "fpga-trellis"}, {"dnf", "trellis"}, {"apk", "prjtrellis"}, {"brew", "prjtrellis"}}, nullptr, nullptr, kOssCad},
-        {"nextpnr-himbaechel", {{"apt", "nextpnr-himbaechel-gowin"}}, nullptr, nullptr, kOssCad},
-        {"gowin_pack", {{"uv", "apycula"}, {"apt", "python3-apycula"}}, nullptr, nullptr, kOssCad},
+        {"nextpnr-ice40", {{"apt", "nextpnr-ice40"}, {"apk", "nextpnr-ice40"}, {"brew", "nextpnr-ice40"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"icepack", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"iceprog", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"nextpnr-ecp5", {{"apt", "nextpnr-ecp5"}, {"apk", "nextpnr-ecp5"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"ecppack", {{"pacman", "prjtrellis"}, {"apt", "fpga-trellis"}, {"dnf", "trellis"}, {"apk", "prjtrellis"}, {"brew", "prjtrellis"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"nextpnr-himbaechel", {{"apt", "nextpnr-himbaechel-gowin"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"gowin_pack", {{"uv", "apycula"}, {"apt", "python3-apycula"}}, nullptr, nullptr, nullptr, kOssCad},
         {"tinyprog", {{"pacman", "tinyprog"}, {"uv", "tinyprog"}}},
         {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
         // SpinalHDL's build and its language server. (Veryl is in none of
@@ -351,10 +360,12 @@ bool install_probe(const std::string& host, InstallHost* out, std::string* why) 
 
 // A MATLAB product ("matlab:Robotics System Toolbox"): added to the MATLAB
 // here by MathWorks' installer, mpm (mltbx.hpp).
-bool install_known(std::string_view key) { return recipe(key) != nullptr || (key.starts_with("matlab:") && key.size() > 7); }
+// ESP-IDF, or its tools ("esp-idf:esp32s3"): Espressif's own (espidf.hpp).
+bool install_known(std::string_view key) { return recipe(key) != nullptr || key.starts_with("esp-idf:") || (key.starts_with("matlab:") && key.size() > 7); }
 
 std::string install_title(std::string_view key) {
     if (key.starts_with("matlab:")) return std::string(key.substr(7));
+    if (IdfWanted w; idf_wanted(key, &w)) return idf_title(w);
     const Recipe* r = recipe(key);
     return r && r->title ? std::string(r->title) : std::string(key);
 }
@@ -363,7 +374,47 @@ bool InstallPlan::root() const {
     return std::ranges::any_of(steps, [](const InstallStep& s) { return s.root; });
 }
 
+// ESP-IDF for a chip, or the tools of one that is there: Espressif's release
+// and its own idf_tools.py, with a Python of the machine's (its package
+// manager's, where there is none new enough, nor uv to have one).
+static InstallPlan idf_plan(const std::string& host, const InstallHost& h, const std::string& key, const IdfWanted& w) {
+    InstallPlan p;
+    p.key = key, p.host = host, p.title = idf_title(w);
+    if (h.os != "Linux" && h.os != "Darwin") return p.why = "blit installs ESP-IDF on Linux and macOS only (" + machine_name(host) + " is " + h.name + ")", p;
+    const EngineSaid said = run_sh(host, install_path() + idf_ask_script(w), "", nullptr, {}, 30'000);
+    if (said.exit.code != 0) return p.why = !said.exit.error.empty() ? said.exit.error : "cannot ask " + machine_name(host) + " what it has", p;
+    const IdfAsked a = idf_asked(said.out);
+    if (!a.python && !h.has("uv")) {
+        InstallPlan py = install_plan(host, h, "python3");
+        if (!py.ok()) return p.why = "ESP-IDF needs Python 3.10 or newer: " + py.why, p;
+        p.froms = std::move(py.froms), p.steps = std::move(py.steps);
+    }
+    u64 bytes = 0;
+    if (w.path.empty()) {
+        p.froms.push_back(std::string(kIdfRelease) + " from " + url_host(kIdfUrl) + ", into ~/esp");
+        p.steps.push_back({std::string("fetch ") + kIdfUrl, idf_fetch_script(), false});
+        bytes = idf_release_tools_bytes(w.target);
+    } else {
+        bytes = idf_tools_bytes(a.json, h.os, a.arch, w.target, a.have);
+    }
+    const std::string packages = "its Python packages (about 60 MB)";
+    if (w.path.empty() || bytes || a.json.empty() || !a.cmake || !a.ninja) {  // (else every tool is there: the Python packages alone)
+        std::string tools = "its tools for " + idf_chip_words(w.target);
+        if (bytes) tools += " (" + std::string(w.path.empty() ? "about " : "") + size_text(bytes) + ")";
+        if (!a.cmake || !a.ninja) tools += std::string(", ") + (a.cmake ? "Ninja" : a.ninja ? "CMake (up to 80 MB)" : "CMake and Ninja (up to 80 MB)");
+        p.froms.push_back(tools + " and " + packages + " from Espressif and PyPI" + (w.path.empty() ? "; unpacked, some GB on disk" : ""));
+    } else {
+        p.froms.push_back(packages + " from Espressif and PyPI");
+    }
+    const u64 all = (w.path.empty() ? kIdfBytes : 0) + bytes + (a.cmake ? 0 : 80'000'000) + 60'000'000;
+    p.total = "about " + size_text(all, 0);
+    p.steps.push_back({"idf_tools.py install --targets=" + (w.target.empty() ? std::string("all") : w.target) + ", install-python-env", idf_tools_script(w), false});
+    p.programs.push_back("idf.py");
+    return p;
+}
+
 InstallPlan install_plan(const std::string& host, const InstallHost& h, const std::string& key) {
+    if (IdfWanted w; idf_wanted(key, &w)) return idf_plan(host, h, key, w);
     InstallPlan p;
     p.key = key, p.host = host, p.title = install_title(key);
     if (key.starts_with("matlab:")) {  // (a MATLAB product: into the MATLAB blit runs, by mpm)
@@ -532,7 +583,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
     if (c.manager == "apt") from = url_host(from);
     std::string pk;
     for (const std::string& w : c.pkgs) pk += (pk.empty() ? "" : " ") + w;
-    p.froms.push_back(pk + (from.empty() ? "" : " from " + from) + (size.empty() ? "" : " (" + size + ")"));
+    p.froms.push_back(pk + (from.empty() ? "" : " from " + from) + (!size.empty() ? " (" + size + ")" : r->about ? " (" + std::string(r->about) + ")" : ""));
     p.steps.push_back(step_of(c.manager, c.pkgs));
     p.programs.push_back(key);
     if (r->also) {  // (what it needs with it: a venv of its packages, say)
@@ -596,6 +647,7 @@ std::string install_run(const InstallPlan& p, const InstallHost& h, const std::f
         }
     }
     Engine::forget(p.host);  // (asked for again: there now)
+    installed_note();
     return {};
 }
 

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "elf.hpp"
+#include "flash.hpp"
 #include "flashfind.hpp"
 #include "flashlayout.hpp"
 #include "flashparts.hpp"
@@ -319,6 +320,16 @@ void regions(const std::string& dir) {
     check("a lower limit", said(region_warnings(of, 50)), "2 FLASH is 96% full: 160 bytes left of 4K | 2 RAM is 58% full: 844 bytes left of 2K with the heap and the stack");
     check("none", said(region_warnings(of, 0)), "");
 
+    // Room kept, in a region of just its size (an ESP32-S3's, as ESP-IDF 6.1
+    // links it): full, and no fault of the program's.
+    SizeTree kept;
+    SizeNode section;
+    section.name = ".rtc_reserved", section.size = 24, section.addr = 0x600fffe8, section.kind = SizeNode::kSection;
+    kept.nodes = {SizeNode{}, section};
+    const std::vector<RegionUse> rtc = regions_of_script(kept, "MEMORY { rtc_reserved_seg(RW) : ORIGIN = 0x600fffe8, LENGTH = 24 }");
+    check("room kept", said(rtc), "rtc_reserved_seg 24/24 room 24");
+    check("not said to be full", said(region_warnings(rtc, 90)), "");
+
     const std::string table = "Memory region         Used Size  Region Size  %age Used\n           FLASH:        5036 B         4 KB    122.95%\n             RAM:          2 KB         2 KB    100.00%\n";
     const std::string gnu_said = "ld: g5000.elf section `.text' will not fit in region `FLASH'\nld: region `FLASH' overflowed by 940 bytes\n";
     const std::string lld_said = "ld.lld: error: section '.text' will not fit in region 'FLASH': overflowed by 936 bytes\nld.lld: error: section '.data' will not fit in region 'FLASH': overflowed by 940 bytes\n";
@@ -410,6 +421,29 @@ void found() {
         check("more than the script allows", said(l.found), "2 factory has 1M, and the linker script lets a program fill 768K of it at most");
         p.write("build/bootloader/bootloader.bin", std::string(0x8000, 'b'));
         check("a bootloader over the table", said(flash_check(p.read(a), 0)).substr(0, 60), "1 bootloader (bootloader.bin) and table (partition-table.bin");
+    }
+    {   // Arduino's for an ESP32-S3: flash_args, and the table its core chose, beside the images (its core 3.3's files).
+        const Project p;
+        p.write("build/flash_args", "--flash-mode dio --flash-freq 80m --flash-size 16MB\n0x0 blinky.ino.bootloader.bin\n0x8000 blinky.ino.partitions.bin\n0xe000 boot_app0.bin\n0x10000 blinky.ino.bin\n");
+        p.write("build/partitions.csv", "# Name,   Type, SubType, Offset,  Size, Flags\nnvs,      data, nvs,     0x9000,  0x5000,\notadata,  data, ota,     0xe000,  0x2000,\napp0,     app,  ota_0,   0x10000, 0x640000,\n"
+                                        "app1,     app,  ota_1,   0x650000,0x640000,\nspiffs,   data, spiffs,  0xc90000,0x360000,\ncoredump, data, coredump,0xFF0000,0x10000,\n");
+        p.write("build/blinky.ino.bootloader.bin", "\xE9" + std::string(0x4f00, 'b')), p.write("build/blinky.ino.partitions.bin", std::string(0xc00, 'p'));
+        p.write("build/boot_app0.bin", std::string(0x2000, '0')), p.write("build/blinky.ino.bin", "\xE9" + std::string(0x50000, 'a'));
+        FlashAsk a;
+        a.elf = "build/blinky.ino.elf";
+        const FlashLayout l = p.read(a);
+        check("Arduino's: whose it is", l.source, "Arduino's build");
+        check("Arduino's slots", said(l).substr(0, said(l).find(" 0x")), "flash 16M by 4K | bootloader");
+        check("each of its own", said(l).find("app1") != std::string::npos && said(l).find("spiffs") != std::string::npos && said(l).find("coredump") != std::string::npos ? "yes" : said(l), "yes");
+        check("nothing wrong with it", said(flash_check(l, 90)), "");
+        FlashImage img;
+        std::string name, why;
+        check("its files, for esptool", esp_build_image((p.root / "build").string(), "build", &img, &name, &why) ? name + " " + img.parts[0].address + " " + img.parts[0].path + " " + img.parts.back().address + " " + img.parts.back().path : why,
+              "flash_args 0x0 build/blinky.ino.bootloader.bin 0x10000 build/blinky.ino.bin");
+        std::string options;
+        for (const std::string& o : img.options) options += o + " ";
+        check("and its options", options, "--flash-mode dio --flash-freq 80m --flash-size 16MB ");
+        check("nothing in it", esp_flash_args("--flash-mode dio\n", "build", &img, &why) ? "read" : why, "flash_args names no files");
     }
     {   // Zephyr's with MCUboot: Intel HEX, addressed as the processor sees it.
         const Project p;

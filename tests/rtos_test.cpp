@@ -362,7 +362,7 @@ int main() {
         hv = walk(h1, t, &rounds);
         check("heap_1", lines(hv.heap), "heap_1: 3000 B free of 4096 B | heap_1 never frees: what is left is all it will ever have | ");
         hv = walk(l, t, &rounds);
-        check("heap_3, or none", lines(hv.heap), "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), or none | ");
+        check("heap_3, or none", lines(hv.heap), "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), the SDK's own (ESP-IDF's, which \"Show the board's heap as a map\" reads), or none | ");
     }
 
     // ---- Zephyr: _kernel.threads through next_thread; the running one cpus[0].current.

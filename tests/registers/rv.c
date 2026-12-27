@@ -3,7 +3,7 @@
 // up, in RAM: QEMU's machine has none).
 #include "rv.h"
 
-extern u32 _estack;
+extern u32 _estack; volatile u32 turns;
 #define LED_PIN 5
 
 static void wait(u32 n) {
@@ -16,7 +16,7 @@ int main(void) {
     GPIO_REG(GPIO_OUTPUT_EN) = 1u << LED_PIN;
     for (;;) {
         GPIO_REG(GPIO_OUTPUT_VAL) ^= 1u << LED_PIN;
-        wait(20000);
+        wait(20000), ++turns;
     }
 }
 

@@ -9,6 +9,7 @@ frames as its notes; Cmd+click on a decoded line opens its place.
 """
 
 import glob
+import hashlib
 import os
 import re
 import shutil
@@ -70,6 +71,9 @@ def project(t):
         t.check("the firmware's addresses found", a, "all found")
         return None
 
+    with open(os.path.join(p, "build/fw.elf"), "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()[:9]  # (as much as a board says)
+
     def pad(k):
         return "%08x" % int(a[k], 16)
 
@@ -81,15 +85,17 @@ def project(t):
         "printf 'Core  0 register dump:\\r\\nPC      : 0x%s  PS      : 0x00060730  A0      : 0x8%s  A1      : 0x3fc9a0a0  \\r\\n'\n"
         "printf 'EXCVADDR: 0x00000000  LBEG    : 0x400556d5  LEND    : 0x400556e5  LCOUNT  : 0xfffffffd  \\r\\n'\n"
         "printf '\\r\\n\\r\\nBacktrace: 0x%s:0x3fc9a0a0 0x%s:0x3fc9a0c0 0x%s:0x3fc9a0e0 0x40379a2d:0x3fc9a100 |<-CORRUPTED\\r\\n\\r\\n'\n"
-        "printf '\\r\\n\\r\\nELF file SHA256: 2bd7d9c6b\\r\\n\\r\\nRebooting...\\r\\n'\n" % (pad("STORE"), pad("CALL")[1:], pad("STORE"), pad("CALL"), pad("MAIN")),
+        "printf '\\r\\n\\r\\nELF file SHA256: %s\\r\\n\\r\\nRebooting...\\r\\n'\n" % (pad("STORE"), pad("CALL")[1:], pad("STORE"), pad("CALL"), pad("MAIN"), sha),
     )
     t.write(
         "proj/riscv.sh",
         "printf \"Guru Meditation Error: Core  0 panic'ed (Store access fault). Exception was unhandled.\\r\\n\\r\\n\"\n"
         "printf 'Core  0 register dump:\\r\\nMEPC    : 0x%s  RA      : 0x%s  SP      : 0x3fc8f3b0  GP      : 0x3fc8b200  \\r\\n'\n"
         "printf 'MSTATUS : 0x00001881  MTVEC   : 0x40380001  MCAUSE  : 0x00000007  MTVAL   : 0x00000000  \\r\\nMHARTID : 0x00000000  \\r\\n'\n"
-        "printf '\\r\\nStack memory:\\r\\n3fc8f3b0: 0x00000000 0x00000000\\r\\n\\r\\nELF file SHA256: 2bd7d9c6b\\r\\n'\n" % (pad("STORE"), pad("CALL")),
+        "printf '\\r\\nStack memory:\\r\\n3fc8f3b0: 0x00000000 0x00000000\\r\\n\\r\\nELF file SHA256: %s\\r\\n'\n" % (pad("STORE"), pad("CALL"), sha),
     )
+    # (A board that runs another build: a real ESP32-S3, its project built again and not flashed.)
+    t.write("proj/other.sh", "sed 's/%s/c8e38e353/' xtensa.sh | sh\n" % sha)
     t.write("proj/own.sh", "printf 'tick 41\\r\\nPANIC: hard fault\\r\\nbt: 0x%s 0x%s\\r\\nbt: 0x%s\\r\\nhalted\\r\\n'\n" % (a["STORE"], a["CALL"], a["MAIN"]))
     t.write(
         "proj/abort.sh",
@@ -123,6 +129,7 @@ def project(t):
         "proj/.blit/tasks.json",
         """{ "tasks": [
   { "label": "xtensa", "command": "sh xtensa.sh" },
+  { "label": "other", "command": "sh other.sh" },
   { "label": "riscv", "command": "sh riscv.sh" },
   { "label": "own", "command": "sh own.sh" },
   { "label": "abort", "command": "sh abort.sh" },
@@ -201,6 +208,23 @@ def test_esp_idf_dumps(t):
         problems(t, "riscv"),
         "problems: 1|E main/motor.c:9:13 [Store access fault] Crash at motor.c:9 in store (Store access fault)|  note main/motor.c:9:13 store (inlined)|  note main/motor.c:15:5 pid_step|  note main/motor.c:22:9 motor_run",
     )
+
+
+def test_another_build(t):
+    # The board says which ELF it runs: decoded with another build's, the
+    # places may be wrong, which is said under that line, and not when it is
+    # the ELF's own.
+    a = project(t)
+    if not a:
+        return
+    says = "The board runs another build than this ELF"
+
+    def after(task):
+        rows = last(run(t, "buildrun:%s;buildwait;frame;key:cmd+alt+Down;frame;termdump" % task)).split("|")
+        return [r[:len(says)] for r in rows[next(i for i, r in enumerate(rows) if "ELF file SHA256" in r) + 1:] if r][0]
+
+    t.check("another build's: said", after("other"), says)
+    t.check("the ELF's own: nothing", after("xtensa"), "Rebooting...")
 
 
 def test_own_format(t):

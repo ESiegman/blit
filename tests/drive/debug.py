@@ -853,7 +853,7 @@ def test_attaching(t):
     # (A process to attach to: Popen returns once it is the program, exec'd,
     # and a debugger can attach from then; the breakpoint is in its loop.)
     def waiting(path):
-        p = subprocess.Popen([path], stdout=subprocess.DEVNULL)
+        p = subprocess.Popen([path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         t.procs.append(p)
         return p
 
@@ -892,13 +892,22 @@ def test_attaching(t):
 
 
 def end(p):
-    if p.poll() is None:
-        p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+    # Not by what Popen says alone: on a Mac a process that a debugger holds is
+    # the debugger's child meanwhile, and Popen, which finds it no child of its
+    # own, takes it for ended for good. It then ran on after the suite.
+    def runs():
+        r = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(p.pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        return r.stdout.strip() == p.args[0]  # (one that has ended and is not waited for yet has another name)
+
+    for how in (signal.SIGTERM, signal.SIGKILL):
+        if not runs():
+            break
+        os.kill(p.pid, how)
+        drive.wait_for(lambda: not runs(), step=0.05)
+    else:
+        if runs():
+            raise drive.Failed("%s (process %d) does not end" % (p.args[0], p.pid))
+    p.poll()
 
 
 def test_a_core_file(t):

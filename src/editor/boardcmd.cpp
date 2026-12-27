@@ -8,11 +8,24 @@
 #include <functional>
 
 #include "build.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "shell.hpp"
 #include "zephyrproj.hpp"
 
 namespace blit {
+
+namespace {
+
+// A chip's name as the tools take it: "ESP32-S3" is "esp32s3".
+std::string chip_plain(std::string_view chip) {
+    std::string out;
+    for (const char c : chip)
+        if (c != '-' && c != '_' && c != ' ') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+}  // namespace
 
 std::string board_prelude(const Board& b) {
     std::string s = "pick() { for p; do command -v \"$p\" >/dev/null 2>&1 && { printf '%s' \"$p\"; return 0; }; done; return 1; }; ";
@@ -21,6 +34,7 @@ std::string board_prelude(const Board& b) {
         for (const std::string& d : b.tool_dirs) dirs += sh_word(d) + ":";
         s += "PATH=" + dirs + "\"$PATH\"; ";
     }
+    if (esp_chip(b.chip) || b.flash == "esptool" || b.probe_kind.starts_with("esp-")) s += esp_tools_sh();
     return s;
 }
 
@@ -28,12 +42,18 @@ std::string board_run_of(const std::string& programs, const std::string& first, 
     return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; " + tidy + "exit 127; }; \"$S\"";
 }
 
+std::string esp_efuse_command(const Board& b, const std::string& words, const std::string& options) {
+    const std::string to = " --chip " + sh_word(b.chip.empty() ? std::string("auto") : chip_plain(b.chip)) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port));
+    return board_run_of("espefuse espefuse.py", "espefuse") + to + " " + options + words +
+           "; s=$?; [ $s != 0 ] || { R=$(pick esptool esptool.py) && \"$R\"" + to + " --after hard_reset chip_id >/dev/null 2>&1; }; exit $s";
+}
+
 std::string board_shown(const std::string& c) {
     const size_t p = c.find("S=$(pick ");
     if (p == std::string::npos) return c;
     const size_t name_end = c.find_first_of(" )", p + 9), s = c.find("\"$S\"", p);
     if (name_end == std::string::npos || s == std::string::npos) return c;
-    return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4);
+    return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4, c.find("; s=$?; [", s) - s - 4);  // (an eFuse command's reset after it left out)
 }
 
 // (A board flashed through the chip's DFU boot ROM is reached the same
@@ -54,10 +74,7 @@ std::string openocd_start(const Board& b) {
 }
 
 std::string pyocd_options(const Board& b) {
-    std::string device = b.flash_device;
-    if (device.empty())
-        for (const char c : b.chip)
-            if (c != '-' && c != '_' && c != ' ') device += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string device = b.flash_device.empty() ? chip_plain(b.chip) : b.flash_device;
     return " -t " + sh_word(device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
 }
 
@@ -176,9 +193,7 @@ struct SaveTool {
 constexpr SaveTool kSaveTools[] = {
     {"esptool", "esptool",
      [](const Board& b, u64 at, u64 size, const std::string& file) {
-         std::string chip;
-         for (const char c : b.chip)
-             if (c != '-') chip += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+         const std::string chip = chip_plain(b.chip);
          return board_run_of("esptool esptool.py", "esptool") + (chip.starts_with("esp") ? " --chip " + sh_word(chip) : std::string()) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port)) +
                 " read_flash 0x" + hex_of(at) + " 0x" + hex_of(size) + " " + sh_word(file);
      }},

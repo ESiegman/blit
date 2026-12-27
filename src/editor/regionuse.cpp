@@ -24,12 +24,14 @@ namespace {
 // A region with no name of its own (sizemap.cpp names it by its address: a map that lists none).
 bool guessed(const SizeRegion& r) { return r.name.starts_with("0x"); }
 
-// Sections that are a heap or a stack: many scripts give them all that is left.
+// Sections that are a heap or a stack: many scripts give them all that is
+// left. And room kept ("reserved"), which has a region of just its size: an
+// ESP32-S3's rtc_reserved_seg, 24 or 40 bytes of .rtc_reserved, is always full.
 void keep_room(const SizeTree& t, RegionUse* u) {
     for (const SizeNode& n : t.nodes) {
         if (n.kind != SizeNode::kSection || n.addr < u->origin || n.addr - u->origin >= u->length) continue;
         const std::string name = str_lower(n.name);
-        if (name.find("heap") != std::string::npos || name.find("stack") != std::string::npos) u->room += n.size;
+        if (name.find("heap") != std::string::npos || name.find("stack") != std::string::npos || name.find("reserved") != std::string::npos) u->room += n.size;
     }
     u->room = std::min(u->room, u->used);
 }

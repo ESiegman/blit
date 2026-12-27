@@ -498,7 +498,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
 - `eqycheck.cpp, eqycheck.hpp`: Equivalence checks: two versions of a design proved to do the same by EQY (YosysHQ's eqy, an .eqy file: its [gold] design, the one known to be good, its [gat...
+- `espidf.cpp, espidf.hpp`: Installing ESP-IDF, Espressif's SDK (install.cpp)
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
+- `espsvd.cpp, espsvd.hpp`: Where the SVDs of Espressif's chips are
+- `esptools.cpp, esptools.hpp`: Espressif's tools as lines for sh
 - `excost.cpp, excost.hpp`: What C++ exceptions add to each function of an object file
 - `exportprofile.cpp, exportprofile.hpp`: A document's export profiles
 - `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
@@ -543,6 +546,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `frame.hpp`: What a frame shows, as the painters fill it in
 - `framepace.cpp, framepace.hpp`: When the window's frames begin, and how far what moves goes in each
 - `frontput.cpp, frontput.hpp`: A key of a document's front matter (--- to --- at its top) written
+- `fsfiles.cpp, fsfiles.hpp`: The files in a filesystem image off a board (LittleFS, SPIFFS, FAT), read by blit itself (nest.hpp's readers), so that no mklittlefs, mkspiffs or mtools is n...
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")

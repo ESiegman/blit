@@ -18,6 +18,7 @@
 # one whose program was built with another header; "same": it is not.
 import json
 import os
+import re
 import select
 import socket
 import struct
@@ -246,7 +247,8 @@ def openocd(conn, m):
         came += got
         while b"\x1a" in came:
             line, came = came.split(b"\x1a", 1)
-            words = line.decode().replace("{", " ").replace("}", " ").split()
+            asked = re.fullmatch(r'catch \{(.*)\} blit_r; set blit_r "blit: \$blit_r"', line.decode())  # (live_tcl_ask, src/editor/livewatch.cpp)
+            words = (asked.group(1) if asked else line.decode()).replace("{", " ").replace("}", " ").split()
             told = ""
             with m.lock:
                 if words[:1] == ["read_memory"] and words[2] == "32":
@@ -255,7 +257,7 @@ def openocd(conn, m):
                 elif words[:1] == ["write_memory"] and words[2] == "32":
                     if not m.write(int(words[1], 0), b"".join(struct.pack("<I", int(w, 0)) for w in words[3:])):
                         told = "failed to write memory"
-            conn.sendall(told.encode() + b"\x1a")
+            conn.sendall((("blit: " if asked else "") + told).encode() + b"\x1a")
 
 
 def server(talk):

@@ -20,6 +20,12 @@ int main() {
     for (const auto& [n, a] : ulp_exports("/* ULP */\nPROVIDE ( ulp_entry = 0x50000000 );\nPROVIDE ( ulp_counter = 0x50000060 );\nPROVIDE(ulp_edge_count=0x50000064);\n"))
         got += n + "@" + std::to_string(a) + " ";
     check("the exports", got, "ulp_entry@1342177280 ulp_counter@1342177376 ulp_edge_count@1342177380 ");
+    got.clear();
+    // (ESP-IDF 6.1's esp32ulp_mapgen.py, for an ESP32-S3's FSM program)
+    for (const auto& [n, a] : ulp_exports("/* ULP variable definitions for the linker.\n * This file is generated automatically by esp32ulp_mapgen.py utility; a = 1;\n */\nulp_entry = 0x50000000;\nulp_limit = 0x50000018;\nulp_counted = 0x50000014;\n"))
+        got += n + "@" + std::to_string(a) + " ";
+    check("the exports with no PROVIDE", got, "ulp_entry@1342177280 ulp_limit@1342177304 ulp_counted@1342177300 ");
+    check("what is none", std::to_string(ulp_exports("a-b = 1; = 2; c = d; e =; f = 3").size()), "0");
     check("kind: off", ulp_kind("CONFIG_IDF_TARGET=\"esp32\"\n"), "");
     check("kind: FSM", ulp_kind("CONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_FSM=y\n"), "FSM");
     check("kind: RISC-V", ulp_kind("CONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_RISCV=y\n"), "RISC-V");

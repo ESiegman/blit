@@ -1,5 +1,6 @@
 #include "ulp.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -36,20 +37,22 @@ bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c
 }  // namespace
 
 std::vector<std::pair<std::string, u64>> ulp_exports(std::string_view ld) {
+    std::string text;  // (the comments left out)
+    for (size_t at = 0; at < ld.size();) {
+        const size_t open = ld.find("/*", at), close = open == std::string_view::npos ? open : ld.find("*/", open + 2);
+        text += ld.substr(at, open == std::string_view::npos ? open : open - at);
+        at = close == std::string_view::npos ? ld.size() : close + 2;
+    }
     std::vector<std::pair<std::string, u64>> out;
-    size_t at = 0;
-    while ((at = ld.find("PROVIDE", at)) != std::string_view::npos) {
-        at += 7;
-        const size_t open = ld.find('(', at), eq = ld.find('=', at), semi = ld.find(';', at);
-        if (open == std::string_view::npos || eq == std::string_view::npos || semi == std::string_view::npos || !(open < eq && eq < semi)) continue;
-        std::string name(ld.substr(open + 1, eq - open - 1));
-        std::erase_if(name, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
-        std::string val(ld.substr(eq + 1, semi - eq - 1));
-        std::erase_if(val, [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == ')'; });
+    for (size_t at = 0, semi; (semi = text.find(';', at)) != std::string::npos; at = semi + 1) {
+        std::string one = text.substr(at, semi - at);
+        std::erase_if(one, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
+        if (one.starts_with("PROVIDE(") && one.ends_with(")")) one = one.substr(8, one.size() - 9);
+        const size_t eq = one.find('=');
+        if (!eq || eq == std::string::npos || eq + 1 == one.size() || !std::ranges::all_of(one.substr(0, eq), word_char)) continue;
         char* end = nullptr;
-        const u64 v = std::strtoull(val.c_str(), &end, 0);
-        if (!name.empty() && end && *end == '\0') out.emplace_back(name, v);
-        at = semi;
+        const u64 v = std::strtoull(one.c_str() + eq + 1, &end, 0);
+        if (*end == '\0') out.emplace_back(one.substr(0, eq), v);
     }
     return out;
 }

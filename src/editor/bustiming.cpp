@@ -32,6 +32,8 @@ constexpr const char* kBuiltIn = R"json({ "units": [
   "modes": [ { "name": "", "times": 16, "n": { "from": 1, "to": 65535, "step": 0.015625 }, "set": { "UARTIBRD": "floor(n)", "UARTFBRD": "round(n * 64) % 64" } } ] },
 { "name": "ESP32 UART", "bus": "uart", "chips": ["esp32"], "clock": "the UART's source clock (APB)", "hz": 80000000,
   "modes": [ { "name": "", "n": { "from": 1, "to": 1048575.9375, "step": 0.0625 }, "set": { "UART_CLKDIV": "floor(n)", "UART_CLKDIV_FRAG": "round(n * 16) % 16" } } ] },
+{ "name": "ESP32-S3, C, H and P UART", "bus": "uart", "chips": ["esp32s3", "esp32c", "esp32h", "esp32p"], "clock": "the UART's source clock (80 MHz; the C2's 40, the H2's 48)", "hz": 80000000,
+  "modes": [ { "name": "", "pre": { "from": 1, "to": 256 }, "n": { "from": 1, "to": 4095.9375, "step": 0.0625 }, "set": { "UART_SCLK_DIV_NUM": "pre - 1", "UART_CLKDIV": "floor(n)", "UART_CLKDIV_FRAG": "round(n * 16) % 16" } } ] },
 
 { "name": "STM32 SPI", "bus": "spi", "chips": ["stm32", "gd32"], "clock": "the SPI's kernel clock (PCLK1 or PCLK2)", "hz": 84000000,
   "ioc": ["RCC.SPI123Freq_Value", "RCC.APB2Freq_Value"],
@@ -46,6 +48,10 @@ constexpr const char* kBuiltIn = R"json({ "units": [
   "modes": [
     { "name": "the clock itself", "n": { "values": [1] }, "set": { "SPI_CLK_EQU_SYSCLK": "1" } },
     { "name": "divided", "pre": { "from": 1, "to": 8192 }, "n": { "from": 2, "to": 64 }, "set": { "SPI_CLKDIV_PRE": "pre - 1", "SPI_CLKCNT_N": "n - 1", "SPI_CLKCNT_H": "floor(n / 2) - 1", "SPI_CLKCNT_L": "n - 1" } } ] },
+{ "name": "ESP32-S3, C, H and P SPI", "bus": "spi", "chips": ["esp32s3", "esp32c", "esp32h", "esp32p"], "clock": "the SPI's source clock (80 MHz; the C2's 40, the H2's 48, the C5's 160)", "hz": 80000000,
+  "modes": [
+    { "name": "the clock itself", "n": { "values": [1] }, "set": { "SPI_CLK_EQU_SYSCLK": "1" } },
+    { "name": "divided", "pre": { "from": 1, "to": 16 }, "n": { "from": 2, "to": 64 }, "set": { "SPI_CLKDIV_PRE": "pre - 1", "SPI_CLKCNT_N": "n - 1", "SPI_CLKCNT_H": "floor(n / 2) - 1", "SPI_CLKCNT_L": "n - 1" } } ] },
 
 { "name": "STM32 I2C with TIMINGR (F0, F3, F7, G, H, L0, L4)", "bus": "i2c", "chips": ["stm32f0", "stm32f3", "stm32f7", "stm32g", "stm32h", "stm32l0", "stm32l4", "stm32l5", "stm32u", "stm32w"], "clock": "I2CCLK", "hz": 48000000,
   "ioc": ["RCC.I2C1Freq_Value", "RCC.I2C123Freq_Value", "RCC.APB1Freq_Value"],
@@ -68,6 +74,14 @@ constexpr const char* kBuiltIn = R"json({ "units": [
 { "name": "ESP32 I2C", "bus": "i2c", "chips": ["esp32"], "clock": "the I2C's source clock (APB)", "hz": 80000000,
   "modes": [ { "name": "", "split": true, "low": { "from": 1, "to": 16384 }, "high": { "from": 8, "to": 16390 }, "set": { "I2C_SCL_LOW_PERIOD": "low - 1", "I2C_SCL_HIGH_PERIOD": "high - 7" } } ],
   "note": "I2C_SCL_HIGH_PERIOD is with the glitch filter off; with it on, one less." },
+{ "name": "ESP32-S2 I2C", "bus": "i2c", "chips": ["esp32s2"], "clock": "the I2C's source clock (APB)", "hz": 80000000,
+  "modes": [ { "name": "", "split": true, "low": { "from": 1, "to": 16384 }, "high": { "from": 13, "to": 32766 },
+    "set": { "I2C_SCL_LOW_PERIOD": "low - 1", "I2C_SCL_HIGH_PERIOD": "high - max(11, floor(high / 2) - 2)", "I2C_SCL_WAIT_HIGH_PERIOD": "max(11, floor(high / 2) - 2)" } } ],
+  "note": "SCL is high for the sum of the two high periods. With a glitch filter of over 7 clocks the second must be more than the filter's and 4." },
+{ "name": "ESP32-S3, C, H and P I2C", "bus": "i2c", "chips": ["esp32s3", "esp32c", "esp32h", "esp32p"], "clock": "the I2C's source clock (the crystal: 40 MHz, the H2's 32)", "hz": 40000000,
+  "modes": [ { "name": "", "split": true, "pre": { "from": 1, "to": 256 }, "low": { "from": 1, "to": 512 }, "high": { "from": 13, "to": 638 },
+    "set": { "I2C_SCLK_DIV_NUM": "pre - 1", "I2C_SCL_LOW_PERIOD": "low - 1", "I2C_SCL_HIGH_PERIOD": "high - min(127, max(11, floor(high / 2) - 2))", "I2C_SCL_WAIT_HIGH_PERIOD": "min(127, max(11, floor(high / 2) - 2))" } } ],
+  "note": "SCL is high for the sum of the two high periods. With a glitch filter of over 7 clocks the second must be more than the filter's and 4." },
 
 { "name": "STM32 bxCAN (F0 to F7, L4)", "bus": "can", "chips": ["stm32f0", "stm32f1", "stm32f2", "stm32f3", "stm32f4", "stm32f7", "stm32l4", "gd32f"], "clock": "PCLK1", "hz": 42000000,
   "ioc": ["RCC.APB1Freq_Value"],
@@ -81,6 +95,9 @@ constexpr const char* kBuiltIn = R"json({ "units": [
     "set": { "DBRP": "pre - 1", "DTSEG1": "seg1 - 1", "DTSEG2": "seg2 - 1", "DSJW": "sjw - 1", "DBTP": "((pre - 1) << 16) | ((seg1 - 1) << 8) | ((seg2 - 1) << 4) | (sjw - 1)" } } ] },
 { "name": "ESP32 TWAI", "bus": "can", "chips": ["esp32"], "clock": "the TWAI's source clock (APB)", "hz": 80000000,
   "modes": [ { "name": "", "pre": { "from": 2, "to": 128, "step": 2 }, "seg1": { "from": 1, "to": 16 }, "seg2": { "from": 1, "to": 8 }, "sjw": 4,
+    "set": { "brp": "pre", "tseg_1": "seg1", "tseg_2": "seg2", "sjw": "sjw" } } ] },
+{ "name": "ESP32-S2, S3, C3, C6, H2, P4 TWAI", "bus": "can", "chips": ["esp32s", "esp32c3", "esp32c6", "esp32h2", "esp32p4"], "clock": "the TWAI's source clock (APB: 80 MHz; the C6's and P4's crystal, 40, the H2's, 32)", "hz": 80000000,
+  "modes": [ { "name": "", "pre": { "from": 2, "to": 16384, "step": 2 }, "seg1": { "from": 1, "to": 16 }, "seg2": { "from": 1, "to": 8 }, "sjw": 4,
     "set": { "brp": "pre", "tseg_1": "seg1", "tseg_2": "seg2", "sjw": "sjw" } } ] },
 { "name": "MCP2515", "bus": "can", "chips": ["mcp2515"], "clock": "its crystal", "hz": 16000000,
   "modes": [ { "name": "", "times": 2, "pre": { "from": 1, "to": 64 }, "seg1": { "from": 3, "to": 16 }, "seg2": { "from": 2, "to": 8 }, "sjw": 4,
@@ -212,6 +229,20 @@ std::vector<TimingUnit> timing_units_read(std::string_view text, std::vector<std
         else out.push_back(std::move(u));
     }
     return out;
+}
+
+bool timing_of_chip(const TimingUnit& unit, std::string_view chip, const std::vector<TimingUnit>& all) {
+    std::string c;  // (as probes name it too: "ESP32-S3")
+    for (const char k : str_lower(chip))
+        if (k != '-' && k != '_' && k != ' ') c += k;
+    const auto fits = [&](const TimingUnit& u) {
+        size_t most = 0;
+        for (const std::string& s : u.chips)
+            if (c.starts_with(s)) most = std::max(most, s.size());
+        return most;
+    };
+    const size_t mine = fits(unit);
+    return mine && std::ranges::none_of(all, [&](const TimingUnit& u) { return u.bus == unit.bus && fits(u) > mine; });
 }
 
 const std::vector<TimingUnit>& timing_units() {

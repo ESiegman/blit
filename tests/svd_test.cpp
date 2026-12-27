@@ -44,7 +44,13 @@ int main() {
                                 "<peripheral><name>CRC</name><baseAddress>0x40023000</baseAddress><registers>"
                                 "<register><name>DR</name><addressOffset>0x0</addressOffset></register></registers></peripheral>"
                                 "<peripheral><name>TIM2</name><baseAddress>0x40000000</baseAddress><registers>"
-                                "<register><name>CNT</name><addressOffset>0x24</addressOffset></register></registers></peripheral>" +
+                                "<register><name>CNT</name><addressOffset>0x24</addressOffset></register></registers></peripheral>"
+                                "<peripheral><name>USB_DEVICE</name><baseAddress>0x60038000</baseAddress><registers><register><name>EP1</name><addressOffset>0x0</addressOffset></register>"
+                                "<register><name>EP1_CONF</name><addressOffset>0x4</addressOffset></register></registers></peripheral>"
+                                "<peripheral><name>I2C0</name><baseAddress>0x60013000</baseAddress><registers><register><name>FIFO_ST</name><addressOffset>0x14</addressOffset></register>"
+                                "<register><name>DATA</name><addressOffset>0x1C</addressOffset></register></registers></peripheral>"
+                                "<peripheral><name>RMT</name><baseAddress>0x60016000</baseAddress><registers>"
+                                "<register><dim>2</dim><dimIncrement>0x4</dimIncrement><name>TX_CH%sDATA</name><addressOffset>0x0</addressOffset></register></registers></peripheral>" +
                                 kTail;
         Svd s;
         std::string why;
@@ -57,6 +63,7 @@ int main() {
         check("all of it: written", svd_writable(dr, nullptr, &why) ? "yes" : why, "yes");
         check("(and one derived from it)", clears(s, "UART4"), "SR DR! BRR ");
         check("an ADC's DR", clears(s, "ADC1"), "SR DR! ");
+        check("an ESP32's: what its USB, I2C and RMT hold", clears(s, "USB_DEVICE") + "| " + clears(s, "I2C0") + "| " + clears(s, "RMT"), "EP1! EP1_CONF | FIFO_ST DATA! | TX_CH0DATA! TX_CH1DATA! ");
         check("the CRC's DR is read", clears(s, "CRC"), "DR ");
         svd_mark_reads_change(&s, {"tim2.cnt"});
         check("the board's own (svd.no_read)", clears(s, "TIM2"), "CNT! ");

@@ -349,7 +349,7 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
         {"SPI", {"DR", "RXDR", "RXDATA", "SSPDR"}},
         {"QSPI", {"RXDATA"}},
         {"I2S", {"DR", "RXDR"}},
-        {"I2C", {"DR", "RXDR"}},
+        {"I2C", {"DR", "RXDR", "DATA"}},
         {"ADC", {"DR", "FIFO"}},
         {"RNG", {"DR"}},
         {"DCMI", {"DR"}},
@@ -367,6 +367,8 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
         {"PLIC", {"*CLAIM*"}},
         {"SIO", {"FIFO_RD", "SPINLOCK*", "*_POP_*"}},
         {"PIO", {"RXF*"}},
+        {"USB_DEVICE", {"EP1"}},  // (an ESP32's USB-Serial/JTAG: what was typed to it)
+        {"RMT", {"*DATA"}},
     };
     const auto is = [](std::string_view name, std::string_view want) {
         const bool any_before = want.starts_with('*'), any_after = want.ends_with('*');

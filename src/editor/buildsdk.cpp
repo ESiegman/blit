@@ -29,6 +29,7 @@
 #include "remote.hpp"
 #include "sdkfind.hpp"
 #include "engine.hpp"
+#include "espidf.hpp"
 
 namespace blit {
 
@@ -141,7 +142,7 @@ IdfPlace idf_look(const Machine& m, const std::string& root) {
         if (!best.empty()) p.python = tools + "/python_env/" + best + "/bin/python";
     }
     if (p.python.empty()) {
-        p.missing = "ESP-IDF's Python environment is not installed on " + machine_name(m.host) + ": " + tilde(m, p.path) + "/install.sh sets it up";
+        p.missing = "ESP-IDF's tools and Python environment are not installed on " + machine_name(m.host) + ": " + tilde(m, p.path) + "/install.sh sets them up";
         return p;
     }
     // The targets, as idf.py lists them (tools/idf_py_actions/constants.py).
@@ -150,6 +151,12 @@ IdfPlace idf_look(const Machine& m, const std::string& root) {
         for (const std::string& t : python_list(text, "PREVIEW_TARGETS")) p.targets.emplace_back(t + " (preview)", "idf.py --preview set-target " + t);
     }
     return p;
+}
+
+// What blit can install for it, for a chip ("" the project names none).
+std::string idf_needs(const Machine& m, const IdfPlace& p, std::string_view target) {
+    if (p.missing.empty()) return {};
+    return idf_key({std::string(target), p.path, p.tools == m.home + "/.espressif" ? std::string() : p.tools});
 }
 
 Kept<IdfPlace>& idf_kept() {
@@ -211,14 +218,14 @@ bool find_esp_idf(const std::string& root, const std::vector<FsEntry>& files, st
     std::string sdkconfig;
     if (file("sdkconfig")) fs_read(root + "/sdkconfig", &sdkconfig, 1u << 20);
     else if (file("sdkconfig.defaults")) fs_read(root + "/sdkconfig.defaults", &sdkconfig, 1u << 20);
-    std::string target = sdk_value(sdkconfig, "CONFIG_IDF_TARGET");
-    if (target.empty()) target = "esp32";
+    const std::string named = sdk_value(sdkconfig, "CONFIG_IDF_TARGET");
+    const std::string target = named.empty() ? std::string("esp32") : named;
     std::string baud = sdk_value(sdkconfig, "CONFIG_ESPTOOLPY_MONITOR_BAUD");
     if (baud.empty()) baud = sdk_value(sdkconfig, "CONFIG_ESP_CONSOLE_UART_BAUDRATE");
 
     const Machine m = machine_of(root);
     const IdfPlace place = idf_kept().get(m.host, [&] { return idf_look(m, root); });
-    Adder a{out, "ESP-IDF", {}, place.missing};
+    Adder a{out, "ESP-IDF", {}, place.missing, idf_needs(m, place, named)};
     // Each command runs with ESP-IDF's environment, as export.sh gives it:
     // idf_tools.py's export (its tools and Python environment on the PATH,
     // its variables), with IDF_PATH (and a tools folder not the usual one).
@@ -502,7 +509,7 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
         if (std::ranges::find(order, e) == order.end()) order.push_back(e);
 
     const PioPlace place = pio_kept().get(m.host, [&] { return pio_look(m); });
-    Adder a{out, "PlatformIO", place.setup, place.missing};
+    Adder a{out, "PlatformIO", place.setup, place.missing, "platformio"};
     const std::string build_dir = ini.get("platformio", "build_dir").value_or(".pio/build");
     const std::string core = ini.get("platformio", "core_dir").value_or(place.core);
     const std::string test_dir = ini.get("platformio", "test_dir").value_or("test");
@@ -567,9 +574,11 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
     return true;
 }
 
-std::string esp_idf_missing(const std::string& where) {
+std::string esp_idf_missing(const std::string& where, std::string_view target, std::string* needs) {
     const Machine m = machine_of(where);
-    return idf_kept().get(m.host, [&] { return idf_look(m, where); }).missing;
+    const IdfPlace p = idf_kept().get(m.host, [&] { return idf_look(m, where); });
+    if (needs) *needs = idf_needs(m, p, target);
+    return p.missing;
 }
 
 // ---------------------------------------------------------------- Arduino sketches
@@ -685,7 +694,7 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
     SketchYaml y;
     std::string text;
     if (fs_read(root + "/sketch.yaml", &text, 1u << 20) || fs_read(root + "/sketch.yml", &text, 1u << 20)) y = sketch_yaml(text);
-    Adder a{out, "Arduino", setup, missing};
+    Adder a{out, "Arduino", setup, missing, "arduino-cli"};
     // Each profile's tasks (the default first), else the default board's.
     struct Target {
         std::string tag, fqbn, port, flag;
@@ -718,6 +727,7 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
             up.kind = "flash";
             up.board = board;
             up.firmware = sketch;
+            if (t.port.empty()) up.port_option = "-p";
         }
         a.own("Monitor" + t.tag, serial_words(board), "monitor", board, root + "/" + elf, sketch, {});
         a.add("Compile database" + t.tag, "arduino-cli compile --only-compilation-database --build-path build" + flag + " .");
@@ -782,7 +792,7 @@ bool find_micropython(const std::string& root, const std::vector<FsEntry>& files
         if (is_file(m, m.home + "/.local/bin/mpremote")) setup = "export PATH=" + sh_word(m.home + "/.local/bin") + ":\"$PATH\"";
         else missing = "mpremote is not installed on " + machine_name(m.host) + " (pip install mpremote, or pipx or uv tool install mpremote)";
     }
-    Adder a{out, "MicroPython", setup, missing};
+    Adder a{out, "MicroPython", setup, missing, "mpremote"};
     Board b;
     b.set = true;
     b.baud = 115200;

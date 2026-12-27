@@ -133,10 +133,11 @@ public:
         virtual void flash_ended(u64 doc, bool ok, const std::string& kind) = 0;
         virtual void firmware_monitor(const BuildTask& t) = 0;
         // A finder's task that uses its board through a tool of its own: the
-        // board borrowed for it (devicedesk.hpp), `go` run once it is had (not
+        // board borrowed for it (devicedesk.hpp), `go` run once it is had, with
+        // the serial port it is on ("": not known) (not
         // at all when it cannot be, which is said); the run it is for (0: it
         // could not start); that run ended (well: with 0, not stopped).
-        virtual void board_borrow(const BuildTask& t, std::function<void()> go) = 0;
+        virtual void board_borrow(const BuildTask& t, std::function<void(const std::string& port)> go) = 0;
         virtual void board_run(u64 doc) = 0;
         virtual void board_run_ended(u64 doc, bool well) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
@@ -241,6 +242,9 @@ public:
     bool build_stop_named(const std::string& name);  // the run under way, if it is that task's: stopped, without asking
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
+    // What a task needs is not there: noted, for the offer to install it
+    // (missing.hpp) that its message then has. Its words.
+    const std::string& lacks(const BuildTask& t);
     void build_forget(u64 doc);
     void run_kept(u64 doc, double took);
     bool program_take();

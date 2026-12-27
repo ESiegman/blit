@@ -59,6 +59,7 @@ public:
 private:
     std::vector<StackFn> fns_;
     std::map<std::string, u32, std::less<>> by_title_;
+    std::map<std::string, u32, std::less<>> by_place_;  // (the call graphs' functions: "motor.c:11:39:store")
     size_t edges_ = 0;
     u32 fn(const std::string& title);
 };
@@ -69,6 +70,7 @@ private:
 // (`size`, 0 not known). Handlers are the entries named so (..._Handler,
 // ..._IRQHandler, ..._isr). Priorities are set as the program runs, so
 // nesting is given as its bound: every handler on top of the others.
+// (ESP-IDF's app_main is a task's: its interrupts have a stack of their own.)
 struct StackBudget {
     std::string main, isr;  // ("" none)
     u64 main_depth = 0, isr_depth = 0, frame = 32, size = 0;

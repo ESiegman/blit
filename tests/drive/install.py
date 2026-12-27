@@ -9,7 +9,9 @@ stand-ins (each logs its words), and the machine says it is Ubuntu
 """
 
 import os
+import sys
 import time
+import zipfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -199,3 +201,125 @@ def test_ppk2_helper(t):
                                        "the PPK2 helper's Python packages on %s (installed)" % t.machine in got], [True, True])
     t.check("uv's venv, then its pins", log(t),
             "uv venv --allow-existing --python 3.12 @/home/.local/share/blit/venvs/blit-ppk2 ;; uv pip install --python @/home/.local/share/blit/venvs/blit-ppk2/bin/python -r @/home/.local/share/blit/ppk2/requirements.txt")
+
+
+# Stand-ins for what installing ESP-IDF runs: curl (Espressif's release, a
+# zip the test made, or another file), sha256sum (what blit wants, said of
+# that zip alone), and a Python that has venv and is the tests' own.
+IDF_CURL = "#!/bin/sh\n" + LOG + """while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done; cp "$IDF_ZIP" "$out"
+"""
+IDF_SUM = """#!/bin/sh
+if cmp -s "$1" "$IDF_GOOD"; then echo "07572e75dd4ea96aea493af1614f3314ea90c5e205259b485d2c809e8d45986d  $1"; else echo "00  $1"; fi
+"""
+IDF_PYTHON = """#!/bin/sh
+case "$2" in *ensurepip*) exit 0;; esac
+exec "%s" "$@"
+"""
+IDF_TOOLS = """import os, sys
+tools = os.environ.get("IDF_TOOLS_PATH") or os.path.expanduser("~/.espressif")
+with open(os.environ["INSTALL_LOG"], "a") as f:
+    f.write("idf_tools.py %s (%s)\\n" % (" ".join(sys.argv[1:]), os.path.basename(os.environ["IDF_PATH"])))
+if sys.argv[1] == "install-python-env":
+    os.makedirs(tools + "/python_env/idf6.1_py3.13_env/bin")
+    with open(tools + "/python_env/idf6.1_py3.13_env/bin/python", "w") as f:
+        f.write("#!/bin/sh\\necho 'export IDF_SET=1'\\n")
+    os.chmod(tools + "/python_env/idf6.1_py3.13_env/bin/python", 0o755)
+"""
+
+
+def idf_setup(t, target="esp32s3"):
+    """A machine with no ESP-IDF, and an ESP-IDF project for a chip."""
+    setup(t, tools=())
+    t.write("bin/curl", IDF_CURL, 0o755)
+    t.write("bin/sha256sum", IDF_SUM, 0o755)
+    t.write("bin/python3", IDF_PYTHON % sys.executable, 0o755)
+    t.write("bin/idf.py", "#!/bin/sh\necho \"idf.py $* with IDF_SET=$IDF_SET\"\n", 0o755)
+    for name in ("cmake", "ninja"):
+        t.write("bin/" + name, "#!/bin/sh\n", 0o755)
+    top = "esp-idf-v6.1.1/"
+    with zipfile.ZipFile(t.path("idf.zip"), "w") as z:
+        def add(name, text, mode):
+            i = zipfile.ZipInfo(top + name)
+            i.external_attr = mode << 16
+            z.writestr(i, text)
+        add("tools/idf.py", "", 0o100755)
+        add("tools/idf_tools.py", IDF_TOOLS, 0o100755)
+        add("tools/cmake/version.cmake", "set(IDF_VERSION_MAJOR 6)\nset(IDF_VERSION_MINOR 1)\n", 0o100644)
+        add("examples/link.sh", "../tools/idf.py", 0o120755)
+    t.write("fw/CMakeLists.txt", "cmake_minimum_required(VERSION 3.22)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(blink)\n")
+    if target:
+        t.write("fw/sdkconfig", 'CONFIG_IDF_TARGET="%s"\n' % target)
+    t.env.update({"HOME": t.path("home"), "IDF_ZIP": t.path("idf.zip"), "IDF_GOOD": t.path("idf.zip"), "BLIT_INSTALL_MANAGERS": "no-such-manager"})
+    os.makedirs(t.path("home"), exist_ok=True)
+
+
+def test_esp_idf(t):
+    # ESP-IDF, for the chip of the project that needs it: offered on the
+    # message that a build has, asked first with what is fetched and how
+    # big; then the build runs, with nothing else to do.
+    idf_setup(t)
+    at = "workdir:%s;frame;" % t.path("fw")
+    got = run(t, at + "buildrun:Build;buildwait;frame;toastdump;toastclick;installwait;finddump")
+    for what in ("ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif) [Install]" % t.machine, ">Install (it fetches"):
+        t.check("a build with no ESP-IDF: " + what, what in got, True)
+    t.check("the question says how much in all", ">Install (it fetches about 608 MB) Not now" in run(t, at + "buildrun:Build;buildwait;toastclick;installwait;finddump"), True)
+    t.check("nothing fetched before the answer", (log(t), os.path.exists(t.path("home/esp"))), ("", False))
+    t.check("what is fetched, from where and how big: the project's chip's alone", run(t, "installplan:esp-idf:esp32s3"),
+            "from ESP-IDF 6.1.1 (Apache-2.0, 312.7 MB) from github.com, into ~/esp; its tools for the ESP32-S3 (about 238.4 MB) and its Python packages (about 60 MB) from Espressif and PyPI; unpacked, some GB on disk"
+            " | fetch https://github.com/espressif/esp-idf/releases/download/v6.1.1/esp-idf-v6.1.1.zip | idf_tools.py install --targets=esp32s3, install-python-env")
+    # (Another file than the one blit knows: nothing of it is kept.)
+    t.write("junk", "not it")
+    got = run(t, at + "buildrun:Build;buildwait;toastclick;installwait;key:Return;installwait;messagewait:its SHA-256 differs;installdump", env={"IDF_ZIP": t.path("junk")})
+    t.check("a file that is not the release: not installed, nothing left of it", (got.split(" ;; ")[-1], os.listdir(t.path("home/esp"))), ("ESP-IDF on %s" % t.machine, []))
+    log(t)
+    got = run(t, at + "buildrun:Build;buildwait;toastclick;installwait;key:Return;installwait;installdump;settle;buildrun:Build;buildwait;builddump:text")
+    t.check("installed, and the build that needed it runs", ("ESP-IDF on %s (installed)" % t.machine in got, "idf.py build with IDF_SET=1" in got), (True, True))
+    t.check("its tools for that chip, and its Python environment", [l for l in log(t).split(" ;; ") if l.startswith("idf_tools")],
+            ["idf_tools.py install --targets=esp32s3 (esp-idf-v6.1.1)", "idf_tools.py install-python-env --features=core (esp-idf-v6.1.1)"])
+    top = t.path("home/esp/esp-idf-v6.1.1")
+    t.check("its files' modes and links kept, nothing else in ~/esp", (os.access(top + "/tools/idf.py", os.X_OK), os.path.islink(top + "/examples/link.sh"), os.listdir(t.path("home/esp"))),
+            (True, True, ["esp-idf-v6.1.1"]))
+
+
+def test_esp_idf_tools(t):
+    # An ESP-IDF that is there without its tools: those alone.
+    idf_setup(t, "esp32c6")
+    with zipfile.ZipFile(t.path("idf.zip")) as z:
+        z.extractall(t.path("home/esp"))
+    t.write("home/esp/esp-idf-v6.1.1/tools/tools.json", '{"tools": [{"name": "openocd-esp32", "install": "always", "supported_targets": ["all"], "versions": [{"name": "v1", "status": "recommended", '
+            + ", ".join('"%s": {"size": 3145728}' % p for p in ("macos", "macos-arm64", "linux-amd64", "linux-arm64")) + "}]}]}")
+    at = "workdir:%s;frame;" % t.path("fw")
+    got = run(t, at + "buildrun:Build;buildwait;frame;toastdump;toastclick;installwait;key:Return;installwait;installdump")
+    for what in ("ESP-IDF's tools and Python environment are not installed on %s: ~/esp/esp-idf-v6.1.1/install.sh sets them up [Install]" % t.machine, "ESP-IDF's tools on %s (installed)" % t.machine):
+        t.check("an ESP-IDF without its tools: " + what, what in got, True)
+    t.check("nothing of ESP-IDF itself fetched", log(t).split(" ;; "),
+            ["idf_tools.py install --targets=esp32c6 (esp-idf-v6.1.1)", "idf_tools.py install-python-env --features=core (esp-idf-v6.1.1)"])
+    t.check("and how much, by its own list", "its tools for the ESP32-C6 (3 MB) and its Python packages (about 60 MB) from" in run(t, at + "buildpanel;installplan:esp-idf:esp32c6\n" + t.path("home/esp/esp-idf-v6.1.1")), True)
+
+
+def test_esp_idf_another_chip(t):
+    # Set to a chip whose compiler was not installed: said as that, and its
+    # tools offered (idf.py's words, ESP-IDF 6.1.1's).
+    idf_setup(t)
+    with zipfile.ZipFile(t.path("idf.zip")) as z:
+        z.extractall(t.path("home/esp"))
+    t.write("home/.espressif/python_env/idf6.1_py3.13_env/bin/python", "#!/bin/sh\n", 0o755)
+    t.write("bin/idf.py", "#!/bin/sh\ncat <<E\nExecuting \"cmake -G Ninja -DIDF_TARGET=esp32c6 .\"...\n"
+            "CMake Error at %s/tools/cmake/project.cmake:717 (__project):\n  The CMAKE_C_COMPILER:\n\n    riscv32-esp-elf-gcc\n\n  is not a full path and was not found in the PATH.\nE\nexit 2\n" % t.path("home/esp/esp-idf-v6.1.1"), 0o755)
+    got = run(t, "workdir:%s;frame;buildpanel;buildrun:Build;buildwait;frame;toastdump;builddump:rows" % t.path("fw"))
+    t.check("said on its row, with an Install", ("ESP-IDF's tools are not installed on %s [Install]" % t.machine in got, "ESP-IDF's tools for the ESP32-C6 are not installed" in got), (True, True))
+
+
+def test_arduino_and_platformio(t):
+    # arduino-cli and PlatformIO, by the package managers that have them.
+    setup(t, tools=("uv",))
+    t.write("bin/brew", "#!/bin/sh\n" + LOG, 0o755)
+    t.env["BLIT_INSTALL_MANAGERS"] = "brew uv"
+    t.write("blink/blink.ino", "void setup() {}\nvoid loop() {}\n")
+    t.write("pio/platformio.ini", "[env:s3]\nplatform = espressif32\nboard = esp32-s3-devkitc-1\nframework = arduino\n")
+    for folder, task, name in (("blink", "Build", "arduino-cli"), ("pio", "Build", "PlatformIO")):
+        got = run(t, "workdir:%s;frame;buildrun:%s;buildwait;frame;toastdump;toastclick;installwait;key:Return;installwait;installdump" % (t.path(folder), task))
+        t.check("%s: offered on the build that needs it, and installed" % name, ("%s is not installed on %s" % (name, t.machine) in got, "[Install]" in got, "%s on %s (installed)" % (name, t.machine) in got),
+                (True, True, True))
+    t.check("by Homebrew and by uv", [l for l in log(t).split(" ;; ") if "install" in l], ["brew install arduino-cli", "uv tool install platformio"])
+    t.check("how big, where the manager does not say", run(t, "installplan:arduino-cli"), "from arduino-cli from Homebrew (about 10 MB; each board's core is fetched on its own) | brew install arduino-cli")

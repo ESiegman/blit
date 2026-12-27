@@ -98,6 +98,7 @@ struct BoardStreams {
     std::vector<std::string> notes;   // what this preset cannot give, in words, said once
     std::string live_kind;            // live watch's second connection (livewatch.hpp): "openocd" (its Tcl port), "qemu" (its QMP); "" none
     u16 live_port = 0;
+    std::string live_halted;          // why the board's memory is read at a stop only (live_halted_only), "" when it is read as it runs too
     bool any() const { return !tabs.empty() || tcl_port || !pyocd_config.empty(); }
 };
 

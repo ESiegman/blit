@@ -9,6 +9,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -200,6 +201,32 @@ def test_written_since_the_program_was_built(t):
     b("key:%s;text:TEST(Shapes, Ring) {}\n;command:Save;frame" % ("cmd+Down" if t.mac else "ctrl+End"))  # (the file's end)
     t.check("a new one", buttons(b), "3 run debug, 7 run debug, 12 run debug, 16 run debug")
     t.check("found once it is built, and run", (b.last("breakclick:16;testdump").split(" | here: ")[1].split(" ")[-1], ran(P)), ("16+", "Shapes.Ring"))
+
+
+def test_build_that_ends_while_tests_are_looked_for(t):
+    # The first folder looked in before the build made its programs, and the
+    # second only after it had (its ctest waits for them): looked for once
+    # more, and the one pressed run.
+    P = project(t, build=False)
+    t.write("two/build2/CTestTestfile.cmake", "")
+    t.write("fake/bin/ctest", """#!/bin/sh
+case "$*" in
+*build2*)
+    if rm "%s/slow" 2>/dev/null; then
+        n=0
+        while [ $n -lt 300 ] && ! { [ -x "%s/build/shapes_test" ] && [ -x "%s/build/notes_test" ]; }; do sleep 0.1; n=$((n + 1)); done
+        sleep 1
+    fi ;;
+esac
+exec "%s" "$@"
+""" % (P, P, P, shutil.which("ctest", path=t.env["PATH"])), 0o755)
+    b = t.blit(P + "/shapes_test.cpp", size="1200x800", env={"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"]})
+    b("workdir:%s;frame;testdump" % P)
+    t.check("before any build", buttons(b), "3 run debug, 7 run debug, 12 run debug")
+    t.write("two/slow", "")
+    said = b.last("command:Look for the tests again;breakclick:3;testdump")
+    t.check("the build ended meanwhile", os.path.exists(P + "/slow"), False)
+    t.check("built, found and run", (said.split(" | here: ")[-1], ran(P)), ("3+ 7. 7. 12.", "Shapes.Square"))
 
 
 def test_debug(t):

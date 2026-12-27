@@ -2,7 +2,8 @@
 // Which SVD (svd.hpp) describes a board's chip, whether the board is being
 // debugged or not: the one its run configuration names (board.svd), else
 // that of the chip's CMSIS pack, fetched before into the cache ("Find the
-// pack for this chip…"). The debugger's Peripherals tab, the bit fields,
+// pack for this chip…"), or for an ESP32 the one Arduino's core installs
+// (espsvd.hpp). The debugger's Peripherals tab, the bit fields,
 // the Inspector and the simulator's comparison all ask here.
 #include <stop_token>
 #include <string>
@@ -25,7 +26,8 @@ struct BoardSvd {
 };
 BoardSvd board_svd_of(const std::string& root, const Board& board);
 
-// The SVD in the packs fetched before that describes this chip ("": none).
+// The SVD in the packs fetched before that describes this chip, else the one
+// installed with Arduino's ESP32 core ("": none).
 std::string pack_svd(const std::string& chip);
 // The file to read for a board: the one it names, else its chip's pack's ("": neither).
 std::string board_svd_file(const BoardSvd& of);
