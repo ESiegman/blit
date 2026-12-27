@@ -27,6 +27,7 @@ they are started without this. The standard library only, and Python 3.9
 
 import os
 import pwd
+import resource
 import shutil
 import signal
 import stat
@@ -257,6 +258,11 @@ def main(argv):
     if why:
         print(why, file=sys.stderr)
         return 1
+    # No core dumps: the tests crash programs on purpose, and what systemd keeps
+    # of each (/var/lib/systemd/coredump) is outside the test's folder, for two
+    # weeks. The soft limit only; BLIT_TEST_CORES=1 keeps them, to look at one.
+    if os.environ.get("BLIT_TEST_CORES") != "1":
+        resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
     top = os.path.realpath(tempfile.mkdtemp(prefix=PREFIX, dir=temporary()))
     try:
         env = environment(top)
