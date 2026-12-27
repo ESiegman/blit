@@ -3,8 +3,7 @@
 // machine (--scan-usb, then --detect on each cable it can ask through, run
 // headless through Engine::run), as rows of the probe picker
 // (appprobe.cpp), each after the row of the USB device it is on. A board is
-// named from openFPGALoader's own list of boards on Digilent's cables (data,
-// in boards.cpp), matched on the FPGA --detect finds; Enter writes it into
+// named from blit's table (fpgaboards.hpp), matched on the FPGA --detect finds; Enter writes it into
 // the run configuration's board as openFPGALoader's board (or, with no
 // board named, its cable), with the probe's serial number.
 #include <string>

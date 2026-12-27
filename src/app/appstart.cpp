@@ -41,6 +41,7 @@
 #include "builds.hpp"
 #include "flash.hpp"
 #include "fnv.hpp"
+#include "fpgaboards.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -97,6 +98,9 @@ Section section_of(const ProjectField& f) {
     return kSecOptions;
 }
 
+// A choice of more than these is searched for in the box (project_edit).
+constexpr size_t kStepped = 12;
+
 // What a field is for, on the line above the keys while its row is the
 // chosen one: those of project.cpp's kinds by their keys, libraries by
 // where they come from, and a choice of init.lua's by its choices.
@@ -109,9 +113,11 @@ std::string field_note(const ProjectField& f, Font& font) {
         if (f.source == "pypi") return enter + " searches PyPI's most downloaded packages, or any by its name";
         return enter + " searches them";
     }
+    if (f.key == "board" && f.choices.size() > kStepped) return key_symbols("Enter", font) + " searches the " + std::to_string(f.choices.size()) + " boards by name or part; Left and Right step through them";
     if (f.key == "install" && section_of(f) == kSecAfter) return "Makes its environment and installs into it once made (network)";
     static constexpr std::pair<std::string_view, std::string_view> notes[] = {
         {"build", "The build system that builds it"},
+        {"flow", "The tools that make its bitstream: AMD's, or the open-source ones (openXC7)"},
         {"manager", "What makes its environment and installs its packages"},
         {"type", "An application, a library, or a script of one file (PEP 723)"},
         {"target", "A program is a library and a small main, so its tests can link it"},
@@ -1551,6 +1557,18 @@ void App::project_edit(const std::string& typed) {
                 project_libraries(typed);
                 return;
             }
+            if (f.kind == ProjectField::kChoice && f.choices.size() > kStepped) {  // (more than one steps through: the box that searches them)
+                std::vector<std::string> items;
+                items.reserve(f.choices.size());
+                for (const std::string& c : f.choices) {
+                    const FpgaBoard* b = f.key == "board" ? fpga_board_named(c) : nullptr;
+                    items.push_back(b ? c + " \xC2\xB7 " + b->part : c);
+                }
+                find_choose_item(f.label, std::move(items), [set = done(f.key), choices = f.choices](int i) {
+                    if (i >= 0 && static_cast<size_t>(i) < choices.size()) set(choices[static_cast<size_t>(i)]);
+                }, typed);
+                break;
+            }
             if (f.kind != ProjectField::kText) {
                 if (typed.empty()) project_change(1);
                 return;
@@ -1615,10 +1633,14 @@ void App::project_facts() {
                 fs_run(dir,
                        "/bin/sh -c '"
                        "there() { for f in \"$@\"; do [ -x \"$f\" ] && return 0; done; return 1; }; "
-                       "for p in iverilog verilator dfu-util probe-rs; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
+                       "for p in iverilog verilator dfu-util probe-rs yosys nextpnr-ice40 icepack nextpnr-ecp5 ecppack nextpnr-himbaechel gowin_pack nextpnr-xilinx xc7frames2bit; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
                        // (Arm's GCC where the STM32 kind's toolchain file looks for it too.)
                        "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there " + arm_gcc_patterns() + "; } && echo \"have arm-none-eabi-gcc\"; "
                        "{ command -v vivado >/dev/null 2>&1 || there " + amd_patterns({"Vivado"}, "bin/vivado") + "; } && echo \"have vivado\"; "
+                       // (Where Quartus's installer puts it, as the project's Makefile looks.)
+                       "{ command -v quartus_sh >/dev/null 2>&1 || there ~/intelFPGA*/*/quartus/bin/quartus_sh ~/altera*/*/quartus/bin/quartus_sh /opt/intelFPGA*/*/quartus/bin/quartus_sh "
+                       "/opt/altera*/*/quartus/bin/quartus_sh; } && echo \"have quartus_sh\"; "
+                       "command -v nextpnr-himbaechel-gowin >/dev/null 2>&1 && echo \"have nextpnr-himbaechel\"; "
                        "{ command -v matlab >/dev/null 2>&1 || there " + matlab_patterns() + "; } && echo \"have matlab\"; true'",
                        &out, 10'000, stop);
                 for (size_t at = 0; at < out.size();) {
@@ -2337,7 +2359,11 @@ std::string App::project_lacks() {
         if (sim == "Vivado xsim" && k->name != "FPGA") need("vivado", "Vivado (for xsim)");  // (xsim comes with Vivado, beside it)
         if (sim == "Verilator" || value("lint") == "true") need("verilator", "Verilator");
     };
-    if (k->name == "FPGA") need("vivado", "Vivado"), simulator();
+    if (k->name == "FPGA") {
+        if (const FpgaBoard* b = fpga_board_named(value("board")))
+            for (const auto& [program, name] : fpga_tools(*b, fpga_open_too(*b) && value("flow") == kOpenFlow)) need(program, name);
+        simulator();
+    }
     else if (k->name == "Verilog") simulator();
     else if (k->name == "STM32") {
         need("arm-none-eabi-gcc", "arm-none-eabi-gcc");
@@ -2352,14 +2378,19 @@ std::string App::project_lacks() {
 // Those of them that blit can install (install.hpp) offered, as any missing
 // tool is: a message with Install on it, once for each while the tab is
 // open. What "Install a missing program…" can install of them: "it", "them",
-// or the names of those it knows.
+// or the names of those it knows. (No message while the row chosen is one of
+// many choices, as the FPGA boards are: each one stepped past would offer its tools.)
 std::string App::project_offer() {
     StartUi& s = *start_;
+    bool choosing = false;
+    if (const ProjectKind* k = s.chosen(); k && s.form_sel < s.form.size())
+        if (const StartUi::Row& r = s.form[s.form_sel]; r.what == kFormField) choosing = k->fields[r.field].kind == ProjectField::kChoice && k->fields[r.field].choices.size() > kStepped;
     std::string names;
     size_t known = 0;
     for (const auto& [program, name] : s.lacking) {
         if (!install_known(program)) continue;
         names += (known++ == 0 ? "" : ", ") + name;
+        if (choosing) continue;
         if (!s.offered.insert(program + "\n" + s.lacking_host).second) continue;
         missing_note(program, s.lacking_host);
         wake();  // (the offer is made at the loop's next turn)

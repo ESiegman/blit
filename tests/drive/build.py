@@ -1128,6 +1128,32 @@ def test_new_board_projects(t):
             got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True)
             t.check("and its testbench passes (Icarus): " + d, (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1]), (0, ["PASS"]))
 
+    # Another maker's: its pins, its tools, what loads it.
+    t.check("iCEBreaker: made", make("FPGA", "ice", ";project:board=iCEBreaker"), "src/top.sv")
+    t.check("its files: a .pcf, no Vivado script", files_in(p + "/ice"),
+            "./.blit/run.json ./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./constraints/icebreaker.pcf ./files.f ./src/top.sv ./tb/top_tb.sv ")
+    t.check("Run writes it to the board's flash with its own loader", run(t, p + "/ice", "buildwait;flashdump"), "ice: tool iceprog | board  | cable  | interface  | target  | device  | address  | bitstream build/top.bin")
+    # The Board row: Enter searches the boards, by name or part; what the
+    # chosen one's tools lack here is said.
+    lacking = {"PATH": "/usr/bin:/bin"}
+    form = "newproject;project:where=%s;project:kind=FPGA;" % p
+    to_board = "".join("key:Down;" for _ in range(4))
+    got = t.once("workdir:%s;frame;%sprojectwait;%sframe;projectnote;key:Return;frame;text:ecp5 eval;frame;key:Return;frame;projectdump" % (none, form, to_board), env=lacking)
+    t.check("its note", "searches the 63 boards by name or part" in got[0], True)
+    t.check("a board found by its name's words", " board=ECP5 Evaluation Board " in got[-1], True)
+    got = t.once("workdir:%s;frame;%sprojectwait;%stext:gw1nr;frame;key:Return;projectfacts;frame;projectdump" % (none, form, to_board), env=lacking)
+    t.check("typed at the row: found by its part", " board=Tang Nano 9K " in got[-1], True)
+    if not shutil.which("nextpnr-himbaechel") and not shutil.which("nextpnr-himbaechel-gowin"):
+        t.check("the tools it needs, not here", "nextpnr-himbaechel" in got[-1].split("lacks: ")[-1], True)
+    # A board of the user's own, beside init.lua.
+    t.write("own/init.lua", "")
+    t.write("own/fpga-boards.txt", "board Desk board\nlike iCEBreaker\nfile desk\nmatch desk\nled ~ 11 37 39\n")
+    got = t.once("workdir:%s;frame;%sproject:board=Desk board;project:git=false;project:name=desk;projectcreate;projectwait;frame;statusdump" % (none, form), env={"BLIT_INIT": t.path("own/init.lua")})
+    t.check("fpga-boards.txt's board: its own pins", [l for l in read(p + "/desk/constraints/desk.pcf").splitlines() if "led[" in l], ["set_io led[0] 11", "set_io led[1] 37", "set_io led[2] 39"])
+    t.write("own/fpga-boards.txt", "board Desk board\nlike iCEBreaker\nleds 11\n")
+    got = t.once("workdir:%s;frame;toastdump" % none, env={"BLIT_INIT": t.path("own/init.lua")})
+    t.check("a line it cannot read: said", [l for l in got if "fpga-boards.txt: line 3" in l][:1] != [], True)
+
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")

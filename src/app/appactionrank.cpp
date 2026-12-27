@@ -22,7 +22,7 @@ u32 App::needs_of_file(const std::string& path, bool* alone) {
     };
     static constexpr Kind kKinds[] = {
         {".sv .svh .v .vh .vhd .vhdl ", kNeedHdl | kNeedFpga, true},
-        {".xdc .bit ", kNeedFpga, true},
+        {".xdc .pcf .lpf .cst .qsf .bit .fs .sof ", kNeedFpga, true},
         {".hip .cu ", kNeedGpu, true},
         {".m .mlx .slx .mdl ", kNeedMatlab, true},
         {".c .h .cc .cpp .cxx .hpp .s .ino ", kNeedMcu | kNeedEsp | kNeedStm | kNeedHls | kNeedHlsRun, false},

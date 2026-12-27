@@ -1641,7 +1641,7 @@ search when it does.
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
 | Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
-| FPGA | a Digilent board, Vivado in non-project mode, make | the board (Basys 3, Nexys A7-100T or -50T, Arty A7-35T or -100T, Cmod A7-35T, Zybo Z7-20 or -10), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
+| FPGA | a board of AMD's, Lattice's, Gowin's or Intel's, its toolchain, make | the board ([63 of them](fpga.md#the-boards-blit-knows)), for an Artix-7 what builds it (Vivado, or yosys and nextpnr), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
@@ -1675,21 +1675,41 @@ LEDs, the last blinking once a second (buttons flip their switches'
 LEDs, or are on the LEDs where there are no switches); the seconds
 counted in hex on the 7-segment display, a digit at a time; what comes
 in on the USB-UART sent back out; colour bars on VGA (640x480 at 60
-Hz); the seconds on a Pmod port's eight pins (JA, the Zybo's JB). The
-board's pins for them are in `constraints/BOARD.xdc`, as Digilent's
-master file has them (a 1.8 V bank's pins LVCMOS18), with its clock's
-`create_clock` (12 MHz on the Cmod A7, 125 on the Zybo, else 100) and,
-but on a Zynq, the configuration's voltage and SPI flash. Then
-`build.tcl` (synthesis for the board's part to `build/top.bit`, with
-the timing and utilization reports the Build tab reads: see FPGA build
-results), a testbench that checks the LEDs (and the UART's echo), and
-a Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
-another), `make test` runs the testbench, `make lint` Verilator's lint.
+Hz); the seconds on a Pmod port's eight pins (JA, the Zybo's JB). LEDs
+and buttons that are on at 0 are turned round in the top, so 1 is on in
+the design. The Board row steps with Left and Right; Enter, or typing,
+searches the boards by name or part.
+
+The board's pins are in the kind of file its toolchain reads, as its maker's
+own files have them, each with its voltage, and with the clock's
+frequency:
+
+| Board's FPGA | Pins | `make` builds with | Bitstream |
+|---|---|---|---|
+| AMD 7 series | `constraints/BOARD.xdc` | Vivado, from `build.tcl` (`VIVADO=...` for another) | `build/top.bit` |
+| AMD Artix-7, built with "yosys, nextpnr" | `constraints/BOARD.xdc` | yosys, nextpnr-xilinx and Project X-Ray's packer ([openXC7](https://github.com/openXC7)); `OPENXC7=...` is where they are | `build/top.bit` |
+| Lattice iCE40 | `constraints/BOARD.pcf` | yosys, nextpnr-ice40, icepack | `build/top.bin` |
+| Lattice ECP5 | `constraints/BOARD.lpf` | yosys, nextpnr-ecp5, ecppack | `build/top.bit` |
+| Gowin | `constraints/BOARD.cst` | yosys, nextpnr-himbaechel, gowin_pack (Apicula) | `build/top.fs` |
+| Intel Cyclone, MAX 10 | `top.qsf`, `top.sdc` | Quartus Prime (`QUARTUS=...` is its `bin/`) | `build/top.sof` |
+
+Each writes the timing and utilization reports the Build tab reads (see
+FPGA build results). A tool that is not installed on the project's machine is named
+under the form, with an offer to install it where a package manager there
+has it; YosysHQ's [OSS CAD
+Suite](https://github.com/YosysHQ/oss-cad-suite-build) has all of
+Lattice's and Gowin's in one folder. The project has a testbench that
+checks the LEDs (and the UART's echo) too: `make test` runs it, and
+`make lint` Verilator's lint.
 The testbench is a **Simulate** task too, as in a Verilog project, whose
 waves open as it ends.
 Its run configuration has the board, so the Run button builds, then
-programs the FPGA with openFPGALoader (`-b basys3`, `-b nexys_a7_100`,
-`-b arty_a7_35t`, `-b cmoda7_35t`, `-b zybo_z7_20`...).
+programs the FPGA with the loader the board takes: openFPGALoader for
+most (`-b basys3`, `-b ulx3s`, `-b tangnano9k`...), icesprog for an
+iCESugar, tinyprog for a TinyFPGA BX, Quartus's programmer for Intel's.
+A board that is loaded only through its flash (an iCEstick, a Fomu) has
+that written each time, and the README says what to hold or press
+first where the board needs it.
 
 An STM32 project is firmware with no vendor library: a linker script
 for the STM32H743's flash and DTCM, a startup file (the FPU on, `.data`

@@ -1,5 +1,7 @@
 #include "probes.hpp"
 
+#include "fpgaboards.hpp"
+
 #include "json.hpp"
 #include "build.hpp"
 #include "flash.hpp"
@@ -211,6 +213,24 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
         r.usb = hex4(d.vid) + ":" + hex4(d.pid);
         r.serial = d.serial;
         const ProbeKind* k = probe_kind(d);
+        // (An FPGA board that says so itself: iCEBreaker's FT2232 is one of
+        // many, but its product string is its own. A row for each board it
+        // may be: an iCEstick and an HX8K Breakout say the same.)
+        const auto boards = [&](const ProbeRow& as) {
+            bool any = false;
+            for (const FpgaBoard& b : fpga_boards()) {
+                if (b.usb != as.usb || (!b.usb_words.empty() && !has(d.product, b.usb_words))) continue;
+                ProbeRow one = as;
+                one.role = kFpga;
+                if (one.kind.empty()) one.kind = "fpga";
+                one.name = b.name + " (" + b.part + ")";
+                one.part = b.part;
+                one.fpga_flash = b.load;
+                named.push_back(std::move(one));
+                any = true;
+            }
+            return any;
+        };
         if (k) {
             r.role = k->role;
             r.kind = k->kind;
@@ -222,14 +242,16 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
             if (gdb) r.gdb = gdb->path;
             // (A bridge's own name for itself says which chip it is.)
             if (r.role == kSerial && !product.empty()) r.name += " (" + product + ")";
+            if (boards(r)) continue;
             named.push_back(std::move(r));
             continue;
         }
+        if (!d.ports.empty()) r.port = d.ports.front().path;
+        if (boards(r)) continue;
         if (!d.ports.empty()) {
             r.role = kSerial;
             r.kind = "serial";
             r.name = !product.empty() ? product : !maker.empty() ? maker : "USB serial port";
-            r.port = d.ports.front().path;
             named.push_back(std::move(r));
             continue;
         }
@@ -446,7 +468,8 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     }
     // (A board of the Boards view's: flashed by openFPGALoader, as its board or on its cable.)
     std::string fpga;
-    if (!row.fpga_board.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"board\": " + json::quoted(row.fpga_board) + "}";
+    if (!row.fpga_flash.empty()) fpga = row.fpga_flash;
+    else if (!row.fpga_board.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"board\": " + json::quoted(row.fpga_board) + "}";
     else if (!row.fpga_cable.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"cable\": " + json::quoted(row.fpga_cable) + "}";
     size_t board = member_at(t, at, "board");
     if (board == std::string::npos || t[board] != '{') {  // (made whole: a line a member where the configuration has its members so, else on one line)
@@ -586,7 +609,8 @@ void board_on(Board* b, const ProbeRow& row) {
 
 bool board_mcu(const Board& b) {
     if (!b.flash_board.empty() || !b.flash_cable.empty()) return false;  // (openFPGALoader's words, whatever the tool)
-    return b.flash != "openfpgaloader" && b.flash != "vivado" && b.flash != "pgrcmd" && b.flash != "xsdb" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());
+    static constexpr std::string_view kFpgas[] = {"openfpgaloader", "vivado", "pgrcmd", "xsdb", "quartus", "iceprog", "ecpprog", "icesprog", "tinyprog"};
+    return !std::ranges::contains(kFpgas, b.flash) && b.probe_kind != "fpga" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());
 }
 
 std::string board_probe_text(const Board& b) {

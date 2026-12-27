@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "fpgaboards.hpp"
+
 namespace blit {
 
 using ProjectValues = std::map<std::string, std::string>;  // a field's key -> its value ("true"/"false" for a switch)
@@ -69,37 +71,6 @@ std::vector<std::string> pypi_requirements(std::string_view list);
 // The values a kind starts with.
 ProjectValues project_defaults(const std::vector<ProjectField>& fields);
 
-// The FPGA kind's boards (Digilent's, from their master XDC files): the
-// part, the clock, and the pins of each peripheral the form offers, in the
-// order the master file numbers them. A pin "T8:18" is a 1.8 V one
-// (LVCMOS18); the rest are LVCMOS33.
-struct FpgaBoard {
-    const char* name = "";  // as the form shows it
-    const char* file = "";  // the constraint file's name (constraints/FILE.xdc)
-    const char* part = "";
-    const char* ofl = "";   // openFPGALoader's -b name
-    int mhz = 100;          // the clock's
-    const char* clk = "";
-    std::vector<const char*> sw, led, btn;
-    std::vector<const char*> seg, an;  // seg: CA to CG; an: the digits' anodes, right first
-    const char* dp = nullptr;
-    const char* uart_rx = nullptr;  // into the FPGA (the board's USB-UART's TXD)
-    const char* uart_tx = nullptr;  // out of it
-    std::vector<const char*> vga_r, vga_g, vga_b;
-    const char* vga_hs = nullptr;
-    const char* vga_vs = nullptr;
-    const char* pmod_name = "JA";   // the first plain Pmod port's
-    std::vector<const char*> pmod;  // its pins 1-4 and 7-10
-    bool zynq = false;              // (a Zynq: configured by its PS, no SPI flash lines)
-};
-
-const std::vector<FpgaBoard>& fpga_boards();
-// The board a constraint file is for, as its name says ("Basys-3-Master"),
-// else the comments at its top ("a general .xdc for the Arty A7-35"); null:
-// neither names one of these.
-const FpgaBoard* fpga_board_in(std::string_view stem, std::string_view text);
-// What each package pin of a board is wired to: "W5" is "CLK100MHZ · 100 MHz oscillator".
-const std::map<std::string, std::string>& fpga_pin_names(const FpgaBoard& b);
 // The part an FPGA project builds for, as its tasks, Vivado project, Tcl
 // scripts or Makefile name it ("xc7a35tcpg236-1"); "" for none (apppins.cpp).
 std::string fpga_project_part(const std::string& root);

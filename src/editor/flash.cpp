@@ -56,7 +56,7 @@ constexpr FlashTool kTools[] = {
     // unless -f, --verify (SPI flash only). A pipe: when its output is not a
     // terminal its bar is a whole line for each step (src/progressBar.cpp
     // lines 20 and 58), each flushed (src/display.cpp).
-    {"openfpgaloader", {"openFPGALoader", ""}, kPipe, "program", {"-b ${board}", "-c ${cable}", "--usb-serial-num ${serial}", "${write}", "${image}"}},
+    {"openfpgaloader", {"openFPGALoader", ""}, kPipe, "program", {"-b ${board}", "-c ${cable}", "${dfu}", "${ids}", "--usb-serial-num ${serial}", "${write}", "${image}"}},
     // AMD Vivado in batch mode with a Tcl file of its hardware manager's
     // commands (kVivadoScript; -mode batch, -nojournal, -nolog, -notrace,
     // -source): into the FPGA's SRAM, or its flash. A pipe: it draws
@@ -110,6 +110,19 @@ constexpr FlashTool kTools[] = {
     // printf's on stdout, which a pipe holds back until it ends (its other
     // lines, on stderr, come at once).
     {"ecpprog", {"ecpprog", ""}, kPty, "program", {"-d ${device}", "${sram}", "${image}"}},
+    // icesprog (wuxx/icesugar, tools/src/icesprog.c: its usage), for the
+    // iCELink programmer on MuseLab's boards: the file, written to the flash.
+    {"icesprog", {"icesprog", ""}, kPty, "program", {"${image}"}},
+    // tinyprog (tinyfpga/TinyFPGA-Bootloader, programmer/tinyprog/
+    // __main__.py): -p, the file written after the bootloader, which then
+    // starts it. A terminal: its bar is tqdm's.
+    {"tinyprog", {"tinyprog", ""}, kPty, "program", {"-p ${image}"}},
+    // Intel's Quartus Prime Programmer (its help: `quartus_pgm --help=o`):
+    // -m the mode, -c the cable (1: the first), -o the operation, the file
+    // and, where the FPGA is not first on the chain (an SoC's processor is),
+    // its place. A terminal: not installed here (Intel's licence), so not
+    // checked.
+    {"quartus", {"quartus_pgm", ""}, kPty, "program", {"-m jtag", "-c ${cable}", "-o ${operation}"}},
     // Lattice Radiant's (and Diamond's) pgrcmd with the board's chain file
     // (an .xcf, which says the device, the bitstream, the cable and the
     // operation): `pgrcmd -infile FILE` (Radiant 2026.1 Help, "Running
@@ -698,6 +711,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
     plan.transport = tool->transport;
     const bool fpga = tool->kind == "program";
     if (fpga && mode == FlashMode::kFlash) mode = FlashMode::kSram;
+    if (fpga && b.flash_only) mode = FlashMode::kFpgaFlash;
     if (!fpga && mode != FlashMode::kFlash) return plan.why = "The board is not an FPGA's (its flash tool is " + tool_name + ")", plan;
     if (image.parts.empty()) return plan.why = "Nothing to flash", plan;
     // (An address goes into the tool's command or script as it is: a number, whoever wrote it.)
@@ -822,6 +836,20 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         std::string device;
         if (b.probe_usb.size() == 9) device = (b.probe.empty() ? "i:0x" : "s:0x") + b.probe_usb.substr(0, 4) + ":0x" + b.probe_usb.substr(5) + (b.probe.empty() ? "" : ":" + b.probe);
         vars = {{"device", word(device)}, {"sram", mode == FlashMode::kFpgaFlash ? "" : "-S"}, {"image", word(first.path)}};
+    } else if (tool_name == "icesprog" || tool_name == "tinyprog") {  // (into the flash: they have no other way)
+        if (image.parts.size() > 1) return plan.why = tool_name + " loads one bitstream", plan;
+        vars = {{"image", word(first.path)}};
+        mode = FlashMode::kFpgaFlash;
+    } else if (tool_name == "quartus") {
+        if (image.parts.size() > 1) return plan.why = "quartus_pgm loads one file", plan;
+        std::string file = first.path, how = "p";
+        if (mode == FlashMode::kFpgaFlash) {
+            // (A MAX 10 has its flash in it, and Quartus makes its .pof beside the .sof; the others' is the serial flash's .jic.)
+            if (file.ends_with(".sof") && str_lower(chip).starts_with("10m")) file.replace(file.size() - 4, 4, ".pof");
+            if (file.ends_with(".sof")) return plan.why = "quartus_pgm writes the board's flash from a .jic, which quartus_cpf makes of the .sof (Quartus: Convert Programming Files)", plan;
+            how = file.ends_with(".jic") ? "ipv" : "pv";
+        }
+        vars = {{"cable", word(b.flash_cable.empty() ? "1" : b.flash_cable)}, {"operation", sh_word(how + ";" + file + (b.flash_device.empty() ? "" : "@" + b.flash_device))}};
     } else if (tool_name == "pgrcmd") {
         if (image.parts.size() > 1) return plan.why = "pgrcmd runs one chain file (.xcf)", plan;
         vars = {{"xcf", word(first.path)}};
@@ -838,7 +866,10 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "openFPGALoader loads one bitstream", plan;
         const std::string cable = b.flash_board.empty() ? ofl_cable_for(b) : std::string();
         if (b.flash_board.empty() && cable.empty()) return plan.why = "openFPGALoader needs the board (flash.board) or its cable (flash.cable)", plan;
-        vars = {{"board", word(b.flash_board)}, {"cable", word(cable)}, {"serial", word(b.probe)}, {"write", mode == FlashMode::kFpgaFlash ? "-f --verify" : ""}, {"image", word(first.path)}};
+        std::string ids;
+        if (b.flash_usb.size() == 9) ids = "--vid " + sh_word("0x" + b.flash_usb.substr(0, 4)) + " --pid " + sh_word("0x" + b.flash_usb.substr(5));
+        const bool dfu = cable == "dfu";  // (a bootloader's: no cable of openFPGALoader's, but a way of its own)
+        vars = {{"board", word(b.flash_board)}, {"cable", dfu ? std::string() : word(cable)}, {"dfu", dfu ? "--dfu --altsetting " + sh_word(b.flash_alt.empty() ? "0" : b.flash_alt) : std::string()}, {"ids", ids}, {"serial", word(b.probe)}, {"write", mode == FlashMode::kFpgaFlash ? "-f --verify" : ""}, {"image", word(first.path)}};
         same += "|" + b.flash_board + "|" + cable;
     }
     same += mode == FlashMode::kFpgaFlash ? "|flash" : mode == FlashMode::kSram ? "|sram" : "";
