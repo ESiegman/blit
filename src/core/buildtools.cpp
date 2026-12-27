@@ -423,6 +423,8 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (BuildProblem* added = add(p.path, std::max(p.line, 1u), p.col, sev, trim(m))) added->code = std::string(code);
                     return true;
                 }
+            } else if (p.col && hdl(ext) && p.rest[0] == ':' && p.rest.size() > 1 && tool_ghdl(p.path, p.line, p.col, p.rest.substr(1))) {
+                return true;
             } else if (p.col && (p.rest.starts_with(" error: ") || p.rest.starts_with(" warning: "))) {  // tint's "a.wgsl:3:5 error: message", its notes under it
                 const u8 sev = p.rest[1] == 'e' ? 1 : 2;
                 set(tool_problem_, p.path, p.line, p.col, sev, trim(p.rest.substr(sev == 1 ? 8 : 10)), "");
@@ -525,8 +527,16 @@ void BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
 // A line after "ERROR: ", "WARNING: ", "FATAL: ": Vivado's "[Synth 8-439]
 // message [path:line]", glslang's and vvp's "path:line: message" (qsb's with
 // no path: the file its command named), or Yosys's and nextpnr's with no
-// place (nextpnr's "(on line 3)" of the .pcf file its command named).
+// place (nextpnr's "(on line 3)" of the pin file its command named:
+// nextpnr_pins).
 bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
+    // (first: nextpnr-xilinx's "[current_design] isn't supported, ignoring
+    // (on line 50)" has no code of Vivado's in its brackets)
+    if (const size_t on = rest.rfind(" (on line "); tool_run_ == kRunNextpnr && !tool_pcf_.empty() && on != std::string_view::npos && rest.ends_with(')')) {
+        size_t i = on + 10;
+        u32 line = 0;
+        if (number_at(rest, &i, &line) && i + 1 == rest.size()) return add(tool_pcf_, std::max(line, 1u), 0, sev, trim(rest.substr(0, on))), true;
+    }
     if (rest.starts_with('[')) {
         const size_t close = rest.find("] ");
         if (close == std::string_view::npos) return false;
@@ -619,16 +629,33 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
         return true;
     }
     if (tool_run_ == kRunNextpnr) {
-        std::string_view m = trim(rest), path = "nextpnr";
-        u32 line = 1;
-        if (const size_t on = m.rfind(" (on line "); !tool_pcf_.empty() && m.ends_with(')') && on != std::string_view::npos) {
-            size_t i = on + 10;
-            if (number_at(m, &i, &line) && i + 1 == m.size()) path = tool_pcf_, m = m.substr(0, on);
-        }
-        add(path, std::max(line, 1u), 0, sev, m);
+        // (an IO with no pin, or on one the chip has not got: the pin file's fault, on no line it says)
+        const bool pins = !tool_pcf_.empty() && rest.find("constrain") != std::string_view::npos && rest.find("IO ") != std::string_view::npos;
+        add(pins ? std::string_view(tool_pcf_) : std::string_view("nextpnr"), 1, 0, sev, trim(rest));
         return true;
     }
     return false;
+}
+
+// GHDL's, after a place in a VHDL source: "error: no declaration for "x"",
+// "warning: ... [-Wshared]", and as it simulates, with the time, an
+// assertion's or a report's: "@800ns:(assertion error): led wrapped wrongly"
+// (a note's or a passing report's is no problem). False: not one of its.
+bool BuildScan::tool_ghdl(std::string_view path, u32 line, u32 col, std::string_view m) {
+    u8 sev = 0;
+    std::string_view when, code;
+    if (m.starts_with("error: ")) sev = 1, m.remove_prefix(7);
+    else if (m.starts_with("warning: ")) sev = 2, m.remove_prefix(9);
+    else if (const size_t open = m.find(":("), close = m.find("): "); m.starts_with('@') && open != std::string_view::npos && close != std::string_view::npos && open < close) {
+        const std::string_view kind = m.substr(open + 2, close - open - 2);
+        sev = kind.ends_with(" error") || kind.ends_with(" failure") ? 1 : kind.ends_with(" warning") ? 2 : 0;
+        when = m.substr(1, open - 1), m.remove_prefix(close + 3);
+        if (!sev) return true;
+    }
+    if (!sev) return false;
+    if (const size_t open = m.rfind(" [-W"); m.ends_with(']') && open != std::string_view::npos) code = m.substr(open + 2, m.size() - open - 3), m = m.substr(0, open);
+    if (BuildProblem* added = add(path, std::max(line, 1u), col, sev, std::string(trim(m)) + (when.empty() ? "" : " (at " + std::string(when) + ")"))) added->code = std::string(code);
+    return true;
 }
 
 // A linker's line, after its name ("/usr/bin/ld: "), or the line under its
@@ -934,10 +961,7 @@ void BuildScan::tool_command(std::string_view text) {
         case 'n':
             if (w.starts_with("nextpnr-")) {
                 tool_run_ = kRunNextpnr;
-                if (const size_t pcf = text.find(" --pcf "); pcf != std::string_view::npos) {
-                    const std::string_view s = text.substr(pcf + 7);
-                    tool_pcf_ = std::string(s.substr(0, s.find(' ')));
-                }
+                tool_pcf_ = std::string(nextpnr_pins(text));
             }
             break;
         case 'm':

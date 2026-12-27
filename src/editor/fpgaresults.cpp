@@ -66,9 +66,10 @@ std::string fpga_use_kind(std::string_view name) {
     if (has("block ram") || has("bram") || n.starts_with("ramb") || has("_ram") || has("ebr") || has("dp16kd") || has("pdpw16kd") || has("lram") || has("block rams") || has("m9k") || has("m10k") || has("m20k") || n == "dpb" || n == "dpx9b" || n == "sdpb" || n == "sdpx9b") return "BRAM";
     if (has("dsp") || has("mult") || has("mac16")) return "DSP";
     if (has("lut") || has("_comb") || n == "icestorm_lc") return "LUT";
-    if (has("register") || has("dff") || n.ends_with("_ff") || n == "ff" || (n.starts_with("fd") && n.size() == 4)) return "FF";
+    if (has("register") || has("dff") || has("_ffx") || n.ends_with("_ff") || n == "ff" || (n.starts_with("fd") && n.size() == 4)) return "FF";
     if (has("bufg") || n == "sb_gb" || has("dcc") || has("global clock")) return "Clock";
-    if (has("iob") || has("pio") || has("i/o") || n.ends_with("_io") || n == "sb_io" || n == "io") return "IO";
+    if (n.starts_with("iob33")) return {};  // (nextpnr's parts of a 7-series pad, which it counts too: PAD)
+    if (n == "pad" || has("iob") || has("pio") || has("i/o") || n.ends_with("_io") || n == "sb_io" || n == "io") return "IO";
     return {};
 }
 
@@ -701,10 +702,16 @@ std::string change(double now, double was, const char* f) {
     return d.starts_with('-') || d.starts_with('+') ? d : "+" + d;
 }
 
+// A kind's row: the first with any used (nextpnr counts a chip's block RAMs
+// as RAMB18E1 and as RAMB36E1, a design may have only the second), else the first.
 const FpgaUse* first_of(const FpgaResults& r, std::string_view kind) {
-    for (const FpgaUse& u : r.use)
-        if (u.kind == kind) return &u;
-    return nullptr;
+    const FpgaUse* first = nullptr;
+    for (const FpgaUse& u : r.use) {
+        if (u.kind != kind) continue;
+        if (u.used > 0) return &u;
+        if (!first) first = &u;
+    }
+    return first;
 }
 
 const FpgaUse* same_in(const FpgaResults* r, const FpgaUse& u) {

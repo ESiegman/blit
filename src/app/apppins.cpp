@@ -298,6 +298,7 @@ void PinsFeature::read_all() {
     if (m)
         for (const HdlPort& p : m->ports)
             for (PinPort& b : pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb)) ports.push_back(std::move(b));
+    if (m && m->vhdl) pins_of_vhdl(&u.settings);
     u.rows = pins_rows(ports, u.settings, u.package);
     u.problems = pins_check(u.top, u.rows, u.settings, u.package);
     // (as problems: those with no line at the port's declaration)

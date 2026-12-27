@@ -440,7 +440,9 @@ design is:
   newest in the project's folder or its `build` folder: what nextpnr
   writes with **`--write FILE.json`** (add it to the
   task's command; not yosys's netlist, which has no places in it), for the
-  iCE40, the ECP5 and any other family it places;
+  iCE40, the ECP5 and any other family it places, AMD's 7 series by
+  openXC7's nextpnr-xilinx among them (its file does not name the chip, so
+  blit says `nextpnr` and the size of its grid);
 - else Vivado's. **Read the floorplan from Vivado** (`\hvY`) asks the
   [Tcl console](#the-tcl-console)'s Vivado (started if it isn't running)
   for the design open in it, else for the build's routed checkpoint
@@ -474,8 +476,10 @@ says what is chosen: a cell's name, module, source line, type and place.
 
 Where nextpnr's design does not say what line a cell was made from (most
 LUTs: yosys gives them its own library's), the line is that of the signal
-the cell's name starts with, and the bottom row says so; a memory's block
-RAM goes to the memory's declaration.
+the cell's name starts with, and the bottom row says so, or, for a LUT
+whose name says nothing, that of the register or cell it feeds, which also
+gives it its module; a memory's block RAM goes to the memory's
+declaration.
 
 A tile's congestion is how many of the wires that leave it for other
 tiles are taken, of those it has: across and up and down apart, and the
@@ -578,7 +582,8 @@ ports, not the design's): XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict
 pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
 Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
 and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
-`set_location_assignment` and `IO_STANDARD`.
+`set_location_assignment` and `IO_STANDARD`. A VHDL top's ports are the
+same in any case, as its names are: `[get_ports RsRx]` is `rsrx`.
 
 ![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/inspector.png)
 

@@ -1,6 +1,7 @@
 // A placed design read into one device format (floorplan.hpp) from what
 // nextpnr writes for a Lattice iCE40 and an ECP5 (both by the real one, of
-// tests/floorplan/blinky.v) and from what blit's Tcl has Vivado write for an
+// tests/floorplan/blinky.v), and for an Artix-7 (openXC7's nextpnr-xilinx, of
+// the same, routed and with --no-route), and from what blit's Tcl has Vivado write for an
 // Artix-7 (vivado.tcl there stands in for it); its modules, routing and
 // timing paths; and drawn, with the tile under a point found again.
 #include <cstdio>
@@ -11,6 +12,7 @@
 
 #include "floorplan.hpp"
 #include "floorplandraw.hpp"
+#include "fpgaresults.hpp"
 #include "timingpaths.hpp"
 
 using namespace blit;
@@ -85,6 +87,25 @@ int main(int argc, char** argv) {
     check("a cell in words", floorplan_cell_words(art, floorplan_find(art, "rose_i_1", kFpNone)), "rose_i_1 \xC2\xB7 u_edge (edges) \xC2\xB7 blinky.v:29 \xC2\xB7 LUT2 \xC2\xB7 CLBLM_R_X3Y6 SLICE_X2Y6/B6LUT");
     check("a signal's source, said to be that", floorplan_cell_words(ecp, floorplan_find(ecp, "last_LUT4", kFpNone)).find("blinky.v:26 (its signal last)") != std::string::npos);
 
+    // An Artix-7's by nextpnr-xilinx: a routed cell's place is its site's name on the chip, whose tile the routes tell.
+    const Floorplan xc7 = plan_of("the Artix by nextpnr", slurp(dir + "/artix7.json")), bare = plan_of("the same, not routed", slurp(dir + "/artix7-noroute.json"));
+    check("it, as large as what is on it", size_of(xc7), "  115x153 down 4 logic 3 I/O 12 routing 1 clocks and others");
+    check("its modules", modules_of(xc7), "(top)::49 u_count::39 u_edge::3 ");
+    check("not routed: the same cells", modules_of(bare), modules_of(xc7));
+    std::string apart;
+    for (const FpCell& c : xc7.cells) {
+        const auto it = bare.by_name.find(c.name);
+        const u32 b = it == bare.by_name.end() ? kFpNone : it->second;
+        if (b == kFpNone || place(bare, bare.cells[b].tile) != place(xc7, c.tile) || bare.cells[b].slot != c.slot) apart += c.name + " ";
+    }
+    check("on the same tiles, whose places nextpnr said itself", apart, "");
+    check("a register, by its site", cell_of(xc7, "u_edge.$auto$ff.cc:338:slice$1112"), "SLICE_FFX X10Y139 SLICE_X0Y16/CFF u_edge blinky.v:26");
+    check("a pin", cell_of(xc7, "led"), "PAD X0Y152 IOB_X0Y3/IOB33S.PAD  blinky.v:4");
+    check("a LUT nextpnr put before a carry chain: the chain's module", floorplan_cell_words(xc7, floorplan_find(xc7, "n[7]$LUT$", kFpNone)), "n[7]$LUT$u_count.$auto$alu\xE2\x80\xA6"
+          "ED_CARRY4$$S[3] \xC2\xB7 u_count \xC2\xB7 blinky.v:7 (its signal n) \xC2\xB7 SLICE_LUTX \xC2\xB7 X10/Y146 SLICE_X0Y9/D6LUT");
+    check("a LUT named after nothing: what it feeds", floorplan_cell_words(xc7, floorplan_find(xc7, "u_edge.$abc$", kFpNone)), "$abc$58337$lut$aiger$o1 \xC2\xB7 u_edge \xC2\xB7 blinky.v:24 (by what it feeds) \xC2\xB7 SLICE_LUTX \xC2\xB7 X10/Y139 SLICE_X0Y16/A5LUT");
+    check("its fullest tile, of the wires an INT tile starts", floorplan_tile_words(xc7, floorplan_fullest(xc7, FpShow::kCongestion, 1).at(0), FpShow::kCongestion), "X11/Y145 \xC2\xB7 0 of 34 wires across (0%) \xC2\xB7 3 of 68 wires up and down (4%)");
+
     // The routing: the wires that leave a tile, of those it has.
     check("the wires a tile has", std::to_string(ice.most_across) + " " + std::to_string(ecp.most_up) + " " + std::to_string(art.most_across) + " " + std::to_string(art.most_up), "14 32 5 7");
     const std::vector<u32> full = floorplan_fullest(art, FpShow::kCongestion, 2), up = floorplan_fullest(art, FpShow::kUp, 1);
@@ -141,6 +162,17 @@ int main(int argc, char** argv) {
     const std::vector<u32> cells = paths.empty() ? std::vector<u32>() : floorplan_path(ice, paths[0], &missing);
     check("nextpnr's worst path: from its first cell to its last, none missing", cells.size() > 2 && !missing ? ice.cells[cells.front()].name + " " + ice.cells[cells.back()].name : std::to_string(cells.size()) + ", " + std::to_string(missing) + " missing",
           "u_count.n_SB_DFF_Q_10_D_SB_LUT4_O_LC led_SB_LUT4_I2_LC");
+    const std::vector<TimingPath> late = timing_paths(slurp(dir + "/artix7.report.json"));
+    const std::vector<u32> on = late.empty() ? std::vector<u32>() : floorplan_path(xc7, late[0], &missing);
+    check("an Artix-7's: its cells found, none missing", std::to_string(on.size()) + ", " + std::to_string(missing) + " missing", "6, 0 missing");
+    std::string from;
+    for (const TimingHop& h : late.empty() ? std::vector<TimingHop>() : late[0].hops) from += h.net ? (h.source.empty() ? "- " : h.source + " ") : "";
+    check("its nets' places in the sources, not in yosys's", from, "blinky.v:7.17-7.18 - - - - ");
+    FpgaResults use;
+    check("its use and its clock", fpga_results_take("report.json", slurp(dir + "/artix7.report.json"), &use) ? fpga_results_words(use, nullptr) : "none", "clk 488.8 MHz, slack +7.95 ns \xC2\xB7 LUT 0.06%, FF 0.03%");
+    FpgaResults big;
+    fpga_results_take("report.json", R"({"utilization": {"RAMB18E1": {"available": 100, "used": 0}, "RAMB36E1": {"available": 50, "used": 5}, "SLICE_LUTX": {"available": 20800, "used": 2080}, "SLICE_FFX": {"available": 41600, "used": 0}}})", &big);
+    check("block RAMs of the second size alone", fpga_results_words(big, nullptr), "LUT 10%, FF 0%, BRAM 10%");
     TimingPath v;
     v.from = "u_count/n_reg[3]/C", v.to = "u_edge/rose_reg/D";
     for (const char* pin : {"u_count/n_reg[3]/Q", "u_count/n[3]", "u_edge/gone/I0", "u_edge/rose_i_1/O"}) {
@@ -173,7 +205,7 @@ int main(int argc, char** argv) {
     DiagramFont font;  // (not opened: no words)
     FloorplanStyle st;
     st.font = &font;
-    for (const Floorplan* p : {&ice, &ecp, &art, &d}) {
+    for (const Floorplan* p : {&ice, &ecp, &art, &xc7, &d}) {
         FloorplanShown shown;
         shown.tile = p->cells[0].tile, shown.cell = 0;
         for (const FpShow show : {FpShow::kModules, FpShow::kCongestion, FpShow::kAcross, FpShow::kUp}) {

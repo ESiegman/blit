@@ -232,6 +232,15 @@ struct Linker {
     void link_ports() {
         const auto m = ix.modules.find(l.top);
         if (m == ix.modules.end()) return;
+        Constraints low;  // (a VHDL top's ports are in lower case here, whatever the entity and the constraints write)
+        if (m->second.vhdl) {
+            low = this->c;
+            pins_of_vhdl(&low.pins);
+            for (Constraint& x : low.list)
+                for (std::vector<ConTarget>* v : {&x.on, &x.from, &x.to})
+                    for (ConTarget& t : *v) t.name = str_lower(t.name);
+        }
+        const Constraints& c = m->second.vhdl ? low : this->c;
         for (const HdlPort& p : m->second.ports) {
             ConPort q;
             q.name = p.name, q.dir = p.dir, q.range = p.range;
@@ -343,11 +352,15 @@ std::string constraint_top(const HdlIndex& ix, const Constraints& c, const std::
     for (const Constraint& x : c.list)
         for (const ConTarget& t : x.on)
             if (t.what == What::kPort) names.insert(t.name.substr(0, t.name.find('[')));
+    std::set<std::string> low;  // (as a VHDL top has them)
+    for (const std::string& n : names) low.insert(str_lower(n));
     std::string best = tops.empty() ? std::string() : tops[0];
     size_t most = 0;
     for (const std::string& t : tops) {
         size_t n = 0;
-        for (const HdlPort& p : ix.modules.at(t).ports) n += names.contains(p.name);
+        const HdlModule& m = ix.modules.at(t);
+        const std::set<std::string>& of = m.vhdl ? low : names;
+        for (const HdlPort& p : m.ports) n += of.contains(p.name);
         if (n > most) best = t, most = n;
     }
     return best;

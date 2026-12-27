@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "apphdl.hpp"
 #include "doc.hpp"
@@ -169,7 +170,27 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     std::string open = workspace_.open_folder() ? *workspace_.open_folder() : std::string();  // (as its machine has it)
     if (std::string open_host, at; remote && split_remote(open, &open_host, &at)) open = open_host == host ? at : std::string();
     const bool explicit_tool = tool != "auto";
-    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
+    // (A VHDL file's: the design's others, and those beside it, of which the lint takes what it needs.)
+    std::vector<std::pair<std::string, std::string>> others;
+    if (vhdl) {
+        const auto as_there = [&](const std::string& path) {
+            std::string h, at = path;
+            return split_remote(path, &h, &at) ? at : path;
+        };
+        std::set<std::string> known = {full};
+        others.emplace_back(there, text);
+        if (remote) {
+            for (const std::string& f : hdl_far_files())
+                if (std::string of; vhdl_source_name(f) && known.insert(f).second && hdl_text(f, &of)) others.emplace_back(as_there(f), std::move(of));
+        } else {
+            for (const auto& [path, one] : hdl_design_files())
+                if (one && !one->vhdl_path.empty() && known.insert(path).second) others.emplace_back(path, one->vhdl);
+            const std::string beside = full.substr(0, full.rfind('/'));
+            for (const FsEntry& e : fs_list(beside))
+                if (std::string of; !e.dir && vhdl_source_name(e.name) && known.insert(beside + "/" + e.name).second && fs_read(beside + "/" + e.name, &of, 16u << 20)) others.emplace_back(beside + "/" + e.name, std::move(of));
+        }
+    }
+    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, others = std::move(others), bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         const std::string& root = !open.empty() && there.starts_with(open + "/") ? open : dir;
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
@@ -195,19 +216,21 @@ void HdlFeature::hdl_source_check(const std::string& path) {
             } else if (prog == "svlint") {  // (its rules: the project's .svlint.toml, which svlint finds itself)
                 line += "exec svlint --oneline ";
                 line += list_there.empty() ? sh_word(there) : "-f " + sh_word(list_there);
-            } else if (prog == "ghdl") {  // (the VHDL beside the file analysed first, for what it uses; the file last)
-                const std::string fdir = there.substr(0, there.rfind('/'));
-                line += "cd " + sh_word(fdir) + " && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
-                        "); exec ghdl -s --std=08 -frelaxed $others " + sh_word(there);
-            } else {  // nvc
-                const std::string fdir = there.substr(0, there.rfind('/'));
-                const std::string lib = private_tmp_on(prefix + "/", why);
-                if (lib.empty()) return false;
-                std::string in = lib, h;
-                split_remote(lib, &h, &in);
-                in = sh_word(in + "/nvc");
-                line += "cd " + sh_word(fdir) + " && mkdir -p " + in + " && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
-                        "); exec nvc --std=2008 --work=" + in + "/work -a --messages=compact $others " + sh_word(there);
+            } else {  // (GHDL's or nvc's, of the sources the file needs, in their order, and the file last: those beside it by their names alone, as the problems name them)
+                const std::string fdir = there.substr(0, there.rfind('/') + 1);
+                std::string first;
+                for (const std::string& f : vhdl_needs(others, there)) first += sh_word(f.starts_with(fdir) ? f.substr(fdir.size()) : f) + " ";
+                line += "cd " + sh_word(fdir) + " && ";
+                if (prog == "ghdl") {
+                    line += "exec ghdl -s --std=08 -frelaxed " + first + sh_word(there);
+                } else {
+                    const std::string lib = private_tmp_on(prefix + "/", why);
+                    if (lib.empty()) return false;
+                    std::string in = lib, h;
+                    split_remote(lib, &h, &in);
+                    in = sh_word(in + "/nvc");
+                    line += "mkdir -p " + in + " && exec nvc --std=2008 --work=" + in + "/work -a --messages=compact " + first + sh_word(there);
+                }
             }
             std::string err;
             int code = 0;

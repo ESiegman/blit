@@ -80,6 +80,15 @@ int main() {
 
     there.error = "ERROR: Module `\\u' is not part of the design.";
     check("why it could not", ask(v), "no: yosys could not make the netlist: Module `\\u' is not part of the design.");
+    there.error = "a.v:3: ERROR: syntax error, unexpected ';'";
+    check("and where", ask(v), "no: yosys could not make the netlist: a.v:3: syntax error, unexpected ';'");
+    // (what yosys 0.72 with GHDL 7.0's plugin said of each: the reader's own error first, yosys's after it)
+    there.error = "note: top entity is \"bad\"\nbad.vhd:4:8:error: no declaration for \"nosuch\"\n  q <= nosuch and a;\n       ^\nERROR: vhdl import failed.";
+    check("GHDL's own error", ask(vhdl), "no: yosys could not make the netlist: bad.vhd:4:8: no declaration for \"nosuch\"");
+    there.error = "a.sv:2:20: error: expected ';'\nERROR: Compilation failed";
+    check("slang's", ask(v), "no: yosys could not make the netlist: a.sv:2:20: expected ';'");
+    there.error = "note: top entity is \"blink\"\n\nraised STORAGE_ERROR : stack overflow or erroneous memory access";
+    check("a plugin that crashed", ask(vhdl), "no: yosys could not make the netlist: GHDL's plugin crashed in it (STORAGE_ERROR : stack overflow or erroneous memory access)");
     there.error.clear();
     there.there = false;
     check("no yosys", ask(v).find("yosys is not installed on ") == 4 ? "said" : ask(v), "said");
