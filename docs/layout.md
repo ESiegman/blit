@@ -261,6 +261,7 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 - `gpu_pick.hpp`: Which GPU draws, on a machine with more than one (gpu_vulkan.cpp's pick_device)
 - `gpu_vulkan.cpp`: The GPU everywhere but on Apple's systems
 - `macapp.h, macapp.m`: The application around blit on macOS (src/gpu/macapp.m), from C and C++.
+- `metaldevice.h`: The GPU as Metal has it, found without the WindowServer.
 - `picture.h`: Image files read into pixels
 - `picture_linux.cpp`: Image files, SVG and PDF pages on Linux (see picture.h), as picture_mac.m has them from the system's ImageIO, AppKit and PDFKit.
 - `picture_mac.m`: Image files read by the system's own ImageIO (see picture.h)

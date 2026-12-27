@@ -5,7 +5,8 @@
   blit --headless             init.lua run, and whether it failed
   blit --lua-test PATH...     a passing and a failing test file's exit codes
   blit --diff a.elf b.elf     two small ELFs made here: the same, other, broken
-  blit --offscreen --shot     on a Mac: a picture drawn leaves no shader files behind
+  blit --offscreen --shot     on a Mac: a picture drawn leaves no shader files behind,
+                              and needs no WindowServer
 
 Each run has a scratch HOME and config of its own, so the user's init.lua
 and plugins play no part (but for the case that gives one with --config).
@@ -164,6 +165,17 @@ try:
     # On a Mac, drawing leaves no folder in com.apple.gpuarchiver, which
     # nothing ever empties (each MTLBinaryArchive that is added to leaves one).
     # The suffix gives this run a cache folder of macOS's of its own.
+    if sys.platform == "darwin":
+        # A run with no window never asks for the WindowServer, which draws
+        # the user's screen (it is killed here if it does): it draws, has its
+        # menus and a clipboard.
+        kept_out = '(version 1)(allow default)(deny mach-lookup (global-name-regex #"^com\\.apple\\.(windowserver|CARenderServer)") (with send-signal SIGKILL))'
+        write("seen.txt", "some text\n")
+        p = subprocess.run(["sandbox-exec", "-p", kept_out, BLIT, "--clean", "--offscreen", "800x600", "--shot", "seen.bmp", "--script",
+                            "menudump:File;key:cmd+a;key:cmd+c;key:End;key:cmd+v", "seen.txt"], cwd=scratch, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        shot = os.path.join(scratch, "seen.bmp")
+        check("--offscreen --shot: without the WindowServer", p.returncode == 0 and os.path.exists(shot) and os.path.getsize(shot) > 800 * 600 * 3 and "Open a folder" in p.stdout + p.stderr,
+              say(p.returncode, p.stdout, p.stderr))
     if sys.platform == "darwin":
         suffix = "blit-headless-%d" % os.getpid()
         cache = os.path.join(subprocess.run(["getconf", "DARWIN_USER_CACHE_DIR"], capture_output=True, text=True, check=True).stdout.strip(), suffix)
