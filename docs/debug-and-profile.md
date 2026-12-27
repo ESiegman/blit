@@ -990,7 +990,8 @@ where its threads waited:
 ![a profile of the demo program: its flame graph and the functions by time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/profile.png)
 
 - **perf** on Linux, **xctrace** (Instruments' Time Profiler) on macOS.
-  Nothing else is needed; on a Mac, xctrace comes with Xcode.
+  Nothing else is needed; on a Mac, xctrace comes with Xcode. The raw trace
+  it leaves in your temporary folder is removed as the recording ends.
 - A **Python program** (a `.py` file, or a run configuration's
   `"module"`) is recorded by Python's own profilers instead, run with the
   [project's Python](python.md#the-projects-python): its time on the CPU by
