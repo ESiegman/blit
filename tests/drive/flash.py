@@ -1450,6 +1450,7 @@ def test_connecting_under_reset(t):
         ("probe-rs-noreset", "RST has to reach the chip's NRST"),
         ("probe-rs-link", "shorter SWD wires"),
         ("probe-rs-busy", "Another program has the probe"),
+        ("openocd-busy", "Another program has the probe"),
     ):
         got = flash(t, sample, F + ";buildwait")
         t.check(sample + ": said", words in grep(got, "^blit: "), True)

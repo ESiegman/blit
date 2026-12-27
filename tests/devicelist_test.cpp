@@ -175,6 +175,8 @@ int main() {
     check("ioreg, an owner before its place", outside(device_outside_read(ioreg + second, stlinks, {})), "at 0x02200000 openocd 61125|");
     check("ioreg, an owner after its place", outside(device_outside_read(ioreg + "  | | |       \"UsbExclusiveOwner\" = \"pid 7, probe-rs\"\n" + second, stlinks, {})), "at 0x02144000 probe-rs 7|at 0x02200000 openocd 61125|");
     check("no answer", outside(device_outside_read("", two, {})), "");
+    // An ST-LINK/V2 on a Mac has no serial port, and its place is no path of Linux's: ioreg is asked all the same.
+    check("a probe with no port, on a Mac", device_outside_script({stlinks[0]}).find("ioreg -p IOUSB") != std::string::npos ? "asked" : "not asked", "asked");
     check("nothing to ask of", device_outside_script({here.usb[0]}), "");
 
     std::printf("%d failed\n", failed);

@@ -6254,16 +6254,17 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        auto ask = [this, request, args] {
                            s_->dap->request(request, args, [this, request](const Dap::Message& r) {
                                if (!r.success) {
-                                   s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
+                                   s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message.substr(0, r.message.find(kServerSaid)));
                                    if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
                                        s_->error += ptrace_hint(s_->remote);
                                    if (s_->board) {
-                                       const std::string said = s_->dap->errors();
+                                       // (What the gdb server printed: on blit's own pipe, or, of one
+                                       // gdb started itself, in gdb's message after kServerSaid.)
+                                       const std::string said = s_->dap->errors() + "\n" + r.message;
                                        s_->error += server_said(said);
                                        // (The probe could not reach the core: firmware that sleeps,
                                        // takes the debug pins or faults at once is reached under reset.)
-                                       FlashFault fault = flash_fault(said);
-                                       if (fault == FlashFault::kNone) fault = flash_fault(r.message);
+                                       const FlashFault fault = flash_fault(said);
                                        if (fault == FlashFault::kResetWire || fault == FlashFault::kBusy) s_->error += ". " + std::string(flash_fault_words(fault));
                                        if (fault == FlashFault::kConnect)
                                            s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";

@@ -352,12 +352,14 @@ std::string device_outside_script(const std::vector<UsbDevice>& devices) {
     // "blit-usb LOCATION NODE" for each device Linux has a node of; then all
     // of them asked of lsof, else /proc/PID/fd listed whole.
     std::string ports, places;
+    bool mac = false;  // (a location as macOS writes it, "0x02144000")
     for (const UsbDevice& d : devices) {
         if (d.cls == 9) continue;
         for (const UsbPort& p : d.ports) ports += " " + sh_word(p.path);
         if (!d.location.empty() && d.location[0] >= '1' && d.location[0] <= '9') places += " " + sh_word(d.location);
+        mac |= d.location.starts_with("0x");
     }
-    if (ports.empty() && places.empty()) return {};
+    if (ports.empty() && places.empty() && !mac) return {};  // (a Mac's ST-LINK/V2 has no port, and ioreg says who has it)
     return "set --; for p in" + ports + "; do r=$(readlink -f \"$p\" 2>/dev/null || echo \"$p\"); echo \"blit-node $p $r\"; set -- \"$@\" \"$r\"; done; "
            "for l in" + places + "; do b=$(cat \"/sys/bus/usb/devices/$l/busnum\" 2>/dev/null) && d=$(cat \"/sys/bus/usb/devices/$l/devnum\" 2>/dev/null) && "
            "n=$(printf '/dev/bus/usb/%03d/%03d' \"$b\" \"$d\") && echo \"blit-usb $l $n\" && set -- \"$@\" \"$n\"; done; "

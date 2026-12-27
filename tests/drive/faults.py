@@ -571,6 +571,22 @@ q.kill()
         end_left(t)
 
 
+def test_why_a_board_was_not_reached(t):
+    # The gdb server's own words, which gdb passes on as output (OpenOCD
+    # 0.12.0's, on an STM32H743 and an ST-LINK V2): the probe another program
+    # has, of which OpenOCD says nothing at all, and a core that sleeps.
+    gdb, fw = arm(t)
+    fw(0, "cortex-m3", "boards/cm.ld")
+    p = t.path("fw")
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F205RB", "probe": { "kind": "stlink", "usb": "0483:3748" }, "debug": { "preset": "openocd", "gdb": "%s" } } } ] }\n' % gdb)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))
+    for sample, words in (("openocd-busy", "Another program has the probe"), ("openocd-asleep", "connecting under reset")):
+        t.write("bin/openocd", "#!/bin/sh\ngrep -v '^#' %s/progress/%s.txt >&2\nexit 1\n" % (t.here, sample))
+        os.chmod(t.path("bin/openocd"), 0o755)
+        got = run(t, "cm.c", "command:Attach to the running board;debugwait:idle;debugdump")
+        t.check(sample + ": said", words in got or got, True)
+
+
 def test_the_core_without_an_svd(t):
     # Milestone 18: a Cortex-M board that names no SVD still has its core's
     # peripherals (NVIC, SCB, SysTick, MPU at the architecture's addresses),

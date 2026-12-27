@@ -61,6 +61,10 @@ std::vector<std::string> qemu_programs(int elf_machine, bool wide);
 // $Q set to them, for `elf` (a word already quoted, or a path in "").
 std::string qemu_programs_sh(const std::string& elf);
 
+// Where, in gdb's word of a gdb server it started and could not connect to,
+// what that server printed begins.
+inline constexpr std::string_view kServerSaid = "\nThe gdb server said:\n";
+
 // What a board's preset starts: `elf` the ELF's path as the debugger's
 // machine has it; `attach`, the running board as it is (no reset, no
 // flash, no run to main); `load`, gdb loads the image itself, for a board

@@ -601,6 +601,12 @@ FlashFault flash_fault(std::string_view out) {
     };
     for (const auto& [words, fault] : kSaid)
         if (out.find(words) != std::string_view::npos) return fault;
+    // OpenOCD 0.12.0 prints nothing of an ST-LINK it may not claim (stlink_usb.c's
+    // "claim interface failed" is a debug line): it ends with no error, and no
+    // word of a probe found. (One not plugged in is an "Error: open failed".)
+    static constexpr std::string_view kSpoke[] = {"Error", "STLINK", "CMSIS-DAP", "J-Link", "Target voltage", "DPIDR", "tap/device found", "Programming Started"};
+    if (out.find("Open On-Chip Debugger") != std::string_view::npos && std::ranges::none_of(kSpoke, [&](std::string_view w) { return out.find(w) != std::string_view::npos; }))
+        return FlashFault::kBusy;
     return FlashFault::kNone;
 }
 

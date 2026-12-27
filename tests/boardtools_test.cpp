@@ -161,7 +161,11 @@ static void faults() {
     check("wires that lose words", of("probe-rs-link"), "link");
     check("read back wrong", of("probe-rs-verify-fail"), "link");
     check("a probe another program has", of("probe-rs-busy"), "busy, nothing written");
+    check("a probe another program has, OpenOCD silent", of("openocd-busy"), "busy, nothing written");
+    check("the same as gdb starts it", flash_fault("Open On-Chip Debugger 0.12.0\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html\ndapdirect_swd\n"
+                                                   "Info : tcl server disabled\nInfo : telnet server disabled\n\n") == FlashFault::kBusy ? "busy" : "not said", "busy");
     check("no probe", of("probe-rs-fail"), "none");
+    check("no probe, OpenOCD", of("openocd-serial-fail"), "none");
     check("a flash that went well", of("openocd"), "none");
 }
 

@@ -72,6 +72,34 @@ constexpr std::string_view kStoppedFirst =
     "s._commands['disconnect'] = first(s._commands['disconnect'])\n"
     "\"\"\")";
 
+// And one that has the DAP's attach say what the gdb server it started
+// printed, when that fails (kServerSaid): gdb runs its `target remote` with
+// what it prints kept back, and drops it with the error, "Remote connection
+// closed" being all that is left of OpenOCD's word of why (gdb 18.1's
+// gdb/dap/startup.py, exec_and_log). Here it goes to a file instead.
+constexpr std::string_view kServerHeard =
+    "python exec(\"\"\"\n"
+    "import gdb, gdb.dap, os, sys, tempfile\n"
+    "l = sys.modules['gdb.dap.launch']\n"
+    "def heard(old):\n"
+    "    def run(cmd):\n"
+    "        if not cmd.startswith('target remote |'): return old(cmd)\n"
+    "        why = None\n"
+    "        with tempfile.TemporaryFile() as f:\n"
+    "            gdb.flush()\n"
+    "            kept = os.dup(1), os.dup(2)\n"
+    "            os.dup2(f.fileno(), 1), os.dup2(f.fileno(), 2)\n"
+    "            try: gdb.execute(cmd, True)\n"
+    "            except gdb.error as e: why = str(e)\n"
+    "            finally:\n"
+    "                gdb.flush(), gdb.flush(gdb.STDERR)\n"
+    "                for n, k in enumerate(kept, 1): os.dup2(k, n), os.close(k)\n"
+    "            f.seek(0)\n"
+    "            if why is not None: raise l.DAPException(why + '\\\\nThe gdb server said:\\\\n' + f.read().decode(errors='replace'))\n"
+    "    return run\n"
+    "l.exec_and_log = heard(l.exec_and_log)\n"
+    "\"\"\")";
+
 // The gdbs for a machine, in the order looked for. ELF's e_machine: 40 Arm,
 // 94 Xtensa, 243 RISC-V. Espressif's Xtensa gdbs are one for each chip
 // (ESP-IDF 6.1's xtensa-esp-elf-gdb 17.1 has xtensa-esp32-elf-gdb,
@@ -560,7 +588,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // Espressif's has it on by default; pyOCD's, J-Link's plug-ins): every
     // request after says "notStopped". So here a thread it is told of is
     // said and nothing more; its going on is told of as ever (_cont).)
-    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + " -iex " + sh_word(kStoppedFirst) + extra + " <&3 3<&- & gp=$!; wait $gp";
+    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + " -iex " + sh_word(kStoppedFirst) + " -iex " + sh_word(kServerHeard) + extra + " <&3 3<&- & gp=$!; wait $gp";
     d.adapter = std::move(sh);
     auto named = [&](std::string line) {  // ($BLIT_SERVER as the programs it is the first of)
         if (const size_t at = line.find("\"$BLIT_SERVER\""); at != std::string::npos) line.replace(at, 14, "{" + servers + "}");
