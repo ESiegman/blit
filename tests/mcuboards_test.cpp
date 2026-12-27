@@ -220,7 +220,7 @@ static std::string written(const std::string& board, const ProbeRow& row) {
 static void test_plugged() {
     const std::vector<ProbeRow> uno = plugged(0x2341, 0x0043, "7", "", true);
     check("an Uno", said(uno), "Arduino Uno R3 (ATmega328P) serial /dev/ttyACM0 {\"tool\": \"avrdude\", \"interface\": \"arduino\"}");
-    check("one whose port is not there: nothing to choose", said(plugged(0x2341, 0x0043, "7", "", false)), "");
+    check("one whose port is not there: a USB device like any other", said(plugged(0x2341, 0x0043, "7", "", false)), "USB device usb");
     has("a Uno R4's DFU boot loader", said(plugged(0x2341, 0x0369, "7", "", false)), "in its boot loader dfu");
     has("a Teensy's boot loader", said(plugged(0x16c0, 0x0478, "1", "", false)), "halfkay");
     has("a micro:bit is a probe", said(plugged(0x0d28, 0x0204, "9904360259", "BBC micro:bit CMSIS-DAP", true)), "nRF52833_xxAA) cmsis-dap");

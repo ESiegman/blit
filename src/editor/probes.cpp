@@ -276,8 +276,8 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
         };
         // (A microcontroller board that says which it is, by its own USB ids
         // or its DAPLink's serial number: named, with its chip, and what
-        // loads it there. One with neither port nor probe is in its DFU
-        // boot loader.)
+        // loads it there. One with neither port nor probe is named only by
+        // its boot loader's ids, for dfu-util.)
         const auto mcu = [&](ProbeRow& as) {
             bool boot = false;
             const McuBoard* b = mcu_board_on_usb(as.usb, d.serial, &boot);
