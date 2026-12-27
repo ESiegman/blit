@@ -132,7 +132,10 @@ jobs:
       - name: Grammars inside the app
         run: |
           res=build/blit.app/Contents/Resources
-          BLIT_GRAMMAR_INSTALL_DIR="$res" build/blit.app/Contents/MacOS/blit --install-grammar all
+          # (GitHub answers 503 for some seconds now and then: those not there yet once more, after a pause.)
+          export BLIT_GRAMMAR_INSTALL_DIR="$res"
+          build/blit.app/Contents/MacOS/blit --install-grammar all || { sleep 60; build/blit.app/Contents/MacOS/blit --install-grammar all; }
+          unset BLIT_GRAMMAR_INSTALL_DIR
           rm -rf "$res/build"
           build/blit.app/Contents/MacOS/blit --grammars | head -3
 
