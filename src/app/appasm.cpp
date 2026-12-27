@@ -767,7 +767,7 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
             std::string why = err.empty() ? out : err;
             if (why.empty()) why = code < 0 ? "The compiler could not be run." : "The compiler failed.";
             if (a.vendor) why = gpu_failed(*a.vendor, code, err, why, host);
-            if (a.vendor && a.arch == "native" && (why.find("native") != std::string::npos || why.find("cannot determine") != std::string::npos))
+            if (a.vendor && a.arch == "native" && gpu_native_unknown(why))
                 why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (" + a.vendor->archs + ")\n" + why;
             return asm_said(*tab, why);
         }

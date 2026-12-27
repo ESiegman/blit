@@ -43,6 +43,19 @@ def bench(blit, home, env, name, seconds):
     raise RuntimeError("--bench %s: exit %d\n%s\n%s" % (name, r.returncode, r.stdout[-1000:], r.stderr[-2000:]))
 
 
+def undrawable(blit, home, env):
+    """What failed, on a display where no Vulkan device can draw: a benchmark
+    says so and ends, and does not wait for somebody to close a dialog."""
+    try:
+        if bench(blit, home, dict(env, BLIT_GPU_NONE="1"), "pace", 1) is None:
+            return []
+    except subprocess.TimeoutExpired:
+        return ["no Vulkan device: the benchmark never ended"]
+    except RuntimeError as e:
+        return ["no Vulkan device: not said: %s" % e]
+    return ["no Vulkan device: it drew all the same"]
+
+
 def on_display(blit, home, env, what, hz, waits, paced, strict, seconds):
     """What failed (None: blit cannot draw there). waits: frames wait for the
     refresh there; paced: a program can have every refresh."""
@@ -104,6 +117,7 @@ def main():
             between = waylandproxy.Proxy(weston, os.path.join(run, "between"), ["wp_commit_timing_manager_v1"])
             env["WAYLAND_DISPLAY"] = "between"
         try:
+            failed += [] if wayland else undrawable(blit, home, env)
             got = on_display(blit, home, env, what, hz, wayland, paced, strict, seconds)
         finally:
             if between:

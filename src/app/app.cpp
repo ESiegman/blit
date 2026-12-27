@@ -1581,7 +1581,10 @@ bool App::dark() const {
 // A dialog with one thing to say.
 void App::tell(SDL_MessageBoxFlags kind, const char* what) {
 #if BLIT_DEV
-    if (!win_) {  // a scripted run draws into a texture: nobody to show a dialog to
+    // (A scripted run, which draws into a texture, and a benchmark, whose
+    // window nobody looks at: nobody to show a dialog to, which would wait
+    // for a click for ever. It did where SDL shows one on X, through zenity.)
+    if (!win_ || opt_.drive || opt_.shot || opt_.bench) {
         std::fprintf(stderr, "blit: %s\n", what);
         return;
     }

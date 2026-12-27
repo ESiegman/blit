@@ -945,8 +945,8 @@ Espressif's for the chip for Xtensa, `riscv32-esp-elf-gdb`,
 `riscv64-unknown-elf-gdb`, `riscv-none-elf-gdb`, `riscv64-elf-gdb` or
 `gdb-multiarch` for RISC-V, and last the plain `gdb` where it is built
 for that architecture too, as Arch Linux's and Fedora's are; one built
-with Python goes before one without, as Arch Linux's `arm-none-eabi-gdb`
-is; read from the ELF's header, else guessed from
+with Python goes before one without, as the Arm GNU Toolchain's
+`arm-none-eabi-gdb` is; read from the ELF's header, else guessed from
 the chip); `port`, the gdb server's (else, for probe-rs, pyOCD, the J-Link
 GDB Server and a Renode or Wokwi session it starts, a free port of the
 session's own on this machine, so that a server a crashed session left,
@@ -1020,8 +1020,8 @@ it): where it is not installed, too old, or built without Python, F5 says
 so with the machine (`arm-none-eabi-gdb is not installed on this Mac (nor
 gdb-multiarch, a gdb built for Arm)`, `arm-none-eabi-gdb on this Mac was built without
 Python, which gdb -i dap needs`: the Arm GNU Toolchain's own
-`arm-none-eabi-gdb` is one, and Arch Linux's; its `arm-none-eabi-gdb-py`,
-Homebrew's `arm-none-eabi-gdb` and Arch Linux's plain `gdb` have Python), and the same for the gdb
+`arm-none-eabi-gdb` is one; its `arm-none-eabi-gdb-py`, or a package
+manager's `arm-none-eabi-gdb`, has Python), and the same for the gdb
 server. When the attach fails, what the server last said as an error
 follows gdb's words. In a project on another machine the gdb, the server
 and the probe are that machine's.

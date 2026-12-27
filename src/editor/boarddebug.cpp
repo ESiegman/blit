@@ -230,8 +230,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         sh += by_machine_sh(sh_word(elf), [&](const ElfMachine* m) { return "G='" + own + gdbs_for(m ? m->number : guess, key) + "'"; });
     }
     // (Of blit's own list the first built with Python, which gdb's DAP is
-    // written in: Arch Linux's arm-none-eabi-gdb has none, and its plain gdb,
-    // built for Arm too, does. With none that has, the first there is, whose
+    // written in: the Arm GNU Toolchain's arm-none-eabi-gdb has none, and a
+    // Linux's plain gdb, built for Arm too, does. With none that has, the first there is, whose
     // failure says so. Espressif's choose a build by the Python they find, below.)
     sh += std::string(b.debug_gdb.empty() && !espressif ? "g=$(BLIT_PY=1; pick $G) || " : "") + "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; " + (espressif ? esp_gdb_python_sh() : std::string()) +
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "

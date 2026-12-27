@@ -22,7 +22,7 @@ static void check(const char* what, const std::string& got, const std::string& w
 struct Played {
     std::string asked;
     bool slang = true, plugin = false, built_in = false, connected = true, there = true, cut = false;
-    std::string error;
+    std::string error, slang_crash;
     EngineSaid run(const std::string& host, const std::string& root, const std::vector<std::string>& argv) {
         asked += host + root + ":";
         for (size_t i = 1; i < argv.size(); ++i) asked += " " + argv[i];
@@ -37,6 +37,7 @@ struct Played {
         if (loads && !plugin) return said.exit.code = 1, said.err = "ERROR: Can't load module", said;
         if (argv.back() == "help read_slang") return said.out = slang ? "read_slang [options]" : "No such command or cell type: read_slang", said;
         if (argv.back() == "help ghdl") return said.out = loads || built_in ? "ghdl [options] unit" : "No such command or cell type: ghdl", said;
+        if (!slang_crash.empty() && argv.back().starts_with("read_slang")) return said.exit.code = 1, said.err = slang_crash + "\n", said;
         if (!error.empty()) return said.exit.code = 1, said.err = "Warning: x\n" + error + "\nmore", said;
         return said.out = R"({ "modules": { "top": { "attributes": { "top": 1 }, "ports": {}, "cells": {}, "netnames": {} } } })", said;
     }
@@ -48,10 +49,9 @@ int main() {
     Yosys yosys([&](const std::string& host, const std::string& root, const std::vector<std::string>& argv, const std::stop_token&) { return there.run(host, root, argv); });
     auto ask = [&](const YosysDesign& d) {
         Netlist nl;
-        bool own = false;
-        std::string why;
+        std::string own, why;
         const bool ok = yosys.netlist(d, "proc", {}, &nl, &own, &why);
-        return ok ? std::to_string(nl.modules.size()) + (own ? " own" : "") : "no: " + why;
+        return ok ? std::to_string(nl.modules.size()) + (own.empty() ? "" : " own: " + own) : "no: " + why;
     };
     const YosysDesign v = yosys_design("/p", {"/p/a.v"}, {}, {}, "Top");
     there.cut = true;
@@ -64,7 +64,7 @@ int main() {
     check("what was run", there.take(), "/p: -q -p read_slang --keep-hierarchy --top Top /p/a.v; hierarchy -check -top Top; proc; write_json -compat-int\n");
 
     const YosysDesign far = yosys_design("ssh://lab/q", {"ssh://lab/q/a.v"}, {"ssh://lab/inc"}, {"N=4"}, "");
-    check("another machine's yosys, with no read_slang", ask(far), "1 own");
+    check("another machine's yosys, with no read_slang", ask(far), "1 own: read_slang is not in the yosys on lab");
     check("asked in its turn, of its own files", there.take(), "lab/q: -p help read_slang\nlab/q: -q -p read_verilog -sv -I/inc -DN=4 /q/a.v; hierarchy -check -auto-top; proc; write_json -compat-int\n");
     there.connected = false;
     check("no connection is not a yosys that is missing", ask(far), "no: cannot connect to lab");
@@ -87,6 +87,19 @@ int main() {
     check("GHDL's own error", ask(vhdl), "no: yosys could not make the netlist: bad.vhd:4:8: no declaration for \"nosuch\"");
     there.error = "a.sv:2:20: error: expected ';'\nERROR: Compilation failed";
     check("slang's", ask(v), "no: yosys could not make the netlist: a.sv:2:20: expected ';'");
+    // (yosys 0.71 nightly's read_slang, of a net named \$1 : Amaranth's Verilog)
+    there.error.clear(), there.take();
+    there.slang_crash = "ERROR: Assert `count_id(id) == 0' failed in kernel/rtlil.cc:2777.";
+    check("read_slang crashes: its own reader, said", ask(v), "1 own: read_slang crashes on it in the yosys here");
+    check("each asked once", there.take(),
+          "/p: -q -p read_slang --keep-hierarchy --top Top /p/a.v; hierarchy -check -top Top; proc; write_json -compat-int\n"
+          "/p: -q -p read_verilog -sv /p/a.v; hierarchy -check -top Top; proc; write_json -compat-int\n");
+    there.error = "a.v:3: ERROR: syntax error, unexpected ';'";
+    check("nor that one", ask(v),
+          "no: yosys could not make the netlist: its read_slang crashed (Assert `count_id(id) == 0' failed in kernel/rtlil.cc:2777.), and its own reader said: a.v:3: syntax error, unexpected ';'");
+    there.slang_crash = "a.sv:2:20: error: expected ';'\nERROR: Compilation failed", there.error.clear(), there.take();
+    check("an error in the design is not a crash", ask(v), "no: yosys could not make the netlist: a.sv:2:20: expected ';'");
+    there.slang_crash.clear();
     there.error = "note: top entity is \"blink\"\n\nraised STORAGE_ERROR : stack overflow or erroneous memory access";
     check("a plugin that crashed", ask(vhdl), "no: yosys could not make the netlist: GHDL's plugin crashed in it (STORAGE_ERROR : stack overflow or erroneous memory access)");
     there.error.clear();
@@ -97,9 +110,8 @@ int main() {
     has.built_in = true, has.slang = false;
     Yosys other([&](const std::string& host, const std::string& root, const std::vector<std::string>& argv, const std::stop_token&) { return has.run(host, root, argv); });
     Netlist nl;
-    bool own = true;
-    std::string why;
-    check("GHDL built in", other.netlist(vhdl, "proc", {}, &nl, &own, &why) ? own ? "own" : "read" : why, "read");
+    std::string own = "x", why;
+    check("GHDL built in", other.netlist(vhdl, "proc", {}, &nl, &own, &why) ? own.empty() ? "read" : own : why, "read");
     check("not loaded", has.take(), "/p: -p help read_slang\n/p: -m ghdl -p help ghdl\n/p: -p help ghdl\n/p: -q -p ghdl --std=08 /p/a.vhd /p/b.vhdl -e top; hierarchy -check -top top; proc; write_json -compat-int\n");
     if (!failed) std::printf("yosys for the design's views: ok\n");
     return failed ? 1 : 0;

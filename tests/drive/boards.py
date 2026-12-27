@@ -731,7 +731,7 @@ def test_what_is_missing(t):
         t.check("a gdb older than 14: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/oldgdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol")
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "%s" } }' % t.path("bin/nopython"))
         t.check("a gdb built without Python: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/nopython on %s was built without Python, which gdb -i dap needs" % t.machine)
-        # Arch Linux's: its arm-none-eabi-gdb has no Python, its plain gdb has, and is built for Arm too.
+        # The Arm GNU Toolchain's arm-none-eabi-gdb has no Python; Arch Linux's plain gdb has, and is built for Arm too.
         board(t, '{ "chip": "mps2-an385", "debug": "qemu" }')
         for d in ("archs", "nonewith"):
             os.makedirs(t.path(d))

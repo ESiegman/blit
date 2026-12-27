@@ -1,5 +1,6 @@
 #include "isa.hpp"
 
+#include "amdtools.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
@@ -209,9 +210,31 @@ void hip_device_command(std::vector<std::string>* argv, const std::string& arch,
     if (!argv->empty()) argv->insert(argv->begin() + 3, "-Rpass-analysis=kernel-resource-usage");
 }
 
-const char* const kRocmPath = "${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}:/opt/rocm/bin:/opt/rocm/llvm/bin";
+bool gpu_native_unknown(std::string_view err) {
+    return err.find("cannot determine") != std::string_view::npos || err.find("'native'") != std::string_view::npos || err.find(": native") != std::string_view::npos;
+}
 
-std::vector<std::string> with_rocm_path(std::vector<std::string> argv) { return with_tools(kRocmPath, std::move(argv)); }
+// (BLIT_ROCM_OPT: a folder in /opt's place, the tests'.)
+const char* const kRocmPath = "${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}:${BLIT_ROCM_OPT:-/opt}/rocm/bin:${BLIT_ROCM_OPT:-/opt}/rocm/llvm/bin";
+
+std::vector<std::string> one_native_gpu(std::vector<std::string> argv) {
+    const std::string native = "--offload-arch=native";
+    if (std::ranges::find(argv, native) == argv.end()) return argv;
+    std::string integrated;
+    for (const std::string_view g : kIntegratedGpus) integrated += (integrated.empty() ? "" : "|") + std::string(g);
+    // (Not two kinds of GPU, or nothing to ask: left to the compiler.)
+    std::vector<std::string> out = {"sh", "-c",
+                                    "g=$( (amdgpu-arch || rocm_agent_enumerator) 2>/dev/null | grep '^gfx' | grep -v '^gfx000$' | awk '!seen[$0]++')\n"
+                                    "if [ \"$(echo \"$g\" | wc -l)\" -gt 1 ]; then\n"
+                                    "  c=; for a in $g; do case \"$a\" in " + integrated + ") ;; *) c=$a; break ;; esac; done\n"
+                                    "  [ -n \"$c\" ] || c=$(echo \"$g\" | head -n 1)\n"
+                                    "  n=$#; while [ $n -gt 0 ]; do w=$1; shift; n=$((n-1)); [ \"$w\" != " + native + " ] || w=--offload-arch=$c; set -- \"$@\" \"$w\"; done\n"
+                                    "fi\nexec \"$@\"", "sh"};
+    for (std::string& w : argv) out.push_back(std::move(w));
+    return out;
+}
+
+std::vector<std::string> with_rocm_path(std::vector<std::string> argv) { return with_tools(kRocmPath, one_native_gpu(std::move(argv))); }
 
 IsaView read_objdump(std::string_view text) {
     IsaView iv;
@@ -488,8 +511,10 @@ std::string isa_from_binary_script() {
     // bundle, compressed or not: the bundler reads both), or with the new
     // offloading driver in .llvm.offloading (llvm-objdump --offloading takes
     // them out). An object file (.o) holds a bundle the bundler reads as it is.
-    // (No architecture chosen: that of the bundle listed first, the GPU's first then.)
-    std::string s = "[ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
+    // (No architecture chosen: the first the program names, or, of a bundle, the
+    // first the bundler lists, which is not always the first in it and is the
+    // one the tab says it shows: llvm 23 lists them in an order of its own.)
+    std::string s = "asked=$a; [ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
                     "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; "
                     "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-isa.XXXXXX\") || exit 3; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
@@ -507,6 +532,7 @@ std::string isa_from_binary_script() {
                     "  command -v clang-offload-bundler > /dev/null || { echo 'blit-gpu-missing: clang-offload-bundler' >&2; exit 127; }; "
                     "  t=$(clang-offload-bundler --list --type=o --input=\"$in\" 2>&1) || { echo \"blit-gpu-why: $t\" >&2; exit 5; }; "
                     "  echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; "
+                    "  [ -n \"$asked\" ] || a=$(echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/\\1/p' | head -n 1); "
                     "  tg=$(echo \"$t\" | grep \"amdgcn.*--$a\\$\" | head -n 1); "
                     "  [ -n \"$tg\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; exit 4; }; "
                     "  co=\"$d/co\"; clang-offload-bundler --unbundle --type=o --targets=\"$tg\" --input=\"$in\" --output=\"$co\" || exit 5; "
