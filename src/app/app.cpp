@@ -643,8 +643,8 @@ bool App::init(std::string* err) {
     if (script_ && script_->jobs) script_->jobs->release();
     if (gpu_->software() && !gpu_->gpu_failed().empty()) notify("The GPU could not be used (" + gpu_->gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
-    apply_present_mode();
     update_refresh();
+    apply_present_mode();
     if (win_) {
         density_ = SDL_GetWindowPixelDensity(win_);
         scale_ = SDL_GetWindowDisplayScale(win_);
@@ -762,23 +762,30 @@ bool App::init(std::string* err) {
 }
 
 // How finished frames reach the screen. Vsync is the safe default. On macOS
-// a window is always composited in step with the display, and measured there
-// "immediate" keeps a steady refresh-rate cadence where the vsync path drops
-// frames, so windows use it and only fullscreen keeps vsync.
+// a window is always composited in step with the display, and what is best
+// there goes by the display's rate (measured on an M5 Pro, a frame's time from
+// beginning to being on the screen, and what a scroll's start leaves out):
+//   60 Hz    "immediate" 46 to 65 ms, a refresh; vsync 29 ms, hardly any
+//   160 Hz   "immediate" 17 ms, a refresh; vsync 30 to 48 ms, for which
+//            three images are too few: every second refresh goes without
+// So a window on a slow display has vsync, its frames begun at the refreshes
+// and not ahead of them (which would queue them up: 48 ms again).
 void App::apply_present_mode() {
     if (!win_) return;
     int mode = Renderer::kVsync;
+    bool window = false;  // (a Mac's, whose display link says when a frame begins)
     if (opt_.present) {
         const std::string_view pm = opt_.present;
         if (pm == "immediate") mode = Renderer::kImmediate;
         if (pm == "mailbox") mode = Renderer::kMailbox;
     } else {
 #if defined(__APPLE__)
-        if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN)) mode = Renderer::kImmediate;
+        window = !(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN);
+        if (window && !FramePacer::slow(pacer_.fastest_ns())) mode = Renderer::kImmediate;
 #endif
     }
     if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(mode = Renderer::kVsync);
-    pacer_.queued(mode == Renderer::kVsync);
+    pacer_.queued(mode == Renderer::kVsync && !window);
 }
 
 // The font the settings ask for, at a given display scale. --font and --size
@@ -2974,7 +2981,9 @@ void App::update_refresh() {
             fastest = static_cast<u64>(1e9 / (mode && mode->refresh_rate > 0 ? static_cast<double>(mode->refresh_rate) : 60.0));
         }
     }
+    const bool slow = FramePacer::slow(pacer_.fastest_ns());
     pacer_.display(fastest, slowest);
+    if (slow != FramePacer::slow(pacer_.fastest_ns())) apply_present_mode();
 }
 
 // Never more frames than the display can show. Normally the window system
@@ -3020,7 +3029,12 @@ void App::motion_note() {
     const Motion was = pacer_.moving(), now = animating_ || (fx_moving_ && !fx_fading_) ? Motion::kMove : fx_moving_ ? Motion::kFade : Motion::kNone;
     pacer_.motion(now);
 #if defined(__APPLE__)
-    if (win_ && now != was) {
+    // (And once at rest, for the link to be there before the first scroll,
+    // whose first frame it would hold up.)
+    const bool make = now == Motion::kNone && frames_ > 1 && !link_made_;
+    if (win_ && (now != was || make)) {
+        link_made_ = true;
+        if (was == Motion::kNone) update_refresh();  // (the display may have been set to another rate)
         const u64 one = pacer_.fastest_ns();
         const double fastest = one ? 1e9 / static_cast<double>(one) : 60;
         const double want = now == Motion::kNone ? 0 : now == Motion::kFade ? fastest / FramePacer::fade_refreshes(one) : fastest;
@@ -3257,6 +3271,9 @@ void App::handle_event(const SDL_Event& e) {
             update_refresh();  // another monitor, maybe another refresh rate
             profiles_check();  // (and maybe other theme and font profiles: appprofiles.cpp)
             dirty_ = true;
+            break;
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:  // (the same one, set to another rate)
+            update_refresh();
             break;
         case SDL_EVENT_DISPLAY_ADDED:
         case SDL_EVENT_DISPLAY_REMOVED:

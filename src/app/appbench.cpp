@@ -565,7 +565,9 @@ struct Bench {
         return open ? 0 : 1;
     }
 
-    // Real window, vsync on: how evenly do frames arrive during a smooth scroll?
+    // Real window: how evenly do frames arrive during smooth scrolls? Each is
+    // of a second, with a rest after it: a scroll's start is as much a part of
+    // it as its middle.
     int pace() {
         if (!a.win_) {
             std::fprintf(stderr, "pace needs a window\n");
@@ -577,36 +579,52 @@ struct Bench {
             SDL_PumpEvents();
             a.frame();
         }
-        Series gap, cpu, wait, p_fill, p_upload, p_pass, p_submit;
-        u64 last = now_ns();
-        const u64 t0 = last;
-        u64 next_notch = t0;
+        a.motion_note();
+        Series gap, cpu, wait, delay, p_fill, p_upload, p_pass, p_submit;
+        const u64 t0 = now_ns();
+        u64 last = t0, moved = 0, at_start = 0;
         a.pacer_.forget();
-        while (static_cast<double>(now_ns() - t0) * 1e-9 < seconds) {
-            SDL_PumpEvents();
-            if (now_ns() >= next_notch) {  // a wheel notch every 60 ms
-                a.pane_->target_y += 3 * ch;
-                a.clamp_scroll();
-                a.animating_ = true;
-                next_notch += 60'000'000;
+        for (int n = 0; static_cast<double>(now_ns() - t0) * 1e-9 < seconds; ++n) {
+            // (The rests differ, for the scrolls to start at any point of a refresh.)
+            const u64 from = now_ns(), stop = from + 1'000'000'000, rest = stop + 700'000'000 + static_cast<u64>(n) * 3'700'000;
+            u64 next_notch = from, before = a.pacer_.dropped();
+            for (int k = 0; now_ns() < rest;) {
+                SDL_PumpEvents();
+                if (now_ns() >= next_notch && now_ns() < stop) {  // a wheel notch every 60 ms
+                    a.pane_->target_y += 3 * ch;
+                    a.clamp_scroll();
+                    a.animating_ = true;
+                    next_notch += 60'000'000;
+                }
+                if (!a.animating_ && !a.fx_moving_) {
+                    SDL_Delay(2);
+                    continue;
+                }
+                const bool scrolls = a.animating_;  // (or all that is left is a fade)
+                // (As a turn of the main loop: the wait, the motion, the frame.)
+                a.choose_images();
+                a.pace();
+                a.gpu_->acquire();
+                a.motion_step();
+                FrameStats st;
+                a.frame(&st);
+                a.motion_note();
+                const u64 done = now_ns();
+                if (scrolls && ++k == 16) at_start += a.pacer_.dropped() - before;  // (heard of some frames later)
+                // (The first few may run ahead of the display.)
+                if (scrolls && k > 6) {
+                    gap.add(static_cast<double>(done - last) * 1e-6);
+                    moved += done - last;
+                    cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
+                    wait.add(static_cast<double>(st.wait_ns) * 1e-6);
+                    delay.add(static_cast<double>(a.pacer_.delay_ns()) * 1e-6);
+                    p_fill.add(static_cast<double>(st.fill_ns) * 1e-3);
+                    p_upload.add(static_cast<double>(st.upload_ns) * 1e-3);
+                    p_pass.add(static_cast<double>(st.pass_ns) * 1e-3);
+                    p_submit.add(static_cast<double>(st.submit_ns) * 1e-3);
+                }
+                last = done;
             }
-            // (As a turn of the main loop: the wait, the motion, the frame.)
-            a.choose_images();
-            a.pace();
-            a.gpu_->acquire();
-            a.motion_step();
-            FrameStats st;
-            a.frame(&st);
-            a.motion_note();
-            const u64 done = now_ns();
-            gap.add(static_cast<double>(done - last) * 1e-6);
-            cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
-            wait.add(static_cast<double>(st.wait_ns) * 1e-6);
-            p_fill.add(static_cast<double>(st.fill_ns) * 1e-3);
-            p_upload.add(static_cast<double>(st.upload_ns) * 1e-3);
-            p_pass.add(static_cast<double>(st.pass_ns) * 1e-3);
-            p_submit.add(static_cast<double>(st.submit_ns) * 1e-3);
-            last = done;
         }
         const std::vector<double> in_order = gap.v;
         const double median = gap.pct(0.5);
@@ -624,10 +642,11 @@ struct Bench {
         // frames known of, and the refreshes that had none.)
         const FramePacer& p = a.pacer_;
         header("pace");
-        std::printf(",\"frames\":%zu,\"seconds\":%.3f,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), static_cast<double>(last - t0) * 1e-9, late, early,
+        std::printf(",\"frames\":%zu,\"seconds\":%.3f,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), static_cast<double>(moved) * 1e-9, late, early,
                     1000.0 / median);
-        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
-                    static_cast<unsigned long long>(p.dropped()));
+        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu,\"dropped_at_start\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
+                    static_cast<unsigned long long>(p.dropped()), static_cast<unsigned long long>(at_start));
+        delay.print("begun_to_shown_ms");
         gap.print("frame_gap_ms");
         wait.print("swapchain_wait_ms");
         cpu.print("frame_cpu_us");

@@ -374,7 +374,7 @@ void blit_mac_display_run(void* window, double hz) {
     @autoreleasepool {
         NSWindow* w = (__bridge NSWindow*)window;
         if (g_refresh != nil) g_refresh->at = 0;
-        if (w == nil || !(hz > 0)) {
+        if (w == nil) {
             g_link.paused = YES;
             return;
         }
@@ -384,6 +384,10 @@ void blit_mac_display_run(void* window, double hz) {
             g_link = [w displayLinkWithTarget:g_refresh selector:@selector(tick:)];
             [g_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
             g_link_window = w;
+        }
+        if (!(hz > 0)) {
+            g_link.paused = YES;
+            return;
         }
         const float rate = (float)hz;
         g_link.preferredFrameRateRange = CAFrameRateRangeMake(rate * 2 / 3, rate, rate);

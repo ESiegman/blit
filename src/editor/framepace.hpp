@@ -32,7 +32,12 @@ public:
     // of its slowest where its rate varies (else 0, or the same).
     void display(u64 fastest_ns, u64 slowest_ns = 0);
     // A refresh the system has told of, and the time from it to the next.
+    // (The first after a rest can be told some milliseconds wrong: what is
+    // known of the refreshes from before says so.)
     void refresh(u64 at_ns, u64 period_ns);
+    // Whether a display's refreshes are so long that each frame waiting for
+    // its own is worth it (App::apply_present_mode).
+    static bool slow(u64 period_ns) { return period_ns >= 1'000'000'000 / 76; }
     // Whether frames wait for their turn on the screen (vsync), so that one
     // begun a little ahead is shown in its own turn, or go up as they come.
     void queued(bool yes) { queued_ = yes; }
@@ -66,6 +71,8 @@ public:
     u64 fastest_ns() const { return period_ns_; }
     double hz() const { return period_ns() ? 1e9 / static_cast<double>(period_ns()) : 0; }
     bool variable() const { return variable_; }
+    // From the last frame shown having begun to it being on the screen.
+    u64 delay_ns() const { return delay_ns_; }
     // Whether any frame's time on the screen has been heard of.
     bool measured() const { return measured_; }
     // Of the frames that followed one another, how many are known to have
@@ -88,6 +95,7 @@ public:
 private:
     struct Drawn {
         u64 frame = 0;
+        u64 at_ns = 0;   // when it began
         u64 gap_ns = 0;  // how long after the one before it is meant to be shown (0: it follows none)
         bool held = false, lost = false;
     };
@@ -99,10 +107,14 @@ private:
     u64 said_ns_ = 0, slowest_ns_ = 0;  // the display's, as the system gave them
     u64 period_ns_ = 0;                 // and as measured
     u64 link_at_ns_ = 0, link_ns_ = 0;  // the last refresh told of, and its length
+    bool told_ = false;                 // any was, of this display
+    u32 odd_ = 0;                       // those in a row that did not follow from the ones before
     bool variable_ = false, queued_ = false, held_ = false, measured_ = false;
     Motion motion_ = Motion::kNone;
 
     u64 begun_ns_ = 0;  // the last frame's turn (0: none yet)
+    u64 began_ns_ = 0;  // and when it was taken
+    u64 delay_ns_ = 0;
     u64 clock_ns_ = 0;  // where the motion has got to (0: it has not begun)
     u64 stepped_ns_ = 0;
 

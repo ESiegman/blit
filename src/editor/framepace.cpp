@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace blit {
 
@@ -12,6 +13,7 @@ namespace {
 constexpr u64 kFirstStepNs = 8'000'000;  // what moves goes this far in its first frame, with no display known
 constexpr u64 kLongestStepNs = 50'000'000;  // after a stall it goes on from where it was, not from where it would be
 constexpr u64 kLinkFreshNs = 100'000'000;  // a refresh told of says when the next ones are for this long
+constexpr u64 kShownFreshNs = 5'000'000'000;  // and one a frame was shown at, for this long
 constexpr u64 kHeldNs = 1'000'000;  // a wait this long is for the display
 constexpr u64 kAhead = 4;  // refreshes
 constexpr double kPull = 0.1;  // how much of its distance to the clock the motion makes up in a frame
@@ -32,6 +34,8 @@ void FramePacer::display(u64 fastest_ns, u64 slowest_ns) {
     slowest_ns_ = slowest_ns;
     variable_ = ratio(slowest_ns, std::max<u64>(fastest_ns, 1)) > 1.05;
     link_ns_ = link_at_ns_ = 0;
+    told_ = false;
+    odd_ = 0;
     begun_ns_ = clock_ns_ = 0;
     gap_count_ = 0;
     last_shown_ns_ = 0;
@@ -39,6 +43,21 @@ void FramePacer::display(u64 fastest_ns, u64 slowest_ns) {
 
 void FramePacer::refresh(u64 at_ns, u64 period_ns) {
     if (!at_ns || !period_ns) return;
+    // The refresh nearest to the one told of, counted from one known of.
+    const auto from = [&](u64 known) {
+        return static_cast<u64>(static_cast<i64>(known) + std::llround(static_cast<double>(since(at_ns, known)) / static_cast<double>(period_ns)) * static_cast<i64>(period_ns));
+    };
+    // (A rate that varies does not keep to them over a rest.)
+    if (last_shown_ns_ && since(at_ns, last_shown_ns_) < static_cast<i64>(variable_ ? kLinkFreshNs : kShownFreshNs)) {
+        at_ns = from(last_shown_ns_);  // (frames are shown at none but the real ones)
+    } else if (link_at_ns_ && link_ns_ == period_ns && since(at_ns, link_at_ns_) < static_cast<i64>(kLinkFreshNs)) {
+        const u64 next = from(link_at_ns_);
+        const bool odd = static_cast<u64>(std::llabs(since(at_ns, next))) > period_ns / 16;
+        odd_ = odd ? odd_ + 1 : 0;
+        if (odd && odd_ < 4) at_ns = next;  // (and after that they are what counts)
+        else odd_ = 0;
+    }
+    told_ = true;
     link_at_ns_ = at_ns;
     link_ns_ = period_ns;
 }
@@ -49,6 +68,7 @@ void FramePacer::motion(Motion m) {
     clock_ns_ = 0;
     follows_ = false;
     link_ns_ = link_at_ns_ = 0;  // (its display link rests too)
+    odd_ = 0;
 }
 
 // The time from one frame to the next, a whole number of refreshes.
@@ -61,15 +81,19 @@ u64 FramePacer::gap_ns() const {
 // The next frame's turn: a gap after the last one's, counted from that turn
 // and not from when it was taken, so that being a little early or late never
 // adds up to a frame too many or too few; moved to just after a refresh
-// where those are known.
+// where those are known. (To the one it follows, not the nearest: moved past
+// the next one, the frame would leave that one without any.)
 u64 FramePacer::next_begin(u64 gap) const {
-    u64 next = begun_ns_ + gap;
-    if (link_ns_ && since(next, link_at_ns_) < static_cast<i64>(kLinkFreshNs)) {
-        const i64 after = static_cast<i64>(link_ns_ / 8);
-        const double off = static_cast<double>(since(next, link_at_ns_) - after) / static_cast<double>(link_ns_);
-        next = static_cast<u64>(static_cast<i64>(link_at_ns_) + after + std::llround(off) * static_cast<i64>(link_ns_));
-    }
-    return next;
+    const u64 next = begun_ns_ + gap;
+    u64 known = 0, one = link_ns_;
+    if (link_ns_ && since(next, link_at_ns_) < static_cast<i64>(kLinkFreshNs)) known = link_at_ns_;
+    // (A scroll's second frame, before any is told of: a frame shown before
+    // the rest says as well when they are.)
+    else if (told_ && !variable_ && last_shown_ns_ && since(next, last_shown_ns_) < static_cast<i64>(kShownFreshNs)) known = last_shown_ns_, one = period_ns_;
+    if (!known) return next;
+    const i64 after = static_cast<i64>(one / 8);
+    const double off = static_cast<double>(since(next, known) - after) / static_cast<double>(one);
+    return static_cast<u64>(static_cast<i64>(known) + after + static_cast<i64>(std::floor(off + 0.25)) * static_cast<i64>(one));
 }
 
 // How long before its turn a frame may begin. Those that wait for a turn on
@@ -81,9 +105,10 @@ u64 FramePacer::ahead(u64 gap) const { return queued_ && gap == period_ns() ? kA
 u64 FramePacer::due(u64 now_ns, bool soon) const {
     if (!period_ns_ || !begun_ns_) return now_ns;
     // (Held back by the window system: once is enough. But it knows nothing
-    // of a fade's fewer frames.)
+    // of a fade's fewer frames, and where the refreshes are told of, following
+    // it would keep a queue of frames that filled up once full for good.)
     const u64 one = period_ns(), gap = soon ? one : gap_ns();
-    if (held_ && gap == one) return now_ns;
+    if (held_ && gap == one && !link_ns_) return now_ns;
     const u64 next = next_begin(gap), early = ahead(gap);
     return next > now_ns + early ? next - early : now_ns;
 }
@@ -94,6 +119,7 @@ void FramePacer::begin(u64 now_ns) {
     // turns go on from now.)
     const bool turn = next && !held_ && now_ns < next + one / 2 && next <= now_ns + ahead(gap) + one / 4;
     begun_ns_ = turn ? next : now_ns;
+    began_ns_ = now_ns;
     follows_ = motion_ != Motion::kNone && clock_ns_;
 }
 
@@ -127,7 +153,7 @@ double FramePacer::advance(u64 now_ns) {
 }
 
 void FramePacer::drawn(u64 frame) {
-    drawn_[frame % drawn_.size()] = {.frame = frame, .gap_ns = follows_ && frame == last_drawn_ + 1 ? gap_ns() : 0, .held = held_, .lost = false};
+    drawn_[frame % drawn_.size()] = {.frame = frame, .at_ns = began_ns_, .gap_ns = follows_ && frame == last_drawn_ + 1 ? gap_ns() : 0, .held = held_, .lost = false};
     if (frame < last_drawn_) last_shown_ = last_shown_ns_ = 0;  // (a device made again counts from nothing)
     last_drawn_ = frame;
 }
@@ -140,6 +166,7 @@ void FramePacer::shown(u64 frame, u64 at_ns) {
         return;
     }
     measured_ = true;
+    delay_ns_ = at_ns > d.at_ns ? at_ns - d.at_ns : 0;
     // The frames since the last one heard of: how long they were meant to take.
     u64 meant = 0;
     i64 lost = 0;
@@ -160,8 +187,9 @@ void FramePacer::shown(u64 frame, u64 at_ns) {
     for (u64 k = 0; k < frames; ++k) late_[judged_++ % kKept] = static_cast<u8>(k + 1 == frames ? std::min<i64>(missed, 255) : 0);
     dropped_ += static_cast<u64>(missed);
     // (Only frames the window system held back tell of the display: the
-    // others' gaps are those they were given here.)
-    if (link_ns_ || !held) return;
+    // others' gaps are those they were given here. And where the system tells
+    // of the refreshes, slow frames are no slower display.)
+    if (told_ || !held) return;
     gaps_[gap_count_++ % gaps_.size()] = took / std::max<u64>(1, static_cast<u64>(std::llround(ratio(meant, one))));
     measure();
 }
