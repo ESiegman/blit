@@ -487,8 +487,9 @@ void EmbFeature::cycles_measure(int which) {
     if (ui.measure_path != path) ui.measure_from = ui.measure_to = -1;
     ui.measure_path = path;
     if (which == 0) {
-        if (!ed.has_selection()) return status_.notify("Select the lines to measure first: from the first to the last", 1);
-        const u64 lo = std::min(ed.cursor(), ed.anchor()), hi = std::max(ed.cursor(), ed.anchor());
+        u64 lo = ed.sel_min(), hi = ed.sel_max();  // (or Visual mode's)
+        if (!(workspace_.config().modal ? input_.vim_selected(&lo, &hi) : ed.has_selection()))
+            return status_.notify("Select the lines to measure first: from the first to the last", 1);
         u64 last = ed.buf.line_of(hi);
         if (last > ed.buf.line_of(lo) && hi == ed.buf.line_start(last)) --last;  // (a selection of whole lines ends at the next one's start)
         ui.measure_from = static_cast<i64>(ed.buf.line_of(lo));

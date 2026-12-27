@@ -779,7 +779,10 @@ void FlashFeature::ready(const std::shared_ptr<FlashPrepared>& p) {
     }
     if (p->wants)  // (the chip is to be read first: whoever has the probe lets go of it)
         return borrow(u.looked_for, [this](const std::string& why) {
-            if (why.empty()) return flashui_->look_again();
+            if (why.empty()) {
+                const auto again = flashui_->look_again;  // (kept: look() puts another in its place while this one runs)
+                return again();
+            }
             over(false, why);
             status_.notify("Not flashed: " + why, 1);
         });

@@ -548,8 +548,10 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
 
 bool hostlogic_box(const std::string& elf, u64* at, bool* big, std::string* why) {
     if (elf.empty()) return *why = "which program the board has is not known: say its \"elf\", or choose its run configuration", false;
+    std::error_code gone;
     const std::shared_ptr<const Elf> e = Elf::read_file(elf, why);
-    if (!e) return *why = elf + ": " + *why, false;
+    if (!e && !fs::exists(elf, gone)) return *why = fs::path(elf).filename().string() + " is not there: build the board's program and flash it", false;
+    if (!e) return *why = why->starts_with(elf) ? *why : elf + ": " + *why, false;
     for (const ElfSymbol& s : e->symbols())
         if (s.name == "blit_board_box") return *at = s.value, *big = !e->little(), true;
     return *why = fs::path(elf).filename().string() + " has no blit_board_box: build blit's files into the board's program", false;
