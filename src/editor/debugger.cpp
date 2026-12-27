@@ -4608,6 +4608,8 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     BoardDebug plan = planned;
     host_.rtt_session(c, elf, attach, &plan);
     debug_live_start(plan.streams);
+    // (Known of the chip with no such connection open too: the next session's would not read it as it runs either.)
+    if (const std::string p = board_preset(c.board); p == "openocd" || p == "esp") u.live_only = live_halted_only(c.board.chip);
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     u.board_gone.clear();
     const std::string root = host_.build_root();
@@ -11212,7 +11214,7 @@ const LiveRegs& Debugger::debug_regs() {
     u.regs.session = u.board && u.dap && u.state != State::kIdle;
     u.regs.running = u.regs.session && u.state == State::kRunning;
     u.regs.how = !u.live_poller ? "" : u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP";
-    u.regs.halted = u.live_poller ? u.live_only : "";
+    u.regs.halted = u.live_only;
     u.regs.why_not = u.live_poller ? "" : !u.live_why.empty() ? u.live_why : "the connection that reads the board while it runs opens with the next session";
     return u.regs;
 }
