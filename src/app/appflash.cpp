@@ -186,7 +186,14 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     // starts the .bin there (an STM32's flash, 0x08000000 on most).
     const bool st_rom = tool == "dfu-util" && board_dfuse(b);
     std::string address = b.flash_address;
-    if (tool == "dfu-util" && !elf.ends_with(".bin") && !elf.ends_with(".dfu")) {
+    if (tool == "teensy_loader_cli" && !elf.ends_with(".hex")) {
+        const std::string hex = stem_of(elf) + ".hex";
+        if (!there(hex)) return *why = "teensy_loader_cli writes a .hex: no " + hex + " beside " + elf + " (the build's objcopy -O ihex makes it)", false;
+        elf = hex;
+    }
+    // (bossac writes a .bin too, at its place in the flash.)
+    if ((tool == "dfu-util" && !elf.ends_with(".bin") && !elf.ends_with(".dfu")) || (tool == "bossac" && !elf.ends_with(".bin"))) {
+        const std::string takes = tool == "bossac" ? "bossac writes a .bin" : "dfu-util writes a .bin";
         const std::string bin = stem_of(elf) + ".bin";
         std::string bytes;
         std::vector<std::pair<u64, std::string_view>> loads;
@@ -200,18 +207,18 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
         const bool local = !is_remote(root);
         const bool stale = local && there(bin) && there(elf) && file_stamp(root + "/" + bin) < file_stamp(root + "/" + elf);
         if (!there(bin) || stale) {
-            if (!local || !loaded) return *why = "dfu-util writes a .bin or a .dfu: no " + bin + " beside " + elf, false;
+            if (!local || !loaded) return *why = takes + (tool == "bossac" ? "" : " or a .dfu") + ": no " + bin + " beside " + elf, false;
             if (highest - lowest > (16u << 20)) {
                 char span[64];
                 std::snprintf(span, sizeof span, "0x%08llx to 0x%08llx", static_cast<unsigned long long>(lowest), static_cast<unsigned long long>(highest));
-                return *why = "dfu-util writes a .bin, and " + elf + "'s loads are too far apart for one (" + span + "): the build's objcopy -O binary makes " + bin, false;
+                return *why = takes + ", and " + elf + "'s loads are too far apart for one (" + span + "): the build's objcopy -O binary makes " + bin, false;
             }
             std::string image(highest - lowest, '\xff');
             for (const auto& [at, data] : loads) image.replace(at - lowest, data.size(), data);
             std::string err;
             if (!fs_write(root + "/" + bin, image, &err)) return *why = "Cannot write " + bin + " from " + elf + ": " + err, false;
         }
-        if (st_rom && address.empty() && loaded) {
+        if ((st_rom || tool == "bossac") && address.empty() && loaded) {
             char a[24];
             std::snprintf(a, sizeof a, "0x%08llx", static_cast<unsigned long long>(lowest));
             address = a;
@@ -221,7 +228,7 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     // (A .bin's address: esptool's are flasher_args.json's; picotool's is
     // the start of flash unless said; dfu-util's a DfuSe device's alone.)
     const bool bin = elf.ends_with(".bin");
-    if (bin && address.empty() && ((tool != "esptool" && tool != "picotool" && tool != "dfu-util") || st_rom))
+    if (bin && address.empty() && ((tool != "esptool" && tool != "picotool" && tool != "dfu-util" && tool != "wchisp" && tool != "avrdude") || st_rom))
         return *why = elf + " is a .bin: the board's flash.address says where it goes", false;
     img->parts.push_back({bin ? address : std::string(), elf});
     if (tool == "west" && !b.west.build.empty()) {  // (sysbuild's other images, flashed with it: MCUboot)
@@ -358,7 +365,7 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     // without a run configuration's board): the one port here that a board
     // of its chip could be on, if there is one; with none or several,
     // esptool looks for itself, and picotool is not reset by a touch.
-    if (!c.action.empty() && c.board.port.empty() && host.empty() && (tool == "esptool" || (tool == "picotool" && c.board.touch)))
+    if (!c.action.empty() && c.board.port.empty() && host.empty() && (tool == "esptool" || (tool == "picotool" && c.board.touch) || tool == "avrdude" || tool == "bossac"))
         if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
     // An RP2040 or RP2350: with no picotool, the .uf2 copied to its boot
     // ROM's volume, when it is in BOOTSEL; the board's "flash": "uf2", so

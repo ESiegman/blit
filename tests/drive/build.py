@@ -1076,6 +1076,33 @@ def test_new_projects(t):
     t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start n:New file >p:New project…')
 
 
+def test_microcontroller_projects(t):
+    # New Project's Arduino, PlatformIO and Zephyr: a board of the table
+    # (mcuboards.hpp) in the file its tool reads it from, found by its name or chip.
+    p, none = t.path("mcus"), t.path("none")
+    os.makedirs(p, exist_ok=True)
+    os.makedirs(none, exist_ok=True)
+
+    def make(kind, name, board):
+        got = t.once("workdir:%s;frame;newproject;project:where=%s;project:kind=%s;project:git=false;project:board=%s;project:name=%s;projectcreate;projectwait;frame;tabsdump" % (none, p, kind, board, name))
+        return got[-1]
+
+    t.check("Arduino: made, its sketch open", make("Arduino", "uno", "Arduino Uno R3"), "uno.ino")
+    t.check("its files", files_in(p + "/uno"), "./.blit/run.json ./.clangd ./README.md ./sketch.yaml ./uno.ino ")
+    t.check("the board", read(p + "/uno/sketch.yaml"), "default_fqbn: arduino:avr:uno\n")
+    t.check("the Build tab has it at once", "Arduino: Build" in run(t, p + "/uno", "buildwait;builddump").replace(">", ""), True)
+    t.check("flashed by its boot loader", run(t, p + "/uno", "buildwait;flashdump"), "uno on the board: tool avrdude | board  | cable  | interface arduino | target  | device  | address  | bitstream ")
+    t.check("PlatformIO: made, main.cpp open", make("PlatformIO", "teensy", "Teensy 4.1"), "main.cpp")
+    t.check("its environment", read(p + "/teensy/platformio.ini"), "[env:teensy41]\nplatform = teensy\nboard = teensy41\nframework = arduino\nmonitor_speed = 115200\n")
+    t.check("Zephyr: made, main.c open", make("Zephyr", "zeph", "Nordic nRF52840 DK"), "main.c")
+    t.check("its files", files_in(p + "/zeph"), "./.clangd ./CMakeLists.txt ./README.md ./prj.conf ./src/main.c ")
+    t.check("Build is for its board", "Zephyr: >Build " in run(t, p + "/zeph", "buildwait;builddump"), True)
+    # The Board row searches by name or chip.
+    form = "newproject;project:where=%s;project:kind=Zephyr;projectwait;" % p + "key:Down;" * 4
+    got = t.once("workdir:%s;frame;%stext:nrf5340;frame;key:Return;frame;projectdump" % (none, form))
+    t.check("a board found by its chip", " board=Nordic nRF5340 DK " in got[-1], True)
+
+
 def test_new_board_projects(t):
     # The boards' kinds and MATLAB's: what each writes, and that blit reads
     # it back as made (the board, its flash tool, the Build tab's tasks).

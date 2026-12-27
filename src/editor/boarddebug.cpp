@@ -9,6 +9,7 @@
 #include "elf.hpp"
 #include "flash.hpp"
 #include "json.hpp"
+#include "mcuboards.hpp"
 #include "missing.hpp"
 #include "strutil.hpp"
 #include "zephyrproj.hpp"
@@ -66,6 +67,8 @@ constexpr ElfMachine kMachines[] = {
     {243, "riscv32-esp-elf-gdb riscv64-unknown-elf-gdb riscv-none-elf-gdb riscv64-elf-gdb gdb-multiarch gdb:riscv:rv32", "qemu-system-riscv32", "qemu-system-riscv64"},
     {183, "aarch64-none-elf-gdb aarch64-elf-gdb aarch64-linux-gnu-gdb gdb-multiarch gdb:aarch64", "qemu-system-aarch64", ""},
     {189, "mb-gdb microblazeel-xilinx-elf-gdb microblaze-xilinx-elf-gdb gdb-multiarch gdb:MicroBlaze", "qemu-system-microblazeel qemu-system-microblaze", ""},
+    {83, "avr-gdb gdb-multiarch gdb:avr", "qemu-system-avr", ""},
+    {105, "msp430-elf-gdb gdb-multiarch gdb:msp430", "qemu-system-msp430", ""},  // (QEMU has none: said to be missing by that name)
     {189 << 8, "mb-gdb microblaze-xilinx-elf-gdb microblazeel-xilinx-elf-gdb gdb-multiarch gdb:MicroBlaze", "qemu-system-microblaze", ""},
 };
 std::string gdbs_for(int machine, std::string_view key) {
@@ -157,10 +160,15 @@ std::string ioreg_device_awk(const std::string& vid, const std::string& pid) {
 std::string board_preset(const Board& b) {
     if (b.debug == "west" && zephyr_runner_for(b, true) == "qemu") return "west-qemu";
     if (!b.debug.empty()) return b.debug;
+    // (An AVR's is simulated, by simavr: none of the servers here speaks an
+    // AVR's debugWIRE or UPDI. An MSP430's is mspdebug, whatever its probe.)
+    if (avr_chip(b.chip)) return simavr_chip(b.chip) ? "simavr" : "";
+    if (msp430_chip(b.chip)) return "mspdebug";
     // (An ST-LINK board whose RTT, semihosting or SWO is on: OpenOCD, which serves
     // them while gdb debugs; probe-rs's gdb server has neither: rtt.hpp.)
     if (b.probe_kind == "stlink" && (b.rtt || b.semihosting || b.swo)) return "openocd";
-    if (b.probe_kind == "stlink" || b.probe_kind == "cmsis-dap") return "probe-rs";
+    if (b.probe_kind == "ti-icdi" || b.probe_kind == "nulink" || b.probe_kind == "kitprog" || (b.probe_kind == "cmsis-dap" && b.flash.empty() && flash_tool_for(b) == "openocd")) return "openocd";
+    if (b.probe_kind == "stlink" || b.probe_kind == "cmsis-dap" || b.probe_kind == "wch-link") return "probe-rs";
     if (b.probe_kind == "jlink") return "jlink";
     if (b.probe_kind == "esp-usb-jtag" || b.probe_kind == "esp-usb-bridge") return "esp";
     if (b.probe_kind == "blackmagic") return "blackmagic";
@@ -190,7 +198,7 @@ std::string board_missing(std::string_view names, std::string_view host) {
     return not_installed(list.substr(0, bar), host) + " (nor " + others + ")";
 }
 
-bool board_simulated(std::string_view preset) { return preset == "qemu" || preset == "renode" || preset == "wokwi" || preset == "west-qemu" || preset == "dump"; }
+bool board_simulated(std::string_view preset) { return preset == "qemu" || preset == "renode" || preset == "wokwi" || preset == "simavr" || preset == "west-qemu" || preset == "dump"; }
 
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams) {
     BoardDebug d;
@@ -198,6 +206,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     const BoardStreams& st = d.streams;
     d.preset = board_preset(b);
     const std::string& p = d.preset;
+    if (p.empty() && avr_chip(b.chip)) return d.why = b.chip + " is not one simavr simulates, and blit has no other debugger for an AVR", d;
     if (p.empty()) return d.why = "The board names no debug preset (board.debug), and its probe says none", d;
     const std::string key = key_of(b.chip);
     const bool sim = board_simulated(p);
@@ -207,7 +216,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                              : p == "probe-rs"                                         ? "1337"   // (probe-rs 0.32.0 cmd/gdb_server/mod.rs line 61)
                              : p == "jlink"                                            ? "2331"   // (SEGGER's UM08001, the GDB Server's -port)
                              : p == "hw_server"                                        ? "3000"   // (an Arm's: 3001 AArch64, 3002 MicroBlaze, 3003 of 64 bits, 3004 RISC-V, 3005 of 64 bits)
-                             : p == "qemu" || p == "west-qemu"                         ? "1234"   // (QEMU's -s)
+                             : p == "qemu" || p == "west-qemu" || p == "simavr"        ? "1234"   // (QEMU's -s, simavr's -g)
+                             : p == "mspdebug"                                         ? "2000"   // (its manual's)
                              : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" || p == "wokwi" || p == "west" ? "3333"
                                                                                        : std::string();
     const std::string here = "127.0.0.1:" + port;
@@ -216,7 +226,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // its header there, by od: an ELF not built yet says nothing, and the
     // chip decides), at 14 or later (which speaks DAP: gdb -i dap).
     std::string sh = amd_function() + std::string(kHelpers);
-    const int guess = xtensa_esp(key) ? 94 : esp_chip(b.chip) ? 243 : 40;
+    const int guess = xtensa_esp(key) ? 94 : esp_chip(b.chip) || key.starts_with("ch32") || key.starts_with("gd32vf") ? 243 : avr_chip(b.chip) ? 83 : msp430_chip(b.chip) ? 105 : 40;
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";
     } else {
@@ -313,7 +323,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // J-Link tries a reset of its own when the core will not halt.)
         const int n = std::atoi(port.c_str());
         server_named("JLinkGDBServerCLExe JLinkGDBServer");
-        server = "\"$BLIT_SERVER\"" + words({"-device", device, "-if", "SWD", "-speed", "4000", "-port", port, "-swoport", std::to_string(n + 1), "-telnetport", std::to_string(n + 2)}) +
+        server = "\"$BLIT_SERVER\"" + words({"-device", device, "-if", key.starts_with("gd32vf") ? "JTAG" : "SWD", "-speed", "4000", "-port", port, "-swoport", std::to_string(n + 1), "-telnetport", std::to_string(n + 2)}) +
                  (b.probe.empty() ? std::string() : words({"-select", "USB=" + b.probe})) + words({"-singlerun", "-nogui"}) + st.server_words;
         target = here;
         reset = "monitor reset";
@@ -397,6 +407,27 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             d.after.emplace_back("monitor start");
         }
         reset.clear();
+    } else if (p == "simavr") {
+        // simavr (simavr/sim/run_avr.c): -m the chip, -f its clock in Hz
+        // (an Arduino's 16 MHz, unless the ELF says, in its .mmcu section),
+        // -g PORT a gdb server, the program halted until gdb goes on. Its
+        // UART is what it prints.
+        if (attach) {
+            target = here;
+        } else {
+            if (!simavr_chip(b.chip)) return d.why = b.chip.empty() ? "simavr needs the board's chip" : "simavr has no " + b.chip, d;
+            server_named("simavr run_avr");
+            server = "\"$BLIT_SERVER\"" + words({"-m", str_lower(b.chip), "-f", b.debug_machine.empty() ? "16000000" : b.debug_machine, "-g", port, elf});
+            target = here;
+        }
+        reset.clear();
+    } else if (p == "mspdebug") {
+        // mspdebug (its manual): the probe's driver, and `gdb PORT`, a gdb
+        // server for one connection; `monitor` runs its own commands.
+        server_named("mspdebug");
+        server = "\"$BLIT_SERVER\"" + words({mspdebug_driver(b, true), "gdb " + port});
+        target = here;
+        reset = "monitor reset";
     } else if (p == "wokwi") {
         // wokwi-cli ("CLI usage": --gdb-server-port listens for GDB and
         // starts the simulation paused; --timeout 0, no end; --elf the
@@ -544,9 +575,10 @@ bool board_wants_probe(const Board& b) {
     if (board_simulated(board_preset(b))) return false;
     // (These find the board by themselves, or by its port.)
     const std::string tool = flash_tool_for(b);
-    for (const std::string_view own : {"esptool", "picotool", "uf2", "dfu-util"})
+    for (const std::string_view own : {"esptool", "picotool", "uf2", "dfu-util", "bossac", "teensy_loader_cli", "wchisp"})
         if (tool == own) return false;
     if (const FlashTool* t = flash_tool(tool); t && t->kind == "program") return false;  // (an FPGA's cable)
+    if (tool == "avrdude" && !b.flash_interface.empty()) return false;  // (its boot loader, on its port)
     return !b.chip.empty() || tool == "west";
 }
 BoardDebug dump_debug(const Board& b, const std::string& elf, const std::string& server) {

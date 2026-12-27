@@ -52,6 +52,9 @@ std::string flash_tool_for(const Board& b);
 // The programs a flash with that tool may run, in the order looked for
 // (Espressif's OpenOCD first for an ESP32).
 std::vector<std::string> flash_programs(const Board& b, const std::string& tool);
+// mspdebug's driver for the board's probe: flash.interface, else its kind's
+// (one that sets breakpoints, to debug).
+std::string mspdebug_driver(const Board& b, bool debugging);
 
 // What is written, as found: files (from the folder) at their addresses
 // ("" for an ELF or a bitstream, which say where they go), and what
@@ -248,7 +251,8 @@ std::string ofl_ftdi_cable(std::string_view usb, bool digilent);
 // The serial ports, among those of the devices listed, that a board with no
 // port of its own could be on, by its chip's family (appfirmware.cpp): an
 // ESP32's are Espressif's USB-Serial/JTAG and the serial bridges its boards
-// carry (CP210x, CH34x); an RP2040's or RP2350's, Raspberry Pi's devices'.
+// carry (CP210x, CH34x); an RP2040's or RP2350's, Raspberry Pi's devices';
+// another's, a board's that blit knows by its USB ids, of that chip.
 // As the probe picker names them; none for another chip.
 std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& devices);
 // An ESP32's port for esptool and espefuse: the one given, else the one

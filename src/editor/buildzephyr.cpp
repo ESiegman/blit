@@ -125,6 +125,11 @@ struct Finder {
         std::string text;
         return fs_read(root + (dir.empty() ? "" : "/" + dir) + "/CMakeLists.txt", &text, 1u << 20) && zephyr_app(text);
     }
+    // The board its CMakeLists.txt names ("": none).
+    std::string board_set(const std::string& dir) const {
+        std::string text;
+        return fs_read(root + (dir.empty() ? "" : "/" + dir) + "/CMakeLists.txt", &text, 1u << 20) ? zephyr_board_set(text) : std::string();
+    }
     // The applications under a workspace's folder, two folders down at most.
     void apps_under(const std::string& dir, int depth, std::vector<std::string>& out) const {
         constexpr size_t kMost = 32;
@@ -283,6 +288,10 @@ bool find_zephyr(const std::string& root, const std::vector<FsEntry>& files, std
     // (west's own configuration names a board: its first build needs no asking.)
     if (const auto board = west.config.find("build.board"); builds.empty() && board != west.config.end() && !board->second.empty() && apps.size() == 1)
         a.add("Build", "west build" + (apps[0].empty() ? std::string() : " " + sh_word(apps[0])), true), first = false;
+    // (So does an application whose CMakeLists.txt sets BOARD.)
+    if (builds.empty() && first && apps.size() == 1)
+        if (const std::string own = f.board_set(apps[0]); !own.empty())
+            a.add("Build", "west build -b " + sh_word(own) + (apps[0].empty() ? std::string() : " " + sh_word(apps[0])), true), first = false;
     for (const std::string& app : apps) {
         const std::string in = app.empty() ? std::string() : app + "/";
         // (A folder for each board under build, unless build is one itself.)

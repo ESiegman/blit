@@ -4401,7 +4401,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     // board, which gdb would then reach. Its RTT and semihosting ports
     // follow it: rtt.cpp.)
     if (const std::string preset = board_preset(c->board);
-        c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || preset == "west" || ((preset == "renode" || preset == "wokwi") && !attach)))
+        c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || preset == "west" || preset == "mspdebug" || ((preset == "renode" || preset == "wokwi" || preset == "simavr") && !attach)))
         if (const u16 p = free_ports(preset == "jlink" ? 3 : preset == "pyocd" ? 2 : 1)) c->board.debug_port = std::to_string(p);
     const Board& b = c->board;
     *elf = c->elf(root);

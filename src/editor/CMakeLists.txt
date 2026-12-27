@@ -633,7 +633,7 @@ target_sources(blit PRIVATE
   profwrite.cpp
   proton.cpp
   project.cpp
-  fpgaboards.cpp fpgaboarddata.cpp
+  fpgaboards.cpp fpgaboarddata.cpp mcuboards.cpp mcuboarddata.cpp
   projenv.cpp
   provlog.cpp
   pyasync.cpp

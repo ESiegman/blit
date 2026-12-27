@@ -765,6 +765,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matlivehelper.cpp`: blit_live.m: what a copy of a file with its calls put in (matlive.hpp) says what its lines set to, and what runs that copy, in a MATLAB or an Octave of its o...
 - `matliverun.cpp, matliverun.hpp`: The MATLAB or Octave that live values are worked out in
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
+- `mcuboarddata.cpp`: The boards (mcuboards.hpp), a block of lines each.
+- `mcuboards.cpp, mcuboards.hpp`: The microcontroller boards blit knows, as data (mcuboarddata.cpp, a block of lines for each board)
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `mdcontents.cpp, mdcontents.hpp`: A Markdown text's headings with the names links have for them, and its table of contents
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)

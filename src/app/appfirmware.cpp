@@ -23,6 +23,7 @@
 #include "remote.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "usb.hpp"
 
@@ -40,7 +41,7 @@ std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& 
     const bool esp = esp_chip(b.chip), rp = rp_chip(b.chip);
     for (ProbeRow& r : probe_rows(devices)) {
         if (r.port.empty()) continue;
-        const bool fits = esp ? r.kind == "esp-usb-jtag" || r.kind == "esp-usb-bridge" || r.kind == "cp210x" || r.kind == "ch340" : rp && r.usb.starts_with("2e8a:");
+        const bool fits = esp ? r.kind == "esp-usb-jtag" || r.kind == "esp-usb-bridge" || r.kind == "cp210x" || r.kind == "ch340" : rp ? r.usb.starts_with("2e8a:") : !b.chip.empty() && str_lower(r.chip) == str_lower(b.chip);
         if (fits) out.push_back(std::move(r));
     }
     return out;

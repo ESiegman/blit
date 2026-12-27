@@ -240,7 +240,7 @@ src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read
 src/editor/cmdbench*.*,      src/app/appcmdbench.cpp  commands benchmarked: timed in turn (blit --bench-commands), outliers and noise, the order, against earlier commits
 src/editor/build.*          what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/app/appbuild.cpp        the Build tab, the Run button, the output terminal; the folder looked at on a thread
-src/editor/project.*        new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
+src/editor/project.*        new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, Arduino, PlatformIO, Zephyr, MATLAB), their fields, the files and commands they make
 src/editor/libraries.*      where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
 src/core/fsio.*             files and small commands, here or on another machine
 src/editor/markdown.*       Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)

@@ -12,6 +12,7 @@
 #include "cpptests.hpp"
 #include "shell.hpp"
 #include "hls.hpp"
+#include "mcuboards.hpp"
 #include "strutil.hpp"
 #include "amdtools.hpp"
 #include "vcpkgstate.hpp"
@@ -962,6 +963,15 @@ std::vector<std::string> board_names(bool (*has)(const FpgaBoard&) = nullptr) {
     std::vector<std::string> out;
     for (const FpgaBoard& b : fpga_boards())
         if (b.mhz && (!has || has(b))) out.push_back(b.name);
+    return out;
+}
+
+// The microcontroller boards one of the kinds can build for: those with
+// its name for them.
+std::vector<std::string> mcu_names(std::string McuBoard::* named) {
+    std::vector<std::string> out;
+    for (const McuBoard& b : mcu_boards())
+        if (!(b.*named).empty()) out.push_back(b.name);
     return out;
 }
 
@@ -2091,6 +2101,132 @@ void app_main(void) {
     return p;
 }
 
+// The board chosen, else the first the kind can build for.
+const McuBoard& mcu_chosen(const Get& v, std::string McuBoard::* named) {
+    if (const McuBoard* b = mcu_board_named(v["board"]); b && !(b->*named).empty()) return *b;
+    return *std::ranges::find_if(mcu_boards(), [&](const McuBoard& b) { return !(b.*named).empty(); });
+}
+
+// A blink that says hello, for any Arduino core. (A board's own LED pin
+// where its core names none.)
+std::string arduino_sketch(const std::string& name, const McuBoard& b, bool sketch) {
+    return filled(R"~(// @NAME@: blinks the @BOARD@'s LED and says hello on the serial port once a second.
+@INCLUDE@const int kLed = @LED@;
+
+void setup() {
+    pinMode(kLed, OUTPUT);
+    Serial.begin(@BAUD@);
+}
+
+void loop() {
+    static unsigned long count = 0;
+    digitalWrite(kLed, HIGH);
+    delay(500);
+    digitalWrite(kLed, LOW);
+    delay(500);
+    Serial.print("Hello from @NAME@ ");
+    Serial.println(count++);
+}
+)~",
+                  {{"NAME", name}, {"BOARD", b.name}, {"INCLUDE", sketch ? "" : "#include <Arduino.h>\n\n"}, {"LED", b.led.empty() ? "LED_BUILTIN" : b.led}, {"BAUD", msp430_chip(b.chip) ? "9600" : "115200"}});
+}
+
+// The run configuration that flashes and debugs what the SDK builds, by the
+// board's own boot loader or the probe chosen. (An ESP32's and an RP2040's
+// tasks do that by themselves.)
+void mcu_run(ProjectPlan& p, const std::string& name, const McuBoard& b, const std::string& elf, const std::string& build) {
+    if (b.chip.starts_with("esp32") || b.chip.starts_with("RP2")) return;
+    p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
+  { "name": "@NAME@ on the board", "program": "@ELF@", "build": "@BUILD@",
+    "board": {
+      "chip": "@CHIP@",
+      "elf": "@ELF@"@FLASH@ } }
+] }
+)",
+                                                {{"NAME", name}, {"ELF", elf}, {"BUILD", build}, {"CHIP", b.chip}, {"FLASH", b.load.empty() ? "" : ",\n      \"flash\": " + b.load}})});
+}
+
+ProjectPlan arduino_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"];
+    const McuBoard& b = mcu_chosen(v, &McuBoard::arduino);
+    // (arduino-cli takes only a sketch named as its folder is.)
+    p.files.push_back({name + ".ino", arduino_sketch(name, b, true)});
+    p.open = name + ".ino";
+    p.files.push_back({"sketch.yaml", "default_fqbn: " + b.arduino + "\n"});
+    mcu_run(p, name, b, "build/" + name + ".ino.elf", "Arduino: Build");
+    around_sources(p, v, "build", "build/\n.cache/\n");
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nAn Arduino sketch for the " + b.name + " (" + b.chip + ").\n\n```sh\narduino-cli compile --build-path build .\narduino-cli upload --input-dir build -p PORT .\n```\n"});
+    return p;
+}
+
+ProjectPlan platformio_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"];
+    const McuBoard& b = mcu_chosen(v, &McuBoard::pio);
+    p.files.push_back({"platformio.ini", "[env:" + b.pio + "]\nplatform = " + b.platform + "\nboard = " + b.pio + "\nframework = arduino\nmonitor_speed = " + (msp430_chip(b.chip) ? "9600" : "115200") + "\n"});
+    p.files.push_back({"src/main.cpp", arduino_sketch(name, b, false)});
+    p.open = "src/main.cpp";
+    mcu_run(p, name, b, ".pio/build/" + b.pio + "/firmware.elf", "PlatformIO: Build");
+    around_sources(p, v, ".", ".pio/\ncompile_commands.json\n.cache/\n");
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nPlatformIO with the Arduino framework, for the " + b.name + " (" + b.chip + ").\n\n```sh\npio run\npio run -t upload\npio device monitor\n```\n"});
+    return p;
+}
+
+ProjectPlan zephyr_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], id = project_ident(name);
+    const McuBoard& b = mcu_chosen(v, &McuBoard::zephyr);
+    p.files.push_back({"CMakeLists.txt", filled(R"(cmake_minimum_required(VERSION 3.20.0)
+# The board it is built for, unless west build -b names another.
+if(NOT DEFINED BOARD)
+  set(BOARD @BOARD@)
+endif()
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(@ID@ C)
+
+target_sources(app PRIVATE src/main.c)
+)",
+                                                {{"BOARD", b.zephyr}, {"ID", id}})});
+    p.files.push_back({"prj.conf", "CONFIG_GPIO=y\nCONFIG_PRINTK=y\n"});
+    p.files.push_back({"src/main.c", filled(R"~(// @NAME@: says hello on the console once a second, and blinks the board's
+// LED where its devicetree names one (the alias led0).
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
+
+#if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay) && DT_NODE_HAS_PROP(DT_ALIAS(led0), gpios)
+static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+#define HAS_LED 1
+#endif
+
+int main(void) {
+#ifdef HAS_LED
+    if (gpio_is_ready_dt(&led)) gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
+#endif
+    for (int i = 0;; ++i) {
+#ifdef HAS_LED
+        gpio_pin_toggle_dt(&led);
+#endif
+        printk("Hello from @NAME@ (%d) on %s\n", i, CONFIG_BOARD);
+        k_msleep(1000);
+    }
+    return 0;
+}
+)~",
+                                            {{"NAME", name}})});
+    p.open = "src/main.c";
+    around_sources(p, v, "build", "build/\n.cache/\n");
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nA Zephyr application for the " + b.name + " (" + b.chip + ").\n\n```sh\nwest build -b " + b.zephyr + "\nwest flash\n```\n"});
+    return p;
+}
+
 ProjectPlan matlab_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -2321,6 +2457,30 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("configure", "Configure once made", true),
                      },
                      freertos_qemu_plan});
+        k.push_back({"Arduino",
+                     "a sketch for a board: AVR, SAMD, nRF52, Teensy, ESP32, ...",
+                     {
+                         choice("board", "Board", mcu_names(&McuBoard::arduino)),
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                     },
+                     arduino_plan});
+        k.push_back({"PlatformIO",
+                     "Arduino's libraries, built by PlatformIO",
+                     {
+                         choice("board", "Board", mcu_names(&McuBoard::pio)),
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                     },
+                     platformio_plan});
+        k.push_back({"Zephyr",
+                     "an RTOS application: Nordic, NXP, TI, Renesas, ST, ...",
+                     {
+                         choice("board", "Board", mcu_names(&McuBoard::zephyr)),
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                     },
+                     zephyr_plan});
         return k;
     }();
     return kinds;
