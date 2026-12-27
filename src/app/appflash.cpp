@@ -40,6 +40,7 @@
 #include "espparts.hpp"
 #include "flash.hpp"
 #include "flashfind.hpp"
+#include "fpgaboards.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -151,8 +152,8 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
         return true;
     }
     if (fpga_tool(tool)) {
-        const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_made(root, {".bit", ".bin"});
-        if (bit.empty()) return *why = "No bitstream to load: the board's bitstream, or a .bit the build made", false;
+        const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_made(root, std::vector<std::string>(kFpgaBitstreams.begin(), kFpgaBitstreams.end()));
+        if (bit.empty()) return *why = "No bitstream to load: the board's bitstream, or one the build made (.bit, .bin, .fs, .sof)", false;
         img->parts.push_back({{}, bit});
         return true;
     }
@@ -335,7 +336,7 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     p.row = c.system + "\t" + c.name;
     p.who = who;
     p.force = force;
-    p.into_flash = fpga_tool(tool) && mode == FlashMode::kFpgaFlash;
+    p.into_flash = fpga_tool(tool) && mode == FlashMode::kFpgaFlash && !c.board.flash_only;  // (else it is how the board is loaded each time)
     p.keep = !(fpga_tool(tool) && mode != FlashMode::kFpgaFlash) && tool != "pgrcmd" && tool != "xsdb";  // (these do what their script says: run every time)
     std::string host, there;
     split_remote(at_root, &host, &there);

@@ -6,6 +6,7 @@
 #include "strutil.hpp"
 #include "engine.hpp"
 #include "flash.hpp"
+#include "fpgaboards.hpp"
 #include "missing.hpp"
 
 namespace blit {
@@ -19,34 +20,12 @@ constexpr std::string_view kJtagCables[] = {"dirtyJtag",       "usb-blaster",   
                                             "usb-blasterII",   "usb-blasterII_1", "xilinxPlatformCableUsb", "xilinxPlatformCableUsb_alt",
                                             "ch347_jtag",      "anlogicCable",    "gwu2x"};
 
-// The boards openFPGALoader names on Digilent's cables, through the
-// chip's first channel as --detect asks (v1.2.0 src/board.hpp lines
-// 113-200: each JTAG_BOARD's name, FPGA part and cable), with the names
-// their makers give them. A board is matched on the start of its part, as
-// --detect names the FPGA (src/part.hpp: "xc7a35" for 0x0362D093); of
-// boards with the same FPGA, the first here is the first row. `product` is
-// the number Digilent sells it under (410-183): the serial number its USB
-// chip has starts with it (210183...), which tells it from the others.
-struct FpgaBoard {
-    std::string_view name, title, part, usb, product;
-};
-constexpr FpgaBoard kBoards[] = {
-    {"basys3", "Basys 3", "xc7a35tcpg236", "0403:6010", "183"},
-    {"arty_a7_35t", "Arty A7-35T", "xc7a35tcsg324", "0403:6010", "319"},
-    {"cmoda7_35t", "Cmod A7-35T", "xc7a35tcpg236", "0403:6010", "328"},
-    {"cmoda7_15t", "Cmod A7-15T", "xc7a15tcpg236", "0403:6010", "328"},
-    {"nexys_a7_50", "Nexys A7-50T", "xc7a50tcsg324", "0403:6010", "292"},
-    {"arty_a7_100t", "Arty A7-100T", "xc7a100tcsg324", "0403:6010", "319"},
-    {"nexys_a7_100", "Nexys A7-100T", "xc7a100tcsg324", "0403:6010", "292"},
-    {"arty_s7_25", "Arty S7-25", "xc7s25csga324", "0403:6010", "352"},
-    {"arty_s7_50", "Arty S7-50", "xc7s50csga324", "0403:6010", "352"},
-    {"cmod_s7", "Cmod S7", "xc7s25csga225", "0403:6010", "376"},
-    {"arty_z7_10", "Arty Z7-10", "xc7z010clg400", "0403:6010", "346"},
-    {"zybo_z7_10", "Zybo Z7-10", "xc7z010clg400", "0403:6010", "351"},
-    {"arty_z7_20", "Arty Z7-20", "xc7z020clg400", "0403:6010", "346"},
-    {"zybo_z7_20", "Zybo Z7-20", "xc7z020clg400", "0403:6010", "351"},
-    {"zedboard", "ZedBoard", "xc7z020clg484", "0403:6014", ""},
-};
+// A board among fpgaboards.hpp's on a cable, with the FPGA --detect finds
+// there (by openFPGALoader's name for it: src/part.hpp); of boards with the
+// same FPGA on the same cable, the table's first is the first row. The
+// serial number the USB chip of a board of Digilent's has starts with the
+// number it is sold under (410-183: 210183...), which tells it from the others.
+bool sold_as(const FpgaBoard& b, const std::string& serial) { return !b.sold.empty() && serial.starts_with("210" + b.sold); }
 
 std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
@@ -118,6 +97,9 @@ namespace {
 
 // The cable openFPGALoader takes for a scanned one ("" none it is asked through).
 std::string ofl_cable_name(const OflCable& c) {
+    // (A board of Digilent's by its number: the Nexys Video's JTAG is on the chip's other channel.)
+    for (const FpgaBoard& b : fpga_boards())
+        if (b.jtag == c.usb && !b.cable.empty() && sold_as(b, c.serial)) return b.cable;
     if (c.usb.starts_with("0403:")) return ofl_ftdi_cable(c.usb, str_lower(c.manufacturer).find("digilent") != std::string::npos || str_lower(c.product).find("digilent") != std::string::npos);
     if (std::ranges::find(kJtagCables, c.probe_type) != std::end(kJtagCables)) return c.probe_type;
     return {};
@@ -152,25 +134,25 @@ std::vector<ProbeRow> ofl_rows(const std::vector<OflCable>& cables, const std::v
         base.usb = c.usb;
         base.port = same ? same->port : std::string();
         base.host = host;
+        if (same && !same->fpga_flash.empty()) continue;  // (it said which board it is)
         bool any = false;
-        const auto its = [&](const FpgaBoard& b, const OflChip& chip) { return b.usb == c.usb && cable.starts_with("digilent") && b.part.starts_with(chip.model); };
-        const auto sold_as = [&](const FpgaBoard& b) { return !b.product.empty() && base.serial.starts_with("210" + std::string(b.product)); };
+        const auto its = [&](const FpgaBoard& b, const OflChip& chip) { return b.jtag == c.usb && !b.ofl.empty() && cable.starts_with("digilent") == b.digilent() && b.chip == chip.model; };
         for (const OflChip& chip : i < chips.size() ? chips[i] : std::vector<OflChip>{}) {
             bool named = false;
-            const bool known = std::ranges::any_of(kBoards, [&](const FpgaBoard& b) { return its(b, chip) && sold_as(b); });
-            for (const FpgaBoard& b : kBoards)
-                if (its(b, chip) && (!known || sold_as(b))) {
+            const bool known = std::ranges::any_of(fpga_boards(), [&](const FpgaBoard& b) { return its(b, chip) && sold_as(b, base.serial); });
+            for (const FpgaBoard& b : fpga_boards())
+                if (its(b, chip) && (!known || sold_as(b, base.serial))) {
                     ProbeRow r = base;
-                    // (The part to its size, without the package: "xc7a35tcpg236" is an xc7a35t, "xc7z010clg400" an xc7z010.)
-                    size_t n = 0;
+                    // (An AMD part to its size, without the package: "xc7a35tcpg236" is an xc7a35t, "xc7z010clg400" an xc7z010.)
+                    size_t n = b.family == FpgaFamily::kXilinx7 ? 0 : b.part.size();
                     auto skip = [&](bool digits) {
                         while (n < b.part.size() && (b.part[n] >= '0' && b.part[n] <= '9') == digits) ++n;
                     };
                     skip(false), skip(true), skip(false), skip(true);
-                    if (n < b.part.size() && b.part[n] == 't') ++n;
-                    r.name = std::string(b.title) + " (" + std::string(b.part.substr(0, n)) + ")";
-                    r.fpga_board = std::string(b.name);
-                    r.part = std::string(b.part);
+                    if (b.family == FpgaFamily::kXilinx7 && n < b.part.size() && b.part[n] == 't') ++n;
+                    r.name = b.name + " (" + b.part.substr(0, n) + ")";
+                    r.fpga_board = b.ofl;
+                    r.part = b.part;
                     out.push_back(std::move(r));
                     named = any = true;
                 }

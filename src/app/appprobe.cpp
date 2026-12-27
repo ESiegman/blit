@@ -28,6 +28,7 @@
 #include "probes.hpp"
 #include "project.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 #include <sys/stat.h>
 
@@ -91,9 +92,10 @@ ProbesFound list_for(const std::string& root, bool fpga) {
 // package said so.
 void rank_by_part(ProbesFound& f, const std::string& part) {
     if (part.empty()) return;
-    // (The part without its speed grade, nor the "i" of an industrial one's
+    // (An AMD part without its speed grade, nor the "i" of an industrial one's
     // temperature: xc7a35ticsg324-1L's board is an xc7a35tcsg324's.)
     auto plain = [](const std::string& p) {
+        if (!p.starts_with("xc")) return str_lower(p);
         std::string t = p.substr(0, p.find('-'));
         if (const size_t i = t.find("ti"); i != std::string::npos && i + 2 < t.size() && std::isalpha(static_cast<unsigned char>(t[i + 2]))) t.erase(i + 1, 1);
         return t;
@@ -113,7 +115,7 @@ void rank_by_part(ProbesFound& f, const std::string& part) {
 Wrote write_board(const std::string& root, std::string config, const ProbeRow& row, std::string program, const std::string& part) {
     const std::string path = root + "/" + kRunConfigs;
     std::string text, why, bitstream;
-    const bool fpga = !row.fpga_board.empty() || !row.fpga_cable.empty() || row.kind == "ftdi";
+    const bool fpga = !row.fpga_flash.empty() || !row.fpga_board.empty() || !row.fpga_cable.empty() || row.kind == "ftdi";
     if (fs_kind(path) == 1) {
         if (!fs_read(path, &text)) return {"Cannot read " + path};
         if (config.empty()) {
@@ -126,11 +128,12 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         config = root.substr(root.find_last_of('/') + 1);
         // (None for this machine: firmware, the newest a build made; an FPGA's board is not given one.)
         if (program.empty() && !fpga) program = built_firmware(root);
-        if (fpga && !program.ends_with(".bit")) program.clear();  // (the build's program: a testbench's, not what the board is given)
+        const auto loads = [](const std::string& p) { return std::ranges::any_of(kFpgaBitstreams, [&](std::string_view e) { return p.ends_with(e); }); };
+        if (fpga && !loads(program)) program.clear();  // (the build's program: a testbench's, not what the board is given)
         // (An FPGA's: its bitstream, the newest a build made, else the one
         // its Tcl script writes, else the project template's.)
         if (fpga && program.empty() && !is_remote(root)) {
-            for (std::string& bit : built_under(root, {".bit"}, 4)) program = std::move(bit);
+            for (std::string& bit : built_under(root, {kFpgaBitstreams.begin(), kFpgaBitstreams.end()}, 4)) program = std::move(bit);
             for (const std::string& tcl : files_under(root, {".tcl"}, 2, 32)) {
                 std::string t;
                 if (!program.empty() || !fs_read(tcl, &t, 1u << 20)) continue;
@@ -144,7 +147,7 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         }
         if (program.starts_with(root + "/")) program = program.substr(root.size() + 1);
         if (program.empty()) program = "build/" + config;
-        bitstream = fpga && program.ends_with(".bit") ? program : std::string();
+        bitstream = fpga && loads(program) ? program : std::string();
         std::string name, prog;
         json::quote(name, config);
         json::quote(prog, program);

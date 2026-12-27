@@ -77,6 +77,7 @@ struct ProbeRow {
     // it names (-b) or the cable it is on (-c), written into the board's
     // flash object with the tool.
     std::string fpga_board, fpga_cable;
+    std::string fpga_flash;  // or its whole flash object (fpgaboards.hpp's `load`), for a board known by its USB name
     std::string part;  // the part on that board ("xc7a35tcpg236-1"), where the board is known
 };
 

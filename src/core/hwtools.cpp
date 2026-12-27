@@ -20,7 +20,7 @@ constexpr std::string_view kAlways[] = {
     "nrfutil",       "picotool",       "dfu-util",        "avrdude",       "bossac",           "stm32flash",     "teensy_loader_cli",
     "openFPGALoader", "iceprog",       "ecpprog",         "djtgcfg",       "quartus_pgm",      "minipro",        "flashrom",
     "blhost",        "mspdebug",       "edbg",            "pk2cmd",        "ipecmd",           "ipecmd.sh",      "xc3sprog",
-    "fujprog",       "tinyprog",       "lpc21isp",        "wchisp",        "mpremote",         "ampy",           "rshell",
+    "fujprog",       "tinyprog",       "icesprog",       "lpc21isp",        "wchisp",        "mpremote",         "ampy",           "rshell",
     "uf2conv",       "uf2conv.py",     "imxmfgtool",      "uuu",           "sunxi-fel",        "rkdeveloptool",  "mcumgr",
     "smpmgr",        "ecpdap",         "dapper",         "cansend",        "cangen",         "canplayer",
     "uhubctl",       "ykushcmd",       "xsdb",           "hw_server",

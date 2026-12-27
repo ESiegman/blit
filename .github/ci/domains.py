@@ -102,7 +102,7 @@ DOMAINS = {
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
-    "devices": """portrows probes flash boards boarddebug rtt svd boardsvd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
+    "devices": """portrows probes flash boards fpgaboards fpgaboarddata boarddebug rtt svd boardsvd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
         bram memimage memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
         embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",
@@ -216,7 +216,7 @@ LOGIC_USES = {
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
-    "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab embedded fpga", "runs": "build devices fpga terminal",
+    "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab devices embedded fpga", "runs": "build devices fpga terminal",
     "lsp": "data binary notes", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {
