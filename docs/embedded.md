@@ -985,6 +985,10 @@ works as before, by its chip, its probe and its tool.
 | STM32 Nucleo-H743ZI | STM32H743ZITx | Arduino, PlatformIO, Zephyr |
 | STM32F103 Blue Pill | STM32F103C8 | Arduino, PlatformIO |
 
+PlatformIO's compiler for the WCH boards does not start on a Mac (macOS
+refuses the library its assembler loads): build those there with Arduino,
+or with PlatformIO on Linux.
+
 ## Debugging the board
 
 F5 on a run configuration with a board (one whose `debug` names no
