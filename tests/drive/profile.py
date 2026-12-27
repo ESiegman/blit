@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 import drive
 
@@ -185,6 +186,49 @@ def test_reads_its_input(t):
         os.remove(t.path("there/reads.said"))
 
 
+def raw_trace(program):
+    """The raw trace of the xctrace recording this program, once it is there."""
+    def ask(*argv):
+        return subprocess.run(argv, capture_output=True, text=True).stdout
+
+    for _ in range(300):
+        for pid in ask("/usr/bin/pgrep", "-x", "xctrace").split():
+            if program not in ask("ps", "-ww", "-o", "command=", "-p", pid):
+                continue
+            for hub in ask("/usr/bin/pgrep", "-x", "-P", pid, "DTServiceHub").split():
+                for l in ask("/usr/sbin/lsof", "-a", "-p", hub, "-Fn").splitlines():
+                    if l.endswith(".ktrace"):
+                        return l[1:]
+        time.sleep(0.1)
+    return ""
+
+
+def test_no_raw_trace_left(t):
+    # The raw trace xctrace writes to the user's temporary folder, found by
+    # what xctrace's DTServiceHub has open, is gone soon after a recording is
+    # stopped, and after blit quits during one.
+    setup(t, "spin")
+    if not t.mac:
+        t.skip("perf leaves none")
+
+    def gone(f):
+        for _ in range(150):
+            if not os.path.exists(f):
+                return True
+            time.sleep(0.1)
+        return False
+
+    for how in ("stopped", "blit quit"):
+        b = t.blit(size="1600x900")
+        b("prof:program=%s/spin;prof:args=100000;profpanel;profrecord;frame" % t.path("here"))
+        f = raw_trace(t.path("here/spin"))
+        if how == "stopped":
+            got = b("wait:3000;profstop;profwait;frame;profdump")  # (kept: wait:3000, how long it is recorded for)
+            t.check("stopped: what was recorded is read", any("1 profiles; spin" in l for l in got) or got, True)
+        b.close()
+        t.check("%s: its raw trace was there, and is gone" % how, (os.path.basename(f)[:11], gone(f)), ("instruments", True))
+
+
 def test_attached(t):
     # A program already running, attached to: recorded from then until Stop
     # (perf record -p, xctrace record --attach), and left running.
@@ -213,8 +257,12 @@ def test_a_recording_opened(t):
         env = dict(os.environ)
         if subprocess.run(["xcrun", "--find", "xctrace"], capture_output=True).returncode != 0:
             env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
-        subprocess.run(["xcrun", "xctrace", "record", "--template", "Time Profiler", "--no-prompt", "--output", f, "--launch", "--", here + "/spin", "20"],
-                       cwd=here, capture_output=True, env=env)
+        p = subprocess.Popen(["xcrun", "xctrace", "record", "--template", "Time Profiler", "--no-prompt", "--output", f, "--launch", "--", here + "/spin", "100"],
+                             cwd=here, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        raw = raw_trace(here + "/spin")
+        p.wait()
+        if raw:
+            os.remove(raw)  # (this one is the test's to take away, not blit's)
     if not os.path.exists(f):
         t.skip("%s recorded nothing here" % t.prof)
     got = run(t, "profopen:%s;frame;profdump" % f)

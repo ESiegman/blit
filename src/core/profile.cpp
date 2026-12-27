@@ -1402,6 +1402,30 @@ const std::vector<std::string> kXctrace = {
     "if ! xcrun --find xctrace >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then "
     "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; export DEVELOPER_DIR; fi; exec xcrun xctrace \"$@\"",
     "xctrace"};
+// The same to record. DTServiceHub, which xctrace starts, writes the raw
+// trace to the user's temporary folder (Darwin's own, whatever TMPDIR says)
+// and nothing takes it away: hundreds of megabytes for a program of seconds,
+// a hundred gigabytes for one that hung. So a watch, begun before the shell
+// becomes xctrace, notes which file this xctrace's own hub has open, and
+// removes that one when xctrace has ended, however it did. A process of
+// launchd's in a group of its own: what stops or kills the recording, or
+// blit, leaves it to do so. A hub that outlives its xctrace (killed) would
+// write on: two seconds later it is ended.
+const std::vector<std::string> kXctraceRecord = {
+    "/bin/sh", "-c",
+    "(set -m; /bin/sh -c '"
+    "cd /; hub=; file=\n"
+    "held() { file=$(/usr/sbin/lsof -a -p \"$hub\" -Fn 2>/dev/null | sed -n \"s,^n\\(/.*/T/instruments[A-Za-z0-9_]*\\.ktrace\\)\\$,\\1,p\" | head -n 1); }\n"
+    "while kill -0 \"$1\" 2>/dev/null; do\n"
+    "  [ -n \"$hub\" ] || hub=$(/usr/bin/pgrep -x -P \"$1\" DTServiceHub | head -n 1)\n"
+    "  if [ -n \"$file\" ]; then sleep 0.5; else [ -z \"$hub\" ] || held; sleep 0.1; fi\n"
+    "done\n"
+    "[ -n \"$hub\" ] || exit 0\n"
+    "n=0; while [ $n -lt 20 ] && kill -0 \"$hub\" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done\n"
+    "case $(ps -o comm= -p \"$hub\" 2>/dev/null) in *DTServiceHub) kill -STOP \"$hub\"; [ -n \"$file\" ] || held; kill -KILL \"$hub\" ;; esac\n"
+    "[ -z \"$file\" ] || rm -f -- \"$file\"' blit-xctrace-watch $$ </dev/null >/dev/null 2>&1 &)\n" +
+        kXctrace[2],
+    "xctrace"};
 
 // The allocation sampler blit carries (src/alloc, built with it), and
 // where it is written out to be put into a program: blit's cache folder
@@ -2587,7 +2611,7 @@ struct ProfileJob::Impl {
         } else {
             // (The two besides the Time Profiler trace the kernel, as it
             // does: neither needs Developer Mode, as Allocations would.)
-            argv = kXctrace;
+            argv = kXctraceRecord;
             const char* what = req.kind == ProfileRequest::kMemory ? "Virtual Memory Trace" : req.kind == ProfileRequest::kWaiting ? "System Call Trace" : nullptr;
             if (what) argv.insert(argv.end(), {"record", "--instrument", what});
             else argv.insert(argv.end(), {"record", "--template", "Time Profiler"});
