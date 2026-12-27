@@ -143,7 +143,7 @@ def test_read_at_a_stop_only(t):
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
     got = run(t, f, "command:Attach to the running board;debugwait:stopped;break:18;key:F5;debugwait:stopped;" + SHOW, "embwait:regs=OUTPUT_VAL = 0x;embdump:regs",
               "break:18;key:F5;debugwait:answers;wait:400;frame;embdump:regs;toastdump", "key:F6;debugwait:stopped",
-              "key:cmd+f;text:++turns;key:Return;key:Escape;key:End;key:Left;key:Left;command:Probe this (its value beside the code while the board runs)", "key:F5;debugwait:answers;frame;livepwait:next stop;livepdump",
+              "key:cmd+f;text:++turns;key:Return;key:Escape;key:End;key:Left;key:Left;command:Probe this (its value beside the code while the board runs)", "key:F5;debugwait:answers;frame;livepwait:read at the next stop;livepdump",
               "key:F6;debugwait:stopped", END).split(" ;; ")
     t.check("an ESP32-S3: said to be read at each stop", got[0],
             "blit: Registers are read at each stop, not live: an ESP32-S3's memory can be read only while its program is stopped: pause it to see the values as they are then")
