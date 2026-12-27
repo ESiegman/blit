@@ -211,6 +211,8 @@ static std::string loaded(const char* board, const std::string& file, FlashMode 
 }
 
 static void test_loads() {
+    for (const FpgaBoard& b : fpga_boards())
+        if (b.mhz && !fpga_flow(b, {true, true, false, false, false, false, false}, false, ".sv").bitstream.ends_with(fpga_bitstream_ext(b.part))) check(b.name + ": what its part is loaded with", std::string(fpga_bitstream_ext(b.part)), fpga_flow(b, {true, true, false, false, false, false, false}, false, ".sv").bitstream);
     check("a Basys 3 into its SRAM", loaded("Basys 3", "top.bit"), "openFPGALoader -b basys3 top.bit");
     check("and its flash", loaded("Basys 3", "top.bit", FlashMode::kFpgaFlash), "openFPGALoader -b basys3 -f --verify top.bit");
     check("an iCEBreaker's flash, however it is asked", loaded("iCEBreaker", "top.bin") + " | " + loaded("iCEBreaker", "top.bin", FlashMode::kSram), "iceprog top.bin | iceprog top.bin");
@@ -266,6 +268,22 @@ static void test_read() {
     check("its own lines, and the other's", mine.part + " " + std::to_string(mine.led.size()) + " " + mine.led[0].io + " " + mine.clk.ball, "xc7a35tcpg236-1 2 18 W5");
 }
 
+// docs/fpga.md: every board a project can be made for is in its table, and
+// its example of a board of one's own reads.
+static void test_docs() {
+    std::ifstream in(BLIT_SOURCE_DIR "/docs/fpga.md");
+    const std::string doc((std::istreambuf_iterator<char>(in)), {});
+    const size_t from = doc.find("## The boards blit knows"), own = doc.find("### A board of your own"), block = doc.find("```\nboard My board\n", own);
+    if (from == std::string::npos || own == std::string::npos || block == std::string::npos) return check("docs/fpga.md's section on the boards", "not found", "there");
+    const std::string table = doc.substr(from, own - from);
+    for (const FpgaBoard& b : fpga_boards())
+        if (b.mhz && b.name != "My Basys" && table.find("| " + b.name + ",") == std::string::npos && table.find(" " + b.name + ", ") == std::string::npos && table.find(", " + b.name + " |") == std::string::npos)
+            check("docs/fpga.md names the " + b.name, "no", "yes");
+    std::string why;
+    const std::vector<FpgaBoard> mine = fpga_boards_read(std::string_view(doc).substr(block + 4, doc.find("```", block + 4) - block - 4), &why);
+    check("its example reads", why + std::to_string(mine.size()) + (mine.empty() ? "" : " " + mine[0].name + " " + std::to_string(mine[0].led.size()) + " " + mine[0].uart_rx.ball), "1 My board 3 6");
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string_view(argv[1]) == "write") return write_all(argv[2]);
     test_read();  // (its own board is put in before the names are made)
@@ -274,6 +292,7 @@ int main(int argc, char** argv) {
     test_flows();
     test_loads();
     test_plugged();
+    test_docs();
     if (!failed) std::printf("fpgaboards: all passed\n");
     return failed ? 1 : 0;
 }

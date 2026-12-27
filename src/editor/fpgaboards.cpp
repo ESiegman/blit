@@ -403,6 +403,14 @@ constexpr const char* kNextpnrWrites = " --report build/timing.json --write buil
 
 }  // namespace
 
+std::string_view fpga_bitstream_ext(std::string_view part) {
+    const std::string p = str_lower(part);
+    if (p.starts_with("ice40")) return ".bin";
+    if (p.starts_with("gw")) return ".fs";
+    if (p.starts_with("10m") || p.starts_with("10c") || p.starts_with("5c") || p.starts_with("ep")) return ".sof";
+    return ".bit";
+}
+
 const FpgaKind* fpga_kind(std::string_view ext) {
     static constexpr FpgaKind kKinds[] = {
         {".xdc", "Artix-7/Zynq-7000", "Vivado", ".bit"},      {".pcf", "iCE40", "yosys, nextpnr", ".bin"}, {".lpf", "ECP5", "yosys, nextpnr", ".bit"},

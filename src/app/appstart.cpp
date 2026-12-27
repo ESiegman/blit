@@ -2378,14 +2378,19 @@ std::string App::project_lacks() {
 // Those of them that blit can install (install.hpp) offered, as any missing
 // tool is: a message with Install on it, once for each while the tab is
 // open. What "Install a missing program…" can install of them: "it", "them",
-// or the names of those it knows.
+// or the names of those it knows. (No message while the row chosen is one of
+// many choices, as the FPGA boards are: each one stepped past would offer its tools.)
 std::string App::project_offer() {
     StartUi& s = *start_;
+    bool choosing = false;
+    if (const ProjectKind* k = s.chosen(); k && s.form_sel < s.form.size())
+        if (const StartUi::Row& r = s.form[s.form_sel]; r.what == kFormField) choosing = k->fields[r.field].kind == ProjectField::kChoice && k->fields[r.field].choices.size() > kStepped;
     std::string names;
     size_t known = 0;
     for (const auto& [program, name] : s.lacking) {
         if (!install_known(program)) continue;
         names += (known++ == 0 ? "" : ", ") + name;
+        if (choosing) continue;
         if (!s.offered.insert(program + "\n" + s.lacking_host).second) continue;
         missing_note(program, s.lacking_host);
         wake();  // (the offer is made at the loop's next turn)

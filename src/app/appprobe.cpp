@@ -128,22 +128,23 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         config = root.substr(root.find_last_of('/') + 1);
         // (None for this machine: firmware, the newest a build made; an FPGA's board is not given one.)
         if (program.empty() && !fpga) program = built_firmware(root);
-        const auto loads = [](const std::string& p) { return std::ranges::any_of(kFpgaBitstreams, [&](std::string_view e) { return p.ends_with(e); }); };
+        const std::string made(fpga_bitstream_ext(row.part));  // (what that FPGA is loaded with)
+        const auto loads = [&](const std::string& p) { return p.ends_with(made); };
         if (fpga && !loads(program)) program.clear();  // (the build's program: a testbench's, not what the board is given)
         // (An FPGA's: its bitstream, the newest a build made, else the one
         // its Tcl script writes, else the project template's.)
         if (fpga && program.empty() && !is_remote(root)) {
-            for (std::string& bit : built_under(root, {kFpgaBitstreams.begin(), kFpgaBitstreams.end()}, 4)) program = std::move(bit);
+            for (std::string& bit : built_under(root, {made}, 4)) program = std::move(bit);
             for (const std::string& tcl : files_under(root, {".tcl"}, 2, 32)) {
                 std::string t;
                 if (!program.empty() || !fs_read(tcl, &t, 1u << 20)) continue;
                 if (const size_t at = t.find("write_bitstream"); at != std::string::npos) {
                     const std::string line = t.substr(at, t.find('\n', at) - at);
                     const size_t sp = line.find_last_of(" \t");
-                    if (sp != std::string::npos && line.ends_with(".bit")) program = line.substr(sp + 1);
+                    if (sp != std::string::npos && loads(line)) program = line.substr(sp + 1);
                 }
             }
-            if (program.empty()) program = "build/top.bit";
+            if (program.empty()) program = "build/top" + made;
         }
         if (program.starts_with(root + "/")) program = program.substr(root.size() + 1);
         if (program.empty()) program = "build/" + config;

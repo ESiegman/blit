@@ -663,10 +663,10 @@ them in blit's cache, for any part.
 
 ### The board
 
-Where the project is for a board blit knows (its run
-configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
-`arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
-as the new project's are, or the first of those boards with its part),
+Where the project is for [a board blit knows](#the-boards-blit-knows) (its
+run configuration's openFPGALoader board, `basys3`, `icebreaker`,
+`tangnano9k`...; else a constraint file named for one or with its name in
+the comments at its top, or the first of those boards with its part),
 the board is drawn above the package: a line for each group of its
 elements (the LEDs and switches the leftmost first, as they sit on it;
 the buttons; the 7-segment display's segments and digits; the USB-UART;
@@ -682,6 +682,72 @@ at the end of the constraint file it is set in, else the first one) in
 that file's tab, unsaved: one undo, and in the diff. The line under the
 package says what the ball at the cursor is: its name, function, bank and
 port.
+
+## The boards blit knows
+
+A new project's Board, the Pins tab's board, the Inspector and the pinout
+cards, the Boards view and the loaders all read one table of boards:
+
+| FPGAs | Boards |
+|---|---|
+| AMD Artix-7 | Basys 3, Nexys A7-100T, Nexys A7-50T, Nexys Video, Arty A7-35T, Arty A7-100T, Cmod A7-35T, Cmod A7-15T, Alchitry Au, Alchitry Au+, Mimas A7 |
+| AMD Spartan-7 | Arty S7-50, Arty S7-25, Cmod S7 |
+| AMD Zynq-7000 | Arty Z7-20, Arty Z7-10, Cora Z7-10, Cora Z7-07S, Zybo Z7-20, Zybo Z7-10, ZedBoard, PYNQ-Z2, PYNQ-Z1 |
+| Lattice iCE40 | iCEBreaker, iCEBreaker Bitsy, iCEstick, iCE40-HX8K Breakout, iCE40 UltraPlus Breakout, TinyFPGA BX, Alhambra II, Go Board, Fomu, iCESugar, UPduino 3, pico-ice, Alchitry Cu |
+| Lattice ECP5 | ULX3S-85F, ULX3S-45F, ULX3S-25F, ULX3S-12F, OrangeCrab r0.2 25F, OrangeCrab r0.2 85F, ECP5 Evaluation Board, ECPIX-5 85F, ECPIX-5 45F, Colorlight i5, iCESugar-pro, Icepi Zero |
+| Gowin | Tang Nano 9K, Tang Nano 20K, Tang Nano 4K, Tang Nano 1K, Tang Nano, Tang Primer 20K |
+| Intel | DE10-Lite, DE10-Nano, DE0-Nano, DE0-CV, DE1-SoC, DE2-115, Cyclone V GX Starter Kit, CYC1000, MAX1000 |
+
+A Tang Primer 25K is recognised on its cable, with no project of its own. The
+pins, clocks and parts are from the makers' own constraint files and from
+[litex-boards](https://github.com/litex-hub/litex-boards) and
+[amaranth-boards](https://github.com/amaranth-lang/amaranth-boards); the
+names of the FPGAs on their cables and the loaders' from
+[openFPGALoader](https://github.com/trabucayre/openFPGALoader). ([Which of
+them were tried on the board itself](status.md).)
+
+### A board of your own
+
+`fpga-boards.txt`, beside `init.lua` in the settings folder
+(`~/.config/blit`), adds boards to the table, in the same words. One of a
+name that is there already takes its place. blit reads it as it starts, and
+says which line it cannot read:
+
+```
+board My board
+family ice40
+part iCE40UP5K-SG48
+file my_board
+match myboard
+pnr --up5k --package sg48
+load {"tool": "openfpgaloader", "board": "ice40_generic", "sram": false}
+usb 0403:6014 My board
+clock 12 35
+led ~ 39 40 41
+btn ~ 10
+uart 6 9
+```
+
+| Line | What it says |
+|---|---|
+| `board` | its name; a line `like NAME` after it starts from another board's lines |
+| `family`, `part` | `xilinx7`, `ice40`, `ecp5`, `gowin` or `intel`; the part as its maker writes it |
+| `file`, `match` | its constraint file's name; what other files and comments call it, in lower case, letters and digits alone |
+| `pnr`, `pack` | nextpnr's options for the part, and the packer's |
+| `load` | the run configuration's `flash` object ([Flashing the board](embedded.md#flashing-the-board)) |
+| `note` | what to know before loading it, for the project's README |
+| `clock` | its MHz and its pin (`hfosc`: an iCE40 UltraPlus's own oscillator) |
+| `sw`, `led`, `btn`, `cross` | the switches, LEDs and buttons, bit 0 first (`cross`: centre, up, left, right, down) |
+| `seg`, `dp`, `an` | a display whose digits share their segments: CA to CG, the point, each digit's, the right one first |
+| `hex` | a digit with segments of its own, a line each, the right one first |
+| `uart` | into the FPGA, then out of it |
+| `vga_r`, `vga_g`, `vga_b`, `vga_sync` | bit 0 first; horizontal, then vertical |
+| `pmod` | a Pmod port's name, and its pins 1 to 4 and 7 to 10 |
+| `io` | the voltage of the lines after it (`18`, `25`, `33`) |
+| `usb` | its USB ids, and words of its product string |
+| `jtag` | the ids of a cable that other boards have too, and openFPGALoader's name for the FPGA on it |
+
+A `~` before the pins says they are on, or pressed, at 0; `T8:18` is a pin at 1.8 V.
 
 ## Bitstream and firmware in one flash
 

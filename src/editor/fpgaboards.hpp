@@ -110,7 +110,9 @@ std::string fpga_load_command(const FpgaBoard& b, const std::string& bitstream);
 // The kinds of file a design's pins are constrained in, and those its tools
 // make to load it.
 inline constexpr std::string_view kFpgaConstraints[] = {".xdc", ".pcf", ".lpf", ".cst", ".qsf"};
-inline constexpr std::array<std::string_view, 4> kFpgaBitstreams = {".bit", ".bin", ".fs", ".sof"};
+inline constexpr std::array<std::string_view, 4> kFpgaBitstreams = {".bit", ".fs", ".sof", ".bin"};
+// The one a part is loaded with ("iCE40UP5K-SG48": ".bin"); ".bit" for one it cannot tell.
+std::string_view fpga_bitstream_ext(std::string_view part);
 // The family a constraint file's kind is for ("Artix-7/Zynq-7000"), and its tools.
 struct FpgaKind {
     std::string_view ext, family, tools, bitstream;

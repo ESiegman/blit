@@ -1271,6 +1271,7 @@ if(BLIT_DEV)
   # tools there are (tests/fpgaboards_runs.py).
   add_executable(blit_fpgaboards_test tests/fpgaboards_test.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/project.cpp src/editor/probes.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/build.cpp src/editor/buildsdk.cpp src/editor/buildzephyr.cpp src/editor/pins.cpp src/editor/tclread.cpp)
   target_link_libraries(blit_fpgaboards_test PRIVATE blit_core)
+  target_compile_definitions(blit_fpgaboards_test PRIVATE BLIT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   add_test(NAME fpgaboards COMMAND blit_fpgaboards_test)
   add_test(NAME fpgaboardsruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/fpgaboards_runs.py $<TARGET_FILE:blit_fpgaboards_test>)
   # Pinout cards read, searched and drawn (tests/pinouts_test.cpp).

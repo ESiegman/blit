@@ -538,6 +538,13 @@ def test_inspector_pins(t):
             ["Pin", "led[0]", "package | H5", "board | led[0] \u00b7 user LED", "Pins in this file", "clk", "led[0]", "sw[0]"])
     t.check("the second file: its own, a Basys 3's LED", said("basys3.xdc", 0),
             ["Pin", "blue", "package | U16", "board | led[0] \u00b7 user LED", "Pins in this file", "blue"])
+    # The other makers' files: nextpnr's .pcf, and an .lpf, whose pin and standard are on lines of their own.
+    t.write("xd/icebreaker.pcf", "set_io red 11\nset_io clk 35\n")
+    t.check("an iCEBreaker's LED", said("icebreaker.pcf", 0),
+            ["Pin", "red", "package | 11", "board | led[0] \u00b7 user LED, lit when low", "Pins in this file", "clk", "red"])
+    t.write("xd/ulx3s.lpf", 'LOCATE COMP "a" SITE "B2";\nIOBUF PORT "a" PULLMODE=NONE IO_TYPE=LVCMOS33;\n')
+    t.check("a ULX3S's, from the line of its standard", said("ulx3s.lpf", 1),
+            ["Pin", "a", "package | B2", "standard | LVCMOS33 \u00b7 3.3 V", "board | led[0] \u00b7 user LED", "Pins in this file", "a"])
 
 
 REMARKS = """--- !Passed

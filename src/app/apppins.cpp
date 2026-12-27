@@ -48,6 +48,9 @@ namespace blit {
 
 namespace {
 
+// ("xc7a35t...", an automotive "xa..." or a defence-grade "xq...": the parts Vivado and prjxray-db have.)
+bool amd_part(std::string_view part) { return part.starts_with("xc") || part.starts_with("xa") || part.starts_with("xq"); }
+
 // The part the project builds for: the first Xilinx part name in its
 // Vivado project, its Tcl scripts or its tasks ("xc7a35tcpg236-1").
 std::string part_in(std::string_view text) {
@@ -437,6 +440,7 @@ void PinsFeature::fill(i64 line) {
     }
     if (u.package.empty()) {
         add(u.part.empty()                ? "No part found (a Vivado project, a Tcl script or a task that names one)"
+            : !amd_part(u.part)           ? "(The package is drawn for AMD's parts alone)"
             : u.fetching == u.part        ? "Fetching " + u.part + "'s pins from prjxray-db\xE2\x80\xA6"
                                           : "No package for " + u.part + ": Read the part's pins from Vivado",
             4);
@@ -708,7 +712,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_A) {  // (chosen to assign: to the grid, at its ball or the first)
             panels_.key_taken();
             if (!u.grid_line && u.cells.empty()) {
-                status_.notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
+                status_.notify(amd_part(u.part) || u.part.empty() ? "No package to choose a ball in: Read the part's pins from Vivado" : "No package to choose a ball in: only AMD's parts are drawn", 1);
                 return true;
             }
             u.chosen = r.port.name;
@@ -739,6 +743,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
 // session (Vivado's, started if none is), kept in blit's cache.
 void PinsFeature::from_vivado() {
     if (!pinsui_ || pinsui_->part.empty()) return status_.notify("No part found: show the pins first (a Vivado project, a Tcl script or a task that names the part)", 1);
+    if (!amd_part(pinsui_->part)) return status_.notify(pinsui_->part + " is not a part of AMD's: Vivado has no pins of it", 1);
     if (!hdl_tools_.tcl_vivado()) return;
     const std::string part = pinsui_->part;
     pinsui_->asking = true;
