@@ -177,7 +177,7 @@ std::string feed_kind(std::string_view task_kind, std::string_view name, std::st
     if (named({"test", "tests", "testing", "unittest", "unittests", "selftest", "pytest", "ctest", "gtest", "doctest"}) || in({"ctest", "pytest", "tox", "nox"}) ||
         has({"cargo test", "go test", "npm test", "make test", "ninja test", "meson test", "-m pytest", "-m unittest"}))
         return "test";
-    if (named({"flash", "reflash", "upload"}) || in({"st-flash", "esptool", "esptool.py", "openfpgaloader", "picotool", "dfu-util", "avrdude", "nrfjprog"}) ||
+    if (named({"flash", "reflash", "upload"}) || in({"st-flash", "esptool", "esptool.py", "openfpgaloader", "picotool", "dfu-util", "avrdude", "bossac", "teensy_loader_cli", "wlink", "wchisp", "mspdebug", "nrfjprog"}) ||
         has({"idf.py flash", "-t upload", "--target upload", "probe-rs download", "pyocd flash", "program_flash"}))
         return "flash";
     if (named({"sim", "sims", "simulate", "simulation"}) || in({"iverilog", "vvp", "verilator", "ghdl", "xsim", "vsim"})) return "sim";

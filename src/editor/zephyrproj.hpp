@@ -22,6 +22,9 @@ namespace blit {
 // Whether a CMakeLists.txt is a Zephyr application's: it finds the package
 // Zephyr (cmake/app/boilerplate.cmake's way in, since Zephyr 2.4).
 bool zephyr_app(std::string_view cmakelists);
+// The board target a CMakeLists.txt sets, before it finds Zephyr
+// (set(BOARD nrf52840dk/nrf52840)); "" for none, or one from a variable.
+std::string zephyr_board_set(std::string_view cmakelists);
 
 // .west/config (an ini file), as "section.key": its value.
 std::map<std::string, std::string> west_config(std::string_view text);

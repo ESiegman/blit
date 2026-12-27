@@ -34,6 +34,10 @@ blit.build.add("Flash", {detect = function() return true end, tasks = {
   {name = "iceprog", cmd = "B/iceprog build/top.bin"},
   {name = "ecpprog", cmd = "B/ecpprog build/top.bit"},
   {name = "pgrcmd", cmd = "B/pgrcmd -infile impl/top.xcf"},
+  {name = "avrdude", cmd = "B/avrdude -p ATmega328P -c arduino -P /dev/ttyACM0 -D -U flash:w:fw.hex:i"},
+  {name = "bossac", cmd = "B/bossac -a -p /dev/ttyACM0 -e -w -v -R -o 0x2000 fw.bin"},
+  {name = "teensy", cmd = "B/teensy_loader_cli --mcu=TEENSY41 -w -v fw.hex"},
+  {name = "mspdebug", cmd = "B/mspdebug ezfet 'prog fw.elf' 'verify fw.elf' reset"},
   {name = "make", cmd = "make flash"},
   {name = "plain", cmd = "B/plain"},
   {name = "idf.py", cmd = "B/idf.py flash"},
@@ -316,6 +320,49 @@ def test_dfu_util(t):
 button: ▶ dfu-util · Flashed 40.2 KB in N s | row: done · Flashed 40.2 KB in N s
 problems: 0""",
     )
+
+
+def test_the_boot_loaders_tools(t):
+    # avrdude, bossac, teensy_loader_cli and mspdebug (each written from its source).
+    setup(t)
+    t.check(
+        "avrdude: written, read back, the summary",
+        flash(t, "avrdude", "avrdude", "avrdude", "progresswait:Program 52%;progressdump;" + END),
+        """button: ■ Program 52% | row: Program 52%
+button: ▶ avrdude · Flashed 924 B in N s, verified | row: done · Flashed 924 B in N s, verified
+problems: 0""",
+    )
+    t.check(
+        "bossac: erase, write, verify",
+        flash(t, "bossac", "bossac", "bossac", "progresswait:Program 36%;progressdump;" + END),
+        """button: ■ Program 36% | row: Erase ✓ · Program 36%
+button: ▶ bossac · Flashed 11.1 KB in N s, verified | row: done · Flashed 11.1 KB in N s, verified
+problems: 0""",
+    )
+    t.check(
+        "a Teensy waits for its button",
+        flash(t, "teensy", "teensy_loader_cli", "teensy", "progresswait:Press the button;progressdump;" + END),
+        """button: ■ Press the button | row: Press the button
+button: ▶ teensy · Flashed in N s | row: done · Flashed in N s
+problems: 0""",
+    )
+    t.check(
+        "mspdebug: the bytes it says",
+        flash(t, "mspdebug", "mspdebug", "mspdebug", "progresswait:Program;progressdump;" + END),
+        """button: ■ Program | row: Erase ✓ · Program
+button: ▶ mspdebug · Flashed 1.3 KB in N s | row: done · Flashed 1.3 KB in N s
+problems: 0""",
+    )
+    for program, code, said in (
+        ("avrdude", 1, "unable to open port /dev/ttyACM0 for programmer arduino"),
+        ("bossac", 1, "No device found on /dev/ttyACM0"),
+        ("mspdebug", 255, "No unused FET found."),
+    ):
+        t.check(
+            program + " with no board",
+            flash(t, program, program, program + "-fail", END),
+            "button: ▶ %s · 1 error | row: failed: exited with code %d\nproblems: 1\nE %s:1 %s" % (program, code, program, said),
+        )
 
 
 def test_pyocd(t):

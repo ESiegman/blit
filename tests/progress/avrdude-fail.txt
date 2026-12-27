@@ -1,0 +1,6 @@
+# avrdude 8.1 with no board on the port: WRITTEN FROM ITS SOURCE, not captured
+# (src/main.c line 1503; pmsg_error's "Error: ", libavrdude's message types).
+Error: unable to open port /dev/ttyACM0 for programmer arduino
+
+Avrdude done.  Thank you.
+@exit 1

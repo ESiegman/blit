@@ -1,0 +1,11 @@
+# teensy_loader_cli 2.3 --mcu=TEENSY41 -w -v fw.hex: WRITTEN FROM ITS SOURCE,
+# not captured (no Teensy here): teensy_loader_cli.c lines 105-198 and 1185.
+Teensy Loader, Command Line, Version 2.3
+Read "fw.hex": 18432 bytes, 0.2% usage
+Waiting for Teensy device...
+ (hint: press the reset button)
+@hold a
+Found HalfKay Bootloader
+Read "fw.hex": 18432 bytes, 0.2% usage
+Programming..................
+Booting

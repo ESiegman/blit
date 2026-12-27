@@ -376,10 +376,12 @@ it:
   `"esptool"`, `"openocd"`, `"probe-rs"`, `"jlink"`, `"picotool"`,
   `"uf2"`, `"dfu-util"`, `"pyocd"`, `"stm32cubeprogrammer"`,
   `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"icesprog"`, `"tinyprog"`,
-  `"ecpprog"`, `"quartus"`, `"pgrcmd"`, `"xsdb"` or `"west"`;
+  `"ecpprog"`, `"quartus"`, `"pgrcmd"`, `"xsdb"`, `"west"`, `"avrdude"`,
+  `"bossac"`, `"teensy_loader_cli"`, `"wlink"`, `"wchisp"` or `"mspdebug"`;
   `{ "tool": ... }` too) and `debug` (a preset's
   name; `{ "preset": ... }` too) are yours to write; choosing a probe
-  leaves them as they are.
+  leaves them as they are (a [board blit knows](#the-microcontroller-boards-blit-knows)
+  by its USB fills in the `chip` and `flash` that are not there).
 - `rtt` and `semihosting` (`true`, or an object) open the board's RTT
   channels and its semihosting output as tabs with its debug session:
   see "RTT, semihosting and defmt".
@@ -585,7 +587,11 @@ chip (a Digilent board), probe-rs for an ST-LINK or a CMSIS-DAP, J-Link
 Commander for a J-Link, picotool for an RP2040 or RP2350 (its boot ROM,
 or a Pico SDK program's USB serial; and for a board with no probe, or
 only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
-says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
+says so), dfu-util for an STM32's DFU boot ROM, avrdude for an AVR,
+mspdebug for an MSP430, probe-rs for a WCH-Link, wchisp for a WCH chip in
+its USB boot loader, OpenOCD for a Tiva's ICDI, a Nu-Link, a KitProg and
+NXP's Kinetis (which probe-rs does not know). bossac, teensy_loader_cli,
+wlink, pyOCD,
 STM32CubeProgrammer, iceprog, icesprog, tinyprog, ecpprog, quartus_pgm,
 pgrcmd and xsdb are run where the
 board's `flash` names them. Each is run by its path on the machine the
@@ -610,6 +616,11 @@ from it from then on.
 | iceprog, ecpprog | `iceprog -d s:0x0403:0x6010:SERIAL -S build/top.bin` into SRAM; without `-S` the flash, read back after (ecpprog the same, for an ECP5 or a CrossLink-NX) |
 | pgrcmd (`"flash": "pgrcmd"`) | `pgrcmd -infile impl/top.xcf`: what it does (the device, the bitstream, the cable, SRAM or flash) is the chain file's to say, so it is run every time |
 | xsdb (`"flash": { "tool": "xsdb", "script": "software/hw/program.tcl" }`) | `xsdb software/hw/program.tcl`, AMD's debugger with a script of its commands, as [software from a hardware handoff](fpga.md#software-from-a-hardware-handoff) has one: it does what the script says, so it is run every time |
+| avrdude | `avrdude -p ATmega328P -c arduino -P PORT -D -U flash:w:build/fw.elf:e`: `-c` is the flash object's `interface` (an Arduino's boot loader: `arduino`, `wiring`, `avr109` or `jtag2updi`, the last two with `-r`, a touch at 1200 baud first), else the programmer chosen as the probe (`-c avrispmkII -P usb:SERIAL`); `-b` its `baud`. Read back after |
+| bossac (`"flash": "bossac"`) | `bossac -a -p PORT -e -w -v -R -o OFFSET build/fw.bin` (`-b` too for a SAM3X), the `.bin` beside the ELF at the ELF's own place in the flash, past the boot loader |
+| teensy_loader_cli | `teensy_loader_cli --mcu=TEENSY41 -w -v build/fw.hex`: which Teensy is the flash object's `device`; it waits until you press the board's button |
+| wlink, wchisp | `wlink -d VID:PID:SERIAL flash build/fw.elf` through a WCH-Link; `wchisp flash build/fw.elf` over USB, to a WCH chip started in its boot loader (BOOT0) |
+| mspdebug | `mspdebug tilib 'prog build/fw.elf' 'verify build/fw.elf' reset`: the driver is the flash object's `interface`, else the probe's (`ezfet`, `tilib`, `rf2500`) |
 | west (`"flash": "west"`, and every [Zephyr](#zephyr) build) | `west flash -d build --skip-rebuild -r RUNNER --dev-id SERIAL`: the runner is the board's `west.flash`, else the one that drives the probe; `--serial SERIAL` for openocd, `--esp-device PORT` for esp32. What the runner then prints is its own tool's |
 
 What is written is the board's `elf` (else the configuration's
@@ -874,12 +885,124 @@ it takes. (The gdb that Arduino's core has for a Mac is built for Intel
 processors, and on Apple silicon needs an Intel Python; ESP-IDF's is
 built for both.)
 
+## The microcontroller boards blit knows
+
+95 boards, one table for all of blit: [New project](build-and-test.md#new-projects)'s
+Arduino, PlatformIO and Zephyr kinds, a sketch's **Choose the board**, the
+chip of an Arduino or PlatformIO build, and the probe picker, which names
+a board that has USB ids of its own (or a DAPLink that says its board) and
+writes its chip and what loads it into `.blit/run.json`. Any other board
+works as before, by its chip, its probe and its tool.
+
+| Board | Chip | New project makes for it |
+|---|---|---|
+| Arduino Uno R3 | ATmega328P | Arduino, PlatformIO |
+| Arduino Nano | ATmega328P | Arduino, PlatformIO |
+| Arduino Nano (old bootloader) | ATmega328P | Arduino, PlatformIO |
+| Arduino Mega 2560 | ATmega2560 | Arduino, PlatformIO |
+| Arduino Leonardo | ATmega32U4 | Arduino, PlatformIO |
+| Arduino Micro | ATmega32U4 | Arduino, PlatformIO |
+| Arduino Nano Every | ATmega4809 | Arduino, PlatformIO |
+| Arduino Uno WiFi Rev2 | ATmega4809 | Arduino, PlatformIO |
+| Arduino Uno R4 Minima | R7FA4M1AB | Arduino, PlatformIO, Zephyr |
+| Arduino Uno R4 WiFi | R7FA4M1AB | Arduino, PlatformIO, Zephyr |
+| Arduino Nano R4 | R7FA4M1AB | Arduino, PlatformIO |
+| Arduino Zero | ATSAMD21G18A | Arduino, PlatformIO, Zephyr |
+| Arduino MKR WiFi 1010 | ATSAMD21G18A | Arduino, PlatformIO |
+| Arduino MKR Zero | ATSAMD21G18A | Arduino, PlatformIO, Zephyr |
+| Arduino Nano 33 IoT | ATSAMD21G18A | Arduino, PlatformIO, Zephyr |
+| Arduino Nano 33 BLE | nRF52840_xxAA | Arduino, PlatformIO, Zephyr |
+| Arduino Due | ATSAM3X8E | Arduino, PlatformIO, Zephyr |
+| Arduino Giga R1 WiFi | STM32H747XI | Arduino, PlatformIO, Zephyr |
+| Arduino Nano Matter | EFR32MG24B220F1536IM48 | Arduino |
+| Adafruit Feather M0 | ATSAMD21G18A | Arduino, PlatformIO, Zephyr |
+| Adafruit Feather M0 Express | ATSAMD21G18A | Arduino, PlatformIO |
+| Adafruit Feather M4 Express | ATSAMD51J19A | Arduino, PlatformIO, Zephyr |
+| Adafruit Metro M4 | ATSAMD51J19A | Arduino, PlatformIO |
+| Adafruit ItsyBitsy M4 | ATSAMD51G19A | Arduino, PlatformIO, Zephyr |
+| Adafruit Trinket M0 | ATSAMD21E18A | Arduino, PlatformIO, Zephyr |
+| Adafruit Feather nRF52840 Express | nRF52840_xxAA | Arduino, PlatformIO, Zephyr |
+| Adafruit ItsyBitsy nRF52840 | nRF52840_xxAA | Arduino, PlatformIO, Zephyr |
+| Seeed XIAO SAMD21 | ATSAMD21G18A | Arduino, PlatformIO, Zephyr |
+| Seeed XIAO nRF52840 | nRF52840_xxAA | Arduino, Zephyr |
+| Seeed XIAO nRF52840 Sense | nRF52840_xxAA | Arduino, Zephyr |
+| Seeed XIAO MG24 | EFR32MG24B220F1536IM48 | Arduino, Zephyr |
+| Teensy 4.1 | MIMXRT1062 | Arduino, PlatformIO, Zephyr |
+| Teensy 4.0 | MIMXRT1062 | Arduino, PlatformIO, Zephyr |
+| Teensy 3.6 | MK66FX1M0 | Arduino, PlatformIO |
+| Teensy 3.5 | MK64FX512 | Arduino, PlatformIO |
+| Teensy 3.2 | MK20DX256 | Arduino, PlatformIO |
+| Teensy LC | MKL26Z64 | Arduino, PlatformIO |
+| Nordic nRF52 DK | nRF52832_xxAA | PlatformIO, Zephyr |
+| Nordic nRF52833 DK | nRF52833_xxAA | Zephyr |
+| Nordic nRF52840 DK | nRF52840_xxAA | PlatformIO, Zephyr |
+| Nordic nRF52840 Dongle | nRF52840_xxAA | Zephyr |
+| Nordic nRF5340 DK | nRF5340_xxAA | Zephyr |
+| Nordic nRF54L15 DK | nRF54L15 | Zephyr |
+| Nordic nRF9160 DK | nRF9160_xxAA | Zephyr |
+| Nordic nRF9151 DK | nRF9151_xxAA | Zephyr |
+| BBC micro:bit V2 | nRF52833_xxAA | Zephyr |
+| NXP FRDM-K64F | MK64FN1M0VLL12 | Zephyr |
+| NXP FRDM-KL25Z | MKL25Z128VLK4 | Zephyr |
+| NXP FRDM-MCXN947 | MCXN947 | Zephyr |
+| NXP FRDM-MCXA153 | MCXA153 | Zephyr |
+| NXP LPCXpresso55S69 | LPC55S69JBD100 | Zephyr |
+| NXP MIMXRT1050-EVK | MIMXRT1050_hyperflash | Zephyr |
+| NXP MIMXRT1060-EVK | MIMXRT1060 | Zephyr |
+| TI LP-MSPM0G3507 | MSPM0G3507 | Zephyr |
+| TI CC1352R1 LaunchPad | CC1352R | Zephyr |
+| TI CC26x2R1 LaunchPad | CC2652R | Zephyr |
+| TI LP-EM-CC2340R5 | CC2340R5 | Zephyr |
+| TI Tiva C LaunchPad (TM4C123) | TM4C123GH6PM | PlatformIO |
+| TI Tiva C LaunchPad (TM4C1294) | TM4C1294NCPDT | PlatformIO |
+| TI MSP430G2553 LaunchPad | MSP430G2553 | PlatformIO |
+| TI MSP430F5529 LaunchPad | MSP430F5529 | PlatformIO |
+| TI MSP430FR5969 LaunchPad | MSP430FR5969 | PlatformIO |
+| Renesas EK-RA4M1 | R7FA4M1AB | Zephyr |
+| Renesas EK-RA6M5 | R7FA6M5BH | Zephyr |
+| Renesas EK-RA8M1 | R7FA8M1AH | Zephyr |
+| Renesas FPB-RA4E1 | R7FA4E10D | Zephyr |
+| Silicon Labs xG24 Dev Kit | EFR32MG24B310F1536IM48 | Arduino, Zephyr |
+| Silicon Labs xG24 Explorer Kit | EFR32MG24B210F1536IM48 | Arduino, Zephyr |
+| Silicon Labs Giant Gecko 11 (SLSTK3701A) | EFM32GG11B820F2048GL192 | Zephyr |
+| WCH CH32V003 EVT | CH32V003F4P6 | Arduino, PlatformIO, Zephyr |
+| WCH CH32V203 EVT | CH32V203C8T6 | Arduino, PlatformIO |
+| WCH CH32V307 EVT | CH32V307VCT6 | Arduino, PlatformIO, Zephyr |
+| GigaDevice GD32F407V-START | GD32F407VK | Zephyr |
+| GigaDevice GD32F450I-EVAL | GD32F450IK | Zephyr |
+| GigaDevice GD32VF103V-EVAL | GD32VF103VBT6 | Zephyr |
+| Microchip SAM D21 Xplained Pro | ATSAMD21J18A | Zephyr |
+| Microchip SAM E54 Xplained Pro | ATSAME54P20A | Zephyr |
+| Microchip SAM E70 Xplained | ATSAME70Q21B | Zephyr |
+| Microchip ATmega4809 Curiosity Nano | ATmega4809 | PlatformIO |
+| Microchip AVR128DB48 Curiosity Nano | AVR128DB48 | PlatformIO |
+| Infineon PSoC 6 (CY8CPROTO-062-4343W) | CY8C624ABZI-S2D44 | Zephyr |
+| Infineon XMC4700 Relax Kit | XMC4700-F144x2048 | Zephyr |
+| ESP32 Dev Module | esp32 | Arduino, PlatformIO, Zephyr |
+| ESP32-S3 Dev Module | esp32s3 | Arduino, PlatformIO, Zephyr |
+| ESP32-C3 Dev Module | esp32c3 | Arduino, PlatformIO, Zephyr |
+| ESP32-C6 Dev Module | esp32c6 | Arduino, Zephyr |
+| Raspberry Pi Pico | RP2040 | Arduino, PlatformIO, Zephyr |
+| Raspberry Pi Pico W | RP2040 | Arduino, Zephyr |
+| Raspberry Pi Pico 2 | RP235x | Arduino, Zephyr |
+| STM32 Nucleo-F401RE | STM32F401RETx | Arduino, PlatformIO, Zephyr |
+| STM32 Nucleo-F446RE | STM32F446RETx | Arduino, PlatformIO, Zephyr |
+| STM32 Nucleo-G474RE | STM32G474RETx | Arduino, PlatformIO, Zephyr |
+| STM32 Nucleo-L476RG | STM32L476RGTx | Arduino, PlatformIO, Zephyr |
+| STM32 Nucleo-H743ZI | STM32H743ZITx | Arduino, PlatformIO, Zephyr |
+| STM32F103 Blue Pill | STM32F103C8 | Arduino, PlatformIO |
+
+PlatformIO's compiler for the WCH boards does not start on a Mac (macOS
+refuses the library its assembler loads): build those there with Arduino,
+or with PlatformIO on Linux.
+
 ## Debugging the board
 
 F5 on a run configuration with a board (one whose `debug` names no
 debugger of its own) debugs the board through its **preset**: the board's
 `debug`, else the one its probe's kind says (probe-rs for an ST-LINK or a
-CMSIS-DAP probe, `jlink` for a J-Link, `esp` for Espressif's
+CMSIS-DAP probe or a WCH-Link, `openocd` for a Tiva's ICDI, a Nu-Link, a
+KitProg or a Kinetis, `mspdebug` for an MSP430, `simavr` for an AVR, `jlink` for a J-Link, `esp` for Espressif's
 USB-Serial/JTAG, `blackmagic` for a Black Magic Probe). It builds the
 configuration (its `build`, as Run does), flashes the board as [Flashing
 the board](#flashing-the-board) does (only if the image changed: else the
@@ -936,6 +1059,8 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
 | `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
+| `simavr` | an AVR, simulated: `simavr -m CHIP -f 16000000 -g 1234 ELF` (the clock is `machine`, in Hz), for the chips simavr has (an Uno's, a Mega's, a Leonardo's; no ATmega4809 or AVR Dx). No server blit drives speaks an AVR's own debugWIRE or UPDI |
+| `mspdebug` | an MSP430: `mspdebug tilib 'gdb 2000'`, reset with `monitor reset` |
 | `hw_server` | AMD's `hw_server -s tcp:127.0.0.1:3121`, gdb attached to its port for the kind of processor (`port`: 3000 for a 32-bit Arm, which is the default, 3001 for a 64-bit one, 3002 for a MicroBlaze, 3004 for a 32-bit RISC-V); one that is running already is used as it is. No reset: the tool that programmed the FPGA left the processor stopped |
 | `west` | a [Zephyr](#zephyr) build's: `west debugserver -d build --skip-rebuild -r RUNNER --gdb-port PORT`, the runner the board's `west.debug`, else one that serves gdb and drives the probe; for a board of QEMU's, `west build -d build -t debugserver_qemu` (port 1234). The gdb is the Zephyr SDK's where the build names it |
 

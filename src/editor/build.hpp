@@ -56,11 +56,11 @@ struct Board {
     // The rest of the flash object (flash.cpp): where a raw .bin goes
     // (address), openFPGALoader's board (-b) or cable (-c), OpenOCD's
     // interface and target scripts, J-Link's and pyOCD's device (else the
-    // chip), dfu-util's alternate setting, the USB ids openFPGALoader looks for (usb), pgrcmd's chain file (.xcf), xsdb's
+    // chip), dfu-util's alternate setting, a boot loader's speed for avrdude (baud), the USB ids openFPGALoader looks for (usb), pgrcmd's chain file (.xcf), xsdb's
     // script (.tcl), the
     // flash part Vivado writes an FPGA's flash as (cfgmem: its name in
     // get_cfgmem_parts); and an FPGA's bitstream (else the newest the build made).
-    std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_usb, flash_xcf, flash_script, flash_cfgmem;
+    std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_usb, flash_xcf, flash_script, flash_cfgmem, flash_baud;
     bool flash_only = false;    // an FPGA loaded through its flash alone (flash.sram false): the board, or its bootloader, has no way into its SRAM
     bool under_reset = false;   // connected to under reset (flash.under_reset, or "Flash the board, connecting under reset" for one flash)
     bool debug_under_reset = false;  // its debugging connects under reset too (debug.under_reset, else flash.under_reset; "Debug the board, connecting under reset" for one session)
@@ -148,9 +148,9 @@ inline std::string probe_rs_probe(const Board& b) {
 }
 
 // The flash tools' names the board object takes (flash.cpp's table).
-inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "icesprog", "tinyprog", "quartus", "pgrcmd", "xsdb", "west"};
+inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "icesprog", "tinyprog", "quartus", "pgrcmd", "xsdb", "west", "avrdude", "bossac", "teensy_loader_cli", "wlink", "wchisp", "mspdebug"};
 // And for its debug preset (boarddebug.hpp).
-inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server", "west"};
+inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server", "west", "simavr", "mspdebug"};
 
 // How a service (a task that goes on running while others use it) is known
 // to answer: every one of these that is given, else as soon as it has

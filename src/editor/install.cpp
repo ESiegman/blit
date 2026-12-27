@@ -37,6 +37,11 @@ struct Way {
 struct Recipe {
     const char* key;
     std::vector<Way> ways;      // tried in order: the first the machine has, whose packages are there
+    // Whatever follows is written by its name (.about = "..."): given by its
+    // place instead, it stops here and does not compile.
+    struct ByName {
+        explicit ByName() {}
+    } by_name = ByName();
     const char* also = nullptr; // what it needs installed with it (another recipe's key)
     const char* title = nullptr;
     const char* about = nullptr;  // what it is and how big, for the managers that say no size
@@ -104,7 +109,7 @@ const std::vector<Recipe>& recipes() {
         {"vtsls", {{"npm", "@vtsls/language-server"}, {"brew", "vtsls"}}},
         {"quint", {{"npm", "@informalsystems/quint"}}},
         {"typescript-language-server", {{"npm", "typescript-language-server typescript@6"}}},
-        {"js-debug", {{"release", "js-debug"}}, nullptr, "js-debug, Node's debugger"},
+        {.key = "js-debug", .ways = {{"release", "js-debug"}}, .title = "js-debug, Node's debugger"},
         {"neocmakelsp", {{"zypper", "neocmakelsp"}, {"apk", "neocmakelsp"}, {"brew", "neocmakelsp"}, {"port", "neocmakelsp"}}},
         {"cmake-language-server", {{"uv", "cmake-language-server"}, {"brew", "cmake-language-server"}, {"port", "cmake-language-server"}}},
         {"pylsp", {{"uv", "python-lsp-server"}}},
@@ -119,12 +124,10 @@ const std::vector<Recipe>& recipes() {
         {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         // (Ubuntu's PlatformIO, 4.3.4, is too old for any Python it has: apt's is left out.)
-        {"arduino-cli", {{"pacman", "arduino-cli"}, {"brew", "arduino-cli"}, {"port", "arduino-cli"}, {"apt", "arduino-cli"}, {"apk", "arduino-cli"}}, nullptr, nullptr, "about 10 MB; each board's core is fetched on its own"},
-        {"platformio", {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, nullptr, "PlatformIO",
-         "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
+        {.key = "arduino-cli", .ways = {{"pacman", "arduino-cli"}, {"brew", "arduino-cli"}, {"port", "arduino-cli"}, {"apt", "arduino-cli"}, {"apk", "arduino-cli"}}, .about = "about 10 MB; each board's core is fetched on its own"},
+        {.key = "platformio", .ways = {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, .title = "PlatformIO", .about = "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
         {"mpremote", {{"uv", "mpremote"}, {"brew", "mpremote"}}},
-        {"pio", {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, nullptr, nullptr,
-         "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
+        {.key = "pio", .ways = {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, .about = "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
         {"cppcheck", {{"pacman", "cppcheck"}, {"apt", "cppcheck"}, {"dnf", "cppcheck"}, {"zypper", "cppcheck"}, {"apk", "cppcheck"}, {"brew", "cppcheck"}, {"port", "cppcheck"}}},
         {"clang-tidy", {{"pacman", "clang"}, {"apt", "clang-tidy"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}, {"uv", "clang-tidy"}}},
         {"semgrep", {{"uv", "semgrep"}, {"brew", "semgrep"}}},
@@ -132,19 +135,25 @@ const std::vector<Recipe>& recipes() {
         {"openocd", {{"pacman", "openocd"}, {"apt", "openocd"}, {"dnf", "openocd"}, {"zypper", "openocd"}, {"apk", "openocd"}, {"brew", "open-ocd"}, {"port", "openocd"}}},
         {"probe-rs", {{"pacman", "probe-rs"}, {"brew", "probe-rs-tools"}}},
         {"dfu-util", {{"pacman", "dfu-util"}, {"apt", "dfu-util"}, {"dnf", "dfu-util"}, {"zypper", "dfu-util"}, {"apk", "dfu-util"}, {"brew", "dfu-util"}, {"port", "dfu-util"}}},
+        {"avrdude", {{"pacman", "avrdude"}, {"apt", "avrdude"}, {"dnf", "avrdude"}, {"brew", "avrdude"}}},
+        {"bossac", {{"apt", "bossa-cli"}, {"brew", "bossa"}}},
+        {"teensy_loader_cli", {{"apt", "teensy-loader-cli"}, {"brew", "teensy_loader_cli"}}},
+        {"mspdebug", {{"apt", "mspdebug"}, {"brew", "mspdebug"}}},
+        {"simavr", {{"apt", "simavr"}}},
+        {"west", {{"uv", "west"}, {"apt", "west"}}},
         {"arm-none-eabi-gcc", {{"pacman", "arm-none-eabi-gcc arm-none-eabi-newlib"}, {"apt", "gcc-arm-none-eabi"}, {"dnf", "arm-none-eabi-gcc-cs"}, {"apk", "gcc-arm-none-eabi"},
                                {"brew", "arm-none-eabi-gcc"}, {"port", "arm-none-eabi-gcc"}}},
         {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
         // The open-source FPGA tools: place and route, and the bitstreams'
         // packers, a set for each maker's parts.
-        {"nextpnr-ice40", {{"apt", "nextpnr-ice40"}, {"apk", "nextpnr-ice40"}, {"brew", "nextpnr-ice40"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"icepack", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"iceprog", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"nextpnr-ecp5", {{"apt", "nextpnr-ecp5"}, {"apk", "nextpnr-ecp5"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"ecppack", {{"pacman", "prjtrellis"}, {"apt", "fpga-trellis"}, {"dnf", "trellis"}, {"apk", "prjtrellis"}, {"brew", "prjtrellis"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"nextpnr-himbaechel", {{"apt", "nextpnr-himbaechel-gowin"}}, nullptr, nullptr, nullptr, kOssCad},
-        {"gowin_pack", {{"uv", "apycula"}, {"apt", "python3-apycula"}}, nullptr, nullptr, nullptr, kOssCad},
+        {.key = "nextpnr-ice40", .ways = {{"apt", "nextpnr-ice40"}, {"apk", "nextpnr-ice40"}, {"brew", "nextpnr-ice40"}}, .else_from = kOssCad},
+        {.key = "icepack", .ways = {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, .else_from = kOssCad},
+        {.key = "iceprog", .ways = {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, .else_from = kOssCad},
+        {.key = "nextpnr-ecp5", .ways = {{"apt", "nextpnr-ecp5"}, {"apk", "nextpnr-ecp5"}}, .else_from = kOssCad},
+        {.key = "ecppack", .ways = {{"pacman", "prjtrellis"}, {"apt", "fpga-trellis"}, {"dnf", "trellis"}, {"apk", "prjtrellis"}, {"brew", "prjtrellis"}}, .else_from = kOssCad},
+        {.key = "nextpnr-himbaechel", .ways = {{"apt", "nextpnr-himbaechel-gowin"}}, .else_from = kOssCad},
+        {.key = "gowin_pack", .ways = {{"uv", "apycula"}, {"apt", "python3-apycula"}}, .else_from = kOssCad},
         {"tinyprog", {{"pacman", "tinyprog"}, {"uv", "tinyprog"}}},
         {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
         // SpinalHDL's build and its language server. (Veryl is in none of
@@ -189,15 +198,15 @@ const std::vector<Recipe>& recipes() {
         // ROCm's version from 10 on (amdrocm-profiler10.1), as before by the tool.
         {"rocprofv3", {{"apt", "amdrocm-profiler-base{rocm}"}, {"apt", "rocprofiler-sdk"}, {"dnf", "amdrocm-profiler-base{rocm}"}, {"dnf", "rocprofiler-sdk"},
                        {"zypper", "amdrocm-profiler-base{rocm}"}, {"zypper", "rocprofiler-sdk"}, {"pacman", "rocprofiler-sdk"}}},
-        {"rocprof-compute", {{"apt", "amdrocm-profiler{rocm}"}, {"apt", "rocprofiler-compute"}, {"dnf", "amdrocm-profiler{rocm}"}, {"dnf", "rocprofiler-compute"},
-                             {"zypper", "amdrocm-profiler{rocm}"}, {"zypper", "rocprofiler-compute"}}, "rocprof-compute:python"},
-        {"rocprof-compute:python", {{"venv", "rocprof-compute"}}, nullptr, "rocprof-compute's Python packages"},
+        {.key = "rocprof-compute", .ways = {{"apt", "amdrocm-profiler{rocm}"}, {"apt", "rocprofiler-compute"}, {"dnf", "amdrocm-profiler{rocm}"}, {"dnf", "rocprofiler-compute"},
+                             {"zypper", "amdrocm-profiler{rocm}"}, {"zypper", "rocprofiler-compute"}}, .also = "rocprof-compute:python"},
+        {.key = "rocprof-compute:python", .ways = {{"venv", "rocprof-compute"}}, .title = "rocprof-compute's Python packages"},
         // blit's PPK2 helper (appppk2.cpp): ppk2-api (GPL-2.0, run in the
         // helper's own process, never linked) and pyserial, pinned in the
         // requirements.txt blit writes beside the helper.
-        {"blit-ppk2:python", {{"venv", "blit-ppk2"}}, nullptr, "the PPK2 helper's Python packages"},
+        {.key = "blit-ppk2:python", .ways = {{"venv", "blit-ppk2"}}, .title = "the PPK2 helper's Python packages"},
         // blit's BLE helper (appble.cpp): bleak (MIT), pinned likewise.
-        {"blit-ble:python", {{"venv", "blit-ble"}}, nullptr, "the BLE helper's Python package"},
+        {.key = "blit-ble:python", .ways = {{"venv", "blit-ble"}}, .title = "the BLE helper's Python package"},
     };
     return r;
 }
