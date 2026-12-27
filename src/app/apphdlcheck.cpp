@@ -173,9 +173,9 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     // (A VHDL file's: the design's others, and those beside it, of which the lint takes what it needs.)
     std::vector<std::pair<std::string, std::string>> others;
     if (vhdl) {
-        const auto as_there = [&](const std::string& path) {
-            std::string h, at = path;
-            return split_remote(path, &h, &at) ? at : path;
+        const auto as_there = [](const std::string& far) {
+            std::string h, at = far;
+            return split_remote(far, &h, &at) ? at : far;
         };
         std::set<std::string> known = {full};
         others.emplace_back(there, text);
@@ -183,8 +183,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
             for (const std::string& f : hdl_far_files())
                 if (std::string of; vhdl_source_name(f) && known.insert(f).second && hdl_text(f, &of)) others.emplace_back(as_there(f), std::move(of));
         } else {
-            for (const auto& [path, one] : hdl_design_files())
-                if (one && !one->vhdl_path.empty() && known.insert(path).second) others.emplace_back(path, one->vhdl);
+            for (const auto& [source, one] : hdl_design_files())
+                if (one && !one->vhdl_path.empty() && known.insert(source).second) others.emplace_back(source, one->vhdl);
             const std::string beside = full.substr(0, full.rfind('/'));
             for (const FsEntry& e : fs_list(beside))
                 if (std::string of; !e.dir && vhdl_source_name(e.name) && known.insert(beside + "/" + e.name).second && fs_read(beside + "/" + e.name, &of, 16u << 20)) others.emplace_back(beside + "/" + e.name, std::move(of));

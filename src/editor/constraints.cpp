@@ -234,13 +234,13 @@ struct Linker {
         if (m == ix.modules.end()) return;
         Constraints low;  // (a VHDL top's ports are in lower case here, whatever the entity and the constraints write)
         if (m->second.vhdl) {
-            low = this->c;
+            low = c;
             pins_of_vhdl(&low.pins);
             for (Constraint& x : low.list)
                 for (std::vector<ConTarget>* v : {&x.on, &x.from, &x.to})
                     for (ConTarget& t : *v) t.name = str_lower(t.name);
         }
-        const Constraints& c = m->second.vhdl ? low : this->c;
+        const Constraints& had = m->second.vhdl ? low : c;
         for (const HdlPort& p : m->second.ports) {
             ConPort q;
             q.name = p.name, q.dir = p.dir, q.range = p.range;
@@ -253,16 +253,16 @@ struct Linker {
                 q.clock |= p.dir != "output" && ((k.from == CdcClock::kPort && str_lower(k.name) == str_lower(p.name)) || (k.from == CdcClock::kBox && k.of.size() == 1 && str_lower(k.of[0]) == str_lower(p.name)));
             // The constraints whose targets could be of it, found once for all its bits.
             std::vector<size_t> mine;
-            for (size_t i = 0; i < c.list.size(); ++i) {
-                const Constraint& x = c.list[i];
+            for (size_t i = 0; i < had.list.size(); ++i) {
+                const Constraint& x = had.list[i];
                 if (std::ranges::any_of(bits, [&](const PinPort& b) { return on_port(x.on, p, b.name) || on_port(x.from, p, b.name) || on_port(x.to, p, b.name); })) mine.push_back(i);
             }
             for (const size_t i : mine) {
                 q.by.push_back(i);
-                q.clock |= p.dir != "output" && c.list[i].kind == Kind::kClock && !c.list[i].on.empty() && c.list[i].on[0].what != What::kClocks;
+                q.clock |= p.dir != "output" && had.list[i].kind == Kind::kClock && !had.list[i].on.empty() && had.list[i].on[0].what != What::kClocks;
             }
             std::vector<const PinSetting*> pins;
-            for (const PinSetting& x : c.pins)
+            for (const PinSetting& x : had.pins)
                 if (x.name == p.name || pins_match(x.name, p.name) || std::ranges::any_of(bits, [&](const PinPort& b) { return pins_match(x.name, b.name); })) pins.push_back(&x);
             for (const PinPort& b : bits) {
                 bool pinned = false, timed = q.clock;
@@ -276,7 +276,7 @@ struct Linker {
                     }
                 }
                 for (const size_t i : mine) {
-                    const Constraint& x = c.list[i];
+                    const Constraint& x = had.list[i];
                     if (x.kind == Kind::kInput) timed |= p.dir != "output" && on_port(x.on, p, b.name);
                     else if (x.kind == Kind::kOutput) timed |= p.dir != "input" && on_port(x.on, p, b.name);
                     else if (x.kind == Kind::kFalse || x.kind == Kind::kMax) timed |= on_port(x.from, p, b.name) || on_port(x.to, p, b.name) || on_port(x.on, p, b.name);
