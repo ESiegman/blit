@@ -316,7 +316,7 @@ void ChipFeature::tick() {
     if (open.empty()) return debug_.board_regs_on(LiveFor::kUnits, false), debug_.board_regs_want(LiveFor::kUnits, {});
     const LiveRegs& live = debug_.board_regs();
     if (std::exchange(ui.session, live.session) != live.session || std::exchange(ui.running, live.running) != live.running || std::exchange(ui.live_gen, live.gen) != live.gen) ui.anew();
-    const bool beside = live.running && !live.how.empty();
+    const bool beside = live.running && live.beside();
     if (std::ranges::any_of(open, [&](View v) { return !ui.done[v]; }) && !(live.session && !live.running && !debug_.board_stopped())) {
         ChipReads now;
         if (live.session) facts_ready();
@@ -343,7 +343,7 @@ void ChipFeature::tick() {
                     if (!live.running) return "read at this stop";
                     lives = use && !ask.used.empty() && std::ranges::all_of(ask.used, [&](const ChipWord& w) { return w.pick < 0 && fresh.contains(w.address); });
                     if (lives) return "read live through " + live.how + (ask.core_used ? "; the core's own registers as at the last stop" : "");
-                    return "as it was at the last stop" + (v != kProtection && live.how.empty() && !live.why_not.empty() ? "\n" + live.why_not : std::string());
+                    return "as it was at the last stop" + (v != kProtection && !live.beside() ? "\n" + (live.halted.empty() ? live.why_not : live.halted) : std::string());
                 };
                 made = make(v, use ? now : ui.reads, &ask, from, &t);
                 ui.uses[v] = ask.used;

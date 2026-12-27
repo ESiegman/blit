@@ -26,6 +26,7 @@
 // (rolling), or captured around a trigger (a value's edge across a level,
 // with samples before it and after), once (single) or again each time
 // (normal); streamplot.hpp's VCD, which a wave tab follows, draws them.
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -128,7 +129,22 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 m
 // ..." lines); of 16 or 32 bits each (`width`), little-endian in the bytes.
 // False (why said) when it is not that: an error's words.
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
+// A read put to OpenOCD's Tcl port so that its answer is known for one:
+// OpenOCD prints what each command answers in its log too, and while the
+// program runs gdb is sent the log, as if the program had said it (0.12's
+// command_run_line, LOG_USER_N; gdb_server.c's gdb_log_callback). The
+// answer begins with "blit: ", which live_tcl_bytes takes off.
+std::string live_tcl_ask(u64 addr, u32 width, u32 count);
+// Those lines taken out of what the session printed; `within`: a piece
+// ended inside one, whose rest the next begins with.
+void live_tcl_unsaid(std::string* words, bool* within);
 bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why, u32 width = 8);
+
+// Why a chip's memory cannot be read while its program runs, "" when it can
+// be: OpenOCD reads an Xtensa core's (an ESP32's, -S2's or -S3's) by having
+// the core itself load each word, which it does while it is stopped alone.
+// (An ESP32-C3's or -C6's is RISC-V, whose debug module reads the bus.)
+std::string live_halted_only(std::string_view chip);
 
 class LiveLink;
 // Something else read through the same connection while the board runs (the
@@ -150,6 +166,8 @@ struct LiveRegs {
     bool running = false;
     std::string how;       // the second connection ("OpenOCD's Tcl port"), "" where there is none
     std::string why_not;   // and why
+    std::string halted;    // why it reads only while the program is stopped, "" when it reads as it runs too (live_halted_only)
+    bool beside() const { return !how.empty() && halted.empty(); }  // (read while the program runs)
     u64 gen = 0;           // changes when what follows does
     std::map<u64, std::string> bytes;  // (by the address of the span asked for)
     std::string why;       // why they could not be read, "" when they were
@@ -172,6 +190,10 @@ public:
     // (OpenOCD's port alone: QEMU's has no such command).
     bool write(u64 addr, std::string_view bytes, std::string* why, int ms = 1000, u32 width = 8);
     const std::string& kind() const { return kind_; }
+    // A board whose memory is read at a stop only: no read is sent but
+    // while `halted` says it is stopped, `why` is said instead. (Each would
+    // be refused, with a line of its own in the debugger's output.)
+    void only_halted(const std::atomic<bool>* halted, std::string why) { halted_ = halted, halted_why_ = std::move(why); }
 
 private:
     bool connect(std::string* why);
@@ -182,6 +204,8 @@ private:
     LoopbackDial dial_;
     LoopbackConn conn_;
     std::string buf_;
+    const std::atomic<bool>* halted_ = nullptr;
+    std::string halted_why_;
 };
 
 }  // namespace blit

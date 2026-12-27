@@ -718,6 +718,7 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
             up.kind = "flash";
             up.board = board;
             up.firmware = sketch;
+            if (t.port.empty()) up.port_option = "-p";
         }
         a.own("Monitor" + t.tag, serial_words(board), "monitor", board, root + "/" + elf, sketch, {});
         a.add("Compile database" + t.tag, "arduino-cli compile --only-compilation-database --build-path build" + flag + " .");

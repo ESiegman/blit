@@ -59,9 +59,9 @@ void BusTimingFeature::pick() {
     }
     for (const TimingUnit& u : timing_units()) units.push_back(std::make_shared<const TimingUnit>(u));
     const BuildTask* const c = root.empty() ? nullptr : build_.board_config();
-    std::string chip = c ? c->board.chip : std::string();
-    for (char& x : chip) x = x >= 'A' && x <= 'Z' ? static_cast<char>(x + 32) : x;
-    const auto mine = [&](const std::shared_ptr<const TimingUnit>& u) { return !chip.empty() && std::ranges::any_of(u->chips, [&](const std::string& s) { return chip.starts_with(s); }); };
+    std::vector<TimingUnit> all;
+    for (const auto& u : units) all.push_back(*u);
+    const auto mine = [&](const std::shared_ptr<const TimingUnit>& u) { return c && timing_of_chip(*u, c->board.chip, all); };
     std::ranges::stable_partition(units, mine);
     std::vector<std::string> items;
     for (const auto& u : units) items.push_back(std::string(bus_name(u->bus)) + "  \xC2\xB7 " + u->name + (mine(u) ? "  \xC2\xB7 " + c->name + "'s board" : ""));

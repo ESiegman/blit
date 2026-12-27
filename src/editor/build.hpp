@@ -229,6 +229,10 @@ struct BuildTask {
     // What runs first, in the same shell, and is not shown on its row: an
     // SDK's environment (ESP-IDF's tools put on the PATH, PlatformIO's pio).
     std::string setup;
+    // How the tool its command runs is told the serial port, where the
+    // project names none and the tool finds none itself (arduino-cli's
+    // upload: "-p"): put after the command, with the port the board is on.
+    std::string port_option;
     // A task that is blit's own rather than a command (ESP-IDF's and
     // PlatformIO's): "flash", the board flashed as "Flash the board" does,
     // or "monitor", its serial port opened in a serial tab; `board` and

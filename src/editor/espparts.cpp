@@ -244,7 +244,7 @@ u32 esp_flash_size(std::string_view sdk) {
 }
 
 std::string esp_parts_markdown(const std::string& title, const std::vector<EspPart>& parts, u32 flash, const std::vector<std::string>& errors) {
-    std::string md = "# " + title + "\n\n";
+    std::string md = "# " + md_escape(title) + "\n\n";
     u64 used = 0;
     size_t bad = 0;
     for (const EspPart& p : parts) used += p.size, bad += !p.problem.empty();
@@ -372,7 +372,7 @@ NvsImage nvs_read(std::string_view b) {
 }
 
 std::string nvs_markdown(const std::string& title, const NvsImage& nvs) {
-    std::string md = "# " + title + "\n\n";
+    std::string md = "# " + md_escape(title) + "\n\n";
     if (!nvs.problem.empty()) md += "**" + md_escape(nvs.problem) + "**\n\n";
     md += std::to_string(nvs.entries.size()) + " keys; " + std::to_string(nvs.pages) + " pages (" + std::to_string(nvs.active) + " active, " + std::to_string(nvs.full) +
           " full, " + std::to_string(nvs.empty) + " empty); " + std::to_string(nvs.used_entries) + " entries in use, " + std::to_string(nvs.erased_entries) + " erased.\n\n";

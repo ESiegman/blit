@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <string>
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace blit;
@@ -37,6 +39,20 @@ int main() {
     std::string err;
     check("files made", fs_write(d + "/a/x.txt", "x\n", &err) && fs_write(d + "/c/y.txt", "y\n", &err));
     fs::create_symlink("a/x.txt", d + "/x");
+
+    // What is no file is not read: a named pipe, or a terminal (as a serial
+    // port is one), would be waited for until its other end says something.
+    std::string text = "before";
+    check("a file read", fs_read(d + "/a/x.txt", &text) && text == "x\n");
+    check("a named pipe made", ::mkfifo((d + "/pipe").c_str(), 0600) == 0);
+    check("a named pipe is not read", !fs_read(d + "/pipe", &text) && text.empty());
+    fs::remove(d + "/pipe");
+    const int port = ::posix_openpt(O_RDWR | O_NOCTTY);
+    check("a terminal made", port >= 0 && ::grantpt(port) == 0 && ::unlockpt(port) == 0);
+    if (const char* name = port >= 0 ? ::ptsname(port) : nullptr) check("a terminal is not read", !fs_read(name, &text));
+    if (port >= 0) ::close(port);
+    check("a folder is not read", !fs_read(d, &text));
+    check("/dev/null is empty", fs_read("/dev/null", &text) && text.empty());
 
     check("as it is", plain_path(d + "/a/x.txt"), d + "/a/x.txt");
     check("a relative one stays so", plain_path("x.txt"), "x.txt");

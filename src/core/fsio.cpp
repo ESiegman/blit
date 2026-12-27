@@ -391,6 +391,12 @@ bool fs_read(const std::string& path, std::string* text, u64 most) {
         const std::shared_ptr<Remote> r = remote_for(path, &there);
         return r && r->read(there, most, text) == 0;
     }
+    // (A file alone: a serial port or a named pipe waits for the other end for
+    // as long as it says nothing, the window with it, and a port opened may
+    // reset its board. A task's command that names one, as an upload's "-p
+    // /dev/cu.usbmodem1", had blit look in it for the names of its variants.)
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || (!S_ISREG(st.st_mode) && path != "/dev/null")) return false;
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     char buf[65536];

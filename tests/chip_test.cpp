@@ -246,6 +246,14 @@ static void riscv() {
     for (const u64 a : {0x80000048, 0x8000004C, 0x80000050}) c.reads.words[{a}] = std::nullopt;
     check("RISC-V: one that is nowhere", rings(c, "GDMA transmit", 0x80000048), "transmit ? unread 0");
 
+    // A list of one descriptor sent to its end, as an ESP32-S3 leaves it: no
+    // descriptor's address but the link register's low 20 bits.
+    Chip sent = chip_of("tests/chip/rv.svd", "tests/chip/rv.rec", false);
+    auto& s = sent.reads.words;
+    s[{0x80002000}] = 0x0089F6CC, s[{0x80002010}] = 0, s[{0x80002014}] = 0;
+    s[{0x4089F6CC}] = 0x40100100, s[{0x4089F6D0}] = 0x40896600, s[{0x4089F6D4}] = 0;
+    check("RISC-V: a list the DMA is done with", rings(sent, "GDMA transmit").substr(0, 21), "transmit F ends 256");
+
     // With mseccfg.MML the same settings mean something else (Smepmp).
     c.reads.core["mseccfg"] = 1;
     check("Smepmp: locked is machine mode's", may(c, 0x20400000 - 4), "--- --- region 0");

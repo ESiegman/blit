@@ -491,7 +491,7 @@ void freertos_heap(Walk& w, RtosHeap& h, bool list) {
     } else if (l.symbol("xNextFreeByte")) {
         h.scheme = "heap_1";
     } else {
-        h.note = "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), or none";
+        h.note = "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), the SDK's own (ESP-IDF's, which \"Show the board's heap as a map\" reads), or none";
         return;
     }
     if (heap) h.total = static_cast<i64>(heap->size);
