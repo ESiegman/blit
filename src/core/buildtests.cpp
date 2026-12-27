@@ -20,8 +20,8 @@
 // clock 'clk': 48.31 MHz (PASS at 12.00 MHz)" and Vivado's timing summary
 // (its "WNS(ns) TNS(ns) ..." table, "Timing constraints are not met."); a
 // clock that misses is a warning at the constraints file the output named
-// (Vivado's "Parsing XDC File [x]", nextpnr's --pcf as make echoes the
-// command), else at the tool's name, a file that is nowhere.
+// (Vivado's "Parsing XDC File [x]", nextpnr's --pcf or -o xdc= as make
+// echoes the command), else at the tool's name, a file that is nowhere.
 #include <algorithm>
 #include <cstdio>
 
@@ -155,7 +155,27 @@ bool ld_size(std::string_view n, std::string_view unit, u64* out) {
     return k != 0;
 }
 
+// The word a command gives an option: "--pcf a.pcf", "--pcf=a.pcf" ("": it has none).
+std::string_view word_after(std::string_view text, std::string_view option) {
+    for (size_t at = text.find(option); at != std::string_view::npos; at = text.find(option, at + 1)) {
+        const size_t end = at + option.size();
+        if (at == 0 || text[at - 1] != ' ' || end >= text.size() || (text[end] != ' ' && text[end] != '=' && !option.ends_with('='))) continue;
+        std::string_view rest = text.substr(option.ends_with('=') ? end : end + 1);
+        return word(&rest);
+    }
+    return {};
+}
+
 }  // namespace
+
+std::string_view nextpnr_pins(std::string_view command) {
+    // (An option of the program's own for iCE40 and ECP5; for himbaechel's
+    // chips one handed to the chip's part of it, "-o xdc=basys3.xdc":
+    // AMD's, Gowin's, GateMate's, NG-Ultra's.)
+    for (const std::string_view option : {"--pcf", "--lpf", "--pdc", "--cst", "--xdc", "xdc=", "cst=", "ccf=", "pcf=", "pdc="})
+        if (const std::string_view file = word_after(command, option); !file.empty()) return file;
+    return {};
+}
 
 // ---------------------------------------------------------------- what it comes to
 
@@ -620,6 +640,7 @@ bool BuildScan::timing_line(std::string_view text) {
         decimal(word(&r), &wanted);
         Clock c;
         c.name = std::string(full.substr(0, std::min(full.find('$'), full.size())));  // (its net, made global: "clk$SB_IO_IN_$glb_clk" is clk)
+        if (full.starts_with('$')) c.name = std::string(full);  // (one yosys named: "$abc$125147$aiger$o100", nextpnr-xilinx's after a BUFG)
         c.mhz = mhz;
         c.wanted = wanted;
         c.pass = verdict != "(FAIL";
@@ -640,12 +661,8 @@ bool BuildScan::timing_line(std::string_view text) {
     }
     const std::string_view first = text.substr(0, text.find(' '));  // (the command: "nextpnr-ice40", "./nextpnr-ice40", "/usr/bin/nextpnr-ecp5")
     if (first.substr(first.rfind('/') + 1).starts_with("nextpnr")) {
-        for (const std::string_view opt : {" --sdc ", " --pre-pack ", " --pcf ", " --lpf ", " --cst "})
-            if (const size_t at = text.find(opt); at != std::string_view::npos) {
-                std::string_view r = text.substr(at + opt.size());
-                constraints_ = std::string(word(&r));
-                break;
-            }
+        const std::string_view sdc = word_after(text, "--sdc"), pack = word_after(text, "--pre-pack");
+        constraints_ = std::string(!sdc.empty() ? sdc : !pack.empty() ? pack : nextpnr_pins(text));
         return false;
     }
     // Vivado's timing summary: "WNS(ns)  TNS(ns)  TNS Failing Endpoints ...

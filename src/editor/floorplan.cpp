@@ -468,10 +468,11 @@ std::string floorplan_cell_words(const Floorplan& p, u32 cell) {
     const FpCell& c = p.cells[cell];
     const FpModule& m = p.modules[c.module];
     // (Its name as its module has it.)
-    std::string name = !m.path.empty() && c.name.size() > m.path.size() + 1 ? c.name.substr(m.path.size() + 1) : c.name;
+    const bool in = !m.path.empty() && c.name.size() > m.path.size() + 1 && std::ranges::equal(m.path, std::string_view(c.name).substr(0, m.path.size()), [](char a, char b) { return a == b || a == '.'; });
+    std::string name = in ? c.name.substr(m.path.size() + 1) : c.name;
     if (name.size() > 44) name = name.substr(0, 26) + "\xE2\x80\xA6" + name.substr(name.size() - 15);
     std::string out = name + " \xC2\xB7 " + (m.path.empty() ? std::string("top") : m.path) + (m.path.empty() || m.type.empty() ? "" : " (" + m.type + ")") + (c.guessed ? " (by what it feeds)" : "");
-    if (!c.file.empty()) out += " \xC2\xB7 " + std::string(path_base(c.file)) + ":" + std::to_string(c.line) + (c.near.empty() ? "" : " (its signal " + c.near + ")");
+    if (!c.file.empty()) out += " \xC2\xB7 " + std::string(path_base(c.file)) + ":" + std::to_string(c.line) + (c.feeds ? (c.near.empty() ? std::string(" (by what it feeds)") : " (it feeds " + c.near + ")") : c.near.empty() ? "" : " (its signal " + c.near + ")");
     else if (!c.near.empty()) out += " \xC2\xB7 its signal " + c.near;
     out += " \xC2\xB7 " + c.type + " \xC2\xB7 " + place_words(p, c.tile) + (c.bel.empty() ? "" : " " + c.bel);
     return out;

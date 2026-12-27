@@ -254,6 +254,9 @@ std::string clock_of(std::string_view s) {
     return std::string(s.substr(0, std::min(s.find('$'), s.size())));
 }
 
+// A place in yosys's own cell maps (".../share/yosys/xilinx/lut_map.v:30.21-30.22"), not in the design.
+bool yosys_own(std::string_view source) { return source.find("/share/yosys/") != std::string_view::npos; }
+
 std::vector<TimingPath> nextpnr(const json::Doc& d) {
     std::vector<TimingPath> out;
     const json::Value fmax = d.root()["fmax"];
@@ -271,7 +274,9 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
             h.net = h.type == "routing";
             const json::Value to = s["to"];
             h.name = h.net && !s["net"].str().empty() ? std::string(s["net"].str()) : std::string(to["cell"].str()) + (to["port"].str().empty() ? "" : "/" + std::string(to["port"].str()));
-            if (h.net && s["sources"].is_array() && s["sources"].size()) h.source = std::string(s["sources"].at(0).str());
+            if (h.net)
+                for (const json::Value from : s["sources"])
+                    if (h.source.empty() && !yosys_own(from.str())) h.source = std::string(from.str());
             if (h.net) p.route += h.incr;
             else p.logic += h.incr;
             if (h.type == "logic") ++p.levels;
@@ -369,7 +374,7 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
             p->delay = h.at;
             p->hops.push_back(std::move(h));
             defined = false;
-        } else if (defined && !p->hops.empty() && p->hops.back().source.empty() && w[0].find("/share/yosys/") == std::string_view::npos) {
+        } else if (defined && !p->hops.empty() && p->hops.back().source.empty() && !yosys_own(w[0])) {
             p->hops.back().source = std::string(w[0]);  // (the design's own, not yosys's cell maps)
         }
     }

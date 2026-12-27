@@ -126,8 +126,9 @@ at their lines) under three headings:
   it, and in `rtl/`, `src/` and `hdl/` beside that and in the project's
   folder, found by `-y`; where Verilator is not installed, verible's
   `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
-  (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
-  runs on a worker; a file saved
+  (`ghdl -s`), else nvc's analysis (`nvc -a`), after the design's other VHDL
+  files that it needs (the packages and entities it names), in their order.
+  It runs on a worker; a file saved
   while it runs is linted once it ends. AMD's primitives (`BUFG`,
   `MMCME2_BASE`) and the IP cores in the project (their `.xci`, or the
   stubs Vivado wrote) are known to Verilator and slang, so a design that
@@ -325,7 +326,9 @@ runs it with GHDL, else nvc, else Vivado's xsim (or the one
 `build/TB.vcd`. The schematic, the state machines and the drivers and
 loads through the design need yosys to read VHDL, which takes GHDL's
 yosys plugin (ghdl-yosys-plugin, part of the OSS CAD Suite): blit loads
-it with `yosys -m ghdl` where it is there, and says so where it is not.
+it with `yosys -m ghdl` where it is there, and says so where it is not. An
+error in the VHDL is said with its file and line, and a crash of the plugin
+is said to be one.
 Formatting a VHDL file uses VSG (`vsg --fix`) where it is installed and
 `format.programs.vhdl` is not set.
 
@@ -769,7 +772,9 @@ its own `read_verilog -sv`, which reads less of SystemVerilog (blit says
 so once). yosys-slang keeps no names for an enum's values; a state
 machine's states are then named from the source's `typedef enum` that
 the state signal is declared with. Then it runs `hierarchy`, `proc` and
-`opt`, and blit reads the netlist. Where yosys isn't installed, blit says
+`opt`, and blit reads the netlist. It runs in the list's folder, or with no
+list in the working folder, which is where a `$readmemh("fw/rom.hex")` looks
+first, as in the project's own build. Where yosys isn't installed, blit says
 so, with Install where it can install it. Another machine's design
 (the working folder or the file in front there) is read there first,
 which blit says, and yosys runs there, on that machine's paths; `gd`

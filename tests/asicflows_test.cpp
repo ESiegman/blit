@@ -329,7 +329,7 @@ static void siliconcompiler(const std::string& samples, const std::string& root)
     check("its placed design", drawn ? plan.device + ", " + std::to_string(floorplan_cells(plan)) + " cells" : flow_design(f) + ": " + why, "up5k, 77 cells");
     std::string from;
     for (const FpCell& c : plan.cells)
-        if (std::string file = c.file; from.empty() && file == "inputs/mac.v")
+        if (std::string file = c.file; from.empty() && file == "inputs/mac.v" && !c.feeds)
             if (u32 line = c.line; flow_source(flow_design(f), &file, &line)) from = c.file + ":" + std::to_string(c.line) + " is " + file.substr(root.size()) + ":" + std::to_string(line);
     check("a cell of it, in the sources", from, "inputs/mac.v:16 is /fpga/mac.v:13");
     const FlowRun slow = run("fpga-slow");

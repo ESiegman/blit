@@ -361,6 +361,10 @@ double pins_voltage(std::string_view iostd) {
     return 0;
 }
 
+void pins_of_vhdl(std::vector<PinSetting>* settings) {
+    for (PinSetting& s : *settings) s.name = str_lower(s.name);
+}
+
 std::vector<PinRow> pins_rows(const std::vector<PinPort>& ports, const std::vector<PinSetting>& settings, const std::vector<PackagePin>& package) {
     std::map<std::string, const PackagePin*> by_pin;
     for (const PackagePin& p : package) by_pin[p.pin] = &p;
