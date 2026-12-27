@@ -242,6 +242,9 @@ public:
     bool build_stop_named(const std::string& name);  // the run under way, if it is that task's: stopped, without asking
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
+    // What a task needs is not there: noted, for the offer to install it
+    // (missing.hpp) that its message then has. Its words.
+    const std::string& lacks(const BuildTask& t);
     void build_forget(u64 doc);
     void run_kept(u64 doc, double took);
     bool program_take();

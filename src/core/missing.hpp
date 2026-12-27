@@ -30,6 +30,9 @@ struct MissingSeen {
 void missing_note(std::string_view key, std::string_view host);
 u64 missing_generation();               // (changes as one is noted)
 std::vector<MissingSeen> missing_seen();  // every one noted, in order
+// Something was installed (install.cpp): what was not found is looked for again.
+void installed_note();
+u64 installed_generation();
 
 // The machine as the warnings name it: this one, or a host by its name.
 inline std::string machine_name(std::string_view host) {
