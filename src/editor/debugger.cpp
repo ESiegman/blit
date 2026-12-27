@@ -10914,7 +10914,7 @@ bool is_identifier(const std::string& e) {
 }  // namespace
 
 // At a stop: each expression not known yet asked of the debugger, its
-// address, its size and its type (gdb's ptype, typedefs resolved).
+// address, its size and its type (gdb's ptype/o, with where a struct's members are).
 void Debugger::debug_live_resolve() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || !u.gdb) return;
@@ -10982,7 +10982,7 @@ void Debugger::debug_live_resolve() {
             done(1, m);
         });
         ++u.asking;
-        u.dap->request("evaluate", "{\"expression\":" + json::quoted("ptype " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted("ptype/o " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
             if (s_->asking) --s_->asking;
             done(2, m);
         });

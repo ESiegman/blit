@@ -39,7 +39,9 @@
 
 namespace blit {
 
-// A variable's type, as decoded from `ptype`.
+struct LiveField;
+
+// A variable's type, as decoded from `ptype/o`.
 struct LiveType {
     enum Kind : u8 { kBytes, kSigned, kUnsigned, kFloat, kBool, kChar, kPointer, kEnum };
     Kind kind = kBytes;
@@ -52,14 +54,23 @@ struct LiveType {
     bool char_unsigned = false;
     std::vector<std::pair<i64, std::string>> names;  // an enum's
     std::string shown;  // the type in words ("unsigned int", "enum mode", "float [3]")
+    std::vector<LiveField> fields;  // a struct's or a union's members (kBytes), where gdb said where each is
 };
-// `ptype`'s answer ("type = ...") and the size sizeof gave.
+// A member: where it is from the start of the outermost struct (as gdb counts).
+struct LiveField {
+    std::string name;  // ("" for an unnamed struct's or union's)
+    u32 at = 0, size = 0;
+    u32 bit = 0, bits = 0;  // a bit field's (bits: 0 for any other)
+    LiveType type;
+};
+// `ptype/o`'s answer ("type = ...") and the size sizeof gave.
 LiveType live_type(std::string_view ptype, u32 size);
 // What to ask gdb of EXPR, a plain char or an array of them: its answer is
 // "true" (or 1) where the target's char is signed.
 std::string live_char_ask(const std::string& expr, const LiveType& t);
 // The bytes (little-endian) as the type says: in decimal, or in hex
-// (`hex`); an array's elements in braces, an enum's name and number.
+// (`hex`); an array's elements in braces, an enum's name and number, a struct's
+// members by name.
 std::string live_format(const LiveType& t, std::string_view bytes, bool hex);
 
 // A scalar's or an array's elements as numbers (a struct's: none).

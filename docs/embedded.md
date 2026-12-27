@@ -1332,7 +1332,8 @@ gains  = {1, 0.5, 0.25}  float [3]  0x20000008
 ```
 
 At a stop, the debugger says what each expression is: its address, its
-size and its type (gdb's `ptype`, typedefs resolved); then its bytes are
+size and its type (gdb's `ptype/o`, a struct's members named: `{speed = 1.5,
+error = -3, ...}`); then its bytes are
 read through a second connection to the board's server, which gdb cannot
 give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
 serves gdb and this at once, and a Cortex-M reads its memory while it
@@ -3290,9 +3291,9 @@ that enum type, the number written again as `7'h..`.
 project's C and C++ and finds its entry points:
 
 - `main`, `app_main`, and Arduino's `setup` and `loop`.
-- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
-  an interrupt attribute, by AVR's `ISR(vector)` (each named by its
-  vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
+- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`; not
+  `Reset_Handler`, which runs before `main` and calls it), by an
+  interrupt attribute, by AVR's `ISR(vector)` (each named by its vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
   `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
   `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
   STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the

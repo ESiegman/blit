@@ -90,7 +90,7 @@ const T* named(const T (&list)[N], std::string_view name) {
 std::span<const ThreadStart> thread_starts() { return kStarts; }
 const ThreadStart* thread_start(std::string_view name) { return named(kStarts, name); }
 bool interrupt_name(std::string_view n) {
-    return n.ends_with("_IRQHandler") || (n.ends_with("_Handler") && n != "Default_Handler") || n.ends_with("_ISR") || n.ends_with("_isr") || n.starts_with("isr_") || (n.starts_with("HAL_") && n.ends_with("Callback"));
+    return n.ends_with("_IRQHandler") || (n.ends_with("_Handler") && n != "Default_Handler" && n != "Reset_Handler") || n.ends_with("_ISR") || n.ends_with("_isr") || n.starts_with("isr_") || (n.starts_with("HAL_") && n.ends_with("Callback"));
 }
 
 std::span<const LockCall> lock_calls() { return kLocks; }

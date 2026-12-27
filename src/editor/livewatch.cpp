@@ -223,17 +223,120 @@ bool points_at_function(std::string_view s) {
 }  // namespace
 
 std::string live_char_ask(const std::string& expr, const LiveType& t) {
+    if (!t.fields.empty()) return "((char)255) < 0";  // (a member's)
     std::string one = "(" + expr + ")";
     for (u32 i = 0; i < t.dims; ++i) one += "[0]";
     return "((__typeof__(" + one + "))255) < 0";
 }
 
+namespace {
+
+// A line of ptype/o's: "/*     60: 1   |       4 */    unsigned int state : 3;",
+// a union's member "/*       4 */    int i;" (with no offset of its own).
+struct LayoutLine {
+    std::string_view code;
+    u32 at = 0, bit = 0, size = 0;
+    bool placed = false;  // (its offset said)
+    bool member = false;  // (its size said)
+};
+LayoutLine layout_line(std::string_view l) {
+    LayoutLine r;
+    l = trim(l);
+    const size_t end = l.starts_with("/*") ? l.find("*/") : std::string_view::npos;
+    if (end == std::string_view::npos) return r.code = l, r;
+    r.code = trim(l.substr(end + 2));
+    std::vector<u32> n;
+    std::string marks;
+    for (size_t i = 2; i < end; ++i) {
+        const char c = l[i];
+        if (c >= '0' && c <= '9') {
+            u32 v = 0;
+            for (; i < end && l[i] >= '0' && l[i] <= '9'; ++i) v = v * 10 + static_cast<u32>(l[i] - '0');
+            n.push_back(v), --i;
+        } else if (c == ':' || c == '|') {
+            marks += c;
+        } else if (c != ' ') {
+            return r;  // ("XXX  3-byte hole", "total size (bytes): 8")
+        }
+    }
+    if (marks == "|" && n.size() == 2) r.at = n[0], r.size = n[1], r.placed = true;
+    else if (marks == ":|" && n.size() == 3) r.at = n[0], r.bit = n[1], r.size = n[2], r.placed = true;
+    else if (marks.empty() && n.size() == 1) r.size = n[0];
+    else return r;
+    r.member = true;
+    return r;
+}
+
+// "uint16_t samples[8]": its name, and its type in ptype's words ("uint16_t [8]").
+std::string declared(std::string_view d, std::string* type) {
+    const auto word = [](char c) { return c == '_' || c == '$' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const size_t fn = d.find("(*");
+    size_t end = fn != std::string_view::npos ? d.find_first_of(")[", fn) : std::min(d.find('['), d.size());
+    if (end == std::string_view::npos) end = d.size();
+    size_t at = end;
+    while (at > 0 && word(d[at - 1])) --at;
+    *type = std::string(trim(d.substr(0, at)));
+    if (end < d.size()) *type += (d[end] == '[' ? " " : "") + std::string(d.substr(end));
+    return std::string(d.substr(at, end - at));
+}
+
+// The members of the struct whose "{" was just read, up to its "}", whose
+// line's rest ("one;", "[3]", "*") is given back.
+std::string_view layout_fields(std::string_view* text, u32 base, std::vector<LiveField>* out, bool* plain_char, int depth) {
+    while (!text->empty()) {
+        const size_t nl = std::min(text->find('\n'), text->size());
+        const LayoutLine l = layout_line(text->substr(0, nl));
+        text->remove_prefix(std::min(text->size(), nl + 1));
+        if (l.code.starts_with("}")) return trim(l.code.substr(1));
+        if (!l.member) continue;
+        LiveField f;
+        f.at = l.placed ? l.at : base, f.size = l.size, f.bit = l.bit;
+        if (l.code.ends_with("{")) {
+            std::vector<LiveField> in;
+            std::string_view rest = depth < 16 ? layout_fields(text, f.at, &in, plain_char, depth + 1) : std::string_view();
+            if (rest.ends_with(";")) rest.remove_suffix(1);
+            std::string type;
+            f.name = declared(rest, &type);
+            f.type = live_type(type.empty() ? "struct" : "struct " + type, f.size);
+            if (f.type.kind == LiveType::kBytes) f.type.fields = std::move(in);
+        } else {
+            std::string_view d = l.code;
+            if (d.ends_with(";")) d.remove_suffix(1);
+            if (const size_t colon = d.rfind(" : "); colon != std::string_view::npos) f.bits = static_cast<u32>(std::atoi(std::string(d.substr(colon + 3)).c_str())), d = trim(d.substr(0, colon));
+            std::string type;
+            f.name = declared(d, &type);
+            f.type = live_type(type, f.size);
+            *plain_char |= f.type.plain_char;
+        }
+        out->push_back(std::move(f));
+    }
+    return {};
+}
+
+}  // namespace
+
 LiveType live_type(std::string_view ptype, u32 size) {
     LiveType t;
     std::string_view s = trim(ptype);
-    if (s.starts_with("type = ")) s.remove_prefix(7);
-    // (The first line's: a struct's members follow on lines of their own.)
-    const std::string_view first = trim(s.substr(0, s.find('\n')));
+    if (const size_t at = s.find("type = "); at != std::string_view::npos && (at == 0 || s.starts_with("/*"))) s.remove_prefix(at + 7);
+    // (A struct's members follow on lines of their own, as an enum's names do
+    // under ptype/o; what is after the closing brace says an array or a pointer.)
+    std::string whole;
+    std::string_view first = trim(s.substr(0, s.find('\n')));
+    if (first.ends_with("{") && first.size() < s.size()) {
+        std::string_view text = s.substr(s.find('\n') + 1);
+        if (first.find("enum") != std::string_view::npos) {
+            for (const char c : s) whole += c == '\n' ? ' ' : c;
+            first = whole;
+        } else {
+            bool plain = false;
+            const std::string_view rest = layout_fields(&text, 0, &t.fields, &plain, 0);
+            const std::string_view name = trim(first.substr(0, first.size() - 1));
+            if (rest.starts_with("*") || rest.starts_with("[")) whole = std::string(name) + " " + std::string(rest), first = whole;
+            if (first.ends_with("*") || rest.find('*') != std::string_view::npos) t.fields.clear();
+            if (!t.fields.empty()) t.plain_char = plain;
+        }
+    }
     std::string_view ty = first;
     for (bool again = true; again;) {
         again = false;
@@ -301,7 +404,42 @@ LiveType live_type(std::string_view ptype, u32 size) {
     return t;
 }
 
+namespace {
+
+// A struct's members by name, from the bytes of the outermost one it is in
+// (whose first is at `from`).
+std::string fields_text(const LiveType& t, std::string_view b, size_t from, bool hex, bool char_unsigned) {
+    std::string out = "{";
+    size_t shown = 0;
+    for (const LiveField& f : t.fields) {
+        if (shown == 24) {
+            out += ", \xE2\x80\xA6";
+            break;
+        }
+        const size_t at = from + f.at;
+        if (!f.size || at + f.size > b.size()) continue;
+        out += (shown++ ? ", " : "") + (f.name.empty() ? std::string() : f.name + " = ");
+        if (f.bits && f.size <= 8) {
+            const u64 v = (le(b, at, f.size) >> f.bit) & (f.bits >= 64 ? ~u64{0} : (u64{1} << f.bits) - 1);
+            const bool negative = f.type.kind == LiveType::kSigned && f.bits < 64 && (v >> (f.bits - 1)) & 1;
+            out += hex ? hex_of(v, (f.bits + 7) / 8) : negative ? std::to_string(static_cast<i64>(v | (~u64{0} << f.bits))) : std::to_string(v);
+        } else if (!f.type.fields.empty()) {
+            out += fields_text(f.type, b, from, hex, char_unsigned);  // (its members count from the outermost's start)
+        } else if (f.type.plain_char && char_unsigned) {
+            LiveType c = f.type;
+            c.char_unsigned = true;
+            out += live_format(c, b.substr(at, f.size), hex);
+        } else {
+            out += live_format(f.type, b.substr(at, f.size), hex);
+        }
+    }
+    return out + "}";
+}
+
+}  // namespace
+
 std::string live_format(const LiveType& t, std::string_view bytes, bool hex) {
+    if (!t.fields.empty() && t.count <= 1) return fields_text(t, bytes, 0, hex, t.char_unsigned);
     if (t.count > 1 && t.elem) {
         std::string out = "{";
         for (u32 i = 0; i < t.count && static_cast<size_t>(i) * t.elem < bytes.size(); ++i) {
@@ -309,7 +447,7 @@ std::string live_format(const LiveType& t, std::string_view bytes, bool hex) {
                 out += ", \xE2\x80\xA6";
                 break;
             }
-            out += (i ? ", " : "") + element(t, bytes, static_cast<size_t>(i) * t.elem, t.elem, hex);
+            out += (i ? ", " : "") + (t.fields.empty() ? element(t, bytes, static_cast<size_t>(i) * t.elem, t.elem, hex) : fields_text(t, bytes, static_cast<size_t>(i) * t.elem, hex, t.char_unsigned));
         }
         return out + "}";
     }

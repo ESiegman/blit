@@ -52,6 +52,7 @@ int main() {
     // Interrupts by registration and by AVR's macro.
     check("Zephyr's IRQ_CONNECT: its third argument", entries("static void on_uart(const void *arg) { }\nint main(void) { IRQ_CONNECT(DT_IRQN(N), 2, on_uart, DEVICE_DT_GET(N), 0); }\n"), "main on_uart!");
     const std::string avr = "volatile int g, h;\nISR(TIMER1_OVF_vect) { g++; }\nISR(USART_RX_vect, ISR_NOBLOCK) { h++; }\nint main(void) { return g + h; }\n";
+    check("a startup file's Reset_Handler, which calls main: no interrupt", entries("extern int _sbss, _ebss;\nvoid Default_Handler(void) { for (;;) {} }\nvoid Reset_Handler(void) { for (int *p = &_sbss; p < &_ebss; ) *p++ = 0; main(); for (;;) {} }\nvoid SysTick_Handler(void) { }\nint main(void) { }\n"), "main SysTick_Handler!");
     check("AVR's handlers, each by its vector", entries(avr), "main TIMER1_OVF_vect! USART_RX_vect!");
     check("and what each writes", shared(avr), "g:1v h:1v");
 
