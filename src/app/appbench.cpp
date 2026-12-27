@@ -612,7 +612,7 @@ struct Bench {
                 const u64 done = now_ns();
                 if (scrolls && ++k == 16) at_start += a.pacer_.dropped() - before;  // (heard of some frames later)
                 // (The first few may run ahead of the display.)
-                if (scrolls && k > 4) {
+                if (scrolls && k > 6) {
                     gap.add(static_cast<double>(done - last) * 1e-6);
                     moved += done - last;
                     cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
