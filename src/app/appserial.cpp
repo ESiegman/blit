@@ -195,7 +195,7 @@ void SerialFeature::board() {
     const Board& b = c->board;
     std::string host, there;
     split_remote(workspace_.build_root(), &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
-    if (b.port.empty() && b.probe.empty()) return status_.notify(c->name + "'s board has no serial port", 1);
+    if (b.port.empty() && b.probe.empty()) return board_.firmware_monitor(*c);  // (the port a board of its chip is on, looked for: appfirmware.cpp)
     // (A boot ROM's serial number names no port: an STM32's DFU ROM has none,
     // and is not there once the board runs what was flashed.)
     if (b.port.empty() && board_boot_rom(b))

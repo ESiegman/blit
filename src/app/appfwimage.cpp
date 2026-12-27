@@ -9,6 +9,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -16,6 +17,7 @@
 #include "amount.hpp"
 #include "appbinary.hpp"
 #include "bininspect.hpp"
+#include "boardcmd.hpp"
 #include "build.hpp"
 #include "elf.hpp"
 #include "esptools.hpp"
@@ -87,13 +89,64 @@ FwImageFeature::~FwImageFeature() = default;
 std::string FwImageFeature::board_image() {
     const BuildTask* c = build_.board_config();
     if (!c) return {};
-    return c->elf(workspace_.build_root());
+    std::string elf = c->elf(workspace_.build_root());
+    if (fs_kind(elf) != 1 && fs_kind(elf + ".elf") == 1) elf += ".elf";  // (a program named as its target is, as a flash takes it)
+    return elf;
 }
+
+namespace {
+
+// An image's ranges read off a board by the tool it is flashed with: a file
+// for each stretch, those close together in one (picotool restarts the board
+// for each).
+struct FlashReadBack {
+    struct Piece {
+        u64 at = 0, size = 0;
+        std::string file;
+    };
+    std::vector<Piece> pieces;
+    std::string command, tool;  // ("": the tool reads none)
+};
+
+FlashReadBack flash_read_back(const Board& b, const FwImage& want, const std::string& file) {
+    constexpr u64 kApart = 64 * 1024;
+    FlashReadBack r;
+    std::vector<std::pair<u64, u64>> spans;
+    for (const FwRange& w : want.ranges)
+        if (!w.bytes.empty()) spans.emplace_back(w.addr, w.addr + w.bytes.size());
+    std::ranges::sort(spans);
+    for (const auto& [from, to] : spans) {
+        if (!r.pieces.empty() && from <= r.pieces.back().at + r.pieces.back().size + kApart) r.pieces.back().size = std::max(r.pieces.back().size, to - r.pieces.back().at);
+        else r.pieces.push_back({from, to - from, file + "-" + std::to_string(r.pieces.size()) + ".bin"});
+    }
+    for (const FlashReadBack::Piece& p : r.pieces) {
+        const BoardMemory m = board_flash_save(b, p.at, p.size, p.file);
+        if (m.command.empty()) return {};
+        r.command += (r.command.empty() ? "( " : " && ( ") + m.command + " )";
+        r.tool = m.tool;
+    }
+    return r;
+}
+
+// What was read, as the image's own ranges.
+bool flash_read_back_ranges(const FlashReadBack& r, const FwImage& want, FwImage* got) {
+    std::vector<std::string> bytes(r.pieces.size());
+    for (size_t i = 0; i < bytes.size(); ++i)
+        if (!fs_read(r.pieces[i].file, &bytes[i], r.pieces[i].size) || bytes[i].size() != r.pieces[i].size) return false;
+    for (const FwRange& w : want.ranges)
+        for (size_t i = 0; i < bytes.size(); ++i)
+            if (!w.bytes.empty() && w.addr >= r.pieces[i].at && w.addr + w.bytes.size() <= r.pieces[i].at + r.pieces[i].size)
+                got->ranges.push_back({w.addr, bytes[i].substr(static_cast<size_t>(w.addr - r.pieces[i].at), w.bytes.size()), {}});
+    return !got->ranges.empty();
+}
+
+}  // namespace
 
 // "Read the flash back and compare": the board's image read, then what is
 // where it goes read from the board: through its session while it is
 // stopped (readMemory), else through OpenOCD (dump_image, the board
-// running on); the two compared in a tab.
+// running on), else saved by the tool it is flashed with (picotool, its
+// program restarted); the two compared in a tab.
 void FwImageFeature::readback() {
     std::string path = board_image();
     if (path.empty()) return status_.notify("No run configuration has a board", 1);
@@ -109,6 +162,7 @@ void FwImageFeature::readback() {
     auto compare = [this, path](std::shared_ptr<FwImage> got, std::string failed) {
         tasks_.main_queue().post([this, path, got = std::move(got), failed = std::move(failed)] {
             --busy_;
+            status_.unnotify(saying_);
             if (!failed.empty()) return status_.notify(failed, 1);
             const std::shared_ptr<const BinFile> flash = bin_of_image(std::move(*got));
             binary_.open(path, [flash](BinView& v) {
@@ -118,7 +172,7 @@ void FwImageFeature::readback() {
         });
     };
     if (!with_esptool && debug_.board_stopped()) {
-        status_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
+        status_.notify(saying_ = "Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
         ++busy_;
         auto got = std::make_shared<FwImage>();
         got->format = "read back";
@@ -141,9 +195,27 @@ void FwImageFeature::readback() {
     Board b = c->board;
     probe_locate(&b, workspace_.build_root());
     const std::vector<std::string> board = with_esptool ? std::vector<std::string>() : openocd_words(b);
-    if (board.empty() && !with_esptool)
-        return status_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
+    if (board.empty() && !with_esptool) {
+        if (b.touch) b.port = board_port_here(b);
+        const FlashReadBack r = flash_read_back(b, *want, dir + "/" + std::to_string(::getpid()));
+        if (r.command.empty())
+            return status_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), a flash tool that reads it (picotool, pyOCD, J-Link), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
+        (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
+        JobSpec spec;
+        spec.argv = {"sh", "-c", "{ " + r.command + "; } >&2"};
+        spec.sink = [want, r, compare](JobEvent&& e) {
+            if (e.kind != JobEvent::kExit) return;
+            auto got = std::make_shared<FwImage>();
+            got->format = "read back";
+            const bool whole = flash_read_back_ranges(r, *want, got.get());
+            for (const FlashReadBack::Piece& p : r.pieces) ::remove(p.file.c_str());
+            if (e.code == 0 && whole) return compare(std::move(got), {});
+            const std::string said = tool_error(e.err);
+            compare(nullptr, e.code == 127 ? r.tool + " is not installed (it reads the flash back)" : r.tool + " could not read the flash back" + (said.empty() ? std::string() : ": " + said));
+        };
+        return readback_run(b, std::move(spec), size_text(want->total()), r.tool);
+    }
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
     if (with_esptool) {
@@ -207,7 +279,7 @@ void FwImageFeature::readback_run(const Board& b, JobSpec spec, const std::strin
     DeviceDesk& desk = devices_.devices();
     desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, size, tool, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
         if (!loan) return status_.notify("The flash was not read back: " + no, 1);
-        status_.notify("Reading back " + size + " through " + tool + "\xE2\x80\xA6");
+        status_.notify(saying_ = "Reading back " + size + " through " + tool + "\xE2\x80\xA6");
         ++busy_;
         spec.sink = [this, &desk, loan, done = std::move(spec.sink)](JobEvent&& e) {
             const bool over = e.kind == JobEvent::kExit;

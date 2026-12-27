@@ -170,7 +170,18 @@ void EspFeature::fs_flash() {
     std::string chip, port;
     board(&chip, &port);
     if (!fs_last_.esp && fs_last_.offset < 0x10000000) return status_.notify("The image's address " + hex_u64(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
-    device_run(devices_, tasks_, status_, claim(port, "flashing its filesystem image"), workspace_.work_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, path_there(fs_last_.out)), "Flash the filesystem image (" + fs_last_.name + ")", DeviceAfter::kAsWas, [this, esp = fs_last_.esp](int status) {
+    if (fs_last_.esp) return fs_put(claim(port, "flashing its filesystem image"), fs_flash_command(chip, port, fs_last_.offset, path_there(fs_last_.out)));
+    // (An RP2040's or RP2350's: the board's of the run configuration or the project's, which picotool finds by its serial number.)
+    const std::string root = workspace_.work_root();
+    Board b;
+    if (const BuildTask* c = build_.board_config()) b = c->board;
+    probe_located(tasks_, b, root, [this, root, at = fs_last_.offset, file = path_there(fs_last_.out)](const Board& to) {
+        fs_put(board_claim(to, root, "flashing its filesystem image"), pico_flash_load(to, at, file));
+    });
+}
+
+void EspFeature::fs_put(const DeviceClaim& want, const std::string& command) {
+    device_run(devices_, tasks_, status_, want, workspace_.work_root(), command, "Flash the filesystem image (" + fs_last_.name + ")", DeviceAfter::kAsWas, [this, esp = fs_last_.esp](int status) {
         if (status == 127) return status_.notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
         if (status != 0) return status_.notify("The filesystem image was not written: the output is in its tab", 1);
         status_.notify("The filesystem image is on the board");

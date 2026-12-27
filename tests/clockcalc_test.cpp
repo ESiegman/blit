@@ -187,6 +187,8 @@ static void test_others() {
     check("RP2040, 48", dividers(solve(unit("RP2040"), "12 -> 48").ways.at(0)), "1 120 6,5");
     check("RP2040, 125", dividers(solve(unit("RP2040"), "12 -> 125").ways.at(0)), "1 125 6,2");
     has("its code", clock_code(solve(unit("RP2040"), "12 -> 125").ways.at(0), ""), "pll_init(pll_sys, 1, 1500000000, 6, 2);");
+    // (On a Pico, clock_get_hz(clk_peri) said the old rate without it: a UART set after was 6.4 % off at 133 MHz.)
+    has("the UARTs' clock said too", clock_code(solve(unit("RP2040"), "12 -> 133").ways.at(0), ""), "clock_configure(clk_peri, 0, CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLK_SYS, 133000000, 133000000);");
     const std::string alt = clock_code(solve(unit("Cyclone IV"), "50 -> 100 25").ways.at(0), "p");
     has("an ALTPLL", alt, ".inclk0_input_frequency(20000),");
     has("an ALTPLL's other clocks", alt, ".port_clk2(\"PORT_UNUSED\"),");

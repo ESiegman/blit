@@ -519,6 +519,8 @@
         "    pll_init(pll_sys, ${d}, ${vco}, ${sys}, ${sys_then});",
         "    clock_configure(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,",
         "                    CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, ${round(f_sys)}, ${round(f_sys)});",
+        "    // clk_peri (the UARTs' and SPIs' clock) runs from clk_sys: said to the SDK, which works out their baud rates from it.",
+        "    clock_configure(clk_peri, 0, CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLK_SYS, ${round(f_sys)}, ${round(f_sys)});",
         "}"
       ]
     },

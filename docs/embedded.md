@@ -103,7 +103,12 @@ A board whose manifest (in the installed platform:
 picotool cannot reset into BOOTSEL. Its upload first opens and closes its
 serial port at 1200 baud (`Resetting into BOOTSEL: /dev/cu.usbmodem1101
 at 1200 baud`), which such firmware takes as "into the boot ROM", and
-waits for the boot ROM (5 s at most) before picotool loads it.
+waits for the boot ROM (5 s at most) before picotool loads it. A serial
+tab on that port, however it was opened, lets go of it for the upload and
+has it back after. Board actions, a filesystem image's flash and a read of
+the flash reset such a board the same way, and start its program again. So
+does "Flash the board" for a Pico SDK project whose board still runs
+Arduino's firmware, or another that is known by its port alone.
 
 pio is the one on the PATH, else PlatformIO's own
 (`~/.platformio/penv/bin/pio`, as its installer and VS Code's extension
@@ -664,7 +669,9 @@ for an RP2040, is said before anything is copied. With no picotool and no
 volume, blit says so (`picotool is not installed on this Mac, and no
 RPI-RP2 volume is mounted: hold BOOTSEL while plugging the board in`);
 with two such volumes, which one is the board's is not known, and it
-says that. macOS may say the volume was not ejected properly as the
+says that. A volume that is mounted and that blit may not read is said so:
+macOS asks before a program reads a removable volume, and System Settings
+has the answer under Privacy & Security, Files & Folders. macOS may say the volume was not ejected properly as the
 board restarts.
 
 Other boards whose bootloader takes a UF2 are flashed the same way with
@@ -2258,8 +2265,9 @@ picked) for the board's flash:
 The image goes in `build/`, and **Flash the filesystem image**
 (`\ h H f`) writes the last one built to the board: with esptool at the
 partition's offset (the board's chip and port from its run configuration),
-or with picotool at the flash address. An image whose build failed is not
-flashed. In a folder on another machine, it is built and flashed there.
+or with picotool at the flash address (`picotool load -v FILE -t bin -o
+ADDRESS --ser SERIAL -f`: read back, and the program started again). An
+image whose build failed is not flashed. In a folder on another machine, it is built and flashed there.
 
 **Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
 FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
@@ -2281,7 +2289,8 @@ is used for (file data, metadata, free, spare). In an ESP-IDF project it is
 a partition of the table, read by esptool; for any other board you type the
 flash address and size, and the tool the board is flashed with reads them
 (picotool, OpenOCD, pyOCD, STM32CubeProgrammer, J-Link; OpenOCD for a tool
-that reads nothing back). **Show the flash wear of an image…** (`\ h H i`)
+that reads nothing back; picotool restarts the board's program).
+**Show the flash wear of an image…** (`\ h H i`)
 draws a file already read off a board. Only reading is done: the board's
 flash is not written.
 
@@ -3530,7 +3539,9 @@ Enter on one shows both images' bytes there.
 **Read the flash back and compare** reads what the board holds where its
 firmware goes, and compares the two there: through the board's session while it
 is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
-running on), with the probe and target its flash settings name. An ESP32's
+running on), with the probe and target its flash settings name, else with
+the tool the board is flashed with, where that reads (an RP2040's or
+RP2350's by picotool, which needs no probe and restarts its program). An ESP32's
 program is read with esptool, from where its build flashes it, and compared
 with the `.bin` written there. It answers "is what is on the chip what I built".
 
@@ -4134,8 +4145,9 @@ its name ("What the flash will hold"). With none, blit asks for an
 address and a size. An ESP32's flash is read by `esptool` on its serial
 port, which resets the chip; any other chip's by the board's flash tool
 (probe-rs, OpenOCD, pyOCD, STM32CubeProgrammer or J-Link) as memory,
-through the probe, while the program runs on. No more is read than the
-dump is long. A partition in a flash beside the chip that the processor
+through the probe, while the program runs on. An RP2040's or RP2350's with
+no probe is saved by picotool, which restarts its program. No more is read
+than the dump is long. A partition in a flash beside the chip that the processor
 does not see as memory cannot be read so, and blit says it.
 
 The dump is opened with the ELF of the project that made it. ESP-IDF's
@@ -4188,7 +4200,10 @@ run.
 - **"Open the board's serial monitor"** opens the port of the board of
   the run configuration the Run button runs (`serial.port`, else the
   port of the device with the probe's serial number), at `blit.opt.serial.baud`,
-  in one step; a second time, it shows the tab it opened. On a project on
+  in one step; a second time, it shows the tab it opened. A board that
+  says no port and no probe (a Pico SDK project's own, with no run
+  configuration) is on the one port plugged in that a board of its chip
+  could be on, as Monitor finds it. On a project on
   another machine the board's port is that machine's.
 
 The tab is named for its port and speed (`cu.usbmodem1101 115200`;

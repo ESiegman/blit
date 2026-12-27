@@ -812,6 +812,47 @@ def test_a_pico_sdk_build_alone(t):
     t.check("neither build: said", flash(t, "picotool", F), "blit: blinky's board has no flash tool, and its probe says none")
 
 
+def test_picotool_reads_and_writes_the_flash(t):
+    # A Pico on its SDK's USB serial, picotool's options in the order the real
+    # one takes them (fakepicotool.py): the flash read back and compared, the
+    # same and then one byte off; a filesystem image written at its address.
+    P = setup(t, "pico")
+    picoboard(t, '{"chip": "RP2040", "probe": {"kind": "pico-serial", "serial": "0123456789ABCDEF", "usb": "2e8a:000a"}, "flash": "picotool", "elf": "build/blinky.uf2"}')
+    t.write("bin/picotool", '#!/bin/sh\nexec "%s" "%s" "%s" "%s" "$@"\n' % (sys.executable, os.path.join(t.here, "drive/fakepicotool.py"), t.path("held"), t.path("log")), 0o755)
+    held = bytearray(b"".join(bytes([i]) * 256 for i in range(16)) + b"\xff" * 0x1FF000)  # (mkuf2's 16 blocks)
+
+    def back():
+        with open(t.path("held"), "wb") as f:
+            f.write(held)
+        return flash(t, "picotool", "command:Read the flash back and compare;settle;toastdump;bindump;frame;statusdump")
+
+    got = back()
+    t.check("read back by picotool: the same", "blinky.uf2 \u21c4 the flash: the same" in got, True)
+    t.check("and no longer under way in the status bar", [l for l in got.split("\n") if "Reading back" in l and not l.startswith("blit: ")], [])
+    t.check("its line", re.sub(r" \S*/readback/\S+", " FILE", last(got)), "picotool save -r 0x10000000 0x10001000 FILE -t bin --ser 0123456789ABCDEF -f")
+    held[0x10] ^= 0xFF
+    got = back()
+    t.check("a byte off: found", ("the flash: the same" in got, "1 difference" in got, "0x10000010" in got), (False, True, True))
+    t.write("bin/mklittlefs", '#!/bin/sh\nfor last; do :; done\nprintf image >"$last"\n', 0o755)
+    t.write("proj/data/a.txt", "a\n")
+    got = flash(t, "picotool", "command:Build the filesystem image\u2026;key:Return;key:Return;buildwait;settle;command:Flash the filesystem image;buildwait;settle;toastdump")
+    t.check("a filesystem image: loaded at its address, the program started", [l for l in got.split("\n") if l.startswith("picotool ")],
+            ["picotool load -v ~/proj/build/filesystem.bin -t bin -o 0x10100000 --ser 0123456789ABCDEF -f", "picotool reboot"])
+    with open(t.path("held"), "rb") as f:
+        t.check("and there", f.read()[0x100000:0x100005], b"image")
+
+
+def test_a_uf2_volume_it_may_not_read(t):
+    # A boot ROM's volume mounted that blit is not let read (macOS asks
+    # before a program reads a removable one): that is said, not that none is.
+    if os.geteuid() == 0:
+        t.skip("root reads any file")
+    setup(t, "pico", "volumes")
+    picoboard(t, '{%s, "flash": "uf2"}' % BOOT)
+    os.chmod(t.path("volumes/RPI-RP2/INFO_UF2.TXT"), 0)
+    t.check("said", flash(t, "picotool", F), "blit: ~/volumes/RPI-RP2 is mounted, but blit may not read it (Permission denied)")
+
+
 def test_the_uf2_copy(t):
     # The UF2 copy ("flash": "uf2"): the .uf2 beside the ELF copied to the
     # boot ROM's volume (found by its INFO_UF2.TXT), its bytes for the flash as
