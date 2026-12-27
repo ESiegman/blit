@@ -459,12 +459,20 @@ class Watch:
                 self.thread(key, name)["run"] += max(0, min(now - was[0], ran - was[1]))
             self.host.gone(key[1])
 
-    def known_start(self, frame):
-        """Whether `threading` started the thread of this frame, or this
+    def known_start(self, stack):
+        """Whether `threading` started the thread of this stack, or this
         runner did (Host.learn's, as it ends)."""
-        while frame.f_back is not None:
+        code = stack[-1][0]
+        return code is threading.Thread._bootstrap.__code__ or code.co_filename == HERE
+
+    @staticmethod
+    def stack(frame):
+        """Where a thread is, innermost first: each frame's code and line."""
+        out = []
+        while frame is not None:
+            out.append((frame.f_code, frame.f_lineno or frame.f_code.co_firstlineno))
             frame = frame.f_back
-        return frame.f_code is threading.Thread._bootstrap.__code__ or frame.f_code.co_filename == HERE
+        return out
 
     def thread(self, key, name):
         th = self.threads.setdefault(key, {"name": name, "run": 0, "core": 0, "gil": 0, "lock": 0, "call": 0})
@@ -497,14 +505,15 @@ class Watch:
         named = {t.ident: (t, getattr(t, "native_id", None)) for t in list(threading._active.values())}
         named.update(self.here.copy())
         # First what each is blocked in, and its CPU time, all at one moment.
+        # (Its stack before anything is read of the system, which lets the
+        # interpreter lock go: the threads then run on, and a frame of theirs
+        # that has returned says its last line and no caller.)
         seen, ran = [], (0, None)
-        frames, alive = sys._current_frames(), set()
-        for ident, frame in frames.items():
-            if ident == me:
-                continue
+        stacks, alive = [(ident, frame, self.stack(frame)) for ident, frame in sys._current_frames().items() if ident != me], set()
+        for ident, frame, stack in stacks:
             t, tid = named.get(ident, (None, None))
             if tid is None:  # (one threading did not start: nothing to ask the system about; or one of its on the way in or out)
-                self.missed += not self.known_start(frame)
+                self.missed += not self.known_start(stack)
                 continue
             key = (ident, tid)
             alive.add(key)
@@ -525,16 +534,16 @@ class Watch:
                 kind = host.blocked(tid) or ("gil" if self.known else "core")
             else:
                 kind = self.guess(frame, ran_ns * 20 > dt)
-            seen.append((key, t.name, frame, ran_ns, line, rest, kind))
+            seen.append((key, t.name, stack, ran_ns, line, rest, kind))
             if ran_ns > ran[0]:
-                ran = (ran_ns, frame)
+                ran = (ran_ns, stack)
         ending = {n[1] for n in self.news.copy()}
         for key in [k for k in self.last if k not in alive and k not in ending]:
             host.gone(key[1])
             del self.last[key]
         # Then where each was.
         waited = 0
-        for thread, name, frame, ran_ns, line, rest, kind in seen:
+        for thread, name, stack, ran_ns, line, rest, kind in seen:
             th = self.thread(thread, name)
             th["run"] += ran_ns
             th["core"] += line
@@ -545,31 +554,25 @@ class Watch:
                 waited += rest
             if kind not in ("gil", "lock"):
                 continue
-            stack = []
-            while frame is not None:
-                code = frame.f_code
+            ids = []
+            for code, at in stack:
                 if code.co_filename == HERE:
                     break
-                if code.co_filename.startswith("<frozen importlib"):  # (the import statement above says it)
-                    frame = frame.f_back
-                    continue
-                stack.append(self.frames.id(code_name(code), code.co_filename, frame.f_lineno or code.co_firstlineno))
-                frame = frame.f_back
-            if not stack:
+                if not code.co_filename.startswith("<frozen importlib"):  # (the import statement above says it)
+                    ids.append(self.frames.id(code_name(code), code.co_filename, at))
+            if not ids:
                 continue
-            stack.reverse()
-            key = (thread, kind, tuple(stack))
+            ids.reverse()
+            key = (thread, kind, tuple(ids))
             i = self.stacks.get(key)
             if i is None:
                 i = self.stacks[key] = len(self.stacks)
             if len(self.samples) < 200000:
                 self.samples.append((i, (now - self.t0) // 1000, rest))
         if waited and ran[1] is not None:
-            f = ran[1]
-            while f is not None and (f.f_code.co_filename == HERE or f.f_code.co_filename.startswith("<frozen importlib")):
-                f = f.f_back
-            if f is not None:
-                k = self.frames.id(code_name(f.f_code), f.f_code.co_filename, f.f_lineno or f.f_code.co_firstlineno)
+            code, at = next(((c, n) for c, n in ran[1] if c.co_filename != HERE and not c.co_filename.startswith("<frozen importlib")), (None, 0))
+            if code is not None:
+                k = self.frames.id(code_name(code), code.co_filename, at)
                 self.holders[k] = self.holders.get(k, 0) + waited
 
 

@@ -81,10 +81,10 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
     tasks_.job([this, yosys = yosys(), module, name, decl, line = at.line, col = at.col, design = std::move(design), show_root = src.root](std::stop_token stop) -> std::function<void()> {
         HdlNetAnswer r;
         r.module = module, r.name = name, r.root = show_root;
-        bool own_reader = false;
+        std::string own_reader;
         Netlist nl;
-        if (yosys->netlist(design, kFlat, stop, &nl, &own_reader, &r.why) && hdl_net_rows(nl, name, decl, line, col, &r.rows, &r.why) && own_reader)
-            r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys " + (design.host.empty() ? std::string("here") : "on " + design.host) + ")";
+        if (yosys->netlist(design, kFlat, stop, &nl, &own_reader, &r.why) && hdl_net_rows(nl, name, decl, line, col, &r.rows, &r.why) && !own_reader.empty())
+            r.said = "read by yosys's own SystemVerilog reader (" + own_reader + ")";
         return [this, r = std::move(r)]() mutable { hdl_net_done(r); };
     });
 }
@@ -105,7 +105,7 @@ void HdlFeature::hdl_flat_netlist(std::function<void(const Netlist&)> read, std:
                 then = std::move(then)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         auto nl = std::make_shared<Netlist>();
-        bool own_reader = false;
+        std::string own_reader;
         yosys->netlist(design, kFlat, stop, nl.get(), &own_reader, &why);
         if (why.empty()) read(*nl);
         return [then, nl, why, root] { then(why.empty() ? nl : nullptr, why, root); };

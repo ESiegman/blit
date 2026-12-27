@@ -13,11 +13,13 @@
 #include <string>
 #include <vector>
 
+#include "boarddebug.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 using namespace blit;
 namespace fs = std::filesystem;
@@ -90,6 +92,48 @@ static void built(const std::string& top) {
     check("no folder", joined(built_under("", {".elf"}, 3)), "");
 }
 
+// The gdb a board is debugged with, chosen by sh among stand-ins, which are
+// all the gdbs its PATH has: each with Python or without.
+static void gdbs(const std::string& top) {
+    const fs::path bin = fs::path(top) / "bin";
+    fs::create_directories(bin);
+    for (const char* n : {"sh", "cat", "grep", "sed", "tr", "od", "head", "tail", "ls", "sort", "uname", "rm", "sleep", "mktemp"})
+        for (const char* d : {"/usr/bin/", "/bin/"})
+            if (const std::string p = std::string(d) + n; ::access(p.c_str(), X_OK) == 0) {
+                fs::create_symlink(p, bin / n);
+                break;
+            }
+    const auto program = [&](const std::string& name, const std::string& text) {
+        std::ofstream(bin / name) << "#!/bin/sh\n" << text;
+        fs::permissions(bin / name, fs::perms::owner_all);
+    };
+    const auto gdb = [&](const std::string& name, bool python) {
+        program(name, "case \"$*\" in *--version*) echo 'GNU gdb (GDB) 17.1' ;; *'python print(1)'*) " + std::string(python ? "echo 1" : "echo 'Python scripting is not supported in this copy of GDB.' >&2; exit 1") + " ;; esac\n");
+    };
+    program("qemu-system-arm", "exit 0\n");
+    Board b;
+    b.set = true;
+    b.chip = "mps2-an385", b.debug = "qemu";
+    const auto chosen = [&] {
+        const std::string all = "PATH=" + sh_word(bin.string()) + " /bin/sh -c " + sh_quote(board_debug(b, "/no/fw.elf", false, true, nullptr).adapter) + " 2>&1 </dev/null";
+        FILE* f = ::popen(all.c_str(), "r");
+        std::string out;
+        for (int c; f && (c = std::fgetc(f)) != EOF;) out += static_cast<char>(c);
+        if (f) ::pclose(f);
+        const size_t at = out.find("blit-debugger: gdb (");
+        return at == std::string::npos ? out : out.substr(at + 20, out.find(')', at) - at - 20);
+    };
+    gdb("arm-none-eabi-gdb", false);
+    check("a gdb without Python alone: that one (whose failure says so)", chosen(), "arm-none-eabi-gdb");
+    gdb("gdb", true);
+    check("one with Python after it in the list: taken", chosen(), "gdb");
+    gdb("arm-none-eabi-gdb", true);
+    check("both with Python: the first", chosen(), "arm-none-eabi-gdb");
+    gdb("arm-none-eabi-gdb", false);
+    b.debug_gdb = "arm-none-eabi-gdb";
+    check("the board's own gdb: as it says", chosen(), "arm-none-eabi-gdb");
+}
+
 static void probes() {
     const auto serial = [](const char* ids) {
         switch (probe_serial(with(ids))) {
@@ -131,6 +175,7 @@ int main() {
     built(top);
     probes();
     tools();
+    gdbs(top);
     fs::remove_all(top);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("boardtools: all passed\n");

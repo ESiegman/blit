@@ -346,7 +346,7 @@ def test_the_machine_tabs_nvidia_gpus(t):
     t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
     t.write("proj/Makefile", "show:\n\t@echo \"gpus=$$CUDA_DEVICE_ORDER/$$CUDA_VISIBLE_DEVICES/$$ROCR_VISIBLE_DEVICES\"\n")
     t.init(INIT)
-    env = {"PATH": t.path("bin") + os.pathsep + without(t, "amd-smi", "nvidia-smi"), "BLIT_GPU_SYSFS": t.path("nodrm")}
+    env = {"PATH": t.path("bin") + os.pathsep + without(t, "amd-smi", "nvidia-smi"), "BLIT_GPU_SYSFS": t.path("nodrm"), "BLIT_ROCM_OPT": t.path("no-opt")}  # (no AMD GPU, nor the machine's own ROCm to see one)
     show = "workdir:%s;command:Show the machine;machinewait:2;frame;" % t.path("proj")
     got = t.once(show + "machinedump:gpu", env=env)[-1].split(" | ")
     t.check("the heading, each GPU by its name with its figures", [got[0], got[2], got[4]], [

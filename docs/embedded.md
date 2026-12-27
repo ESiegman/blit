@@ -1069,8 +1069,9 @@ for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
 Espressif's for the chip for Xtensa, `riscv32-esp-elf-gdb`,
 `riscv64-unknown-elf-gdb`, `riscv-none-elf-gdb`, `riscv64-elf-gdb` or
 `gdb-multiarch` for RISC-V, and last the plain `gdb` where it is built
-for that architecture too, as Arch Linux's and Fedora's are; read from
-the ELF's header, else guessed from
+for that architecture too, as Arch Linux's and Fedora's are; one built
+with Python goes before one without, as the Arm GNU Toolchain's
+`arm-none-eabi-gdb` is; read from the ELF's header, else guessed from
 the chip); `port`, the gdb server's (else, for probe-rs, pyOCD, the J-Link
 GDB Server and a Renode or Wokwi session it starts, a free port of the
 session's own on this machine, so that a server a crashed session left,

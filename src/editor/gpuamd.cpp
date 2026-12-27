@@ -14,6 +14,7 @@ GpuMake amd_make(const GpuAsk& ask) {
     GpuMake m;
     m.argv = compile_view_command(ask.argv.empty() ? std::vector<std::string>{"hipcc", "-x", "hip", "-O2", ask.file} : ask.argv, AsmKind::kAssembly, ask.extra);
     hip_device_command(&m.argv, ask.arch, &m.archs, &m.arch);
+    m.argv = one_native_gpu(std::move(m.argv));
     return m;
 }
 

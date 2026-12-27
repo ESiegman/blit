@@ -769,7 +769,8 @@ top is the list's, else the module of the file in front, else the one
 yosys finds. yosys runs with `read_slang` where it has that front end,
 keeping each module as its own (`--keep-hierarchy`), and otherwise with
 its own `read_verilog -sv`, which reads less of SystemVerilog (blit says
-so once). yosys-slang keeps no names for an enum's values; a state
+so once). So it does where `read_slang` crashes on the design, as yosys
+0.71's does on the Verilog Amaranth writes. yosys-slang keeps no names for an enum's values; a state
 machine's states are then named from the source's `typedef enum` that
 the state signal is declared with. Then it runs `hierarchy`, `proc` and
 `opt`, and blit reads the netlist. It runs in the list's folder, or with no

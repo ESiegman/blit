@@ -67,6 +67,25 @@ static std::string states(const std::string& members, const std::vector<std::str
     return out;
 }
 
+// A node laid out at a place, as a port is.
+static SchNode at(const char* name, float x, float y, float w) {
+    SchNode n;
+    n.name = name, n.x = x, n.y = y, n.w = w, n.h = 20;
+    return n;
+}
+
+// The nodes h j k l go to in turn, from none.
+static std::string steps(const Schematic& s, const char* keys) {
+    std::string out;
+    int on = -1;
+    for (const char* k = keys; *k; ++k) {
+        const int to = schematic_step(s, on, *k == 'l' ? 1 : *k == 'h' ? -1 : 0, *k == 'j' ? 1 : *k == 'k' ? -1 : 0);
+        out += (out.empty() ? "" : " ") + (to < 0 ? "-" : s.nodes[static_cast<size_t>(to)].name);
+        if (to >= 0) on = to;
+    }
+    return out;
+}
+
 int main() {
     // A counter, one bit of which clocks a register: the rest of it is wired all the same.
     const std::string clk = R"("clk": {"direction": "input", "bits": [2]})", clk_net = R"("clk": {"bits": [2]})";
@@ -97,6 +116,13 @@ int main() {
                                     {cell("ta", "$tribuf", {{"A", "i", "2, 3"}, {"EN", "i", "6"}, {"Y", "o", "8, 9"}}), cell("tb", "$tribuf", {{"A", "i", "4, 5"}, {"EN", "i", "7"}, {"Y", "o", "8, 9"}})},
                                     R"("bus": {"bits": [8, 9]})"),
           "wire a.a -> ta.A :2; wire b.b -> tb.A :2; wire ea.ea -> ta.EN; wire eb.eb -> tb.EN; wire ta.Y -> bus.bus bus :2; wire tb.Y -> bus.bus bus :2");
+
+    // h j k l: two inputs, the lower one's box wider, a cell and an output, in the order a yosys has them.
+    Schematic s;
+    s.nodes = {at("led", 300, 12, 40), at("clk", 0, 0, 30), at("reset", 0, 40, 50), at("cell", 120, 10, 100)};
+    check("from none: the top left; l: the next column, not the box below", steps(s, "lll"), "clk cell led");
+    check("down the column, and back up", steps(s, "ljk"), "clk reset clk");
+    check("nothing to the side", steps(s, "lh"), "clk -");
 
     check("states counted up", states("IDLE, RUN = 2'd2, STOP", {"0000", "0010", "0011"}), "IDLE RUN STOP");
     check("states written as shifts", states("IDLE = 1 << 0, RUN = 1 << 1, STOP = (4'b1 << 2), LAST = RUN + STOP", {"0001", "0010", "0100", "0110"}), "IDLE RUN STOP LAST");

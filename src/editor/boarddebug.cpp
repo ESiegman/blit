@@ -33,13 +33,14 @@ bool xtensa_esp(std::string_view key) { return key == "esp32" || key.starts_with
 // What the command line starts with, after amd_function(): a program found
 // among some (the first on the PATH of the machine it runs on, else where
 // AMD installs its hw_server and gdbs; NAME:ARCH only if that gdb can
-// set that architecture), else said missing, by a marker the session's
-// failure reads (board_missing).
+// set that architecture; with $BLIT_PY set, only a gdb built with Python),
+// else said missing, by a marker the session's failure reads (board_missing).
 constexpr std::string_view kHelpers =
     "pick() { for w in path amd; do for p; do n=${p%%:*}; a=${p#\"$n\"}; a=${a#:}; "
     "if [ $w = amd ]; then n=$(amd \"$n\"); [ -n \"$n\" ] || continue; else command -v \"$n\" >/dev/null 2>&1 || continue; fi; "
     "[ \"$a\" != py ] || { \"$n\" -nx -batch -ex 'python print(1)' 2>/dev/null | grep -q 1 || continue; a=; }; "
-    "[ -z \"$a\" ] || \"$n\" -nx -batch -ex \"set architecture $a\" >/dev/null 2>&1 || continue; printf '%s' \"$n\"; return 0; done; done; return 1; }; "
+    "[ -z \"$a\" ] || \"$n\" -nx -batch -ex \"set architecture $a\" >/dev/null 2>&1 || continue; "
+    "[ -z \"${BLIT_PY:-}\" ] || \"$n\" -nx -batch -ex 'python print(1)' 2>/dev/null | grep -q 1 || continue; printf '%s' \"$n\"; return 0; done; done; return 1; }; "
     "missing() { echo \"blit-no-debugger: $1\" >&2; exit 127; }; ";
 
 // A gdb command (Python) that has gdb's DAP say a new thread without
@@ -238,7 +239,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             if (g.find_first_of(" '\"") == std::string::npos) own += g + " ";
         sh += by_machine_sh(sh_word(elf), [&](const ElfMachine* m) { return "G='" + own + gdbs_for(m ? m->number : guess, key) + "'"; });
     }
-    sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; " + (espressif ? esp_gdb_python_sh() : std::string()) +
+    // (Of blit's own list the first built with Python, which gdb's DAP is
+    // written in: the Arm GNU Toolchain's arm-none-eabi-gdb has none, and a
+    // Linux's plain gdb, built for Arm too, does. With none that has, the first there is, whose
+    // failure says so. Espressif's choose a build by the Python they find, below.)
+    sh += std::string(b.debug_gdb.empty() && !espressif ? "g=$(BLIT_PY=1; pick $G) || " : "") + "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; " + (espressif ? esp_gdb_python_sh() : std::string()) +
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
           "if [ \"${v:-0}\" -lt 14 ] 2>/dev/null; then echo \"$g $v is too old to be a debugger blit can use: 14 or newer speaks its protocol\" >&2; exit 127; fi; "
           "echo \"blit-debugger: gdb ($g)\" >&2; ";

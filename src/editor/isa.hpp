@@ -54,8 +54,17 @@ void hip_one_pass(std::vector<std::string>* argv, bool device, const std::string
 // with the resource remarks asked for.
 void hip_device_command(std::vector<std::string>* argv, const std::string& arch, std::vector<std::string>* archs, std::string* chosen);
 // A command run with ROCm's programs found after the PATH's ($ROCM_PATH's,
-// /opt/rocm's and its LLVM's): sh -c with the words after it.
+// /opt/rocm's and its LLVM's): sh -c with the words after it, one_native_gpu's.
 std::vector<std::string> with_rocm_path(std::vector<std::string> argv);
+// A compile for the "native" GPU, as it is where the machine has one kind of
+// AMD GPU. clang takes that for each kind there is: with a card beside the
+// processor's own there are two assemblies, which cannot go to one output.
+// Then for one of them, asked as it runs (amdgpu-arch, on the PATH): the
+// first that is not a processor's own (amdtools.hpp's kIntegratedGpus).
+std::vector<std::string> one_native_gpu(std::vector<std::string> argv);
+// Whether a compiler's errors say that it found no GPU here to be "native"
+// (not only that its command line, which hipcc repeats, names it).
+bool gpu_native_unknown(std::string_view err);
 
 // For clangd where ROCm is not installed: the flags that read HIP without
 // its runtime headers and device libraries, with Blit's stand-in for

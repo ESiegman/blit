@@ -1639,12 +1639,12 @@ void App::project_facts() {
                 out.clear();
                 // (In sh, whatever the login shell is: zsh stops at a pattern that matches nothing.)
                 fs_run(dir,
-                       "/bin/sh -c '"
+                       "/bin/sh -c '" + amd_function() +
                        "there() { for f in \"$@\"; do [ -x \"$f\" ] && return 0; done; return 1; }; "
                        "for p in iverilog verilator dfu-util probe-rs yosys nextpnr-ice40 icepack nextpnr-ecp5 ecppack nextpnr-himbaechel gowin_pack nextpnr-xilinx xc7frames2bit arduino-cli; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
                        // (Arm's GCC where the STM32 kind's toolchain file looks for it too.)
                        "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there " + arm_gcc_patterns() + "; } && echo \"have arm-none-eabi-gcc\"; "
-                       "{ command -v vivado >/dev/null 2>&1 || there " + amd_patterns({"Vivado"}, "bin/vivado") + "; } && echo \"have vivado\"; "
+                       "{ command -v vivado >/dev/null 2>&1 || [ -n \"$(amd vivado)\" ]; } && echo \"have vivado\"; "
                        // (Where Quartus's installer puts it, as the project's Makefile looks.)
                        "{ command -v quartus_sh >/dev/null 2>&1 || there ~/intelFPGA*/*/quartus/bin/quartus_sh ~/altera*/*/quartus/bin/quartus_sh /opt/intelFPGA*/*/quartus/bin/quartus_sh "
                        "/opt/altera*/*/quartus/bin/quartus_sh; } && echo \"have quartus_sh\"; "

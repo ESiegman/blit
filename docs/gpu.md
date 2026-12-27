@@ -55,7 +55,8 @@ folders too (`$ROCM_PATH/bin`, `/opt/rocm/bin`). The architecture is
 `blit.opt.gpu.arch` in init.lua where it names one, else the first of
 those chosen to build for (below), else the command's first; a command
 that names none is compiled for `native`, clang's own look at the
-machine's GPU, which the tab is then named for; on a machine with none
+machine's GPU, which the tab is then named for (with a card beside a
+processor's own GPU, the card); on a machine with none
 the tab says so and what to set. As with the assembly, it is made again each time the file is saved,
 and its lines and the file's are linked both ways.
 

@@ -55,10 +55,19 @@ int main() {
     fs::remove_all(home);
     fs::create_directories(home);
     home = fs::canonical(home);
-    const std::string system = "/usr/bin:/bin", mine = (home / "bin").string() + ":" + system;
+    // The shell's programs alone, not all of /usr/bin: a machine can have an
+    // OpenOCD, an esptool or a mkspiffs of its own there (Arch's openocd package).
+    fs::create_directories(home / "sys");
+    for (const char* n : {"sh", "env", "cat", "grep", "sed", "sort", "head", "tail", "ls", "ln", "mkdir", "uname", "file"})
+        for (const char* d : {"/usr/bin/", "/bin/"})
+            if (const std::string p = std::string(d) + n; ::access(p.c_str(), X_OK) == 0) {
+                fs::create_symlink(p, home / "sys" / n);
+                break;
+            }
+    const std::string system = (home / "sys").string(), mine = (home / "bin").string() + ":" + system;
     const std::string ask = esp_tools_sh() + "for p in esptool openocd mkspiffs xtensa-esp32s3-elf-gdb; do command -v $p || echo no $p; done; echo \"${PATH##*:}\"";
 
-    check("nothing installed: the PATH as it was", run(ask, system), "no esptool\nno openocd\nno mkspiffs\nno xtensa-esp32s3-elf-gdb\n/bin");
+    check("nothing installed: the PATH as it was", run(ask, system), "no esptool\nno openocd\nno mkspiffs\nno xtensa-esp32s3-elf-gdb\n~/sys");
 
     const std::string arduino = "Library/Arduino15/packages/esp32/tools/";
     program(arduino + "esptool_py/4.9.1/esptool");
