@@ -186,9 +186,10 @@ jobs:
           path: ~/.local/share/blit
           key: grammars-macos-26-${{ hashFiles('src/syntax/grammars.cpp', 'third_party/tree-sitter/**') }}
 
+      # (GitHub answers 503 for some seconds now and then: those not there yet once more, after a pause.)
       - name: Grammars
         run: |
-          build-debug/blit --install-grammar all
+          build-debug/blit --install-grammar all || { sleep 60; build-debug/blit --install-grammar all; }
           build-debug/blit --grammars
 
       # (A tar keeps what the artifact would lose: programs' execute bits,
