@@ -3633,6 +3633,9 @@ private:
     // Frames are never drawn faster than the display shows them, and what
     // moves goes a refresh's worth in each (framepace.hpp).
     FramePacer pacer_;
+#if defined(__APPLE__)
+    bool link_made_ = false;  // the window's display link
+#endif
 
     u64 frames_ = 0;
     bool running_ = true;

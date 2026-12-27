@@ -269,6 +269,73 @@ void measures() {
     check("a new display, as it is said to be", r.pacer.describe(), "60 Hz");
 }
 
+// Scrolls with rests between, as a Mac's window server shows them: each frame
+// two refreshes after the one it was ready for (an eighth before the next, as
+// the window server needs some time too), the refreshes told of from the
+// second frame on, and the first `odd` of those some ms late. The refreshes
+// that went without a frame, over all of them.
+int left_out(double hz, int odd, double by_ms, double rest_ms) {
+    FramePacer p;
+    Dice dice;
+    const u64 period = static_cast<u64>(1e9 / hz), origin = 1000 * kMs;
+    p.display(period);
+    p.queued(false);
+    u64 now = origin, frame = 0;
+    int lost = 0;
+    for (int n = 0; n < 40; ++n) {
+        now += static_cast<u64>((rest_ms + dice.roll() * 40) * static_cast<double>(kMs));
+        std::deque<std::pair<u64, u64>> waiting;
+        u64 last = 0;
+        for (int i = 0; i < 30; ++i) {
+            const u64 at = origin + (now - origin) / period * period;
+            if (i >= 2) p.refresh(at + (i >= 3 && i < 3 + odd ? static_cast<u64>(by_ms * static_cast<double>(kMs)) : 0), period);
+            now = std::max(now, p.due(now)) + static_cast<u64>(dice.roll() * 300'000);
+            p.begin(now);
+            p.advance(now);
+            now += kMs / 2;
+            const u64 up = origin + ((now + period / 8 - origin) / period + 2) * period;
+            p.held(50'000);
+            p.drawn(++frame);
+            if (last && up > last + period) lost += static_cast<int>((up - last) / period) - 1;
+            last = up;
+            waiting.emplace_back(frame, up);
+            while (!waiting.empty() && waiting.front().second <= now) p.shown(waiting.front().first, waiting.front().second), waiting.pop_front();
+            p.motion(Motion::kMove);
+        }
+        p.motion(Motion::kNone);
+        for (const auto& [f, up] : waiting) p.shown(f, up);
+    }
+    return lost;
+}
+
+void starts() {
+    for (const double hz : {60.0, 120.0, 160.0}) {
+        const std::string at = std::to_string(static_cast<int>(hz)) + " Hz, 40 scrolls: ";
+        check(at + "no refresh without a frame", left_out(hz, 0, 0, 300), 0, 0);
+        check(at + "nor with two told of late", left_out(hz, 2, 250 / hz, 300), 0, 0);
+        // (After a long rest what is known from before it no longer counts.)
+        check(at + "few after a long rest", left_out(hz, 2, 250 / hz, 9000), 0, 4);
+    }
+    // Slow frames, each waiting for an image: the system tells of the
+    // refreshes, so the display is no slower than it says.
+    FramePacer p;
+    p.display(1'000'000'000 / 160);
+    for (u64 f = 1; f <= 1200; ++f) {
+        const u64 now = 1000 * kMs + f * 12'500'000;
+        if (f % 40 > 8) p.refresh(now, 6'250'000);
+        p.begin(now);
+        p.held(8 * kMs);
+        p.advance(now);
+        p.drawn(f);
+        if (f > 2) p.shown(f - 2, now);
+        p.motion(Motion::kMove);
+        if (f % 40 == 0) p.motion(Motion::kNone);  // (its link rests, and tells of them again some frames later)
+    }
+    check("every second refresh at 160 Hz: still 160", p.hz(), 159, 161);
+    check("and every other one left out", static_cast<double>(p.dropped()), 1100, 1200);
+    check("a frame's time to the screen", static_cast<double>(p.delay_ns()) / 1e6, 24.9, 25.1);
+}
+
 void rests() {
     FramePacer p;
     check("no display known: nothing held back", static_cast<double>(p.due(5)), 5, 5);
@@ -296,6 +363,7 @@ int main() {
     fades();
     late_frames();
     measures();
+    starts();
     rests();
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("framepace: ok\n");

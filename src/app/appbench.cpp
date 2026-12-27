@@ -19,9 +19,6 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
-#if defined(__APPLE__)
-#include "macapp.h"
-#endif
 #include "overrides.hpp"
 #include "appspec.hpp"
 #include "appvim.hpp"
@@ -568,7 +565,9 @@ struct Bench {
         return open ? 0 : 1;
     }
 
-    // Real window, vsync on: how evenly do frames arrive during a smooth scroll?
+    // Real window: how evenly do frames arrive during smooth scrolls? Each is
+    // of a second, with a rest after it: a scroll's start is as much a part of
+    // it as its middle.
     int pace() {
         if (!a.win_) {
             std::fprintf(stderr, "pace needs a window\n");
@@ -580,26 +579,16 @@ struct Bench {
             SDL_PumpEvents();
             a.frame();
         }
-        Series gap, cpu, wait, p_fill, p_upload, p_pass, p_submit;
-#if defined(__APPLE__)
-        if (pace_try() & 1) blit_mac_display_run(SDL_GetPointerProperty(SDL_GetWindowProperties(a.win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr), 0);
-#endif
-        struct Why {
-            u64 frame, turn, begun, got, drawn, noted;
-        };
-        std::vector<std::vector<Why>> scrolls;
+        a.motion_note();
+        Series gap, cpu, wait, delay, p_fill, p_upload, p_pass, p_submit;
         const u64 t0 = now_ns();
-        u64 last = t0, moved = 0;
+        u64 last = t0, moved = 0, at_start = 0;
         a.pacer_.forget();
-        pace_shown_log.clear();
-        // Scrolls of 0.7 s with a rest after each, in which what still fades
-        // is drawn: a scroll's start is as much a part of it as its middle.
         for (int n = 0; static_cast<double>(now_ns() - t0) * 1e-9 < seconds; ++n) {
-            const u64 from = now_ns(), stop = from + 700'000'000, rest = stop + 700'000'000 + static_cast<u64>(n) * 3'700'000;
-            u64 next_notch = from;
-            bool first = true;
-            scrolls.emplace_back();
-            while (now_ns() < rest) {
+            // (The rests differ, for the scrolls to start at any point of a refresh.)
+            const u64 from = now_ns(), stop = from + 1'000'000'000, rest = stop + 700'000'000 + static_cast<u64>(n) * 3'700'000;
+            u64 next_notch = from, before = a.pacer_.dropped();
+            for (int k = 0; now_ns() < rest;) {
                 SDL_PumpEvents();
                 if (now_ns() >= next_notch && now_ns() < stop) {  // a wheel notch every 60 ms
                     a.pane_->target_y += 3 * ch;
@@ -611,96 +600,31 @@ struct Bench {
                     SDL_Delay(2);
                     continue;
                 }
-                const bool scroll = a.animating_;
+                const bool scrolls = a.animating_;  // (or all that is left is a fade)
                 // (As a turn of the main loop: the wait, the motion, the frame.)
-                Why y{};
-                y.turn = now_ns();
                 a.choose_images();
                 a.pace();
-                y.begun = now_ns();
                 a.gpu_->acquire();
-                y.got = now_ns();
                 a.motion_step();
                 FrameStats st;
                 a.frame(&st);
-                y.drawn = now_ns();
                 a.motion_note();
-                const u64 done = y.noted = now_ns();
-                y.frame = a.gpu_->presented();
-                if (scroll) scrolls.back().push_back(y);
-                if (scroll && !first) {
+                const u64 done = now_ns();
+                if (scrolls && ++k == 16) at_start += a.pacer_.dropped() - before;  // (heard of some frames later)
+                // (The first few may run ahead of the display.)
+                if (scrolls && k > 4) {
                     gap.add(static_cast<double>(done - last) * 1e-6);
                     moved += done - last;
                     cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
                     wait.add(static_cast<double>(st.wait_ns) * 1e-6);
+                    delay.add(static_cast<double>(a.pacer_.delay_ns()) * 1e-6);
                     p_fill.add(static_cast<double>(st.fill_ns) * 1e-3);
                     p_upload.add(static_cast<double>(st.upload_ns) * 1e-3);
                     p_pass.add(static_cast<double>(st.pass_ns) * 1e-3);
                     p_submit.add(static_cast<double>(st.submit_ns) * 1e-3);
                 }
-                first = false;
                 last = done;
             }
-        }
-        {
-            auto shown_at = [&](u64 f) {
-                for (const auto& x : pace_shown_log)
-                    if (x[0] == f) return x[1];
-                return u64{1};  // (never told of)
-            };
-            const double one = static_cast<double>(a.pacer_.fastest_ns()) * 1e-6;
-            Series late_by, late_first, got_by, first_note, first_frame;
-            int at_start = 0, later = 0, replaced = 0;
-            std::string drops;
-            for (size_t n = 0; n < scrolls.size(); ++n) {
-                const auto& v = scrolls[n];
-                if (v.empty()) continue;
-                first_note.add(static_cast<double>(v[0].noted - v[0].drawn) * 1e-6);
-                first_frame.add(static_cast<double>(v[0].drawn - v[0].got) * 1e-6);
-                auto ms = [&](u64 t) { return (static_cast<double>(t) - static_cast<double>(v[0].turn)) * 1e-6; };
-                u64 before = 0;
-                bool bad = false;
-                std::vector<size_t> missed_later;
-                for (size_t f = 0; f < v.size(); ++f) {
-                    const u64 at = shown_at(v[f].frame);
-                    if (at == 1) continue;
-                    int lost = 0;
-                    if (!at) ++replaced, lost = -1;
-                    else {
-                        if (before) lost = std::max(0, static_cast<int>(std::lround(static_cast<double>(at - before) * 1e-6 / one)) - 1);
-                        before = at;
-                        if (f >= 10) late_by.add(static_cast<double>(at - v[f].begun) * 1e-6), got_by.add(static_cast<double>(v[f].got - v[f].begun) * 1e-6);
-                        if (!f) late_first.add(static_cast<double>(at - v[f].begun) * 1e-6);
-                    }
-                    if (lost > 0) (f < 12 ? at_start : later) += lost;
-                    if (lost > 0 && f >= 12) missed_later.push_back(f);
-                    if (lost) drops += " " + std::to_string(n) + ":" + std::to_string(f) + (lost < 0 ? "r" : "x" + std::to_string(lost)), bad = bad || f < 12;
-                }
-                for (const size_t m : missed_later)
-                    for (size_t f = m - 4; f <= m && missed_later.size() < 4; ++f) {
-                        const u64 at = shown_at(v[f].frame);
-                        std::fprintf(stderr, "TRY  later %zu:%zu turn %.2f begun %.2f got %.2f drawn %.2f noted %.2f shown %.2f\n", n, f, ms(v[f].turn), ms(v[f].begun), ms(v[f].got), ms(v[f].drawn), ms(v[f].noted),
-                                     at > 1 ? ms(at) : at ? -1.0 : 0.0);
-                    }
-                if (!bad && n != 1) continue;
-                std::fprintf(stderr, "TRY scroll %zu\n", n);
-                for (size_t f = 0; f < v.size() && f < 13; ++f) {
-                    const u64 at = shown_at(v[f].frame);
-                    std::fprintf(stderr, "TRY  f%zu turn %.2f begun %.2f got %.2f drawn %.2f noted %.2f shown %.2f\n", f, ms(v[f].turn), ms(v[f].begun), ms(v[f].got), ms(v[f].drawn), ms(v[f].noted),
-                                 at > 1 ? ms(at) : at ? -1.0 : 0.0);
-                }
-#if defined(__APPLE__)
-                double t[4];
-                for (int k = 0, said = 0; blit_mac_tick_log(k, t) && said < 14; ++k) {
-                    const double base = static_cast<double>(v[0].turn) * 1e-6;
-                    if (t[0] < base) continue;
-                    ++said;
-                    std::fprintf(stderr, "TRY  tick heard %.2f at %.2f next +%.2f duration %.2f\n", t[0] - base, t[1] - base, t[2] - t[1], t[3]);
-                }
-#endif
-            }
-            std::fprintf(stderr, "TRY bits %d scrolls %zu | refreshes missed: first 12 frames %d, later %d | replaced %d | begun to shown p50 %.2f p99 %.2f, first frame's %.2f | wait for an image p50 %.2f p99 %.2f | first frame p50 %.2f max %.2f | link start p50 %.2f max %.2f | drops (scroll:frame)%s\n",
-                         pace_try(), scrolls.size(), at_start, later, replaced, late_by.pct(0.5), late_by.pct(0.99), late_first.pct(0.5), got_by.pct(0.5), got_by.pct(0.99), first_frame.pct(0.5), first_frame.pct(1.0), first_note.pct(0.5), first_note.pct(1.0), drops.c_str());
         }
         const std::vector<double> in_order = gap.v;
         const double median = gap.pct(0.5);
@@ -720,8 +644,9 @@ struct Bench {
         header("pace");
         std::printf(",\"frames\":%zu,\"seconds\":%.3f,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), static_cast<double>(moved) * 1e-9, late, early,
                     1000.0 / median);
-        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
-                    static_cast<unsigned long long>(p.dropped()));
+        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu,\"dropped_at_start\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
+                    static_cast<unsigned long long>(p.dropped()), static_cast<unsigned long long>(at_start));
+        delay.print("begun_to_shown_ms");
         gap.print("frame_gap_ms");
         wait.print("swapchain_wait_ms");
         cpu.print("frame_cpu_us");

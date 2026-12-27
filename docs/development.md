@@ -81,15 +81,22 @@ tests/framepace_test.cpp):
   by the clock instead.
 - On a Mac the window's display link says when the refreshes are. It asks a
   ProMotion display for its full rate while something moves and for about 60
-  during a fade, and rests otherwise, so that the display can slow down.
+  during a fade, and rests otherwise, so that the display can slow down. The
+  first refreshes it tells of after a rest can be some milliseconds wrong:
+  they are moved to the ones frames were last shown at.
+- How frames reach the screen there goes by the display's rate
+  (App::apply_present_mode): with vsync at about 60 Hz, "immediate" on
+  faster ones, where vsync leaves out every second refresh.
 
 The times on the screen come from Metal's presented handlers, from
 VK_KHR_present_wait, or, without that, from when the swapchain has an image
 free again.
 
-`blit --bench pace FILE` scrolls a window for four seconds and prints what
-came of it: `display_hz`, the rate measured; `shown`, the frames whose time
-is known; `dropped`, the refreshes that had no new frame. `--bench idle`
+`blit --bench pace FILE` scrolls a window for four seconds, with rests, and
+prints what came of it: `display_hz`, the rate measured; `shown`, the frames
+whose time is known; `dropped`, the refreshes that had no new frame, and
+`dropped_at_start`, those of a scroll's first frames; `begun_to_shown_ms`, how
+long a frame takes to be on the screen. `--bench idle`
 counts the frames an idle window draws. `tests/framerate.py BLIT --strict
 --seconds 5` runs both at 60 and 120 Hz, in windows of display servers of its
 own (Weston, Xvfb), and fails if one frame is dropped. That is for a machine
