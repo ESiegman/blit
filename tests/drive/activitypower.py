@@ -55,6 +55,7 @@ TCL = r"""
 proc get_ports {args} { return {clk rst {led}} }
 proc get_property {a b} { return [expr {$a eq {NAME} ? $b : $a}] }
 proc open_checkpoint {f} { puts "opened [file tail $f]" }
+proc set_msg_config {id name suppress} { puts "message $name $suppress" }
 proc read_saif {how scope f} { puts "read_saif $how $scope [file tail $f]" }
 proc report_activity_annotation {} {}
 proc report_power {args} { if {$args eq {}} { set f [open $::env(REPORT)]; puts [read $f]; close $f } }

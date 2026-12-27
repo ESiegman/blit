@@ -118,6 +118,7 @@ int main() {
         check("Verilog: its cocotb test", has("Verilog", v, "tests/test_counter.py") + has("Verilog", v, "requirements.txt"), "yesyes");
         v["sim"] = "Vivado xsim";
         check("Verilog: xsim runs in build/", line_with(made("Verilog", v, tb), "$dumpfile"), "        $dumpfile(\"counter_tb.vcd\");");
+        check("Verilog: an $error alone fails its test too, as xsim says it", line_with(made("Verilog", v, "Makefile"), "sim.status)").find("'^\\(Error:\\|ERROR\\|") != std::string::npos ? "yes" : "no", "yes");
         check("Verilog: no cocotb test for xsim, though ticked before", has("Verilog", v, "tests/test_counter.py") + has("Verilog", v, "requirements.txt"), "nono");
         check("Verilog: nor a word of it", line_with(made("Verilog", v, "README.md"), "cocotb") + line_with(made("Verilog", v, ".gitignore"), "results.xml"), "no \"cocotb\"no \"results.xml\"");
     }

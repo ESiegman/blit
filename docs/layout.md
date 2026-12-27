@@ -1178,6 +1178,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
 - `wsframe.cpp, wsframe.hpp`: A WebSocket's client (RFC 6455) as bytes
 - `xmltree.cpp, xmltree.hpp`: A small XML tree: elements, their text and attributes, as an SVD file and a CMSIS-Pack's index and description need (svd.cpp, packs.cpp).
+- `xsimrun.hpp`: The shell command lines blit runs Vivado's simulator by, where more than one place writes them
 - `zarrstore.cpp, zarrstore.hpp`: Zarr, versions 2 and 3, read here
 - `zephyrproj.cpp, zephyrproj.hpp`: A Zephyr project as its files say it (all of it pure: text in, facts out; buildzephyr.cpp reads the files and makes the tasks)
 

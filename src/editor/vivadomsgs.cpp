@@ -59,7 +59,7 @@ std::vector<VivadoMessage>& table() {
         {"Constraints 18-5210", "No constraints selected for write", "write_checkpoint found no constraints to write: harmless where the design has none of its own."},
         {"Labtools 27-3241", "Unable to fit compare values for hw_ila 'x'", "The trigger compares a probe in more ways than the ILA has comparators for it. Make the ILA with more (Number of Comparators in the IP's settings, C_PROBEn_MU_CNT), or use fewer different comparisons of that probe."},
         {"Labtools 27-3165", "End of startup status: LOW", "The FPGA was programmed but did not start (DONE stayed low): a bitstream for another part, or a bad configuration. Check the part matches the board."},
-        {"Simtcl 6-50", "Simulation engine failed to start", "Vivado's simulator could not start. \"License checkout failure\" above it: the licence here does not include the simulator (the BASIC tier's does not). Simulate with Verilator or Icarus Verilog instead, or get a licence that does."},
+        {"Simtcl 6-50", "Simulation engine failed to start", "Vivado's simulator could not start. \"License checkout failure\" above it: Vivado takes the first Vivado_Simulation in the licence file, and refuses one with no License_Tier in its VENDOR_STRING. The free BASIC licence has one that works, but it may come later in the file: move the INCREMENT entries with License_Tier:BASIC to the top of ~/.Xilinx/Xilinx.lic (keep a copy; each entry goes up to the next INCREMENT or PACKAGE)."},
     };
     return t;
 }

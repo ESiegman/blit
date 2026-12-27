@@ -1637,7 +1637,14 @@ def test_lint_with_vivados_blocks(t):
     t.check("with Vivado: the same", re.findall(r"Cannot find file containing module: '(\w+)'", got), ["nowhere"])
     t.check("and the design's own warnings, not Vivado's files'", ("not used: 'spare'" in got, "'O'" in got, "'clk'" in got), (True, False, False))
     t.check("where Verilator was told to look", open(t.path("log")).read().replace(t.dir, "@").split("\n")[-2].split("MULTITOP ")[1].split(" -f ")[0].split(" @/c/src")[0],
-            "--bbox-unsup --no-timing -v @/c/ip/ila_0/ila_0_stub.v -v @/amd/2026.2/Vivado/data/verilog/src/unisim_comp.v")
+            "--bbox-unsup --timing -v @/c/ip/ila_0/ila_0_stub.v -v @/amd/2026.2/Vivado/data/verilog/src/unisim_comp.v")
+    # No file list: a testbench's design looked for where its run looks too.
+    t.write("log", "")
+    for f, text in (("tb/tb.sv", "module tb;\n    leaf u();\nendmodule\n"), ("rtl/leaf.sv", "module leaf;\nendmodule\n"), ("hdl/other.sv", "module other;\nendmodule\n")):
+        t.write("n/" + f, text)
+    n = t.path("n")
+    run(t, "workdir:%s;frame;open:%s/tb/tb.sv;problemswait:Lint (verilator)" % (n, n), cwd=n, env=env)
+    t.check("no list: with rtl, src and hdl near it, those there are", re.findall(r" -y (\S+)", open(t.path("log")).read().split("\n")[0].replace(t.dir, "@")), ["@/n/tb", "@/n/rtl", "@/n/hdl"])
 
 
 LEAF_SV = """module leaf(input logic c, r_n, d, output logic q);
@@ -1771,7 +1778,7 @@ def test_vivado_messages(t):
     for id, words, why in (
         ("Common 17-3956", "Your current license is BASIC. This license doesn't cover the create_debug_core you selected. See the Vivado Licensing page.", "IP catalog"),
         ("Common 17-3969", "Vivado Design Suite cannot be launched because a valid license was not found.", ".Xilinx"),
-        ("Simtcl 6-50", "Simulation engine failed to start: The Simulation shut down unexpectedly during initialization.", "licen"),
+        ("Simtcl 6-50", "Simulation engine failed to start: The Simulation shut down unexpectedly during initialization.", "License_Tier:BASIC to the top"),
         ("Labtools 27-3241", "Unable to fit compare values for hw_ila 'hw_ila_1'.", "comparators"),
     ):
         t.write("v/lic.txt", "ERROR: [%s] %s\n" % (id, words))
