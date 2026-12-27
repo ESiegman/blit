@@ -78,9 +78,9 @@ RULES = [
     # Besides it: blit's own updates, checked against their sums (appupdate.cpp),
     # a web page's pictures (picture_linux.cpp), whether a server answers
     # (servicewait.cpp), and commands written for a terminal, where they may run
-    # on another machine (install.cpp, mltbx.cpp, main.cpp).
+    # on another machine (install.cpp, espidf.cpp, mltbx.cpp, main.cpp).
     (re.compile(r'"curl",\s*"-[fsS]|\bcurl -\w*[fsSL]'),
-     {"src/core/webget.cpp", "src/app/appupdate.cpp", "src/gpu/picture_linux.cpp", "src/editor/servicewait.cpp", "src/editor/install.cpp", "src/editor/mltbx.cpp", "src/app/main.cpp"},
+     {"src/core/webget.cpp", "src/app/appupdate.cpp", "src/gpu/picture_linux.cpp", "src/editor/servicewait.cpp", "src/editor/install.cpp", "src/editor/espidf.cpp", "src/editor/mltbx.cpp", "src/app/main.cpp"},
      "a file fetched with curl by hand: use web_get or web_text (webget.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at

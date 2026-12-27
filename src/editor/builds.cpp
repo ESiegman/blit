@@ -294,6 +294,7 @@ struct Builds::State {
     std::vector<BuildTask> tasks;
     std::string root;          // the folder they were found in
     bool looked = false;       // tasks are root's (else: look, when the window is free to)
+    u64 installs = 0;          // installed_generation when they were looked at
     bool again = false;        // what it builds with may have changed while it was being looked at: looked at again
     std::string current;       // the task the Run button runs (task_key)
     bool current_auto = false; // current was blit's default, not chosen: chosen again as the tasks change (a CMake build's Run rows)
@@ -795,6 +796,7 @@ void boards_found(const std::string& root, const std::vector<FsEntry>& files, st
 void Builds::build_follow() {
     State& u = *s_;
     const std::string root = host_.root();
+    if (const u64 now = installed_generation(); now != u.installs) u.installs = now, build_changed();  // (what a task lacked may be there now)
     if (u.looking || (u.looked && root == u.root) || root.empty()) return;
     if (u.worker.joinable()) u.worker.join();
     u.looking = true;
@@ -1201,7 +1203,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
     }
     if (!t) return go();
     const BuildTask b = *t;
-    if (!b.missing.empty()) return not_begun(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
+    if (!b.missing.empty()) return not_begun(lacks(b) + ": " + what + " did not start", 1);  // (its SDK is not there)
     if (!host_.trusted_for(u.root, b)) return not_begun("Not trusted to run " + b.name + ": " + what + " did not start");
     // (F5 on a CMake project that names no build type: built as Debug, so
     // that the program has its debug information and its breakpoints are
@@ -1353,6 +1355,13 @@ void Builds::run_config_edit() {
         if (board) host_.notify(std::string(chip == "?" ? "A board for firmware: its chip to fill in" : "A board for " + chip) + "; \"Choose the probe\" gives it the one plugged in");
     }
     host_.open_path(path);
+}
+
+const std::string& Builds::lacks(const BuildTask& t) {
+    std::string host, there;
+    split_remote(s_->root, &host, &there);
+    missing_note(t.install, host);
+    return t.missing;
 }
 
 void Builds::build_changed() {
@@ -1595,7 +1604,7 @@ void Builds::build_run_task(BuildTask t, const std::string& chosen) {
     // (What it needs is not there: said, on its row too, and nothing run.)
     if (!t.missing.empty()) {
         build_note(key, t.missing);
-        return host_.notify(t.missing, 1);
+        return host_.notify(lacks(t), 1);
     }
     // (Another tool's: run only in a trusted folder.)
     if (!host_.trusted_for(u.root, t)) return;
@@ -1810,7 +1819,7 @@ std::string Builds::task_command(const BuildTask& t) {
 }
 
 bool Builds::may_run(const BuildTask& t, const std::string& chosen) {
-    if (!t.missing.empty()) return host_.notify(t.missing, 1), false;
+    if (!t.missing.empty()) return host_.notify(lacks(t), 1), false;
     if (!host_.trusted_for(s_->root, t)) return false;  // (another tool's: run only in a trusted folder)
     std::string tool = hardware_tool_in_shell(chosen.empty() ? t.cmd : chosen);
     if (tool.empty() && !t.program.empty()) tool = hardware_tool({t.program});

@@ -9,7 +9,7 @@ namespace blit {
 namespace {
 std::mutex seen_mu;
 std::vector<MissingSeen> seen;
-std::atomic<u64> seen_gen{0};
+std::atomic<u64> seen_gen{0}, installed_gen{0};
 }  // namespace
 
 void missing_note(std::string_view key, std::string_view host) {
@@ -35,6 +35,9 @@ bool toast_says_missing(std::string_view text, std::string_view program, std::st
     }
     return false;
 }
+
+void installed_note() { installed_gen.fetch_add(1, std::memory_order_release); }
+u64 installed_generation() { return installed_gen.load(std::memory_order_acquire); }
 
 u64 missing_generation() { return seen_gen.load(std::memory_order_acquire); }
 

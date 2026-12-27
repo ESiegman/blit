@@ -42,7 +42,7 @@ std::string install_key(const std::string& key, const std::string& host) { retur
 
 std::string missing_text(const std::string& key, const std::string& host) {
     const std::string title = install_title(key);
-    return title + (title.ends_with("packages") ? " are" : " is") + " not installed on " + machine_name(host);
+    return title + (title.ends_with("packages") || title.ends_with("tools") ? " are" : " is") + " not installed on " + machine_name(host);
 }
 
 std::string installing_text(const std::string& title, const std::string& host) { return "Installing " + title + " on " + machine_name(host) + "\xE2\x80\xA6"; }
@@ -71,7 +71,10 @@ void InstallFeature::sync() {
         }
         const bool first = told == 0;
         told = m.times;
-        if (first) u.offers.push_back(m);
+        if (first) {  // (ESP-IDF for another chip: in the place of the one before)
+            std::erase_if(u.offers, [&](const MissingSeen& o) { return o.host == m.host && install_title(o.key) == install_title(m.key); });
+            u.offers.push_back(m);
+        }
         if (u.busy.contains(k) || u.installed.contains(k)) continue;
         status_.install_toast(missing_text(m.key, m.host), install_title(m.key), m.host, [this, key = m.key, host = m.host] { offer(key, host); });
     }
@@ -119,7 +122,7 @@ void InstallFeature::ran(const InstallPlan& p, const std::string& why, const std
     if (stopped && !why.empty()) return status_.notify("Stopped installing " + p.title + " on " + machine_name(p.host) + ": some of it may be there");
     if (!why.empty()) return status_.notify(why, kError, why + (log.empty() ? "" : "\n" + log));
     u.installed.insert(install_key(p.key, p.host));
-    status_.notify(p.title + (p.title.ends_with("packages") ? " are" : " is") + " installed on " + machine_name(p.host));
+    status_.notify(p.title + (p.title.ends_with("packages") || p.title.ends_with("tools") ? " are" : " is") + " installed on " + machine_name(p.host));
 }
 
 void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
@@ -135,7 +138,7 @@ void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
     if (p.root() && !h.root) footer += h.sudo_free ? "; as root, with sudo" : h.sudo ? "; as root, with sudo (its password asked)" : "";
     auto plan = std::make_shared<InstallPlan>(p);
     auto host = std::make_shared<InstallHost>(h);
-    status_.choose("Install " + p.title + " on " + where + "?", {"Install", "Not now"}, [this, plan, host](int i) {
+    status_.choose("Install " + p.title + " on " + where + "?", {"Install" + (p.total.empty() ? "" : " (it fetches " + p.total + ")"), "Not now"}, [this, plan, host](int i) {
         if (!install_) return;
         InstallUi& ui = *install_;
         if (i != 0) {

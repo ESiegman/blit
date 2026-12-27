@@ -1034,6 +1034,10 @@ if(BLIT_DEV)
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
   add_test(NAME fwlibs COMMAND blit_fwlibs_test)
+  # Installing ESP-IDF (tests/espidf_test.cpp).
+  add_executable(blit_espidf_test tests/espidf_test.cpp src/editor/espidf.cpp)
+  target_link_libraries(blit_espidf_test PRIVATE blit_core)
+  add_test(NAME espidf COMMAND blit_espidf_test)
   # An ESP32's partition table and NVS (tests/espparts_test.cpp).
   add_executable(blit_espparts_test tests/espparts_test.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_espparts_test PRIVATE blit_core)

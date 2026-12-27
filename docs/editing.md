@@ -236,7 +236,9 @@ then asks you first, saying where it comes from and how much it fetches
 with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
 (1.2 MB, 5 packages with what they need)"). blit installs only through
 those: where none of the machine's package managers has the program, it
-says so and installs nothing. A step that needs root runs as it is where
+says so and installs nothing. (Two that no package manager has, js-debug
+and [ESP-IDF](embedded.md#installing-esp-idf), are their makers' releases,
+one version each, checked against the SHA-256 blit knows.) A step that needs root runs as it is where
 blit is root, with sudo where sudo asks nothing, with doas where doas asks
 nothing, and otherwise asks for sudo's password in blit's box, the way
 ssh's questions are asked. A program that needs Python packages it can't
