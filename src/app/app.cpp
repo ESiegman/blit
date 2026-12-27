@@ -560,12 +560,12 @@ bool App::init(std::string* err) {
     // else on a Mac. SDL turns that off unless asked.
     SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, cfg_.scroll_momentum ? "1" : "0");
     const bool offscreen = opt_.off_w > 0 && opt_.off_h > 0;
-#if !defined(__APPLE__)
     // A run with no window (the tests, a benchmark) needs no display, and
-    // may be where there is none (over ssh): SDL's driver without one.
+    // may be where there is none (over ssh): SDL's driver without one. On a
+    // Mac it so stays off the WindowServer, which draws the user's screen
+    // and which every application, seen or not, is connected to.
     // (--doctor: the display's own driver, to say what it is, else none.)
     if (offscreen && !opt_.doctor) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
-#endif
     // Its name for the desktop: Wayland's app_id and X11's WM_CLASS are
     // "blit" (blit.desktop's: a tiling window manager's rules, the dock's
     // icon), and its frame is the window manager's own (server-side

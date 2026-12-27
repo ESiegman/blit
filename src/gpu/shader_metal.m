@@ -17,6 +17,7 @@
 #include <time.h>
 
 #include "shadergpu.h"
+#include "metaldevice.h"
 
 enum { kMostStrips = 64, kMostSlots = 31, kMostValues = 256, kMostElements = 16 };
 static const uint64_t kStripNs = 8000000;            // about how long a strip may take
@@ -68,7 +69,7 @@ static BlitShaderMetal* M(const BlitShaderGpu* g) { return (__bridge BlitShaderM
 BlitShaderGpu* blit_shader_gpu_create(char* err, size_t err_size) {
     @autoreleasepool {
         BlitShaderMetal* m = [BlitShaderMetal new];
-        m->device = MTLCreateSystemDefaultDevice();
+        m->device = blit_metal_device();
         m->queue = [m->device newCommandQueue];
         if (!m->queue) {
             fail(err, err_size, @"no Metal device", nil);

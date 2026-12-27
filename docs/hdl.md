@@ -123,10 +123,12 @@ at their lines) under three headings:
   whole design's, looked at again whenever one of its sources is saved.
 - **Lint**: Verilator's `--lint-only -Wall` on the project's file list
   (`-f`, in the list's folder), else on the file, with the modules beside
-  it found by `-y`; where Verilator is not installed, verible's
+  it, and in `rtl/`, `src/` and `hdl/` beside that and in the project's
+  folder, found by `-y`; where Verilator is not installed, verible's
   `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
-  (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
-  runs on a worker; a file saved
+  (`ghdl -s`), else nvc's analysis (`nvc -a`), after the design's other VHDL
+  files that it needs (the packages and entities it names), in their order.
+  It runs on a worker; a file saved
   while it runs is linted once it ends. AMD's primitives (`BUFG`,
   `MMCME2_BASE`) and the IP cores in the project (their `.xci`, or the
   stubs Vivado wrote) are known to Verilator and slang, so a design that
@@ -324,7 +326,9 @@ runs it with GHDL, else nvc, else Vivado's xsim (or the one
 `build/TB.vcd`. The schematic, the state machines and the drivers and
 loads through the design need yosys to read VHDL, which takes GHDL's
 yosys plugin (ghdl-yosys-plugin, part of the OSS CAD Suite): blit loads
-it with `yosys -m ghdl` where it is there, and says so where it is not.
+it with `yosys -m ghdl` where it is there, and says so where it is not. An
+error in the VHDL is said with its file and line, and a crash of the plugin
+is said to be one.
 Formatting a VHDL file uses VSG (`vsg --fix`) where it is installed and
 `format.programs.vhdl` is not set.
 
@@ -768,7 +772,9 @@ its own `read_verilog -sv`, which reads less of SystemVerilog (blit says
 so once). yosys-slang keeps no names for an enum's values; a state
 machine's states are then named from the source's `typedef enum` that
 the state signal is declared with. Then it runs `hierarchy`, `proc` and
-`opt`, and blit reads the netlist. Where yosys isn't installed, blit says
+`opt`, and blit reads the netlist. It runs in the list's folder, or with no
+list in the working folder, which is where a `$readmemh("fw/rom.hex")` looks
+first, as in the project's own build. Where yosys isn't installed, blit says
 so, with Install where it can install it. Another machine's design
 (the working folder or the file in front there) is read there first,
 which blit says, and yosys runs there, on that machine's paths; `gd`
@@ -977,7 +983,7 @@ where the file is (on this machine, or on the machine it is on, through
 the agent): Questa must be on the `PATH` there, and the bottom row says
 so if it is not. Vivado's `.wdb` is a format nothing outside Vivado
 reads; opened, its tab says so and what to do instead (have xsim write a
-VCD: `open_vcd waves.vcd; log_vcd /*`, as blit's own xsim runs do).
+VCD: `open_vcd waves.vcd; log_vcd /TOP/*`, as blit's own xsim runs do).
 Opened for the first time, the list is each scope's signals (up to 64)
 under the scope's name, a signal seen under another name (an alias, as
 `tb.clk` and `tb.u_cnt.clk`) once; a dump of one scope has no headings.
@@ -1717,7 +1723,7 @@ write that one, and blit follows it.
 | Verilator (5 or newer) | blit's calls, through DPI | Verilator 5.048 |
 | Questa, Xcelium, VCS | blit's calls, through DPI | not tried: blit's developers have none of them |
 | GHDL | GHDL's own debugger (`--interp`, in its mcode and LLVM JIT builds) | GHDL 6.0.0 |
-| Vivado's simulator | its Tcl console | a stand-in made from AMD's guides, not the real one |
+| Vivado's simulator | its Tcl console; Verilog and SystemVerilog only. It cannot stop inside a function, and blit says so | 2026.2 |
 | NVC | it cannot stop at a line, and blit says so | |
 
 blit's calls are put in copies of the sources, in
@@ -1775,7 +1781,10 @@ before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the
 signals, unless `run_options` say a `+acc` or `-voptargs` of their own),
 and xsim's is elaborated with `-debug typical` (unless `options` say a
 `-debug`) and run with a Tcl script of blit's that does `open_vcd
-waves.vcd; log_vcd /*`. The VCD opens in a wave tab as the run ends, as
+waves.vcd; log_vcd /TOP/*`: all that is under the testbench, and not the
+packages beside it, as UVM's hundreds of variables. (xsim writes one VCD
+at a time: a testbench's own `$dumpfile` says it could not be opened, which
+is no failure of the run.) The VCD opens in a wave tab as the run ends, as
 a Verilator or Icarus task's does. A large design's every signal makes a
 large VCD: `"waves": false` in the configuration leaves them out (and its
 own `$dumpvars` are still found). Verilator, Icarus, Xcelium and VCS dump

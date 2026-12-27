@@ -70,6 +70,7 @@ ChainSource rtl_source(const std::string& root, const HdlIndex& ix, const std::s
     for (const std::string& f : found(root, pins_constraint_file))
         if (std::string text; read(f, &text))
             for (PinSetting& p : pins_read(f, text)) settings.push_back(std::move(p));
+    if (m->second.vhdl) pins_of_vhdl(&settings);
     std::map<std::string, const HdlPort*> of;
     std::vector<PinPort> ports;
     for (const HdlPort& p : m->second.ports)

@@ -171,6 +171,7 @@ bool BuildScan::tool_line(std::string_view text) {
     }
     if (text.empty()) return false;
     tool_command(text);
+    if (tool_xsim(text)) return true;
     // pre-commit's hooks, a line each ("ruff......Failed"), what a failed one
     // printed under it.
     if (text.ends_with("Failed") || text.ends_with("Passed") || text.ends_with("Skipped"))
@@ -251,7 +252,7 @@ bool BuildScan::tool_line(std::string_view text) {
             if (text.starts_with("Shader baking failed: ERROR: ")) return tool_upper(text.substr(29), 1);  // qsb's, glslang's lines under it
             break;
         case 'I':
-            if (text.starts_with("Info: ")) tool_run_ = kRunNextpnr;  // (nextpnr starts what it says so)
+            if (text.starts_with("Info: ") && tool_run_ != kRunXsim) tool_run_ = kRunNextpnr;  // (nextpnr starts what it says so)
             break;
         case 'U':  // macOS's ld: "Undefined symbols for architecture arm64:", each symbol and its uses under it
             if (text.starts_with("Undefined symbols for architecture ") || text == "Undefined symbols:") {
@@ -423,6 +424,8 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (BuildProblem* added = add(p.path, std::max(p.line, 1u), p.col, sev, trim(m))) added->code = std::string(code);
                     return true;
                 }
+            } else if (p.col && hdl(ext) && p.rest[0] == ':' && p.rest.size() > 1 && tool_ghdl(p.path, p.line, p.col, p.rest.substr(1))) {
+                return true;
             } else if (p.col && (p.rest.starts_with(" error: ") || p.rest.starts_with(" warning: "))) {  // tint's "a.wgsl:3:5 error: message", its notes under it
                 const u8 sev = p.rest[1] == 'e' ? 1 : 2;
                 set(tool_problem_, p.path, p.line, p.col, sev, trim(p.rest.substr(sev == 1 ? 8 : 10)), "");
@@ -525,8 +528,16 @@ void BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m)
 // A line after "ERROR: ", "WARNING: ", "FATAL: ": Vivado's "[Synth 8-439]
 // message [path:line]", glslang's and vvp's "path:line: message" (qsb's with
 // no path: the file its command named), or Yosys's and nextpnr's with no
-// place (nextpnr's "(on line 3)" of the .pcf file its command named).
+// place (nextpnr's "(on line 3)" of the pin file its command named:
+// nextpnr_pins).
 bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
+    // (first: nextpnr-xilinx's "[current_design] isn't supported, ignoring
+    // (on line 50)" has no code of Vivado's in its brackets)
+    if (const size_t on = rest.rfind(" (on line "); tool_run_ == kRunNextpnr && !tool_pcf_.empty() && on != std::string_view::npos && rest.ends_with(')')) {
+        size_t i = on + 10;
+        u32 line = 0;
+        if (number_at(rest, &i, &line) && i + 1 == rest.size()) return add(tool_pcf_, std::max(line, 1u), 0, sev, trim(rest.substr(0, on))), true;
+    }
     if (rest.starts_with('[')) {
         const size_t close = rest.find("] ");
         if (close == std::string_view::npos) return false;
@@ -545,6 +556,12 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
                 m = trim(m.substr(0, open));
             }
         }
+        // (The simulator's, "File "/p/tb.sv" Line 12 : The ... is not supported yet".)
+        if (path.empty() && m.starts_with("File \""))
+            if (const size_t end = m.find("\" Line "); end != std::string_view::npos && end > 6) {
+                size_t i = end + 7;
+                if (number_at(m, &i, &line) && m.substr(i).starts_with(" : ")) path = m.substr(6, end - 6), m = trim(m.substr(i + 3));
+            }
         // (Synthesis's, as a script's: "Command failed: ERROR: [Common 17-69] Command failed: Synthesis failed ...".)
         if (const size_t again = m.rfind("ERROR: [" + std::string(code) + "] "); again != std::string_view::npos) m = m.substr(again + code.size() + 10);
         if (path.empty() && code.starts_with("HLS ")) {
@@ -608,6 +625,12 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
         if (m != "compilation terminated") add(tool_qsb_.empty() ? std::string_view("qsb") : std::string_view(tool_qsb_), std::max(line, 1u), 0, sev, m);
         return true;
     }
+    if (rest.starts_with('"'))  // Vivado's simulator's "/p/tb.sv" Line 4: Timing violation in scope ...
+        if (const size_t end = rest.find("\" Line "); end != std::string_view::npos && end > 1) {
+            size_t i = end + 7;
+            u32 line = 0;
+            if (number_at(rest, &i, &line) && rest.substr(i).starts_with(": ")) return add(rest.substr(1, end - 1), std::max(line, 1u), 0, sev, trim(rest.substr(i + 2))), true;
+        }
     Place p;
     if (place_at_start(rest, &p, false) && p.rest.starts_with(": ")) {
         const std::string_view m = glslang_message(p.rest.substr(2));
@@ -619,16 +642,33 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
         return true;
     }
     if (tool_run_ == kRunNextpnr) {
-        std::string_view m = trim(rest), path = "nextpnr";
-        u32 line = 1;
-        if (const size_t on = m.rfind(" (on line "); !tool_pcf_.empty() && m.ends_with(')') && on != std::string_view::npos) {
-            size_t i = on + 10;
-            if (number_at(m, &i, &line) && i + 1 == m.size()) path = tool_pcf_, m = m.substr(0, on);
-        }
-        add(path, std::max(line, 1u), 0, sev, m);
+        // (an IO with no pin, or on one the chip has not got: the pin file's fault, on no line it says)
+        const bool pins = !tool_pcf_.empty() && rest.find("constrain") != std::string_view::npos && rest.find("IO ") != std::string_view::npos;
+        add(pins ? std::string_view(tool_pcf_) : std::string_view("nextpnr"), 1, 0, sev, trim(rest));
         return true;
     }
     return false;
+}
+
+// GHDL's, after a place in a VHDL source: "error: no declaration for "x"",
+// "warning: ... [-Wshared]", and as it simulates, with the time, an
+// assertion's or a report's: "@800ns:(assertion error): led wrapped wrongly"
+// (a note's or a passing report's is no problem). False: not one of its.
+bool BuildScan::tool_ghdl(std::string_view path, u32 line, u32 col, std::string_view m) {
+    u8 sev = 0;
+    std::string_view when, code;
+    if (m.starts_with("error: ")) sev = 1, m.remove_prefix(7);
+    else if (m.starts_with("warning: ")) sev = 2, m.remove_prefix(9);
+    else if (const size_t open = m.find(":("), close = m.find("): "); m.starts_with('@') && open != std::string_view::npos && close != std::string_view::npos && open < close) {
+        const std::string_view kind = m.substr(open + 2, close - open - 2);
+        sev = kind.ends_with(" error") || kind.ends_with(" failure") ? 1 : kind.ends_with(" warning") ? 2 : 0;
+        when = m.substr(1, open - 1), m.remove_prefix(close + 3);
+        if (!sev) return true;
+    }
+    if (!sev) return false;
+    if (const size_t open = m.rfind(" [-W"); m.ends_with(']') && open != std::string_view::npos) code = m.substr(open + 2, m.size() - open - 3), m = m.substr(0, open);
+    if (BuildProblem* added = add(path, std::max(line, 1u), col, sev, std::string(trim(m)) + (when.empty() ? "" : " (at " + std::string(when) + ")"))) added->code = std::string(code);
+    return true;
 }
 
 // A linker's line, after its name ("/usr/bin/ld: "), or the line under its
@@ -638,6 +678,8 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
 // False: not a linker's line.
 bool BuildScan::tool_ld(std::string_view body, bool prefixed) {
     u8 sev = 1;
+    // (An old ld with a new libc, as Vivado's simulator brings its own: "error in crt1.o(.sframe); no .sframe will be created": a table left out, the link done.)
+    if (body.starts_with("error in ") && body.ends_with(" will be created")) return prefixed;
     if (body.starts_with("warning: ")) sev = 2, body.remove_prefix(9);
     else if (body.starts_with("error: ")) body.remove_prefix(7);
     else if (body.starts_with("note: ") || body.starts_with("NOTE: ")) return prefixed;
@@ -886,6 +928,63 @@ void BuildScan::tool_flush() {
     p = {};
 }
 
+// What a design says as Vivado's simulator runs it ($error, an assertion,
+// VHDL's report), its message over the line that says when and where:
+//   Error: q is 10, not 9
+//   Time: 116 ns  Iteration: 0  Process: /tb/Initial7_2  Scope: tb  File: /p/tb.sv Line: 11
+// A concurrent assertion's is "ERROR: Assertion failed." over "Time: 25 ns
+// Started: 15 ns Scope: /tb File: /p/tb.sv Line:11"; with a message of its
+// own, that line comes before the message and its own. VHDL's says no line.
+bool BuildScan::tool_xsim(std::string_view text) {
+    if (text.starts_with("****** xsim v") || text.starts_with("source xsim.dir/")) return tool_run_ = kRunXsim, true;
+    if (tool_run_ == kRunXsim && text.starts_with("INFO: [Common 17-206] Exiting xsim ")) return tool_run_ = kRunNone, tool_xsim_said_.clear(), true;
+    if (text.starts_with("Time: ") && (text.find(" Iteration: ") != std::string_view::npos || text.find(" Started: ") != std::string_view::npos)) {
+        const size_t f = text.find(" File: ");
+        if (f == std::string_view::npos) return false;
+        std::string_view path = trim(text.substr(f + 7));
+        u32 line = 0;
+        if (const size_t l = path.rfind(" Line:"); l != std::string_view::npos) {
+            size_t i = path.find_first_not_of(' ', l + 6);
+            if (i != std::string_view::npos && number_at(path, &i, &line)) path = trim(path.substr(0, l));
+        }
+        if (tool_xsim_said_.empty() || lines_ > tool_xsim_at_ + 20) return tool_run_ == kRunXsim;
+        const std::string said = std::move(tool_xsim_said_);
+        tool_xsim_said_.clear();
+        // (VHDL's: the one line of the file that has the message in quotes, else its process's.)
+        if (!line && exists_) {
+            const std::string file = resolve(std::string(path));
+            if (FILE* in = std::fopen(file.c_str(), "rb")) {
+                std::string all;
+                char buf[8192];
+                for (size_t n; all.size() < (4u << 20) && (n = std::fread(buf, 1, sizeof buf, in)) > 0;) all.append(buf, n);
+                std::fclose(in);
+                const std::string quoted = "\"" + said + "\"";
+                if (const size_t at = all.find(quoted); at != std::string::npos && all.find(quoted, at + 1) == std::string::npos) line = 1 + static_cast<u32>(std::count(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
+            }
+        }
+        if (const size_t p = text.find("/line__"); !line && p != std::string_view::npos) {
+            size_t i = p + 7;
+            (void)number_at(text, &i, &line);
+        }
+        if (BuildProblem* added = add(path, std::max(line, 1u), 0, tool_xsim_sev_, said)) added->out_line = tool_xsim_at_;
+        return true;
+    }
+    for (const auto& [word, sev] : std::initializer_list<std::pair<std::string_view, u8>>{{"Error: ", 1}, {"Fatal: ", 1}, {"Failure: ", 1}, {"Warning: ", 2}})
+        if (text.starts_with(word)) {
+            tool_xsim_said_ = std::string(trim(text.substr(word.size())).substr(0, kMaxJoined)), tool_xsim_sev_ = sev, tool_xsim_at_ = lines_;
+            return false;
+        }
+    if (text.starts_with("ERROR: Assertion failed.")) {
+        tool_xsim_said_ = "Assertion failed", tool_xsim_sev_ = 1, tool_xsim_at_ = lines_;
+        return tool_run_ == kRunXsim;
+    }
+    if (!tool_xsim_said_.empty()) {  // (the message's other lines)
+        if (tool_run_ != kRunXsim || lines_ > tool_xsim_at_ + 8) tool_xsim_said_.clear();
+        else if (tool_xsim_said_.size() + text.size() < kMaxJoined) tool_xsim_said_ += " " + std::string(trim(text));
+    }
+    return false;
+}
+
 // The script Vivado's command sources ("vivado -mode batch -source build.tcl").
 void BuildScan::tool_script(std::string_view text) {
     const size_t at = text.find(" -source ");
@@ -934,10 +1033,7 @@ void BuildScan::tool_command(std::string_view text) {
         case 'n':
             if (w.starts_with("nextpnr-")) {
                 tool_run_ = kRunNextpnr;
-                if (const size_t pcf = text.find(" --pcf "); pcf != std::string_view::npos) {
-                    const std::string_view s = text.substr(pcf + 7);
-                    tool_pcf_ = std::string(s.substr(0, s.find(' ')));
-                }
+                tool_pcf_ = std::string(nextpnr_pins(text));
             }
             break;
         case 'm':

@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,7 @@ class Test:
         self.commands = os.path.join(self.home, ".local", "bin")
         self.failures = []
         self.blits = []
+        self.turn = None  # (alone_recording's lock)
         self.mac = sys.platform == "darwin"
         self.machine = "this Mac" if self.mac else "this machine"
         self.sanitized = SANITIZED  # (a sanitizer's build: drive.py's SANITIZED)
@@ -430,9 +432,34 @@ class Test:
                 return p
         raise Skip("%s not installed on %s" % (" or ".join(names), self.machine))
 
+    def alone_recording(self):
+        """Waits until no other test of this account records with xctrace, and
+        keeps the others waiting until this one ends: macOS has one CPU
+        profiler for the machine, and of two recordings at once neither gets a
+        sample. ctest keeps the suites of one build folder apart (RUN_SERIAL);
+        this does it between checkouts. The lock is the kernel's, on the
+        account's own temporary folder (not the test's $TMPDIR): it is let go
+        when this process ends, however it does. The wait is not counted as
+        the test's time."""
+        import fcntl  # (not Windows's)
+
+        folder = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        self.turn = os.open(folder, os.O_RDONLY)  # (not inherited by what the test starts)
+        left, start = signal.getitimer(signal.ITIMER_REAL)[0], time.time()
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        try:
+            fcntl.flock(self.turn, fcntl.LOCK_EX)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, left)
+        if time.time() - start > 5:
+            print("(%s waited %.0f s for another checkout's recording)" % (self.name, time.time() - start), flush=True)
+
     def end(self):
         for b in self.blits:
             b.close()
+        if self.turn is not None:
+            os.close(self.turn)
+            self.turn = None
 
     def report(self):
         out = []

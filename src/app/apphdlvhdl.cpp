@@ -17,7 +17,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
-#include "svconfig.hpp"
+#include "xsimrun.hpp"
 
 namespace blit {
 
@@ -78,8 +78,8 @@ void VhdlBenchFeature::run_vhdl_testbench(const std::string& which) {
         if (s == "nvc")
             return "mkdir -p build && nvc --std=2008 --work=work:build/work -a" + srcs + " -e " + sh_word(top) + " -r --format=vcd --wave=" + sh_word(vcd);
         if (s == "xsim")
-            return "mkdir -p build && xvhdl --nolog --2008" + srcs + " && xelab --nolog -debug typical " + sh_word(top) + " -s " + sh_word(top + "_sim") + " && " +
-                   xsim_waves_script(vcd, "build/blit_waves.tcl") + " && xsim --nolog " + sh_word(top + "_sim") + " -tclbatch build/blit_waves.tcl";
+            return "mkdir -p build && xvhdl --nolog --2008" + srcs + " && " + xsim_elaborate(top) + " && " +
+                   xsim_waves_script(vcd, "build/blit_waves.tcl", top) + " && xsim --nolog " + sh_word(top + "_sim") + " -tclbatch build/blit_waves.tcl";
         return "mkdir -p build && ghdl -i --std=08 --workdir=build" + srcs + " && ghdl -m --std=08 --workdir=build " + sh_word(top) + " && ghdl -r --std=08 --workdir=build " +
                sh_word(top) + " --vcd=" + sh_word(vcd);
     };

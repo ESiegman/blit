@@ -56,6 +56,9 @@ int main(int argc, char** argv) {
     }
     if (!hls_read_cosim(slurp(dir + "/fir_cosim.rpt"), &r)) std::printf("FAIL: the co-simulation report not read\n"), ++failed;
     check("co-simulation: Verilog only (VHDL NA)", r.cosim.size() == 1 ? r.cosim[0].rtl + " " + r.cosim[0].status + " " + r.cosim[0].latency_max + " " + r.cosim[0].interval_min + " " + r.cosim[0].total : "?", "Verilog Pass 4115 4116 16463");
+    HlsReport own;
+    if (!hls_read_cosim(slurp(dir + "/fir_cosim_2026.rpt"), &own)) std::printf("FAIL: 2026.2's own co-simulation report not read\n"), ++failed;
+    check("co-simulation: 2026.2's own", own.cosim.size() == 1 ? own.cosim[0].rtl + " " + own.cosim[0].status + " " + own.cosim[0].latency_max + " " + own.cosim[0].interval_min + " " + own.cosim[0].total : "?", "Verilog Pass 35 NA 35");
     const std::string md = hls_markdown(r);
     has("heading", md, "# HLS: fir\n\nVitis HLS 2026.2 \xC2\xB7 xczu7ev-ffvc1156-2-e \xC2\xB7 solution hls\n");
     has("II not met", md, "- Loop `MAC_LOOP`: the initiation interval asked for was not met (31 achieved)\n");

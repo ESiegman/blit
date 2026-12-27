@@ -8,6 +8,8 @@
 // values keep their spelling for showing.
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <map>
 #include <set>
 
 #include "hdlindex.hpp"
@@ -412,6 +414,42 @@ std::vector<std::pair<u32, std::string>> vhdl_testbenches(const std::string& pat
     for (const auto& [name, m] : ix.modules)
         if (m.ports.empty() && m.at.file == path && m.at.line > 0) out.emplace_back(m.at.line - 1, name);
     std::ranges::sort(out);
+    return out;
+}
+
+std::vector<std::string> vhdl_needs(const std::vector<std::pair<std::string, std::string>>& files, const std::string& file) {
+    struct Unit {
+        std::vector<std::string> names;  // of `work`, that it uses
+        bool seen = false;
+    };
+    std::vector<Unit> of(files.size());
+    std::map<std::string, size_t> has;  // the file each entity, package, context and configuration is declared in
+    size_t start = files.size();
+    for (size_t f = 0; f < files.size(); ++f) {
+        if (files[f].first == file) start = f;
+        const std::vector<VTok> t = vtokens(files[f].second);
+        for (size_t k = 0; k + 2 < t.size(); ++k) {
+            const std::string& w = t[k].low;
+            if (w == "work" && t[k + 1].text == ".") {
+                of[f].names.push_back(t[k + 2].low);
+            } else if (w == "package" && t[k + 1].low == "body") {
+                of[f].names.push_back(t[k + 2].low);  // (its own package's)
+            } else if ((w == "entity" || w == "package" || w == "context") && t[k + 1].ident && t[k + 2].low == "is" && (k == 0 || t[k - 1].low != "end")) {
+                has.try_emplace(t[k + 1].low, f);
+            } else if ((w == "architecture" || w == "configuration") && t[k + 1].ident && t[k + 2].low == "of" && k + 3 < t.size()) {
+                of[f].names.push_back(t[k + 3].low);  // (its entity's)
+                if (w == "configuration") has.try_emplace(t[k + 1].low, f);
+            }
+        }
+    }
+    std::vector<std::string> out;
+    const std::function<void(size_t)> add = [&](size_t f) {
+        of[f].seen = true;
+        for (const std::string& n : of[f].names)
+            if (const auto it = has.find(n); it != has.end() && !of[it->second].seen) add(it->second);
+        if (f != start) out.push_back(files[f].first);
+    };
+    if (start < files.size()) add(start);
     return out;
 }
 

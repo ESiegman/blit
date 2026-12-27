@@ -69,6 +69,7 @@ struct FpCell {
     bool port = false;    // a pin of the chip's own, not a cell (left out of the counts)
     // Where it is drawn, in tiles from the chip's lower left corner (w 0: in its slot of its tile).
     float x = 0, y = 0, w = 0, h = 0;
+    bool feeds = false;   // its source is the first thing it feeds that has one (a LUT named after nothing)
     std::string near;     // the signal that place is of, where the tool gives the cell none of its own (with no file: where its declaration is, if found)
 };
 

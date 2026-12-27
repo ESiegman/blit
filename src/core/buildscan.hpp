@@ -318,10 +318,16 @@ private:
     // buildtools.cpp:
     bool tool_more(std::string_view text);
     void tool_flush();
+    bool tool_ghdl(std::string_view path, u32 line, u32 col, std::string_view m);
     bool tool_ld(std::string_view body, bool prefixed);
     bool tool_upper(std::string_view rest, u8 severity);
     bool tool_place(std::string_view text);
     void tool_command(std::string_view text);
+    // Vivado's simulator's, as it runs: "Error: message", over the line that says where.
+    bool tool_xsim(std::string_view text);
+    std::string tool_xsim_said_;
+    u8 tool_xsim_sev_ = 0;
+    u64 tool_xsim_at_ = 0;  // (the output's line it began on)
     void tool_script(std::string_view text);  // (vivado's command: the script it sources)
     std::string tool_ld_source(std::string_view where, u32* line);
     // A problem held for the lines under it (its path as written): what
@@ -351,7 +357,7 @@ private:
     std::string tool_icarus_sorry_, tool_icarus_hint_;
     // Whose bare "ERROR:" and "Warning:" lines these are (Yosys's or
     // nextpnr's), and the files their commands named, as make echoed them.
-    enum : u8 { kRunNone, kRunYosys, kRunNextpnr } tool_run_ = kRunNone;
+    enum : u8 { kRunNone, kRunYosys, kRunNextpnr, kRunXsim } tool_run_ = kRunNone;
     std::string tool_qsb_, tool_spv_, tool_pcf_, tool_metal_;
     // Vivado's: the script its command sources (-source build.tcl), and the
     // last of its commands it echoed ("# synth_design ..."), for a message
@@ -566,5 +572,8 @@ bool go_package_ended(std::string_view text, std::string_view* package, bool* fa
 
 // "a/./b/../c" as "a/c"; a leading "/" kept.
 std::string tidy_path(std::string_view path);
+
+// The file of pins a nextpnr command names (its --pcf, --lpf, -o xdc=...), as written; "": none.
+std::string_view nextpnr_pins(std::string_view command);
 
 }  // namespace blit
