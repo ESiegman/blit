@@ -11000,7 +11000,8 @@ void Debugger::debug_probe(const std::string& expr) {
     ++u.probe_gen;
     debug_live_resolve();
     debug_live_refill();
-    host_.notify(u.state == State::kIdle ? "Probing " + e + " from the next session (F5)" : u.state == State::kStopped ? "Probing " + e : "Probing " + e + " from the next stop (its address is asked of the debugger)");
+    if (u.state != State::kIdle && !u.live_only.empty()) host_.notify("Probing " + e + " at each stop: " + u.live_only);
+    else host_.notify(u.state == State::kIdle ? "Probing " + e + " from the next session (F5)" : u.state == State::kStopped ? "Probing " + e : "Probing " + e + " from the next stop (its address is asked of the debugger)");
     host_.redraw();
 }
 
@@ -11060,9 +11061,11 @@ std::string Debugger::debug_probe_words(size_t i) const {
     const State::LiveVar& l = s_->live[i];
     if (!l.why.empty()) return l.expr + ": can't probe (" + l.why + ")";
     if (!l.resolved) return l.expr + " = (its address at the next stop)";
-    if (l.bytes.empty()) return l.expr + " = \xE2\x80\xA6";
+    const bool still = !s_->live_only.empty() && s_->state == State::kRunning;  // (a chip read only at its stops)
+    if (l.bytes.empty()) return l.expr + (still ? " (read at the next stop)" : " = \xE2\x80\xA6");
     std::string said = l.expr + " = " + live_format(l.type, l.bytes, s_->live_hex);
     said = fit_text(said, 48);
+    if (still) said += " (at the last stop)";
     if (l.seen) said += "  [" + probe_number(l.lo) + " \xE2\x80\xA6 " + probe_number(l.hi) + "]  " + sparkline(l.hist);
     return said;
 }

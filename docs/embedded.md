@@ -1310,7 +1310,8 @@ it, or the selection) adds it to the live watch and draws it in the
 source: while the board runs, each line in view that names it ends with
 its value, the least and most it has been since the session began, and a
 sparkline of its last 24 reads, taken at the live watch's rate. At a
-stop the inline values take their place. Probes are read whatever tab is
+stop the inline values take their place. (On an ESP32, ESP32-S2 or ESP32-S3
+the value is the last stop's, and says so.) Probes are read whatever tab is
 in front. A local can't be probed, since its address is only its frame's
 or it lives in a register: blit asks gdb where the name lives and says
 so on its lines instead of showing a stale value. **Probe this** on a

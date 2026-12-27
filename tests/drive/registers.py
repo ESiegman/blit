@@ -142,11 +142,15 @@ def test_read_at_a_stop_only(t):
         t.write("bin/" + name, '#!/bin/sh\nexec qemu-system-riscv32 -M sifive_e -display none -monitor none -serial none -bios none -kernel "%s" -S -gdb stdio\n' % t.path("fw/fw.elf"), 0o755)
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
     got = run(t, f, "command:Attach to the running board;debugwait:stopped;break:18;key:F5;debugwait:stopped;" + SHOW, "embwait:regs=OUTPUT_VAL = 0x;embdump:regs",
-              "break:18;key:F5;debugwait:answers;wait:400;frame;embdump:regs;toastdump", "key:F6;debugwait:stopped", END).split(" ;; ")
+              "break:18;key:F5;debugwait:answers;wait:400;frame;embdump:regs;toastdump", "key:F6;debugwait:stopped",
+              "key:cmd+f;text:++turns;key:Return;key:Escape;key:End;key:Left;key:Left;command:Probe this (its value beside the code while the board runs)", "key:F5;debugwait:answers;frame;livepwait:next stop;livepdump",
+              "key:F6;debugwait:stopped", END).split(" ;; ")
     t.check("an ESP32-S3: said to be read at each stop", got[0],
             "blit: Registers are read at each stop, not live: an ESP32-S3's memory can be read only while its program is stopped: pause it to see the values as they are then")
     t.check("at the stop, then as it runs", [got[1].count("(at the last stop)"), got[2].count("(at the last stop)")], [0, 3])
     t.check("nothing said to have failed", "could not be read" in " ".join(got), False)
+    t.check("a probe", got[-2:], ["blit: Probing turns at each stop: an ESP32-S3's memory can be read only while its program is stopped: pause it to see the values as they are then",
+                                  "probes: 6: turns (read at the next stop) | 19: turns (read at the next stop)"])
 
 
 def test_reset_rules_of_the_projects(t):
