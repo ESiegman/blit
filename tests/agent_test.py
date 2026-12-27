@@ -407,6 +407,32 @@ def test_a_release_with_an_agent_missing(t):
     t.is_("one missing", (r.returncode, r.stdout, "no blit-agent-linux-armv7 in the release agents-" + source in r.stderr), (1, "", True))
 
 
+def test_a_build_folder_kept_across_a_release(t):
+    # cmake/agents.cmake asks the release agents.cmake names, also in a build
+    # folder configured when that was another, or with its address in its cache.
+    cmake = shutil.which("cmake")
+    if not cmake:
+        return "no cmake"
+    top, build = (os.path.join(t.dir, d) for d in ("top", "build"))
+    os.makedirs(os.path.join(top, "src/agent"))
+    with open(os.path.join(top, "CMakeLists.txt"), "w") as f:
+        f.write('cmake_minimum_required(VERSION 3.28)\nproject(kept NONE)\ninclude("%s")\nmessage(STATUS "asks ${blit_agents_url}")\n' % os.path.join(SRC, "cmake/agents.cmake"))
+
+    def asks(tag, *args):
+        with open(os.path.join(top, "src/agent/agents.cmake"), "w") as f:
+            f.write('set(BLIT_AGENTS_TAG "%s")\n' % tag)  # (no sums: nothing is fetched)
+        r = subprocess.run([cmake, "-G", "Ninja", "-S", top, "-B", build, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=t.env)
+        return re.findall("asks (.*)", r.stdout) or r.stderr
+
+    releases = "https://github.com/ESiegman/blit/releases/download/"
+    one, two = "agents-0123456789abcdef", "agents-fedcba9876543210"
+    t.is_("the first", asks(one), [releases + one])
+    t.is_("the next", asks(two), [releases + two])
+    t.is_("an old address in the cache", asks(two, "-DBLIT_AGENTS_URL=" + releases + one), [releases + two])
+    t.is_("one given", asks(two, "-DBLIT_AGENTS_URL=file:///there"), ["file:///there"])
+    t.is_("one given, kept", asks(one), ["file:///there"])
+
+
 def test_a_name_on_the_path_given(t):
     os.mkdir(os.path.join(t.dir, "bin"))
     tool = os.path.join(t.dir, "bin", "blit-only-there")
