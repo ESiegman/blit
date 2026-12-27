@@ -835,6 +835,8 @@ next frame only while one is on show, in its tab in front or in the rows
 of a Markdown preview on show: then the frame drawn is the only work done,
 and nothing at all while it is not on show (it goes on from where it was
 when it comes back). The row at the bottom says how many frames it has.
+One too large to draw in a few seconds (over two thousand million pixels in
+all its frames, as 1000 of a full HD screen) shows its first frame alone.
 
 **SVG** is text, and opens as text; **Cmd+Shift+V** (Ctrl+Alt+V
 elsewhere) shows its picture in a split beside it (as it does a Markdown

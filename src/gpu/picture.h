@@ -43,7 +43,10 @@ typedef struct BlitFrames {
 } BlitFrames;
 /* The frames of the animation in these bytes, at a size at which they take
  * at most max_bytes together and no side is longer than max_side. 0 if it
- * is not an animation, or cannot be read. */
+ * is not an animation, cannot be read, or has more pixels in all its frames,
+ * each as large as the whole, than BLIT_FRAMES_MOST_PIXELS (1000 frames of a
+ * full HD screen): its first frame is then all there is to show. */
+#define BLIT_FRAMES_MOST_PIXELS (1ull << 31)
 int blit_frames_read(const void* data, size_t size, int max_side, size_t max_bytes, BlitFrames* out);
 void blit_frames_free(BlitFrames* f);
 
