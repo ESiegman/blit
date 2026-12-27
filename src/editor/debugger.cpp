@@ -1103,7 +1103,7 @@ struct Debugger::State : DebugSession {
     u64 live_doc = 0, live_gen = 0;
     bool live_hex = false;
     int live_hz = 10, live_state = -1;
-    std::string live_kind, live_why;
+    std::string live_kind, live_why, live_only;  // (live_only: why it reads only at a stop, live_halted_only)
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
     const std::shared_ptr<std::atomic<bool>> live_halted = std::make_shared<std::atomic<bool>>(false);  // (the program is stopped, for the reader's thread: some boards are read then alone, live_halted_only)
@@ -10831,7 +10831,7 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::string halted_only
 void Debugger::debug_live_start(const BoardStreams& s) {
     State& u = *s_;
     u.live_poller.reset();
-    u.live_kind = s.live_kind, u.live_port = s.live_port;
+    u.live_kind = s.live_kind, u.live_port = s.live_port, u.live_only = s.live_halted;
     u.regs.bytes.clear(), u.regs.why.clear(), ++u.regs.gen;
     for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear(), l.seen = false, l.hist.clear();
     if (!u.live_kind.empty() && u.live_port) {
@@ -11212,6 +11212,7 @@ const LiveRegs& Debugger::debug_regs() {
     u.regs.session = u.board && u.dap && u.state != State::kIdle;
     u.regs.running = u.regs.session && u.state == State::kRunning;
     u.regs.how = !u.live_poller ? "" : u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP";
+    u.regs.halted = u.live_poller ? u.live_only : "";
     u.regs.why_not = u.live_poller ? "" : !u.live_why.empty() ? u.live_why : "the connection that reads the board while it runs opens with the next session";
     return u.regs;
 }

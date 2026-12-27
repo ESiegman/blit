@@ -202,8 +202,8 @@ void RegsFeature::source_toggle() {
     if (!index_ready()) return status_.notify(ui.why, 1);
     const std::string only = ui.why.empty() ? "" : ". " + ui.why;
     if (debug_.board_stopped()) debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
-    if (!live.how.empty()) return status_.notify("Registers are read live through " + live.how + ", after the lines that name them" + only);
-    status_.notify("Registers are read at each stop, not live: " + live.why_not + only);
+    if (live.beside()) return status_.notify("Registers are read live through " + live.how + ", after the lines that name them" + only);
+    status_.notify("Registers are read at each stop, not live: " + (live.halted.empty() ? live.why_not : live.halted) + only);
 }
 
 // The chip's registers known by name: its SVD read (once, until the next stop).
@@ -315,7 +315,7 @@ void RegsFeature::marks(FrameDesc& fd, size_t window) {
     if (const Doc* d = docs_.front_doc(); d && !d->ed.path.empty() && !d->term && !d->hex && c_family(docs_.doc_language(*d))) macros_of(*d);
     if (on() && index_ready()) {
         // (Not of a session just starting, whose server may not be up yet.)
-        if (live.running && ui.stop_seen && !live.why.empty() && live.why != ui.why_said) {
+        if (live.running && ui.stop_seen && live.halted.empty() && !live.why.empty() && live.why != ui.why_said) {
             ui.why_said = live.why;
             status_.notify("Not every register in view could be read while the board runs: " + live.why, 1);
         }
@@ -323,7 +323,7 @@ void RegsFeature::marks(FrameDesc& fd, size_t window) {
         enum From : u8 { kNow, kThen, kNone };
         const std::map<u64, std::string>& was = live.running ? ui.last : ui.before;
         const auto value_of = [&](const SvdRegister& r, u64* v) {
-            if (live.running && !live.how.empty() && reg_from(live.bytes, r, v)) return kNow;
+            if (live.running && live.beside() && reg_from(live.bytes, r, v)) return kNow;
             if (reg_from(ui.last, r, v)) return live.running ? kThen : kNow;
             return kNone;
         };
@@ -377,7 +377,7 @@ void RegsFeature::marks(FrameDesc& fd, size_t window) {
                         u64 v = 0, past = 0;
                         const From from = value_of(*u.reg, &v);
                         if (from == kNone) {
-                            pieces.push_back({reg_name(u, full) + (live.running && live.how.empty() ? " (read at the next stop)" : " = \xE2\x80\xA6"), ink::kMuted});
+                            pieces.push_back({reg_name(u, full) + (live.running && !live.beside() ? " (read at the next stop)" : " = \xE2\x80\xA6"), ink::kMuted});
                             continue;
                         }
                         const bool known = from == kNow && reg_from(was, *u.reg, &past);
@@ -484,11 +484,11 @@ void RegsFeature::reset_fill() {
     } else {
         // (Each register from where it is newest.)
         std::map<u64, std::string> got = ui.last;
-        const bool now = live.running && !live.how.empty() && std::ranges::all_of(ui.plan->registers, [&](const SvdRegister& r) { u64 v; return reg_from(live.bytes, r, &v); });
+        const bool now = live.running && live.beside() && std::ranges::all_of(ui.plan->registers, [&](const SvdRegister& r) { u64 v; return reg_from(live.bytes, r, &v); });
         if (now) got = live.bytes;
         const bool read = std::ranges::any_of(ui.plan->registers, [&](const SvdRegister& r) { u64 v; return reg_from(got, r, &v); });
         if (!read) {
-            line(live.running && live.how.empty() ? "Why the chip last reset is read when it stops: pause it" : "Reading why the chip last reset\xE2\x80\xA6");
+            line(live.running && !live.beside() ? "Why the chip last reset is read when it stops: pause it" : "Reading why the chip last reset\xE2\x80\xA6");
             if (live.running && !live.why.empty()) line(live.why, 4);
         } else {
             const ResetReport said = reset_report(*ui.plan, got);

@@ -166,6 +166,8 @@ struct LiveRegs {
     bool running = false;
     std::string how;       // the second connection ("OpenOCD's Tcl port"), "" where there is none
     std::string why_not;   // and why
+    std::string halted;    // why it reads only while the program is stopped, "" when it reads as it runs too (live_halted_only)
+    bool beside() const { return !how.empty() && halted.empty(); }  // (read while the program runs)
     u64 gen = 0;           // changes when what follows does
     std::map<u64, std::string> bytes;  // (by the address of the span asked for)
     std::string why;       // why they could not be read, "" when they were

@@ -129,6 +129,26 @@ def test_riscv(t):
             "GPIO0->OUTPUT_VAL  0x1001200c  32 bits, read-write / Levels driven / = # /   PIN6 = 0x0  Nothing /   #  The LED")
 
 
+def test_read_at_a_stop_only(t):
+    # An ESP32-S3's memory cannot be read while its program runs, though
+    # OpenOCD's Tcl port is open: said when they are shown, not that they are
+    # live and then that they could not be read. (In OpenOCD's place, and the
+    # chip's: QEMU's RISC-V, on the same pipe.)
+    f = setup(t, "rv")
+    run_json = open(t.path("fw/.blit/run.json")).read()
+    board = '"chip": "esp32s3", "probe": { "kind": "esp-usb-jtag", "usb": "303a:1001" }, '
+    t.write("fw/.blit/run.json", run_json.replace('"chip": "sifive_e", ', board).replace('"preset": "qemu"', '"preset": "openocd"'))
+    for name in ("openocd", "openocd-esp32"):
+        t.write("bin/" + name, '#!/bin/sh\nexec qemu-system-riscv32 -M sifive_e -display none -monitor none -serial none -bios none -kernel "%s" -S -gdb stdio\n' % t.path("fw/fw.elf"), 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    got = run(t, f, "command:Attach to the running board;debugwait:stopped;break:18;key:F5;debugwait:stopped;" + SHOW, "embwait:regs=OUTPUT_VAL = 0x;embdump:regs",
+              "break:18;key:F5;debugwait:answers;wait:400;frame;embdump:regs;toastdump", "key:F6;debugwait:stopped", END).split(" ;; ")
+    t.check("an ESP32-S3: said to be read at each stop", got[0],
+            "blit: Registers are read at each stop, not live: an ESP32-S3's memory can be read only while its program is stopped: pause it to see the values as they are then")
+    t.check("at the stop, then as it runs", [got[1].count("(at the last stop)"), got[2].count("(at the last stop)")], [0, 3])
+    t.check("nothing said to have failed", "could not be read" in " ".join(got), False)
+
+
 def test_reset_rules_of_the_projects(t):
     # No SVD: the core's registers alone are known, and the reset cause by
     # the project's own rule, which says where its register and flags are.
