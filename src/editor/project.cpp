@@ -1348,8 +1348,8 @@ struct Simulated {
 // The Makefile's `test`: shown as it comes and kept in the log; it fails
 // where the simulator does, or where the testbench said so.
 std::string simulate_make(const Simulated& s) {
-    const auto logged = [](const std::string& run, const std::string& dir) {
-        return "{ " + run + "; echo $$? > " + dir + "sim.status; } | tee " + dir + "sim.log; test \"$$(cat " + dir + "sim.status)\" = 0 && ! grep -q '^\\(ERROR\\|FAIL\\|FATAL\\|Fatal\\)' " + dir + "sim.log\n\n";
+    const auto logged = [&](const std::string& run, const std::string& dir) {
+        return "{ " + run + "; echo $$? > " + dir + "sim.status; } | tee " + dir + "sim.log; test \"$$(cat " + dir + "sim.status)\" = 0 && ! grep -q '^\\(" + (s.simulator == "Vivado xsim" ? "Error:\\|" : "") + "ERROR\\|FAIL\\|FATAL\\|Fatal\\)' " + dir + "sim.log\n\n";
     };
     const std::string m = "test:\n\tmkdir -p build\n\t";
     if (s.simulator == "Icarus Verilog")

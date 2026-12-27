@@ -21,7 +21,7 @@ WANT = """scratch 00abcd00 byte ab
 polled until done
 interrupts 1, value 0, ctrl 2
 """
-TOOLS = {"verilator": "verilator", "icarus": "iverilog"}
+TOOLS = {"verilator": "verilator", "xsim": "xvlog", "icarus": "iverilog"}
 
 
 def compilers():
@@ -81,7 +81,9 @@ def main():
         why = []
         if code or WANT not in out:
             why.append(f"exit {code}")
-        if "unknown" in out or "error" in out.lower():
+        # (Vivado's own ld with a newer libc: "error in /lib/crt1.o(.sframe); no .sframe will be created", the link done.)
+        heard = "\n".join(l for l in out.split("\n") if not l.endswith(" will be created"))
+        if "unknown" in heard or "error" in heard.lower():
             why.append("said what it should not")
         waves = os.path.join(folder, "waves.vcd")
         if not os.path.exists(waves) or "$enddefinitions" not in open(waves, errors="replace").read():

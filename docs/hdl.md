@@ -123,7 +123,8 @@ at their lines) under three headings:
   whole design's, looked at again whenever one of its sources is saved.
 - **Lint**: Verilator's `--lint-only -Wall` on the project's file list
   (`-f`, in the list's folder), else on the file, with the modules beside
-  it found by `-y`; where Verilator is not installed, verible's
+  it, and in `rtl/`, `src/` and `hdl/` beside that and in the project's
+  folder, found by `-y`; where Verilator is not installed, verible's
   `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
   (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
   runs on a worker; a file saved
@@ -977,7 +978,7 @@ where the file is (on this machine, or on the machine it is on, through
 the agent): Questa must be on the `PATH` there, and the bottom row says
 so if it is not. Vivado's `.wdb` is a format nothing outside Vivado
 reads; opened, its tab says so and what to do instead (have xsim write a
-VCD: `open_vcd waves.vcd; log_vcd /*`, as blit's own xsim runs do).
+VCD: `open_vcd waves.vcd; log_vcd /TOP/*`, as blit's own xsim runs do).
 Opened for the first time, the list is each scope's signals (up to 64)
 under the scope's name, a signal seen under another name (an alias, as
 `tb.clk` and `tb.u_cnt.clk`) once; a dump of one scope has no headings.
@@ -1717,7 +1718,7 @@ write that one, and blit follows it.
 | Verilator (5 or newer) | blit's calls, through DPI | Verilator 5.048 |
 | Questa, Xcelium, VCS | blit's calls, through DPI | not tried: blit's developers have none of them |
 | GHDL | GHDL's own debugger (`--interp`, in its mcode and LLVM JIT builds) | GHDL 6.0.0 |
-| Vivado's simulator | its Tcl console | a stand-in made from AMD's guides, not the real one |
+| Vivado's simulator | its Tcl console; Verilog and SystemVerilog only. It cannot stop inside a function, and blit says so | 2026.2 |
 | NVC | it cannot stop at a line, and blit says so | |
 
 blit's calls are put in copies of the sources, in
@@ -1775,7 +1776,10 @@ before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the
 signals, unless `run_options` say a `+acc` or `-voptargs` of their own),
 and xsim's is elaborated with `-debug typical` (unless `options` say a
 `-debug`) and run with a Tcl script of blit's that does `open_vcd
-waves.vcd; log_vcd /*`. The VCD opens in a wave tab as the run ends, as
+waves.vcd; log_vcd /TOP/*`: all that is under the testbench, and not the
+packages beside it, as UVM's hundreds of variables. (xsim writes one VCD
+at a time: a testbench's own `$dumpfile` says it could not be opened, which
+is no failure of the run.) The VCD opens in a wave tab as the run ends, as
 a Verilator or Icarus task's does. A large design's every signal makes a
 large VCD: `"waves": false` in the configuration leaves them out (and its
 own `$dumpvars` are still found). Verilator, Icarus, Xcelium and VCS dump

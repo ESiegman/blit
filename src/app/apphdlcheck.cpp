@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "apphdl.hpp"
 #include "doc.hpp"
@@ -172,26 +173,35 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         const std::string& root = !open.empty() && there.starts_with(open + "/") ? open : dir;
+        // (No file list: the modules it uses found beside it, and in rtl, src
+        // and hdl beside that and in the project's, as "Run this testbench" does.)
+        std::string near = " -y " + sh_word(dir);
+        if (list_there.empty()) {
+            std::set<std::string> had = {dir};
+            for (const std::string& base : {dir.substr(0, dir.rfind('/')), root})
+                for (const char* sub : {"/rtl", "/src", "/hdl"})
+                    if (const std::string d = base + sub; had.insert(d).second && fs_kind(prefix + d) == 2) near += " -y " + sh_word(d);
+        }
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
             std::string line = "cd " + sh_word(dir) + " && ";
             if (prog == "verilator") {
                 // (The project's waivers, its .vlt files near it, given with the
-                // sources; --no-timing for Verilator 5, which otherwise wants a
-                // choice made for a testbench's delays, and which a
-                // co-simulation's bench cannot do without; --bbox-sys for that
-                // one's own $ call, where its simulator has no DPI.)
+                // sources; --timing for Verilator 5, which otherwise wants a
+                // choice made for a testbench's delays, and with --no-timing
+                // calls its "@(posedge clk);" an error; --bbox-sys for a
+                // co-simulation's bench's own $ call, where its simulator has no DPI.)
                 line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); "
                         "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--";
-                line += bench ? "timing --bbox-sys" : "no-timing";
+                line += bench ? "timing --bbox-sys" : "timing";
                 line += "\"}'); ";
                 line += lint_verilator_sh(root, "--lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt",
-                                          list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there));
+                                          list_there.empty() ? sh_word(there) + near : "-f " + sh_word(list_there));
             } else if (prog == "verible") {
                 // (The file alone, with the rules file the project has: .rules.verible_lint, found from the file up.)
                 line += "exec verible-verilog-lint --rules_config_search " + sh_word(there);
             } else if (prog == "slang") {
                 line += lint_vendor_sh(root) + "exec slang --lint-only --color-diagnostics=false -Wextra ";
-                line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
+                line += list_there.empty() ? sh_word(there) + near : "-f " + sh_word(list_there);
             } else if (prog == "svlint") {  // (its rules: the project's .svlint.toml, which svlint finds itself)
                 line += "exec svlint --oneline ";
                 line += list_there.empty() ? sh_word(there) : "-f " + sh_word(list_there);

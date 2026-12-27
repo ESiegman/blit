@@ -173,7 +173,9 @@ comments). To the working folder's `.blit/tasks.json`, which the Build tab
 reads, it adds **Vivado build** (that script),
 **Vivado project's runs** (`open_project`, then `launch_runs impl_1
 -to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
-to open) and **Simulate TB** (its simulation's top in xsim); those of a
+to open) and **Simulate TB** (`.blit/xpr_sim.sh`: its simulation's top in
+xsim, VHDL and Verilog, with AMD's primitives, its waves opened as it
+ends); those of a
 project in a folder further down run there and are named with it
 (**Vivado build (hw/proj)**). A file or a task that is there already is
 kept, and said.
@@ -290,9 +292,10 @@ tab, as **Show the HLS report** (`\hvx`) does for the last run:
 The reports of the versions before 2026 and of 2026.2, laid out anew, are
 both read. A step asked for while a report is still being read runs after it.
 
-(The C simulation, the synthesis and the schedule were tried with Vitis HLS
-2026.2 itself. The co-simulation was not: it needs Vivado's simulator, which a
-Basic licence leaves out. Its reports are written by hand for the tests.)
+(The C simulation, the synthesis, the schedule and the co-simulation were
+tried with Vitis HLS 2026.2 itself. The co-simulation runs in Vivado's
+simulator, which the free Basic licence includes. If it says "License
+checkout failure", see [its message explained](#vivados-messages).)
 
 ### The HLS schedule
 

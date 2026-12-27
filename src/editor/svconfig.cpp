@@ -7,6 +7,7 @@
 #include "simtools.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
+#include "xsimrun.hpp"
 
 namespace blit {
 
@@ -309,7 +310,9 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
         std::string libs;
         for (size_t i = 0; i + 1 < c.options.size(); ++i)
             if (c.options[i] == "-L") libs += " -L " + sim_word(c.options[i + 1]);
-        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + dpi + " && xelab " + (dpi.empty() ? "" : "-sv_lib dpi ") + (top.empty() ? std::string("tb") : sim_word(top)) + libs + debug + " -s blit_snapshot";
+        // (AMD's primitives too, but where the project gives glbl itself)
+        const bool amd = !mentions(c.options, "glbl") && std::ranges::none_of(fl.files, [](const std::string& v) { return v.ends_with("glbl.v"); });
+        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + dpi + (amd ? " && " + xsim_amd() : std::string()) + " && xelab " + (dpi.empty() ? "" : "-sv_lib dpi ") + (top.empty() ? std::string("tb") : sim_word(top)) + libs + (amd ? " $amd" : "") + debug + " -s blit_snapshot";
     }
     return {};
 }
@@ -435,13 +438,9 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         // every signal to a VCD (log_vcd /*: all levels), runs it all and
         // quits, as -R would.)
         if (sim_waves_file(c, dir).empty()) return "cd " + sim_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
-        return "cd " + sim_word(dir) + " && " + xsim_waves_script("waves.vcd", "blit_waves.tcl") + " && xsim blit_snapshot -tclbatch blit_waves.tcl" + seed + tp + ropts;
+        return "cd " + sim_word(dir) + " && " + xsim_waves_script("waves.vcd", "blit_waves.tcl", c.top.empty() ? std::string("tb") : c.top) + " && xsim blit_snapshot -tclbatch blit_waves.tcl" + seed + tp + ropts;
     }
     return {};
-}
-
-std::string xsim_waves_script(const std::string& vcd, const std::string& tcl) {
-    return "printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' " + sim_word(vcd) + " > " + sim_word(tcl);
 }
 
 std::string sim_waves_file(const SimConfig& c, const std::string& dir) {

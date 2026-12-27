@@ -12,6 +12,7 @@
 
 #include "hdlexpr.hpp"
 #include "svconfig.hpp"
+#include "xsimrun.hpp"
 #include "svcov.hpp"
 #include "svlog.hpp"
 #include "svreg.hpp"
@@ -121,13 +122,15 @@ static void configs() {
     v.waves = true;
     v.tool = "xsim";
     check("xsim compile: elaborated with -debug typical", sim_compile_command(v, fl, "/b/f.f", "/b"),
-          "cd /b && xvlog -sv -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -debug typical -s blit_snapshot");
+          "cd /b && xvlog -sv -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && " + xsim_amd() + " && xelab tb $amd -debug typical -s blit_snapshot");
     v.options = {"-L", "uvm"};
     check("xsim compile: a library given to both", sim_compile_command(v, fl, "/b/f.f", "/b"),
-          "cd /b && xvlog -sv -L uvm -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -L uvm -debug typical -s blit_snapshot");
+          "cd /b && xvlog -sv -L uvm -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && " + xsim_amd() + " && xelab tb -L uvm $amd -debug typical -s blit_snapshot");
+    v.options = {"/v/glbl.v"};
+    check("xsim compile: the project's own glbl left alone", sim_compile_command(v, fl, "/b/f.f", "/b").find("amd") == std::string::npos ? "yes" : "no", "yes");
     v.options.clear();
     check("xsim run: a Tcl script logs every signal into a VCD", sim_run_command(v, "/b/f.f", "/b", run),
-          "cd /b && printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' waves.vcd > blit_waves.tcl && xsim blit_snapshot -tclbatch blit_waves.tcl -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
+          "cd /b && printf 'open_vcd %s\\nif {[catch {log_vcd /%s/*}]} {log_vcd /*}\\nrun -all\\nclose_vcd\\nquit\\n' waves.vcd tb > blit_waves.tcl && xsim blit_snapshot -tclbatch blit_waves.tcl -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
     v.waves = false;
     check("xsim run without waves", sim_run_command(v, "/b/f.f", "/b", run), "cd /b && xsim blit_snapshot -R -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
     v.waves = true;
@@ -231,6 +234,8 @@ static void regress() {
     check("its error", v.error, "UVM_ERROR tb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e");
     check("its line", v.line, 2);
     check("cause", regress_cause(v.error), "UVM_ERROR [MISMATCH] exp <h> got <h>");
+    check("a testbench's $dumpfile, where blit has xsim write its waves: no failure",
+          regress_judge("ERROR: Could not open vcd file tb.vcd. A VCD file by name waves.vcd has already been opened. Only one VCD file is allowed to be open.\nPASS\n", 0).passed, true);
     check("passed", regress_judge("UVM_ERROR :    0\nUVM_FATAL :    0\n", 0).passed, true);
     // (Beside UVM's summary, which has none of the simulator's own; a UVM error the summary has not was demoted.)
     v = regress_judge("# UVM_INFO @ 0: reporter [RNTST] Running test\n# ** Error: Assertion error.\n# UVM_ERROR :    0\n# UVM_FATAL :    0\n", 0);
@@ -350,6 +355,15 @@ static void logs() {
     std::string got;
     for (const AssertRow& r : rows) got += r.name + " " + std::to_string(r.fails) + "/" + std::to_string(r.passes) + " " + (r.times.empty() ? "" : r.times[0]) + " " + r.file + ":" + std::to_string(r.line) + "|";
     check("assertions", got, "a_valid 2/0 50 tb.sv:12|a_ack 1/1 40 ns tb.sv:20|a_x 1/0 15 NS ./tb.sv:30|a_q 1/0 25 ns tb.sv:40|");
+    // (Vivado's simulator's, as 2026.2 wrote them.)
+    const std::string vivado = "Time: 25 ns Started: 15 ns Scope: /tb File: /p/tb.sv Line:10\nError: no ack\nfor the request\nTime: 25 ns  Iteration: 0  Process: /tb//tb  Scope: tb  File: /p/tb.sv Line: 10\n"
+                               "ERROR: Assertion failed. \nTime: 25 ns Started: 15 ns Scope: /tb File: /p/tb.sv Line:11\n"
+                               "ERROR: Assertion failed. \nTime: 35 ns Started: 25 ns Scope: /tb File: /p/tb.sv Line:11\n"
+                               "Error: q is 10, not 9\nTime: 116 ns  Iteration: 0  Process: /tb/Initial7_2  Scope: tb  File: /p/tb.sv Line: 12\n"
+                               "Error: ack low\nTime: 34 ns  Iteration: 0  Process: /tb/Initial16_6  Scope: tb.Block16_7.a_imm  File: /p/tb.sv Line: 21\n";
+    got.clear();
+    for (const AssertRow& r : assert_rows(vivado)) got += (r.path.empty() ? r.name : r.path) + " " + std::to_string(r.fails) + " " + r.times[0] + " " + r.file + ":" + std::to_string(r.line) + " " + r.message + "|";
+    check("Vivado's assertions, by their lines; an $error is none", got, "tb.sv:10 1 25 ns /p/tb.sv:10 no ack for the request|tb.sv:11 2 25 ns /p/tb.sv:11 Assertion failed|tb.a_imm 1 34 ns /p/tb.sv:21 ack low|");
 }
 
 static void coverage() {

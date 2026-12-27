@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
         }
         return std::string("yes");
     };
-    check("Vivado's script", has(v, {"{tb {clk}}", "{tb/dut {clk q rev pad}}", "open_checkpoint \"/p/build/a b.dcp\"", "blit_scope", "read_saif -strip_path $blit_in \"/p/.blit/power/activity.saif\"", "report_power"}), "yes");
+    check("Vivado's script", has(v, {"{tb {clk}}", "{tb/dut {clk q rev pad}}", "open_checkpoint \"/p/build/a b.dcp\"", "blit_scope", "set_msg_config -id {Power 33-395} -suppress\nset_msg_config -id {Power 33-330} -suppress\nread_saif -strip_path $blit_in \"/p/.blit/power/activity.saif\"", "report_power"}), "yes");
     check("OpenSTA's", has(s, {"cd \"/p\"", "source \"/p/build/a b.dcp\"", "puts \"blit: activity of $blit_in in tb.vcd, 0 s to 400 ps\"", "read_saif -scope $blit_in", "report_activity_annotation", "report_power"}), "yes");
     check("and their commands", vivado.command("e.tcl") + "; " + sta.command("e.tcl"), "vivado -mode batch -nojournal -nolog -source e.tcl; sta -no_splash -exit e.tcl");
     check("each known as an FPGA tool's", std::string(fpga_tool(vivado.command("e.tcl"))) + " " + std::string(fpga_tool(sta.command("e.tcl"))), "Vivado OpenSTA");

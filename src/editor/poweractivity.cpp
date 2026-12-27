@@ -68,6 +68,8 @@ std::string vivado_script(const PowerAsk& ask) {
            "set blit_ports {}\n"
            "foreach p [get_ports] { lappend blit_ports [get_property NAME $p] }\n"
            "set blit_in [blit_scope $blit_ports]\n" + said_tcl(ask) +
+           "# (Two warnings of every run: that the testbench's own nets are not in the design, and that the clock's rate is its constraint's.)\n"
+           "set_msg_config -id {Power 33-395} -suppress\nset_msg_config -id {Power 33-330} -suppress\n"
            "read_saif -strip_path $blit_in " + tcl_quote(ask.saif) + "\n"
            "report_power\n";
 }

@@ -1,0 +1,78 @@
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "tb.sv" into library work
+INFO: [VRFC 10-311] analyzing module ff
+INFO: [VRFC 10-311] analyzing module tb
+WARNING: [VRFC 10-3824] variable 'p' must explicitly be declared as automatic or static [tb.sv:17]
+Vivado Simulator v2026.2
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+Running: /tools/Xilinx/2026.2/Vivado/bin/unwrapped/lnx64.o/xelab --nolog -debug typical tb -s x 
+Multi-threading is on. Using 30 slave threads.
+Starting static elaboration
+Pass Through NonSizing Optimizer
+Completed static elaboration
+WARNING: [XSIM 43-4127] File "tb.sv" Line 12 : The "System Verilog Cover" is not supported yet for simulation. The statement will be ignored.
+Starting simulation data flow analysis
+Completed simulation data flow analysis
+Time Resolution for simulation is 1ps
+Compiling module work.ff
+Compiling module work.tb
+/tools/Xilinx/2026.2/Vivado/lib/lnx64.o/../../tps/lnx64/gcc-12.2.0/bin/../../binutils-2.44/bin/ld: error in /lib/../lib64/crt1.o(.sframe); no .sframe will be created
+Built simulation snapshot x
+****** xsim v2026.2 (64-bit)
+  **** SW Build 6713330 on Sat Nov 07 07:29:37 UTC 2026
+  **** IP Build 6713107 on Fri Nov 06 12:30:50 MST 2026
+  **** SharedData Build 6713030 on Mon Nov 09 13:08:47 MST 2026
+  **** Start of session at: Sat Dec 26 12:00:00 2026
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+source xsim.dir/x/xsim_script.tcl
+# xsim {x} -autoloadwcfg -runall -sv_seed 7
+Time resolution is 1 ps
+run -all
+a=2
+a=2
+a=4
+Info: hello
+Time: 0 ps  Iteration: 0  Process: /tb/Initial16_6  Scope: tb.Block16_7  File: tb.sv Line: 19
+Warning: careful
+Time: 0 ps  Iteration: 0  Process: /tb/Initial16_6  Scope: tb.Block16_7  File: tb.sv Line: 19
+WARNING: "tb.sv" Line 4: Timing violation in scope /tb/u/TChk4_9 at time 15 ns $setup (d,posedge clk,2)  $setup violation detected. Time: 15000 ps, Data Event Time Stamp: 14000 ps, Limit: 2000 ps
+Time: 25 ns Started: 15 ns Scope: /tb File: tb.sv Line:10
+Error: no ack
+for the request
+Time: 25 ns  Iteration: 0  Process: /tb//tb  Scope: tb  File: tb.sv Line: 10
+ERROR: Assertion failed. 
+Time: 25 ns Started: 15 ns Scope: /tb File: tb.sv Line:11
+WARNING: "tb.sv" Line 4: Timing violation in scope /tb/u/TChk4_9 at time 25 ns $setup (d,posedge clk,2)  $setup violation detected. Time: 25000 ps, Data Event Time Stamp: 24000 ps, Limit: 2000 ps
+Warning: ack low
+Time: 34 ns  Iteration: 0  Process: /tb/Initial16_6  Scope: tb.Block16_7.a_imm  File: tb.sv Line: 21
+Error: Assertion violation
+Time: 35 ns  Iteration: 0  Process: /tb/Initial16_6  File: tb.sv
+$finish called at time : 75 ns : File "tb.sv" Line 23
+exit
+INFO: Simulation Memory Usage: 300540 KB (Peak: 349360 KB)
+INFO: Simulation CPU Usage: 470 ms
+INFO: [Common 17-206] Exiting xsim at Sat Dec 26 12:00:00 2026...
+INFO: [VRFC 10-163] Analyzing VHDL file "f.vhd" into library work
+INFO: [VRFC 10-3107] analyzing entity 'f'
+/tools/Xilinx/2026.2/Vivado/lib/lnx64.o/../../tps/lnx64/gcc-12.2.0/bin/../../binutils-2.44/bin/ld: error in /lib/../lib64/crt1.o(.sframe); no .sframe will be created
+****** xsim v2026.2 (64-bit)
+  **** SW Build 6713330 on Sat Nov 07 07:29:37 UTC 2026
+  **** IP Build 6713107 on Fri Nov 06 12:30:50 MST 2026
+  **** SharedData Build 6713030 on Mon Nov 09 13:08:47 MST 2026
+  **** Start of session at: Sat Dec 26 12:00:00 2026
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+source xsim.dir/fv/xsim_script.tcl
+# xsim {fv} -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+Warning: careful
+Time: 10 ns  Iteration: 0  Process: /f/p_main  File: f.vhd
+Failure: gave up
+Time: 10 ns  Iteration: 0  Process: /f/p_main  File: f.vhd
+$finish called at time : 10 ns : File "f.vhd" Line 7
+exit
+INFO: Simulation Memory Usage: 291812 KB (Peak: 349344 KB)
+INFO: Simulation CPU Usage: 460 ms
+INFO: [Common 17-206] Exiting xsim at Sat Dec 26 12:00:00 2026...

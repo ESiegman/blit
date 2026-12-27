@@ -2,8 +2,8 @@
 """tests/simdebug's counter debugged line by line through `blit --sim-dap`,
 as the Debug tab does it, in each simulator there is: Icarus (VPI), Verilator
 (DPI) and GHDL, and where a simulator is not installed a stand-in: GHDL's
-debugger as it was recorded, Vivado's console as AMD's guides tell it (never
-the real one). Each: breakpoints, conditions, steps by statement and by
+debugger as it was recorded, Vivado's console as 2026.2's answered (and that
+one itself too, where it is on the PATH). Each: breakpoints, conditions, steps by statement and by
 clock, the variables, instances and processes, and the waves with each
 stop's time. And a simulator that cannot stop at a line, one that is not
 installed, and a source its simulator will not compile with stops in it.
@@ -114,6 +114,7 @@ def verilog(r, processes=True, functions=True):
     d.breaks(sv)
     r.eq("step", d.go("next"), "counter.sv:%d" % call)
     r.eq("in the same process", d.frames[0]["name"], scope)
+    r.has("a generate block's own", d.value("counter_tb.lane[1].lq"), "8'h03 (3)")
     if functions:
         r.eq("into the function", d.go("stepIn"), "counter.sv:%d" % inner)
         r.eq("and over the rest of the call", d.go("next"), "counter.sv:%d" % (inner + 1))
@@ -125,6 +126,12 @@ def verilog(r, processes=True, functions=True):
     r.eq("r one more", d.value("r"), "8'h04 (4)")
     if processes:
         r.has("the processes", [t["name"] for t in d.body("threads")["threads"]], "counter_tb: always #5")
+    if not functions:  # (Vivado's: it takes a function's lines into what calls it)
+        d.breaks(sv, inner)
+        d.said = ""
+        r.eq("to its end", d.go(), None)
+        r.has("a line it cannot stop at, said", d.said, "Vivado's simulator cannot stop at counter.sv:%d" % inner)
+        return
     r.eq("to its end", d.go(), None)
 
 
@@ -254,7 +261,9 @@ def main():
             runs["verilator"] = (verilog, "verilator", SV, {})
         runs["ghdl"] = (vhdl, "ghdl", VHDL, dict(env={"PATH": kept + ":" + path}))
         if here["tclsh"]:
-            runs["xsim"] = (lambda r: verilog(r, processes=False), "xsim", SV, dict(env={"PATH": bins + ":" + path}))
+            runs["xsim"] = (lambda r: verilog(r, processes=False, functions=False), "xsim", SV, dict(env={"PATH": bins + ":" + path}))
+        if shutil.which("xsim"):  # (Vivado's own, where it is on the PATH with a licence)
+            runs["vivado"] = (lambda r: verilog(r, processes=False, functions=False), "xsim", SV, {})
         runs["nvc"] = (cannot, "nvc", VHDL, {})
         none = os.path.join(base, "none")
         os.makedirs(none)

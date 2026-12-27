@@ -80,7 +80,7 @@ v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
     check("one line each", o.top, "t;\"u v");
     const std::string tcl = written(o, "build.tcl"), tasks = [&] {
         std::string all;
-        for (const auto& [label, entry] : xpr_tasks(o, "/p", "")) all += entry + "\n";
+        for (const auto& [label, entry] : xpr_tasks(o, "")) all += entry + "\n";
         return all;
     }();
     const auto has = [](const std::string& text, const std::string& want) { return text.find(want) != std::string::npos ? std::string("yes") : "no, in:\n" + text; };
@@ -89,10 +89,16 @@ v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
     check("Tcl: a dash before it", has(tcl, "read_verilog ./-y.v\n"), "yes");
     check("Tcl: the top and the defines", has(tcl, "synth_design -top {t;\"u v} -part $part -verilog_define [list {A=[b]} C]\n"), "yes");
     check("Tcl: the bitstream", has(tcl, "write_bitstream -force {build/t;\"u v.bit}\n"), "yes");
-    check("the shell, in JSON", has(tasks, R"("command": "xvlog --nolog --sv 'my rtl/a;b $[c].sv' '{x.v' ./-y.v 'tb/it'\\''s \"tb\".sv' && xelab --nolog -debug typical 'tb x' -s 'tb x_sim' && xsim --nolog 'tb x_sim' -R")"), "yes");
+    check("its simulation's task", has(tasks, R"("command": "sh .blit/xpr_sim.sh")"), "yes");
+    const std::string sim = written(o, ".blit/xpr_sim.sh");
+    check("the shell: its files", has(sim, R"(xvlog --nolog --sv -d 'A=[b]' -d C 'my rtl/a;b $[c].sv' '{x.v' ./-y.v 'tb/it'\''s "tb".sv')" "\n"), "yes");
+    check("and its top, with AMD's primitives and its waves", has(sim, "xelab --nolog -debug typical 'tb x' $amd -s 'tb x_sim'\n") + has(sim, "'build/tb x.vcd' 'tb x' > build/blit_waves.tcl\nexec xsim --nolog 'tb x_sim' -tclbatch"), "yesyes");
+    check("a design in VHDL, its testbench not", has(written(xpr_read(R"(<Project><FileSets><FileSet Name="sources_1" Type="DesignSrcs"><File Path="$PPRDIR/a.vhd"/></FileSet>
+<FileSet Name="sim_1" Type="SimulationSrcs"><File Path="$PPRDIR/tb.sv"/><Config><Option Name="TopModule" Val="tb"/></Config></FileSet></FileSets></Project>)", "/p", "b"), ".blit/xpr_sim.sh"),
+                                                    "xvhdl --nolog --2008 a.vhd\nxvlog --nolog --sv tb.sv\n"), "yes");
     check("JSON: its label", has(tasks, "\"label\": \"Simulate tb x\""), "yes");
     check("no folder said for a project in the working folder", tasks.find("cwd") == std::string::npos ? "none" : tasks, "none");
-    check("a project in a folder of it", xpr_tasks(x, "/w/v/p", "v/p").front().second,
+    check("a project in a folder of it", xpr_tasks(x, "v/p").front().second,
           R"x({ "label": "Vivado build (v/p)", "command": "mkdir -p build && vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "cwd": "v/p", "kind": "synthesis" })x");
     check("the list", has(written(o, "files.f"), "\"my rtl/a;b $[c].sv\"\n{x.v\n./-y.v\n'tb/it's \"tb\".sv'\n"), "yes");
     if (failed) std::printf("%d failed\n", failed);

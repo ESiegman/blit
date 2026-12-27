@@ -478,7 +478,7 @@ public:
             return *why = "Vivado's simulator ended before it could be asked anything", false;
         }
         r_.output(said);
-        (void)ask("catch {open_vcd {" + r_.dir + "/waves.vcd}; log_vcd /*}");
+        (void)ask("catch {open_vcd {" + r_.dir + "/waves.vcd}; if {[catch {log_vcd {/" + r_.top + "/*}}]} {log_vcd /*}}");
         return true;
     }
 
@@ -488,7 +488,9 @@ public:
             std::set<std::pair<u32, u32>> lines;
             for (size_t i = 0; i < armed.size(); ++i)
                 if (armed[i]) lines.insert({r_.design->sites[i].file, r_.design->sites[i].line});
-            for (const auto& [f, l] : lines) (void)ask("catch {add_bp {" + r_.design->files[f] + "} " + std::to_string(l) + "}");
+            for (const auto& [f, l] : lines)  // (a function's lines are not the simulator's to stop at: it takes them into what calls it)
+                if (ask("if {[catch {add_bp {" + r_.design->files[f] + "} " + std::to_string(l) + "}]} {puts blit-none}").contains("blit-none") && refused_.insert({f, l}).second)
+                    r_.output("Vivado's simulator cannot stop at " + std::string(path_base(r_.design->files[f])) + ":" + std::to_string(l) + "\n");
         }
         every_ = every, armed_ = armed;
         send(every ? "step" : "run -all");
@@ -539,27 +541,57 @@ public:
             top.kind = SimObject::Kind::kInstance, top.name = r_.top;
             return {top};
         }
-        out = objects(slashed(scope) + "/*");
-        // (Its instances and generate blocks; its processes are scopes too, named Always19_1, Initial25_2.)
-        const std::string said = ask("catch {foreach s [get_scopes -quiet {" + slashed(scope) + "/*}] {puts \"blit-scope\\t$s\"}}");
+        // What a generate block has is its instance's, its name before the
+        // name: "/tb/lane[0].u" an instance, "/tb/\\lane[0].q " a signal.
+        std::string block;
+        const std::string in = slashed(scope, &block);
+        const ProbeModule* here = r_.design->of(scope, r_.top);
+        std::set<std::string> known;
+        const auto inner = [&](const std::string& name) {  // (a block in this one)
+            SimObject o;
+            o.kind = SimObject::Kind::kBlock, o.name = name;
+            if (known.insert(name).second) out.push_back(std::move(o));
+        };
+        for (SimObject& o : objects(in + "/*")) {
+            if (!o.name.starts_with(block)) continue;
+            o.name.erase(0, block.size());
+            if (const size_t dot = o.name.find('.'); dot != std::string::npos) inner(o.name.substr(0, dot));
+            else if (o.name.ends_with(']') && known.contains(o.name.substr(0, o.name.find('[')))) continue;  // (a vector's bits, after it)
+            else if (known.insert(o.name).second) out.push_back(std::move(o));
+        }
+        // (Its processes, functions, tasks and loops are scopes too: Always19_1, next, Block36_2.)
+        const std::string said = ask("catch {foreach s [get_scopes -quiet {" + in + "/*}] {puts \"blit-scope\\t$s\"}}");
         for (size_t i = 0; (i = said.find("blit-scope\t", i)) != std::string::npos;) {
             i += 11;
+            std::string name = said.substr(i, said.find('\n', i) - i);
+            while (name.ends_with('\r') || name.ends_with('/')) name.pop_back();
+            name.erase(0, name.rfind('/') + 1);
+            if (!name.starts_with(block)) continue;
+            name.erase(0, block.size());
+            const std::string leaf = name.substr(name.rfind('.') + 1);
+            if (xsim_process(leaf) || (here && !instance(*here, leaf))) continue;
+            if (const size_t dot = name.find('.'); dot != std::string::npos) {
+                inner(name.substr(0, dot));
+                continue;
+            }
             SimObject o;
-            o.kind = SimObject::Kind::kInstance, o.name = said.substr(i, said.find('\n', i) - i);
-            while (o.name.ends_with('\r') || o.name.ends_with('/')) o.name.pop_back();
-            o.name.erase(0, o.name.rfind('/') + 1);
-            if (xsim_process(o.name)) continue;
-            const ProbeModule *in = r_.design->of(scope + "." + o.name, r_.top), *here = r_.design->of(scope, r_.top);
-            if (in && in != here) o.type = in->name;
-            out.push_back(std::move(o));
+            o.kind = SimObject::Kind::kInstance, o.name = name;
+            if (const ProbeModule* m = r_.design->of(scope + "." + name, r_.top); m && m != here) o.type = m->name;
+            if (known.insert(name).second) out.push_back(std::move(o));
         }
         return out;
     }
 
     bool value(const std::string& path, SimObject* out) override {
-        const std::vector<SimObject> o = objects(slashed(path));
+        const size_t dot = path.rfind('.');
+        if (dot == std::string::npos) return false;
+        std::string block;
+        const std::string in = slashed(path.substr(0, dot), &block), name = path.substr(dot + 1);
+        const std::string at = in + "/" + (block.empty() ? name : "\\" + block + name + " ");
+        std::vector<SimObject> o = read(ask("catch {puts \"blit-object\\tit\\t[get_value -radix bin {" + at + "}]\"}"));
         if (o.size() != 1) return false;
-        return *out = o.front(), true;
+        o.front().name = name;
+        return *out = std::move(o.front()), true;
     }
 
     std::vector<SimPlace> processes() override { return {}; }
@@ -578,13 +610,31 @@ private:
         heard_.clear();  // (the end of the line its last answer ended with, its prompt)
         return PromptDriver::ask(what + "; puts " + std::string(kXsimEnd) + "; flush stdout");
     }
-    static std::string slashed(std::string path) {
-        std::ranges::replace(path, '.', '/');
-        return "/" + path;
+    static const ProbeModule::Instance* instance(const ProbeModule& m, const std::string& name) {
+        const ProbeModule::Instance* i = m.instance(name);
+        return i || !name.ends_with(']') ? i : m.instance(std::string_view(name).substr(0, name.find('[')));  // (one of an array)
+    }
+    // An instance's path as the simulator has it, and the generate blocks in
+    // it that the path goes on into: "tb.dut.lane[0]" is "/tb/dut" and "lane[0].".
+    std::string slashed(const std::string& path, std::string* block) const {
+        std::string out, at;
+        block->clear();
+        for (size_t from = 0; from <= path.size();) {
+            const size_t dot = std::min(path.find('.', from), path.size());
+            const std::string name = path.substr(from, dot - from);
+            const ProbeModule* m = at.empty() ? nullptr : r_.design->of(at, r_.top);
+            if (at.empty() || !m || instance(*m, name)) out += "/" + *block + name, block->clear();
+            else *block += name + ".";
+            at += (at.empty() ? "" : ".") + name;
+            from = dot + 1;
+        }
+        return out;
     }
     std::vector<SimObject> objects(const std::string& which) {
         const std::string pattern = which == "-local" ? which : "{" + which + "}";
-        const std::string said = ask("catch {foreach o [get_objects -quiet " + pattern + "] {puts \"blit-object\\t$o\\t[get_value -radix bin $o]\"}}");
+        return read(ask("catch {foreach o [get_objects -quiet " + pattern + "] {puts \"blit-object\\t$o\\t[get_value -radix bin $o]\"}}"));
+    }
+    static std::vector<SimObject> read(const std::string& said) {
         std::vector<SimObject> out;
         for (size_t i = 0; (i = said.find("blit-object\t", i)) != std::string::npos;) {
             i += 12;
@@ -593,6 +643,7 @@ private:
             SimObject o;
             o.name = said.substr(i, tab - i);
             o.name.erase(0, o.name.rfind('/') + 1);
+            if (o.name.starts_with('\\')) o.name = str_trim(std::string_view(o.name).substr(1));  // ("\lane[0].q ")
             o.value = xsim_value(std::string_view(said).substr(tab + 1, nl - tab - 1));
             o.size = o.value.starts_with('b') ? static_cast<int>(o.value.size()) - 1 : 0;
             out.push_back(std::move(o));
@@ -607,6 +658,8 @@ private:
                 if (const i64 n = r_.design->at(f, line, &why); n >= 0 && r_.design->sites[static_cast<size_t>(n)].line == line) return static_cast<u32>(n);
         return ~0u;
     }
+
+    std::set<std::pair<u32, u32>> refused_;  // (the lines it took no stop at, said once)
 };
 
 }  // namespace

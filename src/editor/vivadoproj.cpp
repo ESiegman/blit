@@ -9,6 +9,7 @@
 #include "shell.hpp"
 #include "tclsession.hpp"
 #include "xmltree.hpp"
+#include "xsimrun.hpp"
 
 namespace blit {
 
@@ -145,6 +146,30 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
     return x;
 }
 
+namespace {
+
+// Its simulation, as Vivado's own runs it: the design's files, then the
+// testbench's, in the project's order, the VHDL first; the waves of the whole
+// testbench in build/TOP.vcd.
+std::string sim_script(const Xpr& x, const std::string& dir, const std::string& shown) {
+    std::vector<std::string> files = x.sources;
+    for (const std::string& f : x.sim)
+        if (std::ranges::find(files, f) == files.end()) files.push_back(f);
+    std::string verilog, vhdl;
+    for (const std::string& f : files)
+        if (!is_header(f)) (is_vhdl(f) ? vhdl : verilog) += " " + sh_word(from_project(f, dir));
+    std::string options;
+    for (const std::string& i : x.incdirs) options += " -i " + sh_word(from_project(i, dir));
+    for (const std::string& d : x.defines) options += " -d " + sh_word(d);
+    std::string out = "# " + shown + "'s simulation in Vivado's simulator (blit's \"Simulate\" task).\nset -e\nmkdir -p build\n";
+    if (!vhdl.empty()) out += "xvhdl --nolog --2008" + vhdl + "\n";
+    if (!verilog.empty()) out += "xvlog --nolog --sv" + options + verilog + "\n";
+    return out + xsim_elaborate(x.sim_top) + "\n" + xsim_waves_script("build/" + x.sim_top + ".vcd", "build/blit_waves.tcl", x.sim_top) + "\nexec xsim --nolog " + sh_word(x.sim_top + "_sim") +
+           " -tclbatch build/blit_waves.tcl\n";
+}
+
+}  // namespace
+
 std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const std::string& dir, const std::string& base) {
     const std::string top = x.top.empty() ? "top" : x.top, shown = one_line(base);
     auto rel = [&](const std::string& p) { return from_project(p, dir); };
@@ -190,13 +215,15 @@ std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const s
            "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\nreport_utilization -hierarchical -file build/hierarchy.rpt\n"
            "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
            "write_bitstream -force " + tcl_word_of("build/" + top + ".bit") + "\n";
-    return {{"files.f", list},
+    std::vector<std::pair<std::string, std::string>> out = {{"files.f", list},
             {"build.tcl", tcl},
             {".blit/xpr_runs.tcl", "# " + shown + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project " + tcl_braced(base) + "\nreset_run synth_1\n"
                                    "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n"}};
+    if (!x.sim_top.empty()) out.emplace_back(".blit/xpr_sim.sh", sim_script(x, dir, shown));
+    return out;
 }
 
-std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const std::string& dir, const std::string& cwd) {
+std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const std::string& cwd) {
     std::vector<std::pair<std::string, std::string>> out;
     auto add = [&](std::string label, const std::string& command, const char* kind) {
         if (!cwd.empty()) label += " (" + cwd + ")";
@@ -206,13 +233,7 @@ std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const s
     add("Vivado build", "mkdir -p build && vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "synthesis");
     add("Vivado project's runs", "vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl", "synthesis");
     if (x.sim_top.empty()) return out;
-    std::string srcs;
-    for (const std::string& f : x.sources)
-        if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + sh_word(from_project(f, dir));
-    for (const std::string& f : x.sim)
-        if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + sh_word(from_project(f, dir));
-    const std::string snapshot = sh_word(x.sim_top + "_sim");
-    add("Simulate " + x.sim_top, "xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + sh_word(x.sim_top) + " -s " + snapshot + " && xsim --nolog " + snapshot + " -R", "simulation");
+    add("Simulate " + x.sim_top, "sh .blit/xpr_sim.sh", "simulation");
     return out;
 }
 

@@ -35,6 +35,7 @@
 #include "svconfig.hpp"
 #include "tclread.hpp"
 #include "vivadoproj.hpp"
+#include "xsimrun.hpp"
 
 namespace blit {
 
@@ -566,8 +567,8 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
         }
         if (s == "xsim")
             // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
-            return "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +
-                   xsim_waves_script(vcd, "build/blit_waves.tcl") + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
+            return "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && " + xsim_elaborate(top) + " && " +
+                   xsim_waves_script(vcd, "build/blit_waves.tcl", top) + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
         std::string dump;
         if (!dumps) dump = " && printf '%s\\n' " + sh_word("module blit_dump; initial begin $dumpfile(\"" + vcd + "\"); $dumpvars(0, " + top + "); end endmodule") + " > build/blit_dump.v";
         return "mkdir -p build" + dump + " && iverilog -g2012" + incs + " -s " + top + (dumps ? "" : " -s blit_dump") + " -o build/" + top + srcs + (dumps ? "" : " build/blit_dump.v") +
@@ -681,7 +682,7 @@ void FpgaGenFeature::fpga_import_xpr() {
         const std::string cwd = under && dir != root ? dir.substr(root.size() + 1) : std::string(), tasks = (under ? root : dir) + "/" + kTasks;
         std::string list;
         if (fs_kind(tasks) != 0 && !fs_read(tasks, &list, 4u << 20)) err = "it could not be read";
-        else if (const int added = json_list_add_new(&list, "tasks", "label", xpr_tasks(x, dir, cwd), &err); added == 0) kept.push_back(kTasks);
+        else if (const int added = json_list_add_new(&list, "tasks", "label", xpr_tasks(x, cwd), &err); added == 0) kept.push_back(kTasks);
         else if (added > 0 && fs_mkdirs(parent_of(tasks), &err) && fs_write(tasks, list, &err)) build_.build_changed();
         if (!err.empty()) status_.notify("Could not add the project's tasks to " + tasks + ": " + err, 1);
         std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +

@@ -124,12 +124,13 @@ may differ from it in a way the stand-in does not show.
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
 | Vendors' netlists | 50 files Vivado (2015 to 2018) and Synplify wrote, from an open-source collection; yosys 0.66's for Xilinx and Lattice | Dec 2026 | They are read, and some cells' connections are as in the file. No Vivado, Radiant or Diamond was run: the netlists of `tests/vendornet` are yosys's logic in those tools' form |
 | Equivalence checks | eqy 0.66 with yosys 0.66, SymbiYosys and z3 | Dec 2026 | A changed operator in a counter's design and in an ALU found and opened as waves, by the `sby` and `sat` strategies (`tests/eqy` is these runs); that `sat` proves anything equal before yosys 0.72 |
-| Power from a simulation's activity | OpenSTA 3.2.0 with its own gcd example in sky130hd | Dec 2026 | The power with the activity blit writes from the example's VCD is that with the example's own SAIF file. Vivado was not run |
+| Power from a simulation's activity | OpenSTA 3.2.0 with its own gcd example in sky130hd | Dec 2026 | The power with the activity blit writes from the example's VCD is that with the example's own SAIF file. Vivado 2026.2, with a counter's waves: it takes the activity as it takes its own simulator's, the same nets matched |
 | Chip flows | LibreLane 3.1 with sky130A and OpenROAD-flow-scripts with nangate45, from their Docker images, on Linux | Dec 2026 | A small multiply-accumulate: runs that end well, that miss their timing, that are too dense or have no room for the power grid, and with errors in the Verilog, each opened at its cause; the DEF layouts, OpenSTA's paths and the router's plan (`tests/asicflow` is these runs, cut down). Other process kits, OpenLane 2's own `openlane` and a flow started on another machine were not run |
 | SiliconCompiler | 0.39.1 with sky130 (OpenROAD) and an iCE40 UP5K (nextpnr), from the IIC-OSIC-TOOLS Docker image, on Linux | Dec 2026 | The same multiply-accumulate, started from blit's Run button: a whole chip and a whole FPGA build; ones that are too dense, too slow, with a pin left out, errors in the Verilog, a module missing and a program missing, each opened at its cause (`tests/asicflow` has them, cut down). Its flows for other FPGAs (Vivado, VPR, ECP5), other process kits, and a flow started on another machine were not run |
 | Release signatures | SLH-DSA signatures made by OpenSSL 3.5 | Dec 2026 | Good signatures taken; changed files, comments, keys and cut-short signatures refused |
 | Several windows | Real SDL windows on Xvfb, in CI on Linux | Each change | Tabs moved out and back, windows closed each way, blit still running |
-| Testbenches blit writes | Icarus Verilog 13.0, Verilator 5.048, GHDL 6.0, cocotb 2, a UVM 2020-3.1 for Verilator | Dec 2026 | Run as written: cocotb's in all three, UVM's in Verilator, and waves replayed on the design they came from, in each simulator, which fail once it has a bug. The UVM options for Questa, Xcelium, VCS and xsim were not run |
+| Vivado's simulator (xsim) | 2026.2 with the free Basic licence, on Linux | Dec 2026 | Testbenches in SystemVerilog and VHDL, assertions, timing checks, a regression, UVM, AMD's primitives, an imported project with both languages, a new project's `make test`, firmware co-simulated over AXI, Wishbone and APB, an HLS function co-simulated, and SystemVerilog debugged line by line. Its answers are in `tests/buildtools` and `tests/simdebug`. VHDL cannot be debugged in it |
+| Testbenches blit writes | Icarus Verilog 13.0, Verilator 5.048, GHDL 6.0, cocotb 2, a UVM 2020-3.1 for Verilator | Dec 2026 | Run as written: cocotb's in all three, UVM's in Verilator, and waves replayed on the design they came from, in each simulator, which fail once it has a bug. The UVM one in Vivado's xsim 2026.2 too, with its own UVM 1.2. The UVM options for Questa, Xcelium and VCS were not run |
 | cocotb tests | cocotb 2.1 with Icarus Verilog | Dec 2026 | Tests run, and a breakpoint in the testbench stopped at |
 | MEX debugging, MATLAB coverage | MATLAB R2026b on macOS | Dec 2026 | The MEX build, lldb stopping in `mexFunction`, coverage's Cobertura output, a figure's data |
 | Jupyter kernels | ipykernel and jupyter_server | Dec 2026 | A kernelspec and a token-protected server, with no kernel left behind |
@@ -166,14 +167,14 @@ may differ from it in a way the stand-in does not show.
 | Memory nodes | Linux with one node | Dec 2026 | Each allocation's pages found on it, and what was never touched. A machine with several nodes was not tried |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
-Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
+Not yet tried with the real tool: Questa and its WLF
 files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
 Probe, ITM and RTT on a board, `west flash` and `west debugserver` with a
 probe, Lauterbach, Keil and IAR.
 
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
-counterexamples explained, Vivado's power from a simulation's activity, Vitis HLS, Bambu, VIO, Triton's Proton profiles, rocprofv3 across ranks,
+counterexamples explained, Bambu, VIO, Triton's Proton profiles, rocprofv3 across ranks,
 nvc and vhdl_ls, probes on a real board, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
 sbt and mill (SpinalHDL itself was run without them), metals and veryl-ls, texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,
