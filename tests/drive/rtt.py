@@ -453,7 +453,7 @@ def test_swo(t):
         t.check(
             "what OpenOCD was told, after init: the TPIU at the pin's speed from the core's clock, the ITM's ports, the DWT's traces",
             words,
-            ["init", "[lindex [tpiu names] 0] configure -protocol uart -output :%d -traceclk 16000000 -pin-freq 2000000 -formatter off" % (BASE + 20), "[lindex [tpiu names] 0] enable",
+            ["init", "[lindex [tpiu names] 0] configure -protocol uart -output :%d -traceclk 16000000 -pin-freq 2000000 -formatter off" % (BASE + 20), 'if {[catch {[lindex [tpiu names] 0] enable}]} {echo "blit-swo: not enabled"}',
              "itm ports on", "mmw 0xE000EDFC 0x01000000 0", "mww 0xE0000FB0 0xC5ACCE55", "mww 0xE0000E80 0x0001000F", "mww 0xE0001000 0x0001161F"],
         )
         # (The PC samples by the ELF's functions: three in main.)
@@ -465,6 +465,11 @@ def test_swo(t):
         t.check("its local timestamps beside the host's: the board's clock on the time bus (timebus.hpp)",
                 re.sub(r"offset -?[0-9]+, drift -?[0-9.]+ ppm, pairs [1-9][0-9]*", "offset O, drift D, pairs N", [l for l in got.split(" ;; ") if "clock" in l][0] if "clock" in got else got),
                 "SWO: the board's clock: unlinked, known, offset O, drift D, pairs N")
+        # (An STM32H743 whose PLL gives its trace output no clock: OpenOCD
+        # 0.12 says "Error!" and cannot enable it.)
+        got = s.run("command:Open the board's RTT;messagewait:OpenOCD could not set up;rttwait:RTT 0: Terminal: open", path=s.path, env={"FAKE_SWO_REFUSED": "1"}, lines=20)
+        t.check("a chip whose SWO output OpenOCD cannot enable: said, and RTT still opens",
+                ["OpenOCD could not set up the chip's SWO output" in got, "ended (exit" in got], [True, False])
     finally:
         s.end()
 

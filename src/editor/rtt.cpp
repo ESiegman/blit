@@ -267,6 +267,29 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
     return s;
 }
 
+namespace {
+constexpr std::string_view kSwoRefused = "blit-swo: not enabled";
+}
+
+bool swo_refused(std::string* said) {
+    // (A line of its own: not the command, which gdb or a log may repeat.)
+    bool any = false;
+    for (size_t at = 0; at < said->size();) {
+        const size_t nl = said->find('\n', at), end = nl == std::string::npos ? said->size() : nl + 1;
+        std::string_view line = std::string_view(*said).substr(at, (nl == std::string::npos ? end : nl) - at);
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        if (line == kSwoRefused) {
+            said->erase(at, end - at);
+            any = true;
+        } else {
+            at = end;
+        }
+    }
+    return any;
+}
+
+std::string swo_refused_why() { return "OpenOCD could not set up the chip's SWO output, so the SWO tab stays empty. The chip may have no clock for its trace output yet"; }
+
 std::vector<std::string> swo_commands(const Board& b, u16 port) {
     // (OpenOCD 0.12's TPIU/SWO objects, src/target/arm_tpiu_swo.c: the
     // target's config makes one (`tpiu create $_CHIPNAME.tpiu`), `tpiu
@@ -281,7 +304,7 @@ std::vector<std::string> swo_commands(const Board& b, u16 port) {
     const int baud = b.swo_baud > 0 ? b.swo_baud : 2000000;
     std::vector<std::string> out = {
         tpiu + " configure -protocol uart -output :" + std::to_string(port) + " -traceclk " + std::to_string(b.swo_cpu_hz) + " -pin-freq " + std::to_string(baud) + " -formatter off",
-        tpiu + " enable",
+        "if {[catch {" + tpiu + " enable}]} {echo \"" + std::string(kSwoRefused) + "\"}",  // (caught: on its command line, OpenOCD would end)
         "itm ports on",
         "mmw 0xE000EDFC 0x01000000 0",
         "mww 0xE0000FB0 0xC5ACCE55",

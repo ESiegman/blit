@@ -307,6 +307,9 @@ def openocd(argv):
         m = re.search(r"configure -protocol uart -output :(\d+)", a)
         if m:
             swo_server(int(m.group(1)))
+            if os.environ.get("FAKE_SWO_REFUSED"):
+                sys.stderr.write("Error: Error!\nblit-swo: not enabled\n")
+                sys.stderr.flush()
     if port is None:
         sys.exit("fake openocd: no tcl_port")
     log("openocd " + " ".join(argv))

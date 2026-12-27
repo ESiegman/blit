@@ -842,6 +842,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
                         std::lock_guard lock(raw->mu);
                         raw->err.append(buf, static_cast<size_t>(k));
                         if (raw->err.size() > 16384) raw->err.erase(0, raw->err.size() - 16384);
+                        if (raw->err.find("blit-swo:") != std::string::npos) wake();  // (sync() says it)
                     } else if (k <= 0 && !(k < 0 && errno == EAGAIN)) {
                         (i == 0 ? out : err) = false;
                     }
@@ -874,6 +875,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
                 std::lock_guard lock(raw->mu);
                 raw->err.append(buf, static_cast<size_t>(k));
                 if (raw->err.size() > 16384) raw->err.erase(0, raw->err.size() - 16384);
+                if (raw->err.find("blit-swo:") != std::string::npos) wake();  // (sync() says it)
                 continue;
             }
             if (k < 0 && errno == EAGAIN) continue;
@@ -999,6 +1001,12 @@ void RttFeature::sync() {
     }
     for (auto it = u.servers.begin(); it != u.servers.end();) {
         RttServer& s = **it;
+        bool refused = false;
+        {
+            std::lock_guard lock(s.mu);
+            refused = swo_refused(&s.err);
+        }
+        if (refused) status_.notify(swo_refused_why(), 1);
         if (!s.ended) {
             ++it;
             continue;

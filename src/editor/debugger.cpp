@@ -6063,6 +6063,7 @@ void Debugger::debug_send_after() {
         u.dap->request("evaluate", "{\"expression\":" + json::quoted(a) + ",\"context\":\"repl\"}", [this, a](const Dap::Message& r) {
             State& v = *s_;
             std::string said = r.success ? std::string(r.body()["result"].str()) : a + ": " + why_not(r.message);
+            if (v.board && swo_refused(&said)) host_.notify(swo_refused_why(), 1);
             if (!said.empty() && !said.ends_with('\n')) said += '\n';
             v.print(said);
             ++gen_;

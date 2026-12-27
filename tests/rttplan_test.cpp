@@ -47,6 +47,12 @@ int main() {
     const size_t to = words.find("semihosting_redirect"), on = words.find("== 0xbeab} resume");
     check("and a program that stands at one is sent on, its text taken", on != std::string::npos && to < on ? "resumed" : words, "resumed");
     check("in a debug session it is gdb's to run", board_streams(b, "openocd", without, [] { return u16{4000}; }, "/tmp/x", false).openocd_words, "");
+    // (An STM32H743 whose PLL gave its trace output no clock.)
+    std::string log = "Info : Listening on port 46999 for tpiu_swo_trace connections\nError: Error!\nblit-swo: not enabled\r\nInfo : next\n";
+    check("SWO not enabled: told", swo_refused(&log) ? "yes" : "no", "yes");
+    check("and blit's own line taken out", log, "Info : Listening on port 46999 for tpiu_swo_trace connections\nError: Error!\nInfo : next\n");
+    std::string echoed = "monitor if {[catch {x enable}]} {echo \"blit-swo: not enabled\"}\n";
+    check("the command itself, repeated, is not it", swo_refused(&echoed) ? "yes" : "no", "no");
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("rtt plan: ok\n");
     return 0;
