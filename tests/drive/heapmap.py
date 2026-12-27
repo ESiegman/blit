@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
@@ -142,7 +143,13 @@ def running():
         return []
     got = [l for l in subprocess.run(["ps", "-axo", "pid,ppid,stat,args"], capture_output=True, text=True).stdout.splitlines() if "/w/leaky" in l]
     for l in got[:4] if shutil.which("sample") else []:
-        got += [s for s in subprocess.run(["sample", l.split()[0], "1"], capture_output=True, text=True).stdout.splitlines() if re.match(r" *[+!:| ]*\d+ ", s)][:40]
+        # (To a file of the test's own: else sample writes one in /tmp, and every test then running fails for it.)
+        with tempfile.TemporaryDirectory() as d:
+            said = os.path.join(d, "said")
+            subprocess.run(["sample", l.split()[0], "1", "-file", said], capture_output=True)
+            if os.path.exists(said):
+                with open(said, errors="replace") as f:
+                    got += [s for s in f.read().splitlines() if re.match(r" *[+!:| ]*\d+ ", s)][:40]
     return got
 
 
