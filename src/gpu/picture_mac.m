@@ -224,7 +224,7 @@ int blit_frames_read(const void* data, size_t size, int max_side, size_t max_byt
         out->loops = loops ? loops.intValue : keys.loops_unsaid;
         // A size at which all of it fits in max_bytes, and each side in max_side.
         const double fw = [frame0[(NSString*)kCGImagePropertyPixelWidth] doubleValue], fh = [frame0[(NSString*)kCGImagePropertyPixelHeight] doubleValue];
-        if (fw < 1 || fh < 1) {
+        if (fw < 1 || fh < 1 || fw * fh * (double)count > (double)BLIT_FRAMES_MOST_PIXELS) {
             CFRelease(src);
             return 0;
         }
