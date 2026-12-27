@@ -1302,7 +1302,15 @@ int schematic_hit(const Schematic& s, float x, float y) {
 
 int schematic_step(const Schematic& s, int from, int dx, int dy) {
     if (s.nodes.empty()) return -1;
-    if (from < 0 || static_cast<size_t>(from) >= s.nodes.size()) return 0;
+    if (from < 0 || static_cast<size_t>(from) >= s.nodes.size()) {  // (none yet: the one at the top left, whatever order the netlist has them in)
+        size_t first = 0;
+        auto leftmost = [&](const SchNode& n) { return std::ranges::none_of(s.nodes, [&](const SchNode& o) { return o.x + o.w <= n.x; }); };
+        for (size_t i = 0; i < s.nodes.size(); ++i) {
+            const SchNode &n = s.nodes[i], &f = s.nodes[first];
+            if (leftmost(n) && (!leftmost(f) || n.y < f.y)) first = i;
+        }
+        return static_cast<int>(first);
+    }
     const SchNode& a = s.nodes[static_cast<size_t>(from)];
     const float ax = a.x + a.w / 2, ay = a.y + a.h / 2;
     int best = -1;
@@ -1313,6 +1321,8 @@ int schematic_step(const Schematic& s, int from, int dx, int dy) {
         const float bx = b.x + b.w / 2 - ax, by = b.y + b.h / 2 - ay;
         const float along = bx * static_cast<float>(dx) + by * static_cast<float>(dy);
         if (along <= 0) continue;
+        // (To the right or left: in another column. One above or below it whose box is wider has its middle to a side too.)
+        if (dx && b.x < a.x + a.w && a.x < b.x + b.w) continue;
         const float across = std::fabs(bx * static_cast<float>(dy) - by * static_cast<float>(dx));
         const float cost = along + across * 2;
         if (cost < best_cost) best_cost = cost, best = static_cast<int>(i);

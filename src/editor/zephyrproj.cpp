@@ -52,6 +52,23 @@ bool zephyr_app(std::string_view text) {
     return app;
 }
 
+std::string zephyr_board_set(std::string_view text) {
+    std::string board;
+    each_line(text, [&](std::string_view line) {
+        line = trim(line);
+        if (!board.empty() || line.size() < 4 || str_lower(line.substr(0, 3)) != "set") return;
+        line = trim(line.substr(3));
+        if (!line.starts_with('(')) return;
+        line = trim(line.substr(1, line.find(')') - 1));
+        const size_t gap = line.find_first_of(" \t");
+        if (gap == std::string_view::npos || line.substr(0, gap) != "BOARD") return;
+        line = trim(line.substr(gap));
+        line = line.starts_with('"') ? line.substr(1, line.find('"', 1) - 1) : line.substr(0, line.find_first_of(" \t"));
+        if (!line.contains('$')) board = std::string(line);
+    });
+    return board;
+}
+
 std::map<std::string, std::string> west_config(std::string_view text) {
     std::map<std::string, std::string> out;
     std::string section;
@@ -213,6 +230,11 @@ const std::vector<ZephyrRunner>& zephyr_runners_known() {
         {"blackmagicprobe", "blackmagic", R::kPort, "--gdb-serial", false, ""},
         {"esp32", "esp-usb-jtag esp-usb-bridge", R::kPort, "--esp-device", false, ""},
         {"bossac", "", R::kPort, "--bossac-port", false, ""},
+        // (In v4.4 too, runners/rfp.py, teensy.py, wlink.py and minichlink.py: Renesas's, PJRC's and WCH's programs.)
+        {"rfp", "", R::kPort, "--port", false, ""},
+        {"teensy", "halfkay", R::kNone, "", false, ""},
+        {"wlink", "wch-link", R::kNone, "", false, ""},
+        {"minichlink", "wch-link", R::kNone, "", false, ""},
         {"uf2", "rp-boot", R::kNone, "", false, ""},
         {"dfu-util", "dfu", R::kNone, "", false, ""},
         {"hifive1", "jlink", R::kNone, "", false, ""},

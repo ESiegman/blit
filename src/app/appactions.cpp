@@ -197,14 +197,10 @@ std::vector<BoardAction> actions_for(const Board& b) {
         jlink("resume", "Resume the core (J-Link)", "g\\n");
     } else if (tool == "picotool") {
         // picotool 2.3.1 (`picotool help erase`, `help reboot`): -a all of the
-        // flash, -u into BOOTSEL; --ser and -f as its flash has them (a board
-        // running its program is taken into BOOTSEL first; an RP2040's boot
-        // ROM's serial number is no board's own: flash.cpp).
-        const std::string pick = board_run_of("picotool", "picotool"), run = pick.substr(0, pick.size() - 4) + bootsel_touch(b, "\"$S\"") + "\"$S\"";
-        const std::string which = (b.probe.empty() || probe_serial(b) == ProbeSerial::kNone ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
+        // flash, -u into BOOTSEL.
         const auto pico = [&](const char* id, const char* title, const std::string& words) {
-            add(id, title, "picotool", run + words + which);
-            out.back().shown = "picotool" + words + which;
+            add(id, title, "picotool", picotool_command(b, words));
+            out.back().shown = "picotool" + words + picotool_device(b);
         };
         pico("erase", "Erase the flash (picotool erase -a)", " erase -a");
         pico("reset", "Reset the board (picotool reboot)", " reboot");
@@ -248,6 +244,7 @@ void BoardActionsFeature::actions() {
     // (An ESP32's board with no port: the one port here it could be on.)
     BuildTask config = *c;
     if (flash_tool_for(config.board) == "esptool" || esp_chip(config.board.chip)) config.board.port = esp_port_here(chip_lower(config.board.chip), config.board.port);
+    else if (config.board.touch) config.board.port = board_port_here(config.board);  // (reset into BOOTSEL through it)
     // (A DFU boot ROM by where it is plugged in, as its flash takes it.)
     if (flash_tool_for(config.board) == "dfu-util") probe_locate(&config.board, root);
     const std::vector<BoardAction> acts = actions_for(config.board);

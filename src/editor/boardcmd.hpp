@@ -24,6 +24,10 @@ std::string board_prelude(const Board& b);
 // said to be missing, and the exit status is 127.
 // `tidy`: what is run before giving up when none is there ("rm -f \"$f\"; ").
 std::string board_run_of(const std::string& programs, const std::string& first, const std::string& tidy = {});
+// picotool on the board, after board_prelude: `words` (" reboot"), the board
+// taken into its boot ROM first if it runs its program. `start`: its
+// program started again however it was taken there, or found.
+std::string picotool_command(const Board& b, const std::string& words, bool start = false);
 // espefuse on an ESP32, with `words` ("summary") and `options` before them, after board_prelude; then
 // the board reset by esptool: espefuse leaves the chip in its boot ROM, and
 // its program does not run on until something resets it.
@@ -54,6 +58,8 @@ BoardMemory board_memory_write(const Board& b, u64 at, const std::vector<u32>& v
 // `size` bytes of the board's flash saved in `file`: from `at` on, where the
 // chip sees them (an ESP32's: from there in its flash). It may reset it.
 BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string& file);
+// The bytes of `file` written into an RP2040's or RP2350's flash at `at`, read back, and its program started.
+std::string pico_flash_load(const Board& b, u64 at, const std::string& file);
 // What the read printed, as its values, whichever tool it was ("0x20000000:
 // 00000001 00000002", "20000000 = 01 02", a line of values alone). False
 // when not all of them are there.

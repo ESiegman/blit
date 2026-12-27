@@ -850,7 +850,11 @@ def test_blocks(t):
     out = lines(t, "%s;click:%d,%d;release;termblocks;%s;%s;termblocks" % (ran, x, row(10), first, fold))
     t.check("a click on the time folds that output", out[-2:-1], ["12 2 lines, timed"])
     # A fold is of the view alone: what is selected and copied has every line.
-    copied = "lua:blit.opt.terminal.paste_confirm = false;%s;%s;%scommand:Select the command's output;termblocks;key:%s;text:cat >got;key:Return;key:%s;key:Return;key:ctrl+d;termlast:$"
+    copied = "lua:blit.opt.terminal.paste_confirm = false;%s;%s;%scommand:Select the command's output;termblocks;key:%s;text:sh take.sh;key:Return;termwait:taking;key:%s;key:Return;key:ctrl+d;termlast:$"
+    # (It says when it reads: a shell that edits its line itself, as bash is
+    # sh on Arch, has the terminal raw until it has started the program, and a
+    # ctrl+d that comes before is a character like any other, not the end.)
+    t.write("work/take.sh", "echo taking\nexec cat >got\n")
     want = "".join("%s %d\n" % ("an Error" if i in (7, 33) else "row", i) for i in range(1, 41))
     for what, folded in (("folded", fold + ";"), ("filtered", pat % "error"), ("shown", "")):
         out = lines(t, copied % (ran, first, folded, k["copy"], k["paste"]) + ";text:echo >>got;key:Return;termwait:>>got;termlast:$")

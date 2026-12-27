@@ -36,6 +36,9 @@ std::optional<std::string> hdl_yosys_read(const std::vector<std::string>& files,
 // ERROR, with the place it names, else what GHDL's plugin crashed of.
 // "": it said nothing of it.
 std::string yosys_failed(std::string_view said);
+// Whether it crashed (an assertion of its own, a signal), rather than said
+// what is wrong with the design.
+bool yosys_crashed(int code, std::string_view err);
 
 // A design as yosys is to read it, on the machine its sources are on.
 struct YosysDesign {
@@ -56,10 +59,10 @@ public:
     using Run = std::function<EngineSaid(const std::string& host, const std::string& root, std::vector<std::string> argv, const std::stop_token& stop)>;
     explicit Yosys(Run run = {});
     // The design read, then `passes` ("proc; opt -purge") run on it: its
-    // netlist (waits: on a worker). False, and why. *own_reader: its
-    // SystemVerilog was read by yosys's own reader, as the yosys there has
-    // no read_slang.
-    bool netlist(const YosysDesign& d, const std::string& passes, const std::stop_token& stop, Netlist* out, bool* own_reader, std::string* why);
+    // netlist (waits: on a worker). False, and why. *own_reader: why its
+    // SystemVerilog was read by yosys's own reader ("" it was not): the
+    // yosys there has no read_slang, or one that crashes on this design.
+    bool netlist(const YosysDesign& d, const std::string& passes, const std::stop_token& stop, Netlist* out, std::string* own_reader, std::string* why);
 
 private:
     enum class Ghdl : u8 { kNone, kBuiltIn, kPlugin };  // (kPlugin: loaded with -m ghdl)

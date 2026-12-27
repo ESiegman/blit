@@ -130,6 +130,11 @@ def test_the_isa_tab(t):
 
 def test_no_architecture_named(t):
     fake_project(t, archs="")
+    # (The GPUs there are: none, whatever this machine has.)
+    look = lambda *gpus: t.write("bin/amdgpu-arch", "#!/bin/sh\n" + "".join("echo %s\n" % g for g in gpus) + "exit %d\n" % (not gpus), 0o755)
+    look()
+    t.env["PATH"] = t.path("bin") + os.pathsep + os.environ["PATH"]
+    t.write("bin/rocm_agent_enumerator", "#!/bin/sh\necho gfx000\n", 0o755)
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("the machine's own asked for (native), and no GPU said with what to do", got[:2], ["ISA: kernels.hip (native)", "No GPU found on %s to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)" % t.machine])
     # With a GPU: named as what the compiler made it for, and its occupancy
@@ -137,6 +142,15 @@ def test_no_architecture_named(t):
     t.env["BLIT_FAKE_NATIVE"] = "gfx90a:sramecc+:xnack-"
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:3G;command:Work out a kernel's occupancy…;key:Return;docdump:3" % (t.dir, t.path("kernels.hip")))
     t.check("native: the GPU it was compiled for", got[0], "ISA: kernels.hip (gfx90a)")
+    # Two kinds of GPU, a processor's own and a card: clang makes an assembly
+    # of each for "native", which cannot go to one output. Asked for the card's.
+    named = lambda: [w for l in open(t.path("hipcc.log")).read().splitlines()[-1:] for w in l.split() if w.startswith("--offload-arch")]
+    ask = "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip"))
+    t.env["BLIT_FAKE_HIPCC_LOG"] = t.path("hipcc.log")
+    for gpus, want in ((("gfx1036", "gfx1100"), "gfx1100"), (("gfx1100", "gfx1100", "gfx1036"), "gfx1100"), (("gfx1036", "gfx1103"), "gfx1036"), (("gfx90a", "gfx90a"), "native")):
+        look(*gpus)
+        once(t, ask)
+        t.check("native with %s" % ", ".join(gpus), named(), ["--offload-arch=" + want])
     t.check("and its kernel's occupancy, on it", [l for l in got if "Occupancy on" in l], ["> |Occupancy on gfx90a (CDNA 2)"])
 
 
@@ -361,7 +375,7 @@ def test_a_program_with_a_real_clang(t):
     subprocess.run([clang, "-x", "hip", "-nogpulib", "-nogpuinc", "--cuda-device-only", "--offload-arch=gfx1100", "--offload-arch=gfx90a", "-O2", "-g", "-c", "-o", t.path("kernels.co"), t.path("kernels.hip")], check=True)
     t.init(INIT)
     got = once(t, "workdir:%s;isaprogram:%s;isadump" % (t.dir, t.path("kernels.co")))
-    # (Which of the two it takes is up to clang's version; what it is called is what its code is.)
+    # (Which of the two it takes is up to clang's version, whose list need not be in the file's order; what it is called is what its code is.)
     first = "gfx1100" if any("vcc_lo" in l for l in got) else "gfx90a"
     other = "gfx90a" if first == "gfx1100" else "gfx1100"
     t.check("one of a bundle's GPU code objects taken out and disassembled, under its own name", got[0], "ISA: kernels.co (%s)" % first)

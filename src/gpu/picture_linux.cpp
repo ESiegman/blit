@@ -59,9 +59,21 @@ void say(char* err, size_t size, const char* what) {
 
 // What is read whole at most: a picture of more pixels (a small file can
 // say it is enormous) is not read, rather than take gigabytes.
+// (A fuzzer's build, 20 times slower, tries more pictures with a lower limit.)
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+constexpr size_t kMostPixels = size_t{1} << 24;
+constexpr unsigned long long kMostPlayed = 1ull << 26;
+#else
 constexpr size_t kMostPixels = size_t{1} << 28;
+constexpr unsigned long long kMostPlayed = BLIT_FRAMES_MOST_PIXELS;
+#endif
 
 bool too_many(long long w, long long h) { return w <= 0 || h <= 0 || static_cast<unsigned long long>(w) * static_cast<unsigned long long>(h) > kMostPixels; }
+
+// (An animation's: a file of a few hundred bytes can say hours of work.)
+bool too_many_frames(int w, int h, int frames) {
+    return too_many(w, h) || static_cast<unsigned long long>(w) * static_cast<unsigned long long>(h) > kMostPlayed / static_cast<unsigned long long>(std::max(frames, 1));
+}
 
 uint32_t be32(const uint8_t* p) { return static_cast<uint32_t>(p[0]) << 24 | static_cast<uint32_t>(p[1]) << 16 | static_cast<uint32_t>(p[2]) << 8 | p[3]; }
 uint16_t be16(const uint8_t* p) { return static_cast<uint16_t>(p[0] << 8 | p[1]); }
@@ -947,16 +959,18 @@ int blit_frames_read(const void* data, size_t size, int max_side, size_t max_byt
             if (!parse_apng(b, size, &a) || a.frames.size() < 2) return 0;
             fw = static_cast<int>(be32(a.ihdr.data())), fh = static_cast<int>(be32(a.ihdr.data() + 4));
             count = static_cast<int>(a.frames.size());
-            if (too_many(fw, fh) || !make(static_cast<int>(a.loops))) return 0;
+            if (too_many_frames(fw, fh, count) || !make(static_cast<int>(a.loops))) return 0;
             play_apng(a, fw, fh, [&](size_t i, const uint8_t* canvas, int ms) { return put(static_cast<int>(i), canvas, ms), true; });
             return 1;
         }
         case kGif: {
+            size_t first_end = 0;
+            if (size < 13 || too_many_frames(b[6] | b[7] << 8, b[8] | b[9] << 8, gif_images(b, size, &first_end))) return 0;  // (before all of them are decoded)
             GifSource src{b, size, 0};
             GifFileType* g = open_gif(&src);
             if (!g) return 0;
             fw = g->SWidth, fh = g->SHeight, count = g->ImageCount;
-            const bool ok = count >= 2 && !too_many(fw, fh) && make(gif_loops(g));
+            const bool ok = count >= 2 && !too_many_frames(fw, fh, count) && make(gif_loops(g));
             if (ok) play_gif(g, [&](int i, const uint8_t* canvas, int ms) { return put(i, canvas, ms), true; });
             int e = 0;
             DGifCloseFile(g, &e);
@@ -964,7 +978,7 @@ int blit_frames_read(const void* data, size_t size, int max_side, size_t max_byt
         }
         case kWebp: {
             WebPData wd{b, size};
-            if (webp_frames(wd, &fw, &fh) < 2 || too_many(fw, fh)) return 0;
+            if (const int n = webp_frames(wd, &fw, &fh); n < 2 || too_many_frames(fw, fh, n)) return 0;
             WebPAnimDecoderOptions o;
             WebPAnimDecoderOptionsInit(&o);
             o.color_mode = MODE_RGBA;

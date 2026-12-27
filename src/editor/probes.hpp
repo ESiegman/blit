@@ -82,6 +82,9 @@ struct ProbeRow {
     // flash object with the tool.
     std::string fpga_board, fpga_cable;
     std::string fpga_flash;  // or its whole flash object (fpgaboards.hpp's `load`), for a board known by its USB name
+    // A microcontroller board known by its USB (mcuboards.hpp): its chip,
+    // and run.json's flash object for it there ("": its probe loads it).
+    std::string chip, load;
     std::string part;  // the part on that board ("xc7a35tcpg236-1"), where the board is known
 };
 
@@ -127,7 +130,9 @@ bool probe_moves(const Board& b);
 // but for a Pico SDK's, the board itself), each member of the board the row has
 // nothing for removed and the rest of the file kept as it was written:
 // its other configurations, members, order, spacing and comments-free
-// layout. A board object is made if it has none. A row of the Boards view
+// layout. A board object is made if it has none. A microcontroller board
+// blit knows by its USB sets its chip and flash tool where the board says
+// neither. A row of the Boards view
 // sets the flash tool too ("openfpgaloader", with its board or cable; the
 // flash object's other members kept). False (and why) when the text is not
 // such a file or has no such configuration.

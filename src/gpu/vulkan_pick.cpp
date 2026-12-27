@@ -43,6 +43,8 @@ VkPhysicalDevice vulkan_pick(VkInstance instance, VkSurfaceKHR surface, const ch
         const char* v = std::getenv(name);
         return v && *v;
     };
+    // (BLIT_GPU_NONE=1, the tests': none of them can draw.)
+    if (const char* none = std::getenv("BLIT_GPU_NONE"); none && std::strcmp(none, "1") == 0) return VK_NULL_HANDLE;
     const gpupick::Prefer prefer = gpupick::resolve(prefer_said, std::getenv("BLIT_GPU_PREFER"));
     gpupick::Situation sit;
     sit.outside = set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT");

@@ -201,6 +201,30 @@ def test_openocd_and_a_missing_tool(t):
         has(t, "a tool that is not installed: named", run(t, READ)[1], "probe-rs is not installed")
 
 
+def test_a_picos(t):
+    # An RP2040, whose tool only reaches its boot ROM: saved by picotool, its
+    # options in the order the real one takes them (fakepicotool.py).
+    setup(t)
+    _, size = zephyr(t)
+    t.write("fw/build/zephyr/zephyr.dts", DTS % ("10000000", "10000000", 0x20000))
+    t.write(
+        "fw/.blit/run.json",
+        '{ "configurations": [ { "name": "fw", "program": "build/zephyr/zephyr.elf", "board": { "chip": "RP2040", "elf": "build/zephyr/zephyr.elf", '
+        '"probe": { "kind": "pico-serial", "usb": "2e8a:000a", "serial": "0123456789ABCDEF" }, "flash": "picotool" } } ] }\n',
+    )
+    with open(t.path("flash.bin"), "rb") as f:
+        dump = f.read()
+    with open(t.path("held"), "wb") as f:
+        f.write(b"\xff" * 0xE0000 + dump + b"\xff" * (0x20000 - len(dump)))
+    t.write("bin/picotool", '#!/bin/sh\nexec "%s" "%s" "%s" "%s" "$@"\n' % (sys.executable, os.path.join(t.here, "drive/fakepicotool.py"), t.path("held"), t.path("log")), 0o755)
+    run(t, READ)
+    t.check(
+        "its start, then all of it",
+        [re.sub(r" \S*/reading\.\d+", " FILE", l) for l in reads(t)],
+        ["picotool save -r 0x100e0000 0x%x FILE -t bin --ser 0123456789ABCDEF -f" % (0x100E0000 + n) for n in (1024, (size + 3) & ~3)],
+    )
+
+
 def esp(t, chip_name, dump):
     """An ESP-IDF project of that chip, built; its flash holds the dump."""
     arguments = '{ "write_flash_args": [], "flash_settings": { "flash_mode": "dio", "flash_size": "2MB", "flash_freq": "80m" }, "flash_files": { "0x10000": "app.bin", "0x8000": "partition_table/partition-table.bin" }, "app": { "offset": "0x10000", "file": "app.bin" }, "extra_esptool_args": { "after": "hard_reset", "before": "default_reset", "stub": true, "chip": "%s" } }\n'

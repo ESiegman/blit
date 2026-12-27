@@ -1,0 +1,24 @@
+# bossac 1.9.1 -a -p /dev/ttyACM0 -e -w -v -R -o 0x2000 fw.bin, a SAMD21's
+# boot loader: WRITTEN FROM ITS SOURCE, not captured (no SAM board here).
+# "Arduino 1200 baud reset" (src/bossac.cpp line 374), "Erase flash", "Write
+# N bytes to flash (M pages)", "Verify N bytes of flash", the bar
+# "\\r[====] 36% (64/177 pages)" (lines 144-154), the ends (438-461).
+@pace 5
+Arduino 1200 baud reset
+Erase flash
+
+Done in 0.812 seconds
+Write 11316 bytes to flash (177 pages)
+\r[                              ] 0% (0/177 pages)\c
+\r[==========                    ] 36% (64/177 pages)\c
+@hold a
+\r[=====================         ] 72% (128/177 pages)\c
+\r[==============================] 100% (177/177 pages)\c
+
+Done in 0.071 seconds
+Verify 11316 bytes of flash
+\r[                              ] 0% (0/177 pages)\c
+\r[==============================] 100% (177/177 pages)\c
+
+Verify successful
+Done in 0.063 seconds

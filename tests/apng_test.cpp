@@ -1,7 +1,8 @@
 // An animated PNG's frames put together (picture.h, on Linux: picture_linux.cpp):
 // each drawn where it says, and one that says a place not wholly on the
 // picture left out, the frames about it as they are. The first frame alone
-// of an animated GIF, and WebP pictures too large to make room for.
+// of an animated GIF, and WebP pictures too large to make room for. An
+// animation whose frames would take minutes to draw.
 #include <zlib.h>
 
 #include <cstdint>
@@ -124,6 +125,17 @@ int main() {
     const std::string wide = webp(1u << 19, 1u << 12, 2);
     check("a WebP too large: not read", read(wide), "not a picture this system can read");
     check("nor its frames", blit_frames_read(wide.data(), wide.size(), 64, 1 << 20, &none) ? "read" : "no", "no");
+    // (Drawn, the frames of these few kilobytes would be a hundred thousand million pixels.)
+    const auto frames = [&](const std::string& bytes) {
+        const int n = blit_frames_read(bytes.data(), bytes.size(), 64, 1 << 20, &none) ? none.frames : 0;
+        blit_frames_free(&none);
+        return std::to_string(n);
+    };
+    std::string gif_of_many = gif(std::string(400, '0'));
+    check("a GIF's frames", frames(gif_of_many), "400");
+    for (const size_t at : {6u, 8u}) gif_of_many.replace(at, 2, "\x80\x3e", 2);  // (16000 by 16000)
+    check("too large in all: none", frames(gif_of_many), "0");
+    check("a WebP's too", frames(webp(16000, 16000, 400)), "0");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("apng: all passed\n");
     return failed ? 1 : 0;

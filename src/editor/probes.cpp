@@ -1,6 +1,7 @@
 #include "probes.hpp"
 
 #include "fpgaboards.hpp"
+#include "mcuboards.hpp"
 
 #include "json.hpp"
 #include "build.hpp"
@@ -112,6 +113,48 @@ const ProbeKind kKinds[] = {
     // (Its serial number is the chip's IDCODE and more that changes:
     // probe_device.)
     {0x0483, 0xdf11, 0xffff, "", "dfu", "STM32 DFU boot ROM", kBoot, "", nullptr, ProbeSerial::kChanges},
+    // WCH-Link: probe-rs 0.32.0's udev rules and wlink's src/usb.rs (8010,
+    // its RISC-V mode; 8011 and 8012, its Arm modes, are CMSIS-DAPs and say
+    // so); a WCH chip in its own boot loader: wchisp's README and udev rule.
+    {0x1a86, 0x8010, 0xffff, "", "wch-link", "WCH-Link", kProbe},
+    {0x4348, 0x55e0, 0xffff, "", "wch-isp", "WCH USB boot loader", kBoot, "", nullptr, ProbeSerial::kNone},
+    {0x1a86, 0x55e0, 0xffff, "", "wch-isp", "WCH USB boot loader", kBoot, "", nullptr, ProbeSerial::kNone},
+    // TI: the XDS110 on its LaunchPads (OpenOCD 0.12.0 contrib/60-openocd.rules;
+    // a CMSIS-DAP too, its first port the board's UART), a Tiva LaunchPad's
+    // ICDI (tcl/interface/ti-icdi.cfg), and an MSP430's: mspdebug's
+    // util/usbutil.c, and the LaunchPads' eZ-FET lite.
+    {0x0451, 0xbef3, 0xffff, "", "cmsis-dap", "TI XDS110", kProbe},
+    {0x0451, 0xbef4, 0xffff, "", "cmsis-dap", "TI XDS110", kProbe},
+    {0x1cbe, 0x02a5, 0xffff, "", "cmsis-dap", "TI XDS110", kProbe},
+    {0x1cbe, 0x00fd, 0xffff, "", "ti-icdi", "TI Stellaris ICDI", kProbe},
+    {0x2047, 0x0013, 0xffff, "", "msp-fet", "TI eZ-FET lite (MSP430)", kProbe, "last"},
+    {0x2047, 0x0014, 0xffff, "", "msp-fet", "TI MSP-FET", kProbe, "last"},
+    {0x2047, 0x0010, 0xffff, "", "msp-fet", "TI MSP-FET430UIF", kProbe},
+    {0x0451, 0xf432, 0xffff, "", "ez430", "TI eZ430 (MSP430)", kProbe},
+    // Nuvoton's Nu-Link and Cypress's older KitProg: OpenOCD 0.12.0
+    // tcl/interface/nulink.cfg and kitprog.cfg. (KitProg3 is a CMSIS-DAP.)
+    {0x0416, 0x511b, 0xffff, "", "nulink", "Nuvoton Nu-Link", kProbe},
+    {0x0416, 0x511c, 0xffff, "", "nulink", "Nuvoton Nu-Link", kProbe},
+    {0x0416, 0x511d, 0xffff, "", "nulink", "Nuvoton Nu-Link", kProbe},
+    {0x0416, 0x5200, 0xffff, "", "nulink", "Nuvoton Nu-Link2", kProbe},
+    {0x0416, 0x5201, 0xffff, "", "nulink", "Nuvoton Nu-Link2", kProbe},
+    {0x04b4, 0xf139, 0xffff, "", "kitprog", "Cypress KitProg", kProbe},
+    // AVR programmers that are no CMSIS-DAP: avrdude 8.1's avrdude.conf.
+    {0x03eb, 0x2103, 0xffff, "", "avrisp", "Atmel JTAGICE mkII", kProbe},
+    {0x03eb, 0x2104, 0xffff, "", "avrisp", "Atmel AVRISP mkII", kProbe},
+    {0x03eb, 0x2106, 0xffff, "", "avrisp", "Atmel STK600", kProbe},
+    {0x03eb, 0x2107, 0xffff, "", "avrisp", "AVR Dragon", kProbe},
+    {0x03eb, 0x2110, 0xffff, "", "avrisp", "Atmel JTAGICE3", kProbe},
+    {0x03eb, 0x2177, 0xffff, "", "avrisp", "MPLAB PICkit 4 (AVR mode)", kProbe},
+    {0x03eb, 0x2180, 0xffff, "", "avrisp", "MPLAB SNAP (AVR mode)", kProbe},
+    {0x04d8, 0x9012, 0xffff, "", "avrisp", "MPLAB PICkit 4", kProbe},
+    {0x04d8, 0x9018, 0xffff, "", "avrisp", "MPLAB SNAP", kProbe},
+    {0x04d8, 0x9036, 0xffff, "", "avrisp", "MPLAB PICkit 5", kProbe},
+    {0x04d8, 0x9055, 0xffff, "", "avrisp", "MPLAB PICkit Basic", kProbe},
+    {0x16c0, 0x05dc, 0xffff, "USBasp", "avrisp", "USBasp", kProbe},
+    {0x1781, 0x0c9f, 0xffff, "", "avrisp", "USBtinyISP", kProbe},
+    // A Teensy: teensy_loader_cli's own ids, 0478 its boot loader's (HalfKay).
+    {0x16c0, 0x0478, 0xffff, "", "halfkay", "Teensy boot loader", kBoot, "", nullptr, ProbeSerial::kNone},
     // Silicon Labs CP210x: Linux v6.12 drivers/usb/serial/cp210x.c (lines
     // 170-174: ea60 the CP2102, CP2104 and CP2102N, ea70 the CP2105, ea71
     // the CP2108).
@@ -239,6 +282,22 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
             }
             return any;
         };
+        // (A microcontroller board that says which it is, by its own USB ids
+        // or its DAPLink's serial number: named, with its chip, and what
+        // loads it there. One with neither port nor probe is named only by
+        // its boot loader's ids, for dfu-util.)
+        const auto mcu = [&](ProbeRow& as) {
+            bool boot = false;
+            const McuBoard* b = mcu_board_on_usb(as.usb, d.serial, &boot);
+            if (!b || (as.role != kProbe && as.port.empty() && !boot)) return false;
+            as.name = b->name + " (" + b->chip + ")" + (boot ? ", in its boot loader" : "");
+            as.chip = b->chip;
+            if (as.role == kProbe) return true;
+            as.role = as.port.empty() ? kBoot : kSerial;
+            as.kind = as.port.empty() ? "dfu" : "serial";
+            if (!as.port.empty()) as.load = b->load;
+            return true;
+        };
         if (k) {
             r.role = k->role;
             r.kind = k->kind;
@@ -251,11 +310,16 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
             // (A bridge's own name for itself says which chip it is.)
             if (r.role == kSerial && !product.empty()) r.name += " (" + product + ")";
             if (boards(r)) continue;
+            mcu(r);
             named.push_back(std::move(r));
             continue;
         }
         if (!d.ports.empty()) r.port = d.ports.front().path;
         if (boards(r)) continue;
+        if (mcu(r)) {
+            named.push_back(std::move(r));
+            continue;
+        }
         if (!d.ports.empty()) {
             r.role = kSerial;
             r.kind = "serial";
@@ -488,7 +552,8 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
         std::vector<std::string> parts;
         if (!probe.empty()) parts.push_back("\"probe\": " + probe);
         if (!row.port.empty()) parts.push_back("\"serial\": {\"port\": " + json::quoted(row.port) + "}");
-        if (!fpga.empty()) parts.push_back("\"flash\": " + fpga);
+        if (!row.chip.empty()) parts.push_back("\"chip\": " + json::quoted(row.chip));
+        if (!fpga.empty() || !row.load.empty()) parts.push_back("\"flash\": " + (fpga.empty() ? row.load : fpga));
         std::string value = "{";
         for (size_t n = 0; n < parts.size(); ++n) value += (n ? (alone ? ",\n  " : ", ") : (alone ? "\n  " : "")) + parts[n];
         value += alone && !parts.empty() ? "\n}" : "}";
@@ -508,13 +573,25 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     } else {
         ok = ok && set_member(t, board, "serial", "{\"port\": " + json::quoted(row.port) + "}");
     }
+    // (A microcontroller board known by its USB: its chip, and what loads it
+    // there, where the board object says neither.)
+    if (ok && !row.chip.empty() && member_at(t, board, "chip") == std::string::npos) ok = set_member(t, board, "chip", json::quoted(row.chip));
+    if (ok && !row.load.empty() && member_at(t, board, "flash") == std::string::npos) ok = set_member(t, board, "flash", row.load);
     if (ok && !fpga.empty()) {
         const size_t flash = member_at(t, board, "flash");
         // (A board loaded through Vivado stays so: the picker's board and cable are openFPGALoader's words, which it leaves alone.)
         const size_t tool = flash != std::string::npos && t[flash] == '{' ? member_at(t, flash, "tool") : flash;
         const bool vivado = tool != std::string::npos && t.compare(tool, 8, "\"vivado\"") == 0;
+        const size_t comma = fpga.find(',');
         if (vivado && t[flash] != '{') {
-            ok = set_member(t, board, "flash", "{\"tool\": \"vivado\"" + fpga.substr(fpga.find(',')));
+            if (comma != std::string::npos) ok = set_member(t, board, "flash", "{\"tool\": \"vivado\"" + fpga.substr(comma));
+        } else if (flash != std::string::npos && t[flash] == '{' && !row.fpga_flash.empty()) {  // (a board known by its USB name: each member of its own object; the board and cable of another's gone)
+            if (!vivado) {
+                std::vector<Item> own;
+                size_t end = 0;
+                ok = remove_member(t, flash, "board") && remove_member(t, flash, "cable") && items_of(fpga, 0, &own, &end);
+                for (const Item& it : own) ok = ok && set_member(t, flash, it.name, fpga.substr(it.value, it.end - it.value));
+            }
         } else if (flash != std::string::npos && t[flash] == '{') {  // (its address, or whatever else it has, kept)
             if (!vivado) ok = set_member(t, flash, "tool", "\"openfpgaloader\"");
             ok = ok && (row.fpga_board.empty() ? remove_member(t, flash, "board") : set_member(t, flash, "board", json::quoted(row.fpga_board)));
@@ -563,6 +640,8 @@ namespace {
 constexpr std::pair<std::string_view, std::string_view> kCarried[] = {
     {"stm32", "stlink"}, {"nrf", "jlink"}, {"rp2", "cmsis-dap rp-boot pico-serial"}, {"esp32", "esp-usb-jtag esp-usb-bridge"}, {"efr32", "jlink"}, {"efm32", "jlink"},
     {"lpc", "cmsis-dap"}, {"mimx", "cmsis-dap"}, {"mk", "cmsis-dap"}, {"mcx", "cmsis-dap"}, {"atsam", "cmsis-dap"}, {"sam", "cmsis-dap"}, {"max32", "cmsis-dap"},
+    {"ch32", "wch-link wch-isp"}, {"tm4c", "ti-icdi"}, {"mspm0", "cmsis-dap"}, {"cc13", "cmsis-dap"}, {"cc26", "cmsis-dap"}, {"cc23", "cmsis-dap"}, {"msp430", "msp-fet ez430"},
+    {"r7fa", "jlink cmsis-dap"}, {"cy8c", "cmsis-dap kitprog"}, {"xmc", "jlink"}, {"nuc", "nulink"}, {"atmega", "avrisp cmsis-dap"}, {"attiny", "avrisp cmsis-dap"}, {"avr", "avrisp cmsis-dap"},
 };
 // Those that drive a core of any maker's.
 constexpr std::string_view kAnyCore = "jlink cmsis-dap stlink blackmagic";
@@ -589,7 +668,7 @@ std::vector<ProbeRow> probes_for(const Board& b, const std::vector<ProbeRow>& ro
     int most = 0;
     for (const ProbeRow& r : rows) {
         if (r.role != ProbeRole::kProbe && r.role != ProbeRole::kBoot && r.kind != "pico-serial") continue;
-        int score = has_kind(carried, r.kind) ? 2 : r.role == ProbeRole::kProbe && has_kind(kAnyCore, r.kind) && !key.starts_with("esp32") ? 1 : 0;
+        int score = has_kind(carried, r.kind) ? 2 : r.role == ProbeRole::kProbe && has_kind(kAnyCore, r.kind) && !key.starts_with("esp32") && !avr_chip(key) && !msp430_chip(key) ? 1 : 0;
         if (west) {
             const bool driven = std::ranges::any_of(b.west.runners, [&](const std::string& n) {
                 const ZephyrRunner* k = zephyr_runner(n);

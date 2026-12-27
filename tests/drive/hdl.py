@@ -159,7 +159,7 @@ def test_the_schematic_painted_again_and_again(t):
     t.write("s/top.sv", TOP)
     t.init(INIT)
     p = t.path("s")
-    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;%sframe;schematicwait;schematicdump" % (p, "key:l;key:h;" * 40 + "key:l;key:l;"), p + "/top.sv", cwd=p)
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;%sframe;schematicwait;schematicdump" % (p, "key:l;key:h;" * 40 + "key:l;"), p + "/top.sv", cwd=p)
     t.check("the last move's node", "lit u_cnt | stack" in got, True)
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;key:l;key:Return;key:l;key:h;schematicwait;frame;schematicwait;schematicdump" % p, p + "/top.sv", cwd=p)
     t.check("inside: its own nodes", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None, "sub counter" in got.split("schematic counter")[-1]), (True, False))

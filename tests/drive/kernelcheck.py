@@ -34,6 +34,7 @@ def tools(t, *names):
     t.env["PATH"] = folder
     for v in ("CUDA_HOME", "CUDA_PATH", "ROCM_PATH", "HIP_PATH"):
         t.env[v] = ""
+    t.env["BLIT_ROCM_OPT"] = t.path("no-opt")  # (nor the machine's own ROCm, in /opt/rocm)
     t.init(INIT)
 
 

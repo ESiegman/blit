@@ -142,12 +142,12 @@ def test_the_table_and_the_rows(t):
     t.check(
         "each probe, programmer, boot ROM and port named; a probe and its port one row; hubs, the keyboard and the rest left out; the RP2040 boot ROM's serial number (its version, the same on every RP2040) not shown",
         run(t, P, "command:Choose the probe;probedump"),
-        "probe blackmagic 1d50:6018: Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4 | probe cmsis-dap 0d28:0204: DAPLink CMSIS-DAP  0240000034544e45  /dev/ttyACM6 | fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | probe esp-usb-jtag 303a:1001: Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3 | probe jlink 1366:1015: J-Link  000801234567  /dev/ttyACM1 | probe cmsis-dap 1366:1008: J-Link  000801234568 | probe cmsis-dap 2e8a:000c: Raspberry Pi Debug Probe  E6633861A3978538  /dev/ttyACM2 | probe stlink 0483:3748: ST-LINK V2  55FF6B064977565252381487 | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0 | boot rp-boot 2e8a:0003: RP2040 boot ROM | boot dfu 0483:df11: STM32 DFU boot ROM  205F34915741 | serial ch340 1a86:7523: CH340 serial bridge (USB Serial)  /dev/ttyUSB3 | serial cp210x 10c4:ea60: CP210x serial bridge (CP2102N USB to UART Bridge Controller)  0001  /dev/ttyUSB2 | serial pico-serial 2e8a:000a: Pico SDK USB serial (RP2040) (Pico)  A58565170D696C53  /dev/ttyACM7",
+        "probe blackmagic 1d50:6018: Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4 | fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | probe esp-usb-jtag 303a:1001: Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3 | probe jlink 1366:1015: J-Link  000801234567  /dev/ttyACM1 | probe cmsis-dap 1366:1008: J-Link  000801234568 | probe cmsis-dap 0d28:0204: NXP FRDM-K64F (MK64FN1M0VLL12)  0240000034544e45  /dev/ttyACM6 | probe cmsis-dap 2e8a:000c: Raspberry Pi Debug Probe  E6633861A3978538  /dev/ttyACM2 | probe stlink 0483:3748: ST-LINK V2  55FF6B064977565252381487 | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0 | boot rp-boot 2e8a:0003: RP2040 boot ROM | boot dfu 0483:df11: STM32 DFU boot ROM  205F34915741 | serial ch340 1a86:7523: CH340 serial bridge (USB Serial)  /dev/ttyUSB3 | serial cp210x 10c4:ea60: CP210x serial bridge (CP2102N USB to UART Bridge Controller)  0001  /dev/ttyUSB2 | serial pico-serial 2e8a:000a: Pico SDK USB serial (RP2040) (Pico)  A58565170D696C53  /dev/ttyACM7",
     )
     t.check(
         "the box lists them, in that order (those it has room for)",
         run(t, P, "command:Choose the probe;probewait;finddump"),
-        "pick [] 14 : >Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4 DAPLink CMSIS-DAP  0240000034544e45  /dev/ttyACM6 Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3 J-Link  000801234567  /dev/ttyACM1 J-Link  000801234568",
+        "pick [] 14 : >Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4 Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3 J-Link  000801234567  /dev/ttyACM1 J-Link  000801234568 NXP FRDM-K64F (MK64FN1M0VLL12)  0240000034544e45  /dev/ttyACM6",
     )
     t.check("nothing else there: the other devices (never a hub), with their ids", run(t, P, "command:Choose the probe;probedump", usb=t.path("others")), "other usb 046d:c52b: USB Receiver  046d:c52b")
     t.check("nothing plugged in: said", run(t, P, "command:Choose the probe;probewait", usb=t.path("empty")), "blit: No USB devices are plugged in")
@@ -304,11 +304,11 @@ def test_the_board_read(t):
         out = [l for l in t.once("workdir:%s;frame;%s" % (B, script), size="1000x700") if l.startswith("blit: ")]
         return out[-1] if out else ""
 
-    t.write("board/.blit/run.json", '{"configurations": [{"name": "esp", "program": "build/app.elf", "board": {"flash": "avrdude"}}]}\n')
+    t.write("board/.blit/run.json", '{"configurations": [{"name": "esp", "program": "build/app.elf", "board": {"flash": "isp"}}]}\n')
     t.check(
         "a flash tool it does not know: said",
         said("builddump"),
-        'blit: .blit/run.json: esp\'s board.flash is one of "esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "icesprog", "tinyprog", "quartus", "pgrcmd", "xsdb", "west"',
+        'blit: .blit/run.json: esp\'s board.flash is one of "esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "icesprog", "tinyprog", "quartus", "pgrcmd", "xsdb", "west", "avrdude", "bossac", "teensy_loader_cli", "wlink", "wchisp", "mspdebug"',
     )
     t.write("board/.blit/run.json", '{"configurations": [{"name": "esp", "program": "build/app.elf", "board": "ttyACM0"}]}\n')
     t.check("a board that is not an object: said", said("builddump"), "blit: .blit/run.json: esp's board is an object")
@@ -346,7 +346,7 @@ def test_on_another_machine(t):
     t.check(
         "another machine's devices, from its agent, each row saying where",
         run(t, "ssh://box%s/fw" % T, "remotewait;command:Choose the probe;probewait;finddump"),
-        "pick [] 14 : >Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4  on box DAPLink CMSIS-DAP  0240000034544e45  /dev/ttyACM6  on box Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1  on box Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3  on box J-Link  000801234567  /dev/ttyACM1  on box J-Link  000801234568  on box",
+        "pick [] 14 : >Black Magic Probe  7BB180B4  /dev/ttyACM5  gdb /dev/ttyACM4  on box Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1  on box Espressif USB-Serial/JTAG  F4:12:FA:00:00:01  /dev/ttyACM3  on box J-Link  000801234567  /dev/ttyACM1  on box J-Link  000801234568  on box NXP FRDM-K64F (MK64FN1M0VLL12)  0240000034544e45  /dev/ttyACM6  on box",
     )
     t.check(
         "chosen: written there, and read back",

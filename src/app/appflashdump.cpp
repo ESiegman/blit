@@ -172,6 +172,7 @@ void FlashDumpFeature::places(const std::shared_ptr<Reading>& r) {
         std::string err;
         const bool made = fs_mkdirs(r->dir, &err);
         if (!r->esp) probe_locate(&r->board, r->root);
+        if (r->board.touch && !is_remote(r->root)) r->board.port = board_port_here(r->board);
         return [this, r, found = std::move(found), made, err] {
             --ui_->busy;
             if (!made) return status_.notify("Nowhere to keep the crash dump: " + err, 1);
@@ -213,21 +214,29 @@ void FlashDumpFeature::start(const std::shared_ptr<Reading>& r, const DumpPlace&
 // words are there), the device borrowed for it.
 void FlashDumpFeature::piece(const std::shared_ptr<Reading>& r, u64 size, std::function<void(std::string)> then) {
     const std::string file = r->dir + "/reading." + std::to_string(::getpid()), there = path_there(file);
-    const BoardMemory m = r->esp ? board_flash_save(r->board, r->at, size, there) : board_flash_read(r->board, r->at, size, there);
+    // (Read as memory is, the program running on; an ESP32's, and one whose
+    // tool only reaches its boot ROM (picotool's), saved by that tool.)
+    BoardMemory m = r->esp ? BoardMemory{} : board_flash_read(r->board, r->at, size, there);
+    const bool saved = m.command.empty();
+    if (saved) {
+        const std::string why = m.why;
+        m = board_flash_save(r->board, r->at, size, there);
+        if (m.command.empty() && !why.empty()) m.why = why;
+    }
     if (m.command.empty()) return status_.notify("The board's flash cannot be read: " + m.why, 1);
     DeviceClaim claim = board_claim(r->board, r->root, "reading its crash dump");
-    if (!r->esp) claim.part = DevicePart::kDebug;  // (its serial monitor goes on)
+    if (!saved) claim.part = DevicePart::kDebug;  // (its serial monitor goes on)
     char range[64];
     std::snprintf(range, sizeof range, "%llu bytes at 0x%08llx", static_cast<unsigned long long>(size), static_cast<unsigned long long>(r->at));
     const std::string saying = "echo " + sh_word("Reading " + r->name + ": " + range + ", with " + m.tool) + "; ";  // (most tools' words are the bytes: kept out of the tab)
     ++ui_->busy;
-    device_run(devices_, tasks_, status_, claim, r->root, saying + m.command, "Read the crash dump", DeviceAfter::kAsWas, [this, r, size, file, tool = m.tool, then = std::move(then)](int status) {
+    device_run(devices_, tasks_, status_, claim, r->root, saying + m.command, "Read the crash dump", DeviceAfter::kAsWas, [this, r, size, file, saved, tool = m.tool, then = std::move(then)](int status) {
         if (status == 127) return --ui_->busy, status_.notify(tool + " is not installed" + (is_remote(r->root) ? " there" : "") + ": the board's flash was not read", 1);
         if (status != 0) return --ui_->busy, status_.notify(tool + " could not read the board's flash: its output is in its tab", 1);
-        tasks_.job([this, r, size, file, tool, then](std::stop_token stop) -> std::function<void()> {
+        tasks_.job([this, r, size, file, saved, tool, then](std::stop_token stop) -> std::function<void()> {
             std::string bytes, why;
             bool ok = true;
-            if (r->esp) {
+            if (saved) {
                 ok = fs_read_whole(file, &bytes, &why, kMost, stop);
                 if (ok && bytes.size() < size) ok = false, why = "it gave " + std::to_string(bytes.size()) + " bytes of " + std::to_string(size);
                 fs_forget(file);

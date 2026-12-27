@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "devicedesk.hpp"
+#include "flash.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "status.hpp"
@@ -49,9 +50,11 @@ inline void device_run(DeviceAccess& access, TaskRunner& tasks, Status& status, 
 // A board with its probe where it is plugged in now (probe_locate,
 // probes.hpp), then `go`: at once here, where listing the USB devices takes
 // no time; on another machine, which the listing waits for, on a worker.
+// (One reset into its boot ROM through its port, Board::touch: that port.)
 inline void probe_located(TaskRunner& tasks, Board board, const std::string& root, std::function<void(const Board&)> go) {
     if (!is_remote(root) || !probe_moves(board)) {
         probe_locate(&board, root);
+        if (board.touch && !is_remote(root)) board.port = board_port_here(board);
         return go(board);
     }
     tasks.job([board = std::move(board), root, go = std::move(go)](std::stop_token) mutable -> std::function<void()> {

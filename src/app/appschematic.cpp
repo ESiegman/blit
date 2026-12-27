@@ -242,9 +242,9 @@ void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
         r.doc = id;
         r.gate = gate;
         auto nl = std::make_shared<Netlist>();
-        bool own_reader = false;
+        std::string own_reader;
         if (yosys->netlist(design, passes, tok.stop(), nl.get(), &own_reader, &r.why)) r.nl = std::move(nl);
-        if (own_reader) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys " + (design.host.empty() ? std::string("here") : "on " + design.host) + "): some of it may not be";
+        if (!own_reader.empty()) r.said = "SystemVerilog read by yosys's own reader (" + own_reader + "): some of it may not be";
         {
             std::lock_guard l(keep->mu);
             keep->done.push_back(std::move(r));

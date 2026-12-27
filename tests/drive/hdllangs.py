@@ -156,7 +156,7 @@ def test_design(t):
             "spinal": ("\u25be Top     uCounter : Counter",) * 2,
             "amaranth": ("\u25be top     u_counter : Counter", "\u25be top     u_counter : top.u_counter")}
     instance = {"veryl": "src/tb2.veryl 6:10", "spinal": "hw/spinal/counter/Counter.scala 24:7", "amaranth": "counter.py 28:22"}
-    drawn = {"veryl": "src/top.veryl 8:10", "spinal": "hw/spinal/counter/Counter.scala 21:9", "amaranth": "counter.py 28:22"}
+    drawn = {"veryl": "src/top.veryl 8:10", "spinal": "hw/spinal/counter/Counter.scala 24:7", "amaranth": "counter.py 28:22"}
     box = {"veryl": "(top.veryl:8)", "spinal": "(Counter.scala:24)", "amaranth": "(counter.py:28)"}
     for lang in LANGS:
         for made in (False, True):

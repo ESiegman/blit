@@ -1,0 +1,5 @@
+# mspdebug 0.25 with nothing plugged in: WRITTEN FROM ITS SOURCE, not captured
+# (drivers/tilib.c line 581).
+MSPDebug version 0.25 - debugging tool for MSP430 MCUs
+No unused FET found.
+@exit 255

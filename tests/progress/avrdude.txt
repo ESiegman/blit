@@ -1,0 +1,22 @@
+# avrdude 8.1 -p ATmega328P -c arduino -P /dev/ttyACM0 -D -U flash:w:fw.hex:i,
+# an Arduino Uno's boot loader: WRITTEN FROM ITS SOURCE, not captured (no AVR
+# board here). "Writing N bytes to flash" and "N bytes of flash verified"
+# (src/update.c, update_avr_write and update_avr_verify; pmsg_info begins with
+# a capital: avrdude.h), the bars "\\r%s | %s | %d%% %0.2f s " (src/term.c,
+# update_progress_tty), the last line (src/main.c).
+@pace 5
+Reading 924 bytes for flash from input file fw.hex
+Writing 924 bytes to flash
+\rWriting |                                                    | 0% 0.00 s \c
+\rWriting | #############                                      | 26% 0.05 s \c
+\rWriting | ##########################                         | 52% 0.10 s \c
+@hold a
+\rWriting | ################################################## | 100% 0.17 s \c
+
+\rReading |                                                    | 0% 0.00 s \c
+\rReading | #########################                          | 50% 0.06 s \c
+\rReading | ################################################## | 100% 0.12 s \c
+
+924 bytes of flash verified
+
+Avrdude done.  Thank you.

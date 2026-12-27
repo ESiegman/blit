@@ -52,6 +52,9 @@ std::string flash_tool_for(const Board& b);
 // The programs a flash with that tool may run, in the order looked for
 // (Espressif's OpenOCD first for an ESP32).
 std::vector<std::string> flash_programs(const Board& b, const std::string& tool);
+// mspdebug's driver for the board's probe: flash.interface, else its kind's
+// (one that sets breakpoints, to debug).
+std::string mspdebug_driver(const Board& b, bool debugging);
 
 // What is written, as found: files (from the folder) at their addresses
 // ("" for an ELF or a bitstream, which say where they go), and what
@@ -205,6 +208,10 @@ struct FlashPlan {
 // its boot ROM first, by its serial port, run before `picotool` (as a shell
 // has it); "" for one that needs none.
 std::string bootsel_touch(const Board& b, const std::string& picotool);
+// The options that name the board to picotool, last in its command (2.3.1
+// takes them nowhere else), and take one that runs its program into its
+// boot ROM first (-f). An RP2040's boot ROM's serial number names no board.
+std::string picotool_device(const Board& b);
 // The options that name the board to dfu-util, as its flash has them.
 std::string dfu_util_device(const Board& board);
 // A flash address as every tool takes one: a number (0x10000, 65536, picotool's 10000000 in hex).
@@ -255,7 +262,9 @@ struct Uf2Volume {
 // /run/media/USER whose INFO_UF2.TXT a UF2 bootloader wrote
 // (BLIT_UF2_VOLUMES, folders split by ':', in their place, for the tests).
 // A worker's call: folders are listed, there through the agent.
-std::vector<Uf2Volume> uf2_volumes(const std::string& there);
+// `closed`: what is to be said of an RP2 boot ROM's volume here that blit is
+// not let read (macOS asks before a program reads a removable volume).
+std::vector<Uf2Volume> uf2_volumes(const std::string& there, std::string* closed = nullptr);
 // Why the bootloader whose Board-ID is `board` would not take this .uf2 ("":
 // it would): it is not a UF2, or (an RP2040's) its blocks are not for the
 // RP2040's family; and the bytes it would write into flash (the blocks'
@@ -273,9 +282,12 @@ std::string ofl_ftdi_cable(std::string_view usb, bool digilent);
 // The serial ports, among those of the devices listed, that a board with no
 // port of its own could be on, by its chip's family (appfirmware.cpp): an
 // ESP32's are Espressif's USB-Serial/JTAG and the serial bridges its boards
-// carry (CP210x, CH34x); an RP2040's or RP2350's, Raspberry Pi's devices'.
+// carry (CP210x, CH34x); an RP2040's or RP2350's, Raspberry Pi's devices';
+// another's, a board's that blit knows by its USB ids, of that chip.
 // As the probe picker names them; none for another chip.
 std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& devices);
+// A board's port here: its own, else the one port plugged in that it could be on, else "" (none, or several).
+std::string board_port_here(const Board& b);
 // An ESP32's port for esptool and espefuse: the one given, else the one
 // port plugged in here that an ESP32 (of the chip, any when "") could be
 // on, else "" (with none or several; espefuse 5 then says it needs -p).

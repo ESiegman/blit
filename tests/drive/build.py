@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -267,6 +268,28 @@ def test_a_fresh_cmake_project_runs(t):
                 os.utime(os.path.join(top, name), (past, past), follow_symlinks=False)
     t.check("run again: built first, the edit in it", run(t, P, "buildsettle;buildrun;buildwait;buildtextwait:second run;builddump", n=2), "CMake: Build Test Clean Configure >Run app (last: 0)")
     t.check("a session keeps none of it (blit's default, not a choice)", run(t, P, "buildsettle;sessiondump").find("build\t") < 0, True)
+
+
+def test_an_sdks_own_program_is_not_the_projects(t):
+    # A Pico SDK project (its shape: the SDK's boot stage 2 an executable of
+    # its own, made by a folder outside the project, linked first): only the
+    # project's program is Run's, and while it is not built yet, the boot
+    # stage's ELF is not taken for the firmware (a real first build said
+    # "SRAM is 95% full: 12 bytes left of 252 bytes", the boot stage's).
+    setup(t)
+    t.tool("cmake")
+    P = t.path("pico")
+    t.write("sdk/boot/CMakeLists.txt", "add_executable(bs2_default stage.c)\n")
+    t.write("sdk/boot/stage.c", "int main(void) { return 0; }\n")
+    t.write("pico/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nset(CMAKE_EXECUTABLE_SUFFIX .elf)\nproject(blinky C)\nset(CMAKE_EXECUTABLE_SUFFIX .elf)\n"
+                                   "macro(pico_sdk_init)\n  add_subdirectory(%s boot)\nendmacro()\npico_sdk_init()\nadd_executable(blinky main.c)\n" % t.path("sdk/boot"))
+    t.write("pico/main.c", "int main(void) { return 0; }\n")
+    os.makedirs(P + "/build/boot", exist_ok=True)
+    run(t, P, "buildsettle;buildrun:Configure;buildwait")
+    with open(P + "/build/boot/bs2_default.elf", "wb") as f:  # (an Arm ELF's header)
+        f.write(struct.pack("<4s3B9x2H5I6H", b"\x7fELF", 1, 1, 1, 2, 40, 1, 0x20041F00, 0, 0, 0x05000000, 52, 32, 0, 40, 0, 0))
+    got = run(t, P, "buildsettle;builddump", n=1).split(" (last")[0]
+    t.check("the project's program alone, no flash of the boot stage", (">Run blinky" in got or "Run blinky" in got, "bs2_default" in got, "Board: Flash" in got), (True, False, False))
 
 
 def test_another_folder_forgets_the_last(t):
@@ -1073,6 +1096,75 @@ def test_new_projects(t):
     t.write("notes.txt", "notes\n")
     t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
     t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start n:New file >p:New project…')
+
+
+def test_microcontroller_projects(t):
+    # New Project's Arduino, PlatformIO and Zephyr: a board of the table
+    # (mcuboards.hpp) in the file its tool reads it from, found by its name or chip.
+    p, none = t.path("mcus"), t.path("none")
+    os.makedirs(p, exist_ok=True)
+    os.makedirs(none, exist_ok=True)
+
+    def make(kind, name, board):
+        got = t.once("workdir:%s;frame;newproject;project:where=%s;project:kind=%s;project:git=false;project:board=%s;project:name=%s;projectcreate;projectwait;frame;tabsdump" % (none, p, kind, board, name))
+        return got[-1]
+
+    t.check("Arduino: made, its sketch open", make("Arduino", "uno", "Arduino Uno R3"), "uno.ino")
+    t.check("its files", files_in(p + "/uno"), "./.blit/run.json ./.clangd ./README.md ./sketch.yaml ./uno.ino ")
+    t.check("the board", read(p + "/uno/sketch.yaml"), "default_fqbn: arduino:avr:uno\n")
+    t.check("the Build tab has it at once", "Arduino: Build" in run(t, p + "/uno", "buildwait;builddump").replace(">", ""), True)
+    t.check("flashed by its boot loader", run(t, p + "/uno", "buildwait;flashdump"), "uno on the board: tool avrdude | board  | cable  | interface arduino | target  | device  | address  | bitstream ")
+    t.check("PlatformIO: made, main.cpp open", make("PlatformIO", "teensy", "Teensy 4.1"), "main.cpp")
+    t.check("its environment", read(p + "/teensy/platformio.ini"), "[env:teensy41]\nplatform = teensy\nboard = teensy41\nframework = arduino\nmonitor_speed = 115200\n")
+    t.check("Zephyr: made, main.c open", make("Zephyr", "zeph", "Nordic nRF52840 DK"), "main.c")
+    t.check("its files", files_in(p + "/zeph"), "./.clangd ./CMakeLists.txt ./README.md ./prj.conf ./src/main.c ")
+    t.check("Build is for its board", "Zephyr: >Build " in run(t, p + "/zeph", "buildwait;builddump"), True)
+    # The Board row searches by name or chip.
+    form = "newproject;project:where=%s;project:kind=Zephyr;projectwait;" % p + "key:Down;" * 4
+    got = t.once("workdir:%s;frame;%stext:nrf5340;frame;key:Return;frame;projectdump" % (none, form))
+    t.check("a board found by its chip", " board=Nordic nRF5340 DK " in got[-1], True)
+
+
+def samd_elf():
+    """An Arduino SAMD sketch's ELF, small: its first segment is at 0x0 and
+    holds the file's own header; its code, a section, is at 0x2000."""
+    e = bytearray(0x2008 + 2 * 40)
+    e[0:52] = b"\x7fELF\x01\x01\x01" + b"\x00" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x2001, 52, 0x2008, 0x05000200, 52, 32, 1, 40, 2, 0)
+    e[52:84] = struct.pack("<IIIIIIII", 1, 0, 0, 0, 0x2008, 0x2008, 5, 0x10000)
+    e[0x2000:0x2008] = b"thecode!"
+    e[0x2030:0x2058] = struct.pack("<IIIIIIIIII", 0, 1, 6, 0x2000, 0x2000, 8, 0, 0, 4, 0)
+    return bytes(e)
+
+
+def test_flashed_past_the_boot_loader(t):
+    # bossac writes from the flash's start unless it is told where: a SAMD
+    # sketch goes where its code is, not where its ELF's first segment
+    # says, which is the boot loader's place. And avrdude is not started on
+    # a port that is not there: for a Mega's boot loader it would not stop.
+    P = t.path("samd")
+    port = t.path("port")
+    t.write("port", "")
+    for tool in ("bossac", "avrdude"):
+        t.write("bin/" + tool, '#!/bin/sh\necho "%s $*" >> "%s"\n' % (tool, t.path("ran")), 0o755)
+    t.env["HOME"] = t.path("home")  # (a Mac's login shell puts the system's folders first)
+    t.env["SHELL"] = "/bin/sh"
+    t.write("home/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+
+    def flash(board):
+        t.write("ran", "")
+        t.write("samd/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": %s } ] }\n' % board)
+        said = t.once("workdir:%s;frame;buildsettle;command:Flash the board;flashwait;buildwait;frame;toastdump" % P, env=env, cwd=P)
+        return read(t.path("ran")).replace(port, "PORT"), " ".join(said)
+
+    os.makedirs(P + "/.blit")
+    with open(P + "/fw.elf", "wb") as f:
+        f.write(samd_elf())
+    ran, said = flash('{ "chip": "ATSAMD21G18A", "flash": "bossac", "serial": { "port": "%s" } }' % port)
+    t.check("a SAMD21's sketch: at its code's address", ran, "bossac -a -p PORT -e -w -v -R -o 0x2000 fw.bin\n")
+    t.check("the .bin made begins with the code", open(P + "/fw.bin", "rb").read(), b"thecode!")
+    ran, said = flash('{ "chip": "ATmega2560", "flash": { "tool": "avrdude", "interface": "wiring" }, "serial": { "port": "/dev/blit-no-such-port" } }')
+    t.check("a port that is not there: avrdude not started, and said", (ran, "No /dev/blit-no-such-port: the board is not plugged in there" in said), ("", True))
 
 
 def test_new_board_projects(t):

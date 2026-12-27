@@ -108,6 +108,8 @@ std::string yosys_failed(std::string_view said) {
     return own.empty() ? crash : own;
 }
 
+bool yosys_crashed(int code, std::string_view err) { return code >= 128 || err.find("ERROR: Assert `") != std::string_view::npos; }
+
 YosysDesign yosys_design(const std::string& root, std::vector<std::string> files, std::vector<std::string> incdirs, std::vector<std::string> defines, std::string top) {
     YosysDesign d{.host = {}, .root = root, .files = std::move(files), .incdirs = std::move(incdirs), .defines = std::move(defines), .top = std::move(top)};
     if (all_vhdl(d.files)) d.top = str_lower(d.top);
@@ -160,16 +162,17 @@ std::optional<Yosys::Ghdl> Yosys::reads_vhdl(const YosysDesign& d, const std::st
     return reads;
 }
 
-bool Yosys::netlist(const YosysDesign& d, const std::string& passes, const std::stop_token& stop, Netlist* out, bool* own_reader, std::string* why) {
+bool Yosys::netlist(const YosysDesign& d, const std::string& passes, const std::stop_token& stop, Netlist* out, std::string* own_reader, std::string* why) {
     const std::optional<bool> slang = reads_slang(d, stop, why);
     if (!slang) return false;
-    *own_reader = !*slang && !all_vhdl(d.files);
+    const std::string there = d.host.empty() ? "here" : "on " + d.host;
+    *own_reader = *slang || all_vhdl(d.files) ? std::string() : "read_slang is not in the yosys " + there;
     std::vector<std::string> argv = {"yosys", "-q"};
     if (any_vhdl(d.files)) {
         const std::optional<Ghdl> ghdl = reads_vhdl(d, stop, why);
         if (!ghdl) return false;
         if (*ghdl == Ghdl::kNone) {
-            *why = "The design has VHDL sources, and the yosys " + (d.host.empty() ? std::string("here") : "on " + d.host) +
+            *why = "The design has VHDL sources, and the yosys " + there +
                    " cannot read VHDL: that takes GHDL's yosys plugin (ghdl-yosys-plugin, loaded as yosys -m ghdl), which the OSS CAD Suite includes. "
                    "Install it, or list only Verilog sources in the file list to see that part";
             return false;
@@ -178,12 +181,30 @@ bool Yosys::netlist(const YosysDesign& d, const std::string& passes, const std::
     }
     const std::optional<std::string> read = hdl_yosys_read(d.files, d.incdirs, d.defines, d.top, *slang, why);
     if (!read) return false;
-    argv.insert(argv.end(), {"-p", *read + passes + "; write_json -compat-int"});
-    EngineSaid said = run_(d.host, d.root, std::move(argv), stop);
+    auto made = [&](const std::string& script) {
+        std::vector<std::string> words = argv;
+        words.insert(words.end(), {"-p", script + passes + "; write_json -compat-int"});
+        return run_(d.host, d.root, std::move(words), stop);
+    };
+    EngineSaid said = made(*read);
     if (*why = not_run(said.exit, d.host); !why->empty()) return false;
+    std::string before;
+    if (said.exit.code != 0 && *slang && !all_vhdl(d.files) && yosys_crashed(said.exit.code, said.err)) {
+        // (Not the design's fault, but read_slang's: yosys 0.71's stops at an
+        // assertion where a name is $1, as Amaranth's Verilog has them. Its
+        // own reader may still read it.)
+        const std::string crash = yosys_failed(said.err + "\n" + said.out);
+        std::string no;
+        if (const std::optional<std::string> own = hdl_yosys_read(d.files, d.incdirs, d.defines, d.top, false, &no)) {
+            *own_reader = "read_slang crashes on it in the yosys " + there;
+            before = "its read_slang crashed" + (crash.empty() ? std::string() : " (" + crash + ")") + ", and its own reader said";
+            said = made(*own);
+            if (*why = not_run(said.exit, d.host); !why->empty()) return false;
+        }
+    }
     if (said.exit.code != 0) {
         const std::string reason = yosys_failed(said.err + "\n" + said.out);
-        *why = "yosys could not make the netlist" + (reason.empty() ? "" : ": " + reason);
+        *why = "yosys could not make the netlist" + (before.empty() ? "" : ": " + before) + (reason.empty() ? "" : ": " + reason);
         return false;
     }
     std::string wrong;

@@ -696,7 +696,7 @@ def test_what_each_preset_starts(t):
     board(t, '{ "chip": "x", "debug": "gdbserver" }')
     m = re.search(r"board.debug is one of [^;]*", run(t, "runconfdump"))
     got = m.group(0).rstrip(" ") if m else re.sub(r"^.*(board.debug is one of)", r"\1", run(t, "frame;boardplan"))
-    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server", "west"')
+    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server", "west", "simavr", "mspdebug"')
 
 
 def test_what_is_missing(t):
@@ -736,6 +736,17 @@ def test_what_is_missing(t):
         t.check("a gdb older than 14: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/oldgdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol")
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "%s" } }' % t.path("bin/nopython"))
         t.check("a gdb built without Python: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/nopython on %s was built without Python, which gdb -i dap needs" % t.machine)
+        # The Arm GNU Toolchain's arm-none-eabi-gdb has no Python; Arch Linux's plain gdb has, and is built for Arm too.
+        board(t, '{ "chip": "mps2-an385", "debug": "qemu" }')
+        for d in ("archs", "nonewith"):
+            os.makedirs(t.path(d))
+            os.symlink(tl["qemu"], t.path(d, "qemu-system-arm"))
+            os.symlink(t.path("bin/nopython"), t.path(d, "arm-none-eabi-gdb"))
+        os.symlink(tl["gdb"], t.path("archs", "gdb"))
+        got = run(t, "key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle", env={"PATH": t.path("archs") + os.pathsep + bare})
+        t.check("an arm-none-eabi-gdb without Python passed over for a gdb with it", first(got), "stopped (breakpoint); stack: main@17; vars:")
+        got = run(t, "key:F5;debugwait:idle;debugdump", env={"PATH": t.path("nonewith") + os.pathsep + bare})
+        t.check("none with Python: the first there is, said", got, "idle error: arm-none-eabi-gdb on %s was built without Python, which gdb -i dap needs" % t.machine)
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "no-such-gdb" } }')
         t.check("the board's own gdb, not installed: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: no-such-gdb is not installed on %s" % t.machine)
     finally:

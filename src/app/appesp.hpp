@@ -27,6 +27,7 @@ public:
     void secboot_make_key();
     void fs_build();
     void fs_flash();
+    void fs_put(const DeviceClaim& want, const std::string& command);
     void fs_pick();
     void fs_read_board();
     // A filesystem partition's bytes read off the board into a file (then

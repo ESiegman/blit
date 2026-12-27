@@ -1,15 +1,21 @@
 #include "flash.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 
 #include "amdtools.hpp"
 #include "fnv.hpp"
 #include "fsio.hpp"
+#include "mcuboards.hpp"
 #include "probes.hpp"
 #include "json.hpp"
 #include "remote.hpp"
@@ -136,6 +142,33 @@ constexpr FlashTool kTools[] = {
     // sets a Zynq's processor system up. A pipe: its output is flushed
     // line by line, not checked against a real one (AMD's licence).
     {"xsdb", {"xsdb", ""}, kPipe, "program", {"${image}"}},
+    // avrdude 8.1 (its help, src/main.c): -p the part (its id or its name,
+    // in any case: avrpart.c's part_eq), -c the programmer, -P the port or
+    // "usb:SERIAL", -b the speed, -r a touch at 1200 baud first (a
+    // Leonardo's, a Nano Every's: into the boot loader), -D no chip erase
+    // (Arduino's own boot loaders erase as they write: their platform.txt),
+    // -U flash:w:FILE:FORMAT, read back after. A terminal: on a pipe its
+    // bars have a percent only at their end (term.c, update_progress_no_tty).
+    {"avrdude", {"avrdude", ""}, kPty, "flash", {"-p ${part}", "-c ${programmer}", "-P ${port}", "-b ${baud}", "${touch}", "${keep}", "-U ${write}"}},
+    // bossac 1.9 (bossac.cpp's options): the SAM-BA boot loader of a SAM or
+    // SAMD board. -a a touch at 1200 baud first, into it; -e erase, -w
+    // write, -v read back, -b boot from flash (a SAM3X's), -R reset, -o the
+    // file's place in the flash. A terminal: its bars are printf's.
+    {"bossac", {"bossac", ""}, kPty, "flash", {"-a", "-p ${port}", "-e", "-w", "-v", "${boot}", "-R", "-o ${offset}", "${image}"}},
+    // PJRC's teensy_loader_cli 2.3 (its usage): --mcu, -w (wait for the
+    // board's boot loader, which its button starts), -v, a .hex. A
+    // terminal: its dots are printf's.
+    {"teensy_loader_cli", {"teensy_loader_cli", ""}, kPty, "flash", {"--mcu=${mcu}", "-w", "-v", "${image}"}},
+    // wlink (ch32-rs/wlink, src/main.rs): WCH-Link's own. -d
+    // VID:PID:SERIAL, flash FILE (an ELF, a .hex, or a .bin with --address).
+    // A terminal: its log is simplelog's TermLogger.
+    {"wlink", {"wlink", ""}, kPty, "flash", {"-d ${probe}", "flash", "--address ${address}", "${image}"}},
+    // wchisp (ch32-rs/wchisp, its README): over USB, a WCH chip started in
+    // its boot loader (BOOT0).
+    {"wchisp", {"wchisp", ""}, kPty, "flash", {"flash", "${image}"}},
+    // mspdebug 0.25 (its manual): the driver, then its commands, a word
+    // each: `prog FILE` erases and writes, `verify FILE` reads back. A terminal: its output is printf's.
+    {"mspdebug", {"mspdebug", ""}, kPty, "flash", {"${driver}", "-s ${serial}", "${prog}", "${verify}", "reset"}},
     // Zephyr's west (v4.4, scripts/west_commands/run_common.py): what the
     // build made written with one of the runners its board has, told which
     // probe where one was chosen; --skip-rebuild, as blit has built it. A
@@ -266,13 +299,20 @@ constexpr std::pair<std::string_view, std::string_view> kCfgmem[] = {
 constexpr std::pair<std::string_view, std::string_view> kKindTool[] = {
     {"esp-usb-jtag", "esptool"}, {"ftdi", "openfpgaloader"}, {"stlink", "probe-rs"}, {"cmsis-dap", "probe-rs"}, {"jlink", "jlink"},
     {"rp-boot", "picotool"},     {"pico-serial", "picotool"}, {"dfu", "dfu-util"},
+    {"wch-link", "probe-rs"},    {"wch-isp", "wchisp"},     {"avrisp", "avrdude"},    {"ti-icdi", "openocd"},     {"msp-fet", "mspdebug"},
+    {"ez430", "mspdebug"},       {"nulink", "openocd"},     {"kitprog", "openocd"},
 };
+
+// A chip OpenOCD has a script for and probe-rs (0.32.0) does not know, by
+// the start of its name: NXP's Kinetis.
+bool openocd_alone(std::string_view chip) { return chip.starts_with("mk") || chip.starts_with("kinetis"); }
 
 // OpenOCD's interface script for a probe's kind (OpenOCD 0.12.0's
 // tcl/interface, and Espressif's for its USB-Serial/JTAG).
 constexpr std::pair<std::string_view, std::string_view> kInterface[] = {
     {"stlink", "interface/stlink.cfg"},           {"cmsis-dap", "interface/cmsis-dap.cfg"},           {"jlink", "interface/jlink.cfg"},
     {"esp-usb-jtag", "interface/esp_usb_jtag.cfg"}, {"esp-usb-bridge", "interface/esp_usb_bridge.cfg"},
+    {"ti-icdi", "interface/ti-icdi.cfg"},         {"nulink", "interface/nulink.cfg"},                 {"kitprog", "interface/kitprog.cfg"},
 };
 
 // OpenOCD's target script for a chip, by the start of its name (lower
@@ -292,6 +332,13 @@ constexpr std::pair<std::string_view, std::string_view> kTarget[] = {
     {"rp2040", "target/rp2040.cfg"},    {"nrf51", "target/nrf51.cfg"},      {"nrf52", "target/nrf52.cfg"},      {"atsamd", "target/at91samdXX.cfg"},
     {"atsame5", "target/atsame5x.cfg"}, {"esp32s3", "target/esp32s3.cfg"},  {"esp32s2", "target/esp32s2.cfg"},  {"esp32c3", "target/esp32c3.cfg"},
     {"esp32c6", "target/esp32c6.cfg"},  {"esp32h2", "target/esp32h2.cfg"},  {"esp32", "target/esp32.cfg"},
+    {"atsam3x", "target/at91sam3ax_8x.cfg"}, {"atsam4s", "target/at91sam4sXX.cfg"}, {"atsaml1", "target/atsaml1x.cfg"}, {"atsame7", "target/atsamv.cfg"}, {"atsams7", "target/atsamv.cfg"},
+    {"atsamv7", "target/atsamv.cfg"},   {"mkl", "target/klx.cfg"},          {"mke1", "target/ke1xf.cfg"},       {"mk60", "target/k60.cfg"},         {"mk", "target/kx.cfg"},
+    {"lpc17", "target/lpc17xx.cfg"},    {"lpc11", "target/lpc11xx.cfg"},    {"lpc84", "target/lpc84x.cfg"},     {"tm4c", "target/stellaris.cfg"},   {"lm4f", "target/stellaris.cfg"},
+    {"lm3s", "target/stellaris.cfg"},   {"cc1310", "target/ti_cc13x0.cfg"}, {"cc1350", "target/ti_cc13x0.cfg"}, {"cc1312", "target/ti_cc13x2.cfg"}, {"cc1352", "target/ti_cc13x2.cfg"},
+    {"cc2640", "target/ti_cc26x0.cfg"}, {"cc2650", "target/ti_cc26x0.cfg"}, {"cc2642", "target/ti_cc26x2.cfg"}, {"cc2652", "target/ti_cc26x2.cfg"}, {"cc3220sf", "target/ti_cc3220sf.cfg"},
+    {"msp432", "target/ti_msp432.cfg"}, {"efm32", "target/efm32.cfg"},      {"xmc1", "target/xmc1xxx.cfg"},     {"xmc4", "target/xmc4xxx.cfg"},     {"cy8c4", "target/psoc4.cfg"},
+    {"cy8c5", "target/psoc5lp.cfg"},    {"cy8c6", "target/psoc6.cfg"},      {"nuc", "target/numicro.cfg"},      {"gd32vf103", "target/gd32vf103.cfg"},
 };
 
 // openFPGALoader's cable for an FTDI chip, by its ids: Digilent's (its
@@ -386,6 +433,10 @@ const FlashTool* flash_tool(std::string_view name) {
 
 std::string flash_tool_for(const Board& b) {
     if (!b.flash.empty()) return b.flash;
+    // (An AVR's or an MSP430's own, whatever the probe is: Microchip's are CMSIS-DAPs too, which program an Arm by probe-rs.)
+    if (avr_chip(b.chip)) return "avrdude";
+    if (msp430_chip(b.chip)) return "mspdebug";
+    if (openocd_alone(chip_key(b.chip)) && (b.probe_kind == "cmsis-dap" || b.probe_kind == "jlink")) return "openocd";
     if (const std::string_view t = look_up(kKindTool, b.probe_kind); !t.empty()) return std::string(t);
     if (b.probe.empty() && b.probe_kind.empty() && is_esp(b.chip)) return "esptool";
     return {};
@@ -398,6 +449,13 @@ std::vector<std::string> flash_programs(const Board& b, const std::string& tool)
         for (const std::string_view p : t->programs)
             if (!p.empty()) out.emplace_back(p);
     return out;
+}
+
+std::string mspdebug_driver(const Board& b, bool debugging) {
+    if (!b.flash_interface.empty()) return b.flash_interface;
+    if (b.probe_kind == "ez430") return "rf2500";
+    // (A LaunchPad's eZ-FET lite: mspdebug's own driver sets no breakpoints, TI's library does; mspdebug's manual.)
+    return b.probe_usb == "2047:0013" && !debugging ? "ezfet" : "tilib";
 }
 
 namespace {
@@ -545,6 +603,20 @@ bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>
     const u64 entsize = wide ? rd(54, 2) : rd(42, 2);
     const u64 count = wide ? rd(56, 2) : rd(44, 2);
     if (!ok || entsize < (wide ? 56u : 32u)) return false;
+    // (Where the sections with something in them begin in the file. A linker
+    // that puts the file's own header in the first segment begins it before
+    // the program: an Arduino SAMD sketch's says 0x0, the boot loader's
+    // place, and its code is at 0x2000. objcopy goes by the sections too.)
+    std::vector<u64> begins;
+    const u64 shoff = wide ? rd(40, 8) : rd(32, 4), shsize = wide ? rd(58, 2) : rd(46, 2), shcount = wide ? rd(60, 2) : rd(48, 2);
+    if (shoff && shsize >= (wide ? 64u : 40u))
+        for (u64 i = 0; i < shcount && ok; ++i) {
+            const u64 at = shoff + i * shsize;
+            const u64 type = rd(at + 4, 4), flags = wide ? rd(at + 8, 8) : rd(at + 8, 4);
+            const u64 offset = wide ? rd(at + 24, 8) : rd(at + 16, 4), size = wide ? rd(at + 32, 8) : rd(at + 20, 4);
+            if ((flags & 2) && type != 0 && type != 8 && size) begins.push_back(offset);  // (SHF_ALLOC, not SHT_NOBITS)
+        }
+    if (!ok) begins.clear(), ok = true;  // (its section table cut off: the segments alone)
     for (u64 i = 0; i < count; ++i) {
         const u64 p = phoff + i * entsize;
         if (rd(p, 4) != 1) continue;  // (PT_LOAD)
@@ -552,7 +624,11 @@ bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>
         const u64 paddr = wide ? rd(p + 24, 8) : rd(p + 12, 4);
         const u64 filesz = wide ? rd(p + 32, 8) : rd(p + 16, 4);
         if (!ok || offset > b.size() || filesz > b.size() - offset) return false;  // (cut short)
-        if (filesz) out->emplace_back(paddr, b.substr(offset, filesz));
+        u64 skip = filesz;
+        for (const u64 at : begins)
+            if (at >= offset && at - offset < skip) skip = at - offset;
+        if (skip == filesz) skip = 0;  // (no section says anything of it)
+        if (filesz) out->emplace_back(paddr + skip, b.substr(offset + skip, filesz - skip));
     }
     return ok;
 }
@@ -792,6 +868,10 @@ std::string bootsel_touch(const Board& b, const std::string& picotool) {
            " 1200; } 2>/dev/null; i=0; until " + picotool + " info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ";
 }
 
+std::string picotool_device(const Board& b) {
+    return (b.probe.empty() || probe_serial(b) == ProbeSerial::kNone ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
+}
+
 bool flash_address_ok(std::string_view a) {
     if (a.starts_with("0x") || a.starts_with("0X")) a.remove_prefix(2);
     return !a.empty() && a.size() <= 16 && a.find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos;
@@ -859,7 +939,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "J-Link Commander loads one file", plan;
         const std::string device = !b.flash_device.empty() ? b.flash_device : chip;
         if (device.empty()) return plan.why = "J-Link Commander needs the board's chip (its device), or flash.device", plan;
-        const Vars lines = {{"device", device}, {"si", "SWD"}, {"speed", "4000"}, {"image", first.path + (first.address.empty() ? "" : " " + first.address)}};
+        const Vars lines = {{"device", device}, {"si", str_lower(device).starts_with("gd32vf") ? "JTAG" : "SWD"}, {"speed", "4000"}, {"image", first.path + (first.address.empty() ? "" : " " + first.address)}};
         std::string line;
         for (const std::string_view l : kJLinkScript)
             if (expand(l, lines, &line)) script.push_back(line);
@@ -950,6 +1030,51 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "pgrcmd runs one chain file (.xcf)", plan;
         vars = {{"xcf", word(first.path)}};
         mode = FlashMode::kSram;  // (what it writes is the .xcf's to say)
+    } else if (tool_name == "avrdude") {
+        if (image.parts.size() > 1) return plan.why = "avrdude writes one file", plan;
+        if (chip.empty()) return plan.why = "avrdude needs the board's chip (its part: ATmega328P)", plan;
+        if (!first.address.empty() && first.address.find_first_not_of("0xX") != std::string::npos) return plan.why = "avrdude writes a .bin at the start of the flash: a .hex or an .elf says its addresses", plan;
+        const std::string own = avr_programmer(b.probe_usb, chip), programmer = !b.flash_interface.empty() ? b.flash_interface : own;
+        if (programmer.empty()) return plan.why = "avrdude needs the programmer: flash.interface (arduino for an Uno's boot loader, wiring a Mega's; avrdude -c ? lists them), or one chosen as the board's probe", plan;
+        // (On USB by its serial number, Microchip's; else on the board's port.)
+        const bool usb = !own.empty();
+        const std::string port = usb ? (b.probe.empty() || !(b.probe_usb.starts_with("03eb:") || b.probe_usb.starts_with("04d8:")) ? std::string() : "usb:" + b.probe) : b.port;
+        if (!usb && port.empty()) return plan.why = "avrdude needs the board's serial port (serial.port: \"Choose the probe\xE2\x80\xA6\" writes it)", plan;
+        const std::string_view format = first.path.ends_with(".elf") ? "e" : first.path.ends_with(".hex") ? "i" : "r";
+        vars = {{"part", word(chip)}, {"programmer", word(programmer)}, {"port", word(port)}, {"baud", word(b.flash_baud)},
+                {"touch", programmer == "avr109" || programmer == "jtag2updi" ? "-r" : ""}, {"keep", programmer == "arduino" || programmer == "wiring" ? "-D" : ""},
+                {"write", word("flash:w:" + first.path + ":" + std::string(format))}};
+        same += "|" + str_lower(chip) + "|" + programmer + "|" + port;
+    } else if (tool_name == "bossac") {
+        if (image.parts.size() > 1) return plan.why = "bossac writes one file", plan;
+        if (b.port.empty()) return plan.why = "bossac needs the board's serial port (serial.port: \"Choose the probe\xE2\x80\xA6\" writes it)", plan;
+        // (The place in the flash, where the chip has it elsewhere than at 0.)
+        const std::string key = chip_key(chip);
+        const u64 flash_at = key.starts_with("atsam3x") ? 0x80000 : key.starts_with("atsam4") || key.starts_with("atsame7") ? 0x400000 : 0;
+        const u64 at = first.address.empty() ? flash_at : std::strtoull(first.address.c_str(), nullptr, 16);
+        // (bossac speaks to a SAMD's boot loader, which is at the flash's start: BOSSA 1.9.1 would write over it.)
+        const bool loader_first = !flash_at && key.starts_with("atsam");
+        if (loader_first && at == 0)
+            return plan.why = first.path + (first.address.empty() ? " says no address: the board's flash.address says where the program goes, past the boot loader (0x2000 on a SAMD21, 0x4000 on a SAMD51)"
+                                                                  : " begins at the flash's start, where the boot loader bossac speaks to is: build it for after the boot loader, or write it with a probe"), plan;
+        if (at < flash_at) return plan.why = first.path + " does not begin in the flash of " + chip, plan;
+        char offset[24];
+        std::snprintf(offset, sizeof offset, "0x%llx", static_cast<unsigned long long>(at - flash_at));
+        vars = {{"port", word(b.port)}, {"boot", flash_at ? "-b" : ""}, {"offset", at > flash_at ? std::string(offset) : std::string()}, {"image", word(first.path)}};
+        same += "|" + b.port;
+    } else if (tool_name == "teensy_loader_cli") {
+        if (image.parts.size() > 1 || !first.path.ends_with(".hex")) return plan.why = "teensy_loader_cli writes one .hex", plan;
+        if (b.flash_device.empty()) return plan.why = "teensy_loader_cli needs to know which Teensy: flash.device (TEENSY41, TEENSY40, TEENSY36, TEENSY32, TEENSYLC)", plan;
+        vars = {{"mcu", word(b.flash_device)}, {"image", word(first.path)}};
+        same += "|" + b.flash_device;
+    } else if (tool_name == "wlink" || tool_name == "wchisp") {
+        if (image.parts.size() > 1) return plan.why = tool_name + " writes one file", plan;
+        vars = {{"probe", b.probe_usb.empty() || b.probe.empty() ? std::string() : word(b.probe_usb + ":" + b.probe)}, {"address", word(first.address)}, {"image", word(first.path)}};
+    } else if (tool_name == "mspdebug") {
+        if (image.parts.size() > 1) return plan.why = "mspdebug writes one file", plan;
+        const std::string driver = mspdebug_driver(b, false), named = first.path.find(' ') == std::string::npos ? first.path : "\"" + first.path + "\"";
+        vars = {{"driver", word(driver)}, {"serial", driver == "tilib" ? std::string() : word(b.probe)}, {"prog", word("prog " + named)}, {"verify", word("verify " + named)}};
+        same += "|" + driver;
     } else if (tool_name == "west") {
         if (b.west.build.empty()) return plan.why = "west needs the build to flash: the board's west.build, its build folder", plan;
         const std::string runner = zephyr_runner_for(b, false);
@@ -1022,6 +1147,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         for (const auto& [status, words] : kPgrcmdCodes) cmd += " " + std::to_string(status) + ") echo " + sh_word("pgrcmd: " + std::string(words) + " (return code " + std::to_string(status - 256) + ")") + ";;";
         cmd += " esac; exit $s";
     }
+    if (tool_name == "teensy_loader_cli") cmd = "echo 'Press the button on the Teensy: it starts its boot loader'; " + cmd;
     if (tool_name == "west" && !b.west.base.empty()) cmd = "ZEPHYR_BASE=" + sh_word(b.west.base) + " " + cmd;  // (in no workspace: whose Zephyr)
     plan.shown = cmd;
     if (!script.empty()) {  // (J-Link's command file, Vivado's Tcl, made for the run and gone after, with what was written beside it: Vivado's .mcs and .prm)
@@ -1182,7 +1308,7 @@ std::string amd_installed(const std::string& there, std::string_view program) {
     return best;
 }
 
-std::vector<Uf2Volume> uf2_volumes(const std::string& there) {
+std::vector<Uf2Volume> uf2_volumes(const std::string& there, std::string* closed) {
     // (Where they are mounted: macOS's /Volumes; udisks2's /run/media/USER
     // or /media/USER, and /media itself.)
     std::vector<std::string> dirs;
@@ -1211,6 +1337,15 @@ std::vector<Uf2Volume> uf2_volumes(const std::string& there) {
             // src/nsboot/info_uf2_txt.h).
             const std::string path = d + "/" + e.name;
             std::string text;
+            if (closed && there.empty() && (e.name == "RPI-RP2" || e.name == "RP2350")) {
+                const int fd = ::open((path + "/INFO_UF2.TXT").c_str(), O_RDONLY | O_CLOEXEC);
+                const int no = errno;
+                if (fd >= 0) ::close(fd);
+                else if (no == EPERM || no == EACCES) *closed = path + " is mounted, but blit may not read it (" + std::strerror(no) + ")";
+#ifdef __APPLE__
+                if (fd < 0 && no == EPERM) *closed += ": allow it Removable Volumes in System Settings, Privacy & Security, Files & Folders";
+#endif
+            }
             if (!fs_read(there + path + "/INFO_UF2.TXT", &text, 4096) || !text.substr(0, text.find('\n')).contains("UF2 Bootloader")) continue;
             Uf2Volume v{path, {}, false};
             if (const size_t at = text.find("\nBoard-ID: "); at != std::string::npos) v.board = text.substr(at + 11, text.find_first_of("\r\n", at + 11) - at - 11);
