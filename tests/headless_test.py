@@ -5,6 +5,7 @@
   blit --headless             init.lua run, and whether it failed
   blit --lua-test PATH...     a passing and a failing test file's exit codes
   blit --diff a.elf b.elf     two small ELFs made here: the same, other, broken
+  blit --offscreen --shot     on a Mac: a picture drawn leaves no shader files behind
 
 Each run has a scratch HOME and config of its own, so the user's init.lua
 and plugins play no part (but for the case that gives one with --config).
@@ -159,6 +160,26 @@ try:
     write("cut.elf", elf(64, [])[:40], "wb")
     rc, out, err = run("--diff", "a.elf", "cut.elf")
     check("--diff ELF: broken one, 2", rc == 2 and "cut.elf" in err, say(rc, out, err))
+
+    # On a Mac, drawing leaves no folder in com.apple.gpuarchiver, which
+    # nothing ever empties (each MTLBinaryArchive that is added to leaves one).
+    # The suffix gives this run a cache folder of macOS's of its own.
+    if sys.platform == "darwin":
+        suffix = "blit-headless-%d" % os.getpid()
+        cache = os.path.join(subprocess.run(["getconf", "DARWIN_USER_CACHE_DIR"], capture_output=True, text=True, check=True).stdout.strip(), suffix)
+        env["DIRHELPER_USER_DIR_SUFFIX"] = suffix
+        try:
+            rc, out, err = run("--offscreen", "800x500", "--shot", "shot.bmp", write("drawn.txt", "drawn\n"))
+            check("a picture drawn with Metal", rc == 0 and os.path.getsize(os.path.join(scratch, "shot.bmp")) > 0, say(rc, out, err))
+            made = os.listdir(cache) if os.path.isdir(cache) else []
+            check("the run used the cache folder given to it", "com.apple.metal" in made, repr(made))
+            left = os.path.join(cache, "com.apple.gpuarchiver")  # (made by macOS, empty)
+            left = os.listdir(left) if os.path.isdir(left) else []
+            check("drawing leaves nothing in com.apple.gpuarchiver", not left, repr(left))
+        finally:
+            del env["DIRHELPER_USER_DIR_SUFFIX"]
+            shutil.rmtree(cache, ignore_errors=True)
+
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 

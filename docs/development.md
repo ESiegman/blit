@@ -598,9 +598,11 @@ needs about all of it.
   compilers' C++ libraries never meet. The cells are written straight into
   memory the GPU reads (a buffer for each frame under way: two for a
   window, three offscreen), uniforms go into the commands, the atlas is
-  copied to only when glyphs are added, and compiled pipelines are kept in
-  `~/Library/Caches/blit` (a Metal binary archive), so only the first run
-  after the shaders change compiles them. The window's layer is set up as
+  copied to only when glyphs are added, and macOS keeps the compiled shaders
+  and pipelines in its own cache, so only the first run after the shaders
+  change compiles them. (blit keeps no `MTLBinaryArchive`: macOS leaves half
+  a megabyte in `com.apple.gpuarchiver` for each one, and never removes it.)
+  The window's layer is set up as
   SDL_GPU set it (8-bit BGRA in sRGB, three images), and frames are the
   same pixel for pixel.
 - **Vulkan** (Linux, `src/gpu/gpu_vulkan.cpp`): C++ like the rest, linked to

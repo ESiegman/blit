@@ -5,9 +5,12 @@
 // silicon; a Mac with a GPU of its own reads it across the bus). Uniforms
 // go into the commands themselves (setFragmentBytes). The glyph atlas
 // lives in GPU memory and is copied to only on the frames that add glyphs.
-// Compiled pipelines are kept in a cache folder (a binary archive), so a
-// run after the first does not compile them again. Pictures are textures of
-// their own, with their smaller copies (mipmaps), sampled smoothly.
+// Compiled shaders and pipelines are kept by macOS, in its own cache for the
+// account, so a run after the first does not compile them again. (blit keeps
+// none: each MTLBinaryArchive that pipelines are added to leaves a folder of
+// half a megabyte in the account's com.apple.gpuarchiver, for good.) Pictures
+// are textures of their own, with their smaller copies (mipmaps), sampled
+// smoothly.
 //
 // Objective-C with automatic reference counting; built by Apple's
 // compiler, which can read Apple's framework headers (GCC cannot).
@@ -19,7 +22,6 @@
 #include <os/lock.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
 
 #include "gpu.h"
@@ -90,8 +92,6 @@ static void say(char* err, size_t size, NSString* what, NSError* why) {
     uint64_t seen_count, seen_taken;
     uint64_t presented;  // (how many it has been given)
     uint64_t library_ns, pipelines_ns;
-    int cached;
-    dispatch_group_t caching;  // pipelines being put into the cache, after startup
 }
 @end
 
@@ -140,13 +140,6 @@ static id<MTLLibrary> library(id<MTLDevice> device, BlitGpuShader s, NSError** e
     return [device newLibraryWithData:data error:e];
 }
 
-// FNV-1a, for the name of the cache: the shaders, the GPU, the system.
-static uint64_t mix(uint64_t h, const void* p, size_t n) {
-    const uint8_t* b = (const uint8_t*)p;
-    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-    return h;
-}
-
 static void layer_setup(BlitMetal* m, CAMetalLayer* layer) {
     layer.device = m->device;
     layer.pixelFormat = m->format;
@@ -163,6 +156,7 @@ static void layer_setup(BlitMetal* m, CAMetalLayer* layer) {
 void blit_gpu_prefer(const char* which) { (void)which; }  // (the layer's preferredDevice: the GPU that shows the window)
 
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size) {
+    (void)cache_dir;  // (macOS keeps what is compiled: see the top)
     @autoreleasepool {
         if (debug) setenv("MTL_DEBUG_LAYER", "1", 1);
         BlitMetal* m = [BlitMetal new];
@@ -215,32 +209,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         const uint64_t t1 = now_ns();
         m->library_ns = t1 - t0;
 
-        // The pipelines, from the cache if they are in it.
-        uint64_t key = 1469598103934665603ull;
-        key = mix(key, shaders->vertex.code, shaders->vertex.size);
-        for (int i = 0; i <= BLIT_PIPE_POPUP_FX; ++i) key = mix(key, shaders->fragment[i].code, shaders->fragment[i].size);
-        key = mix(key, shaders->image.code, shaders->image.size);
-        const char* dev = m->device.name.UTF8String;
-        key = mix(key, dev, strlen(dev));
-        NSString* os = [NSProcessInfo processInfo].operatingSystemVersionString;
-        key = mix(key, os.UTF8String, strlen(os.UTF8String));
-        key = mix(key, &m->format, sizeof m->format);
-        NSURL* url = nil;
-        id<MTLBinaryArchive> archive = nil;
-        if (cache_dir && *cache_dir) {
-            mkdir(cache_dir, 0755);
-            url = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/pipelines-%016llx.metallib", cache_dir, (unsigned long long)key]];
-            MTLBinaryArchiveDescriptor* ad = [MTLBinaryArchiveDescriptor new];
-            struct stat st;
-            if (stat(url.fileSystemRepresentation, &st) == 0) ad.url = url;
-            archive = [m->device newBinaryArchiveWithDescriptor:ad error:nil];
-            if (!archive && ad.url) {  // (a cache that will not load is made afresh)
-                ad.url = nil;
-                archive = [m->device newBinaryArchiveWithDescriptor:ad error:nil];
-            }
-        }
-        NSMutableArray<MTLRenderPipelineDescriptor*>* missing = [NSMutableArray array];
-        m->cached = archive != nil;
+        // The pipelines.
         for (int p = 0; p < BLIT_PIPE_COUNT; ++p) {
             MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
             pd.vertexFunction = vfn;
@@ -254,31 +223,13 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
                 ca.destinationRGBBlendFactor = ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
                 ca.rgbBlendOperation = ca.alphaBlendOperation = MTLBlendOperationAdd;
             }
-            if (archive) {
-                pd.binaryArchives = @[ archive ];
-                m->pipes[p] = [m->device newRenderPipelineStateWithDescriptor:pd options:MTLPipelineOptionFailOnBinaryArchiveMiss reflection:nil error:nil];
-                if (!m->pipes[p]) {
-                    m->cached = 0;
-                    [missing addObject:pd];
-                }
-            }
-            if (!m->pipes[p]) m->pipes[p] = [m->device newRenderPipelineStateWithDescriptor:pd error:&e];
+            m->pipes[p] = [m->device newRenderPipelineStateWithDescriptor:pd error:&e];
             if (!m->pipes[p]) {
                 say(err, err_size, @"a pipeline", e);
                 return NULL;
             }
         }
         m->pipelines_ns = now_ns() - t1;
-        // Pipelines that were not in the cache go into it, compiled again
-        // for it, on another thread: startup compiles each of them once.
-        // (blit_gpu_destroy() waits for this, so that it is written.)
-        if (archive && missing.count) {
-            m->caching = dispatch_group_create();
-            dispatch_group_async(m->caching, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                for (MTLRenderPipelineDescriptor* pd in missing) [archive addRenderPipelineFunctionsWithDescriptor:pd error:nil];
-                [archive serializeToURL:url error:nil];
-            });
-        }
         return (BlitGpu*)(__bridge_retained void*)m;
     }
 }
@@ -294,7 +245,6 @@ void blit_gpu_destroy(BlitGpu* g) {
     while (ended < M(g)->frames && dispatch_semaphore_wait(M(g)->free_frames, until) == 0) ++ended;
     for (int i = 0; i < ended; ++i) dispatch_semaphore_signal(M(g)->free_frames);
     if (ended < M(g)->frames) return;  // (a frame that does not end, using all this still: left as it is)
-    if (M(g)->caching) dispatch_group_wait(M(g)->caching, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));  // (the cache, written)
     BlitMetal* m = (__bridge_transfer BlitMetal*)(void*)g;  // (let go of here)
     (void)m;
 }
@@ -319,7 +269,7 @@ void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipe
     BlitMetal* m = M(g);
     if (library_ns) *library_ns = m->library_ns;
     if (pipelines_ns) *pipelines_ns = m->pipelines_ns;
-    if (cached) *cached = m->cached;
+    if (cached) *cached = 0;  // (macOS does not say)
 }
 
 int blit_gpu_set_present(BlitGpu* g, int mode) {
