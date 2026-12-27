@@ -38,6 +38,7 @@
 #include "config.hpp"
 #include "crashscan.hpp"
 #include "escapes.hpp"
+#include "espidf.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "fnv.hpp"
@@ -1940,14 +1941,17 @@ std::string TermTabs::missing_of(TermView& v) {
         } else if (const std::string file = shell_not_runnable(text); !file.empty()) {
             missing = shown(file) + " cannot be run (not executable" + (file.ends_with(".py") ? std::string("; a Python file runs with \"module\" or a shebang") : std::string()) + ")";
         }
-    } else if (v.status > 0 && !v.command.empty() && !v.unstarted && v.command.find("cmake") != std::string::npos) {
+    } else if (v.status > 0 && !v.command.empty() && !v.unstarted && (v.command.find("cmake") != std::string::npos || v.command.find("idf.py") != std::string::npos)) {
         // (CMake's configure that found no compiler, as a toolchain file's
         // arm-none-eabi-gcc: "The CMAKE_C_COMPILER:", its name, then "is not
         // a full path and was not found in the PATH.")
         TermLines got;
         lines(v, &got);
         const std::string_view text = got.text;
-        if (const size_t said = text.rfind("is not a full path and was not found in the PATH"); said != std::string_view::npos)
+        if (IdfWanted w; idf_wanted(idf_lacks_tools(text, v.command), &w)) {  // (ESP-IDF's, for a chip its tools were not installed for)
+            missing_note(idf_key(w), v.host);
+            missing = "ESP-IDF's tools for " + idf_chip_words(w.target) + " are not installed on " + machine_name(v.host);
+        } else if (const size_t said = text.rfind("is not a full path and was not found in the PATH"); said != std::string_view::npos)
             if (const size_t head = text.rfind("_COMPILER:", said); head != std::string_view::npos) {
                 std::string_view name = text.substr(head + 10, said - head - 10);
                 while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);

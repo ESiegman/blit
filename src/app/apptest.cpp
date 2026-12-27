@@ -487,6 +487,7 @@ struct TestsFeature::TestUi {
     std::string task_now;                 // (and the name of the one that runs)
     bool pending_here = false;  // (or the one at the cursor)
     bool pending_touched = false;  // (or those the change touches)
+    bool look_again = false;       // (a build ended while they were looked for: once more, then)
     bool looking_touched = false;  // (which those are, being worked out)
     bool pending_debug = false;  // (or the one at the cursor, debugged)
     struct Press {  // (or one in no list, pressed in its file: its program built first)
@@ -603,10 +604,14 @@ void TestsFeature::create() {
 void TestsFeature::after_build(u64 doc, int status) {
     if (status != 0 || !testui_) return;
     const TestUi& u = *testui_;
-    if (!u.looked || u.looking || u.running) return;
+    if ((!u.looked && !u.looking) || u.running) return;
     const std::string cmd = build_.task_command(doc);
+    const bool tested = cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos;
+    // (Being looked for since before the build ended: what it made may be
+    // missed, so they are looked for once more after that.)
+    if (u.looking) return void(testui_->look_again = testui_->look_again || !tested);
     if ((cmd.starts_with("cargo ") || cmd.starts_with("bazel ")) && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter; })) return find();
-    if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
+    if (tested) return;
     if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
     find(true);
 }
@@ -649,6 +654,7 @@ void TestsFeature::find(bool built) {
     const std::string root = workspace_.build_root();
     if (root.empty() || u.looking) return;
     u.looking = true;
+    u.look_again = false;
     ++gen_;
     // The Build tab's tasks that run the tests (`make test`, `make check`,
     // `npm test`), where no runner here lists them one by one: each an
@@ -1100,6 +1106,10 @@ void TestsFeature::taken(Found* f) {
     u.sel = 0;
     ++gen_;
     status_.redraw();
+    if (u.look_again) {  // (a build ended meanwhile: what waits, waits for the tests it made)
+        find(true);
+        if (u.looking) return;
+    }
     if (const auto keys = std::exchange(u.pending, std::nullopt)) {  // (a run asked for meanwhile)
         const auto trial = std::exchange(u.pending_trial, nullptr);
         const auto replay = std::exchange(u.pending_replay, nullptr);

@@ -67,7 +67,7 @@ void KconfigFeature::open() {
     for (const BuildTask& t : tasks)
         if (t.system == "ESP-IDF" && t.name == "Menuconfig") task = &t;
     if (!task) return status_.notify("The Kconfig view is ESP-IDF's (idf.py confserver): " + (root.empty() ? std::string("no folder is open") : "this folder is no ESP-IDF project"), 1);
-    if (!task->missing.empty()) return status_.notify(task->missing, 1);
+    if (!task->missing.empty()) return status_.notify(build_.lacks(*task), 1);
     if (is_remote(root)) return status_.notify("The Kconfig view runs idf.py confserver on this machine; the project is on another (its Menuconfig task works there)", 1);
     std::string cmd = task->cmd;
     if (const size_t at = cmd.find("menuconfig"); at != std::string::npos) cmd.replace(at, 10, "confserver");

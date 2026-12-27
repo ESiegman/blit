@@ -155,10 +155,13 @@ void FirmwareFeature::listed(const BuildTask& of, const std::vector<ProbeRow>& p
     });
 }
 
-void FirmwareFeature::borrow(const BuildTask& task, std::function<void()> go) {
+void FirmwareFeature::borrow(const BuildTask& task, std::function<void(const std::string& port)> go) {
     if (!firmwareui_) firmwareui_ = std::make_shared<FirmwareUi>();
     FirmwareUi& u = *firmwareui_;
-    const BuildTask c = board(task);
+    BuildTask c = board(task);
+    // (Its tool needs the port said, and nothing says it: the one port here a board of its chip could be on.)
+    if (!task.port_option.empty() && c.board.port.empty() && !is_remote(workspace_.build_root()))
+        if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
     const DeviceClaim want = board_claim(c.board, workspace_.build_root(), "running " + task.name);
     DeviceLeft left = DeviceAfter::kUnknown;
     if (task.kind == "flash") {
@@ -167,17 +170,17 @@ void FirmwareFeature::borrow(const BuildTask& task, std::function<void()> go) {
     // (The same task run again: the run it replaces ends as this one starts, the board kept.)
     if (u.loan && device_clash(u.want, want)) {
         u.holding = 0, u.want = want, u.left = left;
-        return go();
+        return go(c.board.port);
     }
     if (u.asking) return;
     u.asking = true;
-    devices_.devices().borrow(want, [this, want, left, name = task.name, go = std::move(go)](u64 loan, const std::string& why) {
+    devices_.devices().borrow(want, [this, want, left, name = task.name, port = c.board.port, go = std::move(go)](u64 loan, const std::string& why) {
         FirmwareUi& v = *firmwareui_;
         v.asking = false;
         if (!loan) return status_.notify(name + " was not run: " + why, 1);
         if (v.loan) devices_.devices().give_back(v.loan, DeviceAfter::kUnknown);  // (another board's, whose run this one replaces)
         v.loan = loan, v.holding = 0, v.want = want, v.left = left;
-        go();
+        go(port);
     });
 }
 

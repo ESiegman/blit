@@ -38,6 +38,8 @@
 #include "build.hpp"
 #include "engine.hpp"
 #include "espparts.hpp"
+#include "boardcmd.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "flashfind.hpp"
 #include "fpgaboards.hpp"
@@ -158,12 +160,13 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
         return true;
     }
     std::string elf = elf_of(root, c);
-    // ESP-IDF's: the files and addresses its build wrote beside the ELF.
+    // ESP-IDF's and Arduino's: the files and addresses the build wrote beside the ELF.
     const bool esp = tool == "esptool" || (tool == "openocd" && (b.probe_kind.starts_with("esp-") || b.chip.starts_with("esp") || b.chip.starts_with("ESP")));
     if (esp) {
         const std::string dir = esp_args_dir(elf);
-        std::string text;
-        if (fs_read(root + "/" + dir + "/flasher_args.json", &text)) return esp_flasher_args(text, dir, img, why);
+        std::string name;
+        if (esp_build_image(root + "/" + dir, dir, img, &name, why)) return true;
+        if (!why->empty()) return false;
     }
     if (elf.empty()) return *why = (c.firmware.empty() ? c.name : c.firmware) + "'s board has no image to flash (its elf)", false;
     // The file the tool writes, of its kind, beside the ELF the build made
@@ -302,11 +305,10 @@ void esp_burns(const std::string& root, const std::string& at_root, const BuildT
     // every port for one would reset whatever else is plugged in.)
     if (!c.board.port.empty()) {
         if (!lent) return void(p->wants = true);
-        std::string path;
-        for (const std::string& d : c.board.tool_dirs) path += sh_word(d) + ":";
-        const std::string cmd = (path.empty() ? std::string() : "PATH=" + path + "\"$PATH\"; ") +
-                                "if command -v espefuse >/dev/null 2>&1; then E=espefuse; elif command -v espefuse.py >/dev/null 2>&1; then E=espefuse.py; else exit 127; fi; \"$E\"" +
-                                (in.chip.empty() ? std::string() : " --chip " + sh_word(in.chip)) + " -p " + sh_word(c.board.port) + " summary 2>&1";
+        Board b = c.board;
+        if (!in.chip.empty()) b.chip = in.chip;
+        if (b.chip.empty()) b.chip = "esp32";
+        const std::string cmd = board_prelude(b) + esp_efuse_command(b, "summary");
         std::string out;
         if (fs_run(at_root, cmd, &out, 30'000)) {
             in.efuses = parse_efuses(out);
@@ -329,14 +331,16 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     // ESP-IDF build (which has said what it writes), picotool for a Pico
     // SDK one.
     if (guessed) {
-        std::string text;
-        if (fs_read(root + "/" + esp_args_dir(elf_of(root, c)) + "/flasher_args.json", &text)) {
+        FlashImage image;
+        std::string name, why;
+        const std::string dir = esp_args_dir(elf_of(root, c));
+        if (esp_build_image(root + "/" + dir, dir, &image, &name, &why) || !why.empty()) {
             tool = "esptool";
         } else if (!pico_build(root, elf_of(root, c)).empty()) {
             tool = "picotool";
         } else {
             p.why = c.board.port.empty() ? who + "'s board has no flash tool, and its probe says none"
-                                         : who + "'s board is a serial port with no flash tool or chip, and no ESP-IDF build says one (board.flash, or board.chip)";
+                                         : who + "'s board is a serial port with no flash tool or chip, and no ESP32 build says one (board.flash, or board.chip)";
             return p;
         }
     }
@@ -357,8 +361,16 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     for (const std::string& dir : c.board.tool_dirs)
         for (const std::string& name : programs)
             if (program.empty() && fs_kind(at + dir + "/" + name) == 1) program = dir + "/" + name;
+    // (Espressif's OpenOCD, which knows its chips' flash, wherever it is, before another on the PATH.)
+    const bool esp = tool == "esptool" || (tool == "openocd" && (esp_chip(c.board.chip) || c.board.probe_kind.starts_with("esp-")));
+    auto esp_installed = [&] {
+        for (const std::string& name : programs)
+            if (std::string out; program.empty() && fs_run(at_root, esp_tools_sh() + "command -v " + sh_word(name), &out, 10'000)) program = std::string(str_trim(out));
+    };
+    if (esp && tool == "openocd") esp_installed();
     for (const std::string& name : programs)
         if (program.empty()) program = Engine::which(host, name);
+    if (esp) esp_installed();
     // (Vivado and xsdb, seldom on the PATH unless their settings64.sh was sourced: where AMD installs them.)
     if (program.empty() && (tool == "vivado" || tool == "xsdb")) program = amd_installed(at, tool);
     // A finder's board with no port (an ESP-IDF or PlatformIO project

@@ -76,6 +76,13 @@ struct FlashImage {
 // project's): its flash_files at their addresses, write_flash_args, and
 // extra_esptool_args (in esptool v5's words: dashes for underscores).
 bool esp_flasher_args(std::string_view text, const std::string& dir, FlashImage* out, std::string* why);
+// flash_args, which Arduino's ESP32 core writes (and ESP-IDF, beside the
+// other): esptool's own arguments, its options on the first line, then an
+// address and a file on each.
+bool esp_flash_args(std::string_view text, const std::string& dir, FlashImage* out, std::string* why);
+// Whichever of the two the build left in the folder `at` (whole; `dir` as
+// for esp_flasher_args), and its name. False with no `why`: neither is there.
+bool esp_build_image(const std::string& at, const std::string& dir, FlashImage* out, std::string* name, std::string* why);
 
 // The segments an ELF loads (PT_LOAD, with bytes in the file): where each
 // goes (its physical address) and its bytes. False if it is not an ELF.

@@ -314,6 +314,9 @@ def openocd(argv):
     state = {"tries": 0, "setup": None}
 
     def answer(cmd):
+        m = re.fullmatch(r'catch \{(.*)\} blit_r; set blit_r "blit: \$blit_r"', cmd)  # (live_tcl_ask, src/editor/livewatch.cpp)
+        if m:
+            return "blit: " + answer(m.group(1))
         if not cmd.startswith("read_memory"):  # (some hundred a second)
             log("tcl " + cmd)
         w = cmd.split()

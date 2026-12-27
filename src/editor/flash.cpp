@@ -526,6 +526,32 @@ bool esp_flasher_args(std::string_view text, const std::string& dir, FlashImage*
     return true;
 }
 
+bool esp_flash_args(std::string_view text, const std::string& dir, FlashImage* out, std::string* why) {
+    FlashImage img;
+    for (const std::string_view l : str_split(text, '\n')) {
+        const std::string_view line = str_trim(l);
+        if (line.starts_with("-")) {
+            for (const std::string_view w : str_split(line, ' '))
+                if (!w.empty()) img.options.push_back(w.starts_with("--") ? dashed(w) : std::string(w));
+            continue;
+        }
+        const size_t sp = line.find(' ');
+        if (sp == std::string_view::npos || !flash_address_ok(std::string(line.substr(0, sp)))) continue;
+        img.parts.push_back({std::string(line.substr(0, sp)), (dir.empty() ? std::string() : dir + "/") + std::string(str_trim(line.substr(sp)))});
+    }
+    if (img.parts.empty()) return *why = "flash_args names no files", false;
+    std::ranges::stable_sort(img.parts, {}, [](const FlashImage::Part& p) { return std::strtoull(p.address.c_str(), nullptr, 0); });
+    *out = std::move(img);
+    return true;
+}
+
+bool esp_build_image(const std::string& at, const std::string& dir, FlashImage* out, std::string* name, std::string* why) {
+    std::string text;
+    if (fs_read(at + "/flasher_args.json", &text, 1u << 20)) return *name = "flasher_args.json", esp_flasher_args(text, dir, out, why);
+    if (fs_read(at + "/flash_args", &text, 1u << 20)) return *name = "flash_args", esp_flash_args(text, dir, out, why);
+    return false;
+}
+
 bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>* out) {
     out->clear();
     if (b.size() < 52 || b.substr(0, 4) != std::string_view("\x7f" "ELF", 4) || (b[4] != 1 && b[4] != 2) || (b[5] != 1 && b[5] != 2)) return false;
@@ -778,7 +804,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
     if (tool_name == "esptool") {
         std::string files;
         for (const FlashImage::Part& p : image.parts) {
-            if (p.address.empty()) return plan.why = "esptool writes .bin files at their addresses: " + p.path + " has none (flash.address, or ESP-IDF's flasher_args.json)", plan;
+            if (p.address.empty()) return plan.why = "esptool writes .bin files at their addresses: " + p.path + " has none (flash.address, or the flasher_args.json or flash_args its build writes)", plan;
             files += (files.empty() ? "" : " ") + p.address + " " + sh_word(p.path);
         }
         std::string options;

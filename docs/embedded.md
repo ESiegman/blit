@@ -51,10 +51,29 @@ not on every run). What
 was found is kept for the machine while blit runs (looked for again
 a few seconds on if it was not). Where it is not installed, that is said once, under
 the ESP-IDF heading, and again on a task's row when it is run: `ESP-IDF is not installed on this
-Mac (not in IDF_PATH, ~/esp or ~/.espressif)`, or `ESP-IDF's Python
-environment is not installed on lab: ~/esp/esp-idf/install.sh sets it
-up`. Errors in the build's output (GCC's, the linker's, CMake's) are
+Mac (not in IDF_PATH, ~/esp or ~/.espressif)`, or `ESP-IDF's tools and
+Python environment are not installed on lab: ~/esp/esp-idf/install.sh sets
+them up`, with an **Install** button ([below](#installing-esp-idf)). Errors in the build's output (GCC's, the linker's, CMake's) are
 problems, as any build's.
+
+#### Installing ESP-IDF
+
+**Install**, on that message, on the New project form's or in "Install a
+missing program…", asks first, with what it would fetch and how big it
+is: ESP-IDF 6.1.1 from Espressif's GitHub (312.7 MB, checked against the
+SHA-256 blit knows, into `~/esp/esp-idf-v6.1.1`), then, by ESP-IDF's own
+`idf_tools.py`, the compiler, gdb and OpenOCD of the chip the project's
+`sdkconfig` (or `sdkconfig.defaults`) names (about 240 MB for an ESP32 or
+ESP32-S3, 440 MB for a RISC-V one, 610 MB for an ESP32-S2; every chip's,
+660 MB, where it names none), CMake and Ninja where the machine has none,
+and its Python packages (about 60 MB). Unpacked, it is some GB in `~/esp`
+and `~/.espressif`. It needs Python 3.10 or newer: the machine's own, else
+uv's, else its package manager's. Nothing of it needs root but that.
+An ESP-IDF that is there without its tools gets those alone, and so does
+one set to a chip whose compiler was not installed (`idf.py set-target
+esp32c6` where only the ESP32-S3's was: `ESP-IDF's tools for the ESP32-C6
+are not installed on this Mac`). Once it is in, the tasks run, with
+nothing else to set up.
 
 ### PlatformIO
 
@@ -91,7 +110,9 @@ pio is the one on the PATH, else PlatformIO's own
 put it) or `~/.local/bin/pio` (uv tool's, pipx's), put on the PATH for
 each task. Where there is none, its heading says (and a task run says again) `PlatformIO is not
 installed on this Mac (no pio on the PATH, nor in
-~/.platformio/penv/bin)`.
+~/.platformio/penv/bin)`, with an **Install** button (uv, pacman, Homebrew,
+MacPorts or apk). PlatformIO itself is small; it fetches each board's
+compiler, often some hundred MB, the first time it is built for.
 
 **Flash and Monitor** are blit's own: the board flashed as [Flashing the
 board](#flashing-the-board) says, progress and all, and its port opened as
@@ -132,7 +153,7 @@ there, where clangd looks for it. Its tasks, under **Arduino**:
 | Task | What runs |
 |---|---|
 | Build (the Run button's) | `arduino-cli compile --build-path build --fqbn FQBN .` |
-| Upload | an RP2040's or RP2350's (Earle Philhower's `rp2040` core, Arduino's `mbed_rp2040`): "Flash the board", picotool with `build/NAME.ino.elf`, built first (its core's firmware reset into BOOTSEL by a 1200 baud touch); any other: `arduino-cli upload --input-dir build --fqbn FQBN -p PORT .` |
+| Upload | an RP2040's or RP2350's (Earle Philhower's `rp2040` core, Arduino's `mbed_rp2040`): "Flash the board", picotool with `build/NAME.ino.elf`, built first (its core's firmware reset into BOOTSEL by a 1200 baud touch); any other: `arduino-cli upload --input-dir build --fqbn FQBN -p PORT .` (where `sketch.yaml` names no port, the one of the board [chosen](#the-board-probe-and-port)) |
 | Monitor | the board's serial port in a serial tab, at `sketch.yaml`'s baud rate, else 115200 |
 | Compile database | `arduino-cli compile --only-compilation-database --build-path build ...` |
 | Install the core | `arduino-cli core update-index` and `core install VENDOR:ARCH`, with the core's package index where it is not Arduino's own (Espressif's for `esp32`, Earle Philhower's for `rp2040`, STMicroelectronics' for `STMicroelectronics`) |
@@ -141,10 +162,17 @@ there, where clangd looks for it. Its tasks, under **Arduino**:
 
 The board's chip, for debugging and the serial port's choice, is its
 FQBN's (`esp32:esp32:esp32s3` an ESP32-S3; `rp2040:rp2040:rpipico2` an
-RP2350), its ELF `build/NAME.ino.elf`. arduino-cli is the PATH's, else
+RP2350), its ELF `build/NAME.ino.elf`. An ESP32's sketch is flashed and
+debugged as an ESP-IDF project is once its board is chosen: "Flash the
+board" writes the files its core's build lists in `build/flash_args`, F5
+finds the gdb and the OpenOCD that came with the core ([Espressif's
+tools](#espressifs-tools)), and the partition table is
+`build/partitions.csv`, the one its core chose. arduino-cli is the PATH's, else
 `~/bin`'s or `~/.local/bin`'s (where its install script leaves it, and a
 login shell finds it but blit may not); where there is none, its heading
-says so.
+says so, and a task run has an **Install** button (pacman, Homebrew,
+MacPorts, apt or apk: about 10 MB). The board's core is then fetched by
+"Install the core".
 
 ### MicroPython
 
@@ -593,8 +621,9 @@ from it from then on.
 What is written is the board's `elf` (else the configuration's
 `program`); for an ESP-IDF project (esptool, or OpenOCD for an ESP32),
 the files and addresses its build wrote in `flasher_args.json` beside the
-ELF (else in `build/`), with its flash options and chip; a `.bin` goes to
-the flash object's `address`. An FPGA's is the board's `bitstream`, else
+ELF (else in `build/`), with its flash options and chip; for an Arduino
+sketch's ESP32, those in the `flash_args` its core writes there; a `.bin`
+goes to the flash object's `address`. An FPGA's is the board's `bitstream`, else
 the newest `.bit` under the folder (else the newest `.bin`). A tool that
 writes another kind of file than the ELF takes the one beside it of the
 same name, as the Pico SDK writes them (`build/blinky.uf2` and
@@ -828,6 +857,26 @@ and the summary is `Flashed in 54 s, verified` (the time
   "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "mx25l3273f-spi-x1_x2_x4"}
 }
 ```
+
+### Espressif's tools
+
+esptool, espefuse, OpenOCD and the gdb for an ESP32 are looked for on the
+PATH, then where ESP-IDF (`~/.espressif`, or `IDF_TOOLS_PATH`), Arduino's
+ESP32 core and PlatformIO install their own, the newest of each: blit
+needs no ESP-IDF shell to start from. An OpenOCD on the PATH that is not
+Espressif's (Homebrew's) knows no ESP32-S3, so Espressif's is used where
+there is one.
+
+A run configuration's board that names only its probe or its port takes
+its chip and its ELF from the project's own Flash or Upload task.
+
+Espressif's gdb is built for some versions of Python (3.8 to 3.14 in its
+17.1), and blit debugs through its Python. Where `python3` is another
+one, blit looks for one it can use: ESP-IDF's own, Homebrew's, uv's,
+pyenv's or python.org's. With none, the debug session says which versions
+it takes. (The gdb that Arduino's core has for a Mac is built for Intel
+processors, and on Apple silicon needs an Intel Python; ESP-IDF's is
+built for both.)
 
 ## The microcontroller boards blit knows
 
@@ -1331,7 +1380,9 @@ access and description, its value now and after a reset, and its fields (in hex,
 writes them).
 
 Without `board.svd`, the SVD of the chip's pack is used when *Find the
-pack for this chip…* has fetched it before. On a Cortex-M (as the SVD's
+pack for this chip…* has fetched it before; an ESP32's, for which there is
+no such pack, is the one Arduino's ESP32 core (or PlatformIO's copy)
+installs. On a Cortex-M (as the SVD's
 `<cpu>` says, else as its registers say at a stop) the core's own
 peripherals are added after the chip's, at the architecture's addresses,
 so a board with no SVD at all still has them: **NVIC**, each interrupt's
@@ -1387,7 +1438,10 @@ expressions (or registers are shown in the source, or the program has an
 RTOS the [Kernel tab](#while-the-board-runs) reads) opens that connection;
 one started with none reads from the next session on. probe-rs's gdb server holds the probe alone, so for an
 ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
-`board`; J-Link and pyOCD are not had yet. Values are read only while the
+`board`; J-Link and pyOCD are not had yet. An ESP32's, an ESP32-S2's and an
+ESP32-S3's memory can be read only while the program is stopped (their
+cores are Xtensa's, which read it for the debugger themselves): the tab
+says so while it runs, and has the values as of the last stop. Values are read only while the
 tab is in front, and the tab is drawn again only when one changes; those
 that changed in the last read are in the accent colour. Expressions are
 kept in the folder's session.
@@ -1408,7 +1462,8 @@ it, or the selection) adds it to the live watch and draws it in the
 source: while the board runs, each line in view that names it ends with
 its value, the least and most it has been since the session began, and a
 sparkline of its last 24 reads, taken at the live watch's rate. At a
-stop the inline values take their place. Probes are read whatever tab is
+stop the inline values take their place. (On an ESP32, ESP32-S2 or ESP32-S3
+the value is the last stop's, and says so.) Probes are read whatever tab is
 in front. A local can't be probed, since its address is only its frame's
 or it lives in a register: blit asks gdb where the name lives and says
 so on its lines instead of showing a stale value. **Probe this** on a
@@ -1431,8 +1486,9 @@ After its value come the fields the line names, or, where it names none,
 those that changed and those that are not zero, up to four (`+3`: how many
 more). While the board runs they are read live, as often as the live watch
 is and through the same connection (OpenOCD's Tcl port or QEMU); with
-another debug server they are read at each stop, and say `(at the last
-stop)` while it runs. What changed is in the accent colour: at a stop,
+another debug server, and on an ESP32, ESP32-S2 or ESP32-S3 (whose memory
+can be read only while the program is stopped), they are read at each stop,
+and say `(at the last stop)` while it runs. What changed is in the accent colour: at a stop,
 since the stop before; while it runs, since the last stop. Only the
 registers named in view are read, each whole, in one access of its own
 size, and never one that reading changes or one that is write only: those
@@ -1929,6 +1985,7 @@ It is put together from the first of these the project has:
 |---|---|
 | `flash.parts` in the board of `run.json` | [below](#parts-said-in-runjson) |
 | An ESP-IDF build | `flasher_args.json`, the partition table as built, `sdkconfig`; the lines are the CSV's |
+| An Arduino sketch's build for an ESP32 | `build/flash_args` and `build/partitions.csv` |
 | A Zephyr build | the partitions in `zephyr.dts` (`fixed-partitions` and `zephyr,mapped-partition`), or nRF Connect's `partitions.yml`; MCUboot and the signed program |
 | Commands that write a flash, in a Makefile, a shell script, a Tcl script or a task | `iceprog`, `ecpprog`, `openFPGALoader -f`, `esptool`, `st-flash`, `dfu-util` and Vivado's `write_cfgmem`, each with its offset; variables are worked out, nothing is run |
 | The board alone | its bitstream, or its program where it is linked |
@@ -1957,7 +2014,8 @@ warning. The numbers come from the program's linker map, from
 `-Wl,--print-memory-usage`, or from the linker's own error, by GNU ld or
 LLVM's lld (whose map does not list the regions, so the linker script is
 read for them). A `.heap` or `.stack` section is not counted: many scripts
-give those all that is left.
+give those all that is left. Nor is room that is kept, which has a region
+of just its size (an ESP32-S3's `.rtc_reserved`).
 
 `blit.opt.build.region_warn = 90` is how full, in percent, is nearly full,
 for a region and for a partition. `0` warns only of what does not fit.
@@ -2002,8 +2060,8 @@ unless a part says otherwise.
 - When two files go to one place, the page has the board's own, else the
   newer one, and says so.
 - A bitstream that is compressed or encrypted has its real size only once it is built.
-- Not tried with files from a real ESP-IDF, Zephyr or nRF Connect build: those were written in the layout their
-  documentation and sources give. The Lattice bitstreams and the linkers'
+- Tried with a real ESP-IDF 6.1 build and its ESP32-S3, not with a real Zephyr or nRF Connect build: those files
+  were written in the layout their documentation and sources give. The Lattice bitstreams and the linkers'
   output and maps are the real tools'.
 
 ## Board actions
@@ -2017,7 +2075,7 @@ session, using the tool the board's run configuration flashes with:
 | OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
 | J-Link | erase; reset; halt; resume |
 | pyOCD | erase; reset |
-| esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`) |
+| esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`, then a reset: espefuse leaves the chip in its boot ROM, its program not running) |
 | STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
 | picotool (RP2040, RP2350) | erase the flash (`erase -a`); reset (`reboot`); reset into BOOTSEL (`reboot -u`) |
 | dfu-util, a DfuSe boot ROM (ST's, or a board with `flash.address`) | erase (`-s :mass-erase:force`); leave the boot ROM and run the program (`-s ADDRESS:leave`) |
@@ -2073,7 +2131,8 @@ reset** (`mode=UR -rst`).
 project's partition table on a page: the CSV in front, else the one
 sdkconfig names (`CONFIG_PARTITION_TABLE_CUSTOM_FILENAME`) or ESP-IDF's
 built-in table it picks (single app, large single app, two OTA), else
-`partitions.csv`. Offsets left out are worked out as ESP-IDF's
+`partitions.csv`, else the one an Arduino sketch was built with
+(`build/partitions.csv`). Offsets left out are worked out as ESP-IDF's
 `gen_esp32part.py` does (after the table at `CONFIG_PARTITION_TABLE_OFFSET`,
 apps on 64 KB boundaries, data on 4 KB), sizes may have K and M, and each
 row has its offset, end and size; partitions that overlap, an app not on a
@@ -2310,7 +2369,9 @@ picked) for the board's flash:
   (its component in `idf_component.yml`, `managed_components` or
   `components`). The image is built with `mklittlefs`, ESP-IDF's
   `spiffsgen.py` (else `mkspiffs`), or ESP-IDF's `wl_fatfsgen.py` (FAT in
-  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it).
+  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it, with the
+  long names and the sector size sdkconfig sets): those of the ESP-IDF that
+  builds the project.
 - For an RP2040 or RP2350 (or any other board) type its kind, size and
   flash address (`littlefs 1M 0x10100000`, for arduino-pico's or
   littlefs-lib's region). FAT without ESP-IDF is made with mtools.
@@ -2323,12 +2384,14 @@ flashed. In a folder on another machine, it is built and flashed there.
 
 **Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
 FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
-with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
-files with their sizes; each opens with a click. **Read the filesystem from
-the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
-with esptool first. An image on another machine is fetched, and unpacked
-here. A FAT partition the board has written to may be
-shifted by wear levelling, and then can't be read as it is.
+into a folder of blit's, and lists its files with their sizes; each opens
+with a click. blit reads all three itself: none of the tools that make them
+is needed. **Read the filesystem from the board (ESP-IDF)** (`\ h H r`)
+reads the partition off the board with esptool first. An image on another
+machine is fetched, and unpacked here. ESP-IDF's wear levelling moves the
+sectors of a FAT partition the board writes to; that is undone first. (An
+image of one that is not whole, its last sectors missing, can't be put in
+order.) A file that is damaged is listed with why, and the others are read.
 
 ## Flash wear
 
@@ -2933,6 +2996,12 @@ file the clock is the one it says.
 | I2C | STM32 with `TIMINGR` or with `CCR`, ATmega, RP2040 and RP2350 (Synopsys DW_apb_i2c), ESP32 |
 | CAN | STM32 bxCAN, Bosch M_CAN with CAN FD (STM32 G0, G4, H5, H7, L5 and U5, ATSAM), ESP32 TWAI, MCP2515, NXP FlexCAN |
 
+The ESP32's family differs: the S3 and the C, H and P chips have a smaller
+UART and SPI divider, and their I2C, like the S2's, keeps SCL high for the
+sum of two registers. Each has its own entry, and the board's is the one marked. (The
+ESP32-S3's I2C was measured on a board; the others' are from ESP-IDF's
+driver.)
+
 A row marked `!` breaks a rule of the bus, which is said below it: a UART
 more than 2 % off, I2C's SCL low or high for less than its specification
 asks, a CAN bit of under 8 quanta. For CAN each row also has its sample point
@@ -3282,7 +3351,9 @@ registers too), against the stack the linker gave: `_Min_Stack_Size`
 (CMSIS's), read from the board's ELF. Interrupt priorities are set as the
 program runs, so nesting is given as its bound: what every handler on
 top of the others would need, and "enough unless interrupts nest" when
-only that does not fit.
+only that does not fit. An ESP-IDF program's `app_main` runs in a task,
+whose stack is `CONFIG_ESP_MAIN_TASK_STACK_SIZE` (sdkconfig) and takes no
+interrupts: it is measured against that alone.
 
 Enter goes to the function in its source, and Tab opens or shuts its
 calls. `/` filters by name and also lists matching functions that are
@@ -3428,8 +3499,8 @@ as the program runs, the core never halted, and the tab's first line
 says so: `FreeRTOS live, through OpenOCD's Tcl port · tick 48210 · 6
 tasks · 3 queues · CPU 37% busy`. It needs what the live watch needs:
 OpenOCD 0.12 or newer, or QEMU ([the live watch](#live-watch)). Where the
-board can't be read as it runs, the tab says why, and is read at each
-stop as before. The kernel's layouts are asked of gdb at the session's
+board can't be read as it runs (an ESP32's, -S2's and -S3's cannot), the
+tab says why, and is read at each stop as before. The kernel's layouts are asked of gdb at the session's
 first stop, so a session that attached to a running board shows its tasks
 once it has been paused once.
 
@@ -3580,8 +3651,9 @@ Enter on one shows both images' bytes there.
 **Read the flash back and compare** reads what the board holds where its
 firmware goes, and compares the two there: through the board's session while it
 is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
-running on), with the probe and target its flash settings name. It
-answers "is what is on the chip what I built".
+running on), with the probe and target its flash settings name. An ESP32's
+program is read with esptool, from where its build flashes it, and compared
+with the `.bin` written there. It answers "is what is on the chip what I built".
 
 ## Kconfig (ESP-IDF)
 
@@ -4109,7 +4181,10 @@ a dump first needs it, and keeps it until it changes; a unit's line
 table and functions are read the first time an address in it is asked
 about. In a project on another machine the ELF is read through
 the connection. An address the ELF has no code at (the ROM's) is left
-out; with no ELF at all, one line under the first dump says why. A
+out; with no ELF at all, one line under the first dump says why. Where
+the board says which ELF it runs (ESP-IDF's `ELF file SHA256: 2bd7d9c6b`
+after a crash) and that is not the one here, a line under it says that
+the places may be wrong: the project was built again and not flashed. A
 frame's file is the project's own when it is under the project and not
 in `build`, `managed_components`, `.pio` or `_deps`; with none of its
 own, the problem is at the innermost frame with a place. The same crash

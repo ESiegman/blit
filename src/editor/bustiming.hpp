@@ -63,6 +63,9 @@ struct TimingUnit {
 // JSON's "units"; what is wrong with it in errors, a line each.
 std::vector<TimingUnit> timing_units_read(std::string_view json, std::vector<std::string>* errors);
 const std::vector<TimingUnit>& timing_units();  // those built in
+// Whether a unit is this chip's ("STM32F411CEUx", "ESP32-S3"): no other of
+// its bus names the chip more closely (an ESP32-S3's I2C is not the ESP32's).
+bool timing_of_chip(const TimingUnit& unit, std::string_view chip, const std::vector<TimingUnit>& all);
 
 // What is asked: "8MHz 100k", "80M 500k 2M" (CAN FD's data rate),
 // "sample=80" (CAN's sample point in percent), "rise=250 fall=30" (I2C's

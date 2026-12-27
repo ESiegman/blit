@@ -97,6 +97,9 @@ static void test_other_uarts() {
     check("the PL011's", reg(pl, "UARTIBRD") + " " + reg(pl, "UARTFBRD"), "67 52");
     const TimingWay esp = first(solved("ESP32", TimedBus::kUart, "80M 115200"), "ESP32");  // (694 and 7)
     check("the ESP32's", reg(esp, "UART_CLKDIV") + " " + reg(esp, "UART_CLKDIV_FRAG"), "694 7");
+    // (An ESP32-S3's CLKDIV has 12 bits: 9600 baud needs its other divider.)
+    const TimingWay s3 = first(solved("ESP32-S3", TimedBus::kUart, "80M 9600"), "ESP32-S3");
+    yes("an ESP32-S3's in 12 bits", std::atoi(reg(s3, "UART_CLKDIV").c_str()) < 4096 && std::atoi(reg(s3, "UART_SCLK_DIV_NUM").c_str()) >= 2 && std::fabs(s3.rate - 9600) < 1);
 }
 
 static void test_spi() {
@@ -112,6 +115,21 @@ static void test_spi() {
     const TimingWay esp = first(solved("ESP32", TimedBus::kSpi, "80M 80M"), "ESP32");
     check("the clock itself", reg(esp, "SPI_CLK_EQU_SYSCLK"), "1");
     has("slower than it can", pct(first(solved("ATmega", TimedBus::kSpi, "16M 1k"), "slow").error), "12400.0");
+}
+
+// Which units are a board's chip's: the closest name of each bus.
+static void test_chips() {
+    const auto of = [](const char* chip) {
+        std::string out;
+        for (const TimingUnit& u : timing_units())
+            if (timing_of_chip(u, chip, timing_units())) out += (out.empty() ? "" : "; ") + u.name;
+        return out;
+    };
+    check("an ESP32-S3, as a probe names it", of("ESP32-S3"), "ESP32-S3, C, H and P UART; ESP32-S3, C, H and P SPI; ESP32-S3, C, H and P I2C; ESP32-S2, S3, C3, C6, H2, P4 TWAI");
+    check("an ESP32-S2", of("esp32s2"), "ESP32 UART; ESP32 SPI; ESP32-S2 I2C; ESP32-S2, S3, C3, C6, H2, P4 TWAI");
+    check("an ESP32", of("esp32"), "ESP32 UART; ESP32 SPI; ESP32 I2C; ESP32 TWAI");
+    check("an STM32F4", of("STM32F411CEUx"), "STM32 USART (F0 to H7, G and L); STM32 SPI; STM32 I2C with CCR (F1, F2, F4, L1); STM32 bxCAN (F0 to F7, L4)");
+    check("none said", of(""), "");
 }
 
 static void test_i2c() {
@@ -138,6 +156,16 @@ static void test_i2c() {
         if (reg(x, "TWBR") == "12" && !x.wrong.empty()) twelve = x.wrong[0];
     check("the nearest one is there too, and what is wrong with it", twelve, "SCL is low for 1250 ns, and fast mode asks for 1300");
     check("100 kHz", timing_hz(first(a, "TIMINGR").rate), "99.9967 kHz");
+    // An ESP32-S3's: two high periods that add up, as its SCL was measured on a
+    // board (the RMT at 80 MHz: 63, 20 and 16 give 64 and 36 clocks of 25 ns, its
+    // glitch filter on or off; the ESP32's own way, 63 and 29, gave 64 and 33).
+    const TimingWay s3 = first(solved("ESP32-S3", TimedBus::kI2c, "40M 400k"), "ESP32-S3");
+    check("an ESP32-S3's", reg(s3, "I2C_SCLK_DIV_NUM") + " " + reg(s3, "I2C_SCL_LOW_PERIOD") + " " + reg(s3, "I2C_SCL_HIGH_PERIOD") + " " + reg(s3, "I2C_SCL_WAIT_HIGH_PERIOD"), "0 63 20 16");
+    // (Measured too: 9 and 11 give 20 clocks; 373 and 127 give 500.)
+    const TimingWay fast = first(solved("ESP32-S3", TimedBus::kI2c, "40M 1M low=20 high=20"), "ESP32-S3 at 1 MHz");
+    check("a short one", reg(fast, "I2C_SCL_HIGH_PERIOD") + " " + reg(fast, "I2C_SCL_WAIT_HIGH_PERIOD"), "9 11");
+    const TimingWay slow = first(solved("ESP32-S3", TimedBus::kI2c, "40M 40k pre=1 low=500 high=500"), "ESP32-S3 at 40 kHz");
+    check("a long one", reg(slow, "I2C_SCL_HIGH_PERIOD") + " " + reg(slow, "I2C_SCL_WAIT_HIGH_PERIOD"), "373 127");
     has("a rate it is not made for", solved("ATmega", TimedBus::kI2c, "16M 1M").why, "is no rate it is made for");
 }
 
@@ -221,6 +249,7 @@ int main() {
     test_other_uarts();
     test_spi();
     test_i2c();
+    test_chips();
     test_can();
     test_ask();
     test_own_unit();

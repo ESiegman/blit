@@ -16,13 +16,18 @@ namespace blit {
 
 struct Board;
 
-// The shell's start: the board's own tool folders on the PATH, and pick(),
-// the first of some programs there is.
+// The shell's start: the board's own tool folders on the PATH (an ESP32's:
+// where Espressif's tools are installed too), and pick(), the first of some
+// programs there is.
 std::string board_prelude(const Board& b);
 // The first of `programs` that is installed, run ("$S"); none: `first` is
 // said to be missing, and the exit status is 127.
 // `tidy`: what is run before giving up when none is there ("rm -f \"$f\"; ").
 std::string board_run_of(const std::string& programs, const std::string& first, const std::string& tidy = {});
+// espefuse on an ESP32, with `words` ("summary") and `options` before them, after board_prelude; then
+// the board reset by esptool: espefuse leaves the chip in its boot ROM, and
+// its program does not run on until something resets it.
+std::string esp_efuse_command(const Board& b, const std::string& words, const std::string& options = {});
 // A command as it is shown before it runs: board_run_of's search for the
 // program written as the program's name ("probe-rs erase ...").
 std::string board_shown(const std::string& c);

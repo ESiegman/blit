@@ -52,6 +52,7 @@ public:
     // The folder's build tasks and run configurations, as the Run button
     // lists them.
     virtual std::vector<BuildTask> build_tasks() = 0;
+    virtual const std::string& lacks(const BuildTask& t) = 0;  // what it needs is not there: its words, blit's offer to install it with them
     // The run configuration F5 debugs as a board (through its preset; null:
     // none).
     virtual const BuildTask* debug_board_config() = 0;

@@ -7,6 +7,7 @@
 #include <random>
 
 #include "elf.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "json.hpp"
 #include "mcuboards.hpp"
@@ -225,7 +226,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // The gdb: the board's, else the one for the ELF's machine (read from
     // its header there, by od: an ELF not built yet says nothing, and the
     // chip decides), at 14 or later (which speaks DAP: gdb -i dap).
-    std::string sh = amd_function() + std::string(kHelpers);
+    const bool espressif = p == "esp" || esp_chip(b.chip) || b.probe_kind.starts_with("esp-");
+    std::string sh = amd_function() + std::string(kHelpers) + (espressif ? esp_tools_sh() : std::string());
     const int guess = xtensa_esp(key) ? 94 : esp_chip(b.chip) || key.starts_with("ch32") || key.starts_with("gd32vf") ? 243 : avr_chip(b.chip) ? 83 : msp430_chip(b.chip) ? 105 : 40;
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";
@@ -236,7 +238,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             if (g.find_first_of(" '\"") == std::string::npos) own += g + " ";
         sh += by_machine_sh(sh_word(elf), [&](const ElfMachine* m) { return "G='" + own + gdbs_for(m ? m->number : guess, key) + "'"; });
     }
-    sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; "
+    sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; " + (espressif ? esp_gdb_python_sh() : std::string()) +
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
           "if [ \"${v:-0}\" -lt 14 ] 2>/dev/null; then echo \"$g $v is too old to be a debugger blit can use: 14 or newer speaks its protocol\" >&2; exit 127; fi; "
           "echo \"blit-debugger: gdb ($g)\" >&2; ";
@@ -308,6 +310,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
                  words({"-c", "[target current] configure -event gdb-detach { resume }"});
+        // (gdb's end of the pipe is a socket pair, which holds 8 KB on a Mac,
+        // and OpenOCD drops gdb when an answer does not fit in one go
+        // ("Error writing to GDB socket", v0.12's gdb_server.c): a read of
+        // 4 KB is 8 KB of hex. No answer longer than 4 KB is asked for.)
+        d.after.emplace_back("set remote memory-read-packet-size 4096");
         // (ESP-IDF's own gdbinit for its chips: two hardware watchpoints,
         // the register cache flushed after a reset; esp-idf v6.1
         // docs/en/api-guides/jtag-debugging/using-debugger.rst.)

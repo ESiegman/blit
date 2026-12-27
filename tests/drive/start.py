@@ -443,3 +443,13 @@ def test_a_machine_not_reached(t):
     t.check("said under its Location", (got.startswith("under Location: ssh://lab/x is not reached"), "No route to host" in got), (True, True))
     got = lines(t, go + "project:name=app;projectcreate;projectwait;projectdump", env=env)[-1]
     t.check("Create says why not", "error: Cannot make ssh://lab/x/app: " in got, True)
+
+
+def test_function_keys(t):
+    # A command's function key is blit's on the start screen, which a folder
+    # just opened shows, and on its New project page (F5 did nothing there,
+    # without a word: an ESP32's project opened with no file).
+    setup(t)
+    t.write("fkey.lua", INIT + "blit.keys['Restart debugging'] = '<F9>'\n")  # (one that says so when it has nothing to do)
+    for page, script in (("the start screen", ""), ("New project", "newproject;")):
+        t.check("a function key's command on " + page, run(t, script + "key:F9", init="fkey"), "blit: Not debugging")

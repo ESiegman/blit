@@ -148,12 +148,13 @@ void find_declared(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
 
 void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout>* out) {
     const std::string dir = ask.elf.empty() ? ask.root + "/build" : parent_of(path_in(ask.root, ask.elf));
-    std::string text, why, sdk;
+    std::string args, why, sdk;
     FlashImage img;
-    if (!fs_read(dir + "/flasher_args.json", &text) || !esp_flasher_args(text, dir, &img, &why)) return;
+    if (!esp_build_image(dir, dir, &img, &args, &why)) return;
+    const bool idf = args == "flasher_args.json";
     (void)fs_read(ask.root + "/sdkconfig", &sdk, 1 << 20);
     FlashLayout l;
-    l.name = "flash", l.source = "ESP-IDF's build", l.size = esp_flash_size(sdk);
+    l.name = "flash", l.source = idf ? "ESP-IDF's build" : "Arduino's build", l.size = esp_flash_size(sdk);
     for (size_t k = 0; k + 1 < img.options.size(); ++k)
         if (img.options[k] == "--flash-size" || img.options[k] == "--flash_size")
             if (u64 v = 0; flash_number(img.options[k + 1], &v)) l.size = v;
@@ -170,6 +171,7 @@ void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout
     }
     std::string csv = sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM") == "y" ? sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME") : std::string();
     if (!csv.empty()) csv = path_in(ask.root, csv);
+    else if (!idf && there(dir + "/partitions.csv")) csv = dir + "/partitions.csv";  // (the one Arduino's core chose)
     std::vector<std::string> errors;
     if (std::string t; !csv.empty() && fs_read(csv, &t)) rows = esp_parts_csv(t, 0, &errors, static_cast<u32>(table ? table : 0x8000));
     if (parts.empty()) parts = rows, table = 0x8000;
@@ -206,7 +208,7 @@ void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout
         if (!flash_number(part.address, &at)) continue;
         const std::string leaf(path_base(part.path));
         FlashPiece p;
-        p.path = part.path, p.file = dir + "/flasher_args.json";
+        p.path = part.path, p.file = dir + "/" + args;
         p.name = part.path == table_file ? "table" : at == boot && boot < table ? "bootloader" : leaf;
         // (The project's own program: by its name, else what is in an app partition.)
         p.program = program.empty() ? std::ranges::any_of(l.slots, [&](const FlashSlot& s) { return s.program && at >= s.at && at - s.at < s.size; }) : leaf == program;

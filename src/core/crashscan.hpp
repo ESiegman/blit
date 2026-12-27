@@ -124,6 +124,9 @@ private:
     bool zephyr(std::string_view text, std::vector<std::string>* add);
     // A line of a core dump, kept (true: it was one).
     bool core(std::string_view text);
+    // ESP-IDF's "ELF file SHA256: 2bd7d9c6b" after a dump whose addresses
+    // were decoded: the board runs that ELF, which this may not be.
+    void other_build(std::string_view text, std::vector<std::string>* add);
     void begin(u8 kind, std::string reason);
     void end();
     bool own(const std::string& path) const;
@@ -146,6 +149,9 @@ private:
     u8 dump_ = kNone;
     std::string reason_;
     std::vector<SourceFrame> frames_;
+    bool placed_ = false;     // (addresses of ESP-IDF's decoded since the last of its "ELF file SHA256:")
+    std::shared_ptr<const Elf> sha_of_;  // (the ELF whose SHA-256 is kept, and that)
+    std::string sha_;
     bool backtrace_ = false;  // (its backtrace has come: a blank line after it ends it)
     u32 dump_lines_ = 0;
     u32 dumps_ = 0;

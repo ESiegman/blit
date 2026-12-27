@@ -2,11 +2,15 @@
 // E12): what the board's flash holds where its image goes, read through the
 // board's session while it is stopped, else through OpenOCD (dump_image),
 // and set against the image in the binary inspector's Compare tab
-// (bininspect.hpp).
+// (bininspect.hpp). An ESP32's program is read with esptool: its flash is
+// in the chip's address space only as its cache maps it, and half the
+// program's own addresses are RAM, which it changes as it runs.
 #include "appfwimage.hpp"
 
 #include <unistd.h>
 
+#include <cstdlib>
+#include <filesystem>
 #include <functional>
 
 #include "amount.hpp"
@@ -14,6 +18,7 @@
 #include "bininspect.hpp"
 #include "build.hpp"
 #include "elf.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
@@ -21,6 +26,7 @@
 #include "mainqueue.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -40,11 +46,41 @@ bool read_image(const std::string& path, std::shared_ptr<FwImage>* out, std::str
     return true;
 }
 
+// What a tool said of why it failed: its last "Error: ..." line (after
+// which OpenOCD's Tcl says where in its own scripts it was), else its last.
+std::string tool_error(std::string_view said) {
+    std::string last, error;
+    for (size_t at = 0; at < said.size();) {
+        const size_t nl = std::min(said.find_first_of("\r\n", at), said.size());
+        if (const std::string_view line = str_trim(said.substr(at, nl - at), " \t"); !line.empty()) {
+            last = line;
+            if (line.starts_with("Error: ")) error = line.substr(7);
+        }
+        at = nl + 1;
+    }
+    return error.empty() ? last : error;
+}
+
+// The program among the files an ESP32's build flashes (its bootloader is
+// an image too, and first), and where in the flash it goes.
+bool esp_app(const std::string& elf, FlashImage* img, std::string* app, u64* at) {
+    std::string name, why;
+    const std::string dir = parent_of(elf);
+    if (!esp_build_image(dir, dir, img, &name, &why)) return false;
+    *at = 0;
+    for (const FlashImage::Part& p : img->parts) {
+        std::string head;
+        const u64 to = std::strtoull(p.address.c_str(), nullptr, 0);
+        if (to > *at && to >= 0x9000 && fs_read(p.path, &head, 64) && fw_kind(p.path, head) == "esp") *app = p.path, *at = to;
+    }
+    return *at != 0;
+}
+
 }  // namespace
 
 FwImageFeature::FwImageFeature(BinaryFeature& binary, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
-                               DeviceAccess& devices)
-    : binary_(binary), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), devices_(devices) {}
+                               DeviceAccess& devices, TermAccess& terms)
+    : binary_(binary), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), devices_(devices), terms_(terms) {}
 FwImageFeature::~FwImageFeature() = default;
 
 // The board's firmware.
@@ -59,11 +95,14 @@ std::string FwImageFeature::board_image() {
 // stopped (readMemory), else through OpenOCD (dump_image, the board
 // running on); the two compared in a tab.
 void FwImageFeature::readback() {
-    const std::string path = board_image();
+    std::string path = board_image();
     if (path.empty()) return status_.notify("No run configuration has a board", 1);
     if (is_remote(path)) return status_.notify("Reading back another machine's board is not had yet", 1);
     std::string why;
     std::shared_ptr<FwImage> img;
+    FlashImage esp;
+    u64 esp_at = 0;
+    const bool with_esptool = esp_app(path, &esp, &path, &esp_at);
     if (!read_image(path, &img, &why)) return status_.notify(why, 1);
     std::shared_ptr<const FwImage> want = img;
     // (Called on any thread; the image in its inspector, set against what was read.)
@@ -78,7 +117,7 @@ void FwImageFeature::readback() {
             });
         });
     };
-    if (debug_.board_stopped()) {
+    if (!with_esptool && debug_.board_stopped()) {
         status_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
         ++busy_;
         auto got = std::make_shared<FwImage>();
@@ -101,12 +140,35 @@ void FwImageFeature::readback() {
     const BuildTask* c = build_.board_config();
     Board b = c->board;
     probe_locate(&b, workspace_.build_root());
-    const std::vector<std::string> board = openocd_words(b);
-    if (board.empty())
+    const std::vector<std::string> board = with_esptool ? std::vector<std::string>() : openocd_words(b);
+    if (board.empty() && !with_esptool)
         return status_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
+    if (with_esptool) {
+        std::error_code e_size;
+        const u64 size = std::filesystem::file_size(path, e_size);
+        if (e_size) return status_.notify(path + ": " + e_size.message(), 1);
+        const std::string port = esp_port_here(esp.chip, b.port), file = dir + "/" + std::to_string(::getpid()) + "-app.bin";
+        if (!port.empty()) b.port = port;
+        // (All it says to one place: v5 writes its errors to stderr, v4 to stdout.)
+        spec.argv = {"sh", "-c", esptool_sh(esp.chip, port) + " read_flash " + hex_u64(esp_at) + " " + std::to_string(size) + " " + sh_word(file) + " >&2"};
+        spec.sink = [compare, file, size, esp_at](JobEvent&& e) {
+            if (e.kind != JobEvent::kExit) return;
+            auto got = std::make_shared<FwImage>();
+            std::string bytes, no;
+            const bool whole = e.code == 0 && fs_read(file, &bytes, size) && bytes.size() == size;
+            ::remove(file.c_str());
+            if (!whole) {
+                const std::string said = tool_error(e.err);
+                return compare(nullptr, e.code == 127 ? std::string("esptool is not installed (it reads an ESP32's flash back)") : "esptool could not read the flash back" + (said.empty() ? std::string() : ": " + said));
+            }
+            if (!fw_read(std::move(bytes), "esp", got.get(), &no)) return compare(nullptr, "The flash has no program at " + hex_u64(esp_at) + ": " + no);
+            compare(std::move(got), {});
+        };
+        return readback_run(b, std::move(spec), size_text(size), "esptool");
+    }
     spec.argv = {"openocd", "-c", "gdb_port disabled", "-c", "tcl_port disabled", "-c", "telnet_port disabled"};
     spec.argv.insert(spec.argv.end(), board.begin(), board.end());
     spec.argv.insert(spec.argv.end(), {"-c", "init"});
@@ -117,7 +179,6 @@ void FwImageFeature::readback() {
         spec.argv.insert(spec.argv.end(), {"-c", "dump_image " + files.back() + " " + bin_hex(r.addr) + " " + std::to_string(r.bytes.size())});
     }
     spec.argv.insert(spec.argv.end(), {"-c", "shutdown"});
-    if (!jobs_) jobs_ = std::make_unique<Jobs>();
     spec.sink = [want, files, compare](JobEvent&& e) {
         if (e.kind != JobEvent::kExit) return;
         auto got = std::make_shared<FwImage>();
@@ -131,18 +192,22 @@ void FwImageFeature::readback() {
             ::remove(files[i].c_str());
         }
         if (e.code != 0 || !whole) {
-            std::string said = e.err;
-            while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
-            if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
+            const std::string said = tool_error(e.err);
             return compare(nullptr, e.code == -1 ? std::string("OpenOCD is not installed (it reads the flash back)") : "OpenOCD could not read the flash back" + (said.empty() ? std::string() : ": " + said));
         }
         compare(std::move(got), {});
     };
-    // (Whoever has the probe, a session that runs, lets go of it meanwhile.)
+    readback_run(b, std::move(spec), size_text(want->total()), "OpenOCD");
+}
+
+// The tool run, whoever has the board (a session that runs) letting go of
+// it meanwhile.
+void FwImageFeature::readback_run(const Board& b, JobSpec spec, const std::string& size, const std::string& tool) {
+    if (!jobs_) jobs_ = std::make_unique<Jobs>();
     DeviceDesk& desk = devices_.devices();
-    desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, want, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
+    desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, size, tool, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
         if (!loan) return status_.notify("The flash was not read back: " + no, 1);
-        status_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
+        status_.notify("Reading back " + size + " through " + tool + "\xE2\x80\xA6");
         ++busy_;
         spec.sink = [this, &desk, loan, done = std::move(spec.sink)](JobEvent&& e) {
             const bool over = e.kind == JobEvent::kExit;

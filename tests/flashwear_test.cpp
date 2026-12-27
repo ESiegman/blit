@@ -92,6 +92,11 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < 9; ++i)
         if (i != 1 && w.sectors[i].about == "the filesystem's sector " + wl.substr(i * 4096 + 8, 1)) ++right;
     check("which of the filesystem's sectors each one holds", std::to_string(right), "8");
+    std::string plain, order;
+    check("undone", wear_esp_plain(wl, &plain, &why) ? std::to_string(plain.size()) : why, "32768");
+    for (size_t i = 0; i < plain.size(); i += 4096) order += plain[i + 8];
+    check("the filesystem's sectors in their order", order, "01234567");
+    check("none there", wear_esp_plain(lfs, &plain, &why) ? "undone" : why, "no ESP-IDF wear levelling is in it");
     has("its count starts over", wear_markdown(w, "ffat", 0, 100000), "after about 128 erases of each sector");
     check("found in a longer file", flash_wear_read(wl + std::string(8192, '\xff'), &w, &why) ? std::to_string(w.sectors.size()) : why, "12");
     hurt = wl;

@@ -58,6 +58,11 @@ void frame_of(std::string_view s, StackFn* f) {
     f->bounded = !f->dynamic || s.find("bounded") != std::string_view::npos;
 }
 
+// A function by where it is, whatever folder its file is said to be in.
+std::string place_of(const StackFn& f) {
+    return f.file.substr(f.file.rfind('/') + 1) + ":" + std::to_string(f.line) + ":" + std::to_string(f.col) + ":" + f.name;  // (npos + 1: all of it)
+}
+
 }  // namespace
 
 u32 StackGraph::fn(const std::string& title) {
@@ -95,6 +100,7 @@ bool StackGraph::add_ci(std::string_view text, const std::string& dir) {
             f.name = std::string(parts[0]);
             if (std::string file; where(parts[1], &file, &f.line, &f.col)) f.file = file, f.dir = dir;
             frame_of(parts[2], &f);
+            by_place_.emplace(place_of(f), i);
         } else if (line.starts_with("edge:")) {
             const std::string from = field(line, "sourcename"), to = field(line, "targetname");
             if (from.empty() || to.empty()) continue;
@@ -138,6 +144,12 @@ void StackGraph::add_su(std::string_view text, const std::string& dir) {
         if (name_at == std::string_view::npos) continue;
         const std::string name(head.substr(name_at));
         // (Its node: a call graph's, by name, a static one's by "file:name"; else one of its own.)
+        // (GCC writes a .su's paths as -fdebug-prefix-map changes them, for a
+        // build that can be made again elsewhere, and the .ci's as they are:
+        // the function of that name at that place in a file of that name.)
+        StackFn at_place;
+        at_place.name = name, at_place.file = file, at_place.line = ln, at_place.col = col;
+        if (by_place_.contains(place_of(at_place))) continue;
         u32 i = ~0u;
         for (const std::string& t : {file + ":" + name, name})
             if (const auto it = by_title_.find(t); it != by_title_.end() && (fns_[it->second].file.empty() || fns_[it->second].file == file || !fns_[it->second].known)) {
@@ -255,6 +267,7 @@ StackBudget stack_budget(const StackGraph& g, u64 size, bool fpu) {
             b.main = f.name, b.main_depth = f.depth;
         }
     }
+    if (b.main == "app_main") b.isr.clear(), b.isr_depth = 0, b.handlers = 0, all = 0;
     b.nested = b.main_depth + all;
     return b;
 }
@@ -273,7 +286,8 @@ std::string stack_budget_words(const StackBudget& b) {
         if (need > b.size) s += ": too small by " + size_text(need - b.size, 2);
         else if (b.nested > b.size && b.handlers > 1) s += ": enough unless interrupts nest";
     } else {
-        s += ", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)";
+        s += b.main == "app_main" ? ", the main task's stack size not found (sdkconfig's CONFIG_ESP_MAIN_TASK_STACK_SIZE)"
+                                  : ", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)";
     }
     return s;
 }

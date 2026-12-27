@@ -1034,6 +1034,10 @@ if(BLIT_DEV)
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
   add_test(NAME fwlibs COMMAND blit_fwlibs_test)
+  # Installing ESP-IDF (tests/espidf_test.cpp).
+  add_executable(blit_espidf_test tests/espidf_test.cpp src/editor/espidf.cpp)
+  target_link_libraries(blit_espidf_test PRIVATE blit_core)
+  add_test(NAME espidf COMMAND blit_espidf_test)
   # An ESP32's partition table and NVS (tests/espparts_test.cpp).
   add_executable(blit_espparts_test tests/espparts_test.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_espparts_test PRIVATE blit_core)
@@ -1287,13 +1291,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_bustiming_test PRIVATE blit_core)
   add_test(NAME bustiming COMMAND blit_bustiming_test)
   # A flash's wear, from images LittleFS and ESP-IDF wrote (tests/flashwear_test.cpp).
-  add_executable(blit_flashwear_test tests/flashwear_test.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/fsimage.cpp)
+  add_executable(blit_flashwear_test tests/flashwear_test.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/fsimage.cpp src/editor/esptools.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_flashwear_test PRIVATE blit_core)
   add_test(NAME flashwear COMMAND blit_flashwear_test ${CMAKE_SOURCE_DIR}/tests/flashwear)
   # Filesystem images (tests/fsimage_test.cpp).
-  add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
+  add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp src/editor/esptools.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)
   add_test(NAME fsimage COMMAND blit_fsimage_test)
+  # The files in them, from images the filesystems' own tools and a board wrote (tests/fsfiles_test.cpp).
+  add_executable(blit_fsfiles_test tests/fsfiles_test.cpp src/editor/fsfiles.cpp src/editor/fsimage.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/esptools.cpp src/editor/espparts.cpp)
+  target_link_libraries(blit_fsfiles_test PRIVATE blit_archive blit_sign blit_core)
+  add_test(NAME fsfiles COMMAND blit_fsfiles_test ${CMAKE_SOURCE_DIR}/tests)
+  # Espressif's tools found where Arduino, PlatformIO and ESP-IDF install them (tests/esptools_test.cpp).
+  add_executable(blit_esptools_test tests/esptools_test.cpp src/editor/espsvd.cpp src/editor/esptools.cpp)
+  target_link_libraries(blit_esptools_test PRIVATE blit_core)
+  add_test(NAME esptools COMMAND blit_esptools_test)
   # ESP-IDF's heap tracing (tests/heaptrace_test.cpp).
   add_executable(blit_heaptrace_test tests/heaptrace_test.cpp src/editor/heaptrace.cpp)
   target_link_libraries(blit_heaptrace_test PRIVATE blit_core)
@@ -1817,7 +1829,7 @@ if(BLIT_DEV)
   add_test(NAME netview COMMAND blit_netview_test ${CMAKE_SOURCE_DIR}/tests/vendornet)
   # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
   # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
-  add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/probes.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/mcuboards.cpp src/editor/mcuboarddata.cpp)
+  add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/esptools.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/probes.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/mcuboards.cpp src/editor/mcuboarddata.cpp)
   target_link_libraries(blit_boardcmd_test PRIVATE blit_core)
   add_test(NAME boardcmd COMMAND blit_boardcmd_test)
   # A Zephyr project as its files say it, its runner and probe, west's flash

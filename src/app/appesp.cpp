@@ -12,8 +12,10 @@
 #include "appesp.hpp"
 #include "strutil.hpp"
 #include "flash.hpp"
+#include "flashparts.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
+#include "esptools.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 
@@ -26,6 +28,17 @@ namespace {
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 }  // namespace
+
+// The table Arduino's ESP32 core chose for a sketch, as its build leaves it
+// beside the ELF ("": none).
+std::string EspFeature::arduino_table(const std::string& root) {
+    if (root.empty()) return {};
+    std::vector<std::string> dirs = {root + "/build"};
+    if (const BuildTask* c = build_.board_config()) dirs.insert(dirs.begin(), parent_of(c->elf(root)));
+    for (const std::string& d : dirs)
+        if (fs_kind(d + "/flash_args") == 1 && fs_kind(d + "/partitions.csv") == 1) return d + "/partitions.csv";
+    return {};
+}
 
 // The project's partition table: its parts, where it came from, the flash's size.
 bool EspFeature::parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors) {
@@ -51,10 +64,17 @@ bool EspFeature::parts_find(std::vector<EspPart>* parts, std::string* from, u32*
         text = esp_parts_builtin("large"), *from = "ESP-IDF's large single-app table (sdkconfig)";
     } else if (!root.empty() && fs_read(root + "/partitions.csv", &text)) {
         *from = root + "/partitions.csv";
+    } else if (const std::string built = sdk.empty() ? arduino_table(root) : std::string(); !built.empty() && fs_read(built, &text)) {
+        *from = built;
+        FlashImage img;
+        std::string name, why;
+        if (const std::string dir = parent_of(built); esp_build_image(dir, dir, &img, &name, &why))
+            for (size_t k = 0; k + 1 < img.options.size(); ++k)
+                if (u64 size = 0; img.options[k] == "--flash-size" && flash_number(img.options[k + 1], &size)) *flash = static_cast<u32>(size);
     } else if (!sdk.empty()) {
         text = esp_parts_builtin("single"), *from = "ESP-IDF's single-app table (sdkconfig)";
     } else {
-        return status_.notify("No partition table: open partitions.csv, or a folder with an ESP-IDF project's sdkconfig", 1), false;
+        return status_.notify("No partition table: open partitions.csv, a folder with an ESP-IDF project's sdkconfig, or an Arduino sketch that is built", 1), false;
     }
     *parts = esp_parts_csv(text, *flash, errors, static_cast<u32>(table_offset));
     return true;
@@ -103,8 +123,7 @@ void EspFeature::nvs_read_board() {
     char range[64];
     std::snprintf(range, sizeof range, "0x%x 0x%x", nvs->offset, nvs->size);
     part_read("Read the NVS (" + nvs->name + ")", *nvs, "nvs", claim(port, "reading its NVS"), [chip, port, range = std::string(range)](const std::string& file) {
-        return "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" + (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) +
-               (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " + range + " " + sh_word(file);
+        return esptool_sh(chip.starts_with("esp32") ? chip : std::string(), port) + " read_flash " + range + " " + sh_word(file);
     }, [this](const std::string& file) { nvs_show_file(file); });
 }
 
