@@ -911,7 +911,9 @@ leaves a file anywhere else (the account's home, the sources, /tmp) fails,
 and names it. (What is in /tmp only for a moment is another program's, a
 compiler's say, and is not counted.) A C++ test names its scratch files with `scratch_name`
 (`tests/scratch.hpp`), and a new driven test needs nothing: `self.home` is
-its own.
+its own. No core dumps are kept either, since the tests crash programs on
+purpose and systemd holds on to each for two weeks (`BLIT_TEST_CORES=1` keeps
+them, to look at one).
 
 Run in anyone else's account, a test says so and exits: `testhome.py`, and
 `tests/guard.c` in each test program started without it, allow the runner's
