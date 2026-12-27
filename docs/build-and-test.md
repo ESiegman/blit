@@ -444,7 +444,8 @@ openFPGALoader's loads into SRAM and flash, picotool's `load` (`Reboot ✓
 own copy of a `.uf2` to a boot ROM's volume, dfu-util's download, pyOCD's
 `load`, STM32CubeProgrammer's (its lines saying the download is complete
 and verified: its bar is not read), iceprog and ecpprog (into SRAM, or
-the flash written and read back), and
+the flash written and read back), avrdude, bossac, teensy_loader_cli (which
+waits for the board's button) and mspdebug, and
 Vivado's hardware manager (its steps: `Connect ✓ · Load`, and into the
 FPGA's flash `Load ✓ · Erase ✓ · Program`, then `Boot`). The Run button reads the stage under way, its percent
 and the bytes where the tool prints them (`■ Program 62% 12.0/22.0 KB`;
@@ -1646,6 +1647,9 @@ search when it does.
 | FPGA | a board of AMD's, Lattice's, Gowin's or Intel's, its toolchain, make | the board ([63 of them](fpga.md#the-boards-blit-knows)), for an Artix-7 what builds it (Vivado, or yosys and nextpnr, which have no XC7A15T), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
+| Arduino | a sketch, arduino-cli | the board ([those Arduino's cores have](embedded.md#the-microcontroller-boards-blit-knows)), clangd |
+| PlatformIO | Arduino's libraries, built by PlatformIO | the board (those PlatformIO has), clangd |
+| Zephyr | a Zephyr application, west | the board (Zephyr's name for it), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
 | FreeRTOS | FreeRTOS on QEMU's mps2-an385 (a Cortex-M3), CMake with Arm's GCC, the kernel fetched by CMake | two tasks and a queue, debugged under QEMU with the Kernel view and the fault report (no board needed), clangd |
 
@@ -1726,7 +1730,16 @@ first) or by probe-rs, which F5 debugs it with too.
 
 An ESP-IDF project is the IDF's own layout (`main/`, `sdkconfig.defaults`
 with the chip), which the Build tab finds with its Flash and Monitor; it
-needs `IDF_PATH` (the IDF's `export.sh`) as `idf.py` does. A MATLAB
+needs `IDF_PATH` (the IDF's `export.sh`) as `idf.py` does.
+
+An Arduino, PlatformIO or Zephyr project is a program that blinks the
+board's LED and says hello on its serial port, with the board in the file
+the tool reads it from (`sketch.yaml`, `platformio.ini`, `CMakeLists.txt`'s
+`BOARD`), so the Build tab has its Build, Upload or Flash, and Monitor at
+once. An Arduino board's core may have to be installed first: the Build
+tab has a task that does. The first two also have a run configuration that
+flashes the board by its own boot loader or your probe, and debugs it. A
+MATLAB
 project is a package (`+NAME/`), `main.m` (the run configuration's), tests
 in `tests/` and a `buildfile.m` whose default tasks check the code and
 run the tests.
@@ -1763,7 +1776,8 @@ is not (`No ROCm on this Mac`); FPGA without Vivado; Verilog and FPGA
 without the testbench's simulator, or without Verilator while its lint is
 on; STM32 without Arm's GCC (where its toolchain file looks for it, below)
 or the flasher chosen (dfu-util, probe-rs); ESP-IDF without the IDF (in
-`IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. (On a
+`IDF_PATH`, `~/esp` or `~/.espressif`); Arduino, PlatformIO and Zephyr
+without arduino-cli, pio or west; MATLAB without MATLAB. (On a
 machine that is not reached none of this is known: the Location row says
 so, and why.) Such a
 project is made all the same; a Location of `ssh://host/...` makes it on

@@ -681,7 +681,8 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
     const json::Value probe = b["probe"];
     if (probe.is_string()) {
         // ("probe": "stlink", a kind's name, is the kind; anything else, its serial number.)
-        static constexpr std::string_view kKindNames[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu"};
+        static constexpr std::string_view kKindNames[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu",
+                                                          "wch-link", "wch-isp", "avrisp", "ti-icdi", "msp-fet", "ez430", "nulink", "kitprog"};
         const std::string p = text_of(probe);
         if (std::ranges::find(kKindNames, std::string_view(p)) != std::end(kKindNames)) out->probe_kind = p;
         else out->probe = p;
@@ -719,6 +720,7 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         const auto number = [](json::Value v) { return v.is_string() ? text_of(v) : v.exists() ? std::to_string(v.integer()) : std::string(); };
         out->flash_size = number(f["size"]);
         out->flash_mapped = number(f["mapped"]);
+        out->flash_baud = number(f["baud"]);
         for (const json::Value p : f["parts"]) out->flash_parts.push_back({text_of(p["name"]), text_of(p["file"]), number(p["at"]), number(p["room"])});
         out->under_reset = f["under_reset"].type() == json::Type::Bool && f["under_reset"].boolean();
         out->flash_sectors = f["sectors"].type() == json::Type::Bool && !f["sectors"].boolean() ? std::string("off") : text_of(f["sectors"]);

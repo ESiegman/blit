@@ -28,17 +28,19 @@ namespace blit {
 
 namespace {
 
-enum Engine : u8 { kAnyEngine, kOpenOcd, kEsptool, kProbeRs, kJLink, kOpenFpgaLoader, kPicotool, kVivado, kUf2, kDfuUtil, kPyOcd, kCubeProg, kIceprog, kEcpprog, kPgrcmd, kXsdb, kEngines };
+enum Engine : u8 { kAnyEngine, kOpenOcd, kEsptool, kProbeRs, kJLink, kOpenFpgaLoader, kPicotool, kVivado, kUf2, kDfuUtil, kPyOcd, kCubeProg, kIceprog, kEcpprog, kPgrcmd, kXsdb, kAvrdude, kBossac, kTeensy, kMspdebug, kEngines };
 // Their names, and the program a problem with no file of its own is placed at.
 constexpr std::string_view kEngineName[kEngines] = {"",         "OpenOCD",  "esptool", "probe-rs",            "J-Link",  "openFPGALoader", "picotool", "Vivado",
-                                                    "UF2 copy", "dfu-util", "pyOCD",   "STM32CubeProgrammer", "iceprog", "ecpprog",        "pgrcmd",   "xsdb"};
+                                                    "UF2 copy", "dfu-util", "pyOCD",   "STM32CubeProgrammer", "iceprog", "ecpprog",        "pgrcmd",   "xsdb",
+                                                    "avrdude",  "bossac",   "teensy_loader_cli", "mspdebug"};
 constexpr std::string_view kProgram[kEngines] = {"",    "openocd",  "esptool", "probe-rs",             "JLinkExe", "openFPGALoader", "picotool", "vivado",
-                                                 "uf2", "dfu-util", "pyocd",   "STM32_Programmer_CLI", "iceprog",  "ecpprog",        "pgrcmd",   "xsdb"};
+                                                 "uf2", "dfu-util", "pyocd",   "STM32_Programmer_CLI", "iceprog",  "ecpprog",        "pgrcmd",   "xsdb",
+                                                 "avrdude", "bossac", "teensy_loader_cli", "mspdebug"};
 
 enum Kind : u8 {
     kHello,       // the engine names itself: its run begins
     kStage,       // a stage begins (the one before it is done)
-    kPart,        // the next part of what is written begins: its stages are under way again (esptool's next file)
+    kPart,        // the next part of what is written begins: its stages are under way again (esptool's next file); the bytes it has, where `then` begins " byte"
     kBar,         // a stage's bar: its percent, and the bytes where given, after the prefix
     kDone,        // the stage named is done
     kBarDone,     // a bar whose line ends "Done." is done (J-Link's)
@@ -272,6 +274,47 @@ constexpr Shape kShapes[] = {
     // pgrcmd: its return code in words, as blit prints it after it
     // (flash.cpp's kPgrcmdCodes).
     {kPgrcmd, kFailedHere, "pgrcmd: ", "", "", true},
+    // avrdude 8.1: "Writing 924 bytes to flash" (src/update.c), its bars,
+    // "\r%s | %s | %d%% %0.2f s " (src/term.c, update_progress_tty: the
+    // signature read by some programmers has one too, before the writing),
+    // its errors "Error: ..." and its last line (src/main.c, avrdude.h's
+    // pmsg_info and pmsg_error).
+    {kAvrdude, kPart, "Writing ", " byte", "Program", true},
+    {kAvrdude, kBar, "Writing |", "%", "Program", true},
+    {kAvrdude, kBar, "Reading |", "%", "Verify", true},
+    {kAvrdude, kFailedHere, "Error: ", "", "", true},
+    {kAvrdude, kDone, "Avrdude done.  Thank you.", "$", "Verify", true},
+    // bossac 1.9 (src/bossac.cpp lines 144-154 the bar, "\r[====  ] 36%
+    // (64/177 pages)", 374-461, 498; src/Flasher.cpp's messages).
+    {kBossac, kStage, "Erase flash", "$", "Erase", true},
+    {kBossac, kPart, "Write ", " bytes to flash", "Program", true},
+    {kBossac, kStage, "Verify ", " bytes of flash", "Verify", true},
+    {kBossac, kBar, "[", "%", "", true},
+    {kBossac, kVerified, "Verify successful", "$", "Verify", true},
+    {kBossac, kFailedLine, "Verify failed", "$", "", true},
+    {kBossac, kFailedLine, "No device found on ", "", "", true},
+    {kBossac, kFailedLine, "Failed to open port at 1200bps", "$", "", true},
+    {kBossac, kFailedLine, "SAM-BA operation failed", "", "", true},
+    // teensy_loader_cli 2.3 (teensy_loader_cli.c lines 105-198, 1185): it
+    // waits for the board's button.
+    {kTeensy, kHello, "Teensy Loader, Command Line", "", ""},
+    {kTeensy, kStage, "Waiting for Teensy device...", "$", "Press the button", true},
+    {kTeensy, kDone, "Found HalfKay Bootloader", "$", "Press the button", true},
+    {kTeensy, kStage, "Programming", "", "Program", true},
+    {kTeensy, kDone, "Booting", "$", "Program", true},
+    {kTeensy, kFailedLine, "error writing to Teensy", "$", "", true},
+    {kTeensy, kFailedLine, "error reading intel hex file ", "", "", true},
+    {kTeensy, kFailedLine, "Unable to open device", "", "", true},
+    // mspdebug 0.25 (util/prog.c, ui/devcmd.c, util/usbutil.c, drivers/tilib.c).
+    {kMspdebug, kHello, "MSPDebug version ", "", ""},
+    {kMspdebug, kStage, "Erasing...", "$", "Erase", true},
+    {kMspdebug, kStage, "Programming...", "$", "Program", true},
+    {kMspdebug, kProgrammed, "Done", ", ", "", true},
+    {kMspdebug, kFailedHere, "ERROR: ", "", "", true},
+    {kMspdebug, kFailedHere, "tilib: ", "", "", true},
+    {kMspdebug, kFailedHere, "usbutil: ", "", "", true},
+    {kMspdebug, kFailedHere, "prog: ", "", "", true},
+    {kMspdebug, kFailedLine, "No unused FET found.", "$", "", true},
     // AMD's xsdb running the script of a project made from a hardware handoff
     // (src/editor/softproj/program.tcl): the script's own words.
     {kXsdb, kStage, "Resetting the processor system", "$", "Reset", true},
@@ -354,6 +397,7 @@ constexpr Named kNamed[] = {
     {kOpenOcd, "openocd"}, {kOpenOcd, "openocd-esp32"}, {kEsptool, "esptool"}, {kEsptool, "esptool.py"}, {kProbeRs, "probe-rs"}, {kProbeRs, "cargo-flash"},
     {kJLink, "JLinkExe"}, {kJLink, "JLink.exe"}, {kOpenFpgaLoader, "openFPGALoader"}, {kPicotool, "picotool"}, {kVivado, "vivado"},
     {kDfuUtil, "dfu-util"}, {kPyOcd, "pyocd"}, {kCubeProg, "STM32_Programmer_CLI"}, {kIceprog, "iceprog"}, {kEcpprog, "ecpprog"}, {kPgrcmd, "pgrcmd"}, {kXsdb, "xsdb"},
+    {kAvrdude, "avrdude"}, {kBossac, "bossac"}, {kTeensy, "teensy_loader_cli"}, {kMspdebug, "mspdebug"},
 };
 
 // The first characters of a command make echoes that could be one of them:
@@ -613,6 +657,11 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
             std::erase(progress_.done, std::string(shape->stage));
             std::erase(progress_.done, std::string("Verify"));
             begin(shape->stage);
+            if (shape->then.starts_with(" byte")) {
+                size_t k = after;
+                double n = 0;
+                if (decimal_at(line, &k, &n)) prog_bytes_ = static_cast<u64>(n);
+            }
             break;
         case kBar:
         case kBarDone: {

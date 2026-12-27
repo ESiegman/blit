@@ -1,0 +1,4 @@
+# bossac 1.9.1 with no board on the port: WRITTEN FROM ITS SOURCE, not
+# captured (src/bossac.cpp line 405).
+No device found on /dev/ttyACM0
+@exit 1

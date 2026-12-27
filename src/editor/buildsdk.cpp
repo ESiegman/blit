@@ -25,6 +25,7 @@
 #include "common.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "mcuboards.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sdkfind.hpp"
@@ -533,6 +534,8 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
             manifest = board_manifest(m.host, m.at + core + "/platforms/" + platform + "/boards/" + board_id + ".json");
         std::string mcu = manifest.mcu;
         const bool touch = manifest.touch;
+        // (A platform not installed yet: the chip of a board blit knows.)
+        if (const McuBoard* known = mcu.empty() ? mcu_board_of_pio(board_id) : nullptr) mcu = known->chip;
         if (const std::optional<std::string> own = ini.get(section, "board_build.mcu")) mcu = *own;
         Board board;
         board.set = true;
@@ -593,6 +596,7 @@ std::string esp_idf_missing(const std::string& where, std::string_view target, s
 // touch); arduino-cli's upload for the rest, through the port.
 
 std::string arduino_chip(std::string_view fqbn) {
+    const std::string_view whole = fqbn;
     std::vector<std::string_view> part;
     while (true) {
         const size_t c = fqbn.find(':');
@@ -605,20 +609,12 @@ std::string arduino_chip(std::string_view fqbn) {
     for (char& ch : board) ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
     if (part[1] == "esp32") return board.starts_with("esp32") ? board.substr(0, board.find_first_of("_-")) : std::string("esp32");
     if (part[1] == "rp2040" || part[1] == "mbed_rp2040" || (part[1] == "mbed_nano" && board.find("rp2040") != std::string::npos)) return board.find("pico2") != std::string::npos || board.find("2350") != std::string::npos ? "rp2350" : "rp2040";
+    if (const McuBoard* b = mcu_board_of_fqbn(whole)) return b->chip;
     if (part[1] == "stm32") return "stm32";
     return {};
 }
 
 namespace {
-
-// The cores' package index for a vendor's FQBN (arduino-cli knows only
-// Arduino's own without one).
-std::string arduino_index(std::string_view vendor) {
-    if (vendor == "esp32") return "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
-    if (vendor == "rp2040") return "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json";
-    if (vendor == "STMicroelectronics") return "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json";
-    return {};
-}
 
 // sketch.yaml's keys, as arduino-cli writes them: default_fqbn,
 // default_port, default_profile, and each profile's fqbn and port.
@@ -733,7 +729,7 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
         a.add("Compile database" + t.tag, "arduino-cli compile --only-compilation-database --build-path build" + flag + " .");
         if (!t.fqbn.empty()) {
             const std::string core = t.fqbn.substr(0, t.fqbn.find(':', t.fqbn.find(':') + 1));
-            const std::string url = arduino_index(vendor);
+            const std::string url(arduino_index(vendor));
             const std::string urls = url.empty() ? std::string() : " --additional-urls " + url;
             a.add("Install the core" + t.tag, "arduino-cli core update-index" + urls + " && arduino-cli core install " + sh_word(core) + urls);
         }
@@ -741,11 +737,8 @@ bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, st
     // No board named: one chosen, written to sketch.yaml (board attach).
     if (y.fqbn.empty() && y.profiles.empty()) {
         BuildTask& choose = a.add("Choose the board", "arduino-cli board attach -b \xE2\x80\xA6 .");
-        for (const auto& [name, fqbn] : std::initializer_list<std::pair<const char*, const char*>>{
-                 {"ESP32 Dev Module", "esp32:esp32:esp32"}, {"ESP32-S3 Dev Module", "esp32:esp32:esp32s3"}, {"ESP32-C3 Dev Module", "esp32:esp32:esp32c3"},
-                 {"ESP32-C6 Dev Module", "esp32:esp32:esp32c6"}, {"Raspberry Pi Pico", "rp2040:rp2040:rpipico"}, {"Raspberry Pi Pico W", "rp2040:rp2040:rpipicow"},
-                 {"Raspberry Pi Pico 2", "rp2040:rp2040:rpipico2"}, {"STM32 Nucleo-64", "STMicroelectronics:stm32:Nucleo_64"}, {"STM32 generic F1", "STMicroelectronics:stm32:GenF1"}})
-            choose.choices.emplace_back(std::string(name) + " (" + fqbn + ")", "arduino-cli board attach -b " + std::string(fqbn) + " .");
+        for (const McuBoard& b : mcu_boards())
+            if (!b.arduino.empty()) choose.choices.emplace_back(b.name + " (" + b.arduino + ")", "arduino-cli board attach -b " + sh_word(b.arduino) + " .");
     }
     a.add("Clean", "rm -rf build");
     return true;

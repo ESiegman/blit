@@ -43,6 +43,7 @@
 #include "flash.hpp"
 #include "fnv.hpp"
 #include "fpgaboards.hpp"
+#include "mcuboards.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -1404,7 +1405,8 @@ void App::start_studio(FrameDesc& fd) {
         const Look1 looks[] = {{"C++", UiIcon::kCube, c.blue},     {"C", UiIcon::kFile, c.key},          {"HIP", UiIcon::kGpu, c.red},
                                {"Python", UiIcon::kFlask, c.amber}, {"Verilog", UiIcon::kWave, c.purple}, {"FPGA", UiIcon::kChip, c.purple},
                                {"STM32", UiIcon::kChip, c.amber},   {"ESP-IDF", UiIcon::kBolt, c.green},  {"MATLAB", UiIcon::kChart, c.accent},
-                               {"FreeRTOS", UiIcon::kChip, c.green}};
+                               {"FreeRTOS", UiIcon::kChip, c.green},
+                               {"Arduino", UiIcon::kChip, c.blue},  {"PlatformIO", UiIcon::kChip, c.key}, {"Zephyr", UiIcon::kChip, c.purple}};
         const int gap = pt(10), tw = (rw - gap) / 2, th = pt(50);
         for (size_t j = 0; j < s.templates.size(); ++j) {
             const int tx = rx + static_cast<int>(j % 2) * (tw + gap), yy = ty + static_cast<int>(j / 2) * (th + pt(8));
@@ -1567,7 +1569,8 @@ void App::project_edit(const std::string& typed) {
                 items.reserve(f.choices.size());
                 for (const std::string& c : f.choices) {
                     const FpgaBoard* b = f.key == "board" ? fpga_board_named(c) : nullptr;
-                    items.push_back(b ? c + " \xC2\xB7 " + b->part : c);
+                    const McuBoard* mcu = f.key == "board" && !b ? mcu_board_named(c) : nullptr;
+                    items.push_back(b ? c + " \xC2\xB7 " + b->part : mcu ? c + " \xC2\xB7 " + mcu->chip : c);
                 }
                 find_choose_item(f.label, std::move(items), [set = done(f.key), choices = f.choices](int i) {
                     if (i >= 0 && static_cast<size_t>(i) < choices.size()) set(choices[static_cast<size_t>(i)]);
@@ -1638,13 +1641,16 @@ void App::project_facts() {
                 fs_run(dir,
                        "/bin/sh -c '" + amd_function() +
                        "there() { for f in \"$@\"; do [ -x \"$f\" ] && return 0; done; return 1; }; "
-                       "for p in iverilog verilator dfu-util probe-rs yosys nextpnr-ice40 icepack nextpnr-ecp5 ecppack nextpnr-himbaechel gowin_pack nextpnr-xilinx xc7frames2bit; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
+                       "for p in iverilog verilator dfu-util probe-rs yosys nextpnr-ice40 icepack nextpnr-ecp5 ecppack nextpnr-himbaechel gowin_pack nextpnr-xilinx xc7frames2bit arduino-cli; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
                        // (Arm's GCC where the STM32 kind's toolchain file looks for it too.)
                        "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there " + arm_gcc_patterns() + "; } && echo \"have arm-none-eabi-gcc\"; "
                        "{ command -v vivado >/dev/null 2>&1 || [ -n \"$(amd vivado)\" ]; } && echo \"have vivado\"; "
                        // (Where Quartus's installer puts it, as the project's Makefile looks.)
                        "{ command -v quartus_sh >/dev/null 2>&1 || there ~/intelFPGA*/*/quartus/bin/quartus_sh ~/altera*/*/quartus/bin/quartus_sh /opt/intelFPGA*/*/quartus/bin/quartus_sh "
                        "/opt/altera*/*/quartus/bin/quartus_sh; } && echo \"have quartus_sh\"; "
+                       // (Where their own installers put them, as the builds look.)
+                       "{ command -v pio >/dev/null 2>&1 || there ~/.platformio/penv/bin/pio ~/.local/bin/pio; } && echo \"have pio\"; "
+                       "{ command -v west >/dev/null 2>&1 || there ~/zephyrproject/.venv/bin/west ~/.local/bin/west; } && echo \"have west\"; "
                        "command -v nextpnr-himbaechel-gowin >/dev/null 2>&1 && echo \"have nextpnr-himbaechel\"; "
                        "{ command -v matlab >/dev/null 2>&1 || there " + matlab_patterns() + "; } && echo \"have matlab\"; true'",
                        &out, 10'000, stop);
@@ -2380,6 +2386,9 @@ std::string App::project_lacks() {
         need("arm-none-eabi-gcc", "arm-none-eabi-gcc");
         need(value("flash").starts_with("ST-LINK") ? "probe-rs" : "dfu-util", value("flash").starts_with("ST-LINK") ? "probe-rs" : "dfu-util");
     } else if (k->name == "MATLAB") need("matlab", "MATLAB");
+    else if (k->name == "Arduino") need("arduino-cli", "arduino-cli");
+    else if (k->name == "PlatformIO") need("pio", "PlatformIO");
+    else if (k->name == "Zephyr") need("west", "Zephyr's west");
     if (lacking.empty()) return {};
     std::string names;
     for (size_t i = 0; i < lacking.size(); ++i) names += (i == 0 ? "" : i + 1 == lacking.size() ? " and " : ", ") + lacking[i];

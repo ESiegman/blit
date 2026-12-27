@@ -1,0 +1,8 @@
+# mspdebug 0.25 ezfet 'prog fw.elf' 'verify fw.elf' reset: WRITTEN FROM ITS
+# SOURCE, not captured (no MSP430 here): util/prog.c lines 36-40, ui/devcmd.c
+# line 679.
+MSPDebug version 0.25 - debugging tool for MSP430 MCUs
+Erasing...
+Programming...
+@hold a
+Done, 1310 bytes total
