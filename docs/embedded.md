@@ -1228,7 +1228,9 @@ access and description, its value now and after a reset, and its fields (in hex,
 writes them).
 
 Without `board.svd`, the SVD of the chip's pack is used when *Find the
-pack for this chip…* has fetched it before. On a Cortex-M (as the SVD's
+pack for this chip…* has fetched it before; an ESP32's, for which there is
+no such pack, is the one Arduino's ESP32 core (or PlatformIO's copy)
+installs. On a Cortex-M (as the SVD's
 `<cpu>` says, else as its registers say at a stop) the core's own
 peripherals are added after the chip's, at the architecture's addresses,
 so a board with no SVD at all still has them: **NVIC**, each interrupt's
@@ -3486,8 +3488,9 @@ Enter on one shows both images' bytes there.
 **Read the flash back and compare** reads what the board holds where its
 firmware goes, and compares the two there: through the board's session while it
 is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
-running on), with the probe and target its flash settings name. It
-answers "is what is on the chip what I built".
+running on), with the probe and target its flash settings name. An ESP32's
+program is read with esptool, from where its build flashes it, and compared
+with the `.bin` written there. It answers "is what is on the chip what I built".
 
 ## Kconfig (ESP-IDF)
 

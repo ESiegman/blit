@@ -109,6 +109,23 @@ int main() {
     check("python3 fits: the PATH as it was", run(choose, with), "1\n~/bin/python3");
     check("another's gdb: nothing done", run("g=gdb; " + esp_gdb_python_sh() + "echo on", with), "on");
 
+    // The chips' SVDs, in Arduino's core and PlatformIO's copy of it.
+    auto svd = [&](const std::string& chip) {
+        const std::string at = esp_svd(chip);
+        return at.starts_with(home.string()) ? "~" + at.substr(home.string().size()) : at;
+    };
+    setenv("HOME", home.c_str(), 1);
+    check("no SVD", svd("ESP32-S3"), "");
+    const std::string pio = ".platformio/packages/framework-arduinoespressif32/tools/ide-debug/svd/", core = ".arduino15/packages/esp32/hardware/esp32/";
+    program(pio + "esp32s3.svd");
+    check("PlatformIO's", svd("ESP32-S3"), "~/" + pio + "esp32s3.svd");
+    for (const char* v : {"3.3.9", "3.3.11"})
+        for (const char* c : {"esp32", "esp32s3"}) program(core + v + "/tools/ide-debug/svd/" + c + ".svd");
+    check("Arduino's, the newest version's", svd("ESP32-S3"), "~/" + core + "3.3.11/tools/ide-debug/svd/esp32s3.svd");
+    check("a module's name", svd("esp32s3-wroom-1") == svd("ESP32-S3") && svd("ESP32-WROOM-32").ends_with("/esp32.svd") ? "yes" : "no", "yes");
+    check("a chip it has not", svd("ESP32-P4"), "");
+    check("another maker's", svd("STM32F411CEUx"), "");
+
     fs::remove_all(home);
     if (!failed) std::puts("ok");
     return failed != 0;

@@ -4,6 +4,7 @@ esptool that writes an NVS image built here in nvs_flash's layout; a CAN
 bus through a DBC (src/app/appcan.cpp), stand-ins for candump and cansend.
 """
 
+import json
 import os
 import re
 import struct
@@ -68,6 +69,54 @@ def test_partitions_and_nvs(t):
     with open(t.path("log")) as f:
         log = f.read()
     t.check("esptool told to read the nvs partition", re.sub(r" /\S*/nvs/nvs.bin", " CACHE/nvs.bin", log.strip()), "esptool --chip esp32s3 read_flash 0x9000 0x6000 CACHE/nvs.bin")
+
+
+def esp_image(data):
+    """An ESP32-S3's program: a segment of flash data, one of code."""
+    out = struct.pack("<BBBBI", 0xE9, 2, 2, 0x4F, 0x40374000) + struct.pack("<B3sHBHH4sB", 0xEE, b"\0" * 3, 9, 0, 0, 0xFFFF, b"\0" * 4, 0)
+    check = 0xEF
+    for at, b in ((0x3C000020, data), (0x40374000, b"\x36\x41\x00\x1d" * 8)):
+        out += struct.pack("<II", at, len(b)) + b
+        for x in b:
+            check ^= x
+    return out.ljust((len(out) // 16) * 16 + 15, b"\0") + bytes([check])
+
+
+def test_esp32_read_back(t):
+    # The program an ESP32's flash holds, read back with esptool (a
+    # stand-in) from where the build flashes it and compared with its .bin:
+    # OpenOCD, which reads other boards', has no such address to read while
+    # the program runs. The same; a byte changed; none there; and esptool's
+    # error, not the last of its lines.
+    setup(t)
+    p = t.path("proj")
+    data = bytes(range(64))
+    for name, b in (("app.elf", b"not read"), ("app.bin", esp_image(data)), ("bootloader/bootloader.bin", esp_image(b"boot")), ("partition_table/partition-table.bin", b"\xaaP")):
+        os.makedirs(os.path.dirname(p + "/build/" + name), exist_ok=True)
+        with open(p + "/build/" + name, "wb") as f:
+            f.write(b)
+    t.write("proj/build/flasher_args.json", json.dumps({"write_flash_args": [], "flash_files": {"0x0": "bootloader/bootloader.bin", "0x10000": "app.bin", "0x8000": "partition_table/partition-table.bin"},
+                                                        "extra_esptool_args": {"chip": "esp32s3"}}))
+    t.write("proj/.blit/run.json", json.dumps({"configurations": [{"name": "app", "program": "build/app.elf", "board": {
+        "probe": {"kind": "esp-usb-jtag", "serial": "F4:12:FA:00:00:01", "usb": "303a:1001"}, "serial": {"port": "/dev/ttyACM3"}}}]}))
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n[ -s "%s" ] || { echo "A fatal error occurred: Could not open /dev/ttyACM3"; exit 2; }\nfor last; do :; done\ncp "%s" "$last"\n'
+            % (t.path("log"), t.path("flash"), t.path("flash")), 0o755)
+
+    def read(flash):
+        with open(t.path("flash"), "wb") as f:
+            f.write(flash)
+        return " / ".join(t.once("workdir:%s;frame;buildsettle;command:Read the flash back and compare;settle;toastdump;bindump" % p))
+
+    got = read(esp_image(data))
+    t.check("the same", "app.bin \u21c4 the flash: the same" in got, True)
+    with open(t.path("log")) as f:
+        t.check("esptool's line", re.sub(r" /\S*/readback/\d+-", " CACHE/N-", f.read().strip()), "esptool --chip esp32s3 -p /dev/ttyACM3 read_flash 0x10000 %d CACHE/N-app.bin" % len(esp_image(data)))
+    got = read(esp_image(data[:9] + b"!" + data[10:]))
+    t.check("a byte changed: where", "1 difference" in got and "0x3c000029" in got, True)
+    got = read(b"\xff" * len(esp_image(data)))
+    t.check("an erased flash", "The flash has no program at 0x10000" in got, True)
+    got = read(b"")
+    t.check("esptool's error", "esptool could not read the flash back: A fatal error occurred: Could not open /dev/ttyACM3" in got, True)
 
 
 def test_nvs_elsewhere(t):

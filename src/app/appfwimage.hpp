@@ -23,6 +23,7 @@ namespace blit {
 class BinaryFeature;  // (appbinary.hpp)
 class Jobs;
 struct FwImage;
+struct JobSpec;
 
 class FwImageFeature {
 public:
@@ -38,6 +39,7 @@ public:
 
 private:
     std::string board_image();
+    void readback_run(const Board& b, JobSpec spec, const std::string& size, const std::string& tool);
     std::string mcuboot_key();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots_read(u64 a, u64 b, u64 size);
@@ -51,7 +53,7 @@ private:
     BuildAccess& build_;
     DebugAccess& debug_;
     DeviceAccess& devices_;
-    std::unique_ptr<Jobs> jobs_;  // (OpenOCD, reading the flash)
+    std::unique_ptr<Jobs> jobs_;  // (OpenOCD or esptool, reading the flash)
     int busy_ = 0;
     std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
 };

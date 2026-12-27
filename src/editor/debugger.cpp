@@ -10235,7 +10235,7 @@ const Svd* Debugger::debug_svd() {
     if (cm) core_peripherals(svd.get());
     if (path.empty()) {
         if (!cm)
-            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
+            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : esp_chip(u.board_svd.chip) ? "; Arduino's ESP32 core has Espressif's, used from there once it is installed, and github.com/espressif/svd" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
         svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
     }
     u.svd_core_only = path.empty();

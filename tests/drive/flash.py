@@ -335,12 +335,13 @@ def test_an_esp32_s3_arduino(t):
     t.write("proj/sketch.yaml", "default_fqbn: esp32:esp32:esp32s3\n")
     for f in ("proj.ino.bootloader.bin", "proj.ino.partitions.bin", "boot_app0.bin", "proj.ino.bin", "proj.ino.elf"):
         t.write("proj/build/" + f, f)
+    t.write("bin/arduino-cli", "#!/bin/sh\nexit 0\n", 0o755)  # (the sketch built first)
     t.write("proj/build/flash_args", "--flash-mode dio --flash-freq 80m --flash-size 16MB\n0x0 proj.ino.bootloader.bin\n0x8000 proj.ino.partitions.bin\n0xe000 boot_app0.bin\n0x10000 proj.ino.bin\n")
     t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj.ino.elf", "board": {%s}}]}\n' % ESP.split(', "elf"')[0])
     t.check(
         "ESP32-S3, Arduino: esptool with flash_args' files",
         flash(t, "esptool5", F + ";" + END, timed=True).split("\n")[-1],
-        "esptool --chip esp32s3 -p /dev/ttyACM3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 16MB 0x0 build/proj.ino.bootloader.bin 0x8000 build/proj.ino.partitions.bin "
+        "esptool --chip esp32s3 -p /dev/ttyACM3 write-flash --flash-mode dio --flash-freq 80m --flash-size 16MB 0x0 build/proj.ino.bootloader.bin 0x8000 build/proj.ino.partitions.bin "
         "0xe000 build/boot_app0.bin 0x10000 build/proj.ino.bin",
     )
     got = " ".join(t.once("workdir:%s;frame;buildsettle;boardplan" % t.path("proj")))
@@ -380,7 +381,7 @@ esptool --chip esp32s3 -p /dev/ttyACM0 --before default-reset --after hard-reset
     t.check(
         "a serial bridge with no ESP-IDF build: said",
         said(t, F),
-        "blit: fw's board is a serial port with no flash tool or chip, and no ESP-IDF build says one (board.flash, or board.chip)",
+        "blit: fw's board is a serial port with no flash tool or chip, and no ESP32 build says one (board.flash, or board.chip)",
     )
 
 

@@ -300,6 +300,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
                  words({"-c", "[target current] configure -event gdb-detach { resume }"});
+        // (gdb's end of the pipe is a socket pair, which holds 8 KB on a Mac,
+        // and OpenOCD drops gdb when an answer does not fit in one go
+        // ("Error writing to GDB socket", v0.12's gdb_server.c): a read of
+        // 4 KB is 8 KB of hex. No answer longer than 4 KB is asked for.)
+        d.after.emplace_back("set remote memory-read-packet-size 4096");
         // (ESP-IDF's own gdbinit for its chips: two hardware watchpoints,
         // the register cache flushed after a reset; esp-idf v6.1
         // docs/en/api-guides/jtag-debugging/using-debugger.rst.)
