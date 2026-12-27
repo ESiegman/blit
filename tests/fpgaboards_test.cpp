@@ -249,6 +249,19 @@ static void test_plugged() {
     check("written into the run configuration", board_set_probe(text, "x", rows.at(0), &why) ? text : why,
           "{\"configurations\": [{\"name\": \"x\", \"program\": \"p\", \"board\": {\"probe\": {\"kind\": \"ftdi\", \"serial\": \"ib1\", \"usb\": \"0403:6010\"}, \"serial\": {\"port\": \"/dev/ttyUSB1\"}, "
           "\"flash\": {\"tool\": \"iceprog\", \"sram\": false}}}]}");
+    // A loader with nothing but its name, over what the board object says already.
+    const auto over = [&](const std::string& board) {
+        ProbeRow r = rows.at(0);
+        r.fpga_flash = "{\"tool\": \"icesprog\"}";
+        std::string s = "{\"configurations\": [{\"name\": \"x\", \"board\": " + board + "}]}", no;
+        if (!board_set_probe(s, "x", r, &no)) return no;
+        const size_t f = s.find("\"flash\": ");
+        return f == std::string::npos ? std::string("no flash") : s.substr(f + 9);
+    };
+    check("a bare loader, where the board says none", over("{\"top\": \"t\"}"), R"({"tool": "icesprog"}}}]})");
+    check("over another tool's name", over("{\"flash\": \"openocd\"}"), R"({"tool": "icesprog"}, "probe": {"kind": "ftdi", "serial": "ib1", "usb": "0403:6010"}, "serial": {"port": "/dev/ttyUSB1"}}}]})");
+    check("over an object", over("{\"flash\": {\"tool\": \"openfpgaloader\", \"bitstream\": \"a.bin\"}}"), R"({"tool": "icesprog", "bitstream": "a.bin"}, "probe": {"kind": "ftdi", "serial": "ib1", "usb": "0403:6010"}, "serial": {"port": "/dev/ttyUSB1"}}}]})");
+    check("Vivado's stays", over("{\"flash\": \"vivado\"}"), R"("vivado", "probe": {"kind": "ftdi", "serial": "ib1", "usb": "0403:6010"}, "serial": {"port": "/dev/ttyUSB1"}}}]})");
 }
 
 static void test_read() {
