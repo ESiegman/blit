@@ -1979,7 +1979,7 @@ session, using the tool the board's run configuration flashes with:
 | probe-rs | erase the chip; recover a locked chip (`--allow-erase-all`); reset |
 | OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
 | J-Link | erase; reset; halt; resume |
-| pyOCD | erase; reset |
+| pyOCD | erase; reset; halt; resume |
 | esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`, then a reset: espefuse leaves the chip in its boot ROM, its program not running) |
 | STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
 | picotool (RP2040, RP2350) | erase the flash (`erase -a`); reset (`reboot`); reset into BOOTSEL (`reboot -u`) |
@@ -4492,7 +4492,7 @@ the board is kept, and the session says RTT cannot run beside it.
 
 | Preset | RTT | Semihosting |
 |---|---|---|
-| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. F5 zeroes the block first, as RAM outlives a reset and the last run's output would show as this one's. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT stdio` once attached, and the tab connects there |
+| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. F5 zeroes the block first, as RAM outlives a reset and the last run's output would show as this one's. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT all` once attached, and the tab connects there |
 | `pyocd` | a config file for its gdb server (`--config`) with the control block and a server per channel in `channels` (pyOCD looks for the block itself while the board runs) | `-S`, its console on the telnet port (the gdb port + 1) |
 | `jlink` | `-RTTTelnetPort` on a free port (its own 19021 is left alone); `monitor exec SetRTTAddr` at the ELF's block; a tab per channel in `channels`, a channel other than 0 chosen by J-Link's config string as the tab connects | `monitor semihosting enable` and `monitor semihosting IOClient 1`, its output on the telnet port (the gdb port + 2) |
 | `qemu` | none (QEMU has no RTT) | QEMU runs beside gdb with semihosting its own, its output in a file the tab reads as it grows (QEMU sends a `SYS_WRITE` to `:tt` to its own stdout alone) |

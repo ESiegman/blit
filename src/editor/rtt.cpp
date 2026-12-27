@@ -126,9 +126,11 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
             } else {
                 // (OpenOCD 0.12 src/target/semihosting_common.c lines 2041-2055:
                 // `arm semihosting enable`, `arm semihosting_redirect tcp PORT
-                // stdio`, both for a target that runs: after `init`.)
+                // all`, both for a target that runs: after `init`. Its `stdio`
+                // alone leaves out SYS_WRITE0 and SYS_WRITEC: an STM32H743's went
+                // to OpenOCD's own output.)
                 const u16 semi = semi_port();
-                const std::string on = "arm semihosting enable", to = "arm semihosting_redirect tcp " + std::to_string(semi) + " stdio";
+                const std::string on = "arm semihosting enable", to = "arm semihosting_redirect tcp " + std::to_string(semi) + " all";
                 if (standalone) s.openocd_words += " -c init -c " + sh_word(on) + " -c " + sh_word(to);
                 else s.after.push_back("monitor " + on), s.after.push_back("monitor " + to);
                 output_tab(semi, false);

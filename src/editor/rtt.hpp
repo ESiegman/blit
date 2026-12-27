@@ -14,7 +14,7 @@
 //     cannot pass `monitor` commands while the board runs, so blit drives
 //     these through OpenOCD's Tcl port (a loopback link) until the block is
 //     found. Semihosting: `arm semihosting enable` and `arm
-//     semihosting_redirect tcp PORT stdio`, through gdb once attached.
+//     semihosting_redirect tcp PORT all`, through gdb once attached.
 //   - pyOCD (0.46): its gdb server's `rtt` session option (a YAML config:
 //     the control block and a TCP server per channel), which it looks for
 //     on its own while the board runs. Semihosting: `-S`, its console on

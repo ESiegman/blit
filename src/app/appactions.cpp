@@ -177,6 +177,10 @@ std::vector<BoardAction> actions_for(const Board& b) {
         const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
         add("erase", "Erase the chip (pyOCD)", "pyocd", board_run_of("pyocd", "pyocd") + " erase --chip" + p);
         add("reset", "Reset the board (pyOCD)", "pyocd", board_run_of("pyocd", "pyocd") + " reset" + p);
+        // (Said not to let the core run on as it lets go of the probe.)
+        const std::string core = board_run_of("pyocd", "pyocd") + " cmd --connect attach -O resume_on_disconnect=false" + p;
+        add("halt", "Halt the core (pyOCD)", "pyocd", core + " -c halt");
+        add("resume", "Resume the core (pyOCD)", "pyocd", core + " -c go");
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (pyOCD erase --chip --connect under-reset: everything in its flash goes)", "pyocd",
             board_run_of("pyocd", "pyocd") + " erase --chip --connect under-reset" + p);
     } else if (tool == "jlink") {
