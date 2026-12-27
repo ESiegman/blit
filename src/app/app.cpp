@@ -9,6 +9,7 @@
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "blitstate.hpp"
+#include "fpgaboards.hpp"
 #include "hops.hpp"
 #include "perfhud.hpp"
 #include "appvim.hpp"
@@ -479,6 +480,11 @@ int App::run(const Options& opt) {
 bool App::init(std::string* err) {
     cfg_ = make_config();  // the defaults; init.lua sets the rest
     init_path_ = default_init_path();
+    // The user's own FPGA boards, beside init.lua: before anything asks for the table.
+    if (std::string own, why; !opt_.clean && !init_path_.empty() && fs_read(std::string(path_dir(init_path_)) + "/fpga-boards.txt", &own)) {
+        fpga_boards_own(own, &why);
+        if (!why.empty()) notify("fpga-boards.txt: " + why);
+    }
     const u64 t_script = now_ns();
     // (A mark left while they load, with blit's process number in it: still
     // there at the next start, left by a blit no longer running, blit

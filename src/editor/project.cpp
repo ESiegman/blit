@@ -955,7 +955,6 @@ ProjectPlan python_plan(const ProjectValues& values) {
 
 // ---------------------------------------------------------------- the boards' and MATLAB's
 
-constexpr const char* kOpenFlow = "yosys, nextpnr";
 
 // The boards a project can be made for, and those that have a peripheral
 // (for the form's rows).

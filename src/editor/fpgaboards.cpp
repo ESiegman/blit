@@ -414,6 +414,19 @@ const FpgaKind* fpga_kind(std::string_view ext) {
 
 bool fpga_open_too(const FpgaBoard& b) { return b.family == FpgaFamily::kXilinx7 && b.part.starts_with("xc7a"); }
 
+std::vector<std::pair<const char*, const char*>> fpga_tools(const FpgaBoard& b, bool open) {
+    switch (b.family) {
+        case FpgaFamily::kXilinx7:
+            if (!open) return {{"vivado", "Vivado"}};
+            return {{"yosys", "yosys"}, {"nextpnr-xilinx", "nextpnr-xilinx"}, {"xc7frames2bit", "xc7frames2bit"}};
+        case FpgaFamily::kIce40: return {{"yosys", "yosys"}, {"nextpnr-ice40", "nextpnr-ice40"}, {"icepack", "icepack"}};
+        case FpgaFamily::kEcp5: return {{"yosys", "yosys"}, {"nextpnr-ecp5", "nextpnr-ecp5"}, {"ecppack", "ecppack"}};
+        case FpgaFamily::kGowin: return {{"yosys", "yosys"}, {"nextpnr-himbaechel", "nextpnr-himbaechel"}, {"gowin_pack", "gowin_pack"}};
+        case FpgaFamily::kIntel: return {{"quartus_sh", "Quartus Prime"}};
+    }
+    return {};
+}
+
 std::string fpga_load_command(const FpgaBoard& b, const std::string& bitstream) {
     json::Doc doc;
     if (!doc.parse(b.load)) return {};
@@ -443,7 +456,7 @@ FpgaFlow fpga_flow(const FpgaBoard& b, const FpgaParts& u, bool open, const std:
             f.title = open ? "yosys and nextpnr (openXC7)" : "Vivado";
             if (open)
                 f.makes = "# (openXC7's tools, and its database of the parts: OPENXC7 is the folder it was unpacked in)\n"
-                          "OPENXC7 ?= $(patsubst %/bin/,%,$(dir $(shell command -v nextpnr-xilinx)))\n"
+                          "OPENXC7 ?= $(patsubst %/bin/,%,$(dir $(shell command -v nextpnr-xilinx 2>/dev/null)))\n"
                           "DB = $(OPENXC7)/share/nextpnr/external/prjxray-db/artix7\nPART := " + b.part + "\n\n" +
                           "bit: build/top.bit\n\n" + yosys_rule("synth_xilinx -flatten -abc9 -arch xc7", ext) + "build/top.fasm: build/top.json " + f.constraints +
                           "\n\tnextpnr-xilinx --device $(PART) --json $< -o xdc=" + f.constraints + " -o fasm=$@" + kNextpnrWrites +
@@ -465,7 +478,7 @@ FpgaFlow fpga_flow(const FpgaBoard& b, const FpgaParts& u, bool open, const std:
         case FpgaFamily::kGowin:
             f.constraints = at(".cst"), f.bitstream = "build/top.fs", f.title = "yosys, nextpnr-himbaechel and gowin_pack (Apicula)";
             f.files = {{f.constraints, cst_text(b, groups)}};
-            f.makes = "bit: build/top.fs\n\n" + yosys_rule("synth_gowin", ext) + "build/routed.json: build/top.json " + f.constraints + "\n\tnextpnr-himbaechel " + b.pnr + " --json $< --vopt cst=" + f.constraints + " --freq " + mhz +
+            f.makes = "# (Its name, where each maker's parts have a nextpnr of their own)\nNEXTPNR ?= $(or $(shell command -v nextpnr-himbaechel-gowin 2>/dev/null),nextpnr-himbaechel)\n\nbit: build/top.fs\n\n" + yosys_rule("synth_gowin", ext) + "build/routed.json: build/top.json " + f.constraints + "\n\t$(NEXTPNR) " + b.pnr + " --json $< --vopt cst=" + f.constraints + " --freq " + mhz +
                       " --report build/timing.json --write $@ --log build/nextpnr.log\n\nbuild/top.fs: build/routed.json\n\tgowin_pack -c " + b.pack + " -o $@ $<\n\n";
             break;
         case FpgaFamily::kIntel:
@@ -473,7 +486,8 @@ FpgaFlow fpga_flow(const FpgaBoard& b, const FpgaParts& u, bool open, const std:
             f.files = {{f.constraints, qsf_text(b, groups, ext)},
                        {"top.qpf", "PROJECT_REVISION = \"top\"\n"},
                        {"top.sdc", "# The " + mhz + " MHz clock\ncreate_clock -name clk -period " + number(1000.0 / b.mhz, 3) + " [get_ports clk]\nderive_clock_uncertainty\n"}};
-            f.makes = "# (Quartus's programs, where they are not on the PATH: make QUARTUS=/opt/intelFPGA_lite/23.1std/quartus/bin/ bit)\nQUARTUS ?=\n\n"
+            f.makes = "# (Quartus's programs: on the PATH, else the newest where its installer puts them)\n"
+                      "QUARTUS ?= $(if $(shell command -v quartus_sh 2>/dev/null),,$(dir $(lastword $(sort $(wildcard $(foreach d,$(HOME) /opt,$(d)/intelFPGA*/*/quartus/bin/quartus_sh $(d)/altera*/*/quartus/bin/quartus_sh))))))\n\n"
                       "bit: build/top.sof\n\nbuild/top.sof: top.qsf top.sdc $(SRC)\n\tmkdir -p build\n\t$(QUARTUS)quartus_sh --flow compile top\n\n";
             break;
     }

@@ -357,7 +357,6 @@ usb 1d50:6146 iCEBreaker bitsy
 clock 12 35
 led ~ 25 6
 btn ~ 2
-uart 47 44
 
 board iCEstick
 family ice40
@@ -694,7 +693,7 @@ file tang_nano_1k
 match tangnano1k
 from apicula's examples (tangnano1k.cst)
 pnr --device GW1NZ-LV1QN48C6/I5 --vopt family=GW1NZ-1
-pack -d GW1NZ-1
+pack -d GW1NZ-1 --sspi_as_gpio --mspi_as_gpio
 load {"tool": "openfpgaloader", "board": "tangnano1k"}
 jtag 0403:6010 GW1NZ-1
 clock 27 47

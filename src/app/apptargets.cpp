@@ -1037,6 +1037,7 @@ struct App::LabUi {
     u64 xdc_doc = 0, xdc_rev = ~0ull;
     const FpgaBoard* xdc_board = nullptr;
     std::map<std::string, std::string> xdc_pins;
+    std::vector<PinSetting> xdc_set;
     std::vector<std::pair<std::string, std::string>> eco_rows;
     // (The optimiser's remarks, as last loaded: App::remarks_kept_, indexed once.)
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks;
@@ -2439,21 +2440,33 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         // An FPGA's constraint: the pin, and what the board wires it to.
         // (The patterns made once, not at each cursor move: std::regex's
         // making costs more than its search of a line.)
-        if (e == ".xdc") {
+        if (fpga_kind(e)) {
             static const std::regex kPackagePin(R"(PACKAGE_PIN\s+(\w+))"), kIoStandard(R"(IOSTANDARD\s+(\w+))"),
-                kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
+                kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))"),
+                kMegahertz(R"re((?:FREQUENCY\s+PORT|set_frequency)\s+"?(\w+)"?\s+([0-9.]+))re");  // (an .lpf's, a .pcf's)
             if (u.xdc_doc != d.id || u.xdc_rev != ed.revision()) {  // (this file's own, as it is being edited)
                 const std::string all = ed.buf.text(0, std::min<u64>(ed.buf.size(), 1 << 20));
                 u.xdc_doc = d.id, u.xdc_rev = ed.revision();
                 u.xdc_board = fpga_board_in(fs::path(path).stem().string(), all);
                 u.xdc_pins.clear();
-                for (const PinSetting& s : pins_read(path, all))
+                u.xdc_set = pins_read(path, all);
+                for (const PinSetting& s : u.xdc_set)
                     if (s.prop == "pin") u.xdc_pins[s.name] = s.value;
             }
             std::string pin, port, iostd;
-            if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
-            if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
-            if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
+            if (e == ".xdc") {
+                if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
+                if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
+                if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
+            } else {  // (the other makers': the line's port, its pin and standard on whichever lines they are)
+                for (const PinSetting& s : u.xdc_set)
+                    if (s.line == line + 1) port = s.name;
+                for (const PinSetting& s : u.xdc_set)
+                    if (!port.empty() && s.name == port) {
+                        if (s.prop == "pin") pin = s.value;
+                        if (s.prop == "iostd") iostd = s.value;
+                    }
+            }
             if (!pin.empty()) {
                 heading("Pin", pin);
                 title_line(port.empty() ? pin : port);
@@ -2467,6 +2480,10 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 std::snprintf(f, sizeof f, "%.2f MHz", 1000.0 / std::atof(std::string(m[1]).c_str()));
                 kv("period", std::string(m[1]) + " ns");
                 kv("frequency", f, kTAccent);
+                said = true;
+            } else if (std::regex_search(text_line, m, kMegahertz)) {
+                heading("Clock", std::string(m[1]));
+                kv("frequency", std::string(m[2]) + " MHz", kTAccent);
                 said = true;
             }
             if (!u.xdc_pins.empty()) {

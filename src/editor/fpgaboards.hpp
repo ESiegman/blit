@@ -102,6 +102,9 @@ struct FpgaFlow {
 // (fpga_open_too). `ext`: the sources' (".sv", ".v").
 FpgaFlow fpga_flow(const FpgaBoard& b, const FpgaParts& u, bool open, const std::string& ext);
 bool fpga_open_too(const FpgaBoard& b);
+inline constexpr const char* kOpenFlow = "yosys, nextpnr";  // (as the form names them)
+// The programs that build it: each as it is run, and as it is known ("vivado", "Vivado").
+std::vector<std::pair<const char*, const char*>> fpga_tools(const FpgaBoard& b, bool open);
 // What loads a bitstream into the board, as it is typed in a terminal.
 std::string fpga_load_command(const FpgaBoard& b, const std::string& bitstream);
 // The kinds of file a design's pins are constrained in, and those its tools

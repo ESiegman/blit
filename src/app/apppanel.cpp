@@ -1310,7 +1310,7 @@ void App::project_files_check(const std::string& saved) {
     // (What the project runs on looked for again: a constraints file, an
     // FPGA's folder, a board's sources made or taken away. apptargets.cpp)
     {
-        static const char* const kTargetEnds[] = {".xdc", ".sv", ".v", ".vhd", ".ioc", "sdkconfig", ".hip", ".cu", "CMakeLists.txt", ".xpr"};
+        static const char* const kTargetEnds[] = {".xdc", ".pcf", ".lpf", ".cst", ".qsf", ".sv", ".v", ".vhd", ".ioc", "sdkconfig", ".hip", ".cu", "CMakeLists.txt", ".xpr"};
         bool rescan = saved.empty();
         for (const char* e : kTargetEnds) rescan = rescan || saved.ends_with(e);
         if (rescan) lab_rescan();
