@@ -1143,7 +1143,7 @@ std::vector<std::string> rtos_heap_lines(const RtosHeap& h) {
     if (h.free >= 0) s += " " + std::to_string(h.free) + " B free";
     if (h.total >= 0) s += (h.free >= 0 ? " of " : " ") + std::to_string(h.total) + " B";
     if (h.least_free >= 0) s += ", least ever " + std::to_string(h.least_free) + " B";
-    if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + " allocations, " + std::to_string(std::max<i64>(h.frees, 0)) + " frees";
+    if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + (h.allocs == 1 ? " allocation, " : " allocations, ") + std::to_string(std::max<i64>(h.frees, 0)) + (h.frees == 1 ? " free" : " frees");
     out.push_back(s);
     if (h.scheme != "heap_1" && h.listed) {
         u64 largest = 0, sum = 0;

@@ -542,6 +542,7 @@ struct FlashFeature::FlashUi {
         bool keep = false;
         std::shared_ptr<const FlashContents> contents;
         std::string elf;
+        std::string note;  // what of the image it writes, said once it has
     } run;
     // The device borrowed for it (devicedesk.hpp), from the first look at
     // the chip to the tool's end; and what is said of it when it is given
@@ -816,8 +817,7 @@ void FlashFeature::ready(const std::shared_ptr<FlashPrepared>& p) {
                 over(false, "cannot run " + q.task.name);
                 return status_.notify("Cannot run " + q.task.name, 1);
             }
-            fu.run = {doc, q.device, q.key, q.target, q.keep, q.contents, q.elf};
-            if (!q.note.empty()) build_.build_results(doc, q.note);
+            fu.run = {doc, q.device, q.key, q.target, q.keep, q.contents, q.elf, q.note};
         });
     };
     // A layout that cannot work (flashlayout.hpp): asked first, the safe answer first.
@@ -876,6 +876,7 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     if (flashui_ && doc && flashui_->run.doc != doc && (kind == "flash" || kind == "program")) return forget();
     if (!flashui_ || flashui_->run.doc != doc || !doc) return;
     FlashUi& u = *flashui_;
+    if (well) build_.build_results(doc, u.run.note);
     if (u.run.keep) {
         if (well) u.flashed[u.run.device] = {u.run.key, u.run.target, u.run.contents};
         else u.flashed.erase(u.run.device);  // (half written, or not at all: what is on it is not known)

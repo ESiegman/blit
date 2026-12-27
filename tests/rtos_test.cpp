@@ -299,21 +299,6 @@ int main() {
     check("all of it read", v.complete ? "yes" : "no", "yes");
     if (rounds > 12) check("the rounds it took", std::to_string(rounds), "12 or fewer");
 
-    // (A task whose TCB cannot be read: its list read up to it, the rest as before; said to be incomplete.)
-    for (u64 a = notified; a < notified + 0x100; ++a) t.b.erase(a);
-    const RtosView u = walk(l, t, &rounds);
-    got.clear();
-    for (const RtosTask& k : u.tasks) got += k.name + " ";
-    check("an unreadable TCB", got + (u.complete ? "complete" : "incomplete"), "blink worker uart logger IDLE incomplete");
-
-    // (No FreeRTOS: said.)
-    RtosLayout none;
-    none.read("P 4\n");
-    RtosMemory m;
-    RtosView n;
-    freertos_walk(none, m, &n);
-    check("no FreeRTOS", n.why, "No FreeRTOS in this firmware (no pxReadyTasksLists)");
-
     // (Waiting for a notification with no time out: the kernel has it on the
     // suspended list, and calls it blocked. Its second entry's state awaited.)
     {
@@ -329,6 +314,22 @@ int main() {
         t.list(0x20000068, {uart + 4, notified + 4}), t.list(0x20000090, {logger + 4});
         t.w(notified + 80, 1, 1), t.w(notified + 81, 0, 1);
     }
+
+    // (A task whose TCB cannot be read: its list read up to it, the rest as before; said to be incomplete.)
+    for (u64 a = notified; a < notified + 0x100; ++a) t.b.erase(a);
+    const RtosView u = walk(l, t, &rounds);
+    got.clear();
+    for (const RtosTask& k : u.tasks) got += k.name + " ";
+    check("an unreadable TCB", got + (u.complete ? "complete" : "incomplete"), "blink worker uart logger IDLE incomplete");
+
+    // (No FreeRTOS: said.)
+    RtosLayout none;
+    none.read("P 4\n");
+    RtosMemory m;
+    RtosView n;
+    freertos_walk(none, m, &n);
+    check("no FreeRTOS", n.why, "No FreeRTOS in this firmware (no pxReadyTasksLists)");
+
     // ---- FreeRTOS's heap: heap_4, its free list two blocks, a block given out before them.
     {
         constexpr u64 kVars = 0x20006800, kHeap = 0x20007000;
@@ -359,6 +360,9 @@ int main() {
         check("heap_4", lines(hv.heap),
               "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 7 allocations, 2 frees | 2 free blocks, largest 1024 B, 1536 B in all | "
               "  0x20007100  512 B |   0x20007800  1024 B | ");
+        t.w(kVars + 20, 1), t.w(kVars + 24, 1);
+        hv = walk(h4, t, &rounds);
+        check("one of each", hv.heap.scheme.empty() ? "no heap" : rtos_heap_lines(hv.heap)[0], "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 1 allocation, 1 free");
         // (FreeRTOS 11's heap protector: each pointer XORed with xHeapCanary.)
         RtosLayout hp = h4;
         hp.read("S xHeapCanary 536897564 4\n");

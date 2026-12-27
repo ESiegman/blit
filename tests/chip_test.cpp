@@ -210,6 +210,13 @@ static void arm() {
     });
     check("Arm: a priority of no enabled line is not read", so_far.words.contains({0xE000E410}), 0);
 
+    // The grouping an STM32H743 starts with (PRIGROUP 0: every bit a level), and none of them one.
+    for (const auto& [group, want] : {std::pair<u32, const char*>{0, "\n8 levels that interrupt one another\n"}, {7, "\nNone interrupts another: one level, 8 orders within it\n"}}) {
+        Chip g = chip_of("tests/chip/arm.svd", "tests/chip/arm.rec", true);
+        g.reads.words[{0xE000ED0C}] = 0xFA050000 | group << 8;
+        check(want, text_of(g, ChipRule::kInterrupts, false, {{0, 0}}).contains(want), 1);
+    }
+
     Chip off = chip_of("", "tests/chip/arm.rec", true);
     off.reads.words[{0xE000ED94}] = 0;
     check("Arm: the MPU off, and no SVD", may(off, 0x20001000), "rwx rwx default map: code and SRAM");

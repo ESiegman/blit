@@ -201,6 +201,15 @@ problems: 0""",
     )
 
 
+def test_probe_rs_wipes_its_bars(t):
+    # Finished before its last bars were drawn: that it says so is enough for
+    # what it did, and that it verified, where its command asks for it.
+    setup(t)
+    t.init(INIT.replace("B/", t.path("bin") + "/").replace("--base-address 0x08000000 app.bin", "--base-address 0x08000000 --verify app.bin"))
+    for sample, want in (("probe-rs-wiped", "Flashed 2 KB in 2.06 s, verified"), ("probe-rs-no-bars", "Flashed in 2.06 s, verified")):
+        t.check(sample, flash(t, "probe-rs", "probe-rs", sample, END, timed=True), "button: ▶ probe-rs · %s | row: done · %s\nproblems: 0" % (want, want))
+
+
 def test_probe_rs(t):
     # probe-rs (the H743's, captured): three bars drawn again and again in
     # place (moved up to, cleared, written, wrapping), read from the rows the

@@ -503,7 +503,9 @@ void BuildScan::use_command(std::string_view command) {
         for (const Named& n : kNamed)
             if (word == n.program) {
                 if (n.engine == kVivado) tool_script(command.substr(at));
-                return progress_engine(n.engine);
+                progress_engine(n.engine);
+                prog_verify_ = command.find(" --verify", e) != std::string_view::npos;
+                return;
             }
         at = e;
     }
@@ -691,6 +693,13 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
             } else if (decimal_at(line, &k, &s)) {
                 prog_took_ = s;
             }
+            // probe-rs says it of a download that went well, all of it. As it
+            // ends it may wipe its bars before the last were drawn: an
+            // STM32H743's were gone at "Verifying 50%", or all three.
+            if (engine_ == kProbeRs) {
+                done("Program");
+                if (prog_verify_) done("Verify");
+            }
             break;
         }
         case kVerified:
@@ -850,7 +859,7 @@ void BuildScan::progress_engine(u8 engine) {
     const bool had = !progress_.engine.empty();
     progress_ = Progress{};
     prog_error_.clear();
-    prog_verified_ = prog_unchanged_ = prog_flash_ = prog_wrote_ = false;
+    prog_verified_ = prog_unchanged_ = prog_flash_ = prog_wrote_ = prog_verify_ = false;
     prog_seconds_ = prog_took_ = -1;
     prog_start_ = 0;
     prog_bytes_ = 0;

@@ -1117,6 +1117,13 @@ def test_only_the_sectors_that_changed(t):
         h7elf(elf + ".next", "A", "b", "C")
         got = flash(t, sample, "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
         t.check("%s: one sector of three written" % tool, re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got), "1 of 3 sectors written, 2 unchanged\n" + want)
+    # A flash of one sector that fails (an ST-LINK V2's bad wires): no sector is said to be written.
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "probe-rs"'))
+    h7elf(elf, "A", "B", "C")
+    h7elf(elf + ".next", "A", "b", "C")
+    bad = "lua:io.open('%s','w'):write('%s/progress/probe-rs-link.txt'):close()" % (t.path("sample"), t.here)
+    got = flash(t, "probe-rs", "%s;go:a;go:b;buildwait;%s;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, bad, F))
+    t.check("one that failed: no sectors said to be written", (" --base-address 0x08020000 " in last(got), [re.sub(r"^.*row: ", "", l) for l in got.split("\n") if "row: " in l]), (True, ["failed: exited with code 1"]))
     with open(P + "/.blit/flash/sectors-08020000.bin", "rb") as f:
         data = f.read()
     t.check("the sector's .bin: the segment's bytes, then 0xff to the sector's end", "%d %r %r" % (len(data), data[:256] == b"b" * 256, data[256:] == b"\xff" * (128 * 1024 - 256)), "131072 True True")
