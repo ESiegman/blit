@@ -5,7 +5,6 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
-import glob
 import json
 import os
 import re
@@ -1220,8 +1219,10 @@ def test_new_board_projects(t):
     t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
     t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
     t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
-    # Where MATLAB is: its build tool runs the template's checks and tests, and they pass.
-    matlab = shutil.which("matlab") or next(iter(sorted(glob.glob("/Applications/MATLAB_R*.app/bin/matlab"), reverse=True)), None)
+    # (BLIT_TEST_MATLAB=/path/to/matlab: its build tool runs the template's
+    # checks and tests, and they pass. Asked for, not found: MATLAB with no
+    # licence for the account the tests run as waits for a sign-in.)
+    matlab = os.environ.get("BLIT_TEST_MATLAB")
     if matlab:
         built = subprocess.run([matlab, "-batch", "buildtool"], cwd=p + "/signal-lab", capture_output=True, text=True, timeout=600)
         t.check("MATLAB's buildtool: the checks and the tests pass", (built.returncode, "Build Successful" in built.stdout), (0, True))
@@ -1325,10 +1326,22 @@ def test_run_configurations(t):
     # program the Run button runs, into the captures blit keeps for the
     # project (its state folder); not running, said.
     # (On a Mac with Xcode's gpucapture and a Metal device.)
+    m = t.path("metal")
+    seen = False
     if t.mac and shutil.which("gpucapture"):
-        m = t.path("metal")
         os.makedirs(m + "/.blit")
         subprocess.run(["clang", "-fobjc-arc", "-framework", "Metal", "-framework", "Foundation", "-o", m + "/spin", os.path.join(t.here, "capture", "spin.m")], check=True)
+        # (gpucapture lists no program at all in an account with no login
+        # session, as the tests' own is: asked first, with blit not in it.)
+        spin = subprocess.Popen([m + "/spin"], stdout=subprocess.DEVNULL, env=dict(os.environ, MTL_CAPTURE_ENABLED="1"))
+        for _ in range(10):
+            seen = str(spin.pid) in subprocess.run(["gpucapture", "list"], capture_output=True, text=True).stdout.split()
+            if seen:
+                break
+            time.sleep(0.5)
+        spin.kill()
+        spin.wait()
+    if seen:
         t.write("metal/.blit/run.json", '{ "environments": { "frames": { "capture": "metal" } }, "configurations": [ { "name": "spin", "program": "spin" } ] }\n')
         c = run(t, m, e + ";key:Return;frame;command:Capture a frame")
         # (Captured once spin says it has its device: "pid N on DEVICE", in the output below.)
@@ -1343,7 +1356,7 @@ def test_run_configurations(t):
         caps = " ".join(stamp(f) for f in sorted(os.listdir(kept))) if os.path.isdir(kept) else ""
         t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept.replace(t.dir, "~"), "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
     else:
-        print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
+        print("build: Capture a frame skipped (Metal's gpucapture is a Mac's, and lists programs in a login session alone)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
     said = [l for l in t.once("workdir:%s;frame;builddump" % r, size="1000x700") if l.startswith("blit: ")]
     t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or "matlab", or a Python "module")')
