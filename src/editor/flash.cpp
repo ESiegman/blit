@@ -1,9 +1,14 @@
 #include "flash.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 
@@ -794,6 +799,10 @@ std::string bootsel_touch(const Board& b, const std::string& picotool) {
            " 1200; } 2>/dev/null; i=0; until " + picotool + " info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ";
 }
 
+std::string picotool_device(const Board& b) {
+    return (b.probe.empty() || probe_serial(b) == ProbeSerial::kNone ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
+}
+
 bool flash_address_ok(std::string_view a) {
     if (a.starts_with("0x") || a.starts_with("0X")) a.remove_prefix(2);
     return !a.empty() && a.size() <= 16 && a.find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos;
@@ -1229,7 +1238,7 @@ std::string amd_installed(const std::string& there, std::string_view program) {
     return best;
 }
 
-std::vector<Uf2Volume> uf2_volumes(const std::string& there) {
+std::vector<Uf2Volume> uf2_volumes(const std::string& there, std::string* closed) {
     // (Where they are mounted: macOS's /Volumes; udisks2's /run/media/USER
     // or /media/USER, and /media itself.)
     std::vector<std::string> dirs;
@@ -1258,6 +1267,15 @@ std::vector<Uf2Volume> uf2_volumes(const std::string& there) {
             // src/nsboot/info_uf2_txt.h).
             const std::string path = d + "/" + e.name;
             std::string text;
+            if (closed && there.empty() && (e.name == "RPI-RP2" || e.name == "RP2350")) {
+                const int fd = ::open((path + "/INFO_UF2.TXT").c_str(), O_RDONLY | O_CLOEXEC);
+                const int no = errno;
+                if (fd >= 0) ::close(fd);
+                else if (no == EPERM || no == EACCES) *closed = path + " is mounted, but blit may not read it (" + std::strerror(no) + ")";
+#ifdef __APPLE__
+                if (fd < 0 && no == EPERM) *closed += ": allow it Removable Volumes in System Settings, Privacy & Security, Files & Folders";
+#endif
+            }
             if (!fs_read(there + path + "/INFO_UF2.TXT", &text, 4096) || !text.substr(0, text.find('\n')).contains("UF2 Bootloader")) continue;
             Uf2Volume v{path, {}, false};
             if (const size_t at = text.find("\nBoard-ID: "); at != std::string::npos) v.board = text.substr(at + 11, text.find_first_of("\r\n", at + 11) - at - 11);

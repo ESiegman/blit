@@ -58,6 +58,12 @@ std::string esp_port_among(std::string_view chip, const std::vector<UsbDevice>& 
     return ports.size() == 1 ? ports.front().port : std::string();
 }
 
+std::string board_port_here(const Board& b) {
+    if (!b.port.empty()) return b.port;
+    const std::vector<ProbeRow> ports = board_ports(b, usb_list());
+    return ports.size() == 1 ? ports.front().port : std::string();
+}
+
 struct FirmwareFeature::FirmwareUi {
     bool busy = false;  // (the ports being listed for a Monitor)
     std::unordered_map<std::string, std::string> chosen;  // by folder: the port chosen from several
@@ -143,7 +149,7 @@ void FirmwareFeature::listed(const BuildTask& of, const std::vector<ProbeRow>& p
     };
     if (ports.empty()) {
         const std::string family = esp_chip(of.board.chip) ? "an ESP32's" : rp_chip(of.board.chip) ? "an RP2040's" : std::string();
-        return status_.notify(family.empty() ? of.firmware + "'s board has no serial port (a run configuration's board.serial says it)"
+        return status_.notify(family.empty() ? (of.firmware.empty() ? of.name : of.firmware) + "'s board has no serial port (a run configuration's board.serial says it)"
                                      : "No serial port of " + family + " is plugged in to " + machine_name(host),
                       1);
     }
@@ -159,9 +165,10 @@ void FirmwareFeature::borrow(const BuildTask& task, std::function<void(const std
     if (!firmwareui_) firmwareui_ = std::make_shared<FirmwareUi>();
     FirmwareUi& u = *firmwareui_;
     BuildTask c = board(task);
-    // (Its tool needs the port said, and nothing says it: the one port here a board of its chip could be on.)
-    if (!task.port_option.empty() && c.board.port.empty() && !is_remote(workspace_.build_root()))
-        if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
+    // (Nothing says its port: the one port here a board of its chip could be
+    // on, for a tool that needs it said, and for a serial tab on it to let go
+    // of it, however that was opened.)
+    if ((c.board.probe.empty() || !task.port_option.empty()) && !is_remote(workspace_.build_root())) c.board.port = board_port_here(c.board);
     const DeviceClaim want = board_claim(c.board, workspace_.build_root(), "running " + task.name);
     DeviceLeft left = DeviceAfter::kUnknown;
     if (task.kind == "flash") {

@@ -1,6 +1,8 @@
 #include "cmakeproj.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 
 #include "build.hpp"
 #include "fsio.hpp"
@@ -82,6 +84,9 @@ bool cmake_read(const std::string& build, CmakeModel* out, std::string* why) {
         CmakeTarget ct;
         ct.name = std::string(r["name"].str());
         ct.type = std::string(r["type"].str());
+        ct.folder = whole(out->source, r["paths"]["source"].str());
+        for (const json::Value n : r["dependencies"])
+            if (const std::string_view id = n["id"].str(); !id.empty()) ct.needs.emplace_back(id.substr(0, id.find("::")));
         for (const json::Value a : r["artifacts"]) ct.artifacts.push_back(whole(out->build, a["path"].str()));
         // Each compile group's command: the compiler, its fragments, includes and defines.
         std::vector<std::string> group_cmd;
@@ -109,6 +114,32 @@ bool cmake_read(const std::string& build, CmakeModel* out, std::string* why) {
     }
     std::ranges::sort(out->targets, [](const CmakeTarget& a, const CmakeTarget& b) { return a.name < b.name; });
     return true;
+}
+
+std::vector<const CmakeTarget*> cmake_programs(const CmakeModel& m) {
+    std::vector<const CmakeTarget*> all, own;
+    for (const CmakeTarget& t : m.targets) {
+        if (t.type != "EXECUTABLE" || t.artifacts.empty()) continue;
+        all.push_back(&t);
+        const bool inside = m.source.empty() || t.folder.empty() || t.folder == m.source || t.folder.starts_with(m.source + "/");
+        if (inside && !t.folder.starts_with(m.build + "/_deps/")) own.push_back(&t);
+    }
+    if (own.empty()) return all;
+    // (What another program is built with, itself or through others: an SDK
+    // kept in the project has its boot stage there.)
+    std::map<std::string_view, const CmakeTarget*> named;
+    for (const CmakeTarget& t : m.targets) named[t.name] = &t;
+    std::set<std::string_view> used;
+    std::vector<const CmakeTarget*> next = own;
+    while (!next.empty()) {
+        const CmakeTarget* const t = next.back();
+        next.pop_back();
+        for (const std::string& n : t->needs)
+            if (used.insert(n).second)
+                if (const auto it = named.find(n); it != named.end()) next.push_back(it->second);
+    }
+    std::ranges::stable_partition(own, [&](const CmakeTarget* t) { return !used.contains(t->name); });
+    return own;
 }
 
 std::string cmake_compile_db(const CmakeModel& m) {

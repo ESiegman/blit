@@ -319,6 +319,11 @@ void esp_burns(const std::string& root, const std::string& at_root, const BuildT
     p->burns_for_good = !p->burns.empty() && for_good;
 }
 
+// The port of a finder's board that says none, where its tool needs one.
+void port_found(BuildTask* c, std::string_view tool) {
+    if (!c->action.empty() && (tool == "esptool" || (tool == "picotool" && c->board.touch) || tool == "avrdude" || tool == "bossac")) c->board.port = board_port_here(c->board);
+}
+
 // (root: the project's folder, where the build and its files are; at_root:
 // the folder the tool runs in, on the machine the board is plugged into: the
 // same, or the one here that `sync` fetches them into.)
@@ -377,8 +382,7 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     // without a run configuration's board): the one port here that a board
     // of its chip could be on, if there is one; with none or several,
     // esptool looks for itself, and picotool is not reset by a touch.
-    if (!c.action.empty() && c.board.port.empty() && host.empty() && (tool == "esptool" || (tool == "picotool" && c.board.touch) || tool == "avrdude" || tool == "bossac"))
-        if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
+    if (host.empty()) port_found(&c, tool);
     // (With its port not there avrdude 8 does not stop for a Mega's boot
     // loader: it says so again and again until it is stopped.)
     if (tool == "avrdude" && c.board.port.starts_with("/dev/") && fs_kind(at + c.board.port) == 0) {
@@ -396,10 +400,15 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
         // (An RP2040's or RP2350's image goes to a Raspberry Pi boot ROM alone,
         // another chip's to no such one; with no chip said, to whichever is there.)
         const bool rp2 = tool == "picotool" || (on && *on->volume) || chip.starts_with("rp2");
-        std::vector<Uf2Volume> found = uf2_volumes(at);
+        std::string closed;
+        std::vector<Uf2Volume> found = uf2_volumes(at, &closed);
         if (rp2 || !chip.empty()) std::erase_if(found, [&](const Uf2Volume& v) { return v.rp2 != rp2; });
         const std::string missing = tool == "uf2" ? std::string() : not_installed("picotool", host) + ", and ";
         const std::string named = !rp2 ? "UF2 bootloader" : on && *on->volume ? on->volume : chip.starts_with("rp2350") ? "RP2350" : chip.starts_with("rp2040") ? "RPI-RP2" : "RPI-RP2 or RP2350";
+        if (found.empty() && rp2 && !closed.empty()) {
+            p.why = missing + closed;
+            return p;
+        }
         if (found.empty()) {
             p.why = (missing.empty() ? "No " + named + " volume is mounted on " + machine_name(host) : missing + "no " + named + " volume is mounted") +
                     (rp2 ? ": hold BOOTSEL while plugging the board in" : ": start the board in its bootloader (on most, two quick presses of its reset button)");
@@ -656,7 +665,7 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     // (A run configuration given is taken as it is, its image made already:
     // a bitstream whose block RAM was written again, appbram.cpp.)
     const bool made = config && config->config;
-    BuildTask c = config && !made ? board_.firmware_board(*config) : *found;
+    BuildTask c = made ? *config : board_.firmware_board(*found);
     if (under_reset) c.board.under_reset = true;
     board_.probe_match(c.board, [this, root, c, mode, force, made](const Board* b) mutable {
         if (left(root)) return;
@@ -701,13 +710,15 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
     for (const BuildTask& t : build_.build_tasks())
         if (!t.config && !t.cmd.empty()) flashui_->commands.push_back(t.cmd);
     const u64 turn = ++flashui_->turn;
-    const auto go = [this, root, c, tool, guessed, mode, force] {
+    auto go = [this, root, c, tool, guessed, mode, force]() mutable {
         flashui_->builds = false;
         if (running()) {  // (one begun while this was being built)
             if (flashui_->may) over(false, "another flash is under way");
             return;
         }
         if (left(root)) return;
+        // (Its port known before the device is borrowed: a serial tab on it lets go of it.)
+        if (!is_remote(flashui_->at_root)) port_found(&c, tool);
         if (!flashui_->loan && devices_.devices().in_the_way(claim(c)).empty()) borrow(c, [](const std::string&) {});  // (at once: nobody has it)
         look(root, c, tool, guessed, mode, force);
     };

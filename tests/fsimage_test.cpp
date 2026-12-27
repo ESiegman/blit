@@ -55,10 +55,9 @@ int main() {
     check("long names, as sdkconfig has them", fs_build_command(b), "python3 /opt/esp-idf/components/fatfs/wl_fatfsgen.py /p/data --long_name_support --partition_size 1048576 --output_file /p/build/storage.bin --sector_size 4096");
     fs_fat_config("CONFIG_FATFS_LFN_NONE=y\nCONFIG_FATFS_SECTOR_512=y\n", &b);
     check("none, and its sectors", std::to_string(b.long_names) + " " + std::to_string(b.sector), "0 512");
-    const std::string esp = fs_flash_command(true, "esp32s3", "/dev/ttyACM0", 0x110000, "/p/build/storage.bin");
+    const std::string esp = fs_flash_command("esp32s3", "/dev/ttyACM0", 0x110000, "/p/build/storage.bin");
     check("esptool", esp.substr(esp.find("if command -v esptool ")),  // (after where it may be: esptools_test.cpp)
           "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\" --chip esp32s3 -p /dev/ttyACM0 write_flash 0x110000 /p/build/storage.bin");
-    check("picotool", fs_flash_command(false, "", "", 0x10100000, "/p/build/filesystem.bin"), "picotool load -t bin -o 0x10100000 /p/build/filesystem.bin && picotool reboot");
     if (!failed) std::printf("fsimage: all passed\n");
     return failed ? 1 : 0;
 }

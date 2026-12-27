@@ -117,10 +117,9 @@ std::vector<std::string> CmakeFeature::programs() {
             CmakeModel m;
             std::string why;
             if (b.empty() || !cmake_read(b, &m, &why)) continue;
-            for (const CmakeTarget& t : m.targets)
-                if (t.type == "EXECUTABLE")
-                    for (const std::string& a : t.artifacts)
-                        if (fs_kind(a) == 1 && std::ranges::find(out, a) == out.end()) out.push_back(a);
+            for (const CmakeTarget* const t : cmake_programs(m))
+                for (const std::string& a : t->artifacts)
+                    if (fs_kind(a) == 1 && std::ranges::find(out, a) == out.end()) out.push_back(a);
             break;
         }
     }

@@ -545,7 +545,9 @@ the answer into blit's cache when the folder exports none) and
 `--query-driver` for its compilers, so a cross compiler's own headers and
 target are clangd's too; the test list has that folder's CTest tests
 alone; the assembly view takes that folder's commands first; each of its
-executables has a **Run NAME** task under CMake, which F5 debugs; and the
+executables has a **Run NAME** task under CMake, which F5 debugs (not one
+made by a project outside it, such as the Pico SDK's boot stage 2 or what
+FetchContent fetched); and the
 Target row lists its targets from the answer, without running anything.
 
 ### Bazel

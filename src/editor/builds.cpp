@@ -765,9 +765,13 @@ void boards_found(const std::string& root, const std::vector<FsEntry>& files, st
         if (!t.config && t.system != kLooseSystem && t.action.empty() && (build.empty() || t.def) && (t.def || t.name.starts_with("Build"))) build = t.system + ": " + t.name;
     for (BuildTask& t : tasks) {
         if (!t.config || t.program.empty() || !t.debug.adapter.empty() || t.foreign) continue;
-        const std::string elf = fs_kind(t.program) == 1 ? t.program : t.program + ".elf";
-        // (A configuration of the same project for this machine, its tests, is none of the board's.)
-        if (is_remote(elf) ? !elf.ends_with(".elf") : foreign_elf(elf).empty()) continue;
+        const std::string elf = fs_kind(t.program) == 1 || t.program.ends_with(".elf") ? t.program : t.program + ".elf";
+        // (A configuration of the same project for this machine, its tests, is
+        // none of the board's. One not built yet, by its name: else another
+        // ELF built before it, the Pico SDK's boot stage 2, was taken for the
+        // firmware while the first build ran.)
+        const bool built = !is_remote(elf) && fs_kind(elf) == 1;
+        if (built ? foreign_elf(elf).empty() : !t.program.ends_with(".elf") && (!is_remote(elf) || !elf.ends_with(".elf"))) continue;
         t.board = f.board;
         t.board.elf = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
         any = true;
@@ -856,8 +860,8 @@ void Builds::build_follow() {
                     for (const BuildTask& b : f.tasks)
                         if (!b.config && b.system == "CMake" && b.def && before.empty()) before = b.name;
                 const bool first = std::ranges::none_of(f.tasks, [](const BuildTask& t) { return t.config && t.def; });
-                for (const CmakeTarget& t : m.targets) {
-                    if (t.type != "EXECUTABLE" || t.artifacts.empty()) continue;
+                for (const CmakeTarget* const p : cmake_programs(m)) {
+                    const CmakeTarget& t = *p;
                     BuildTask r;
                     r.system = "CMake";
                     r.name = "Run " + t.name;
