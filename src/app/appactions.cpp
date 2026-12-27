@@ -212,7 +212,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         // its own; plain DFU has neither, only the way into its boot loader
         // and a USB reset out of it.
         const std::string base = board_run_of("dfu-util", "dfu-util") + dfu_util_device(b);
-        if (board_dfuse(b) || !b.flash_address.empty() || chip.starts_with("stm32")) {
+        if (board_dfuse(board_by_dfu(b)) || !b.flash_address.empty() || chip.starts_with("stm32")) {
             add("erase", "Erase the chip (dfu-util, DfuSe mass-erase)", "dfu-util", base + " -s :mass-erase:force");
             add("reset", "Leave the boot ROM and run its program (dfu-util, DfuSe leave)", "dfu-util", base + " -s " + sh_word((b.flash_address.empty() ? std::string("0x08000000") : b.flash_address) + ":leave"));
         } else {

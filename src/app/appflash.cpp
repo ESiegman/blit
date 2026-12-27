@@ -187,7 +187,7 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     // ST's DFU boot ROM is DfuSe, which writes a .bin at an address: with
     // none said, where the ELF beside it loads first, as objcopy -O binary
     // starts the .bin there (an STM32's flash, 0x08000000 on most).
-    const bool st_rom = tool == "dfu-util" && board_dfuse(b);
+    const bool st_rom = tool == "dfu-util" && board_dfuse(board_by_dfu(b));
     std::string address = b.flash_address;
     if (tool == "dfu-util" && !elf.ends_with(".bin") && !elf.ends_with(".dfu")) {
         const std::string bin = stem_of(elf) + ".bin";

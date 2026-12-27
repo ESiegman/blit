@@ -778,7 +778,8 @@ SectorDiff flash_sector_diff(const FlashContents& was, const FlashContents& now,
 
 // ---------------------------------------------------------------- a flash's command
 
-std::string dfu_util_device(const Board& b) {
+std::string dfu_util_device(const Board& board) {
+    const Board b = board_by_dfu(board);
     const bool placed = !b.probe_location.empty();  // (by where it is, its serial number not to be trusted: probe_location)
     return (b.probe_usb.empty() ? std::string() : " -d " + sh_word(b.probe_usb)) + (placed ? " -p " + sh_word(b.probe_location) : b.probe.empty() ? std::string() : " -S " + sh_word(b.probe)) + " -a " +
            sh_word(b.flash_alt.empty() ? std::string("0") : b.flash_alt);
@@ -902,8 +903,9 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "dfu-util writes one file", plan;
         if (first.path.ends_with(".elf")) return plan.why = "dfu-util writes a .bin or a .dfu, not " + first.path, plan;
         const bool dfuse = !first.address.empty();
-        const bool placed = !b.probe_location.empty();  // (by where it is, its serial number not to be trusted: probe_location)
-        vars = {{"usb", word(b.probe_usb)}, {"serial", placed ? std::string() : word(b.probe)}, {"path", word(b.probe_location)}, {"alt", word(!b.flash_alt.empty() ? b.flash_alt : std::string("0"))},
+        const Board d = board_by_dfu(b);
+        const bool placed = !d.probe_location.empty();  // (by where it is, its serial number not to be trusted: probe_location)
+        vars = {{"usb", word(d.probe_usb)}, {"serial", placed ? std::string() : word(d.probe)}, {"path", word(d.probe_location)}, {"alt", word(!b.flash_alt.empty() ? b.flash_alt : std::string("0"))},
                 {"address", dfuse ? word(first.address + ":leave") : std::string()}, {"image", word(first.path)}, {"reset", dfuse ? "" : "-R"}};
         same += "|" + b.flash_alt;
     } else if (tool_name == "pyocd") {

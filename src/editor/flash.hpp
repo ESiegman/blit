@@ -206,7 +206,7 @@ struct FlashPlan {
 // has it); "" for one that needs none.
 std::string bootsel_touch(const Board& b, const std::string& picotool);
 // The options that name the board to dfu-util, as its flash has them.
-std::string dfu_util_device(const Board& b);
+std::string dfu_util_device(const Board& board);
 // A flash address as every tool takes one: a number (0x10000, 65536, picotool's 10000000 in hex).
 bool flash_address_ok(std::string_view address);
 FlashPlan flash_plan(const Board& b, const std::string& tool, const std::string& program, const FlashImage& image, FlashMode mode);

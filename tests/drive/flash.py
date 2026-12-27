@@ -926,6 +926,10 @@ dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin""
         last(flash(t, "dfu-util", F + ";" + END, env={"BLIT_USB_ROOT": t.path("usb-rom")})),
         "dfu-util -d 0483:df11 -p 6-4 -a 0 -s 0x08000000:leave -D build/fw.bin",
     )
+    # An ST-LINK the board's probe, and flashed over its own USB: the boot
+    # ROM's ids, not the ST-LINK's ids and number.
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "dfu-util"'))
+    t.check("dfu-util beside an ST-LINK: the boot ROM, the ELF's address", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/fw.bin")
     t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.bin", "board": {"probe": {"kind": "dfu", "usb": "0483:df11"}}}]}\n')
     t.check("and a .bin alone, with no address: said", flash(t, "dfu-util", F), "blit: build/fw.bin is a .bin: the board's flash.address says where it goes")
 

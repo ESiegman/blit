@@ -108,6 +108,14 @@ static void probes() {
     check("ST's boot ROM", boot(with("0483:df11")), "boot dfuse");
     check("a Pico's", boot(with("2e8a:0003")), "boot");
     check("a debug probe", boot(with("0483:374b", "stlink")), "no");
+    // (dfu-util's device, where the board's probe is another one.)
+    const auto dfu = [](Board b, const char* chip) { return b.chip = chip, dfu_util_device(b) + (board_dfuse(board_by_dfu(b)) ? " dfuse" : ""); };
+    check("an STM32 on an ST-LINK, by DFU: its boot ROM", dfu(with("0483:3748", "stlink", "066D"), "STM32H743ZITx"), " -d 0483:df11 -a 0 dfuse");
+    check("the probe's kind alone", dfu(with("", "stlink"), "STM32H743ZITx"), " -d 0483:df11 -a 0 dfuse");
+    check("no probe named", dfu(with(""), "stm32f411ce"), " -d 0483:df11 -a 0 dfuse");
+    check("the boot ROM itself", dfu(with("0483:df11", "dfu", "2036"), "STM32F411CE"), " -d 0483:df11 -S 2036 -a 0 dfuse");
+    check("a boot loader of its own", dfu(with("1eaf:0003", "dfu"), "STM32F103C8"), " -d 1eaf:0003 -a 0");
+    check("another maker's chip on a probe", dfu(with("0483:3748", "stlink", "066D"), "GD32F103C8"), " -a 0");
 }
 
 static void tools() {
