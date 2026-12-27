@@ -112,7 +112,8 @@ int blit_gpu_lost(const BlitGpu* g);
  * that what is done when one is lost runs where no GPU can be broken. */
 void blit_gpu_test_lose(BlitGpu* g);
 /* What making the device took: the shader libraries, the pipelines, and
- * whether the pipelines came from the cache. */
+ * whether the pipelines came from the cache in cache_dir (Vulkan's: with
+ * Metal macOS keeps its own, and cached is 0). */
 void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipelines_ns, int* cached);
 
 /* 0 if the window has no such mode (Metal has no mailbox). */
