@@ -158,7 +158,8 @@ static void test_boards() {
     check("Digilent's own", board("Arty-A7-35-Master"), "Arty A7-35T");
     check("the short ones", board("arty") + ", " + board("nexys") + ", " + board("my_nexys_a7_100t"), "Arty A7-35T, Nexys A7-100T, Nexys A7-100T");
     check("the Nexys A7's name before", board("Nexys4DDR_Master"), "Nexys A7-100T");
-    check("another board of the family: none", board("Arty-S7-50-Master") + ", " + board("Nexys-Video-Master") + ", " + board("Nexys-4-Master") + ", " + board("ZYBO_Master") + ", " + board("basys2"), "none, none, none, none, none");
+    check("another board of the family", board("Arty-S7-50-Master") + ", " + board("Nexys-Video-Master"), "Arty S7-50, Nexys Video");
+    check("one the table has not", board("Nexys-4-Master") + ", " + board("ZYBO_Master") + ", " + board("basys2"), "none, none, none");
     check("not a word it is in", board("party"), "none");
     check("by the comments at its top", board("top", "## This file is a general .xdc for the Nexys A7-100T\n## To use it in a project:\nset_property PACKAGE_PIN E3 [get_ports clk]\n"), "Nexys A7-100T");
     check("not by what it sets", board("top", "set_property PACKAGE_PIN E3 [get_ports arty]\n"), "none");

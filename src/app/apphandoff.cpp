@@ -50,7 +50,7 @@ std::string from_dir(const std::string& dir, const std::string& path) {
     return out;
 }
 
-// openFPGALoader's name for the board the handoff names (project.hpp has the boards blit knows).
+// openFPGALoader's name for the board the handoff names (fpgaboards.hpp has the boards blit knows).
 std::string loader_board(const Handoff& h) {
     const auto plain = [](std::string_view s) {
         std::string out;

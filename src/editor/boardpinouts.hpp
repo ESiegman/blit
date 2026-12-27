@@ -1,5 +1,5 @@
 #pragma once
-// The FPGA boards New Project knows (project.hpp's fpga_boards()) as pinout
+// The FPGA boards New Project knows (fpgaboards.hpp's) as pinout
 // cards: the FPGA's pin at each switch, LED, button and Pmod pin.
 #include <vector>
 

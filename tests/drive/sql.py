@@ -225,8 +225,9 @@ def test_colours(t):
 
 def test_completion(t):
     t.init(INIT)
-    p = sqlite(t)
-    q = t.write("q.sql", "-- blit: query %s\n\n" % p)
+    sqlite(t)
+    # (By its name alone: a word of the temporary folder's random one can match what is typed.)
+    q = t.write("q.sql", "-- blit: query shop.db\n\n")
     end = "key:ctrl+End" if drive.sys.platform != "darwin" else "key:cmd+Down"
 
     def comp(typed, then="compdump"):

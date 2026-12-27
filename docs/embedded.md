@@ -370,8 +370,8 @@ it:
 - `chip`, `elf`, `svd` (paths from the folder), `flash` (the tool:
   `"esptool"`, `"openocd"`, `"probe-rs"`, `"jlink"`, `"picotool"`,
   `"uf2"`, `"dfu-util"`, `"pyocd"`, `"stm32cubeprogrammer"`,
-  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"`, `"pgrcmd"`,
-  `"xsdb"` or `"west"`;
+  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"icesprog"`, `"tinyprog"`,
+  `"ecpprog"`, `"quartus"`, `"pgrcmd"`, `"xsdb"` or `"west"`;
   `{ "tool": ... }` too) and `debug` (a preset's
   name; `{ "preset": ... }` too) are yours to write; choosing a probe
   leaves them as they are.
@@ -380,7 +380,9 @@ it:
   see "RTT, semihosting and defmt".
 - The `flash` object may also say where a raw `.bin` goes (`"address":
   "0x08000000"`), openFPGALoader's `board` (`"basys3"`) or `cable`
-  (`"digilent"`), OpenOCD's `interface` and `target` scripts
+  (`"digilent"`), the ids of a board loaded through its DFU bootloader
+  (`"cable": "dfu", "usb": "1209:b1c0", "alt": "0"`), `"sram": false` for
+  an FPGA that is loaded only through its flash, OpenOCD's `interface` and `target` scripts
   (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
   pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
   setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
@@ -421,6 +423,11 @@ Enter on one writes it as the probe picker writes a probe, and its
 `flash` too: `{ "tool": "openfpgaloader", "board": "basys3" }` (an FPGA
 on a board openFPGALoader does not name: its `cable`), keeping the flash
 object's other members. A cable with no FPGA answering adds nothing.
+
+A board whose USB name says which it is (an iCEBreaker, an iCEstick, a
+ULX3S, an OrangeCrab, a Fomu, a TinyFPGA BX, a pico-ice) is a row by that
+name with no openFPGALoader asked, and its `flash` is what loads that board:
+see [the boards blit knows](fpga.md#the-boards-blit-knows).
 
 ### Permissions on Linux
 
@@ -574,7 +581,8 @@ Commander for a J-Link, picotool for an RP2040 or RP2350 (its boot ROM,
 or a Pico SDK program's USB serial; and for a board with no probe, or
 only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
 says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
-STM32CubeProgrammer, iceprog, ecpprog, pgrcmd and xsdb are run where the
+STM32CubeProgrammer, iceprog, icesprog, tinyprog, ecpprog, quartus_pgm,
+pgrcmd and xsdb are run where the
 board's `flash` names them. Each is run by its path on the machine the
 project is on, and blit says so when it is not there. **Program the
 FPGA's flash** asks first ("Don't" the first answer), with the command it

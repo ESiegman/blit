@@ -419,7 +419,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return asic_config_name(a, name) && (!name.ends_with(".py") || ++scripts <= 400) && a.settings(read_head(f, 1 << 16)); });
     }
     // What a build made under a folder, newest first: files with these endings.
-    auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
+    auto made = [&](const fs::path& under, std::initializer_list<std::string_view> ends, LabTarget& t) {
         i64 best = 0;
         std::vector<fs::path> look = {under};
         for (const fs::path& b : builds)
@@ -431,7 +431,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
                 if (it.depth() > 3) it.disable_recursion_pending();
                 if (!it->is_regular_file(ec)) continue;
                 const std::string e = ext(it->path());
-                for (const char* want : ends)
+                for (const std::string_view want : ends)
                     if (e == want) {
                         const i64 t2 = file_stamp(it->path().string());
                         const u64 bytes = it->file_size(ec);
@@ -587,17 +587,22 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         out.push_back(std::move(t));
     }
 
-    // An FPGA: its constraints (a .xdc: Vivado), the HDL beside them.
+    // An FPGA: its constraints (a .xdc: Vivado, a .pcf: yosys and nextpnr...), the HDL beside them.
     for (const fs::path& f : files) {
-        if (ext(f) != ".xdc") continue;
+        const FpgaKind* const kind = fpga_kind(ext(f));
+        if (!kind) continue;
         LabTarget t;
         t.kind = LabTarget::kFpga;
         const std::string xdc = read_head(f, 1 << 18);
         t.board = fpga_board_in(f.stem().string(), xdc);
         const std::string part = t.board ? t.board->part : "";
         t.name = t.board ? t.board->name : f.stem().string();
-        if (const size_t size = t.name.rfind('-'); t.board && size != std::string::npos) t.name.resize(size);  // ("Arty A7-35T": the constraints are the same for each size)
-        t.sub = std::string(t.board && t.board->zynq ? "Zynq-7000" : "Artix-7") + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 Vivado";
+        if (const size_t size = t.name.rfind('-'); t.board && size != std::string::npos && std::ranges::count(fpga_boards(), t.board->file, &FpgaBoard::file) > 1) t.name.resize(size);  // ("Arty A7-35T": the constraints are the same for each size)
+        // (openXC7's flow, which builds a .xdc's design with the others' tools, writes what it routed beside the bitstream.)
+        std::string make;
+        const bool open = kind->ext == ".xdc" ? fs_read((fs::path(root) / "Makefile").string(), &make, 1u << 18) && make.find("nextpnr-xilinx") != std::string::npos : kind->ext != ".qsf";
+        const std::string family = kind->ext != ".xdc" ? std::string(kind->family) : t.board && t.board->zynq() ? "Zynq-7000" : part.starts_with("xc7s") ? "Spartan-7" : "Artix-7";
+        t.sub = family + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 " + (open ? std::string("yosys, nextpnr") : std::string(kind->tools));
         for (const PinSetting& s : pins_read(f.string(), xdc))
             if (s.prop == "pin") t.pins[s.name] = s.value;
         std::string clocks;
@@ -633,13 +638,14 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.facts.push_back({"top", (top.empty() ? std::string("\xE2\x80\x94") : top) + " \xC2\xB7 " + std::to_string(t.pins.size()) + " pins placed"});
         if (!clocks.empty()) t.facts.push_back({"clock", clocks});
         t.facts.push_back({"sources", std::to_string(sources) + " HDL files"});
-        made(root, {".bit"}, t);
-        // (Vivado builds and programs; openFPGALoader programs a bitstream made elsewhere.)
-        const bool vivado = program_here("vivado") || !vivado_installed("").empty();
+        made(root, {kind->bitstream}, t);
+        // (The maker's tool, or yosys, builds; openFPGALoader loads a bitstream made elsewhere.)
+        const std::string maker = open ? "yosys" : std::string(kind->tools);
+        const bool can_build = open ? program_here("yosys") : kind->ext == ".qsf" ? program_here("quartus_sh") : program_here("vivado") || !vivado_installed("").empty();
         const bool loader = program_here("openFPGALoader");
-        t.tool = vivado || loader;
-        t.facts.push_back({"tools", vivado ? std::string("Vivado") + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no Vivado here" : "none here"});
-        if (!t.tool) t.missing = "Vivado";
+        t.tool = can_build || loader;
+        t.facts.push_back({"tools", can_build ? maker + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no " + maker + " here" : "none here"});
+        if (!t.tool) t.missing = maker;
         out.push_back(std::move(t));
         break;
     }
@@ -751,7 +757,7 @@ const TargetKind& kind_of(LabTarget::Kind k) {
         {.kind = LabTarget::kFpga,
          .icon = UiIcon::kCube,
          .needs = App::kNeedFpga | App::kNeedHdl | App::kNeedHls | App::kNeedHlsRun | App::kNeedChip,
-         .files = {".xdc", ".sv", ".v", ".vhd", ".vhdl", ".bit"},
+         .files = {".xdc", ".pcf", ".lpf", ".cst", ".qsf", ".sv", ".v", ".vhd", ".vhdl", ".bit", ".fs", ".sof"},
          .owns = true,
          .usb = {{0x0403, 0, "digilent"}, {0x0403, 0x6010, ""}},
          .actions = {{"Build", 'b', "Build the project"}, {"Program", 'p', "Program the FPGA (SRAM)"}, {"Timing", 't', "Show the timing paths"}, {"Pins", 'i', "Show the pins"}},
@@ -1031,6 +1037,7 @@ struct App::LabUi {
     u64 xdc_doc = 0, xdc_rev = ~0ull;
     const FpgaBoard* xdc_board = nullptr;
     std::map<std::string, std::string> xdc_pins;
+    std::vector<PinSetting> xdc_set;
     std::vector<std::pair<std::string, std::string>> eco_rows;
     // (The optimiser's remarks, as last loaded: App::remarks_kept_, indexed once.)
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks;
@@ -2433,21 +2440,33 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         // An FPGA's constraint: the pin, and what the board wires it to.
         // (The patterns made once, not at each cursor move: std::regex's
         // making costs more than its search of a line.)
-        if (e == ".xdc") {
+        if (fpga_kind(e)) {
             static const std::regex kPackagePin(R"(PACKAGE_PIN\s+(\w+))"), kIoStandard(R"(IOSTANDARD\s+(\w+))"),
-                kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
+                kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))"),
+                kMegahertz(R"re((?:FREQUENCY\s+PORT|set_frequency)\s+"?(\w+)"?\s+([0-9.]+))re");  // (an .lpf's, a .pcf's)
             if (u.xdc_doc != d.id || u.xdc_rev != ed.revision()) {  // (this file's own, as it is being edited)
                 const std::string all = ed.buf.text(0, std::min<u64>(ed.buf.size(), 1 << 20));
                 u.xdc_doc = d.id, u.xdc_rev = ed.revision();
                 u.xdc_board = fpga_board_in(fs::path(path).stem().string(), all);
                 u.xdc_pins.clear();
-                for (const PinSetting& s : pins_read(path, all))
+                u.xdc_set = pins_read(path, all);
+                for (const PinSetting& s : u.xdc_set)
                     if (s.prop == "pin") u.xdc_pins[s.name] = s.value;
             }
             std::string pin, port, iostd;
-            if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
-            if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
-            if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
+            if (e == ".xdc") {
+                if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
+                if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
+                if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
+            } else {  // (the other makers': the line's port, its pin and standard on whichever lines they are)
+                for (const PinSetting& s : u.xdc_set)
+                    if (s.line == line + 1) port = s.name;
+                for (const PinSetting& s : u.xdc_set)
+                    if (!port.empty() && s.name == port) {
+                        if (s.prop == "pin") pin = s.value;
+                        if (s.prop == "iostd") iostd = s.value;
+                    }
+            }
             if (!pin.empty()) {
                 heading("Pin", pin);
                 title_line(port.empty() ? pin : port);
@@ -2461,6 +2480,10 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 std::snprintf(f, sizeof f, "%.2f MHz", 1000.0 / std::atof(std::string(m[1]).c_str()));
                 kv("period", std::string(m[1]) + " ns");
                 kv("frequency", f, kTAccent);
+                said = true;
+            } else if (std::regex_search(text_line, m, kMegahertz)) {
+                heading("Clock", std::string(m[1]));
+                kv("frequency", std::string(m[2]) + " MHz", kTAccent);
                 said = true;
             }
             if (!u.xdc_pins.empty()) {

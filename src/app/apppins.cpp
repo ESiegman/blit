@@ -48,6 +48,9 @@ namespace blit {
 
 namespace {
 
+// ("xc7a35t...", an automotive "xa..." or a defence-grade "xq...": the parts Vivado and prjxray-db have.)
+bool amd_part(std::string_view part) { return part.starts_with("xc") || part.starts_with("xa") || part.starts_with("xq"); }
+
 // The part the project builds for: the first Xilinx part name in its
 // Vivado project, its Tcl scripts or its tasks ("xc7a35tcpg236-1").
 std::string part_in(std::string_view text) {
@@ -61,6 +64,12 @@ std::string part_in(std::string_view text) {
         if (w.size() >= 10 && w.find('-') != std::string_view::npos && digit) return std::string(w);
     }
     return {};
+}
+
+// A file's name without its folder and its ending.
+std::string stem_of(std::string_view path) {
+    path.remove_prefix(path.rfind('/') + 1);  // (none: from the start)
+    return std::string(path.substr(0, path.rfind('.')));
 }
 
 bool part_file(std::string_view name) { return name.ends_with(".xpr") || name.ends_with(".tcl") || name == "tasks.json" || name == "Makefile"; }
@@ -79,6 +88,10 @@ std::string fpga_project_part(const std::string& root) {
     for (const std::string& f : files_under(root, {".xpr", ".tcl", "Makefile"}, 3, 32))
         if (fs_read(f, &text, 4u << 20))
             if (std::string p = part_in(text); !p.empty()) return p;
+    // (Another maker's, as the run configuration has it.)
+    if (fs_read(root + "/.blit/run.json", &text, 1u << 20))
+        for (const FpgaBoard& b : fpga_boards())
+            if (text.find("\"" + b.part + "\"") != std::string::npos) return b.part;
     return {};
 }
 
@@ -190,12 +203,23 @@ bool PinsFeature::prepare(std::string* why) {
         std::string run;
         fs_read(u.root + "/.blit/run.json", &run, 1u << 20);
         for (const FpgaBoard& b : fpga_boards())
-            if (!u.board && run.find("\"" + std::string(b.ofl) + "\"") != std::string::npos) u.board = &b;
+            for (const std::string& f : u.files)  // (made for it by New project: its part, and its file)
+                if (!u.board && run.find("\"" + b.part + "\"") != std::string::npos && stem_of(f) == b.file) u.board = &b;
+        for (const FpgaBoard& b : fpga_boards())
+            if (!u.board && !b.ofl.empty() && run.find("\"" + b.ofl + "\"") != std::string::npos) u.board = &b;
         for (const FpgaBoard& b : fpga_boards())
             for (const std::string& f : u.files)
-                if (!u.board && f.ends_with("/" + std::string(b.file) + ".xdc") && b.part == u.part) u.board = &b;
+                if (!u.board && stem_of(f) == b.file && b.part == u.part) u.board = &b;
+        // (Else as the constraint files say it, in their names or their first comments.)
+        for (const std::string& f : u.files) {
+            std::string text;
+            if (u.board || !fs_read(f, &text, 8u << 20)) continue;
+            const FpgaBoard* b = fpga_board_in(stem_of(f), text);
+            if (b && b->mhz && (u.part.empty() || b->part == u.part)) u.board = b;
+        }
         for (const FpgaBoard& b : fpga_boards())
-            if (!u.board && b.part == u.part) u.board = &b;
+            if (!u.board && b.mhz && b.part == u.part) u.board = &b;
+        if (u.board && u.part.empty()) u.part = u.board->part;
     }
     return true;
 }
@@ -204,13 +228,12 @@ bool PinsFeature::prepare(std::string* why) {
 // LEDs and switches the highest first, as they sit on the board.
 static std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> board_groups(const FpgaBoard& b) {
     std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> g;
-    auto add = [&](const std::string& title, const std::vector<const char*>& pins, auto label, bool reverse) {
+    auto add = [&](const std::string& title, const FpgaBus& of, auto label, bool reverse) {
+        const std::vector<FpgaPin>& pins = of.pins;
         if (pins.empty()) return;
         std::vector<std::pair<std::string, std::string>> one;
         for (size_t i = 0; i < pins.size(); ++i) {
-            std::string pin = pins[i];
-            if (pin.ends_with(":18")) pin.resize(pin.size() - 3);
-            one.emplace_back(pin, label(i));
+            one.emplace_back(pins[i].ball, label(i));
         }
         if (reverse) std::ranges::reverse(one);
         g.emplace_back(title, std::move(one));
@@ -219,20 +242,22 @@ static std::vector<std::pair<std::string, std::vector<std::pair<std::string, std
     add("LEDs", b.led, n("LD"), true);
     add("Switches", b.sw, n("SW"), true);
     static const char* const kFive[] = {"BTNC", "BTNU", "BTNL", "BTNR", "BTND"};
-    add("Buttons", b.btn, [&](size_t i) { return b.btn.size() == 5 ? std::string(kFive[i]) : "BTN" + std::to_string(i); }, false);
+    add("Buttons", b.btn, [&](size_t i) { return b.cross ? std::string(kFive[i]) : "BTN" + std::to_string(i); }, false);
     if (!b.seg.empty()) {
-        std::vector<const char*> pins = b.seg;
-        pins.push_back(b.dp);
+        FpgaBus pins = b.seg;
+        pins.pins.push_back(b.dp);
         add("7-segment", pins, [](size_t i) { return i < 7 ? std::string("C") + static_cast<char>('A' + i) : std::string("DP"); }, false);
         add("Digits", b.an, n("AN"), true);
     }
-    if (b.uart_rx) add("UART", {b.uart_rx, b.uart_tx}, [](size_t i) { return std::string(i ? "TX" : "RX"); }, false);
+    for (size_t d = b.hex.size(); d-- > 0;) add("Digit " + std::to_string(d), b.hex[d], [](size_t i) { return i < 7 ? std::string("S") + static_cast<char>('A' + i) : std::string("DP"); }, false);
+    if (!b.uart_rx.ball.empty()) add("UART", FpgaBus{{b.uart_rx, b.uart_tx}, false}, [](size_t i) { return std::string(i ? "TX" : "RX"); }, false);
     if (!b.vga_r.empty()) {
-        std::vector<const char*> pins = b.vga_r;
-        pins.insert(pins.end(), b.vga_g.begin(), b.vga_g.end());
-        pins.insert(pins.end(), b.vga_b.begin(), b.vga_b.end());
-        pins.push_back(b.vga_hs), pins.push_back(b.vga_vs);
-        add("VGA", pins, [](size_t i) { return i < 12 ? std::string(1, "RGB"[i / 4]) + std::to_string(i % 4) : std::string(i == 12 ? "HS" : "VS"); }, false);
+        FpgaBus pins = b.vga_r;
+        const size_t wide = pins.size();  // (each colour's)
+        pins.pins.insert(pins.pins.end(), b.vga_g.pins.begin(), b.vga_g.pins.end());
+        pins.pins.insert(pins.pins.end(), b.vga_b.pins.begin(), b.vga_b.pins.end());
+        pins.pins.push_back(b.vga_hs), pins.pins.push_back(b.vga_vs);
+        add("VGA", pins, [wide](size_t i) { return i < 3 * wide ? std::string(1, "RGB"[i / wide]) + std::to_string(i % wide) : std::string(i == 3 * wide ? "HS" : "VS"); }, false);
     }
     const std::string pm = b.pmod_name;
     add("Pmod " + pm, b.pmod, [pm](size_t i) { return pm + std::to_string(i < 4 ? i + 1 : i + 3); }, false);
@@ -415,6 +440,7 @@ void PinsFeature::fill(i64 line) {
     }
     if (u.package.empty()) {
         add(u.part.empty()                ? "No part found (a Vivado project, a Tcl script or a task that names one)"
+            : !amd_part(u.part)           ? "(The package is drawn for AMD's parts alone)"
             : u.fetching == u.part        ? "Fetching " + u.part + "'s pins from prjxray-db\xE2\x80\xA6"
                                           : "No package for " + u.part + ": Read the part's pins from Vivado",
             4);
@@ -686,7 +712,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_A) {  // (chosen to assign: to the grid, at its ball or the first)
             panels_.key_taken();
             if (!u.grid_line && u.cells.empty()) {
-                status_.notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
+                status_.notify(amd_part(u.part) || u.part.empty() ? "No package to choose a ball in: Read the part's pins from Vivado" : "No package to choose a ball in: only AMD's parts are drawn", 1);
                 return true;
             }
             u.chosen = r.port.name;
@@ -717,6 +743,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
 // session (Vivado's, started if none is), kept in blit's cache.
 void PinsFeature::from_vivado() {
     if (!pinsui_ || pinsui_->part.empty()) return status_.notify("No part found: show the pins first (a Vivado project, a Tcl script or a task that names the part)", 1);
+    if (!amd_part(pinsui_->part)) return status_.notify(pinsui_->part + " is not a part of AMD's: Vivado has no pins of it", 1);
     if (!hdl_tools_.tcl_vivado()) return;
     const std::string part = pinsui_->part;
     pinsui_->asking = true;

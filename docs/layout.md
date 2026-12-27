@@ -344,7 +344,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boardfind.cpp, boardfind.hpp`: The board a project is for, as the files of its own tools say it, for a folder whose .blit/run.json says none (or not its chip)
-- `boardpinouts.cpp, boardpinouts.hpp`: The FPGA boards New Project knows (project.hpp's fpga_boards()) as pinout cards
+- `boardpinouts.cpp, boardpinouts.hpp`: The FPGA boards New Project knows (fpgaboards.hpp's) as pinout cards
 - `boardrun.cpp, boardrun.hpp`: A board script run (simscript.hpp).
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
 - `boardshapes.cpp, boardshapes.hpp`: The outlines of a board's arcs and circles, and how far a drawing of them goes
@@ -537,6 +537,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `formal.cpp, formal.hpp`: Formal runs (SymbiYosys's .sby files, EQY's .eqy equivalence checks)
 - `forward.cpp, forward.hpp`: A TCP port on another machine reached as one on this machine, as ssh -L reaches one, but over blit's own connection to that machine
 - `forwardspec.cpp, forwardspec.hpp`: What a forward's ports are, read (forward.cpp makes the forwards, appforward.cpp offers them)
+- `fpgaboarddata.cpp`: The boards (fpgaboards.hpp), a block of lines each.
+- `fpgaboards.cpp, fpgaboards.hpp`: The FPGA boards blit knows, as data (fpgaboarddata.cpp, a block of lines for each board)
 - `fpgahistory.cpp, fpgahistory.hpp`: An FPGA project's builds by commit
 - `fpgapareto.cpp, fpgapareto.hpp`: A sweep of FPGA builds as trade-offs (the research notes' A12)
 - `fpgaresults.cpp, fpgaresults.hpp`: What an FPGA build came to (native-fpga.md 6.2)

@@ -711,6 +711,8 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->flash_target = text_of(f["target"]);
         out->flash_device = text_of(f["device"]);
         out->flash_alt = text_of(f["alt"]);
+        out->flash_usb = text_of(f["usb"]);
+        out->flash_only = f["sram"].type() == json::Type::Bool && !f["sram"].boolean();
         out->flash_xcf = text_of(f["xcf"]);
         out->flash_script = text_of(f["script"]);
         out->flash_cfgmem = text_of(f["cfgmem"]);

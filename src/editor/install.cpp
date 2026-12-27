@@ -40,6 +40,7 @@ struct Recipe {
     const char* also = nullptr; // what it needs installed with it (another recipe's key)
     const char* title = nullptr;
     const char* about = nullptr;  // what it is and how big, for the managers that say no size
+    const char* else_from = nullptr;  // where its makers have it, for a machine whose managers have not
 };
 
 // What its makers publish only as a file to download: that one version of
@@ -56,6 +57,8 @@ constexpr Release kReleases[] = {
     {"js-debug", "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
      "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4", "js-debug", "Microsoft's js-debug 1.151.0 (MIT, 1.3 MB)"},
 };
+
+constexpr const char* kOssCad = "YosysHQ's OSS CAD Suite has it, for Linux and macOS (github.com/YosysHQ/oss-cad-suite-build)";
 
 const std::vector<Recipe>& recipes() {
     static const std::vector<Recipe> r = {
@@ -133,6 +136,16 @@ const std::vector<Recipe>& recipes() {
                                {"brew", "arm-none-eabi-gcc"}, {"port", "arm-none-eabi-gcc"}}},
         {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
+        // The open-source FPGA tools: place and route, and the bitstreams'
+        // packers, a set for each maker's parts.
+        {"nextpnr-ice40", {{"apt", "nextpnr-ice40"}, {"apk", "nextpnr-ice40"}, {"brew", "nextpnr-ice40"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"icepack", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"iceprog", {{"apt", "fpga-icestorm"}, {"dnf", "icestorm"}, {"apk", "icestorm"}, {"brew", "icestorm"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"nextpnr-ecp5", {{"apt", "nextpnr-ecp5"}, {"apk", "nextpnr-ecp5"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"ecppack", {{"pacman", "prjtrellis"}, {"apt", "fpga-trellis"}, {"dnf", "trellis"}, {"apk", "prjtrellis"}, {"brew", "prjtrellis"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"nextpnr-himbaechel", {{"apt", "nextpnr-himbaechel-gowin"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"gowin_pack", {{"uv", "apycula"}, {"apt", "python3-apycula"}}, nullptr, nullptr, nullptr, kOssCad},
+        {"tinyprog", {{"pacman", "tinyprog"}, {"uv", "tinyprog"}}},
         {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
         // SpinalHDL's build and its language server. (Veryl is in none of
         // these managers: its makers have verylup, or cargo install veryl.)
@@ -421,6 +434,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
     if (!r) return p.why = "blit knows no way to install " + p.title, p;
     const std::string mm = h.rocm.substr(0, h.rocm.find('.', h.rocm.find('.') + 1));  // ("10.1.0": "10.1")
 
+    const std::string other = r->else_from ? std::string(". ") + r->else_from : std::string();
     // The ways this machine has, their packages named.
     struct Cand {
         std::string manager;
@@ -480,7 +494,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         std::string ms;
         for (const Way& w : r->ways)
             if (std::string_view(w.manager) != "venv" && ms.find(w.manager) == std::string::npos) ms += (ms.empty() ? "" : ", ") + std::string(w.manager);
-        p.why = "blit knows no way to install " + p.title + " on " + machine_name(host) + " (" + h.name + "): it has none of " + ms + ", the package managers that have it";
+        p.why = "blit knows no way to install " + p.title + " on " + machine_name(host) + " (" + h.name + "): it has none of " + ms + ", the package managers that have it" + other;
         return p;
     }
 
@@ -549,7 +563,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             for (const std::string& w : c.pkgs) pk += (pk.empty() ? "" : " ") + w;
             tried += (tried.empty() ? "" : ", ") + c.manager + " " + pk;
         }
-        p.why = "no package of " + p.title + " is in " + machine_name(host) + "'s lists (" + tried + ")";
+        p.why = "no package of " + p.title + " is in " + machine_name(host) + "'s lists (" + tried + ")" + other;
         return p;
     }
     const Cand& c = cands[found];

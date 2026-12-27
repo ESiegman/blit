@@ -5,7 +5,6 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
-import glob
 import json
 import os
 import re
@@ -1128,6 +1127,32 @@ def test_new_board_projects(t):
             got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True)
             t.check("and its testbench passes (Icarus): " + d, (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1]), (0, ["PASS"]))
 
+    # Another maker's: its pins, its tools, what loads it.
+    t.check("iCEBreaker: made", make("FPGA", "ice", ";project:board=iCEBreaker"), "src/top.sv")
+    t.check("its files: a .pcf, no Vivado script", files_in(p + "/ice"),
+            "./.blit/run.json ./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./constraints/icebreaker.pcf ./files.f ./src/top.sv ./tb/top_tb.sv ")
+    t.check("Run writes it to the board's flash with its own loader", run(t, p + "/ice", "buildwait;flashdump"), "ice: tool iceprog | board  | cable  | interface  | target  | device  | address  | bitstream build/top.bin")
+    # The Board row: Enter searches the boards, by name or part; what the
+    # chosen one's tools lack here is said.
+    lacking = {"PATH": "/usr/bin:/bin"}
+    form = "newproject;project:where=%s;project:kind=FPGA;" % p
+    to_board = "".join("key:Down;" for _ in range(4))
+    got = t.once("workdir:%s;frame;%sprojectwait;%sframe;projectnote;key:Return;frame;text:ecp5 eval;frame;key:Return;frame;projectdump" % (none, form, to_board), env=lacking)
+    t.check("its note", "searches the 63 boards by name or part" in got[0], True)
+    t.check("a board found by its name's words", " board=ECP5 Evaluation Board " in got[-1], True)
+    got = t.once("workdir:%s;frame;%sprojectwait;%stext:gw1nr;frame;key:Return;projectfacts;frame;projectdump" % (none, form, to_board), env=lacking)
+    t.check("typed at the row: found by its part", " board=Tang Nano 9K " in got[-1], True)
+    if not shutil.which("nextpnr-himbaechel") and not shutil.which("nextpnr-himbaechel-gowin"):
+        t.check("the tools it needs, not here", "nextpnr-himbaechel" in got[-1].split("lacks: ")[-1], True)
+    # A board of the user's own, beside init.lua.
+    t.write("own/init.lua", "")
+    t.write("own/fpga-boards.txt", "board Desk board\nlike iCEBreaker\nfile desk\nmatch desk\nled ~ 11 37 39\n")
+    got = t.once("workdir:%s;frame;%sproject:board=Desk board;project:git=false;project:name=desk;projectcreate;projectwait;frame;statusdump" % (none, form), env={"BLIT_INIT": t.path("own/init.lua")})
+    t.check("fpga-boards.txt's board: its own pins", [l for l in read(p + "/desk/constraints/desk.pcf").splitlines() if "led[" in l], ["set_io led[0] 11", "set_io led[1] 37", "set_io led[2] 39"])
+    t.write("own/fpga-boards.txt", "board Desk board\nlike iCEBreaker\nleds 11\n")
+    got = t.once("workdir:%s;frame;toastdump" % none, env={"BLIT_INIT": t.path("own/init.lua")})
+    t.check("a line it cannot read: said", [l for l in got if "fpga-boards.txt: line 3" in l][:1] != [], True)
+
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
@@ -1167,8 +1192,10 @@ def test_new_board_projects(t):
     t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
     t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
     t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
-    # Where MATLAB is: its build tool runs the template's checks and tests, and they pass.
-    matlab = shutil.which("matlab") or next(iter(sorted(glob.glob("/Applications/MATLAB_R*.app/bin/matlab"), reverse=True)), None)
+    # (BLIT_TEST_MATLAB=/path/to/matlab: its build tool runs the template's
+    # checks and tests, and they pass. Asked for, not found: MATLAB with no
+    # licence for the account the tests run as waits for a sign-in.)
+    matlab = os.environ.get("BLIT_TEST_MATLAB")
     if matlab:
         built = subprocess.run([matlab, "-batch", "buildtool"], cwd=p + "/signal-lab", capture_output=True, text=True, timeout=600)
         t.check("MATLAB's buildtool: the checks and the tests pass", (built.returncode, "Build Successful" in built.stdout), (0, True))
@@ -1272,10 +1299,22 @@ def test_run_configurations(t):
     # program the Run button runs, into the captures blit keeps for the
     # project (its state folder); not running, said.
     # (On a Mac with Xcode's gpucapture and a Metal device.)
+    m = t.path("metal")
+    seen = False
     if t.mac and shutil.which("gpucapture"):
-        m = t.path("metal")
         os.makedirs(m + "/.blit")
         subprocess.run(["clang", "-fobjc-arc", "-framework", "Metal", "-framework", "Foundation", "-o", m + "/spin", os.path.join(t.here, "capture", "spin.m")], check=True)
+        # (gpucapture lists no program at all in an account with no login
+        # session, as the tests' own is: asked first, with blit not in it.)
+        spin = subprocess.Popen([m + "/spin"], stdout=subprocess.DEVNULL, env=dict(os.environ, MTL_CAPTURE_ENABLED="1"))
+        for _ in range(10):
+            seen = str(spin.pid) in subprocess.run(["gpucapture", "list"], capture_output=True, text=True).stdout.split()
+            if seen:
+                break
+            time.sleep(0.5)
+        spin.kill()
+        spin.wait()
+    if seen:
         t.write("metal/.blit/run.json", '{ "environments": { "frames": { "capture": "metal" } }, "configurations": [ { "name": "spin", "program": "spin" } ] }\n')
         c = run(t, m, e + ";key:Return;frame;command:Capture a frame")
         # (Captured once spin says it has its device: "pid N on DEVICE", in the output below.)
@@ -1290,7 +1329,7 @@ def test_run_configurations(t):
         caps = " ".join(stamp(f) for f in sorted(os.listdir(kept))) if os.path.isdir(kept) else ""
         t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept.replace(t.dir, "~"), "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
     else:
-        print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
+        print("build: Capture a frame skipped (Metal's gpucapture is a Mac's, and lists programs in a login session alone)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
     said = [l for l in t.once("workdir:%s;frame;builddump" % r, size="1000x700") if l.startswith("blit: ")]
     t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or "matlab", or a Python "module")')
