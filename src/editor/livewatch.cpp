@@ -345,6 +345,9 @@ bool live_put(unsigned long long v, u32 width, std::string* out) {
 
 namespace {
 constexpr std::string_view kTclMark = "blit: ";
+// What OpenOCD 0.12.0 logs each time blit asks for the board's RTT before
+// the program has made its block (apprtt.cpp asks until it has).
+constexpr std::string_view kRttAsked[] = {"Info : rtt: Searching for control block", "Info : rtt: No control block found", "rtt: Control block not available"};
 }
 
 std::string live_tcl_ask(u64 addr, u32 width, u32 count) {
@@ -358,7 +361,7 @@ void live_tcl_unsaid(std::string* words, bool* within) {
     for (size_t at = 0; at < words->size();) {
         const size_t nl = words->find('\n', at), end = nl == std::string::npos ? words->size() : nl + 1;
         const std::string_view line = std::string_view(*words).substr(at, end - at);
-        const bool ours = *within || line.starts_with(kTclMark);
+        const bool ours = *within || line.starts_with(kTclMark) || std::ranges::any_of(kRttAsked, [&](std::string_view a) { return line.starts_with(a); });
         if (!ours) kept += line;
         *within = ours && nl == std::string::npos;
         at = end;

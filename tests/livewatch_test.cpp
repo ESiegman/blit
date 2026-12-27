@@ -81,6 +81,10 @@ int main() {
     said = "a5a5 0x1\ntick 2\n";
     live_tcl_unsaid(&said, &within);
     check("nor the rest of one", said + (within ? "| within" : "|"), "tick 2\n|");
+    // (An STM32H743's session, stopped at main, its RTT asked for every so often.)
+    said = "Info : accepting 'tcl' connection on tcp/49815\nInfo : rtt: Searching for control block 'SEGGER RTT'\nInfo : rtt: No control block found\nrtt: Control block not available\nInfo : rtt: Control block found at 0x20000008\n";
+    live_tcl_unsaid(&said, &within);
+    check("nor OpenOCD's word of an RTT that is not there yet", said, "Info : accepting 'tcl' connection on tcp/49815\nInfo : rtt: Control block found at 0x20000008\n");
     check("(one too wide)", live_tcl_bytes("0x10203", 2, &out, &why, 16) ? out : why, "0x10203");
     check("QEMU's words of 16 and 32 bits", (live_xp_bytes("0000000040000000: 0x0102 0x0304\r\n", 0x40000000, 4, &out, &why, 16) ? out : "false: " + why) +
           (live_xp_bytes("0000000040000000: 0x00000001 0x00000002 0x00000003 0x00000004\r\n0000000040000010: 0x00000005\r\n", 0x40000000, 20, &out, &why, 32) ? out.substr(16) : "false: " + why),

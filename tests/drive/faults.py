@@ -587,6 +587,35 @@ def test_why_a_board_was_not_reached(t):
         t.check(sample + ": said", words in got or got, True)
 
 
+def test_cycles_at_the_clock_there_is(t):
+    # Cycles counted from the first stop, before the firmware has set its
+    # clocks: the time is by the SystemCoreClock of the stop that says it. The
+    # next session's first stop says none: the counter holds what was before
+    # its reset. (QEMU's Cortex-M3 has no cycle counter: it reads as 0.)
+    gdb, _ = arm(t)
+    cc = shutil.which("arm-none-eabi-gcc") or sorted(glob.glob(REAL_HOME + "/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc"))[-1]
+    board(t, "mps2-an385", gdb)
+    p = t.path("fw")
+    t.write("fw/clk.c", """extern unsigned _estack;
+void reset(void);
+__attribute__((section(".vectors"), used)) void *const vectors[] = {&_estack, (void *)reset};
+unsigned SystemCoreClock;
+int main(void) {
+    SystemCoreClock = 25000000;
+    __asm volatile("nop");
+    SystemCoreClock = 400000000;
+    for (;;) __asm volatile("nop");
+}
+void reset(void) { main(); }
+""")
+    subprocess.run([cc, "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-Wl,--no-warn-rwx-segments", "-T", os.path.join(t.here, "boards/cm.ld"), "-o", "fw.elf", "clk.c"], cwd=p, check=True)
+    COUNT = "command:Count cycles between stops (DWT), or stop counting;debugwait:answers"
+    got = run(t, "clk.c", "break:7;break:9;key:F5;debugwait:stopped;key:F5;debugwait:stopped;" + COUNT, "key:F5;debugwait:stopped;debugwait:answers;embdump:cycles",
+              "key:F5;debugwait:stopped;debugwait:answers;embdump:cycles", "key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;debugwait:answers;frame").split(" ;; ")
+    t.check("the clock as it is at the stop", [l for l in got if "counting | " in l][-1:], ["emb: counting | 0 cycles, 0 s at 400 MHz"])
+    t.check("said twice, and not at the next session's first stop", len([l for l in got if "Since the last stop: " in l]), 2)
+
+
 def test_the_core_without_an_svd(t):
     # Milestone 18: a Cortex-M board that names no SVD still has its core's
     # peripherals (NVIC, SCB, SysTick, MPU at the architecture's addresses),

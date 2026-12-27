@@ -1498,7 +1498,7 @@ time at the core's clock: `Since the last stop: 12345 cycles, 30.9 µs at
 400 MHz`. The counter is zeroed again at each stop, so each breakpoint
 after says the cycles since the one before, until the command is run
 again. The clock is the board's `swo.cpu_hz`, else the firmware's
-`SystemCoreClock` read at the first stop. The counter runs through
+`SystemCoreClock`, read at each stop. The counter runs through
 interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
 
 **Measure cycles over the selected lines (DWT)** (`\hY`) does the same

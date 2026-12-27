@@ -27,6 +27,7 @@
 #include <cstring>
 #include <regex>
 #include <set>
+#include <utility>
 
 #include "amount.hpp"
 #include "appemb.hpp"
@@ -78,6 +79,8 @@ struct EmbFeature::EmbUi {
     double hz = 0;
     u64 cycles_gen = 0;
     std::string cycles_said;
+    bool hz_read = false;     // (hz is the firmware's SystemCoreClock, not the run configuration's)
+    bool count_anew = false;  // (the session the count was begun in has ended: the next one's first stop begins it again)
     // A measurement between two lines (cycles_measure): blit's own
     // breakpoints on both; at the first the counter is started and the
     // program goes on, at the second the count is read, said on that line,
@@ -428,12 +431,21 @@ void EmbFeature::cycles_start() {
         embui_->cycles_said.clear();
         status_.notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
     });
-    if (ui.hz <= 0)  // (the core's clock: SystemCoreClock, as CMSIS keeps it)
-        debug_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
-            if (!embui_ || embui_->cycles_gen != gen || !ok) return;
-            const size_t eq = out.find("= ");
-            if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
-        });
+    ui.hz_read = ui.hz <= 0;
+    ui.count_anew = false;
+    cycles_clock();
+}
+
+// The core's clock, unless the run configuration says it: SystemCoreClock,
+// as CMSIS keeps it. Asked at each stop that counts: the firmware sets it
+// once it has set its clocks, most often after the first.
+void EmbFeature::cycles_clock() {
+    if (!embui_->hz_read) return;
+    debug_.debugger_line("print/u SystemCoreClock", [this, gen = embui_->cycles_gen](bool ok, std::string out) {
+        if (!embui_ || embui_->cycles_gen != gen || !ok) return;
+        const size_t eq = out.find("= ");
+        if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
+    });
 }
 
 // The counter started from zero (DEMCR's TRCENA, CYCCNT zeroed, DWT_CTRL's
@@ -618,6 +630,11 @@ void EmbFeature::cycles_stopped() {
     if (embui_ && embui_->measure_phase) cycles_measure_stop();
     if (!embui_ || !embui_->counting) return;
     const u64 gen = embui_->cycles_gen;
+    if (std::exchange(embui_->count_anew, false)) {  // (another session: what the counter holds is from before its reset, or the last one's)
+        cycles_clock();
+        return cycles_zero([](bool, std::string) {});
+    }
+    cycles_clock();
     debug_.read_memory(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
         if (!embui_ || embui_->cycles_gen != gen || !embui_->counting) return;
         if (bytes.size() < 4) return status_.notify("DWT's cycle count could not be read", 1);
@@ -634,6 +651,7 @@ void EmbFeature::cycles_stopped() {
 void EmbFeature::stopped(bool stopped) {
     if (!stopped) {
         if (embui_ && embui_->measure_phase) cycles_measure_end();  // (the session ended: blit's breakpoints go with it)
+        if (embui_) embui_->count_anew = true;
         return;
     }
     cycles_stopped();
