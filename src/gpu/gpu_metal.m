@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "gpu.h"
+#include "metaldevice.h"
 
 enum { kMaxFrames = 3 };
 enum { kSeen = 16 };  // the frames that reached the screen kept until they are asked for
@@ -161,7 +162,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         if (debug) setenv("MTL_DEBUG_LAYER", "1", 1);
         BlitMetal* m = [BlitMetal new];
         m->layer = (__bridge CAMetalLayer*)view;
-        m->device = m->layer.preferredDevice ? m->layer.preferredDevice : MTLCreateSystemDefaultDevice();
+        m->device = m->layer.preferredDevice ? m->layer.preferredDevice : blit_metal_device();
         if (!m->device) {
             say(err, err_size, @"no Metal device", nil);
             return NULL;
