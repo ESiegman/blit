@@ -40,9 +40,9 @@ struct FsBuild {
 void fs_fat_config(std::string_view sdkconfig, FsBuild* b);
 // A shell command line (its words quoted) that builds the image.
 std::string fs_build_command(const FsBuild& b);
-// One that writes it to the board: esptool's write_flash at the offset
-// (chip and port when known), or picotool's load at the flash address.
-std::string fs_flash_command(bool esp, const std::string& chip, const std::string& port, u32 offset, const std::string& image);
+// One that writes it to an ESP32: esptool's write_flash at the offset, chip
+// and port when known. (An RP2040's or RP2350's: boardcmd.hpp's pico_flash_load.)
+std::string fs_flash_command(const std::string& chip, const std::string& port, u32 offset, const std::string& image);
 
 // "1M", "0x100000", "512K", "1048576": bytes; 0 if none.
 u32 fs_size_of(std::string_view s);

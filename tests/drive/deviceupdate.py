@@ -215,7 +215,7 @@ def test_wear_from_a_board(t):
     t.check("an RP2040's flash", (got[0], got[4].strip(), got[5].split(" · ")[1]), ("Flash wear: 0x10100000", LFS, "0x10101800"))
     with open(log) as f:
         lines = [re.sub(r" /\S*/fsimage/", " CACHE/", l) for l in f.read().strip().split("\n")]
-    t.check("each by its own tool", lines, ["esptool --chip esp32s3 read_flash 0x110000 0x4000 CACHE/storage.bin", "picotool save -f -r 0x10100000 0x10104000 CACHE/flash.bin -t bin"])
+    t.check("each by its own tool", lines, ["esptool --chip esp32s3 read_flash 0x110000 0x4000 CACHE/storage.bin", "picotool save -r 0x10100000 0x10104000 CACHE/flash.bin -t bin -f"])
 
 
 if __name__ == "__main__":

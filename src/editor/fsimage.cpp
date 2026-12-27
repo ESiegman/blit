@@ -80,10 +80,8 @@ std::string fs_build_command(const FsBuild& b) {
     }
 }
 
-std::string fs_flash_command(bool esp, const std::string& chip, const std::string& port, u32 offset, const std::string& image) {
-    if (esp)
-        return esptool_sh(chip, port) + " write_flash " + hex_u64(offset) + " " + q(image);
-    return "picotool load -t bin -o " + hex_u64(offset) + " " + q(image) + " && picotool reboot";
+std::string fs_flash_command(const std::string& chip, const std::string& port, u32 offset, const std::string& image) {
+    return esptool_sh(chip, port) + " write_flash " + hex_u64(offset) + " " + q(image);
 }
 
 u32 fs_size_of(std::string_view s) {

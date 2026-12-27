@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -267,6 +268,28 @@ def test_a_fresh_cmake_project_runs(t):
                 os.utime(os.path.join(top, name), (past, past), follow_symlinks=False)
     t.check("run again: built first, the edit in it", run(t, P, "buildsettle;buildrun;buildwait;buildtextwait:second run;builddump", n=2), "CMake: Build Test Clean Configure >Run app (last: 0)")
     t.check("a session keeps none of it (blit's default, not a choice)", run(t, P, "buildsettle;sessiondump").find("build\t") < 0, True)
+
+
+def test_an_sdks_own_program_is_not_the_projects(t):
+    # A Pico SDK project (its shape: the SDK's boot stage 2 an executable of
+    # its own, made by a folder outside the project, linked first): only the
+    # project's program is Run's, and while it is not built yet, the boot
+    # stage's ELF is not taken for the firmware (a real first build said
+    # "SRAM is 95% full: 12 bytes left of 252 bytes", the boot stage's).
+    setup(t)
+    t.tool("cmake")
+    P = t.path("pico")
+    t.write("sdk/boot/CMakeLists.txt", "add_executable(bs2_default stage.c)\n")
+    t.write("sdk/boot/stage.c", "int main(void) { return 0; }\n")
+    t.write("pico/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nset(CMAKE_EXECUTABLE_SUFFIX .elf)\nproject(blinky C)\nset(CMAKE_EXECUTABLE_SUFFIX .elf)\n"
+                                   "macro(pico_sdk_init)\n  add_subdirectory(%s boot)\nendmacro()\npico_sdk_init()\nadd_executable(blinky main.c)\n" % t.path("sdk/boot"))
+    t.write("pico/main.c", "int main(void) { return 0; }\n")
+    os.makedirs(P + "/build/boot", exist_ok=True)
+    run(t, P, "buildsettle;buildrun:Configure;buildwait")
+    with open(P + "/build/boot/bs2_default.elf", "wb") as f:  # (an Arm ELF's header)
+        f.write(struct.pack("<4s3B9x2H5I6H", b"\x7fELF", 1, 1, 1, 2, 40, 1, 0x20041F00, 0, 0, 0x05000000, 52, 32, 0, 40, 0, 0))
+    got = run(t, P, "buildsettle;builddump", n=1).split(" (last")[0]
+    t.check("the project's program alone, no flash of the boot stage", (">Run blinky" in got or "Run blinky" in got, "bs2_default" in got, "Board: Flash" in got), (True, False, False))
 
 
 def test_another_folder_forgets_the_last(t):

@@ -20,6 +20,8 @@ struct CmakeTarget {
     std::vector<std::string> artifacts;   // whole paths of what it makes (an executable's program)
     std::vector<std::string> sources;     // whole paths of its sources compiled
     std::vector<std::string> others;      // and of what it names and does not compile: headers (not what the build itself makes)
+    std::string folder;                   // the whole path of the folder whose CMakeLists.txt makes it
+    std::vector<std::string> needs;       // the names of the targets built before it
     std::vector<std::string> commands;    // each source's command (a shell line), as compile_commands.json has it
 };
 
@@ -38,6 +40,12 @@ bool cmake_query(const std::string& build, std::string* why);
 // The latest answer in a build folder; false (with why) if there is none
 // yet (configured before the query was there: configure again).
 bool cmake_read(const std::string& build, CmakeModel* out, std::string* why);
+
+// The project's programs among them, by name: its executables, those that
+// others are built with (a generator) last. One made by a project outside it
+// (the Pico SDK's boot stage 2, bs2_default; what FetchContent fetched) is
+// none of them, unless there is nothing else.
+std::vector<const CmakeTarget*> cmake_programs(const CmakeModel& m);
 
 // A compile_commands.json from the model (a command for each source of each
 // target), for a folder configured without CMAKE_EXPORT_COMPILE_COMMANDS.

@@ -205,6 +205,11 @@ void ProbesFeature::match(const Board& board, std::function<void(const Board*)> 
         std::string why, there, host;
         split_remote(at, &host, &there);
         if (usb_list_at(at, &devices, &why)) m.rows = probes_for(m.board, probe_rows(devices, host));
+        // (An RP2040 or RP2350 with other firmware than the SDK's, Arduino's
+        // or MicroPython's: known by its port alone, and reset into its boot
+        // ROM through it.)
+        if (m.rows.empty() && str_lower(m.board.chip).starts_with("rp2") && host.empty())
+            if (std::vector<ProbeRow> ports = board_ports(m.board, devices); ports.size() == 1) m.board.flash = "picotool", m.board.touch = true, m.board.port = ports.front().port;
         return [this, m = std::move(m)] { matched(m); };
     });
 }

@@ -48,6 +48,16 @@ std::string esp_efuse_command(const Board& b, const std::string& words, const st
            "; s=$?; [ $s != 0 ] || { R=$(pick esptool esptool.py) && \"$R\"" + to + " --after hard_reset chip_id >/dev/null 2>&1; }; exit $s";
 }
 
+std::string picotool_command(const Board& b, const std::string& words, bool start) {
+    const std::string pick = board_run_of("picotool", "picotool");
+    std::string c = pick.substr(0, pick.size() - 4) + bootsel_touch(b, "\"$S\"") + "\"$S\"" + words + picotool_device(b);
+    // (picotool restarts a board that it took into the boot ROM itself, and
+    // then has none to reboot; one that was in it already, or that a touch
+    // took there, stays in it.)
+    if (start) c += " && { \"$S\" reboot >/dev/null 2>&1 || true; }";
+    return c;
+}
+
 std::string board_shown(const std::string& c) {
     const size_t p = c.find("S=$(pick ");
     if (p == std::string::npos) return c;
@@ -198,8 +208,8 @@ constexpr SaveTool kSaveTools[] = {
                 " read_flash 0x" + hex_of(at) + " 0x" + hex_of(size) + " " + sh_word(file);
      }},
     {"picotool", "picotool",
-     [](const Board&, u64 at, u64 size, const std::string& file) {  // (-f: from its program into its boot ROM, and back)
-         return board_run_of("picotool", "picotool") + " save -f -r 0x" + hex_of(at) + " 0x" + hex_of(at + size) + " " + sh_word(file) + " -t bin";
+     [](const Board& b, u64 at, u64 size, const std::string& file) {  // (-f: from its program into its boot ROM, and back)
+         return picotool_command(b, " save -r 0x" + hex_of(at) + " 0x" + hex_of(at + size) + " " + sh_word(file) + " -t bin", b.touch);
      }},
     {"openocd", "openocd",
      [](const Board& b, u64 at, u64 size, const std::string& file) { return openocd_words(b, " -c " + sh_word("dump_image {" + file + "} 0x" + hex_of(at) + " " + std::to_string(size))); }},
@@ -229,6 +239,10 @@ BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string
                 if (const std::string c = t.save(b, at, size, file); !c.empty()) m.command = board_prelude(b) + c, m.tool = t.program;
     if (m.command.empty()) m.why = tool.empty() ? "the board says no probe and no flash tool" : tool + " does not read flash back, and the board names no probe and chip that OpenOCD knows";
     return m;
+}
+
+std::string pico_flash_load(const Board& b, u64 at, const std::string& file) {
+    return board_prelude(b) + picotool_command(b, " load -v " + sh_word(file) + " -t bin -o 0x" + hex_of(at), true);
 }
 
 BoardMemory board_memory_read(const Board& b, u64 at, u32 count, int bits) {

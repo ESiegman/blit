@@ -111,7 +111,19 @@ int main() {
         Board r;
         r.set = true, r.chip = "RP2040", r.flash = "picotool";
         check("another chip's not", board_prelude(r).find(".espressif") != std::string::npos ? "yes" : "no", "no");
-        check("an RP2040's", save(r, 0x10100000, 0x100000), "picotool save -f -r 0x10100000 0x10200000 '/c/f l.bin' -t bin");
+        check("an RP2040's", save(r, 0x10100000, 0x100000), "picotool save -r 0x10100000 0x10200000 '/c/f l.bin' -t bin -f");
+        // (picotool 2.3.1 says "ERROR: unexpected option: -r" with -f before
+        // it, and "ERROR: unexpected option: -o" with the file after it: the
+        // board's options come last. A Pico on the Mac took these.)
+        const auto load = [](const Board& on) { const std::string c = pico_flash_load(on, 0x10100000, "/p/fs.bin"); return board_shown(c.substr(c.find("S=$(pick "))); };
+        check("a filesystem image written", load(r), "picotool load -v /p/fs.bin -t bin -o 0x10100000 -f && { \"$S\" reboot >/dev/null 2>&1 || true; }");
+        r.probe = "0123456789ABCDEF", r.probe_kind = "pico-serial", r.probe_usb = "2e8a:000a";
+        check("the board named, last", save(r, 0x10100000, 0x100000), "picotool save -r 0x10100000 0x10200000 '/c/f l.bin' -t bin --ser 0123456789ABCDEF -f");
+        // (Firmware that picotool cannot reset: a 1200 baud touch first, and its program started after.)
+        r.probe.clear(), r.touch = true, r.port = "/dev/cu.usbmodem1101";
+        const std::string touched = pico_flash_load(r, 0x10100000, "/p/fs.bin");
+        check("its port touched before it", touched.find("stty -f /dev/cu.usbmodem1101 1200") < touched.find("load -v") ? "yes" : touched, "yes");
+        check("and started after a read", save(r, 0x10100000, 16).ends_with("|| true; }") ? "yes" : "no", "yes");
         Board c;
         c.set = true, c.chip = "STM32F411CEUx", c.flash = "stm32cubeprogrammer";
         check("STM32CubeProgrammer's", save(c, 0x08060000, 0x20000), "STM32_Programmer_CLI -c port=SWD mode=HOTPLUG -u 0x8060000 0x20000 '/c/f l.bin'");

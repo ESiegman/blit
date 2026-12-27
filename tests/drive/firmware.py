@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -530,6 +531,16 @@ def test_pico(t):
             "|$ echo 'Resetting into BOOTSEL: ~/dev/ttyACM9 at 1200 baud'; { stty -f ~/dev/ttyACM9 1200 || stty -F ~/dev/ttyACM9 1200; } 2>/dev/null; i=0; until ~/bin/picotool info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ~/bin/picotool load -v -x .pio/build/pico/firmware.elf -f"
             "|Resetting into BOOTSEL: ~/dev/ttyACM9 at 1200 baud|Loading into Flash:   [==============================]  100%|[done in T] ~ picotool info ~ picotool load -v -x .pio/build/pico/firmware.elf -f",
         )
+        # Its port open in a serial tab chosen from the ports: let go of for
+        # the touch, and had back. (With it held, the touch did nothing on a
+        # real Pico: "No accessible RP-series devices in BOOTSEL mode were
+        # found.") So for a flash that names no task.
+        for how in ("buildrun:Upload (pico)", "command:Flash anyway"):
+            board.start()
+            b = t.blit(size="1400x900")
+            b("workdir:%s;frame;buildsettle;%scommand:Open a serial port\u2026;serialwait;key:Return;serialstate:open" % (f, "" if "Upload" in how else "buildrun:Upload (pico);flashwait;buildwait;"))
+            t.check("%s, the port open in a serial tab: let go of, and had back" % how, b.last("%s;flashwait;buildwait;serialstate:open;serialdump" % how).split(" || ")[0].split(" kept ")[1].split(" ")[-1], "1")
+            b.close()
         # Monitor: the one port an RP2040's board could be on, at the env's speed;
         # its serial tab.
         board.start()
@@ -545,6 +556,12 @@ def test_pico(t):
         t.check(
             "Monitor, a run configuration's board with only a chip: the Pico's port",
             run(t, f, "buildpanel;buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump"),
+            "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0",
+        )
+        board.start()
+        t.check(
+            "\"Open the board's serial monitor\", the same board: the Pico's port",
+            run(t, f, "buildsettle;command:Open the board's serial monitor;firmwarewait;serialstate:open;serialdump"),
             "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0",
         )
         os.remove(t.path("fw/.blit/run.json"))
@@ -576,6 +593,23 @@ def test_pico(t):
         b.close()
         end_agents(t)
         t.check("and opened as the connection there is still being made: read once it is", out[-1] if out else "", "ttyACM9 on box 115200: open ttyACM9 on box 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0")
+        # A Pico SDK project with no run configuration, the board running
+        # Arduino's firmware still (2e8a:00c0, as a real one answered): known
+        # by its port alone, it is flashed through the same touch, not "No
+        # debug probe for RP2040 is plugged in".
+        t.write("sdk/CMakeLists.txt", "include(pico_sdk_import.cmake)\nproject(blinky C CXX ASM)\npico_sdk_init()\nadd_executable(blinky main.c)\n")
+        t.write("bin/cmake", "#!/bin/sh\nexit 0\n", 0o755)
+        os.makedirs(t.path("sdk/build"), exist_ok=True)
+        with open(t.path("sdk/build/blinky.elf"), "wb") as e:  # (an Arm ELF's header, one load of 4 bytes)
+            e.write(struct.pack("<4s3B9x2H5I6H", b"\x7fELF", 1, 1, 1, 2, 40, 1, 0x10000000, 52, 0, 0x05000000, 52, 32, 1, 40, 0, 0) + struct.pack("<8I", 1, 84, 0x10000000, 0x10000000, 4, 4, 5, 4) + b"\0" * 4)
+        uno = Board(t, product="00c0")
+        uno.start()
+        try:
+            got = run(t, t.path("sdk"), "buildsettle;command:Flash anyway;flashwait;buildwait;progressdump")
+        finally:
+            uno.stop()
+        t.check("an SDK project's first flash of a board that runs Arduino's: by its port", re.sub(r"\S*/sdk/", "", got.split(" ~ ", 1)[-1]), "picotool info ~ picotool load -v -x build/blinky.elf -f")
+        os.remove(t.path("bin/cmake"))
         # (No such port: said.)
         board.stop()
         shutil.rmtree(board.usb)
