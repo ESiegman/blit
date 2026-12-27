@@ -45,9 +45,13 @@ def setup(t, *programs, there=False):
         for d in dirs[p]:
             shutil.copy(os.path.join(t.here, "profile", p + ".c"), t.path(d))
             flags = ["-fopenmp"] if p == "omp" else ["-pthread"] if p != "spin" else []
+            if t.mac:  # (else the same program built by a test running beside this one has the same UUID, and its lines are looked for in that one's folder)
+                flags.append("-Wl,-random_uuid")
             subprocess.run(["cc", "-O1", "-g", "-fno-omit-frame-pointer"] + flags + ["-o", p, p + ".c"], cwd=t.path(d), check=True)
     t.init(INIT)
     t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    if t.mac:
+        t.alone_recording()
 
 
 def run(t, script):
