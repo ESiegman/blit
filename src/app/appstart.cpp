@@ -703,13 +703,16 @@ void App::start_do(size_t i) {
 // which move through the list: Ctrl+Shift+P is still Command search where
 // Ctrl is the shortcut key), and a command's chord with Alt (Alt+Shift+B,
 // Flash the board, there; any other Alt chord, Option's letters on a Mac,
-// stays the page's).
+// stays the page's), and a command's function key: a folder just opened shows
+// this screen, and F5 there debugs its program or board, which the Debug
+// tab beside it says it does.
 static bool start_passes(const SDL_KeyboardEvent& k, bool a_command) {
     const bool ctrl = k.mod & SDL_KMOD_CTRL, shift = k.mod & SDL_KMOD_SHIFT, alt = k.mod & SDL_KMOD_ALT;
     // (Ctrl+N and Ctrl+P move on the list where Ctrl is no command's key: on
     // a Mac. Where it is, they are New file and Go to file, as everywhere.)
     const bool moves = !kCtrlShared && ctrl && !shift && !alt && (k.key == SDLK_N || k.key == SDLK_P);
-    return ((k.mod & kPrimaryMod) && !moves) || (alt && a_command);
+    const bool function = (k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24);
+    return ((k.mod & kPrimaryMod) && !moves) || ((alt || function) && a_command);
 }
 
 bool App::start_key(const SDL_KeyboardEvent& k) {

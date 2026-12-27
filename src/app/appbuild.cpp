@@ -160,7 +160,7 @@ struct App::BuildUi final : Builds::Host {
     void flash_task(const BuildTask& t) override { app.flashing().board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flashing().ended(doc, ok, kind); }
     void firmware_monitor(const BuildTask& t) override { app.firmware().monitor(t); }
-    void board_borrow(const BuildTask& t, std::function<void()> go) override { app.firmware().borrow(t, std::move(go)); }
+    void board_borrow(const BuildTask& t, std::function<void(const std::string&)> go) override { app.firmware().borrow(t, std::move(go)); }
     void board_run(u64 doc) override { app.firmware().running(doc); }
     void board_run_ended(u64 doc, bool well) override { app.firmware().ended(doc, well); }
     void run_failed(u64 doc) override { app.build_show_first_problem(doc); }

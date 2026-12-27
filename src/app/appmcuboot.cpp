@@ -18,6 +18,7 @@
 #include "appfwimage.hpp"
 #include "strutil.hpp"
 #include "build.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "mcuboot.hpp"
@@ -247,9 +248,9 @@ void FwImageFeature::mcuboot_slots_dump(const Board& bd, const std::vector<std::
     for (size_t i = 0; i < pieces.size(); ++i) files.push_back(dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(i) + ".bin");
     std::string cmd;
     if (chip.starts_with("esp32")) {
-        cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi";
+        const std::string run = esptool_sh(chip, bd.port);
         for (size_t i = 0; i < pieces.size(); ++i)
-            cmd += (i ? " && " : "; ") + std::string("\"$E\" --chip ") + sh_word(chip) + (bd.port.empty() ? std::string() : " -p " + sh_word(bd.port)) + " read_flash " +
+            cmd += (i ? " && " + run.substr(run.rfind("\"$E\"")) : run) + " read_flash " +
                    hex_u64(pieces[i].first) + " " + std::to_string(pieces[i].second) + " " + sh_word(files[i]);
     } else {
         const std::string board = openocd_line(bd);

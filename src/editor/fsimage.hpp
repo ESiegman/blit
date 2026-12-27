@@ -31,6 +31,7 @@ struct FsBuild {
     u32 size = 0;          // the partition's (or region's) size
     u32 block = 4096, page = 256;
     std::string idf_path;  // ($IDF_PATH: ESP-IDF's spiffsgen.py and fatfsgen.py)
+    std::string idf_setup;  // else a shell command that sets it, and ESP-IDF's Python (its build tasks' own: BuildTask::setup)
     bool wear_levelling = true;  // (FAT for ESP-IDF's esp_vfs_fat_spiflash: in its wear-levelling layer)
 };
 // A shell command line (its words quoted) that builds the image.

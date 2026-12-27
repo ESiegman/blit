@@ -397,6 +397,20 @@ def test_arduino(t):
             "Monitor: /dev/ttyACM3 at 921600 baud | Compile database: arduino-cli compile --only-compilation-database --build-path build --fqbn esp32:esp32:esp32s3 . | "
             "Install the core: arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json && arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json | Clean: rm -rf build")
     t.check("arduino-cli run", run(t, f, "buildrun:Build;buildwait;builddump:text"), "|arduino-cli compile --build-path build --fqbn esp32:esp32:esp32s3 .|[done in T]")
+    # An upload through a port the sketch names: once it has ended, blit
+    # looks for a @variant in the files its command names, and the port is
+    # none (a named pipe here, which nothing ever writes to: read, it would
+    # wait for ever, as an ESP32-S3's port did).
+    os.mkfifo(t.path("port"))
+    t.write("blinky/sketch.yaml", "default_fqbn: esp32:esp32:esp32s3\ndefault_port: %s\n" % t.path("port"))
+    t.check("uploaded through a port that says nothing", run(t, f, "buildrun:Upload;buildwait;builddump:text"),
+            "|arduino-cli upload --input-dir build --fqbn esp32:esp32:esp32s3 -p %s .|[done in T]" % t.path("port").replace(t.dir, "~"))
+    # A sketch that names no port: the one of the board chosen in blit.
+    t.write("blinky/sketch.yaml", "default_fqbn: esp32:esp32:esp32s3\n")
+    t.write("blinky/.blit/run.json", '{"configurations": [{"name": "blinky", "program": "build/blinky.ino.elf", "board": {"serial": {"port": "/dev/ttyFAKE7"}}}]}\n')
+    t.check("uploaded through the chosen board's port", run(t, f, "buildrun:Upload;buildwait;builddump:text"),
+            "|arduino-cli upload --input-dir build --fqbn esp32:esp32:esp32s3 . -p /dev/ttyFAKE7|[done in T]")
+    os.remove(t.path("blinky/.blit/run.json"))
     # Profiles: the default first, a Pico's upload blit's own picotool.
     t.write("blinky/sketch.yaml", "default_profile: pico\nprofiles:\n  s3:\n    fqbn: esp32:esp32:esp32s3\n  pico:\n    fqbn: rp2040:rp2040:rpipico\n    port: /dev/ttyACM0\n")
     got = run(t, f, "buildpanel;builddump:rows")

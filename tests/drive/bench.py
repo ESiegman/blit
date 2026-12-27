@@ -850,6 +850,7 @@ def test_secure_boot_check(t):
             '----------------------------------------------------------------------------------------\nSecurity fuses:\n'
             'SECURE_BOOT_EN (BLOCK0)                            Represents whether secure boot is enabled or disabled = False R/W (0b0)\n'
             'SPI_BOOT_CRYPT_CNT (BLOCK0)                        Enables flash encryption when 1 or 3 bits are set and disables otherwise = Disable R/W (0b000)\nEOF\n' % log, 0o755)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
     t.write("bin/espsecure", '#!/bin/sh\necho "espsecure $*" >>"%s"\n' % log, 0o755)
     # (buildsettle: the folder looked through, and its run configurations
     # read, which the check takes its chip from, before it runs; settle:
@@ -861,4 +862,5 @@ def test_secure_boot_check(t):
     out = t.once("workdir:%s;command:Make a secure boot signing key (espsecure);frame;messagewait:there already" % p, p + "/main/main.c")
     t.check("no key made over one", any("is there already: blit does not make a key over one" in l for l in out), True)
     with open(log) as f:
-        t.check("espefuse asked for its summary, nothing else run", f.read().strip().split("\n"), ["espefuse --chip esp32s3 summary"])
+        t.check("espefuse asked for its summary, the chip then started again, nothing else run", f.read().strip().split("\n"),
+                ["espefuse --chip esp32s3 summary", "esptool --chip esp32s3 --after hard_reset chip_id"])

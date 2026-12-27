@@ -47,6 +47,7 @@
 #include "dap.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "fnv.hpp"
 #include "forward.hpp"
@@ -248,7 +249,7 @@ struct RttDriver {
         if (!addr || !channels || refused >= 5) return;
         asked = block ? rtt_rings_size(channels, ptr) : static_cast<u32>(std::clamp<u64>((size + 3) & ~3ull, 256, 65536));
         asked_at = now;
-        send("read_memory " + hex_u64(block ? block : addr) + " 32 " + std::to_string(asked / 4));
+        send(live_tcl_ask(block ? block : addr, 32, asked / 4));
     }
     bool close() {
         std::lock_guard lock(mu);
@@ -777,6 +778,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
         const std::string board = openocd_line(b);
         if (board.empty()) return status_.notify("OpenOCD needs the probe's interface and the chip's target script (flash.interface, flash.target)", 1);
         tool = preset == "esp" || esp_chip(b.chip) ? "openocd-esp32 openocd" : "openocd";
+        if (tool != "openocd") sh += esp_tools_sh();
         sh += "S=$(pick " + tool + ") || { echo \"blit-missing: " + tool + "\" >&2; exit 127; }; exec \"$S\" -c 'gdb_port disabled' -c 'telnet_port disabled'" + s.openocd_words.substr(0, s.openocd_words.find(" -c init")) +
               board +
               (s.openocd_words.find(" -c init") != std::string::npos ? s.openocd_words.substr(s.openocd_words.find(" -c init")) : std::string(" -c init"));

@@ -42,13 +42,17 @@ int main() {
     check("mklittlefs", fs_build_command(b), "mklittlefs -c /p/data -s 1048576 -b 4096 -p 256 /p/build/storage.bin");
     b.kind = FsKind::kSpiffs, b.idf_path = "/opt/esp-idf";
     check("spiffsgen.py", fs_build_command(b), "python3 /opt/esp-idf/components/spiffs/spiffsgen.py 1048576 /p/data /p/build/storage.bin --page-size 256 --block-size 4096");
-    b.idf_path.clear();
+    b.idf_path.clear(), b.idf_setup = "export IDF_PATH=/home/me/esp/esp-idf";
+    check("spiffsgen.py of the ESP-IDF that builds the project", fs_build_command(b),
+          "export IDF_PATH=/home/me/esp/esp-idf && python3 \"$IDF_PATH/components/spiffs/spiffsgen.py\" 1048576 /p/data /p/build/storage.bin --page-size 256 --block-size 4096");
+    b.idf_setup.clear();
     check("mkspiffs", fs_build_command(b), "mkspiffs -c /p/data -s 1048576 -b 4096 -p 256 /p/build/storage.bin");
     b.kind = FsKind::kFat, b.idf_path = "/opt/esp-idf", b.dir = "/p/my files";
     check("wl_fatfsgen.py, a folder with a space", fs_build_command(b), "python3 /opt/esp-idf/components/fatfs/wl_fatfsgen.py '/p/my files' --partition_size 1048576 --output_file /p/build/storage.bin");
     check("unpack LittleFS", fs_unpack_command(FsKind::kLittlefs, "/c/s.bin", 65536, "/c/s.files"), "rm -rf /c/s.files && mkdir -p /c/s.files && mklittlefs -u /c/s.files -s 65536 -b 4096 -p 256 /c/s.bin");
     check("unpack FAT", fs_unpack_command(FsKind::kFat, "/c/f.bin", 65536, "/c/f.files"), "rm -rf /c/f.files && mkdir -p /c/f.files && mcopy -s -n -i /c/f.bin ::* /c/f.files/");
-    check("esptool", fs_flash_command(true, "esp32s3", "/dev/ttyACM0", 0x110000, "/p/build/storage.bin"),
+    const std::string esp = fs_flash_command(true, "esp32s3", "/dev/ttyACM0", 0x110000, "/p/build/storage.bin");
+    check("esptool", esp.substr(esp.find("if command -v esptool ")),  // (after where it may be: esptools_test.cpp)
           "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\" --chip esp32s3 -p /dev/ttyACM0 write_flash 0x110000 /p/build/storage.bin");
     check("picotool", fs_flash_command(false, "", "", 0x10100000, "/p/build/filesystem.bin"), "picotool load -t bin -o 0x10100000 /p/build/filesystem.bin && picotool reboot");
     if (!failed) std::printf("fsimage: all passed\n");

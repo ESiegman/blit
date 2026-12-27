@@ -13,6 +13,7 @@ crash dumps the board prints decoded in place (with the ELF of the run
 configuration whose board's port it is) and its crashes in Problems.
 """
 
+import hashlib
 import glob
 import os
 import re
@@ -814,11 +815,13 @@ def test_crash_dumps(t):
     def short(s):
         return re.sub(r"0x0+([0-9a-f])", r"0x\1", s)
 
+    with open(p + "/build/fw.elf", "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()[:9]  # (which ELF the board runs, as much as it says)
     # ESP-IDF's panic as a board prints it (crashscan.cpp cites its source).
     dump = (
         "Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.\r\n\r\n"
         + "Backtrace: %s:0x3fc9a0a0 %s:0x3fc9a0c0 %s:0x3fc9a0e0 0x40379a2d:0x3fc9a100\r\n\r\n" % (x(store), x(call), x(main))
-        + "ELF file SHA256: 2bd7d9c6b\r\nRebooting...\r\n"
+        + "ELF file SHA256: %s\r\nRebooting...\r\n" % sha
     )
     t.write("dump1", "tick 1\r\n" + dump + "boot\r\n")
     t.write("dump2", dump + "boot\r\n" + dump + "boot again\r\n")
@@ -839,7 +842,7 @@ def test_crash_dumps(t):
         t.check(
             "the board's monitor: each PC of a backtrace decoded under its line, with the board's ELF",
             short(got.rsplit(" @", 1)[0]),
-            "tick 1|Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.|%s|%s|ELF file SHA256: 2bd7d9c6b|Rebooting...|boot" % (backtrace, decoded),
+            "tick 1|Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.|%s|%s|ELF file SHA256: %s|Rebooting...|boot" % (backtrace, decoded, sha),
         )
         t.check("the decoded lines dim, whole, and only they", short(run(t, dev, board + ";fake:file %s;termwait:boot;termdimdump" % d1, size=wide, work=p)), decoded)
         t.check("drawn again from what is kept: still under it, still dim", short(run(t, dev, board + ";fake:file %s;termwait:boot;%s;%s;frame;termdimdump" % (d1, hexes, hexes), size=wide, work=p)), decoded)
@@ -873,7 +876,7 @@ def test_crash_dumps(t):
                 got += l + "|"
                 if l.startswith("ELF"):
                     break
-        t.check("the log: the decoded lines right under the dump's line", short(got), "%s|%s||ELF file SHA256: 2bd7d9c6b|" % (backtrace, decoded))
+        t.check("the log: the decoded lines right under the dump's line", short(got), "%s|%s||ELF file SHA256: %s|" % (backtrace, decoded, sha))
 
         # Opened from the picker: the ELF of the configuration whose board's port
         # it is, not the newest the build made.

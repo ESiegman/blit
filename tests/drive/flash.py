@@ -324,6 +324,29 @@ esptool --chip esp32s3 -p /dev/ttyACM3 --before default-reset --after hard-reset
     )
 
 
+def test_an_esp32_s3_arduino(t):
+    # The same board with an Arduino sketch: run.json has its probe and port
+    # alone, as choosing them writes it. The chip and the program are the
+    # sketch's own (sketch.yaml's FQBN, build/NAME.ino.elf), and the files
+    # those of flash_args, which the core (3.3) writes in place of
+    # flasher_args.json.
+    setup(t)
+    t.write("proj/proj.ino", "void setup() {}\nvoid loop() {}\n")
+    t.write("proj/sketch.yaml", "default_fqbn: esp32:esp32:esp32s3\n")
+    for f in ("proj.ino.bootloader.bin", "proj.ino.partitions.bin", "boot_app0.bin", "proj.ino.bin", "proj.ino.elf"):
+        t.write("proj/build/" + f, f)
+    t.write("proj/build/flash_args", "--flash-mode dio --flash-freq 80m --flash-size 16MB\n0x0 proj.ino.bootloader.bin\n0x8000 proj.ino.partitions.bin\n0xe000 boot_app0.bin\n0x10000 proj.ino.bin\n")
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj.ino.elf", "board": {%s}}]}\n' % ESP.split(', "elf"')[0])
+    t.check(
+        "ESP32-S3, Arduino: esptool with flash_args' files",
+        flash(t, "esptool5", F + ";" + END, timed=True).split("\n")[-1],
+        "esptool --chip esp32s3 -p /dev/ttyACM3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 16MB 0x0 build/proj.ino.bootloader.bin 0x8000 build/proj.ino.partitions.bin "
+        "0xe000 build/boot_app0.bin 0x10000 build/proj.ino.bin",
+    )
+    got = " ".join(t.once("workdir:%s;frame;buildsettle;boardplan" % t.path("proj")))
+    t.check("and the debugger's: the chip's gdb and target", ("xtensa-esp32s3-elf-gdb" in got, "target/esp32s3.cfg" in got, "proj.ino.elf" in got), (True, True, True))
+
+
 def test_through_espressifs_openocd(t):
     # The same board through Espressif's OpenOCD: program_esp for each file,
     # the interface and target for the probe and the chip; its failure (no

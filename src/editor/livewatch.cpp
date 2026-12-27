@@ -343,8 +343,32 @@ bool live_put(unsigned long long v, u32 width, std::string* out) {
 }
 }  // namespace
 
+namespace {
+constexpr std::string_view kTclMark = "blit: ";
+}
+
+std::string live_tcl_ask(u64 addr, u32 width, u32 count) {
+    char s[160];
+    std::snprintf(s, sizeof s, "catch {read_memory 0x%llx %u %u} blit_r; set blit_r \"blit: $blit_r\"", static_cast<unsigned long long>(addr), width, count);
+    return s;
+}
+
+void live_tcl_unsaid(std::string* words, bool* within) {
+    std::string kept;
+    for (size_t at = 0; at < words->size();) {
+        const size_t nl = words->find('\n', at), end = nl == std::string::npos ? words->size() : nl + 1;
+        const std::string_view line = std::string_view(*words).substr(at, end - at);
+        const bool ours = *within || line.starts_with(kTclMark);
+        if (!ours) kept += line;
+        *within = ours && nl == std::string::npos;
+        at = end;
+    }
+    *words = std::move(kept);
+}
+
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width) {
     out->clear();
+    if (answer.starts_with(kTclMark)) answer.remove_prefix(kTclMark.size());
     std::string_view a = trim(answer);
     while (!a.empty()) {
         const size_t sp = a.find_first_of(" \t\r\n");
@@ -390,6 +414,15 @@ bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, s
         return false;
     }
     return true;
+}
+
+std::string live_halted_only(std::string_view chip) {
+    std::string c;  // (as esptool names it: "ESP32-S3" is "esp32s3")
+    for (const char k : chip)
+        if (k != '-' && k != '_' && k != ' ') c += static_cast<char>(k >= 'A' && k <= 'Z' ? k + 32 : k);
+    const char* name = c == "esp32" ? "ESP32" : c == "esp32s2" ? "ESP32-S2" : c == "esp32s3" ? "ESP32-S3" : nullptr;
+    if (!name) return {};
+    return "an " + std::string(name) + "'s memory can be read only while its program is stopped: pause it to see the values as they are then";
 }
 
 LiveLink::LiveLink(std::string kind, LoopbackEnd end, LoopbackDial dial) : kind_(std::move(kind)), end_(std::move(end)), dial_(std::move(dial)) {}
@@ -487,12 +520,12 @@ bool LiveLink::ask(const std::string& request, std::string* answer, std::string*
 }
 
 bool LiveLink::read(u64 addr, u32 n, std::string* out, std::string* why, int ms, u32 width) {
+    if (halted_ && !*halted_) return *why = halted_why_, false;
     if (!connect(why)) return false;
     char req[160];
     std::string answer;
     if (kind_ == "openocd") {
-        std::snprintf(req, sizeof req, "read_memory 0x%llx %u %u", static_cast<unsigned long long>(addr), width, n / (width / 8));
-        if (!ask(std::string(req) + '\x1a', &answer, why, ms)) return false;  // (rtt.hpp's tcl_command)
+        if (!ask(live_tcl_ask(addr, width, n / (width / 8)) + '\x1a', &answer, why, ms)) return false;  // (rtt.hpp's tcl_command)
         return live_tcl_bytes(answer, n, out, why, width);
     }
     std::snprintf(req, sizeof req, "{\"execute\":\"human-monitor-command\",\"arguments\":{\"command-line\":\"xp /%ux%c 0x%llx\"}}\r\n", n / (width / 8), width == 8 ? 'b' : width == 16 ? 'h' : 'w', static_cast<unsigned long long>(addr));

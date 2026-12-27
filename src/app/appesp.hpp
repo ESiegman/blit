@@ -40,6 +40,7 @@ public:
 private:
     bool parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);
     void nvs_show_file(const std::string& path);
+    std::string arduino_table(const std::string& root);
     bool board(std::string* chip, std::string* port);
     DeviceClaim claim(const std::string& port, std::string what) const;  // the board, on that port
     // A partition read off the board by `command` (told the file to write, on

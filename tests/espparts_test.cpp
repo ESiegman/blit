@@ -110,6 +110,9 @@ int main() {
     worn[4096 + 64 + 4 * 32 + 24 + 4] = '\xFF', worn[4096 + 64 + 4 * 32 + 24 + 5] = 1;
     for (const NvsEntry& e : nvs_read(worn).entries)
         if (e.key == "cal") check("a blob's index past 255", e.value, "0405");
+    // (A title is a file's name: no Markdown of its own.)
+    check("the keys' page: its title as it is", nvs_markdown("NVS of my_board_v2", nvs).substr(0, 24), "# NVS of my\\_board\\_v2\n");
+    check("the partitions' page too", esp_parts_markdown("The partitions of default_16MB.csv", {}, 0, {}).substr(0, 40), "# The partitions of default\\_16MB.csv\n\n");
     check("the pages", std::to_string(nvs.pages) + " " + std::to_string(nvs.active) + " " + std::to_string(nvs.full) + " " + std::to_string(nvs.empty) + " " +
                            std::to_string(nvs.erased_entries), "3 1 1 1 1");
     check("not NVS", nvs_read(std::string(4096, '\x00')).problem, "no NVS pages in it (the wrong offset, or not an NVS partition)");

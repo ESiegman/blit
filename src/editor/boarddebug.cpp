@@ -7,6 +7,7 @@
 #include <random>
 
 #include "elf.hpp"
+#include "esptools.hpp"
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
@@ -215,7 +216,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // The gdb: the board's, else the one for the ELF's machine (read from
     // its header there, by od: an ELF not built yet says nothing, and the
     // chip decides), at 14 or later (which speaks DAP: gdb -i dap).
-    std::string sh = amd_function() + std::string(kHelpers);
+    const bool espressif = p == "esp" || esp_chip(b.chip) || b.probe_kind.starts_with("esp-");
+    std::string sh = amd_function() + std::string(kHelpers) + (espressif ? esp_tools_sh() : std::string());
     const int guess = xtensa_esp(key) ? 94 : esp_chip(b.chip) ? 243 : 40;
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";
@@ -226,7 +228,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             if (g.find_first_of(" '\"") == std::string::npos) own += g + " ";
         sh += by_machine_sh(sh_word(elf), [&](const ElfMachine* m) { return "G='" + own + gdbs_for(m ? m->number : guess, key) + "'"; });
     }
-    sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; "
+    sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; " + (espressif ? esp_gdb_python_sh() : std::string()) +
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
           "if [ \"${v:-0}\" -lt 14 ] 2>/dev/null; then echo \"$g $v is too old to be a debugger blit can use: 14 or newer speaks its protocol\" >&2; exit 127; fi; "
           "echo \"blit-debugger: gdb ($g)\" >&2; ";

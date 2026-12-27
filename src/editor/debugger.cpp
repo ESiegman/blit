@@ -711,6 +711,7 @@ struct DebugSession {
     // (kOutputEnds, written to that pipe), and how the program ended is said
     // after them (exit_said).
     bool draining = false;
+    bool tcl_within = false;  // (what it printed last ended inside an answer to blit's own reads: live_tcl_unsaid)
     std::string exit_said;
     bool drains() const { return gdb && how == "launch" && !board && !terminal && tty.empty(); }
     // What it began with, to restart it as it was: the request and its
@@ -1105,6 +1106,7 @@ struct Debugger::State : DebugSession {
     std::string live_kind, live_why;
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
+    const std::shared_ptr<std::atomic<bool>> live_halted = std::make_shared<std::atomic<bool>>(false);  // (the program is stopped, for the reader's thread: some boards are read then alone, live_halted_only)
     std::map<std::string, std::shared_ptr<const LiveJob>> live_jobs;
     std::array<std::vector<LiveSpan>, static_cast<size_t>(LiveFor::kCount)> regs_want;  // (the registers read with it, by whose they are)
     LiveRegs regs;
@@ -4425,7 +4427,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     s_->live_why.clear();
     if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers()) || has_rtos_or_heap()) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
-        else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
+        else if (board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why)) streams.live_halted = streams.live_kind == "openocd" ? live_halted_only(b.chip) : std::string();
     } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
         // (Nothing to watch live yet: why one added during the session
         // would not be read either, through this server (probe-rs's), said
@@ -6494,6 +6496,7 @@ void Debugger::debug_command(const std::string& what) {
     for (State::Watch& w : u.watches) w.before = w.failed ? std::string() : w.value;
     // (One it refuses, gdb's step out of main, leaves it stopped where it was: debug_refused.)
     const std::string said = what == "next" ? "step over" : what == "stepIn" ? "step in" : what == "stepOut" ? "step out" : what == "blitStepClock" ? "step to the next clock edge" : what;
+    *u.live_halted = false;  // (before it runs, not at the next look)
     u.dap->request(what, "{\"threadId\":" + std::to_string(u.thread) + (by_instruction ? ",\"granularity\":\"instruction\"" : "") + (u.freeze ? ",\"singleThread\":true" : "") + "}",
                    [this, stops = u.stops, said](const Dap::Message& m) {
                        if (!m.success) debug_refused(stops, said, m.message);
@@ -7173,6 +7176,10 @@ void Debugger::debug_sync_session(bool* stopped) {
             // (Blit's own among it: lldb's word of a lock taken, left out; the
             // marks on what the logpoints say, each kept for their tab.)
             std::string words(b["output"].str());
+            if (u.board && !words.empty()) {  // (OpenOCD's log: the answers to the live watch's reads, and RTT's)
+                live_tcl_unsaid(&words, &u.tcl_within);
+                if (words.empty()) continue;
+            }
             if (const size_t ends = u.draining ? words.find(kOutputEnds) : std::string::npos; ends != std::string::npos) {
                 words.erase(ends);  // (after a last line the program did not end, on that line)
                 u.end_soon = true;
@@ -10739,8 +10746,9 @@ std::vector<LiveSpan> regs_spans(const std::array<std::vector<LiveSpan>, static_
     return out;
 }
 
-void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
+void live_run(LivePoller* p, std::string kind, u16 port, std::string halted_only, std::shared_ptr<std::atomic<bool>> halted, std::stop_token stop) {
     LiveLink link(kind, LoopbackEnd{"127.0.0.1", port});
+    if (!halted_only.empty()) link.only_halted(halted.get(), std::move(halted_only));
     auto nap = [&](u64 ms) {
         for (const u64 until = now_ns() + ms * 1'000'000ull; !stop.stop_requested() && now_ns() < until;) SDL_Delay(5);
     };
@@ -10829,11 +10837,12 @@ void Debugger::debug_live_start(const BoardStreams& s) {
     if (!u.live_kind.empty() && u.live_port) {
         auto p = std::make_shared<LivePoller>();
         p->hz = u.live_hz;
+        *u.live_halted = u.state == State::kStopped;
         p->scope = u.live_plot != nullptr;
         p->regs = regs_spans(u.regs_want);
         p->jobs = u.live_jobs;
         LivePoller* raw = p.get();
-        p->thread = jthread_start([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
+        p->thread = jthread_start([raw, kind = u.live_kind, port = u.live_port, only = s.live_halted, halted = u.live_halted](std::stop_token stop) { live_run(raw, kind, port, only, halted, stop); });
         u.live_poller = std::move(p);
     }
     debug_live_refill();
@@ -11234,6 +11243,7 @@ void Debugger::debug_live_take() {
     State& u = *s_;
     if (!u.live_poller) return;
     LivePoller& p = *u.live_poller;
+    *u.live_halted = u.state == State::kStopped;
     const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
     p.want = front || u.live_plot || std::ranges::any_of(u.live, [](const State::LiveVar& l) { return l.probe; });  // (plotted: read whatever is in front, the plot most likely; probed: drawn in the source)
     // (The probes sampled after the values just read are taken in, so that

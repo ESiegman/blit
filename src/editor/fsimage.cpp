@@ -1,6 +1,7 @@
 // Filesystem images for a board's flash (fsimage.hpp).
 
 #include "fsimage.hpp"
+#include "esptools.hpp"
 #include "shell.hpp"
 
 #include <cstdio>
@@ -48,18 +49,23 @@ FsKind fs_image_kind(std::string_view b) {
 
 std::string fs_build_command(const FsBuild& b) {
     const std::string size = std::to_string(b.size);
+    // One of ESP-IDF's own scripts, wherever it is ("" for none).
+    auto idf = [&](const std::string& script) {
+        if (!b.idf_path.empty()) return "python3 " + q(b.idf_path + script) + " ";
+        return b.idf_setup.empty() ? std::string() : b.idf_setup + " && python3 \"$IDF_PATH" + script + "\" ";
+    };
     switch (b.kind) {
         case FsKind::kLittlefs:
             return "mklittlefs -c " + q(b.dir) + " -s " + size + " -b " + std::to_string(b.block) + " -p " + std::to_string(b.page) + " " + q(b.out);
         case FsKind::kSpiffs:
             // (ESP-IDF's own, else mkspiffs)
-            if (!b.idf_path.empty())
-                return "python3 " + q(b.idf_path + "/components/spiffs/spiffsgen.py") + " " + size + " " + q(b.dir) + " " + q(b.out) + " --page-size " + std::to_string(b.page) +
+            if (const std::string gen = idf("/components/spiffs/spiffsgen.py"); !gen.empty())
+                return gen + size + " " + q(b.dir) + " " + q(b.out) + " --page-size " + std::to_string(b.page) +
                        " --block-size " + std::to_string(b.block);
             return "mkspiffs -c " + q(b.dir) + " -s " + size + " -b " + std::to_string(b.block) + " -p " + std::to_string(b.page) + " " + q(b.out);
         case FsKind::kFat:
-            if (!b.idf_path.empty())
-                return "python3 " + q(b.idf_path + "/components/fatfs/" + (b.wear_levelling ? "wl_fatfsgen.py" : "fatfsgen.py")) + " " + q(b.dir) + " --partition_size " + size +
+            if (const std::string gen = idf(b.wear_levelling ? "/components/fatfs/wl_fatfsgen.py" : "/components/fatfs/fatfsgen.py"); !gen.empty())
+                return gen + q(b.dir) + " --partition_size " + size +
                        " --output_file " + q(b.out);
             // (mtools: a FAT image made, then the folder copied in)
             return "rm -f " + q(b.out) + " && mformat -C -i " + q(b.out) + " -T " + std::to_string(b.size / 512) + " -h 1 -s 1 :: && mcopy -s -i " + q(b.out) + " " + q(b.dir) + "/* ::";
@@ -79,8 +85,7 @@ std::string fs_unpack_command(FsKind kind, const std::string& image, u32 size, c
 
 std::string fs_flash_command(bool esp, const std::string& chip, const std::string& port, u32 offset, const std::string& image) {
     if (esp)
-        return "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" + (chip.empty() ? std::string() : " --chip " + q(chip)) +
-               (port.empty() ? std::string() : " -p " + q(port)) + " write_flash " + hex_u64(offset) + " " + q(image);
+        return esptool_sh(chip, port) + " write_flash " + hex_u64(offset) + " " + q(image);
     return "picotool load -t bin -o " + hex_u64(offset) + " " + q(image) + " && picotool reboot";
 }
 

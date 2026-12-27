@@ -21,6 +21,7 @@
 #include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
+#include "esptools.hpp"
 #include "fsimage.hpp"
 #include "fsio.hpp"
 #include "uri.hpp"
@@ -117,7 +118,12 @@ void EspFeature::fs_build() {
     auto go = [this, root, esp](FsKind kind, u32 size, u32 offset, const std::string& name, const std::string& dir) {
         FsBuild b;
         b.kind = kind, b.dir = path_there(dir), b.size = size;
-        if (const char* idf = std::getenv("IDF_PATH"); idf && *idf && esp && !is_remote(root)) b.idf_path = idf;  // (this machine's)
+        // (ESP-IDF's scripts, from the ESP-IDF that builds the project: blit
+        // is seldom started from a shell that has its IDF_PATH.)
+        if (esp && workspace_.build_root() == root)
+            for (const BuildTask& t : build_.build_tasks())
+                if (t.system == "ESP-IDF" && b.idf_setup.empty()) b.idf_setup = t.setup;
+        if (const char* idf = std::getenv("IDF_PATH"); b.idf_setup.empty() && idf && *idf && esp && !is_remote(root)) b.idf_path = idf;  // (this machine's)
         const std::string outdir = root + "/build";
         std::string why;
         (void)fs_mkdirs(outdir, &why);  // (what is made in it says if this failed)
@@ -126,7 +132,7 @@ void EspFeature::fs_build() {
         // (What is flashed is an image built well, at the address it was built
         // for: one being written over is that no more.)
         if (fs_last_.out == out) fs_last_ = {};
-        tasks_.run_command(root, fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")", [this, last = FsLast{kind, out, size, offset, esp, name}, kind](int status) {
+        tasks_.run_command(root, esp_tools_sh() + fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")", [this, last = FsLast{kind, out, size, offset, esp, name}, kind](int status) {
             if (status == 127)
                 return status_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs (or ESP-IDF's spiffsgen.py)" : "mtools (or ESP-IDF's fatfsgen.py)") +
                                   " is not installed",
@@ -226,7 +232,7 @@ void EspFeature::fs_read_board() {
 void EspFeature::fs_unpack(const std::string& image, FsKind kind, u32 size) {
     const std::string dir = cache_dir() + "/fsimage/" + leaf(image) + ".files";
     const std::string root = workspace_.work_root();
-    tasks_.run_command(root.empty() || is_remote(root) ? cache_dir() : root, fs_unpack_command(kind, image, size, dir), std::string("Unpack the ") + fs_kind_name(kind) + " image", [this, image, kind, dir](int status) {
+    tasks_.run_command(root.empty() || is_remote(root) ? cache_dir() : root, esp_tools_sh() + fs_unpack_command(kind, image, size, dir), std::string("Unpack the ") + fs_kind_name(kind) + " image", [this, image, kind, dir](int status) {
         if (status == 127) return status_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs" : "mtools (mcopy)") + " is not installed", 1);
         if (status != 0) return status_.notify("The image could not be unpacked (not " + std::string(fs_kind_name(kind)) + ", or a different block size): the output is in its tab", 1);
         std::string md = "# " + leaf(image) + "\n\nA " + std::string(fs_kind_name(kind)) + " image, unpacked into `" + dir + "`.\n\n| File | Size |\n|---|---|\n";

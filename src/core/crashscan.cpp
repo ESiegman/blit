@@ -41,6 +41,7 @@
 #include "strutil.hpp"
 #include "match.hpp"
 #include "remote.hpp"
+#include "sha256.hpp"
 
 namespace blit {
 
@@ -198,6 +199,7 @@ bool CrashScan::own(const std::string& path) const {
 void CrashScan::begin(u8 kind, std::string reason) {
     end();
     dump_ = kind;
+    placed_ = false;
     reason_ = std::move(reason);
     ++dumps_;
     // (The ELF asked for again: the board may have been flashed with a newer
@@ -284,8 +286,25 @@ void CrashScan::decode(const std::vector<u64>& addrs, std::string_view label, st
                 add->push_back(std::move(text));
             }
         }
+        placed_ = true;
         if (keep && frames_.size() < BuildScan::kMaxNotes) frames_.insert(frames_.end(), frames.begin(), frames.end());
     }
+}
+
+void CrashScan::other_build(std::string_view text, std::vector<std::string>* add) {
+    constexpr std::string_view kSays = "ELF file SHA256:";
+    const size_t at = text.find(kSays);
+    if (!placed_ || at == std::string_view::npos) return;
+    placed_ = false;
+    std::string board;  // (its first nine digits, or as many as CONFIG_APP_RETRIEVE_LEN_ELF_SHA)
+    for (const char c : trimmed(text.substr(at + kSays.size()))) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) break;
+        board += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (board.size() < 6 || board.size() > 64 || !src_ || o_.quiet) return;
+    if (sha_of_ != src_->elf_ptr()) sha_of_ = src_->elf_ptr(), sha_ = sha256_hex(sha_of_->bytes());
+    if (sha_.starts_with(board)) return;
+    add->push_back("The board runs another build than this ELF (whose SHA-256 begins " + sha_.substr(0, board.size()) + "): the places above may be wrong. Build it and flash it again");
 }
 
 bool CrashScan::core(std::string_view text) {
@@ -414,6 +433,7 @@ void CrashScan::line(std::string_view text, std::vector<std::string>* add) {
         return;
     }
     if (!hex) {
+        other_build(text, add);
         if (dump_ == kEsp && (text.find("ELF file SHA256") != std::string_view::npos || text.find("Rebooting") != std::string_view::npos ||
                               text.find("Stack memory:") != std::string_view::npos || (backtrace_ && trimmed(text).empty())))
             end();

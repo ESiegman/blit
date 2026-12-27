@@ -12,6 +12,7 @@
 #include "appstack.hpp"
 #include "build.hpp"
 #include "elf.hpp"
+#include "espparts.hpp"
 #include "fsio.hpp"
 #include "fuzzy.hpp"
 #include "remote.hpp"
@@ -92,6 +93,9 @@ void StackFeature::show() {
             std::string why_elf;
             if (const std::shared_ptr<const Elf> e = Elf::read_file(elf, &why_elf)) stack_size = elf_stack_size(*e, &fpu);
         }
+        // (ESP-IDF's app_main runs in a task, whose stack its sdkconfig gives.)
+        if (std::string sdk; fs_read(root + "/sdkconfig", &sdk, 1u << 20))
+            if (const std::string size = sdkconfig_value(sdk, "CONFIG_ESP_MAIN_TASK_STACK_SIZE"); !size.empty()) stack_size = std::strtoull(size.c_str(), nullptr, 0);
         std::vector<std::string> ci, su;
         std::vector<std::string> made = built_under(dir, {".ci", ".su"}, 10, 200'000);
         if (made.empty() && dir != root) made = built_under(root, {".ci", ".su"}, 10, 200'000);

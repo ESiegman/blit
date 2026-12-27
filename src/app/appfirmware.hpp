@@ -29,7 +29,7 @@ public:
     // A finder's task run on the board by its own tool (PlatformIO's upload):
     // the board borrowed for it, then `go`; its run (its terminal; 0: it did
     // not start); and that run ended, the board given back.
-    void borrow(const BuildTask& task, std::function<void()> go);
+    void borrow(const BuildTask& task, std::function<void(const std::string& port)> go);
     void running(u64 doc);
     void ended(u64 doc, bool well);
 
