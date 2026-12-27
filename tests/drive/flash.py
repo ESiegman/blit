@@ -824,10 +824,11 @@ def test_picotool_reads_and_writes_the_flash(t):
     def back():
         with open(t.path("held"), "wb") as f:
             f.write(held)
-        return flash(t, "picotool", "command:Read the flash back and compare;settle;toastdump;bindump")
+        return flash(t, "picotool", "command:Read the flash back and compare;settle;toastdump;bindump;frame;statusdump")
 
     got = back()
     t.check("read back by picotool: the same", "blinky.uf2 \u21c4 the flash: the same" in got, True)
+    t.check("and no longer under way in the status bar", [l for l in got.split("\n") if "Reading back" in l and not l.startswith("blit: ")], [])
     t.check("its line", re.sub(r" \S*/readback/\S+", " FILE", last(got)), "picotool save -r 0x10000000 0x10001000 FILE -t bin --ser 0123456789ABCDEF -f")
     held[0x10] ^= 0xFF
     got = back()

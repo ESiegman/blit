@@ -162,6 +162,7 @@ void FwImageFeature::readback() {
     auto compare = [this, path](std::shared_ptr<FwImage> got, std::string failed) {
         tasks_.main_queue().post([this, path, got = std::move(got), failed = std::move(failed)] {
             --busy_;
+            status_.unnotify(saying_);
             if (!failed.empty()) return status_.notify(failed, 1);
             const std::shared_ptr<const BinFile> flash = bin_of_image(std::move(*got));
             binary_.open(path, [flash](BinView& v) {
@@ -171,7 +172,7 @@ void FwImageFeature::readback() {
         });
     };
     if (!with_esptool && debug_.board_stopped()) {
-        status_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
+        status_.notify(saying_ = "Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
         ++busy_;
         auto got = std::make_shared<FwImage>();
         got->format = "read back";
@@ -278,7 +279,7 @@ void FwImageFeature::readback_run(const Board& b, JobSpec spec, const std::strin
     DeviceDesk& desk = devices_.devices();
     desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, size, tool, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
         if (!loan) return status_.notify("The flash was not read back: " + no, 1);
-        status_.notify("Reading back " + size + " through " + tool + "\xE2\x80\xA6");
+        status_.notify(saying_ = "Reading back " + size + " through " + tool + "\xE2\x80\xA6");
         ++busy_;
         spec.sink = [this, &desk, loan, done = std::move(spec.sink)](JobEvent&& e) {
             const bool over = e.kind == JobEvent::kExit;

@@ -57,6 +57,7 @@ private:
     TermAccess& terms_;
     std::unique_ptr<Jobs> jobs_;  // (OpenOCD or esptool, reading the flash)
     int busy_ = 0;
+    std::string saying_;  // the note shown while a flash is read back
     std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
 };
 
