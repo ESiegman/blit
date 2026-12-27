@@ -584,6 +584,12 @@ int main(int argc, char** argv) {
     broker(from, root);
     recordings(from, root);
     kinds(from, root);
+    // (A run before the board's program was built: said with what to do, not
+    // the ELF reader's words for a file that is not there.)
+    std::string no;
+    u64 at = 0;
+    bool big = false;
+    check("no ELF yet", hostlogic_box(root + "/logic.elf", &at, &big, &no) ? "read" : no, "logic.elf is not there: build the board's program and flash it");
     std::error_code ec;
     if (!failed)
         for (const std::string& d : {root, root + "-replay"}) fs::remove_all(d, ec);

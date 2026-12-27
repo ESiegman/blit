@@ -1849,9 +1849,10 @@ What it cannot do:
   ends the run.
 
 It has been run on QEMU's emulated Arm (Cortex-M3) and RISC-V (FE310)
-boards, over their serial ports and through QEMU's gdb server, and not
-yet on a real board. The four probe tools' servers have not been tried
-with a probe.
+boards, over their serial ports and through QEMU's gdb server, and on an
+STM32H743 through an ST-LINK V2 and OpenOCD, where a call took about 7
+milliseconds and 2 more for each 100 bytes. The other three probe tools'
+servers have not been tried with a probe, nor a real board's serial port.
 
 What blit makes for a run is in `.blit/hostlogic/NAME`, which git is
 told to leave out.
@@ -2866,7 +2867,7 @@ folder it is run in (or `--root DIR`), or the file it is given.
 
 ### Limits
 
-- Tried on QEMU and Renode, on Arm and RISC-V, with a simulator behind a probe's gdb server in the board's place. No real board has been compared yet.
+- Tried on QEMU and Renode, on Arm and RISC-V, with a simulator behind a probe's gdb server in the board's place, and with QEMU's `olimex-stm32-h405` against a real STM32H743.
 - Without an SVD only the core's registers and, on Cortex-M, the interrupt controller are compared.
 - A register whose read has an effect (a FIFO, a flag cleared by reading) is never read.
 - The points are where both programs stop, so a stop changes what depends on time: timers, watchdogs, a peer on a bus.
