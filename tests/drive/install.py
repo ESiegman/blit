@@ -9,6 +9,7 @@ stand-ins (each logs its words), and the machine says it is Ubuntu
 """
 
 import os
+import shutil
 import sys
 import time
 import zipfile
@@ -317,8 +318,12 @@ def test_arduino_and_platformio(t):
     t.env["BLIT_INSTALL_MANAGERS"] = "brew uv"
     t.write("blink/blink.ino", "void setup() {}\nvoid loop() {}\n")
     t.write("pio/platformio.ini", "[env:s3]\nplatform = espressif32\nboard = esp32-s3-devkitc-1\nframework = arduino\n")
-    for folder, task, name in (("blink", "Build", "arduino-cli"), ("pio", "Build", "PlatformIO")):
-        got = run(t, "workdir:%s;frame;buildrun:%s;buildwait;frame;toastdump;toastclick;installwait;key:Return;installwait;installdump" % (t.path(folder), task))
+    for folder, program, name in (("blink", "arduino-cli", "arduino-cli"), ("pio", "pio", "PlatformIO")):
+        # (Where the machine has the program itself, the build would run it: found missing by hand there.)
+        there = shutil.which(program, path="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+        found = "missing:" + program if there else "buildrun:Build;buildwait"
+        name = program if there else name
+        got = run(t, "workdir:%s;frame;%s;frame;toastdump;toastclick;installwait;key:Return;installwait;installdump" % (t.path(folder), found))
         t.check("%s: offered on the build that needs it, and installed" % name, ("%s is not installed on %s" % (name, t.machine) in got, "[Install]" in got, "%s on %s (installed)" % (name, t.machine) in got),
                 (True, True, True))
     t.check("by Homebrew and by uv", [l for l in log(t).split(" ;; ") if "install" in l], ["brew install arduino-cli", "uv tool install platformio"])

@@ -1642,7 +1642,7 @@ search when it does.
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
 | Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
-| FPGA | a board of AMD's, Lattice's, Gowin's or Intel's, its toolchain, make | the board ([63 of them](fpga.md#the-boards-blit-knows)), for an Artix-7 what builds it (Vivado, or yosys and nextpnr), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
+| FPGA | a board of AMD's, Lattice's, Gowin's or Intel's, its toolchain, make | the board ([63 of them](fpga.md#the-boards-blit-knows)), for an Artix-7 what builds it (Vivado, or yosys and nextpnr, which have no XC7A15T), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | Arduino | a sketch, arduino-cli | the board ([those Arduino's cores have](embedded.md#the-microcontroller-boards-blit-knows)), clangd |
@@ -1691,7 +1691,7 @@ frequency:
 | Board's FPGA | Pins | `make` builds with | Bitstream |
 |---|---|---|---|
 | AMD 7 series | `constraints/BOARD.xdc` | Vivado, from `build.tcl` (`VIVADO=...` for another) | `build/top.bit` |
-| AMD Artix-7, built with "yosys, nextpnr" | `constraints/BOARD.xdc` | yosys, nextpnr-xilinx and Project X-Ray's packer ([openXC7](https://github.com/openXC7)); `OPENXC7=...` is where they are | `build/top.bit` |
+| AMD Artix-7, built with "yosys, nextpnr" | `constraints/BOARD.xdc` | yosys, nextpnr-xilinx and Project X-Ray's packer ([openXC7](https://github.com/openXC7)); `OPENXC7=...` is where they are. An industrial part (`xc7a35ticsg324-1L`) is built as its commercial fellow, the one openXC7 names | `build/top.bit` |
 | Lattice iCE40 | `constraints/BOARD.pcf` | yosys, nextpnr-ice40, icepack | `build/top.bin` |
 | Lattice ECP5 | `constraints/BOARD.lpf` | yosys, nextpnr-ecp5, ecppack | `build/top.bit` |
 | Gowin | `constraints/BOARD.cst` | yosys, nextpnr-himbaechel, gowin_pack (Apicula) | `build/top.fs` |

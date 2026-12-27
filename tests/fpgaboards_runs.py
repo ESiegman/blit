@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import testhome
+
 # The family's Yosys command, nextpnr and packer, by its constraint file's ending.
 FAMILIES = {".pcf": ("synth_ice40", "nextpnr-ice40", "icepack"), ".lpf": ("synth_ecp5", "nextpnr-ecp5", "ecppack"), ".cst": ("synth_gowin", "nextpnr-himbaechel", "gowin_pack"),
             ".xdc": ("synth_xilinx -arch xc7", "nextpnr-xilinx", "xc7frames2bit"), ".qsf": ("synth_intel_alm", "", "")}
@@ -72,7 +74,7 @@ def main(argv):
     with tempfile.TemporaryDirectory(prefix="fpgaboards.") as tmp:
         subprocess.run([program, "write", tmp], check=True)
         dirs = [os.path.join(tmp, d) for d in sorted(os.listdir(tmp)) if all(w.lower() in d.lower() for w in words)]
-        with concurrent.futures.ThreadPoolExecutor(1 if bit else min(4, os.cpu_count() or 1)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
             found = list(pool.map(lambda d: checks(d, bit), dirs))
     failed = 0
     for d, wrong in zip(dirs, found):
@@ -87,4 +89,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    testhome.ensure(sys.argv)
     sys.exit(main(sys.argv[1:]))
