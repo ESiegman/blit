@@ -746,8 +746,11 @@ void RttFeature::begin(const BuildTask& c, bool asked) {
     // (Its probe found and its ELF read on a worker first, which another
     // machine can keep waiting; and then it may be debugged, or its probe
     // have been taken.)
-    make_ready(rc, elf, preset, true, [this, elf, preset, far, asked](const RttReady& f) {
-        if (served_or_held(f.task, asked)) return;
+    const bool others = !b.rtt && (b.semihosting || b.swo) && b.rtt_address.empty();
+    make_ready(rc, elf, preset, true, [this, elf, preset, far, asked, others](const RttReady& ready) {
+        if (served_or_held(ready.task, asked)) return;
+        RttReady f = ready;
+        if (others && !far && !says(elf).addr) f.task.board.rtt = false;  // (its semihosting or SWO is what there is to open)
         if (asked) rttui_->keys_for = f.task.name, rttui_->keys_doc = 0, rttui_->keys_by = now_ns() + 5'000'000'000ull;
         start(f.task, elf, preset, far ? f.streams : streams(f.task, elf, preset, true));
     });

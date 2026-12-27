@@ -38,6 +38,15 @@ int main() {
     b.chip = "STM32F411CE";
     const BoardStreams s = board_streams(b, "jlink", with, [] { return u16{4000}; }, "/tmp/x", true);
     check("J-Link's channel 0", s.tabs.empty() ? "none" : s.tabs[0].defmt ? "defmt" : "text", "defmt");
+    // (OpenOCD's `stdio` leaves SYS_WRITE0 and SYS_WRITEC out: nothing of an
+    // STM32H743's came. And without a debugger, its program stood at its
+    // first `bkpt 0xAB` when OpenOCD came: sent on.)
+    b.rtt = false, b.semihosting = true, b.probe_kind = "stlink";
+    const std::string words = board_streams(b, "openocd", without, [] { return u16{4000}; }, "/tmp/x", true).openocd_words;
+    check("OpenOCD's semihosting: every call that prints", words.contains("arm semihosting_redirect tcp 4000 all") ? "all" : words, "all");
+    const size_t to = words.find("semihosting_redirect"), on = words.find("== 0xbeab} resume");
+    check("and a program that stands at one is sent on, its text taken", on != std::string::npos && to < on ? "resumed" : words, "resumed");
+    check("in a debug session it is gdb's to run", board_streams(b, "openocd", without, [] { return u16{4000}; }, "/tmp/x", false).openocd_words, "");
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("rtt plan: ok\n");
     return 0;

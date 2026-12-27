@@ -131,7 +131,13 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
                 // to OpenOCD's own output.)
                 const u16 semi = semi_port();
                 const std::string on = "arm semihosting enable", to = "arm semihosting_redirect tcp " + std::to_string(semi) + " all";
-                if (standalone) s.openocd_words += " -c init -c " + sh_word(on) + " -c " + sh_word(to);
+                // (A program that printed before this OpenOCD came stands at its
+                // `bkpt 0xAB` still, as an STM32H743's did after a reset, and
+                // is sent on, its text taken then. One halted anywhere else
+                // was halted by someone, and stays so. -force: the pc OpenOCD
+                // has at first is 0.)
+                const std::string go = "catch {if {[[target current] curstate] eq \"halted\" && [lindex [read_memory [lindex [get_reg -force pc] 1] 16 1] 0] == 0xbeab} resume}";
+                if (standalone) s.openocd_words += " -c init -c " + sh_word(on) + " -c " + sh_word(to) + " -c " + sh_word(go);
                 else s.after.push_back("monitor " + on), s.after.push_back("monitor " + to);
                 output_tab(semi, false);
             }

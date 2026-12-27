@@ -743,6 +743,23 @@ def test_not_installed(t):
 # ---------------------------------------------------------------- a board on another machine
 
 
+def test_semihosting_alone(t):
+    # A board whose object asks for semihosting, not RTT, and an ELF with no
+    # control block: nothing said of the RTT it does not have.
+    s = Suite(t)
+    try:
+        firmware(s)
+        with open(s.p + "/plain.c", "w") as f:
+            f.write("int main(void) { for (;;) {} }\n")
+        subprocess.run([arm_cc() or "cc"] + (["-mcpu=cortex-m3", "-mthumb", "-nostdlib", "-T", "cm.ld", "-e", "main"] if arm_cc() else []) + ["-g", "-o", "fw.elf", "plain.c"], cwd=s.p, check=True)
+        for more, said in ((', "semihosting": true', False), (', "semihosting": true, "rtt": true', True)):
+            board(s, STLINK + ', "debug": "openocd"' + more)
+            got = s.run("command:Open the board's RTT;messagewait:RTT on fw's board;frame", path=s.path, lines=20)
+            t.check("the control block missed" + more, "needs the control block's address" in got, said)
+    finally:
+        s.end()
+
+
 def test_asked_twice_and_stopped(t):
     # What is made ready before RTT starts (its ELF read, on a worker; on
     # another machine, fetched) is one for each board: asked for again
