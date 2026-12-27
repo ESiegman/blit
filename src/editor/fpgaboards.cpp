@@ -420,7 +420,18 @@ const FpgaKind* fpga_kind(std::string_view ext) {
     return k == std::end(kKinds) ? nullptr : &*k;
 }
 
-bool fpga_open_too(const FpgaBoard& b) { return b.family == FpgaFamily::kXilinx7 && b.part.starts_with("xc7a"); }
+// (openXC7's database has every Artix-7 on these boards but the XC7A15T.)
+bool fpga_open_too(const FpgaBoard& b) { return b.family == FpgaFamily::kXilinx7 && b.part.starts_with("xc7a") && !b.part.starts_with("xc7a15t"); }
+
+// A part as openXC7 names it: an industrial one is its commercial fellow, the
+// same die and pins ("xc7a35ticsg324-1L": "xc7a35tcsg324-1").
+static std::string openxc7_part(std::string part) {
+    const size_t t = part.find('t');
+    if (t == std::string::npos || t + 1 >= part.size() || part[t + 1] != 'i') return part;
+    part.erase(t + 1, 1);
+    if (part.ends_with("-1L")) part.pop_back();
+    return part;
+}
 
 std::vector<std::pair<const char*, const char*>> fpga_tools(const FpgaBoard& b, bool open) {
     switch (b.family) {
@@ -465,7 +476,7 @@ FpgaFlow fpga_flow(const FpgaBoard& b, const FpgaParts& u, bool open, const std:
             if (open)
                 f.makes = "# (openXC7's tools, and its database of the parts: OPENXC7 is the folder it was unpacked in)\n"
                           "OPENXC7 ?= $(patsubst %/bin/,%,$(dir $(shell command -v nextpnr-xilinx 2>/dev/null)))\n"
-                          "DB = $(OPENXC7)/share/nextpnr/external/prjxray-db/artix7\nPART := " + b.part + "\n\n" +
+                          "DB = $(OPENXC7)/share/nextpnr/external/prjxray-db/artix7\nPART := " + openxc7_part(b.part) + "\n\n" +
                           "bit: build/top.bit\n\n" + yosys_rule("synth_xilinx -flatten -abc9 -arch xc7", ext) + "build/top.fasm: build/top.json " + f.constraints +
                           "\n\tnextpnr-xilinx --device $(PART) --json $< -o xdc=" + f.constraints + " -o fasm=$@" + kNextpnrWrites +
                           "\n\nbuild/top.bit: build/top.fasm\n\tfasm2frames --part $(PART) --db-root $(DB) $< > build/top.frames\n"

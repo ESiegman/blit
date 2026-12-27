@@ -195,6 +195,14 @@ static void test_flows() {
     const FpgaBoard& arty = named("Arty A7-35T");
     has("an Artix-7 with Vivado", file_of(project(arty, "SystemVerilog"), "Makefile"), "$(VIVADO) -mode batch");
     has("or with openXC7", file_of(project(arty, "SystemVerilog", true), "Makefile"), "nextpnr-xilinx --device $(PART)");
+    const auto part_line = [&](const char* name) {
+        const std::string m = file_of(project(named(name), "SystemVerilog", true), "Makefile");
+        const size_t at = m.find("PART := ");
+        return at == std::string::npos ? std::string("none") : m.substr(at + 8, m.find('\n', at) - at - 8);
+    };
+    check("openXC7's name for an industrial part, and a commercial one's", part_line("Arty A7-35T") + " " + part_line("Nexys A7-50T") + " " + part_line("Alchitry Au+"),
+          "xc7a35tcsg324-1 xc7a50tcsg324-1 xc7a100tftg256-2");
+    check("an XC7A15T with Vivado alone", fpga_open_too(named("Cmod A7-15T")) ? "openXC7" : "Vivado", "Vivado");
     check("a Zynq with Vivado alone", fpga_open_too(named("Zybo Z7-20")) ? "openXC7" : "Vivado", "Vivado");
 }
 
