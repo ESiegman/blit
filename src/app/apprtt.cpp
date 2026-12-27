@@ -174,7 +174,7 @@ struct RttDriver {
                 }
                 if (!a.empty() && a.find("rtt:") != std::string::npos) said.push_back("OpenOCD: " + a), news = true;
                 step = kStart;
-                send("rtt start");
+                send(live_tcl_quiet("rtt start"));
                 break;
             case kStart:
                 step = kChannels;
@@ -211,7 +211,7 @@ struct RttDriver {
                 }
                 break;
             case kDone:
-                if (asked) ring_answer(a);
+                if (asked && !a.empty()) ring_answer(a);  // (nothing: the second answer, live_tcl_ask's)
                 break;
             default:
                 break;
@@ -261,7 +261,7 @@ struct RttDriver {
         if (step == kDone) ring_ask();
         if (step == kWaiting && now_ns() >= due) {
             step = kStart;
-            send("rtt start");
+            send(live_tcl_quiet("rtt start"));
         }
     }
 };
@@ -460,12 +460,14 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
     for (const StreamPlan& p : s.tabs) tab(c, elf, p);
     // OpenOCD's driver: one for each board, pointed at this OpenOCD's Tcl port.
     std::erase_if(u.drivers, [&](const std::shared_ptr<RttDriver>& d) { return d->board == c.name; });
-    if (s.tcl_port) {
+    // (None where the block's address is not known, which the notes say.)
+    const RttElf re = says(elf);
+    const u64 block = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
+    if (s.tcl_port && block) {
         auto d = std::make_shared<RttDriver>();
         d->board = c.name;
         d->base = s.rtt_base;
-        const RttElf re = says(elf);
-        d->addr = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
+        d->addr = block;
         d->size = re.size;
         d->ptr = re.ptr;
         RttDriver* raw = d.get();

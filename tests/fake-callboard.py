@@ -247,7 +247,7 @@ def openocd(conn, m):
         came += got
         while b"\x1a" in came:
             line, came = came.split(b"\x1a", 1)
-            asked = re.fullmatch(r'catch \{(.*)\} blit_r; set blit_r "blit: \$blit_r"', line.decode())  # (live_tcl_ask, src/editor/livewatch.cpp)
+            asked = re.fullmatch(r'set blit_l .*; debug_level -2; catch \{(.*)\} blit_r; set blit_r "blit: \$blit_r"', line.decode())  # (live_tcl_ask, src/editor/livewatch.cpp)
             words = (asked.group(1) if asked else line.decode()).replace("{", " ").replace("}", " ").split()
             told = ""
             with m.lock:

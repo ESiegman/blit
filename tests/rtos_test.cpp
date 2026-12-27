@@ -314,6 +314,21 @@ int main() {
     freertos_walk(none, m, &n);
     check("no FreeRTOS", n.why, "No FreeRTOS in this firmware (no pxReadyTasksLists)");
 
+    // (Waiting for a notification with no time out: the kernel has it on the
+    // suspended list, and calls it blocked. Its second entry's state awaited.)
+    {
+        RtosLayout two = l;
+        two.read("T tcb ucNotifyState 80 3\n");
+        t.list(0x20000068, {uart + 4}), t.list(0x20000090, {logger + 4, notified + 4});
+        t.w(notified + 80, 0, 1), t.w(notified + 81, 1, 1);
+        std::string said;
+        const RtosView kept = walk(two, t, &rounds);
+        for (const RtosTask& k : kept.tasks)
+            if (k.name == "notified" || k.name == "logger") said += k.name + ": " + rtos_task_words(k).substr(0, rtos_task_words(k).find(" \xC2\xB7")) + " | ";
+        check("waiting for a notification for ever", said, "logger: suspended, priority 1 | notified: blocked, priority 1, waiting for a notification | ");
+        t.list(0x20000068, {uart + 4, notified + 4}), t.list(0x20000090, {logger + 4});
+        t.w(notified + 80, 1, 1), t.w(notified + 81, 0, 1);
+    }
     // ---- FreeRTOS's heap: heap_4, its free list two blocks, a block given out before them.
     {
         constexpr u64 kVars = 0x20006800, kHeap = 0x20007000;
@@ -336,8 +351,11 @@ int main() {
             for (const std::string& x : rtos_heap_lines(hp)) out += x + " | ";
             return out;
         };
-        heap(0);
+        for (u64 a = kVars; a < kVars + 28; ++a) t.b[a] = 0;
         RtosView hv = walk(h4, t, &rounds);
+        check("heap_4 before the first pvPortMalloc", lines(hv.heap), "heap_4: 4096 B | nothing allocated yet: the first pvPortMalloc sets it up | ");
+        heap(0);
+        hv = walk(h4, t, &rounds);
         check("heap_4", lines(hv.heap),
               "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 7 allocations, 2 frees | 2 free blocks, largest 1024 B, 1536 B in all | "
               "  0x20007100  512 B |   0x20007800  1024 B | ");

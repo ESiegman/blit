@@ -140,12 +140,19 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 m
 // ..." lines); of 16 or 32 bits each (`width`), little-endian in the bytes.
 // False (why said) when it is not that: an error's words.
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
-// A read put to OpenOCD's Tcl port so that its answer is known for one:
-// OpenOCD prints what each command answers in its log too, and while the
-// program runs gdb is sent the log, as if the program had said it (0.12's
-// command_run_line, LOG_USER_N; gdb_server.c's gdb_log_callback). The
-// answer begins with "blit: ", which live_tcl_bytes takes off.
+// A read put to OpenOCD's Tcl port, two commands: the read, its answer
+// beginning with "blit: " (which live_tcl_bytes takes off), and one that
+// answers nothing. The first keeps OpenOCD's log quiet, the second puts its
+// level back: OpenOCD prints what each command answers in its log too, and
+// while the program runs gdb is sent the log, as if the program had said it
+// (0.12's command_run_line; gdb_server.c's gdb_log_callback). Its pipe to
+// gdb does not wait (server.c's socket_nonblock): once it is full, 8 KB on a
+// Mac, OpenOCD drops gdb, and the session is over (seen on an STM32H743
+// whose FreeRTOS tasks were read live).
 std::string live_tcl_ask(u64 addr, u32 width, u32 count);
+// A command whose answer is not wanted, put to it so that neither it nor
+// what it logs is sent to gdb. It answers nothing.
+std::string live_tcl_quiet(std::string_view command);
 // Those lines taken out of what the session printed; `within`: a piece
 // ended inside one, whose rest the next begins with.
 void live_tcl_unsaid(std::string* words, bool* within);

@@ -69,7 +69,9 @@ int main() {
     check("QEMU's xp", live_xp_bytes("0000000020000000: 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08\r\n0000000020000008: 0x09 0x0a\r\n", 0x20000000, 10, &out, &why) ? out : "false: " + why,
           bytes({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     check("OpenOCD's words of 32 bits", live_tcl_bytes("0x10203 0xffffffff", 8, &out, &why, 32) ? out : "false: " + why, bytes({3, 2, 1, 0, 0xff, 0xff, 0xff, 0xff}));
-    check("a read asked so that its answer is known", live_tcl_ask(0x3fc96400, 32, 2), "catch {read_memory 0x3fc96400 32 2} blit_r; set blit_r \"blit: $blit_r\"");
+    check("a read asked so that its answer is known", live_tcl_ask(0x3fc96400, 32, 2), "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; "
+          "catch {read_memory 0x3fc96400 32 2} blit_r; set blit_r \"blit: $blit_r\"\x1a" "debug_level $blit_d; list");
+    check("a command asked quietly", live_tcl_quiet("rtt start"), "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; catch {rtt start}; debug_level $blit_d; list");
     check("its answer", live_tcl_bytes("blit: 0x3 0xff", 2, &out, &why) ? out : "false: " + why, bytes({3, 0xff}));
     check("and its error", live_tcl_bytes("blit: failed to read memory", 4, &out, &why) ? out : why, "failed to read memory");
     // (What a real ESP32-S3's session printed as the Kernel tab read its

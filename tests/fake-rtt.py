@@ -313,10 +313,22 @@ def openocd(argv):
     s = listen(port)
     state = {"tries": 0, "setup": None}
 
-    def answer(cmd):
+    # What a command answers is logged too, and gdb is sent the log: too much of
+    # it, and the real one drops gdb (live_tcl_ask, src/editor/livewatch.cpp).
+    # So blit's reads come with the log quiet, and its level is put back after.
+    hush = "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; "
+
+    def answer(cmd, quiet=False):
+        if cmd == "debug_level $blit_d; list":
+            return ""
+        if cmd.startswith(hush):
+            m = re.fullmatch(r"catch \{(.*)\}; debug_level \$blit_d; list", cmd[len(hush):])
+            return answer(m.group(1), True) and "" if m else answer(cmd[len(hush):], True)
+        if cmd.startswith(("read_memory", "rtt start")) and not quiet:
+            log("tcl not quiet: " + cmd)
         m = re.fullmatch(r'catch \{(.*)\} blit_r; set blit_r "blit: \$blit_r"', cmd)  # (live_tcl_ask, src/editor/livewatch.cpp)
         if m:
-            return "blit: " + answer(m.group(1))
+            return "blit: " + answer(m.group(1), quiet)
         if not cmd.startswith("read_memory"):  # (some hundred a second)
             log("tcl " + cmd)
         w = cmd.split()

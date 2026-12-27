@@ -181,11 +181,28 @@ static Queue_t *queue(int n, const char *name, char *head, UBaseType_t length, U
     return q;
 }
 
+// The idle task's function, which returns nowhere: its return address is the
+// port's trap for one that does (gdb, which looks a return address up a byte
+// back, has it in the function before that).
+static void idle_task(void *p) {
+    (void)p;
+    for (;;) {
+    }
+}
+__attribute__((noinline, used)) static void before_it(void) { ++xTickCount; }
+__attribute__((noinline, used)) static void prvTaskExitError(void) {
+    for (;;) {
+    }
+}
+
 int main(void) {
     for (int i = 0; i < 5; ++i) list_init(&pxReadyTasksLists[i]);
     list_init(&xDelayedTaskList1), list_init(&xDelayedTaskList2), list_init(&xSuspendedTaskList);
     list_init(&xTasksWaitingTermination), list_init(&xPendingReadyList);
-    TCB_t *idle = task(0, "IDLE", 0, 16, &pxReadyTasksLists[0]);
+    TCB_t *idle = task(0, "IDLE", 0, 32, &pxReadyTasksLists[0]);
+    // (What the port saves as it is switched out: r4 to r11, then the exception's r0 to r3, r12, lr, pc, xPSR.)
+    StackType_t *saved = (StackType_t *)idle->pxTopOfStack;
+    saved[13] = (u32)prvTaskExitError, saved[14] = (u32)idle_task & ~1u, saved[15] = 0x01000000;
     TCB_t *blink = task(1, "blink", 2, 20, &pxReadyTasksLists[2]);
     TCB_t *uart = task(2, "uart", 3, 12, &xDelayedTaskList1);
     task(3, "logger", 1, 8, &xSuspendedTaskList);

@@ -488,11 +488,20 @@ constexpr std::string_view kTclMark = "blit: ";
 constexpr std::string_view kRttAsked[] = {"Info : rtt: Searching for control block", "Info : rtt: No control block found", "rtt: Control block not available"};
 }
 
+// Its log's level, kept in blit_d, then LOG_LVL_OUTPUT, below what a command
+// answers (LOG_LVL_USER, -1). `debug_level` alone answers "debug_level: 2",
+// or "2" after 0.12. (Not kept where another of blit's connections has it
+// quiet already: it would be left so.)
+constexpr std::string_view kTclHush = "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; ";
+constexpr std::string_view kTclLoud = "debug_level $blit_d; list";  // (`list`, of nothing: it answers nothing)
+
 std::string live_tcl_ask(u64 addr, u32 width, u32 count) {
     char s[160];
-    std::snprintf(s, sizeof s, "catch {read_memory 0x%llx %u %u} blit_r; set blit_r \"blit: $blit_r\"", static_cast<unsigned long long>(addr), width, count);
-    return s;
+    std::snprintf(s, sizeof s, "catch {read_memory 0x%llx %u %u} blit_r; set blit_r \"blit: $blit_r\"\x1a", static_cast<unsigned long long>(addr), width, count);
+    return std::string(kTclHush) + s + std::string(kTclLoud);
 }
+
+std::string live_tcl_quiet(std::string_view command) { return std::string(kTclHush) + "catch {" + std::string(command) + "}; " + std::string(kTclLoud); }
 
 void live_tcl_unsaid(std::string* words, bool* within) {
     std::string kept;
@@ -618,8 +627,12 @@ bool LiveLink::ask(const std::string& request, std::string* answer, std::string*
     }
     for (;;) {
         if (kind_ == "openocd") {
-            if (const size_t z = buf_.find('\x1a'); z != std::string::npos) {
-                *answer = buf_.substr(0, z);
+            // (An answer for each command; the first's is the one wanted.)
+            size_t z = buf_.find('\x1a');
+            const size_t first = z;
+            for (i64 more = std::ranges::count(request, '\x1a') - 1; more > 0 && z != std::string::npos; --more) z = buf_.find('\x1a', z + 1);
+            if (z != std::string::npos) {
+                *answer = buf_.substr(0, first);
                 buf_.erase(0, z + 1);
                 return true;
             }

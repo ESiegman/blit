@@ -357,7 +357,7 @@ def test_chained_sessions(t):
                 ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
         got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
-        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@185 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@199 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
         t.check("QEMU ended with them", left(t), "nothing left")
         # (A chain naming no configuration: said.)
         t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)
@@ -387,14 +387,14 @@ def test_rtos(t):
         got = " ;; ".join(l.replace(t.dir, "@") for l in out)
         parts = got.split(" ;; ")
         t.check("before a session", parts[0], "No board is stopped: the kernel's objects are read at each stop (F5 starts a session)")
-        t.check("at the stop (with heap_4's free list)", [re.sub(r"0x[0-9a-f]+  ", "0xADDR  ", p) for p in parts if p.startswith("FreeRTOS")][:1], [
+        t.check("at the stop (with heap_4's free list)", [re.sub(r"rtos\.c:\d+", "rtos.c:N", re.sub(r"0x[0-9a-f]+  ", "0xADDR  ", p)) for p in parts if p.startswith("FreeRTOS")][:1], [
             "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues"
             "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
             "|Tasks"
             "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
             "|  blink   running, priority 2 \u00b7 stack least 176 B free of 256 B"
             "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
-            "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
+            "|  IDLE    ready, priority 0 \u00b7 stack 192 B free, least 128 B of 256 B \u00b7 in idle_task (rtos.c:N)"  # (called by nothing: not "\u2190 before_it")
             "|Queues, semaphores and mutexes"
             "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
             "|  lock    mutex, held by blink"
