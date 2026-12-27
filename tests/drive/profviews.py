@@ -699,6 +699,77 @@ def test_stopping_what_does_not_end(t):
     t.check("perf with it", still_running(pids), [])
 
 
+# xcrun as a Mac's, for the raw traces xctrace leaves behind: a recording that
+# ends, fails, waits for Stop or never ends ($HOW), its DTServiceHub writing
+# one to a T/ as the user's temporary folder has it.
+FAKE_XCRUN = """#!/bin/sh
+[ "$1" = --find ] && exit 0
+shift
+[ "$1" = export ] && exec cat "$XML"
+f=$TRACES/T/instruments$$x.ktrace
+"$TRACES/DTServiceHub" "$f" </dev/null >/dev/null 2>&1 &
+hub=$!
+trap '' INT
+[ "$HOW" = waits ] && trap 'kill -9 $hub; exit 0' INT
+while [ ! -s "$f" ]; do sleep 0.1; done
+sleep 1  # (as long as the real one takes to start the program, at least)
+echo "$hub $f" >> "$TRACES/made"
+case $HOW in
+ends) kill -9 $hub; echo "Output file saved" ;;
+fails) kill -9 $hub; echo "Failed to start the recording" >&2; exit 1 ;;
+*) while :; do sleep 0.1; done ;;
+esac
+"""
+
+
+def test_the_raw_traces_xctrace_leaves(t):
+    # xctrace leaves the raw trace of every recording in the user's temporary
+    # folder. blit's recordings take theirs away: one that ended, one that
+    # failed, one stopped, and one that had to be killed as blit quit (whose
+    # DTServiceHub writes on), here and on another machine. Another
+    # recording's, and one left before, stay.
+    setup(t)
+    if not t.mac:
+        t.skip("xctrace is a Mac's")
+    os.makedirs(t.path("traces/T"))
+    hub = t.path("traces/DTServiceHub")
+    subprocess.run(["cc", "-o", hub, os.path.join(t.here, "profile", "fakehub.c")], check=True)
+    t.write("fakebin/xcrun", FAKE_XCRUN, mode=0o755)
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("fakebin"))  # (a Mac's login shell puts its own folders first)
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "TRACES": t.path("traces"), "XML": os.path.join(t.here, "profile", "xctrace-time-profile.xml"),
+           "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    t.write("traces/T/instrumentsbefore.ktrace", "left before\n")
+    other = subprocess.Popen([hub, t.path("traces/T/instrumentsother1.ktrace")])
+
+    def left():
+        """The traces there once this recording's own is gone (or 15 s on), and its DTServiceHub if it runs on."""
+        with open(t.path("traces/made")) as f:
+            pid, own = f.read().split(None, 1)
+        os.remove(t.path("traces/made"))
+        end = time.monotonic() + 15
+        while time.monotonic() < end and (os.path.exists(own.strip()) or still_running([int(pid)])):
+            time.sleep(0.1)
+        return sorted(os.listdir(t.path("traces/T"))) + still_running([int(pid)])
+
+    try:
+        kept = ["instrumentsbefore.ktrace", "instrumentsother1.ktrace"]
+        for on, program in (("", "/bin/ls"), ("on another machine, ", "ssh://box/bin/ls")):
+            start = "profpanel;prof:program=%s;profrecord;" % program
+            got = t.once(start + "profwait;frame;profdump", env=dict(env, HOW="ends"))
+            t.check(on + "ended: its profile is read", any(l.startswith("1 profiles; ls") for l in got) or got, True)
+            t.check(on + "ended: its raw trace is gone, and no other", left(), kept)
+            got = t.once(start + "profwait;frame;profdump", env=dict(env, HOW="fails", XML="/dev/null"))
+            t.check(on + "failed: the same", (any(l.startswith("failed: ") for l in got) or got, left()), (True, kept))
+            t.once(start + "filewait:%s|T/;profstop;profwait;frame" % t.path("traces/made"), env=dict(env, HOW="waits"))
+            t.check(on + "stopped: the same", left(), kept)
+            t.once(start + "filewait:%s|T/" % t.path("traces/made"), env=dict(env, HOW="never ends"))
+            t.check(on + "killed as blit quits: the same, and what wrote it has ended", left(), kept)
+        t.check("the other recording goes on", other.poll(), None)
+    finally:
+        other.kill()
+        other.wait()
+
+
 def test_perf_stat(t):
     # perf stat on the Profile tab's program: each event's count, unit,
     # share of the run counted and perf's metric, as a table (Linux's; on
