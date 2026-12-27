@@ -14,6 +14,7 @@
 #include "build.hpp"
 #include "common.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -59,22 +60,27 @@ inline std::string tilde(const Machine& m, const std::string& path) {
 inline bool is_file(const Machine& m, const std::string& path) { return fs_kind(m.at + path) == 1; }
 
 // What is found on each machine (by host), and when: kept, though one not
-// found is looked for again after kAgainNs (installed since).
+// found is looked for again after kAgainNs, and once blit has installed something.
 inline constexpr u64 kAgainNs = 5'000'000'000ull;
 template <class T>
 struct Kept {
     std::mutex mu;
-    std::map<std::string, std::pair<T, u64>> by_host;
+    struct Found {
+        T what;
+        u64 at = 0, installs = 0;
+    };
+    std::map<std::string, Found> by_host;
     template <class Find>
     T get(const std::string& host, Find find) {
+        const u64 installs = installed_generation();
         {
             std::lock_guard lock(mu);
             const auto it = by_host.find(host);
-            if (it != by_host.end() && (it->second.first.missing.empty() || now_ns() - it->second.second < kAgainNs)) return it->second.first;
+            if (it != by_host.end() && (it->second.what.missing.empty() || (now_ns() - it->second.at < kAgainNs && it->second.installs == installs))) return it->second.what;
         }
         T found = find();
         std::lock_guard lock(mu);
-        by_host[host] = {found, now_ns()};
+        by_host[host] = {found, now_ns(), installs};
         return found;
     }
 };
@@ -98,6 +104,7 @@ inline std::string serial_words(const Board& b) { return (b.port.empty() ? std::
 struct Adder {
     std::vector<BuildTask>& out;
     std::string system, setup, missing;
+    std::string install = {};  // (what blit can install of it: BuildTask::install)
     BuildTask& add(std::string name, std::string cmd, bool def = false) {
         BuildTask t;
         t.system = system;
@@ -106,6 +113,7 @@ struct Adder {
         t.def = def;
         t.setup = setup;
         t.missing = missing;
+        if (!missing.empty()) t.install = install;
         out.push_back(std::move(t));
         return out.back();
     }
@@ -114,6 +122,7 @@ struct Adder {
         BuildTask& t = add(std::move(name), std::move(what));
         t.setup.clear();
         t.missing.clear();
+        t.install.clear();
         t.action = std::move(action);
         t.board = board;
         t.program = program;

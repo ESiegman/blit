@@ -22,6 +22,7 @@ target_sources(blit PRIVATE
   bazeltests.cpp
   bibtex.cpp
   boardcmd.cpp
+  espidf.cpp
   espsvd.cpp
   esptools.cpp
   boardshapes.cpp

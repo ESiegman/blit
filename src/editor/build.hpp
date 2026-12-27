@@ -255,8 +255,10 @@ struct BuildTask {
     bool keys = false;
     // What it needs that the folder's machine does not have ("ESP-IDF is
     // not installed on lab ..."): said on its row and when it is run, in
-    // place of running it.
+    // place of running it. And what blit can install to mend that
+    // (missing_note's key), "" nothing.
     std::string missing;
+    std::string install;
     // From another tool's files (.vscode's tasks.json and launch.json):
     // run, and debugged, only in a folder trusted (trust.hpp).
     bool foreign = false;
@@ -426,7 +428,8 @@ std::string arduino_chip(std::string_view fqbn);
 // Why ESP-IDF cannot be used on the machine of `where` (a folder, here or
 // "ssh://host/..."): "ESP-IDF is not installed on lab (not in IDF_PATH, ~/esp
 // or ~/.espressif)"; "" where it is. (A worker's call, kept as find_esp_idf's.)
-std::string esp_idf_missing(const std::string& where);
+// (needs: missing_note's key of what blit can install to mend it, for a chip.)
+std::string esp_idf_missing(const std::string& where, std::string_view target = {}, std::string* needs = nullptr);
 
 // What the Build tab, the Run button and the status bar draw from: counted
 // up as they change, and how many errors and warnings the runs have (the

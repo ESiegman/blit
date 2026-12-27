@@ -498,6 +498,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
 - `eqycheck.cpp, eqycheck.hpp`: Equivalence checks: two versions of a design proved to do the same by EQY (YosysHQ's eqy, an .eqy file: its [gold] design, the one known to be good, its [gat...
+- `espidf.cpp, espidf.hpp`: Installing ESP-IDF, Espressif's SDK (install.cpp)
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
 - `espsvd.cpp, espsvd.hpp`: Where the SVDs of Espressif's chips are
 - `esptools.cpp, esptools.hpp`: Espressif's tools as lines for sh

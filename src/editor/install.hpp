@@ -63,6 +63,7 @@ struct InstallPlan {
     std::string key, host;
     std::string title;               // install_title(key)
     std::vector<std::string> froms;  // where each part comes from: "amdrocm-profiler10.1 from stable.repo.amd.com (24.6 MB)"
+    std::string total;               // how much it all fetches, where that is much and in several parts: "about 611 MB"
     std::vector<InstallStep> steps;
     std::vector<std::string> programs;  // what is there once it has run (asked for again then)
     std::string why;                    // (no steps: why there is no way there)

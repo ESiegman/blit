@@ -445,6 +445,7 @@ struct App::Lent final : AppCore {
     const SyncRules& sync_rules() override { return app.builds().sync_rules(); }
     std::string boards_root() override { return app.builds().boards_root(); }
     std::vector<BuildTask> build_tasks() override { return app.builds().build_tasks(); }
+    const std::string& lacks(const BuildTask& t) override { return app.builds().lacks(t); }
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }

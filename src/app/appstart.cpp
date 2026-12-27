@@ -39,6 +39,7 @@
 #include "appnotes.hpp"
 #include "build.hpp"
 #include "builds.hpp"
+#include "espidf.hpp"
 #include "flash.hpp"
 #include "fnv.hpp"
 #include "fsio.hpp"
@@ -371,8 +372,9 @@ struct App::StartUi {
         std::string pkgconfig_missing;  // (none, as it is not installed there: that, not "no modules")
         // The board and hardware kinds' tools found there (" vivado matlab
         // iverilog verilator arm-none-eabi-gcc dfu-util probe-rs ", each
-        // with a space either side), and why ESP-IDF cannot be used there.
-        std::string tools, idf_missing;
+        // with a space either side), and why ESP-IDF cannot be used there
+        // (and what blit can install to mend it: missing_note's key).
+        std::string tools, idf_missing, idf_needs;
         // (The machine could not be reached, and why: nothing is known of what
         // it has, which is not that it lacks it. Looked for again once
         // kFactsAgainNs have gone by, when something wants it.)
@@ -1634,7 +1636,7 @@ void App::project_facts() {
                 if (!remote && f.tools.find(" vivado ") == std::string::npos && !vivado_installed("").empty()) f.tools += "vivado ";
                 if (!remote && f.tools.find(" matlab ") == std::string::npos && !matlab_runner().program.empty()) f.tools += "matlab ";  // (or Octave, in its place)
             }
-            if (go()) f.idf_missing = esp_idf_missing(where);
+            if (go()) f.idf_missing = esp_idf_missing(where, {}, &f.idf_needs);
             if (go() && !reached(where, stop)) {  // (it went while it was asked: what it did not answer is not known either)
                 f = {};
                 f.for_where = where;
@@ -2329,7 +2331,13 @@ std::string App::project_lacks() {
     s.lacking_host = host;
     if (!f.done || !f.unreached.empty()) return {};
     if (k->name == "HIP") return f.rocm_root.empty() ? "No ROCm on " + machine_name(host) : std::string();
-    if (k->name == "ESP-IDF") return f.idf_missing;
+    if (k->name == "ESP-IDF") {
+        if (IdfWanted w; !f.idf_missing.empty() && idf_wanted(f.idf_needs, &w)) {
+            w.target = value("chip");
+            s.lacking.emplace_back(idf_key(w), idf_title(w));
+        }
+        return f.idf_missing;
+    }
     std::vector<std::string> lacking;  // (each by the name it is known by)
     auto need = [&](const char* program, const char* name) {
         if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name), s.lacking.emplace_back(program, name);

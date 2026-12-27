@@ -51,10 +51,29 @@ not on every run). What
 was found is kept for the machine while blit runs (looked for again
 a few seconds on if it was not). Where it is not installed, that is said once, under
 the ESP-IDF heading, and again on a task's row when it is run: `ESP-IDF is not installed on this
-Mac (not in IDF_PATH, ~/esp or ~/.espressif)`, or `ESP-IDF's Python
-environment is not installed on lab: ~/esp/esp-idf/install.sh sets it
-up`. Errors in the build's output (GCC's, the linker's, CMake's) are
+Mac (not in IDF_PATH, ~/esp or ~/.espressif)`, or `ESP-IDF's tools and
+Python environment are not installed on lab: ~/esp/esp-idf/install.sh sets
+them up`, with an **Install** button ([below](#installing-esp-idf)). Errors in the build's output (GCC's, the linker's, CMake's) are
 problems, as any build's.
+
+#### Installing ESP-IDF
+
+**Install**, on that message, on the New project form's or in "Install a
+missing program…", asks first, with what it would fetch and how big it
+is: ESP-IDF 6.1.1 from Espressif's GitHub (312.7 MB, checked against the
+SHA-256 blit knows, into `~/esp/esp-idf-v6.1.1`), then, by ESP-IDF's own
+`idf_tools.py`, the compiler, gdb and OpenOCD of the chip the project's
+`sdkconfig` (or `sdkconfig.defaults`) names (about 240 MB for an ESP32 or
+ESP32-S3, 440 MB for a RISC-V one, 610 MB for an ESP32-S2; every chip's,
+660 MB, where it names none), CMake and Ninja where the machine has none,
+and its Python packages (about 60 MB). Unpacked, it is some GB in `~/esp`
+and `~/.espressif`. It needs Python 3.10 or newer: the machine's own, else
+uv's, else its package manager's. Nothing of it needs root but that.
+An ESP-IDF that is there without its tools gets those alone, and so does
+one set to a chip whose compiler was not installed (`idf.py set-target
+esp32c6` where only the ESP32-S3's was: `ESP-IDF's tools for the ESP32-C6
+are not installed on this Mac`). Once it is in, the tasks run, with
+nothing else to set up.
 
 ### PlatformIO
 
@@ -91,7 +110,9 @@ pio is the one on the PATH, else PlatformIO's own
 put it) or `~/.local/bin/pio` (uv tool's, pipx's), put on the PATH for
 each task. Where there is none, its heading says (and a task run says again) `PlatformIO is not
 installed on this Mac (no pio on the PATH, nor in
-~/.platformio/penv/bin)`.
+~/.platformio/penv/bin)`, with an **Install** button (uv, pacman, Homebrew,
+MacPorts or apk). PlatformIO itself is small; it fetches each board's
+compiler, often some hundred MB, the first time it is built for.
 
 **Flash and Monitor** are blit's own: the board flashed as [Flashing the
 board](#flashing-the-board) says, progress and all, and its port opened as
@@ -149,7 +170,9 @@ tools](#espressifs-tools)), and the partition table is
 `build/partitions.csv`, the one its core chose. arduino-cli is the PATH's, else
 `~/bin`'s or `~/.local/bin`'s (where its install script leaves it, and a
 login shell finds it but blit may not); where there is none, its heading
-says so.
+says so, and a task run has an **Install** button (pacman, Homebrew,
+MacPorts, apt or apk: about 10 MB). The board's core is then fetched by
+"Install the core".
 
 ### MicroPython
 

@@ -217,7 +217,7 @@ def test_not_installed(t):
     t.check(
         "no Python environment for this ESP-IDF: said once, under its heading, and where install.sh is",
         run(t, p, "buildpanel;builddump:rows"),
-        "! ESP-IDF's Python environment is not installed on %s: ~/esp/esp-idf/install.sh sets it up | " % machine + ROWS,
+        "! ESP-IDF's tools and Python environment are not installed on %s: ~/esp/esp-idf/install.sh sets them up | " % machine + ROWS,
     )
     os.rename(t.path("env-away"), envs + "/idf6.1_py3.14_env")
     os.rename(t.path("env-older"), envs + "/idf6.1_py3.9_env")
