@@ -107,7 +107,7 @@ def main():
             f.writelines("%d: a line of a long file, scrolled past\n" % i for i in range(200000))
         server, why = xwindows.start_weston(env, 1, ["--refresh-rate=%d" % (hz * 1000)]) if wayland else xwindows.start_xvfb(env)
         if server is None:
-            print("framerate: %s skipped (%s)" % (what, why))
+            print("SKIP: %s: %s" % (what, why))
             continue
         between, paced = None, True
         if wayland:
@@ -125,7 +125,7 @@ def main():
             server.kill()
             server.wait()
         if got is None:
-            print("framerate: %s skipped (no Vulkan device that can draw there)" % what)
+            print("SKIP: %s: no Vulkan device that can draw there" % what)
             continue
         ran += 1
         failed += got

@@ -170,7 +170,7 @@ def main():
         env = setup_env(home)
         server, why = start(env)
         if server is None:
-            print("xwindows: %s skipped (%s)" % (what, why))
+            print("SKIP: %s: %s" % (what, why))
             continue
         ran += 1
         try:
@@ -180,7 +180,7 @@ def main():
             server.wait()
         if got is None:
             ran -= 1
-            print("xwindows: %s skipped (blit cannot draw there: no Vulkan device that can, and no lavapipe)" % what)
+            print("SKIP: %s: no Vulkan device that can draw there" % what)
             continue
         if got:
             failed += got
