@@ -11,6 +11,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine.hpp"
@@ -29,6 +30,12 @@ std::optional<std::string> yosys_word(const std::string& s);
 // caller's). None, and why, where a name cannot be written in them.
 std::optional<std::string> hdl_yosys_read(const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines,
                                           const std::string& top, bool slang, std::string* why);
+
+// Why a yosys that ended badly did, from all it said: the first error a
+// reader of its (GHDL, slang) put at a place in a source, else its own first
+// ERROR, with the place it names, else what GHDL's plugin crashed of.
+// "": it said nothing of it.
+std::string yosys_failed(std::string_view said);
 
 // A design as yosys is to read it, on the machine its sources are on.
 struct YosysDesign {

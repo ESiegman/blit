@@ -5,12 +5,20 @@
 // A cell's module is told by its name (yosys flattens a design into
 // "u_fir.u_mac0.p_SB_DFF_Q"), of the instances the nets' hdlname attributes
 // give ("u_fir u_mac0 p"); its source by its src, else, where that is only
-// yosys's own mapping's, the signal its name starts with.
+// yosys's own mapping's, the signal its name starts with, else what it feeds.
+//
+// The families of nextpnr's newer kind (himbaechel) write a tile without the
+// slash, "X10Y147/SLICE_X0Y0.A6LUT", and AMD's 7 series, once it is routed,
+// a cell's place by the site's own name on the chip, "SLICE_X0Y8/A6LUT".
+// Which tile that is, the routes say: the wires in a site
+// ("SITEWIRE/SLICE_X0Y8/ACY0_OUT") each have the pip that drives them, by its
+// tile ("X10Y147/SLICE_X0Y0.ACY0_OUT/SLICE_X0Y0.A5LUT_O5").
 #include <algorithm>
 #include <charconv>
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "floorplan.hpp"
 #include "json.hpp"
@@ -57,21 +65,22 @@ const std::vector<Device>& devices() {
 FpKind kind_of(std::string_view type) {
     static constexpr std::pair<std::string_view, FpKind> kWords[] = {
         {"RAMW", FpKind::kLogic}, {"RAM", FpKind::kRam}, {"EBR", FpKind::kRam},  {"DP16K", FpKind::kRam}, {"BSRAM", FpKind::kRam},  {"DSP", FpKind::kDsp},
-        {"MULT", FpKind::kDsp},   {"ALU54", FpKind::kDsp}, {"SB_IO", FpKind::kIo}, {"_IO", FpKind::kIo},    {"IOB", FpKind::kIo},     {"LC", FpKind::kLogic},
-        {"COMB", FpKind::kLogic}, {"LUT", FpKind::kLogic}, {"FF", FpKind::kLogic}, {"SLICE", FpKind::kLogic}, {"ALU", FpKind::kLogic},
+        {"MULT", FpKind::kDsp},   {"ALU54", FpKind::kDsp}, {"SB_IO", FpKind::kIo}, {"_IO", FpKind::kIo},    {"IOB", FpKind::kIo},     {"PAD", FpKind::kIo},     {"LC", FpKind::kLogic},
+        {"COMB", FpKind::kLogic}, {"LUT", FpKind::kLogic}, {"FF", FpKind::kLogic}, {"SLICE", FpKind::kLogic}, {"ALU", FpKind::kLogic}, {"CARRY", FpKind::kLogic},
     };
     for (const auto& [word, kind] : kWords)
         if (type.find(word) != std::string_view::npos) return kind;
     return FpKind::kOther;
 }
 
-// "X4/Y8/SLICEA.K1": the tile, and the place in it.
+// "X4/Y8/SLICEA.K1" or "X4Y8/SLICEA.K1": the tile, and the place in it.
 bool place(std::string_view s, u32* x, u32* y, std::string_view* rest) {
     if (!s.starts_with('X')) return false;
     const char* const end = s.data() + s.size();
     auto r = std::from_chars(s.data() + 1, end, *x);
-    if (r.ec != std::errc() || end - r.ptr < 3 || r.ptr[0] != '/' || r.ptr[1] != 'Y') return false;
-    r = std::from_chars(r.ptr + 2, end, *y);
+    if (r.ec == std::errc() && r.ptr != end && *r.ptr == '/') ++r.ptr;
+    if (r.ec != std::errc() || end - r.ptr < 2 || *r.ptr != 'Y') return false;
+    r = std::from_chars(r.ptr + 1, end, *y);
     if (r.ec != std::errc() || r.ptr == end || *r.ptr != '/') return false;
     *rest = s.substr(static_cast<size_t>(r.ptr + 1 - s.data()));
     return *x < 4096 && *y < 4096;
@@ -110,9 +119,114 @@ std::string_view signal_of(std::string_view cell) {
     return {};
 }
 
+// The part of a cell's name that says where it is: of a LUT nextpnr put in a
+// signal's way to a carry chain ("u_tx.left[0]$LUT$u_tx.$auto$alumacc...",
+// "$PACKER_GND_NET$LUT$u_tx.$auto$..."), the chain's.
+std::string_view own_name(std::string_view cell) {
+    const size_t way = cell.find("$LUT$");
+    return way == std::string_view::npos ? cell : cell.substr(way + 5);
+}
+
+// The instance a name says it is in, before what yosys made up ("u_rx.$auto$ff.cc:338:slice$12",
+// "u_mac.$rtl/mac.sv:8$mul$16": u_rx, u_mac), whose dots part nothing.
+std::string_view instance_of(std::string_view cell) {
+    const std::string_view own = own_name(cell), of = signal_of(own), name = of.empty() ? own : of;
+    const std::string_view path = name.substr(0, name.find('$'));
+    const size_t dot = path.rfind('.');
+    return dot == std::string_view::npos ? std::string_view() : path.substr(0, dot);
+}
+
 struct Signal {
     std::string file;
     u32 line = 0, col = 0;
+};
+
+// A site of the chip's: the tile it is in, and its name in every such tile.
+struct Site {
+    u32 x = 0, y = 0;
+    std::string_view own;
+};
+
+// Each site's, from the wires in it: "SITEWIRE/SITE/WIRE;X10Y147/SLICE_X0Y0.ACY0_OUT/...;1".
+void sites_in(std::string_view route, std::unordered_map<std::string_view, Site>* sites) {
+    constexpr std::string_view kIn = "SITEWIRE/";
+    while (!route.empty()) {
+        std::string_view field[3];
+        for (std::string_view& f : field) {
+            const size_t e = route.find(';');
+            f = route.substr(0, e);
+            route = e == std::string_view::npos ? std::string_view() : route.substr(e + 1);
+        }
+        if (!field[0].starts_with(kIn)) continue;
+        Site s;
+        std::string_view wire;
+        if (!place(field[1], &s.x, &s.y, &wire)) continue;
+        s.own = wire.substr(0, wire.find('.'));
+        field[0].remove_prefix(kIn.size());
+        sites->try_emplace(field[0].substr(0, field[0].find('/')), s);
+    }
+}
+
+// What the cells with no line of the design's own feed: along the nets from
+// each, the first thing the sources name (a net, else a cell).
+class Feeds {
+public:
+    Feeds(json::Value top, const std::vector<json::Value>& from, const std::vector<FpCell>& cells) : from_(from), cells_(cells) {
+        for (u32 i = 0; i < from.size(); ++i)
+            each_bit(from[i], false, [&](i64 bit) { sinks_[bit].push_back(i); });
+        for (const json::Value n : top["netnames"]) {
+            Signal s;
+            if (!source(n["attributes"]["src"].str(), &s.file, &s.line, &s.col)) continue;
+            for (const json::Value b : n["bits"])
+                if (b.is_number()) nets_.try_emplace(static_cast<i64>(b.number()), Net{s, name_of(n.key())});
+        }
+    }
+    bool find(u32 cell, Signal* at, std::string* name) const {
+        std::vector<u32> todo{cell};
+        std::unordered_set<u32> seen{cell};
+        for (size_t i = 0; i < todo.size() && todo.size() < 256; ++i) {
+            bool found = false;
+            each_bit(from_[todo[i]], true, [&](i64 bit) {
+                if (found) return;
+                if (const auto n = nets_.find(bit); n != nets_.end()) *at = n->second.at, *name = n->second.name, found = true;
+                else if (const auto s = sinks_.find(bit); s != sinks_.end())
+                    for (const u32 next : s->second) {
+                        if (!seen.insert(next).second) continue;
+                        todo.push_back(next);
+                        if (cells_[next].file.empty() || found) continue;
+                        *at = {cells_[next].file, cells_[next].line, cells_[next].col}, found = true;
+                        each_bit(from_[next], true, [&](i64 out) {
+                            if (const auto q = nets_.find(out); q != nets_.end() && name->empty()) *name = q->second.name;
+                        });
+                    }
+            });
+            if (found) return true;
+        }
+        return false;
+    }
+
+private:
+    struct Net {
+        Signal at;
+        std::string name;
+    };
+    // (A net's own name, without its instance and bit; none for one yosys made up.)
+    static std::string name_of(std::string_view net) {
+        if (net.find('$') != std::string_view::npos) return {};
+        net = net.substr(net.rfind('.') + 1);
+        return std::string(net.substr(0, net.find('[')));
+    }
+    static void each_bit(json::Value cell, bool outputs, const auto& f) {
+        const json::Value ways = cell["port_directions"];
+        for (const json::Value port : cell["connections"])
+            if ((ways[port.key()].str() == "output") == outputs)
+                for (const json::Value b : port)
+                    if (b.is_number()) f(static_cast<i64>(b.number()));
+    }
+    const std::vector<json::Value>& from_;
+    const std::vector<FpCell>& cells_;
+    std::unordered_map<i64, std::vector<u32>> sinks_;
+    std::unordered_map<i64, Net> nets_;
 };
 
 }  // namespace
@@ -135,19 +249,44 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
         u32 x = 0, y = 0;
     };
     std::vector<At> at;
+    std::vector<json::Value> from;   // each cell's own, as `p.cells`
+    std::vector<std::string> shown;  // (its place as it is said, where that is not what it is in its tile)
+    std::unordered_map<std::string_view, Site> sites;
+    bool amd = false;  // (AMD's 7 series: tiles for routing alone, whose wires blit knows)
+    u32 homeless = 0;
     u32 w = 0, h = 0;
+    for (const json::Value n : top["netnames"]) sites_in(n["attributes"]["ROUTING"].str(), &sites);
     for (const json::Value c : top["cells"]) {
         u32 x = 0, y = 0;
         std::string_view bel;
         const json::Value attrs = c["attributes"];
-        if (!place(attrs["NEXTPNR_BEL"].str(), &x, &y, &bel)) continue;
+        const std::string_view full = attrs["NEXTPNR_BEL"].str(), type = c["type"].str();
+        if (full.empty() || type.starts_with("PSEUDO_")) continue;  // (a constant's driver, which is nowhere on the chip)
         FpCell cell;
-        cell.name = std::string(c.key()), cell.type = std::string(c["type"].str()), cell.bel = std::string(bel);
+        std::string said;
+        if (place(full, &x, &y, &bel)) {
+            cell.bel = std::string(bel);
+        } else {
+            const size_t slash = full.find('/');
+            const auto s = sites.find(full.substr(0, slash));
+            if (slash == std::string_view::npos || s == sites.end()) {
+                ++homeless;
+                continue;
+            }
+            x = s->second.x, y = s->second.y;
+            cell.bel = std::string(s->second.own) + "." + std::string(full.substr(slash + 1)), said = std::string(full);
+        }
+        cell.name = std::string(c.key()), cell.type = std::string(type);
+        amd = amd || type.starts_with("SLICE_LUT") || type.starts_with("SLICE_FF");
         source(attrs["src"].str(), &cell.file, &cell.line, &cell.col);
         w = std::max(w, x + 1), h = std::max(h, y + 1);
         at.push_back({x, y});
+        from.push_back(c);
+        shown.push_back(std::move(said));
         p.cells.push_back(std::move(cell));
     }
+    p.unplaced = homeless;
+    if (p.cells.empty() && homeless) return *why = "its cells are on sites (\"SLICE_X0Y8\") whose tiles no route in it tells", false;
     if (p.cells.empty()) return *why = "none of its cells is placed (written before nextpnr placed it, or by --no-place)", false;
     // The nets: their routes, their places in the sources, the instances they are in.
     std::unordered_map<std::string, Signal> signals;
@@ -174,7 +313,10 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
             route = e == std::string_view::npos ? std::string_view() : route.substr(e + 1);
             u32 x = 0, y = 0;
             std::string_view own;
-            if (field != 0 || !place(wire, &x, &y, &own)) continue;
+            // (A 7-series wire has one name for all of its length, as often its far end's:
+            // the pip that drives it is where it starts, "X82Y123/SW2BEG3/LOGIC_OUTS_L17".)
+            if (field != (amd ? 1 : 0) || !place(wire, &x, &y, &own)) continue;
+            if (amd) own = own.substr(0, own.find('/'));
             p.routed = true;
             const FpWire is = floorplan_wire(own);
             if (is == FpWire::kAcross) ++taken[{x, y}].first;
@@ -187,6 +329,7 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
     if (taken.empty())
         for (const auto& [t, n] : any) taken[t].first = n;
     else if (d) p.most_across = d->across, p.most_up = d->up, p.most_known = true;
+    else if (amd) p.most_across = 34, p.most_up = 68, p.most_known = true;  // (an INT tile's, by Project X-Ray's database)
     for (const auto& [t, n] : taken) w = std::max(w, t.first + 1), h = std::max(h, t.second + 1);
     p.w = d ? std::max(d->w, w) : w, p.h = d ? std::max(d->h, h) : h;
     p.y_up = d && d->y_up;
@@ -215,7 +358,7 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
     for (const auto& [t, n] : taken) {
         FpTile& tile = p.tiles[p.at(t.first, t.second)];
         tile.across = static_cast<u16>(std::min(n.first, 65535u)), tile.up = static_cast<u16>(std::min(n.second, 65535u));
-        if (!d) tile.kind = FpKind::kLogic;
+        if (!d) tile.kind = amd ? FpKind::kRouting : FpKind::kLogic;
     }
     for (size_t i = 0; i < p.cells.size(); ++i) {
         FpCell& c = p.cells[i];
@@ -227,9 +370,15 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
     // (A design none of whose nets says its instances: by the cells' names.)
     if (modules.empty())
         for (const FpCell& c : p.cells) {
-            const std::string_view of = signal_of(c.name), name = of.empty() ? std::string_view(c.name) : of;
-            if (const size_t dot = name.rfind('.'); dot != std::string_view::npos && !name.starts_with('$')) modules.emplace(name.substr(0, dot));
+            if (const std::string_view in = instance_of(c.name); !in.empty()) modules.emplace(in);
         }
+    // Each cell's: the longest start of its name that is one.
+    std::vector<std::string> in(p.cells.size());
+    for (size_t i = 0; i < p.cells.size(); ++i) {
+        const std::string_view name = own_name(p.cells[i].name);
+        for (size_t cut = name.rfind('.'); cut != std::string_view::npos && cut > 0 && in[i].empty(); cut = name.rfind('.', cut - 1))
+            if (const auto m = modules.find(std::string(name.substr(0, cut))); m != modules.end()) in[i] = *m;
+    }
     // The signal a mapped cell is named after ("u_fir.out_SB_DFFESR_Q_5_D_SB_LUT4_O": out, of u_fir).
     // (Its net may have another module's name for it: then as its registers say.)
     for (const FpCell& c : p.cells)
@@ -247,9 +396,24 @@ bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floor
         }
         if (c.file.empty()) c.near = std::string(signal_of(c.name).substr(signal_of(c.name).rfind('.') + 1));
     }
+    if (std::ranges::any_of(p.cells, [](const FpCell& c) { return c.file.empty() && c.near.empty(); })) {
+        const Feeds feeds(top, from, p.cells);
+        std::vector<std::pair<size_t, Signal>> found;  // (set once all are: one found this way is no source of another's)
+        for (size_t i = 0; i < p.cells.size(); ++i) {
+            FpCell& c = p.cells[i];
+            Signal s;
+            std::string name;
+            if (!c.file.empty() || !c.near.empty() || !feeds.find(static_cast<u32>(i), &s, &name)) continue;
+            c.near = std::move(name), c.feeds = true;
+            found.emplace_back(i, std::move(s));
+        }
+        for (auto& [i, s] : found) p.cells[i].file = std::move(s.file), p.cells[i].line = s.line, p.cells[i].col = s.col;
+    }
     std::vector<std::pair<std::string, std::string>> named;
     for (const std::string& m : modules) named.emplace_back(m, "");
-    floorplan_finish(&p, std::move(named), '.');
+    floorplan_finish(&p, std::move(named), '.', &in);
+    for (size_t i = 0; i < p.cells.size(); ++i)
+        if (!shown[i].empty()) p.cells[i].bel = std::move(shown[i]);
     return true;
 }
 

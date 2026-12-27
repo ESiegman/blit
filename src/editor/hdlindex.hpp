@@ -205,6 +205,11 @@ bool vhdl_source_name(std::string_view path);
 bool hdl_source_name(std::string_view path);  // (VHDL's, or Verilog's or SystemVerilog's)
 void vhdl_index_into(const std::string& path, std::string_view text, HdlIndex* ix, std::set<std::string>* instantiated);
 void vhdl_link(HdlIndex* ix, std::set<std::string>* instantiated);  // (after every source: the modules the instances name)
+// Of these VHDL sources (each a path and its text), those `file` needs
+// analysed before it, one after another as GHDL and nvc want them: the ones
+// with the packages, contexts and entities it names of `work`, what those
+// need first. Not the others (a testbench of `file` is not of them).
+std::vector<std::string> vhdl_needs(const std::vector<std::pair<std::string, std::string>>& files, const std::string& file);
 // An instance of an entity (`u : entity work.e generic map (...) port map
 // (...);`), `ind` before each line; and a testbench for it: its clock
 // toggling (`clock`, "" for none), its reset (`reset`, active low if

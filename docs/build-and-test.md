@@ -364,7 +364,11 @@ places it names as notes:
   `$fatal`), verible-verilog-lint's lines (its rule the code), Vivado's
   `ERROR: [Synth 8-439] message [path:line]` and `CRITICAL WARNING` (as
   warnings), nextpnr's `ERROR:` and `Warning:` (an `(on line 3)` at that line
-  of the `.pcf` its command named).
+  of the pin file its command named: `--pcf`, `--lpf`, `--pdc`, `--cst`, or
+  `-o xdc=FILE` of nextpnr-xilinx; a port with no pin, or with one the chip
+  has not got, at the file's first), GHDL's `a.vhd:17:16:error:` and
+  `:warning:`, and as it simulates an assertion's or a report's of severity
+  warning or more, with its time (`(at 800ns)`).
 - **Languages that write Verilog.** Veryl's diagrams (`Error:
   undefined_identifier`, `╭─[a.veryl:16:22]`, its other labels and `help:`
   notes) and its failed tests, scalac's and SpinalHDL's errors through sbt or
@@ -423,7 +427,7 @@ where it was let fail (`--timing-allow-fail`); Vivado's `Timing
 constraints are not met.`, a warning, with its worst slack. Neither names a
 place in the design: it is at the constraints file the output named
 (Vivado's `Parsing XDC File [path]`, not an IP's own; nextpnr's `--sdc`,
-`--pre-pack` or `--pcf`, as make echoes its command), else under the
+`--pre-pack` or its pin file, as make echoes its command), else under the
 tool's name, a file that is nowhere (as Metal's `program_source` above).
 What a run came to shows on its task's row, and after the Run button's
 words where that leaves the tabs beside it room (`▶ make test · 2 errors ·

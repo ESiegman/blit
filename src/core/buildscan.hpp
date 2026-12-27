@@ -318,6 +318,7 @@ private:
     // buildtools.cpp:
     bool tool_more(std::string_view text);
     void tool_flush();
+    bool tool_ghdl(std::string_view path, u32 line, u32 col, std::string_view m);
     bool tool_ld(std::string_view body, bool prefixed);
     bool tool_upper(std::string_view rest, u8 severity);
     bool tool_place(std::string_view text);
@@ -571,5 +572,8 @@ bool go_package_ended(std::string_view text, std::string_view* package, bool* fa
 
 // "a/./b/../c" as "a/c"; a leading "/" kept.
 std::string tidy_path(std::string_view path);
+
+// The file of pins a nextpnr command names (its --pcf, --lpf, -o xdc=...), as written; "": none.
+std::string_view nextpnr_pins(std::string_view command);
 
 }  // namespace blit

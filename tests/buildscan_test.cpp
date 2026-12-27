@@ -105,6 +105,27 @@ int main() {
     check("a time that ends a sentence", place("It took 93 ns.", 9), "93/0 1e-9");
     check("not a name's start", place("at 93 ns.x", 4), "none");
 
+    // nextpnr-xilinx's words about the constraints (openXC7's, of a Basys 3's .xdc), each at its line of the file -o xdc= names.
+    const std::string xilinx = "nextpnr-xilinx --device xc7a35tcpg236-1 -o xdc=basys3.xdc -o fasm=build/top.fasm --json build/top.json --log build/nextpnr.log\n"
+                               "Info: Using uarch 'xilinx' for device 'xc7a35tcpg236-1'\n\nInfo: Parsing XDC file...\n";
+    check("an option of an XDC line it does not take", found("/w", xilinx + "Warning: ignoring unsupported XDC option '-add' (on line 3)\n"), "/w/basys3.xdc:3 ignoring unsupported XDC option '-add'");
+    check("one that starts with a bracket", found("/w", xilinx + "Warning: [current_design] isn't supported, ignoring (on line 50)\n"), "/w/basys3.xdc:50 [current_design] isn't supported, ignoring");
+    check("an error in it", found("/w", xilinx + "ERROR: unbalanced brace in 'get_ports {cl' (on line 52)\n"), "/w/basys3.xdc:52 unbalanced brace in 'get_ports {cl'");
+    check("a pin the chip has not got", found("/w", xilinx + "ERROR: Unable to constrain IO 'clk', device does not have a pin named 'ZZ9'\n"),
+          "/w/basys3.xdc:1 Unable to constrain IO 'clk', device does not have a pin named 'ZZ9'");
+    check("a port with none", found("/w", xilinx + "ERROR: FIXME: unconstrained IO not supported (pad clk)\n"), "/w/basys3.xdc:1 FIXME: unconstrained IO not supported (pad clk)");
+    check("a clock too slow, in it too, on a net yosys named", found("/w", xilinx + "Warning: Max frequency for clock '$abc$125147$aiger$o100': 199.60 MHz (FAIL at 500.00 MHz)\n"),
+          "/w/basys3.xdc:1 Timing not met: clock '$abc$125147$aiger$o100' at 199.60 MHz, 500.00 MHz asked for (slack -3.01 ns)");
+    check("the file of pins a command names", std::string(nextpnr_pins("nextpnr-himbaechel --device GW1NR-9C --vopt family=GW1N-9C --vopt cst=tang.cst")) + " " + std::string(nextpnr_pins("nextpnr-ecp5 --lpf=ulx3s.lpf --json a.json")) + " " +
+              std::string(nextpnr_pins("nextpnr-ice40 --pcf icestick.pcf --json a.json")) + " " + std::string(nextpnr_pins("nextpnr-ice40 --hx1k --json my.pcf")), "tang.cst ulx3s.lpf icestick.pcf ");
+
+    // GHDL's (7.0's own lines): as it analyses, each with the line and a mark under it; and as it simulates, an assertion's at its time.
+    check("GHDL's error", found("/w", "ghdl -a --std=08 blink.vhd\nblink.vhd:17:16:error: no declaration for \"cuont\"\n      count <= cuont + 1;\n               ^\nghdl:error: compilation error\n"),
+          "/w/blink.vhd:17 no declaration for \"cuont\"");
+    check("its warning", found("/w", "tb.vhd:13:3:warning: declaration of \"a\" hides signal \"a\" [-Whide]\n"), "/w/tb.vhd:13 declaration of \"a\" hides signal \"a\"");
+    check("an assertion's, as it runs", found("/w", "tb_blink.vhd:17:5:@800ns:(assertion error): led wrapped wrongly\nsimulation finished @800ns\n"), "/w/tb_blink.vhd:17 led wrapped wrongly (at 800ns)");
+    check("a report's of severity warning, and a note", found("/w", "tb.vhd:9:5:@0ms:(report note): started\ntb.vhd:10:5:@1us:(report warning): slow\n"), "/w/tb.vhd:10 slow (at 1us)");
+
     // A location whose folder has spaces: each path it may be.
     std::string all;
     for (const TextPlace& p : places_with_spaces("in My Big Project/src/a.c:3: error", 12)) all += p.path + ":" + std::to_string(p.line) + "; ";

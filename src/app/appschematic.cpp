@@ -143,7 +143,9 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
             if (used.contains(f)) out->files.push_back(f);
     } else {
         const std::string dir = here.empty() ? (workspace_.open_folder() ? *workspace_.open_folder() : workspace_.default_workdir()) : here.substr(0, here.rfind('/'));
-        out->root = dir;
+        // (yosys runs in the project's folder, as its build does: `$readmemh("fw/boot.hex")`
+        // of a source in rtl/ is from there. It looks beside the source too.)
+        out->root = proot && dir.starts_with(*proot + "/") ? *proot : dir;
         for (const FsEntry& e : fs_list(dir))
             if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || vhdl_source_name(e.name))) out->files.push_back(dir + "/" + e.name);
         if (out->files.empty()) return status_.notify("No Verilog, SystemVerilog or VHDL files in " + dir + ", and no file list (files.f) in the working folder", 1), false;

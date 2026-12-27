@@ -110,6 +110,10 @@ static void covered() {
           "clk NONE: an input no constraint says the speed of | " + kLost + " | fast NONE: made through u_pll (pll) from clk, which no constraint says the speed of | clk_usb 20: by t.sdc:1");
     check("ports", ports(read(kSv, {{"/p/t.xdc", all + "set_property PACKAGE_PIN E3 [get_ports clk]\nset_property PACKAGE_PIN A1 [get_ports {led[0]}]\nset_property PACKAGE_PIN A2 [get_ports {led[1]}]\nset_output_delay -clock sys 2 [get_ports {led[*]}]\nset_input_delay -clock sys 1 [get_ports {sw[0]}]\nset_false_path -from [get_ports rst_n]\n"}})),
           "clk:1/1/1c clk_usb:0/1/1c rst_n:0/1/1 sw:0/1/4 led:2/4/4 tx:0/0/1");
+    // (VHDL's names are the same in any case, and the design's here are in lower case: RsRx is rsrx)
+    const Read uart = read({{"/p/top.vhd", "entity Echo is port (Clk, RsRx : in bit; LED : out bit_vector(1 downto 0)); end entity;\narchitecture r of Echo is begin process (Clk) begin if rising_edge(Clk) then LED(0) <= RsRx; end if; end process; end;\n"}},
+                           {{"/p/t.xdc", "create_clock -period 10 [get_ports Clk]\nset_property PACKAGE_PIN B18 [get_ports RsRx]\nset_property PACKAGE_PIN U16 [get_ports {LED[0]}]\nset_output_delay 1 -clock Clk [get_ports LED]\n"}});
+    check("a VHDL top's, named as written", uart.l.top + " " + ports(uart), "echo clk:0/1/1c rsrx:1/0/1 led:1/2/2");
     check("all inputs but one", ports(read(kSv, {{"/p/t.sdc", all + "set_input_delay 1 -clock sys [remove_from_collection [all_inputs] [get_ports rst_n]]\n"}})), "clk:0/1/1c clk_usb:0/1/1c rst_n:0/0/1 sw:0/4/4 led:0/0/4 tx:0/0/1");
 }
 

@@ -90,6 +90,24 @@ std::optional<std::string> hdl_yosys_read(const std::vector<std::string>& files,
     return whole(script + "; ");
 }
 
+std::string yosys_failed(std::string_view said) {
+    std::string own, crash;
+    while (!said.empty()) {
+        const size_t end = said.find('\n');
+        const std::string line(str_trim(said.substr(0, end)));
+        said.remove_prefix(end == std::string_view::npos ? said.size() : end + 1);
+        // (GHDL's "a.vhd:4:8:error: ..." and slang's "a.sv:4:8: error: ...",
+        // before yosys's own "ERROR: vhdl import failed.")
+        const size_t at = line.find("error: ");
+        if (at != std::string::npos && at > 0 && own.empty() && (line[at - 1] == ':' || (at > 1 && line[at - 1] == ' ' && line[at - 2] == ':')))
+            return std::string(str_trim(line.substr(0, at))) + " " + line.substr(at + 7);
+        // (its own: "ERROR: ...", and "a.v:3: ERROR: ..." of a place)
+        if (const size_t e = line.find("ERROR: "); e != std::string::npos && own.empty()) own = line.substr(0, e) + line.substr(e + 7);
+        if (line.starts_with("raised ") && crash.empty()) crash = "GHDL's plugin crashed in it (" + line.substr(7) + ")";
+    }
+    return own.empty() ? crash : own;
+}
+
 YosysDesign yosys_design(const std::string& root, std::vector<std::string> files, std::vector<std::string> incdirs, std::vector<std::string> defines, std::string top) {
     YosysDesign d{.host = {}, .root = root, .files = std::move(files), .incdirs = std::move(incdirs), .defines = std::move(defines), .top = std::move(top)};
     if (all_vhdl(d.files)) d.top = str_lower(d.top);
@@ -164,9 +182,8 @@ bool Yosys::netlist(const YosysDesign& d, const std::string& passes, const std::
     EngineSaid said = run_(d.host, d.root, std::move(argv), stop);
     if (*why = not_run(said.exit, d.host); !why->empty()) return false;
     if (said.exit.code != 0) {
-        const std::string all = said.err + said.out;
-        const size_t at = all.find("ERROR:");  // (its first says why)
-        *why = "yosys could not make the netlist" + (at == std::string::npos ? std::string() : ": " + std::string(str_trim(std::string_view(all).substr(at + 6, all.find('\n', at) - at - 6))));
+        const std::string reason = yosys_failed(said.err + "\n" + said.out);
+        *why = "yosys could not make the netlist" + (reason.empty() ? "" : ": " + reason);
         return false;
     }
     std::string wrong;

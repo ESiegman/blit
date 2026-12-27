@@ -806,6 +806,24 @@ static void vhdl() {
     std::string benches;
     for (const auto& [l, n] : vhdl_testbenches("/p/tb.vhd", "entity tb is\nend;\narchitecture s of tb is begin end;\n")) benches += std::to_string(l) + n;
     check("vhdl testbenches", benches, "0tb");
+    // What a file's lint reads before it: what it needs of `work`, in order; not the testbench of it, nor what neither names.
+    const std::vector<std::pair<std::string, std::string>> design = {
+        {"a_tb.vhd", "entity a_tb is end;\narchitecture s of a_tb is begin u : entity work.top port map (x => '0'); end;\n"},
+        {"b_top.vhd", "library ieee; use work.Types.all;\nentity Top is port (x : in word); end entity Top;\narchitecture r of Top is begin u : entity work.z_leaf; end;\n"},
+        {"c_other.vhd", "-- use work.top\nentity other is end;\n"},
+        {"y_body.vhd", "package body types is end package body types;\n"},
+        {"z_leaf.vhd", "use work.types.all;\nentity z_leaf is end;\n"},
+        {"z_types.vhd", "package types is subtype word is bit; end package types;\n"},
+    };
+    const auto needs = [&](const std::string& file) {
+        std::string s;
+        for (const std::string& f : vhdl_needs(design, file)) s += f + " ";
+        return s;
+    };
+    check("a design's file, and not its testbench", needs("b_top.vhd"), "z_types.vhd z_leaf.vhd ");
+    check("its testbench", needs("a_tb.vhd"), "z_types.vhd z_leaf.vhd b_top.vhd ");
+    check("a package's body", needs("y_body.vhd"), "z_types.vhd ");
+    check("one that needs none", needs("c_other.vhd") + needs("nowhere.vhd"), "");
 }
 
 // Instances with no begin of their own after a generate's if, for or case

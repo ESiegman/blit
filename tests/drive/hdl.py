@@ -289,6 +289,22 @@ def test_state_machine_and_the_waves(t):
     got = run(t, fsm + "key:g;key:w;frame;wavedump", p + "/uart_rx.sv", cwd=p)
     t.check("g w: the state signal chosen in the waves", ">uart_rx.state[1:0]" in got.split(" ;; sim.vcd")[-1], True)
 
+def test_a_memory_file_from_the_projects_folder(t):
+    """No file list: yosys runs in the project's folder, where a source's $readmemh looks, and beside the source too."""
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("m/fw/boot.hex", "00 01 02 03\n")
+    t.write("m/rtl/beside.hex", "00 01 02 03\n")
+    for name, file in (("boot", "fw/boot.hex"), ("near", "beside.hex")):
+        t.write("m/rtl/%s.v" % name, 'module %s(input clk, input [1:0] a, output reg [7:0] q);\n  reg [7:0] r[0:3];\n  initial $readmemh("%s", r);\n  always @(posedge clk) q <= r[a];\nendmodule\n' % (name, file))
+    t.init(INIT)
+    p = t.path("m")
+    for name in ("boot", "near"):
+        got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;tabsdump;toastdump" % p, p + "/rtl/%s.v" % name, cwd=p)
+        t.check(name + ": its schematic", ("Schematic: " + name in got, "could not make" in got), (True, False))
+
+
 def test_gate_cone(t):
     import shutil
     if not shutil.which("yosys"):
@@ -1017,6 +1033,34 @@ def test_pins(t):
     got = run(t, show + "vim:4G;key:a;frame;vimdump", p + "/top.sv", cwd=p)
     t.check("a, on a port whose ball is after free ones: the cursor on its mark", re.search(r"\| \d+:17 \|   A  - \u00b7 \u00b7 \u00b7 s", got) is not None, True)
 
+
+
+def test_pins_of_a_vhdl_top(t):
+    # VHDL's names are the same in any case: the ports as the entity writes them, and as the constraints do.
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    t.write("vpins/build.tcl", "set part xc7a35tcpg236-1\n")
+    t.write("vpins/echo.vhd", "entity echo is port (Clk, RsRx : in bit; LED : out bit_vector(1 downto 0)); end entity;\narchitecture r of echo is begin LED(0) <= RsRx; end;\n")
+    t.write("vpins/echo.xdc", "set_property PACKAGE_PIN W5 [get_ports Clk]\nset_property PACKAGE_PIN E19 [get_ports {LED[1]}]\nset_property PACKAGE_PIN U16 [get_ports {LED[0]}]\nset_property IOSTANDARD LVCMOS33 [get_ports LED]\n")
+    t.init(INIT)
+    p = t.path("vpins")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump" % p, p + "/echo.vhd", cwd=p)
+    t.check("each port on its pin", re.findall(r"\| (clk|led\[\d\]) +(?:in|out) +(\w+) ", got), [("clk", "W5"), ("led[1]", "E19"), ("led[0]", "U16")])
+    t.check("none said not to be a port; the one with no pin said", ("is not a port" in got, "rsrx has no pin" in got), (False, True))
+
+
+def test_lint_of_vhdl_that_needs_other_files(t):
+    # GHDL given what the file needs, in order, from anywhere in the design, and not the testbench that needs it (which it could not read first).
+    t.write("v/src/top.vhd", "use work.types.all;\nentity top is end;\narchitecture r of top is begin end;\n")
+    t.write("v/src/zz_types.vhd", "package types is end;\n")
+    t.write("v/src/a_tb.vhd", "entity a_tb is end;\narchitecture s of a_tb is begin u : entity work.top; end;\n")
+    t.write("v/tb/top_tb.vhd", "entity top_tb is end;\narchitecture s of top_tb is begin u : entity work.top; end;\n")
+    t.write("bin/ghdl", "#!/bin/sh\nfor f; do :; done\nshift 3\necho \"$f:1:1:warning: read: $(for g; do printf '%s ' \"${g##*/}\"; done)\" >&2\n", 0o755)
+    t.init(INIT)
+    p = t.path("v")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    for file, want in (("src/top.vhd", "zz_types.vhd top.vhd"), ("tb/top_tb.vhd", "zz_types.vhd top.vhd top_tb.vhd")):
+        got = run(t, "workdir:%s;open:%s/%s;problemswait:Lint (ghdl);scandump" % (p, p, file), cwd=p, env=env)
+        t.check(file, re.findall(r"read: ([^|;]*vhd)", got)[-1:], [want])
 
 
 def test_pins_from_prjxray(t):
