@@ -671,6 +671,7 @@ void EmbFeature::dma_check() {
         std::vector<DmaProblem> found;
         std::string why;
         bool assumed = false;
+        size_t looked = 0;  // (the buffers its transfers use)
         std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
         if (!e) why = "Cannot read " + elf + ": " + why;
         else {
@@ -715,16 +716,17 @@ void EmbFeature::dma_check() {
             for (const auto& [f, text] : sources) {
                 const std::vector<DmaUse> uses = dma_uses(text);
                 if (uses.empty()) continue;
+                looked += uses.size();
                 for (DmaProblem& p : blit::dma_check(f, uses, syms, mpu, cache, handles)) found.push_back(std::move(p));
             }
         }
-        return [this, found = std::move(found), why = std::move(why), assumed] { dma_checked(found, why, assumed); };
+        return [this, found = std::move(found), why = std::move(why), assumed, looked] { dma_checked(found, why, assumed, looked); };
     });
 }
 
 // The check's answer: its problems in the Problems tab, in place of the
 // last check's. (`assumed`: nothing says which chip, and it was taken for an H7.)
-void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed) {
+void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed, size_t looked) {
     EmbUi& ui = emb();
     ui.dma_running = false;
     if (!why.empty()) {
@@ -747,6 +749,8 @@ void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::st
     const size_t n = problems.size();
     ui.dma_said = n == 0 ? "no problems" : std::to_string(n) + (n == 1 ? " problem" : " problems");
     for (const DmaProblem& p : found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
+    if (!looked) ui.dma_said = "no DMA calls";
+    if (!looked) return status_.notify("No DMA buffers to check: none of the project's sources starts a transfer with a HAL_..._DMA call");
     if (n == 0) return status_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
     build_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(problems));
     status_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
@@ -859,7 +863,10 @@ void EmbFeature::gpio_show() {
                 };
                 GpioRegs r;
                 r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
-                (*ports)[p] = gpio_lines(p, r);
+                char all[16];
+                std::snprintf(all, sizeof all, "0x%08x", r.idr);
+                if (gpio_unclocked(r)) (*ports)[p] = {std::string("its clock is off, so its registers cannot be read (they answer ") + all + "): the program turns it on in RCC"};
+                else (*ports)[p] = gpio_lines(p, r);
             }
             if (--*pending) return;
             EmbUi& u = *embui_;

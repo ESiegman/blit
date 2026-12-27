@@ -781,6 +781,15 @@ its `target/stm32h7x_dual_bank.cfg`, as plain `stm32h7x.cfg` declares
 bank 1 alone: bank 2 is then written, and Board actions' erase and
 mass-erase clear both banks.
 
+An STM32H7 whose program sleeps from power-on stops the clock of its
+core's debug port, and OpenOCD's usual ST-LINK driver then finds no core
+(`Cortex-M PARTNO 0x0 is unrecognized`). So for an STM32H7, blit has
+OpenOCD tell the chip's DBGMCU to keep that clock on before it looks for
+the core, and drives an ST-LINK directly (`interface/stlink-dap.cfg`,
+`transport select dapdirect_swd`), which that takes. This needs an
+ST-LINK whose firmware is V2J24 or later; an older one works with the
+flash object's `"interface": "interface/stlink.cfg"`.
+
 ### Connecting under reset
 
 Firmware that turns its SWD pins into GPIO,
@@ -810,6 +819,21 @@ A board session that fails to attach because the probe could not reach
 the core says so. The debug object's `"under_reset": true` does it for
 every session; with none, the flash object's `under_reset` counts for
 debugging too.
+
+If the reset line does not hold the chip, probe-rs times out and blit
+says that the probe's RST has to reach the chip's NRST. Some ST-LINK V2
+clones only drive that pin for an STM8, whatever it is wired to.
+
+### When the probe and the chip lose data
+
+Long or loose SWD wires lose a word now and then. A flash then fails on
+one run and works on the next, with a different message each time:
+probe-rs's `Command failed with status SwdApFault`, `RAM contents did not
+match`, `Flash content verification failed`, OpenOCD's `** Verify Failed
+**`. blit says that it is the link: push the wires in, use shorter ones,
+and add a second ground. A slower clock does not always help. When
+another program has the probe, blit says that instead, and [the Devices
+tab](#devices) names it.
 
 ### Programming an FPGA
 
@@ -1507,7 +1531,8 @@ input and output levels (`PA5   output push-pull, low speed  in 1  out
 1`). The ports and their addresses are those of the board's SVD, for any
 chip with this layout of registers (GigaDevice's and Artery's too), else
 those of the board's `chip` (STM32's families but the F1). `r` reads them
-again.
+again. A port whose clock is off has no registers to read (an STM32H7
+answers with whatever was last on the bus), and is said to be off.
 
 **Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
 RP2040 or RP2350 (the board's `chip`; or any chip whose SVD names PIO0,
@@ -3196,7 +3221,8 @@ calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
 `Middlewares/`, build folders and hidden ones left out), read off the main thread. The check knows an
 H7's memory map only: a project for another chip (as its board, its
 `.ioc` file or the headers it includes say) is not checked, which blit
-says, and one that names no chip is read as an H7's, said too.
+says, and one that names no chip is read as an H7's, said too. A project
+with no such call is told that there was nothing to check.
 
 ## Stack depth
 
@@ -4459,13 +4485,13 @@ semihosting.
 
 **An ST-LINK board** names no preset of its own and is debugged through
 probe-rs; with `rtt` or `semihosting` on, it is debugged through
-`openocd` instead (`interface/stlink.cfg` and the chip's target script),
+`openocd` instead (the ST-LINK's interface script and the chip's target script),
 which serves them while gdb debugs. A `"debug": "probe-rs"` written in
 the board is kept, and the session says RTT cannot run beside it.
 
 | Preset | RTT | Semihosting |
 |---|---|---|
-| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT stdio` once attached, and the tab connects there |
+| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. F5 zeroes the block first, as RAM outlives a reset and the last run's output would show as this one's. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT stdio` once attached, and the tab connects there |
 | `pyocd` | a config file for its gdb server (`--config`) with the control block and a server per channel in `channels` (pyOCD looks for the block itself while the board runs) | `-S`, its console on the telnet port (the gdb port + 1) |
 | `jlink` | `-RTTTelnetPort` on a free port (its own 19021 is left alone); `monitor exec SetRTTAddr` at the ELF's block; a tab per channel in `channels`, a channel other than 0 chosen by J-Link's config string as the tab connects | `monitor semihosting enable` and `monitor semihosting IOClient 1`, its output on the telnet port (the gdb port + 2) |
 | `qemu` | none (QEMU has no RTT) | QEMU runs beside gdb with semihosting its own, its output in a file the tab reads as it grows (QEMU sends a `SYS_WRITE` to `:tt` to its own stdout alone) |
@@ -4711,6 +4737,7 @@ A project's `.blit/chip.json` says how its chip's unit is used; its
 The decoders agree with Arm's own (OpenCSD) on its test recordings, with
 RISC-V's reference encoder, and with what QEMU ran. Setting a unit up is
 tested against a stand-in on emulated boards, and follows each chip's
-manual; none has been tried on a real chip yet. Data, timestamps and
+manual. On a real chip, the ETM and trace FIFO of an STM32H743 have
+been tried; the others have not. Data, timestamps and
 cycle counts are passed over. Trace over pins (TPIU, with a trace probe)
 is not read. The program must be the ELF on this machine.

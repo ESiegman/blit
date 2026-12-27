@@ -1,0 +1,9 @@
+# probe-rs 0.32.0 (Homebrew, macOS) download --chip STM32H743ZITx
+# --non-interactive --connect-under-reset fw.elf, an ST-LINK V2 clone whose
+# RST the chip does not see, 2026-12-27.
+ERROR probe_rs::session: Unable to wait for 0 halted: An ARM specific error occurred.
+Error: Connecting to the chip was unsuccessful.
+
+Caused by:
+    Timeout while attaching to target under reset. This can happen if the target is not responding to the reset sequence. Ensure the chip's reset pin is connected, or try attaching without reset (`connectUnderReset = false` for DAP Clients, or remove `connect-under-reset` option from CLI options.).
+@exit 1

@@ -47,6 +47,31 @@ constexpr std::string_view kThreadsSaid =
     "python import gdb; from gdb.dap import events as e; gdb.events.new_thread.disconnect(e._new_thread); "
     "gdb.events.new_thread.connect(lambda ev: e.thread_event(ev, 'started'))";
 
+// Another that has gdb's DAP stop a running board before it lets go of it.
+// gdb can neither detach from a gdb server's target nor kill it while it
+// runs ("Cannot execute this command while the target is running"), so gdb
+// 18.1 waited for an answer that never came until blit killed it, 10 s
+// later, the probe held meanwhile (OpenOCD 0.12.0 and an STM32H743,
+// 2026-12-27). The stop is waited for on the DAP's own thread, 2 s at most,
+// as gdb's has to be free to see it.
+constexpr std::string_view kStoppedFirst =
+    "python exec(\"\"\"\n"
+    "import gdb, gdb.dap, sys, time\n"
+    "s = sys.modules['gdb.dap.server']\n"  // (the name gdb.dap.server is its Server by now)
+    "def first(old):\n"
+    "    def running(): return (t := gdb.selected_thread()) is not None and t.is_running()\n"
+    "    def end(**args):\n"
+    "        try:\n"
+    "            if s.send_gdb_with_response(running):\n"
+    "                s.send_gdb_with_response(lambda: gdb.execute('interrupt'))\n"
+    "                until = time.monotonic() + 2\n"
+    "                while time.monotonic() < until and s.send_gdb_with_response(running): time.sleep(0.02)\n"
+    "        except Exception: pass\n"
+    "        return old(**args)\n"
+    "    return end\n"
+    "s._commands['disconnect'] = first(s._commands['disconnect'])\n"
+    "\"\"\")";
+
 // The gdbs for a machine, in the order looked for. ELF's e_machine: 40 Arm,
 // 94 Xtensa, 243 RISC-V. Espressif's Xtensa gdbs are one for each chip
 // (ESP-IDF 6.1's xtensa-esp-elf-gdb 17.1 has xtensa-esp32-elf-gdb,
@@ -299,7 +324,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  (esp ? std::string() : words({"-c", "[target current] configure -rtos auto"})) +
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
-                 words({"-c", "[target current] configure -event gdb-detach { resume }"});
+                 words({"-c", "[target current] configure -event gdb-detach { resume }"}) +
+                 (attach || sim || b.debug_load ? std::string() : st.openocd_fresh);
         // (gdb's end of the pipe is a socket pair, which holds 8 KB on a Mac,
         // and OpenOCD drops gdb when an answer does not fit in one go
         // ("Error writing to GDB socket", v0.12's gdb_server.c): a read of
@@ -534,7 +560,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // Espressif's has it on by default; pyOCD's, J-Link's plug-ins): every
     // request after says "notStopped". So here a thread it is told of is
     // said and nothing more; its going on is told of as ever (_cont).)
-    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + extra + " <&3 3<&- & gp=$!; wait $gp";
+    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + " -iex " + sh_word(kStoppedFirst) + extra + " <&3 3<&- & gp=$!; wait $gp";
     d.adapter = std::move(sh);
     auto named = [&](std::string line) {  // ($BLIT_SERVER as the programs it is the first of)
         if (const size_t at = line.find("\"$BLIT_SERVER\""); at != std::string::npos) line.replace(at, 14, "{" + servers + "}");

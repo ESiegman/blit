@@ -1,0 +1,10 @@
+# probe-rs 0.32.0 (Homebrew, macOS) download --chip STM32H743ZITx
+# --non-interactive --verify fw.elf, an ST-LINK V2 and an STM32H743,
+# OpenOCD running on the same probe, 2026-12-27: all it printed.
+Error: Failed to open probe: Failed to open the debug probe.
+
+Caused by:
+    0: The debug probe could not be created.
+    1: A USB error occurred.
+    2: could not open interface for exclusive access (error 0xe00002c5)
+@exit 1

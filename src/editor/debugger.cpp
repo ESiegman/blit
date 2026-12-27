@@ -94,6 +94,7 @@
 #include "cxxtext.hpp"
 #include "custominsn.hpp"
 #include "elf.hpp"
+#include "embcheck.hpp"
 #include "insnuse.hpp"
 #include "livewatch.hpp"
 #include "lockorder.hpp"
@@ -6261,7 +6262,10 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                        s_->error += server_said(said);
                                        // (The probe could not reach the core: firmware that sleeps,
                                        // takes the debug pins or faults at once is reached under reset.)
-                                       if (flash_connect_failed(said) || flash_connect_failed(r.message))
+                                       FlashFault fault = flash_fault(said);
+                                       if (fault == FlashFault::kNone) fault = flash_fault(r.message);
+                                       if (fault == FlashFault::kResetWire || fault == FlashFault::kBusy) s_->error += ". " + std::string(flash_fault_words(fault));
+                                       if (fault == FlashFault::kConnect)
                                            s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
                                    }
                                    s_->end_soon = true;
@@ -10218,6 +10222,11 @@ bool Debugger::debug_answered() const {
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
+// Where a chip's SVD is had, to put after what is said of having none.
+static std::string svd_from(const std::string& chip) {
+    return chip.empty() ? "" : esp_chip(chip) ? "; Arduino's ESP32 core has Espressif's, used from there once it is installed, and github.com/espressif/svd" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + chip + "'s";
+}
+
 // The board's SVD, read the first time it is wanted (null, with why said,
 // if it cannot be): board.svd; else the SVD of the chip's pack, fetched
 // before by "Find the pack for this chip…" into the cache; with the
@@ -10237,8 +10246,9 @@ const Svd* Debugger::debug_svd() {
     if (cm) core_peripherals(svd.get());
     if (path.empty()) {
         if (!cm)
-            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : esp_chip(u.board_svd.chip) ? "; Arduino's ESP32 core has Espressif's, used from there once it is installed, and github.com/espressif/svd" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
+            return u.svd_why = "The board names no SVD file (board.svd in its run configuration" + svd_from(u.board_svd.chip) + ")", nullptr;
         svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
+        svd->nvic_bits = nvic_priority_bits(u.board_svd.chip);  // (the interrupts' priorities are read by it)
     }
     u.svd_core_only = path.empty();
     u.svd = std::move(svd);
@@ -11227,7 +11237,7 @@ std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
     State& u = *s_;
     if (!u.board || u.state == State::kIdle) return {};
     debug_svd();
-    if (why) *why = !u.svd ? u.svd_why : u.svd_core_only ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
+    if (why) *why = !u.svd ? u.svd_why : u.svd_core_only ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" + svd_from(u.board_svd.chip) : "";
     return u.svd;
 }
 

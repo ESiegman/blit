@@ -429,6 +429,26 @@ problems: 1
 E probe-rs:1 No connected probes were found.""",
     )
     t.check(
+        "probe-rs over bad wires: its first words with the cause, all of them its notes",
+        flash(t, "probe-rs", "probe-rs", "probe-rs-link", END),
+        """button: ▶ probe-rs · 1 error | row: failed: exited with code 1
+problems: 1
+E probe-rs:1 An error with the flashing procedure has occurred: Command failed with status SwdApFault.
+  note Failed to erase flash sector at address 0x08000000.
+  note Failed to read the core status.
+  note An ARM specific error occurred.
+  note The debug probe encountered an error.
+  note An error which is specific to the debug probe in use occurred.
+  note Command failed with status SwdApFault.""",
+    )
+    t.check(
+        "probe-rs with one cause",
+        flash(t, "probe-rs", "probe-rs", "probe-rs-verify-fail", END),
+        """button: ▶ probe-rs · 1 error | row: failed: exited with code 1
+problems: 1
+E probe-rs:1 An error with the flashing procedure has occurred: Flash content verification failed.""",
+    )
+    t.check(
         "J-Link failing to write",
         flash(t, "J-Link", "JLinkExe", "jlink-fail", END),
         """button: ▶ J-Link · 1 error | row: failed: exited with code 1

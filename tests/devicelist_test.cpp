@@ -165,6 +165,15 @@ int main() {
     const std::vector<UsbDevice> mac = {usb(0x0483, 0x374e, "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734", "0x01100000", {{"/dev/cu.usbmodem1103", 1, ""}})};
     check("ioreg", outside(device_outside_read("blit-node /dev/cu.usbmodem1103 /dev/cu.usbmodem1103\nblit-ioreg\n    |   \"locationID\" = 17825792\n    |   \"UsbExclusiveOwner\" = \"pid 612, openocd\"\n    |   \"locationID\" = 34603008\nblit-lsof\n", mac, {})),
           "at 0x01100000 openocd 612|");
+    // (macOS 27.2's own order: the ST-Link's owner after its place, a hub's before it. The owner is the
+    // device's whose lines it is among, not the one's before.)
+    const std::vector<UsbDevice> stlinks = {usb(0x0483, 0x3748, "STMicroelectronics", "STM32 STLink", "", "0x02144000", {}), usb(0x0483, 0x374b, "STMicroelectronics", "STM32 STLink", "", "0x02200000", {})};
+    const std::string ioreg =
+        "blit-ioreg\n  | | | +-o STM32 STLink@02144000  <class IOUSBHostDevice, id 0x100069e3e, registered, matched, active, busy 0 (50 ms), retain 30>\n"
+        "  | | |       \"locationID\" = 34881536\n";
+    const std::string second = "  | +-o STM32 STLink@02200000  <class IOUSBHostDevice>\n  |   |   \"UsbExclusiveOwner\" = \"pid 61125, openocd\"\n  |   |   \"locationID\" = 35651584\n";
+    check("ioreg, an owner before its place", outside(device_outside_read(ioreg + second, stlinks, {})), "at 0x02200000 openocd 61125|");
+    check("ioreg, an owner after its place", outside(device_outside_read(ioreg + "  | | |       \"UsbExclusiveOwner\" = \"pid 7, probe-rs\"\n" + second, stlinks, {})), "at 0x02144000 probe-rs 7|at 0x02200000 openocd 61125|");
     check("no answer", outside(device_outside_read("", two, {})), "");
     check("nothing to ask of", device_outside_script({here.usb[0]}), "");
 

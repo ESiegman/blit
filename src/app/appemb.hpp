@@ -66,7 +66,7 @@ private:
     EmbUi& emb();
     void macro_send(Doc& d, const SerialMacro& m);
     Doc* serial_doc(u64 id);  // a serial tab, in a split or hidden with the dock (null: closed)
-    void dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed);
+    void dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed, size_t looked);
     void cycles_stopped();  // (a board's stop: the count read)
     void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
     void cycles_measure_begin();

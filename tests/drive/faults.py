@@ -18,6 +18,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 
 REAL_HOME = os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME", "")
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -522,6 +524,51 @@ def test_pioasm_that_does_not_run(t):
         b.close()
     t.check("why it did not check, said", "pioasm did not check the file: pioasm: cannot allocate memory" in got, True)
     t.check("the problem found before still there", "E blink.pio:3:5 syntax error, unexpected identifier" in got, True)
+
+
+def test_a_running_board_let_go(t):
+    # Shift+F5 while the program runs: gdb cannot let go of a gdb server's
+    # target that runs, so it is stopped first, and the server and the probe
+    # are free at once. (Without that gdb hung until it was killed, 10 s
+    # later.) A board's session, by OpenOCD: QEMU in its place, on the pipe
+    # gdb starts it with.
+    gdb, fw = arm(t)
+    fw(0, "cortex-m3", "boards/cm.ld")
+    p = t.path("fw")
+    # (Ending once gdb has let go, as OpenOCD does and QEMU does not.)
+    t.write("bin/openocd", """#!%s
+import os, subprocess, threading
+q = subprocess.Popen(["%s", "-M", "mps2-an385", "-display", "none", "-monitor", "none", "-serial", "none", "-S", "-gdb", "stdio", "-kernel", "%s/fw.elf"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+def answers():
+    while d := q.stdout.read(4096):
+        os.write(1, d)
+threading.Thread(target=answers, daemon=True).start()
+while d := os.read(0, 4096):
+    q.stdin.write(d)
+q.kill()
+""" % (sys.executable, shutil.which("qemu-system-arm"), p))
+    os.chmod(t.path("bin/openocd"), 0o755)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F205RB", "probe": { "kind": "stlink", "usb": "0483:3748" }, "debug": { "preset": "openocd", "gdb": "%s" } } } ] }\n' % gdb)
+
+    def servers():
+        out = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+        return [l for l in out.splitlines() if p + "/fw.elf" in l and l.split()[0].endswith("qemu-system-arm")]
+
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))
+    b = t.blit(p + "/cm.c", size="1600x900", cwd=p)
+    try:
+        said(b, "workdir:" + p)
+        said(b, "command:Attach to the running board;debugwait:stopped;key:F5;debugwait:answers")
+        t.check("running, its gdb server there", len(servers()), 1)
+        said(b, "key:shift+F5")
+        until = time.monotonic() + 5
+        while servers() and time.monotonic() < until:
+            time.sleep(0.1)
+        t.check("ended: the gdb server gone within 5 s", servers(), [])
+    finally:
+        b.close()
+        end_left(t)
 
 
 def test_the_core_without_an_svd(t):

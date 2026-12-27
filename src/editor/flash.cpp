@@ -39,7 +39,7 @@ constexpr FlashTool kTools[] = {
     // `program_esp FILE ADDRESS verify` for each file (v0.12.0-esp32-20260831
     // target/esp_common.cfg lines 535-709). A pipe: it draws nothing in
     // place, and printed the same bytes on a pipe as on a terminal (no probe).
-    {"openocd", {"openocd", ""}, kPipe, "flash", {"-f ${interface}", "-c ${adapter}", "-f ${target}", "${program}"}},
+    {"openocd", {"openocd", ""}, kPipe, "flash", {"-f ${interface}", "-c ${transport}", "-c ${adapter}", "-f ${target}", "-c ${wake}", "${program}"}},
     // probe-rs 0.32.0 (`probe-rs download --help`): --probe VID:PID:SERIAL,
     // --non-interactive, --verify, --reset. A terminal: its bars are
     // indicatif's, which draws nothing when its output is not one (indicatif
@@ -400,7 +400,33 @@ std::vector<std::string> flash_programs(const Board& b, const std::string& tool)
     return out;
 }
 
-std::string openocd_interface(const Board& b) { return !b.flash_interface.empty() ? b.flash_interface : std::string(look_up(kInterface, b.probe_kind)); }
+namespace {
+// An STM32H7 (not an H7R or H7S, which are another design with another
+// script) on an ST-LINK whose interface script is blit's to choose.
+bool h7_chip(const Board& b) {
+    const std::string chip = chip_key(b.chip);
+    return chip.starts_with("stm32h7") && !chip.starts_with("stm32h7r") && !chip.starts_with("stm32h7s");
+}
+bool h7_direct(const Board& b) { return b.flash_interface.empty() && b.probe_kind == "stlink" && h7_chip(b); }
+}  // namespace
+
+// (An STM32H7 on an ST-LINK: its debug access port directly, not through
+// OpenOCD's older hla driver, which reaches the core's port alone. See
+// openocd_wake.)
+std::string openocd_interface(const Board& b) {
+    if (!b.flash_interface.empty()) return b.flash_interface;
+    return h7_direct(b) ? "interface/stlink-dap.cfg" : std::string(look_up(kInterface, b.probe_kind));
+}
+std::string openocd_transport(const Board& b) { return h7_direct(b) ? "transport select dapdirect_swd" : ""; }
+std::string openocd_wake(const Board& b) {
+    // (Access port 2 is the debug bus, which DBGMCU answers on at 0xE00E1000
+    // (RM0433, "Debug infrastructure") while the core's domain sleeps. Its CR
+    // at + 4: D3DBGCKEN, D1DBGCKEN and TRACECLKEN (bits 22 to 20), and
+    // DBGSTBY_D1, DBGSTOP_D1 and DBGSLEEP_D1 (2 to 0), as stm32h7x.cfg sets
+    // once it is in. apreg 2 4: that port's address, 2 0xc: its data.)
+    if (!b.flash_target.empty() || !b.flash_interface.empty() || !h7_chip(b)) return {};
+    return "stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }";
+}
 std::string openocd_target(const Board& b) { return !b.flash_target.empty() ? b.flash_target : std::string(look_up(kTarget, chip_key(b.chip), true)); }
 bool esp_chip(std::string_view chip) { return is_esp(chip); }
 std::string openocd_adapter(const Board& b) {
@@ -411,8 +437,10 @@ std::vector<std::string> openocd_words(const Board& b) {
     const std::string interface = openocd_interface(b), target = openocd_target(b), adapter = openocd_adapter(b);
     if (interface.empty() || target.empty()) return {};
     std::vector<std::string> out = {"-f", interface};
+    if (const std::string transport = openocd_transport(b); !transport.empty()) out.insert(out.end(), {"-c", transport});
     if (!adapter.empty()) out.insert(out.end(), {"-c", adapter});
     out.insert(out.end(), {"-f", target});
+    if (const std::string wake = openocd_wake(b); !wake.empty()) out.insert(out.end(), {"-c", wake});
     return out;
 }
 std::string openocd_line(const Board& b) {
@@ -545,22 +573,53 @@ u64 flash_hash(std::string_view bytes) {
     return h;
 }
 
-bool flash_connect_failed(std::string_view out) {
-    static constexpr std::string_view kSaid[] = {
-        "unable to connect to the target",       // OpenOCD's init (src/target/target.c)
-        "Error connecting DP",                    // OpenOCD's adi_v5
-        "init mode failed",                       // OpenOCD's hla/st-link
-        "Connecting to the chip was unsuccessful", // probe-rs
-        "The debug probe could not connect",      // probe-rs
-        "No ACK received",                        // pyOCD
-        "No STM32 target found",                  // STM32CubeProgrammer
-        "Unable to get core ID",                  // STM32CubeProgrammer
-        "Cannot connect to target",               // J-Link Commander
-        "Could not connect to target",            // J-Link, pyOCD
+FlashFault flash_fault(std::string_view out) {
+    // (In this order: probe-rs that times out under reset says that the
+    // chip could not be connected to as well.)
+    static constexpr std::pair<std::string_view, FlashFault> kSaid[] = {
+        {"Ensure the chip's reset pin is connected", FlashFault::kResetWire},  // probe-rs
+        {"could not open interface for exclusive access", FlashFault::kBusy},  // probe-rs on a Mac, another program with the probe open
+        {"while interfaces are claimed", FlashFault::kBusy},                   // the same
+        {"unable to connect to the target", FlashFault::kConnect},             // OpenOCD's init (src/target/target.c)
+        {"Cortex-M PARTNO 0x0 is unrecognized", FlashFault::kConnect},         // OpenOCD's cortex_m: the core's port reads as 0, its clock stopped by a program that sleeps
+        {"Error connecting DP", FlashFault::kConnect},                         // OpenOCD's adi_v5
+        {"init mode failed", FlashFault::kConnect},                            // OpenOCD's hla/st-link
+        {"Connecting to the chip was unsuccessful", FlashFault::kConnect},     // probe-rs
+        {"The debug probe could not connect", FlashFault::kConnect},           // probe-rs
+        {"No ACK received", FlashFault::kConnect},                             // pyOCD
+        {"No STM32 target found", FlashFault::kConnect},                       // STM32CubeProgrammer
+        {"Unable to get core ID", FlashFault::kConnect},                       // STM32CubeProgrammer
+        {"Cannot connect to target", FlashFault::kConnect},                    // J-Link Commander
+        {"Could not connect to target", FlashFault::kConnect},                 // J-Link, pyOCD
+        {"with status SwdApFault", FlashFault::kLink},                         // probe-rs through an ST-LINK
+        {"with status SwdDpFault", FlashFault::kLink},
+        {"with status SwdApParityError", FlashFault::kLink},
+        {"with status SwdDpParityError", FlashFault::kLink},
+        {"RAM contents did not match", FlashFault::kLink},                     // probe-rs: its flash algorithm read back
+        {"Flash content verification failed", FlashFault::kLink},              // probe-rs
+        {"** Verify Failed **", FlashFault::kLink},                            // OpenOCD
     };
-    for (const std::string_view s : kSaid)
-        if (out.find(s) != std::string_view::npos) return true;
-    return false;
+    for (const auto& [words, fault] : kSaid)
+        if (out.find(words) != std::string_view::npos) return fault;
+    return FlashFault::kNone;
+}
+
+std::string_view flash_fault_words(FlashFault f) {
+    switch (f) {
+        case FlashFault::kConnect:
+            return "The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6";
+        case FlashFault::kResetWire: return "The probe's reset line did not hold the chip in reset: its RST has to reach the chip's NRST, and some ST-LINK V2 clones only drive it for an STM8";
+        case FlashFault::kLink:
+            return "The probe reached the chip, but data was lost or changed between them. Flash again; if it goes on, use shorter SWD wires and a second ground wire (a slower clock may not help)";
+        case FlashFault::kBusy: return "Another program has the probe: \"Show the devices\" (\\h.) says which";
+        case FlashFault::kNone: break;
+    }
+    return {};
+}
+
+bool flash_connect_failed(std::string_view out) {
+    const FlashFault f = flash_fault(out);
+    return f == FlashFault::kConnect || f == FlashFault::kResetWire || f == FlashFault::kBusy;
 }
 
 // ---------------------------------------------------------------- sector-aware flashing
@@ -779,7 +838,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
             }
             commands += (commands.empty() ? "-c " : " -c ") + sh_word(c);
         }
-        vars = {{"interface", word(iface)}, {"adapter", word(openocd_adapter(b))}, {"target", word(target)}, {"program", commands}};
+        vars = {{"interface", word(iface)}, {"transport", word(openocd_transport(b))}, {"adapter", word(openocd_adapter(b))}, {"target", word(target)}, {"wake", word(openocd_wake(b))}, {"program", commands}};
         same += "|" + iface + "|" + target;
     } else if (tool_name == "probe-rs") {
         if (image.parts.size() > 1 && !image.sectors) return plan.why = "probe-rs downloads one file", plan;

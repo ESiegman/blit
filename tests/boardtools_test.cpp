@@ -122,6 +122,47 @@ static void tools() {
     b.flash_interface = "interface/cmsis-dap.cfg", b.flash_target = "target/other.cfg";
     b.probe.clear();
     check("the files its settings name", joined(openocd_words(b)), "-f interface/cmsis-dap.cfg -f target/other.cfg");
+
+    // An STM32H7 whose program sleeps from power-on answers its debug port
+    // with nothing until DBGMCU is told to keep its clock on (an H743 on an
+    // ST-LINK V2, 2026-12-27): through the access port of the debug bus, which
+    // OpenOCD's hla driver does not reach.
+    const std::string wake = "-c stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }";
+    Board h = with("0483:3748", "stlink", "066D");
+    h.chip = "STM32H743ZITx";
+    check("an STM32H7 on an ST-LINK", joined(openocd_words(h)),
+          "-f interface/stlink-dap.cfg -c transport select dapdirect_swd -c adapter serial 066D -f target/stm32h7x_dual_bank.cfg " + wake);
+    h.probe_kind = "cmsis-dap", h.probe.clear();
+    check("on a CMSIS-DAP probe", joined(openocd_words(h)), "-f interface/cmsis-dap.cfg -f target/stm32h7x_dual_bank.cfg " + wake);
+    h.probe_kind = "stlink", h.flash_interface = "interface/stlink.cfg";
+    check("its flash object naming the interface: as it says", joined(openocd_words(h)), "-f interface/stlink.cfg -f target/stm32h7x_dual_bank.cfg");
+    h.flash_interface.clear(), h.chip = "STM32H7S3L8Hx", h.flash_target = "target/stm32h7rsx.cfg";
+    check("an H7S, another design", joined(openocd_words(h)), "-f interface/stlink.cfg -f target/stm32h7rsx.cfg");
+}
+
+// What went wrong between a probe and a chip, from what the tools printed
+// (tests/progress has the outputs whole).
+static void faults() {
+    const auto of = [](const char* sample) {
+        std::string out, all;
+        for (const char* at : {"tests/progress/", "../tests/progress/"})
+            if (fs_read(std::string(at) + sample + ".txt", &all, 1u << 20)) break;
+        for (size_t i = 0; i < all.size();) {  // (without what the sample says of itself)
+            const size_t e = std::min(all.find('\n', i), all.size() - 1) + 1;
+            if (all[i] != '#') out += all.substr(i, e - i);
+            i = e;
+        }
+        static const char* const k[] = {"none", "connect", "reset wire", "link", "busy"};
+        return out.empty() ? std::string("no sample") : std::string(k[static_cast<size_t>(flash_fault(out))]) + (flash_connect_failed(out) ? ", nothing written" : "");
+    };
+    check("OpenOCD that cannot connect", of("openocd-connect-fail"), "connect, nothing written");
+    check("an H7 that sleeps", of("openocd-asleep"), "connect, nothing written");
+    check("under reset, with no reset line", of("probe-rs-noreset"), "reset wire, nothing written");
+    check("wires that lose words", of("probe-rs-link"), "link");
+    check("read back wrong", of("probe-rs-verify-fail"), "link");
+    check("a probe another program has", of("probe-rs-busy"), "busy, nothing written");
+    check("no probe", of("probe-rs-fail"), "none");
+    check("a flash that went well", of("openocd"), "none");
 }
 
 int main() {
@@ -131,6 +172,7 @@ int main() {
     built(top);
     probes();
     tools();
+    faults();
     fs::remove_all(top);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("boardtools: all passed\n");

@@ -976,6 +976,19 @@ std::vector<std::string> gpio_lines(char port, const GpioRegs& r) {
     return out;
 }
 
+bool gpio_unclocked(const GpioRegs& r) { return ((r.otyper | r.idr | r.odr) >> 16) != 0; }
+
+u32 nvic_priority_bits(std::string_view chip) {
+    static constexpr std::pair<std::string_view, u32> kBits[] = {
+        {"stm32f0", 2}, {"stm32g0", 2}, {"stm32l0", 2}, {"stm32c0", 2}, {"stm32u0", 2}, {"stm32wb0", 2}, {"stm32", 4},
+        {"nrf51", 2},   {"nrf52", 3},   {"nrf53", 3},   {"nrf91", 3},   {"rp2040", 2},  {"rp235", 4},
+    };
+    const std::string c = str_lower(chip);
+    for (const auto& [start, bits] : kBits)
+        if (c.starts_with(start)) return bits;
+    return 0;
+}
+
 u64 gpio_base(std::string_view chip, char port) {
     const std::string c = str_lower(chip);
     if (port < 'A' || port > 'K') return 0;

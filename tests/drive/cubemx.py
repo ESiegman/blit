@@ -328,6 +328,10 @@ def test_dma_buffers_and_clocks(t):
             ["rx (0x20000100, 64 bytes, in DTCM)", "tx (0x24000000, 64 bytes, in AXI SRAM)"])
     got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;frame;problemsdump")
     t.check("in the Problems tab", any("rx (0x20000100" in l for l in got), True)
+    # A project that uses no DMA is not told that its buffers are fine.
+    os.remove(t.path("blinky/Core/Src/dma.c"))
+    got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=no DMA;frame;problemsdump")
+    t.check("no DMA: said", any("No DMA buffers to check" in l for l in got), True)
 
 
 def kicad_project(t):

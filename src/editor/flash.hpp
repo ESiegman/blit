@@ -89,10 +89,18 @@ bool elf_loads(std::string_view bytes, std::vector<std::pair<u64, std::string_vi
 // the same image), else the bytes whole.
 u64 flash_hash(std::string_view bytes);
 
-// A flash tool's output saying the probe could not connect to the core
-// (OpenOCD's "unable to connect to the target", probe-rs's "Connecting to
-// the chip was unsuccessful", pyOCD's "No ACK", STM32CubeProgrammer's "No
-// STM32 target found", J-Link's "Cannot connect to target"...).
+// What a flash tool's output says went wrong between the probe and the chip.
+enum class FlashFault : u8 {
+    kNone,       // nothing of the kind
+    kConnect,    // the probe could not connect to the core (OpenOCD's "unable to connect to the target", probe-rs's "Connecting to the chip was unsuccessful", STM32CubeProgrammer's "No STM32 target found"...)
+    kResetWire,  // connecting under reset, the reset line did not hold the chip
+    kLink,       // data lost or changed on the way: the wires
+    kBusy,       // another program has the probe
+};
+FlashFault flash_fault(std::string_view output);
+// What is said of it, "" for kNone.
+std::string_view flash_fault_words(FlashFault f);
+// Whether the probe never reached the chip (so nothing was written).
 bool flash_connect_failed(std::string_view output);
 
 // ---- sector-aware flashing
@@ -138,7 +146,16 @@ std::string openocd_target(const Board& b);
 // OpenOCD's words choosing the board's probe: `adapter usb location` where
 // that is known (probe_locate), else `adapter serial`; "" with neither.
 std::string openocd_adapter(const Board& b);
-// The three as OpenOCD takes them: -f INTERFACE [-c ADAPTER] -f TARGET; none
+// What an STM32H7 needs besides, "" for any other: the transport to choose
+// (through an ST-LINK), and what lets OpenOCD into one whose program sleeps.
+// From power-on an H7's sleeping core stops the clock of its debug port, so
+// it reads as no core at all ("Cortex-M PARTNO 0x0 is unrecognized", OpenOCD
+// 0.12.0 with an STM32H743 in WFI, 2026-12-27); DBGMCU keeps the clock on
+// when told to, through the debug bus's own access port. Neither when the
+// board's flash object names an interface, and no wake with a target of its own.
+std::string openocd_transport(const Board& b);
+std::string openocd_wake(const Board& b);
+// These as OpenOCD takes them: -f INTERFACE [-c TRANSPORT] [-c ADAPTER] -f TARGET [-c WAKE]; none
 // when the interface or the target is not known. And as words of a line of
 // sh's, each after a space.
 std::vector<std::string> openocd_words(const Board& b);

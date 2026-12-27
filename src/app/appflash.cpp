@@ -887,8 +887,8 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     // under reset is offered, which gets past firmware that sleeps, turns
     // its debug pins to GPIO, or faults at once.)
     if (!well) {
-        if (flash_connect_failed(out))
-            status_.notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
+        const std::string_view said = flash_fault_words(flash_fault(out));
+        if (!said.empty()) status_.notify(std::string(said), 1);
 #ifdef __linux__
         // (The probe's device not this user's to open: udev's rules, or a group.)
         else if (out.find("LIBUSB_ERROR_ACCESS") != std::string::npos || out.find("insufficient permissions") != std::string::npos ||

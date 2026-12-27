@@ -1,0 +1,8 @@
+# probe-rs 0.32.0 (Homebrew, macOS) download --chip STM32H743ZITx
+# --non-interactive --verify fw.elf, an ST-LINK V2 and an STM32H743,
+# the same wires, 2026-12-27: its last lines.
+Error: An error with the flashing procedure has occurred.
+
+Caused by:
+    Flash content verification failed.
+@exit 1

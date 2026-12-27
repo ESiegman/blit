@@ -361,7 +361,7 @@ std::string device_outside_script(const std::vector<UsbDevice>& devices) {
     return "set --; for p in" + ports + "; do r=$(readlink -f \"$p\" 2>/dev/null || echo \"$p\"); echo \"blit-node $p $r\"; set -- \"$@\" \"$r\"; done; "
            "for l in" + places + "; do b=$(cat \"/sys/bus/usb/devices/$l/busnum\" 2>/dev/null) && d=$(cat \"/sys/bus/usb/devices/$l/devnum\" 2>/dev/null) && "
            "n=$(printf '/dev/bus/usb/%03d/%03d' \"$b\" \"$d\") && echo \"blit-usb $l $n\" && set -- \"$@\" \"$n\"; done; "
-           "if command -v ioreg >/dev/null 2>&1; then echo blit-ioreg; ioreg -p IOUSB -l -w 0 2>/dev/null | grep -E 'locationID|UsbExclusiveOwner'; fi; "
+           "if command -v ioreg >/dev/null 2>&1; then echo blit-ioreg; ioreg -p IOUSB -l -w 0 2>/dev/null | grep -E '[+]-o |locationID|UsbExclusiveOwner'; fi; "
            "[ $# -gt 0 ] || exit 0; "
            "if command -v lsof >/dev/null 2>&1; then echo blit-lsof; lsof -nP +c 0 -F pcLftn -- \"$@\" 2>/dev/null; else echo blit-proc; echo blit-fd; "
            "find /proc/[0-9]*/fd -maxdepth 1 -type l -printf '%p %l\\n' 2>/dev/null; echo blit-ps; ps -eo pid=,user=,args= 2>/dev/null; fi; true";
@@ -374,7 +374,7 @@ std::vector<DeviceOutside> device_outside_read(std::string_view out, const std::
         if (std::ranges::find(own, o.who.pid) == own.end()) got.push_back(std::move(o));
     };
     enum : u8 { kNodes, kIoreg, kLsof, kProc } at = kNodes;
-    std::string location;
+    std::string location, owner;  // (ioreg's device, as far as read)
     size_t rest = out.size();
     size_t pos = 0;
     each_line(out, [&](std::string_view l) {
@@ -387,18 +387,30 @@ std::vector<DeviceOutside> device_outside_read(std::string_view out, const std::
         } else if (l == "blit-ioreg") {
             at = kIoreg;
         } else if (at == kIoreg) {
-            // (A device's lines: its place, then who has it for itself, "pid 412, openocd"; in either order.)
+            // (A device's name, "+-o STM32 STLink@02144000 ...", then its lines: its
+            // place and who has it for itself, "pid 412, openocd", in either order,
+            // as macOS 27 lists some devices the one way and some the other.)
+            if (l.find("+-o ") != std::string_view::npos) {
+                location.clear();
+                owner.clear();
+                return;
+            }
             if (const std::string_view v = ioreg_text(l, "locationID"); !v.empty()) {
                 char b[16];
                 std::snprintf(b, sizeof b, "0x%08llx", std::strtoull(std::string(v).c_str(), nullptr, 0));
                 location = b;
             } else if (const std::string_view w = ioreg_text(l, "UsbExclusiveOwner"); w.starts_with("pid ")) {
-                DeviceOutside o;
-                o.location = location;
-                o.who.pid = std::atoi(std::string(w.substr(4)).c_str());
-                if (const size_t comma = w.find(", "); comma != std::string_view::npos) o.who.command = std::string(w.substr(comma + 2));
-                if (o.who.pid && std::ranges::any_of(devices, [&](const UsbDevice& d) { return d.location == o.location; })) keep(std::move(o));
+                owner = w.substr(4);
+            } else {
+                return;
             }
+            if (location.empty() || owner.empty()) return;
+            DeviceOutside o;
+            o.location = location;
+            o.who.pid = std::atoi(owner.c_str());
+            if (const size_t comma = owner.find(", "); comma != std::string::npos) o.who.command = owner.substr(comma + 2);
+            owner.clear();
+            if (o.who.pid && std::ranges::any_of(devices, [&](const UsbDevice& d) { return d.location == o.location; })) keep(std::move(o));
         } else if (l.starts_with("blit-node ")) {
             const std::string_view v = l.substr(10);
             const size_t sp = v.rfind(' ');

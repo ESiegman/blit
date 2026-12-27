@@ -89,6 +89,7 @@ struct BoardStreams {
     u16 rtt_base = 0;                 // channel n's server at rtt_base + n, when the board names its port; 0: each a free port
     std::string server_words;         // put on the gdb server's command line (sh words, each with a space before it)
     std::string openocd_words;        // put on OpenOCD's (the Tcl port, in place of "disabled")
+    std::string openocd_fresh;        // put after its target, when the session starts the program afresh: the last run's RTT cleared
     std::string qemu_words;           // put on QEMU's
     std::string qemu_serial = "none"; // QEMU's -serial: its first UART, to a tab of its own
     std::vector<std::string> after;   // gdb's commands once attached

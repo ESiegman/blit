@@ -416,6 +416,7 @@ private:
     // them at its width), and the notes after it (the devices it saw), all
     // held until the output ends.
     bool prog_holding_ = false;
+    bool prog_caused_ = false;  // (what is held is an error and its causes: probe-rs's)
     std::string prog_held_;
     std::vector<std::string> prog_notes_;
     void progress_hold(std::string_view text);

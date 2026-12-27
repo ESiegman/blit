@@ -108,6 +108,16 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
                 s.tcl_port = tcl_port;
                 s.rtt_base = base;
                 s.openocd_words = " -c " + sh_word("tcl_port " + std::to_string(tcl_port));
+                // (RAM outlives a reset: the last run's control block is
+                // still there, its ring written over by the flash loader's
+                // code (OpenOCD's work area is at the start of the same
+                // RAM), and what it holds would come out as this run's. So
+                // the chip is reset and the block zeroed as OpenOCD starts,
+                // before its Tcl server answers the driver; the program
+                // makes the block anew.)
+                const u64 n = addr == elf.addr && elf.size ? elf.size : 16;  // (its name alone, where the ELF does not say)
+                if (arm && !standalone && !(addr % 4) && n <= 4096)
+                    s.openocd_fresh = " -c init -c " + sh_word("catch {reset halt; mww " + hex_u64(addr) + " 0 " + std::to_string((n + 3) / 4) + "}");
             }
         }
         if (b.semihosting) {

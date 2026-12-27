@@ -1,0 +1,21 @@
+# OpenOCD 0.12.0 (Homebrew 0.12.0_1, macOS) -f interface/stlink.cfg -f
+# target/stm32h7x_dual_bank.cfg -c "program fw.elf verify reset exit", an
+# ST-LINK V2 and an STM32H743 whose program has slept (WFI) since power-on,
+# 2026-12-27.
+Open On-Chip Debugger 0.12.0
+Licensed under GNU GPL v2
+Info : auto-selecting first available session transport "hla_swd". To override use 'transport select <transport>'.
+Info : The selected transport took over low-level target control. The results might differ compared to plain JTAG/SWD
+Info : clock speed 1800 kHz
+Info : STLINK V2J39S7 (API v2) VID:PID 0483:3748
+Info : Target voltage: 3.278557
+Error: [stm32h7x.cpu0] Cortex-M PARTNO 0x0 is unrecognized
+Warn : target stm32h7x.cpu0 examination failed
+Info : starting gdb server for stm32h7x.cpu0 on 3333
+Info : Listening on port 3333 for gdb connections
+Error: [stm32h7x.cpu0] Cortex-M PARTNO 0x0 is unrecognized
+Error: [stm32h7x.cpu0] Cortex-M PARTNO 0x0 is unrecognized
+** Unable to reset target **
+shutdown command invoked
+
+@exit 1
