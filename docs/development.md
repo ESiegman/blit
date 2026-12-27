@@ -822,6 +822,10 @@ the step fails, and a driven test still running after
 `BLIT_DRIVE_TEST_TIMEOUT` seconds (600; 0: no limit) fails and the suite
 goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`).
 
+A new MATLAB project's `buildtool` is run only with
+`BLIT_TEST_MATLAB=/path/to/matlab`: a MATLAB with no licence for the account
+the tests run as waits for a sign-in.
+
 Builds go through ccache where it is installed (`-DBLIT_CCACHE=OFF` not):
 CMake finds it on the PATH or in `~/.local/bin` and, from ccache 4.8, tells
 it the folder to take paths from (so that worktrees share a cache) and,
