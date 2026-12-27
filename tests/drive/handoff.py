@@ -335,7 +335,7 @@ def test_debug_zynq_openocd(t):
     t.check("run to main", at(got), MAIN)
     t.check("the FPGA programmed, the processor set up, the program loaded",
             [l for l in sizes(t) if not l.startswith("written 0xf8")],
-            ["openFPGALoader -c digilent software/hw/design.bit", "openocd -c gdb_port pipe -c tcl_port disabled -c telnet_port disabled -f software/cable.cfg -f target/zynq_7000.cfg -c [target current] configure -rtos auto -c [target current] configure -event gdb-detach { resume }", "monitor halt", "monitor sleep 1", "written 0xe0000034 to 0xe0000038",
+            ["openFPGALoader -b arty_z7_20 software/hw/design.bit", "openocd -c gdb_port pipe -c tcl_port disabled -c telnet_port disabled -f software/cable.cfg -f target/zynq_7000.cfg -c [target current] configure -rtos auto -c [target current] configure -event gdb-detach { resume }", "monitor halt", "monitor sleep 1", "written 0xe0000034 to 0xe0000038",
              "written 0x00100000 to 0xN", "stopped at a breakpoint", "let go of"])
     t.check("the pins, the clocks, the DDR, then the logic let in", [a for a in (l.split(" ")[1] for l in log(t) if l.startswith("written 0xf8")) if not a.startswith("0xf800000")],
             ["0xf8000738", "0xf8000110", "0xf8000100", "0xf8000128", "0xf8006000", "0xf8000900", "0xf8000240"])
