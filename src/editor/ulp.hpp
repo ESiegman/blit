@@ -37,7 +37,7 @@ struct UlpReport {
     std::vector<std::string> problems, warnings;
 };
 
-// NAME.ld's exports: PROVIDE ( ulp_x = 0x50000060 );
+// NAME.ld's exports: PROVIDE ( ulp_x = 0x50000060 ); and, since ESP-IDF 6, ulp_x = 0x50000060;
 std::vector<std::pair<std::string, u64>> ulp_exports(std::string_view ld);
 // The ULP's kind from sdkconfig ("" none: the ULP is off).
 std::string ulp_kind(std::string_view sdkconfig);

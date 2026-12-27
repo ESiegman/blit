@@ -123,6 +123,26 @@ int main() {
               "main 40 B + interrupts 224 B (the deepest handler, USART2_IRQHandler, and a 104 B frame; 344 B if both nest) of 256 B: too small by 8 B");
         check("budget: no size", stack_budget_words(stack_budget(b, 0, false)).ends_with(", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)") ? "yes" : "no", "yes");
     }
+    // ESP-IDF's build with -fdebug-prefix-map: a .su's paths as the map has
+    // them, the .ci's as they are, and each function there once.
+    {
+        StackGraph e;
+        e.add_ci("graph: { title: \"/work/trial/main/motor.c\"\nnode: { title: \"/work/trial/main/motor.c:store\" label: \"store\\n/work/trial/main/motor.c:11:39\\n32 bytes (static)\\n0 dynamic objects\" }\n"
+                 "node: { title: \"motor_command\" label: \"motor_command\\n/work/trial/main/motor.c:128:6\\n48 bytes (static)\\n0 dynamic objects\" }\n"
+                 "edge: { sourcename: \"motor_command\" targetname: \"/work/trial/main/motor.c:store\" }\n}\n", "/b");
+        e.add_su("/elsewhere/trial/main/motor.c:11:39:store\t32\tstatic\n/elsewhere/trial/main/motor.c:128:6:motor_command\t48\tstatic\n/elsewhere/trial/main/motor.c:140:6:other\t64\tstatic\n", "/b");
+        std::string names;
+        for (const StackFn& f : e.fns()) names += f.name + " ";
+        check("paths mapped: each function once, one the graph has not added", names, "store motor_command other ");
+    }
+    // app_main runs in a task of its own size; interrupts have their own stack.
+    {
+        StackGraph b;
+        b.add_su("m.c:1:6:app_main\t400\tstatic\nm.c:9:6:SysTick_Handler\t16\tstatic\n", "/b");
+        b.solve();
+        check("app_main's: no interrupts on it", stack_budget_words(stack_budget(b, 3584, false)), "app_main 400 B of 3.5 KB");
+        check("app_main's size not known", stack_budget_words(stack_budget(b, 0, false)).ends_with(", the main task's stack size not found (sdkconfig's CONFIG_ESP_MAIN_TASK_STACK_SIZE)") ? "yes" : "no", "yes");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("stackdepth: all passed\n");
     return failed ? 1 : 0;

@@ -105,7 +105,7 @@ DOMAINS = {
     "devices": """portrows probes flash boards boarddebug rtt svd boardsvd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
         bram memimage memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
-        embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",
+        embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd esptools espsvd usbpower ppk2 hwlink""",
     # A program, library, object file, archive, firmware image or linker map
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage, binnested) and looked into, a tab for each question.
@@ -134,7 +134,7 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs termblocks termkey shellint streamtab linepace serialtab linktab appterm.hpp appterms appkept",
     "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming clockcalc appclocks pinouts apppinouts can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
-        energy powertrace powerlife apppower memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch boardshapes signalchain fwpins spice wokwi fwlibs appactions appble bleending appcan appcanreplay appemb appesp
+        energy powertrace powerlife apppower memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage fsfiles kicad kicadpcb kicadlink boardsketch boardshapes signalchain fwpins spice wokwi fwlibs appactions appble bleending appcan appcanreplay appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi plotcsv apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture simboard simmodels simscript boardrun boardsim simlink simrenode simqemu appboardsim
         hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic gdblink gdbtarget simcompare simcomparerun appsimcompare

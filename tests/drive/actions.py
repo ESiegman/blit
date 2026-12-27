@@ -44,6 +44,7 @@ done
         0o755,
     )
     t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"$LOG"\ncat "%s/efuse-summary.txt"\n' % here, 0o755)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"$LOG"\n', 0o755)
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
     # The tasks run in a login shell, whose start on macOS (path_helper)
     # puts /etc/paths.d's folders first: Homebrew's real probe-rs and
@@ -181,7 +182,10 @@ def test_efuses(t):
             "pick [] (Not listed, as it cannot be undone: Burn an eFuse… (\"actions\": {\"irreversible\": true} on hello's board in .blit/run.json lists it)) 3 : >Erase the flash (esptool erase-flash) Reset the board (esptool, hard reset) Show the eFuses (espefuse summary)")
     got = run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;boardtabledump")[-1].split("|")
     t.check("read only, the reason said", got[:4], ["eFuses of hello's board (esp32s3)", "Read only: burning one cannot be undone (\"actions\": {\"irreversible\": true} allows it) · r reads them again", "Config fuses", "  WR_DIS                  0                       Disable programming of individual eFuses"])
-    t.check("espefuse on the board's port", logged(t), ["espefuse --chip esp32s3 -p /dev/ttyFAKE0 summary"])
+    # (espefuse leaves the chip in its boot ROM, its program not running: a
+    # real ESP32-S3 said nothing more until esptool had reset it.)
+    t.check("espefuse on the board's port, then the board reset", logged(t),
+            ["espefuse --chip esp32s3 -p /dev/ttyFAKE0 summary", "esptool --chip esp32s3 -p /dev/ttyFAKE0 --after hard_reset chip_id"])
     t.check("Enter: refused", run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return")[-1],
             "blit: Burning WR_DIS is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to hello's board in .blit/run.json")
 

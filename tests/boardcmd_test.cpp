@@ -98,13 +98,19 @@ int main() {
     {
         const auto save = [](const Board& on, u64 at, u64 size) {
             const BoardMemory m = board_flash_save(on, at, size, "/c/f l.bin");
-            return m.command.empty() ? "none: " + m.why : board_shown(m.command.substr(m.command.find("return 1; }; ") + 13));
+            return m.command.empty() ? "none: " + m.why : board_shown(m.command.substr(m.command.find("S=$(pick ")));  // (after where the tools are)
         };
         Board e;
         e.chip = "ESP32-S3", e.port = "/dev/ttyACM0", e.set = true;
         check("an ESP32's flash saved", save(e, 0x110000, 0x4000), "esptool --chip esp32s3 -p /dev/ttyACM0 read_flash 0x110000 0x4000 '/c/f l.bin'");
+        // (espefuse leaves the chip in its boot ROM, which an ESP32-S3 on its own USB showed: nothing it prints until esptool resets it.)
+        const std::string fuses = esp_efuse_command(e, "summary");
+        check("its eFuses, as shown", board_shown(fuses), "espefuse --chip esp32s3 -p /dev/ttyACM0 summary");
+        check("then the board reset", fuses.substr(fuses.find("; s=$?")), "; s=$?; [ $s != 0 ] || { R=$(pick esptool esptool.py) && \"$R\" --chip esp32s3 -p /dev/ttyACM0 --after hard_reset chip_id >/dev/null 2>&1; }; exit $s");
+        check("its tools looked for where they are installed", board_prelude(e).find(".espressif") != std::string::npos ? "yes" : "no", "yes");
         Board r;
         r.set = true, r.chip = "RP2040", r.flash = "picotool";
+        check("another chip's not", board_prelude(r).find(".espressif") != std::string::npos ? "yes" : "no", "no");
         check("an RP2040's", save(r, 0x10100000, 0x100000), "picotool save -f -r 0x10100000 0x10200000 '/c/f l.bin' -t bin");
         Board c;
         c.set = true, c.chip = "STM32F411CEUx", c.flash = "stm32cubeprogrammer";

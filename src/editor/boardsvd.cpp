@@ -1,6 +1,7 @@
 // Which SVD describes a board's chip. See boardsvd.hpp.
 #include "boardsvd.hpp"
 
+#include "espsvd.hpp"
 #include "fsio.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
@@ -25,7 +26,7 @@ std::string pack_svd(const std::string& chip) {
         const std::string svd = dir + "/" + e.name + "/" + d->svd;
         if (fs_kind(svd) == 1) return svd;
     }
-    return {};
+    return esp_svd(chip);  // (Arm's index has no pack of Espressif's: its chips are not Arm's)
 }
 
 std::string board_svd_file(const BoardSvd& of) { return of.file.empty() ? pack_svd(of.chip) : of.file; }

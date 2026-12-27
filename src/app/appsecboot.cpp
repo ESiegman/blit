@@ -9,6 +9,7 @@
 
 #include "appesp.hpp"
 #include "boardactions.hpp"
+#include "boardcmd.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
 #include "fsio.hpp"
@@ -61,8 +62,9 @@ void EspFeature::secboot_show() {
             return show();
         }
         status_.notify("Reading the chip's eFuses (espefuse summary)\xE2\x80\xA6");
-        const std::string cmd = "if command -v espefuse >/dev/null 2>&1; then E=espefuse; elif command -v espefuse.py >/dev/null 2>&1; then E=espefuse.py; else echo 'espefuse is not installed' >&2; exit 127; fi; "
-                                "\"$E\" --chip " + sh_word(chip) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " summary";
+        Board b;
+        b.chip = chip, b.port = port;
+        const std::string cmd = board_prelude(b) + esp_efuse_command(b, "summary");
         tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, in, show](int code, const std::string& out, const std::string& err) {
             status_.unnotify("Reading the chip's eFuses (espefuse summary)\xE2\x80\xA6");
             if (code == 0) {

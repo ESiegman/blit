@@ -285,7 +285,13 @@ void ProbesFeature::take(const std::string& root, const ProbeRow& row) {
         if (c->system == "Run") config = c->name;
         else program = c->program;
     }
-    if (program.empty() && workspace_.build_root() == root) program = build_.build_program();
+    // (What the project's own build system flashes, ESP-IDF's or Arduino's,
+    // built yet or not; else the program the build made.)
+    if (program.empty() && workspace_.build_root() == root) {
+        for (const BuildTask& t : build_.build_tasks())
+            if (program.empty() && !t.config && t.board.set && t.kind == "flash") program = t.board.elf;
+        if (program.empty()) program = build_.build_program();
+    }
     u.busy = true;
     tasks_.job([this, root, config, row, program](std::stop_token) -> std::function<void()> {
         return [this, w = write_board(root, config, row, program, fpga_project_part(root))] {

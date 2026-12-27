@@ -133,10 +133,11 @@ public:
         virtual void flash_ended(u64 doc, bool ok, const std::string& kind) = 0;
         virtual void firmware_monitor(const BuildTask& t) = 0;
         // A finder's task that uses its board through a tool of its own: the
-        // board borrowed for it (devicedesk.hpp), `go` run once it is had (not
+        // board borrowed for it (devicedesk.hpp), `go` run once it is had, with
+        // the serial port it is on ("": not known) (not
         // at all when it cannot be, which is said); the run it is for (0: it
         // could not start); that run ended (well: with 0, not stopped).
-        virtual void board_borrow(const BuildTask& t, std::function<void()> go) = 0;
+        virtual void board_borrow(const BuildTask& t, std::function<void(const std::string& port)> go) = 0;
         virtual void board_run(u64 doc) = 0;
         virtual void board_run_ended(u64 doc, bool well) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)

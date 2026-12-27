@@ -34,11 +34,15 @@ bool heap_own(std::string_view f) {
 }  // namespace
 
 void FwImageFeature::heap_trace_show() {
-    if (!docs_.front_doc()) return;
-    const Buffer& b = docs_.front_doc()->ed.buf;
-    const HeapTrace t = heap_trace_read(b.text(0, b.size()));
+    HeapTrace t;
+    if (const Doc* d = docs_.front_doc()) t = heap_trace_read(d->ed.buf.text(0, d->ed.buf.size()));
+    if (!t.found) {  // (the serial monitor, whose text is not a buffer's)
+        std::string heard;
+        for (const auto& [at, line] : terms_.monitor_lines()) heard += line + "\n";
+        t = heap_trace_read(heard);
+    }
     if (!t.found)
-        return status_.notify("No heap trace in this tab: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
+        return status_.notify("No heap trace in this tab, nor in a serial monitor's: have the firmware call heap_trace_init_standalone(), heap_trace_start(), heap_trace_stop() and heap_trace_dump(), and show it in the "
                       "serial monitor",
                       1);
     std::string why;

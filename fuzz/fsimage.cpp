@@ -11,5 +11,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const std::string_view word = in.substr(0, 64);
     (void)blit::fs_kind_of(word);
     (void)blit::fs_size_of(word);
+    blit::FsBuild b;
+    blit::fs_fat_config(in, &b);
     return 0;
 }

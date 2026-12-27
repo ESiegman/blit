@@ -69,11 +69,38 @@ int main() {
     check("QEMU's xp", live_xp_bytes("0000000020000000: 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08\r\n0000000020000008: 0x09 0x0a\r\n", 0x20000000, 10, &out, &why) ? out : "false: " + why,
           bytes({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     check("OpenOCD's words of 32 bits", live_tcl_bytes("0x10203 0xffffffff", 8, &out, &why, 32) ? out : "false: " + why, bytes({3, 2, 1, 0, 0xff, 0xff, 0xff, 0xff}));
+    check("a read asked so that its answer is known", live_tcl_ask(0x3fc96400, 32, 2), "catch {read_memory 0x3fc96400 32 2} blit_r; set blit_r \"blit: $blit_r\"");
+    check("its answer", live_tcl_bytes("blit: 0x3 0xff", 2, &out, &why) ? out : "false: " + why, bytes({3, 0xff}));
+    check("and its error", live_tcl_bytes("blit: failed to read memory", 4, &out, &why) ? out : why, "failed to read memory");
+    // (What a real ESP32-S3's session printed as the Kernel tab read its
+    // tasks' stacks: the answers, from OpenOCD's log.)
+    bool within = false;
+    std::string said = "ready\nblit: 0xa5a5a5a5 0xa5a5a5a5\ntick 1\nblit: 0xa5a5";
+    live_tcl_unsaid(&said, &within);
+    check("the answers are not the program's words", said + (within ? "| within" : "|"), "ready\ntick 1\n| within");
+    said = "a5a5 0x1\ntick 2\n";
+    live_tcl_unsaid(&said, &within);
+    check("nor the rest of one", said + (within ? "| within" : "|"), "tick 2\n|");
     check("(one too wide)", live_tcl_bytes("0x10203", 2, &out, &why, 16) ? out : why, "0x10203");
     check("QEMU's words of 16 and 32 bits", (live_xp_bytes("0000000040000000: 0x0102 0x0304\r\n", 0x40000000, 4, &out, &why, 16) ? out : "false: " + why) +
           (live_xp_bytes("0000000040000000: 0x00000001 0x00000002 0x00000003 0x00000004\r\n0000000040000010: 0x00000005\r\n", 0x40000000, 20, &out, &why, 32) ? out.substr(16) : "false: " + why),
           bytes({2, 1, 4, 3, 5, 0, 0, 0}));
     check("QEMU's short answer", live_xp_bytes("0000000020000000: 0x01\r\n", 0x20000000, 2, &out, &why) ? out : why, "QEMU answered 1 bytes of 2");
+    // ---- a board read at a stop only: nothing is asked of its server while
+    // the program runs. (A real ESP32-S3's OpenOCD answered each read then
+    // "failed to read memory", with "Error: [esp32s3.cpu0] not halted" in the
+    // session's output.)
+    check("an ESP32-S3: at a stop only", live_halted_only("ESP32-S3"), "an ESP32-S3's memory can be read only while its program is stopped: pause it to see the values as they are then");
+    check("an ESP32", live_halted_only("esp32").empty() ? "live" : "halted", "halted");
+    check("an ESP32-C3 (RISC-V)", live_halted_only("esp32c3"), "");
+    check("an STM32", live_halted_only("STM32H743ZI"), "");
+    int dialed = 0;
+    std::atomic<bool> halted{false};
+    LiveLink link("openocd", LoopbackEnd{"127.0.0.1", 1}, [&](const LoopbackEnd&, std::string* w, auto&&...) { return ++dialed, *w = "dialed", LoopbackConn{}; });
+    link.only_halted(&halted, "at a stop only");
+    check("not read while it runs", link.read(0x3fc96400, 4, &out, &why) ? "read" : why + " " + std::to_string(dialed), "at a stop only 0");
+    halted = true;
+    check("read once it is stopped", link.read(0x3fc96400, 4, &out, &why) ? "read" : why + " " + std::to_string(dialed), "dialed 1");
     // ---- the scope: numbers, the trigger's words, a capture around an edge.
     std::string nums;
     for (const double d : live_numbers(live_type("type = short [3]", 6), bytes({1, 0, 0xff, 0xff, 3, 0}))) nums += std::to_string(static_cast<int>(d)) + " ";

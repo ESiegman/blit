@@ -13,6 +13,7 @@ crash dumps the board prints decoded in place (with the ELF of the run
 configuration whose board's port it is) and its crashes in Problems.
 """
 
+import hashlib
 import glob
 import os
 import re
@@ -550,6 +551,23 @@ def test_a_pattern_watched_for(t):
         dev.stop()
 
 
+def test_a_heap_trace(t):
+    # ESP-IDF's heap_trace_dump(), as an ESP32-S3 printed it, in the serial
+    # monitor: read from there, lines of the program's own after it.
+    dev = setup(t)
+    o = opened(dev)
+    t.write("trace.txt", "====== Heap Trace: 2 records (40 capacity) ======\r\n"
+            "   100 bytes (@ 0x3fcee0f4, Internal) allocated CPU 0 ccount 0x3a5bb0c0 caller 0x4200a1c2\r\n"
+            "   132 bytes (@ 0x3fcee15c, Internal) allocated CPU 0 ccount 0x3a5bb9d8 caller 0x4200a1c2\r\n"
+            "====== Heap Trace Summary ======\r\nMode: Heap Trace Leaks\r\n232 bytes 'leaked' in trace (2 allocations)\r\n"
+            "records: 2 (40 capacity, 3 high water mark)\r\ntotal allocations: 3\r\ntotal frees: 1\r\n================================\r\n")
+    try:
+        got = " / ".join(run(t, dev, o + ";fake:file %s;fake:ticks 2;termwait:tick 2;command:Show the heap trace (ESP-IDF);frame;docdump:20" % t.path("trace.txt"), lines=30).split(" ~ "))
+        t.check("the last dump heard", "2 records of 40 (Heap Trace Leaks). 232 bytes in 2 allocations not freed." in got, True)
+    finally:
+        dev.stop()
+
+
 def crc8(data):
     c = 0
     for b in data:
@@ -814,11 +832,13 @@ def test_crash_dumps(t):
     def short(s):
         return re.sub(r"0x0+([0-9a-f])", r"0x\1", s)
 
+    with open(p + "/build/fw.elf", "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()[:9]  # (which ELF the board runs, as much as it says)
     # ESP-IDF's panic as a board prints it (crashscan.cpp cites its source).
     dump = (
         "Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.\r\n\r\n"
         + "Backtrace: %s:0x3fc9a0a0 %s:0x3fc9a0c0 %s:0x3fc9a0e0 0x40379a2d:0x3fc9a100\r\n\r\n" % (x(store), x(call), x(main))
-        + "ELF file SHA256: 2bd7d9c6b\r\nRebooting...\r\n"
+        + "ELF file SHA256: %s\r\nRebooting...\r\n" % sha
     )
     t.write("dump1", "tick 1\r\n" + dump + "boot\r\n")
     t.write("dump2", dump + "boot\r\n" + dump + "boot again\r\n")
@@ -839,7 +859,7 @@ def test_crash_dumps(t):
         t.check(
             "the board's monitor: each PC of a backtrace decoded under its line, with the board's ELF",
             short(got.rsplit(" @", 1)[0]),
-            "tick 1|Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.|%s|%s|ELF file SHA256: 2bd7d9c6b|Rebooting...|boot" % (backtrace, decoded),
+            "tick 1|Guru Meditation Error: Core  0 panic'ed (StoreProhibited). Exception was unhandled.|%s|%s|ELF file SHA256: %s|Rebooting...|boot" % (backtrace, decoded, sha),
         )
         t.check("the decoded lines dim, whole, and only they", short(run(t, dev, board + ";fake:file %s;termwait:boot;termdimdump" % d1, size=wide, work=p)), decoded)
         t.check("drawn again from what is kept: still under it, still dim", short(run(t, dev, board + ";fake:file %s;termwait:boot;%s;%s;frame;termdimdump" % (d1, hexes, hexes), size=wide, work=p)), decoded)
@@ -873,7 +893,7 @@ def test_crash_dumps(t):
                 got += l + "|"
                 if l.startswith("ELF"):
                     break
-        t.check("the log: the decoded lines right under the dump's line", short(got), "%s|%s||ELF file SHA256: 2bd7d9c6b|" % (backtrace, decoded))
+        t.check("the log: the decoded lines right under the dump's line", short(got), "%s|%s||ELF file SHA256: %s|" % (backtrace, decoded, sha))
 
         # Opened from the picker: the ELF of the configuration whose board's port
         # it is, not the newest the build made.
@@ -886,10 +906,14 @@ def test_crash_dumps(t):
         t.write("fw/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": {"elf": "build/fw.elf", "serial": {"port": "%s"}}, "crash": "^bt:(.*)$"}]}\n' % dev.port)
         got = run(t, dev, "serial:%s;frame;serialstate:open;fake:file %s;termwait:halted;termdimdump" % (dev.port, t.path("own")), size=wide, work=p)
         t.check("the board's own panic format (a pattern in run.json): decoded in its tab", short(got), decoded)
-        # A port no configuration's board is on: the newest ELF the build made.
+        # A port no configuration's board is on: the newest ELF the build made,
+        # which is not the one that the board says it runs.
         os.remove(p + "/.blit/run.json")
         got = run(t, dev, "serial:%s;frame;serialstate:open;fake:file %s;termwait:boot;termdimdump" % (dev.port, d1), size=wide, work=p)
-        t.check("a port no configuration's board is on: the newest ELF", short(got), frames("@/fw/other/main"))
+        with open(p + "/other/build/newer.elf", "rb") as f:
+            other = hashlib.sha256(f.read()).hexdigest()[:9]
+        t.check("a port no configuration's board is on: the newest ELF, and that the board runs another build", short(got), frames("@/fw/other/main") +
+                "|The board runs another build than this ELF (whose SHA-256 begins %s): the places above may be wrong. Build it and flash it again" % other)
         # No ELF at all: said once, under the first dump, and no problem.
         os.remove(p + "/build/fw.elf")
         os.remove(p + "/other/build/newer.elf")

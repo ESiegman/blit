@@ -14,5 +14,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (f.here(in)) (void)f.read(in, &w, &why);
     }
     if (blit::FlashWear w; blit::flash_wear_read(in, &w, &why)) (void)blit::wear_markdown(w, "x", 0, 100000);
+    if (std::string plain; blit::wear_esp_plain(in, &plain, &why) && plain.size() > in.size()) __builtin_trap();
     return 0;
 }

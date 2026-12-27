@@ -115,11 +115,11 @@ std::vector<BoardAction> actions_for(const Board& b) {
         if (a.id == "rdp1") a.effect = "The debugger can no longer read the flash, and going back to level 0 erases all of it";
         out.push_back(std::move(a));
     };
-    if (tool == "esptool" || chip.starts_with("esp32")) {
+    if (tool == "esptool" || chip.starts_with("esp32")) {  // (esptool 4's names, which 5 takes too, saying that it has new ones)
         const std::string c = " --chip " + sh_word(chip.empty() ? std::string("auto") : chip) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port));
-        add("erase", "Erase the flash (esptool erase-flash)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " erase-flash");
-        add("reset", "Reset the board (esptool, hard reset)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " --after hard-reset chip-id");
-        add("efuses", "Show the eFuses (espefuse summary)", "espefuse", board_run_of("espefuse espefuse.py", "espefuse") + c + " summary");
+        add("erase", "Erase the flash (esptool erase-flash)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " erase_flash");
+        add("reset", "Reset the board (esptool, hard reset)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " --after hard_reset chip_id");
+        add("efuses", "Show the eFuses (espefuse summary)", "espefuse", esp_efuse_command(b, "summary"));
         BoardAction burn;
         burn.id = "burn-efuse", burn.title = "Burn an eFuse\xE2\x80\xA6 (cannot be undone)", burn.tool = "espefuse", burn.irreversible = true;
         burn.effect = "An eFuse burnt stays burnt: its bits can be set, never cleared, for the life of the chip";
@@ -451,8 +451,7 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
             const std::string pre = board_prelude(bb);
             if (u.kind == "efuses") {
                 effect = "Burning " + r.name + " to " + word + " cannot be undone: an eFuse's bits, once set, stay set for the life of the chip";
-                cmd = pre + board_run_of("espefuse espefuse.py", "espefuse") + " --chip " + sh_word(chip_lower(bb.chip).empty() ? std::string("auto") : chip_lower(bb.chip)) + (bb.port.empty() ? std::string() : " -p " + sh_word(bb.port)) +
-                      " --do-not-confirm burn-efuse " + sh_word(r.name) + " " + sh_word(word);
+                cmd = pre + esp_efuse_command(bb, "burn_efuse " + sh_word(r.name) + " " + sh_word(word), "--do-not-confirm ");
             } else if (r.mask) {  // (read from the registers, with no STM32CubeProgrammer: written through OpenOCD)
                 effect = option_byte_effect(bb.chip, r.name, word);
                 if (!effect.empty()) return status_.notify("Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)", 1);

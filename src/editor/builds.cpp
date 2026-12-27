@@ -719,6 +719,31 @@ std::string with_setup(const BuildTask& t, const std::string& cmd) { return t.se
 
 namespace {
 
+// What the project's own build system says of its board (a Flash or Upload
+// task of ESP-IDF's, Arduino's, PlatformIO's, Zephyr's), given to a run.json
+// board that does not: with a probe alone chosen, nothing said the chip, and
+// neither the debugger nor OpenOCD could start. Of several environments, the
+// one that builds the configuration's ELF, else the default one, the first.
+void boards_own(const std::string& root, std::vector<BuildTask>& tasks) {
+    std::vector<const BuildTask*> own;
+    for (const BuildTask& t : tasks)
+        if (!t.config && t.board.set && t.kind == "flash" && !t.board.chip.empty()) own.push_back(&t);
+    if (own.empty()) return;
+    for (BuildTask& t : tasks) {
+        if (!t.config || t.system != "Run" || !t.board.set || board_simulated(board_preset(t.board))) continue;
+        Board& b = t.board;
+        const std::string elf = t.elf(root);
+        auto it = std::ranges::find_if(own, [&](const BuildTask* o) { return o->elf(root) == elf; });
+        if (it == own.end()) it = std::ranges::find_if(own, [&](const BuildTask* o) { return b.chip.empty() || esp_chip(b.chip) == esp_chip(o->board.chip); });
+        if (it == own.end()) continue;
+        const Board& o = (*it)->board;
+        board_fill(&b, o);
+        if (b.tool_dirs.empty()) b.tool_dirs = o.tool_dirs;
+        if (b.sdk_gdbs.empty()) b.sdk_gdbs = o.sdk_gdbs;
+        if (b.elf.empty() && fs_kind(elf) != 1 && fs_kind((*it)->elf(root)) == 1) b.elf = o.elf;
+    }
+}
+
 // The board the folder's own tools name (boardfind.hpp), given to what has
 // none: a run.json board's chip where it says none; else the CMake (or
 // Cargo) configurations whose program is firmware; else a Flash task of its
@@ -843,6 +868,7 @@ void Builds::build_follow() {
                 }
             }
         }
+        boards_own(root, f.tasks);
         boards_found(root, f.files, f.tasks);
         {
             std::lock_guard lock(u.mu);
@@ -1629,7 +1655,9 @@ void Builds::build_run_task(BuildTask t, const std::string& chosen) {
         // own, PlatformIO's upload: a serial tab on its port, a debug session on
         // its probe let go of it first, and have it back once it has ended, as
         // for blit's own flash.)
-        if (t.board.set && !t.config && t.action.empty()) return host_.board_borrow(t, [this, t, key, all, at_root] { build_run_now(t, key, all, true, at_root); });
+        if (t.board.set && !t.config && t.action.empty()) return host_.board_borrow(t, [this, t, key, all, at_root](const std::string& port) {
+            build_run_now(t, key, t.port_option.empty() || port.empty() ? all : all + " " + t.port_option + " " + sh_word(port), true, at_root);
+        });
         build_run_now(t, key, all, false, at_root);
     };
     if (task_needs(t).empty()) return run({});
