@@ -18,7 +18,8 @@ The outputs are the tools' own, kept as they printed them, from these runs:
     glslangValidator 16.6.0, spirv-val (SPIRV-Tools v2026.4); and in docker
     images there, Verilator 5.054 (verilator/verilator), Yosys 0.66
     (hdlc/yosys) and nextpnr-ice40 0.11.1 (hdlc/nextpnr).
-vitis-hls.txt is Vitis 2026.2's (v++ --mode hls), the folder replaced by /work.
+vitis-hls.txt is Vitis 2026.2's (v++ --mode hls), the folder replaced by /work;
+xsim.txt is Vivado 2026.2's xvlog, xvhdl, xelab and xsim's, on Linux.
 verilator-run.txt is a Verilator 5 model's lines as it stops on a failed
 assertion, as the UX review's testbench run printed them.
 Tools on neither machine have outputs written to their documented shape:
@@ -285,6 +286,21 @@ E (no file) [Common 17-69] Command failed: Synthesis failed - please see the con
     t.check('Vivado: its ids, its critical warnings; INFO not', got, expected)
     # (Its build, each command echoed, is shown as progress too: its errors are all problems still.)
     t.check('Vivado: the same in the log of its build', scan(t, 'vivado-build'), expected)
+    # (Its simulator, on tests of Verilog's and of VHDL's own: what the design says as it runs, each at its line.)
+    t.write("proj/f.vhd", "entity f is end entity;\narchitecture s of f is begin\n  p_main: process begin\n    wait for 10 ns;\n    report \"careful\" severity warning;\n    report \"gave up\" severity failure;\n    wait;\n  end process;\nend architecture;\n")
+    t.check("Vivado's simulator: assertions, $warning and reports at their lines; ld's note of a table it leaves out is none", scan(t, 'xsim'), """\
+problems: 11
+W tb.sv:17 [VRFC 10-3824] variable 'p' must explicitly be declared as automatic or static
+W tb.sv:12 [XSIM 43-4127] The "System Verilog Cover" is not supported yet for simulation. The statement will be ignored.
+W tb.sv:19 careful
+W tb.sv:4 Timing violation in scope /tb/u/TChk4_9 at time 15 ns $setup (d,posedge clk,2)  $setup violation detected. Time: 15000 ps, Data Event Time Stamp: 14000 ps, Limit: 2000 ps
+E tb.sv:10 no ack for the request
+E tb.sv:11 Assertion failed
+W tb.sv:4 Timing violation in scope /tb/u/TChk4_9 at time 25 ns $setup (d,posedge clk,2)  $setup violation detected. Time: 25000 ps, Data Event Time Stamp: 24000 ps, Limit: 2000 ps
+W tb.sv:21 ack low
+E tb.sv:1 Assertion violation
+W f.vhd:5 careful
+E f.vhd:6 gave up""")
     t.write("proj/build.tcl", "# The build.\nset part xc7a35tcpg236-1\nread_verilog top.v\nsynth_design -top top -part $part\nwrite_bitstream -force top.bit\n")
     got = scan(t, 'vivado-echo', "vivado -mode batch -source build.tcl")
     t.check('Vivado: a message with no file at the line of its script whose command it echoed last', got,

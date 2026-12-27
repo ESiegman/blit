@@ -172,6 +172,10 @@ bool log_place(std::string_view s, std::string* file, u32* at) {
             size_t k = e + 2;
             while (k < s.size() && s[k] == ' ') ++k;
             found = digits_at(s, k, &n);
+        } else if (s.substr(e).starts_with(" Line:")) {  // (Questa's "File: tb.sv Line: 12", Vivado's "Line:12")
+            size_t k = e + 6;
+            while (k < s.size() && s[k] == ' ') ++k;
+            found = digits_at(s, k, &n);
         }
         if (found && n > 0) {
             *file = std::string(s.substr(b, e - b));
@@ -185,6 +189,9 @@ bool log_place(std::string_view s, std::string* file, u32* at) {
 LogMark log_mark(std::string_view raw) {
     std::string_view l = strip_prefix(raw);
     if (l.starts_with("UVVM:")) l = strip_prefix(l.substr(5));
+    // (Vivado's simulator's, of a testbench's $dumpfile: blit's run line has a
+    // VCD open already, with every signal under the top, and the run goes on.)
+    if (l.starts_with("ERROR: Could not open vcd file ") && l.ends_with("Only one VCD file is allowed to be open.")) return {LogSev::kInfo};
     LogMark m = own_mark(l);
     if (m.kind != LogMark::kLine) return m;
     // (A test's own word that it failed holds, whatever it was printed with;
@@ -425,6 +432,52 @@ std::vector<AssertRow> assert_rows(std::string_view output) {
                 const std::string_view msg = l.substr(close + 2);
                 if (bad) fail(r, std::string(l.substr(when + 2, open - when - 3)), std::string(msg.substr(std::min(msg.size(), msg.find_first_not_of(' ')))));
                 else ++r.warns;
+                continue;
+            }
+        }
+        // Vivado's simulator's: "ERROR: Assertion failed." over "Time: 25 ns
+        // Started: 15 ns Scope: /tb File: /p/tb.sv Line:11", which has no name
+        // but its place; with a message of its own, that line before "Error:
+        // msg" (more lines of it) and "Time: 25 ns  Iteration: 0  Process: ...".
+        // An immediate one's is that second kind alone, its label ending the scope.
+        if (const bool plain = l.starts_with("ERROR: Assertion failed."), said = l.starts_with("Error: ") || l.starts_with("Fatal: "), first = l.starts_with("Time: ") && l.contains(" Started: "); plain || said || first) {
+            const size_t from = first ? i : i + 1;
+            std::string msg = plain ? "Assertion failed" : said ? std::string(str_trim(l.substr(7))) : std::string();
+            size_t k = from;
+            while (k < lines.size() && k < from + 9 && !strip_prefix(lines[k]).starts_with("Time: ")) {
+                if (const std::string_view more = str_trim(strip_prefix(lines[k])); !more.empty()) msg += " " + std::string(more);
+                ++k;
+            }
+            const std::string_view when = k < lines.size() ? strip_prefix(lines[k]) : std::string_view();
+            const bool concurrent = when.contains(" Started: "), xsim = when.starts_with("Time: ") && (concurrent || when.contains(" Iteration: ")) && when.contains(" File: ");
+            if (xsim && (concurrent || said)) {
+                (void)log_place(when, &file, &line);
+                std::string path;
+                if (first) {  // (its message, where the next is the same place's)
+                    size_t m = i + 1;
+                    msg.clear();
+                    while (m < lines.size() && m < i + 10 && !strip_prefix(lines[m]).starts_with("Time: ")) {
+                        const std::string_view more = str_trim(strip_prefix(lines[m]));
+                        const bool head = msg.empty() && (more.starts_with("Error: ") || more.starts_with("Fatal: ") || more.starts_with("Warning: "));
+                        if (msg.empty() && !head) break;
+                        msg += (head ? "" : " ") + std::string(head ? more.substr(more.find(": ") + 2) : more);
+                        ++m;
+                    }
+                    std::string other;
+                    u32 at_line = 0;
+                    if (!msg.empty() && m < lines.size() && log_place(strip_prefix(lines[m]), &other, &at_line) && other == file && at_line == line) k = m;
+                    else msg = "Assertion failed";
+                } else if (!concurrent) {  // "Process: /tb/Initial16_6  Scope: tb.Block16_7.a_imm": the label, in its instance
+                    std::string in = after(when, "Process: "), scope = after(when, "Scope: ");
+                    in = in.substr(0, in.rfind('/'));
+                    if (in.starts_with('/')) in.erase(0, 1);
+                    std::ranges::replace(in, '/', '.');
+                    const std::string label = scope.substr(scope.rfind('.') + 1);
+                    if (scope.starts_with(in + ".") && !label.starts_with("Block")) path = in + "." + label;
+                    else if (msg != "Assertion violation") continue;  // ($error)
+                }
+                fail(row(path, path.empty() ? (line ? std::string(path_base(file)) + ":" + std::to_string(line) : msg) : std::string(), file, line), time_at(when, 6), msg);
+                i = k;
                 continue;
             }
         }

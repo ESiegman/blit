@@ -54,7 +54,7 @@ struct SimConfig {
     // Waves written by blit's own run line ("waves": false in the file: none),
     // for the simulators that write none unless told: Questa (vcd file and
     // vcd add -r /*, the design compiled with +acc to keep its signals) and
-    // xsim (open_vcd and log_vcd /*, elaborated with -debug typical), each
+    // xsim (open_vcd and log_vcd /TOP/*, elaborated with -debug typical), each
     // into waves.vcd in the run's folder, which the wave tab opens as the
     // run ends (sim_waves_file). Verilator, Icarus, Xcelium and VCS dump
     // what the testbench's $dumpfile and $dumpvars say.
@@ -146,11 +146,6 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
 // `dir` (Questa's and xsim's; "" for the others, and for a configuration
 // with a command of its own or "waves": false).
 std::string sim_waves_file(const SimConfig& c, const std::string& dir);
-// The shell command that writes xsim's Tcl script `tcl` for a run with
-// waves: every signal logged into the VCD `vcd` (log_vcd /*: all levels),
-// the simulation run to its end, the VCD closed, xsim quit (as -R would).
-// xsim -tclbatch TCL then runs it.
-std::string xsim_waves_script(const std::string& vcd, const std::string& tcl);
 // A job's command as the farm's submit template has it.
 std::string sim_submit(std::string_view submit, const std::string& cmd, const std::string& name, const std::string& log);
 

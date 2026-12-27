@@ -3,6 +3,9 @@ HLS's synthesis and co-simulation reports have had since 2022 (the
 "Performance & Resource Estimates" table, the co-simulation's latency and
 interval table). A real synthesis report is in `schedule/vitis2026`.
 
+`fir_cosim_2026.rpt` is what Vitis HLS 2026.2 itself wrote, its RTL run in
+Vivado's simulator: no heading, and no interval of a function called once.
+
 `schedule/` has a run of each tool **Show the HLS schedule** reads, each
 with the C or C++ it is of. Only the last was made by its tool:
 
