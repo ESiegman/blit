@@ -96,6 +96,7 @@ enum class FlashFault : u8 {
     kResetWire,  // connecting under reset, the reset line did not hold the chip
     kLink,       // data lost or changed on the way: the wires
     kBusy,       // another program has the probe
+    kTarget,     // the tool does not know the chip by that name
 };
 FlashFault flash_fault(std::string_view output);
 // What is said of it, "" for kNone.

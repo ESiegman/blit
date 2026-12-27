@@ -152,7 +152,7 @@ static void faults() {
             if (all[i] != '#') out += all.substr(i, e - i);
             i = e;
         }
-        static const char* const k[] = {"none", "connect", "reset wire", "link", "busy"};
+        static const char* const k[] = {"none", "connect", "reset wire", "link", "busy", "target"};
         return out.empty() ? std::string("no sample") : std::string(k[static_cast<size_t>(flash_fault(out))]) + (flash_connect_failed(out) ? ", nothing written" : "");
     };
     check("OpenOCD that cannot connect", of("openocd-connect-fail"), "connect, nothing written");
@@ -164,6 +164,7 @@ static void faults() {
     check("a probe another program has, OpenOCD silent", of("openocd-busy"), "busy, nothing written");
     check("the same as gdb starts it", flash_fault("Open On-Chip Debugger 0.12.0\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html\ndapdirect_swd\n"
                                                    "Info : tcl server disabled\nInfo : telnet server disabled\n\n") == FlashFault::kBusy ? "busy" : "not said", "busy");
+    check("a chip pyOCD has no pack of", of("pyocd-target"), "target");
     check("no probe", of("probe-rs-fail"), "none");
     check("no probe, OpenOCD", of("openocd-serial-fail"), "none");
     check("a flash that went well", of("openocd"), "none");

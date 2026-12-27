@@ -552,6 +552,7 @@ void RegsFeature::snapshot_read(const std::string& name, u64 addr, u64 len, std:
     if (len > 1u << 20) status_.notify("Reading " + size_text(len) + "\xE2\x80\xA6");
     debug_.read_memory(addr, len, [this, name, addr, len, then = std::move(then)](std::string bytes, u64) {
         ui_->taking = false;
+        status_.unnotify("Reading " + size_text(len) + "\xE2\x80\xA6");
         if (bytes.empty()) return status_.notify("No snapshot: the memory of " + name + " could not be read", 1);
         if (bytes.size() < len) status_.notify("Only the first " + std::to_string(bytes.size()) + " of " + std::to_string(len) + " bytes of " + name + " could be read", 1);
         char when[32];

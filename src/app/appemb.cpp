@@ -99,7 +99,7 @@ struct EmbFeature::EmbUi {
     std::vector<GridNote> note_views[kMaxViews];
     // the DMA check, on a worker
     bool dma_running = false;
-    std::string dma_said;
+    std::string dma_said, dma_doing;
     u64 dma_id = 0;
     // the GPIO and clock tabs
     u64 gpio_doc = 0, clock_doc = 0;
@@ -684,7 +684,7 @@ void EmbFeature::dma_check() {
         return status_.notify("The check knows only an STM32H7's RAMs and DMAs: " + c->board.chip + "'s buffers are not checked", 1);
     }
     ui.dma_running = true;
-    status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
+    status_.notify(ui.dma_doing = "Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
     tasks_.job([this, root, elf, known = !chip.empty()](const std::stop_token&) -> std::function<void()> {
         std::vector<DmaProblem> found;
         std::string why;
@@ -747,6 +747,7 @@ void EmbFeature::dma_check() {
 void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed, size_t looked) {
     EmbUi& ui = emb();
     ui.dma_running = false;
+    status_.unnotify(ui.dma_doing);
     if (!why.empty()) {
         if (ui.dma_id) build_.forget_problems(ui.dma_id);
         ui.dma_said = why;

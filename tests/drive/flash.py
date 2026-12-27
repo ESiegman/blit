@@ -1451,6 +1451,7 @@ def test_connecting_under_reset(t):
         ("probe-rs-link", "shorter SWD wires"),
         ("probe-rs-busy", "Another program has the probe"),
         ("openocd-busy", "Another program has the probe"),
+        ("pyocd-target", "pyocd pack install"),
     ):
         got = flash(t, sample, F + ";buildwait")
         t.check(sample + ": said", words in grep(got, "^blit: "), True)

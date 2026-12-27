@@ -140,6 +140,10 @@ def test_qemu(t):
         # (Restart: QEMU ended, and another started, to main again.)
         got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+        # (blit quit with the session under way: QEMU ended with it, though
+        # it does not end with its pipe on a Mac, and gdb waits for it there.)
+        got = run(t, "key:F5;debugwait:stopped;debugdump")
+        t.check("QEMU: blit quit while it is debugged", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
     finally:
         end_qemus(t)
 
@@ -447,8 +451,9 @@ def test_reading_the_flash_back(t):
         t.write("bin/openocd", FAKE_OPENOCD, 0o755)
         board(t, '{ %s, "debug": "openocd" }' % STLINK)
         env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "FAKE_FLASH": P + "/flash.bin"}
-        got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
+        got = run(t, "command:Read the flash back and compare;settle;frame;statusdump;bindump", env=env)
         t.check("through OpenOCD: the same", said(got.split(" ;; ")[-1]), same)
+        t.check("no longer said to be under way", got.count("Reading back"), 1)
         line = [l for l in open(t.path("log")).read().split("\n") if l.startswith("openocd ")][-1]
         t.check("OpenOCD's line", re.sub(r"\S*/readback/\d+-0\.bin", "FILE", re.sub(r"0x[0-9a-f]{8} \d+", "0x00000000 N", line)),
                 "openocd -c gdb_port disabled -c tcl_port disabled -c telnet_port disabled -f interface/stlink.cfg -c adapter serial 004D00283133510F37363734 -f target/stm32f4x.cfg -c init -c dump_image FILE 0x00000000 N -c shutdown")
@@ -653,7 +658,7 @@ def test_what_each_preset_starts(t):
     t.check("openocd, an ST-LINK V2: by where it is plugged in", "".join(a + "|" for a in sorted(set(re.findall(r"adapter [a-z ]*[^']*", got)))), "adapter usb location 6-3|")
     # ("probe": "stlink", the kind alone: its interface; OpenOCD takes the ST-LINK it finds.)
     got = first(plan(t, '{ "probe": "stlink", "chip": "STM32H743XIHx", "debug": "openocd" }'))
-    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink.cfg")
+    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink-dap.cfg")  # (an H7's debug clock is woken through it)
     t.env["BLIT_USB_ROOT"] = t.path("nousb")
     t.check(
         "jlink: SEGGER's GDB server",

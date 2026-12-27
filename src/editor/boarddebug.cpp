@@ -383,9 +383,9 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // 59-71, base.py lines 82-88): -t the target type (pyocd list
         // --targets), -u the probe, -p and -T its ports; without --persist
         // it ends when gdb lets go.
-        if (b.chip.empty()) return d.why = "pyOCD needs the board's chip (its target type, as pyocd list --targets names it)", d;
+        if (b.chip.empty() && b.flash_device.empty()) return d.why = "pyOCD needs the board's chip (its target type, as pyocd list --targets names it)", d;
         std::string type;
-        for (const char c : b.chip) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        for (const char c : b.flash_device.empty() ? b.chip : b.flash_device) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;  // (as it is flashed)
         server_named("pyocd");
         server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", probe_serial_bytes(b)})) +
                  words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + (b.debug_under_reset ? words({"-O", "connect_mode=under-reset"}) : std::string()) + st.server_words;

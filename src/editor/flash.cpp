@@ -586,6 +586,7 @@ FlashFault flash_fault(std::string_view out) {
         {"init mode failed", FlashFault::kConnect},                            // OpenOCD's hla/st-link
         {"Connecting to the chip was unsuccessful", FlashFault::kConnect},     // probe-rs
         {"The debug probe could not connect", FlashFault::kConnect},           // probe-rs
+        {"not recognized. Use 'pyocd list --targets'", FlashFault::kTarget},   // pyOCD 0.47: a chip whose pack it has not
         {"No ACK received", FlashFault::kConnect},                             // pyOCD
         {"No STM32 target found", FlashFault::kConnect},                       // STM32CubeProgrammer
         {"Unable to get core ID", FlashFault::kConnect},                       // STM32CubeProgrammer
@@ -618,6 +619,8 @@ std::string_view flash_fault_words(FlashFault f) {
         case FlashFault::kLink:
             return "The probe reached the chip, but data was lost or changed between them. Flash again; if it goes on, use shorter SWD wires and a second ground wire (a slower clock may not help)";
         case FlashFault::kBusy: return "Another program has the probe: \"Show the devices\" (\\h.) says which";
+        case FlashFault::kTarget:
+            return "pyOCD does not know this chip: \"pyocd pack install\" with the chip's name, in a terminal, adds it, or flash.device in .blit/run.json gives one of its own names (pyocd list --targets)";
         case FlashFault::kNone: break;
     }
     return {};
