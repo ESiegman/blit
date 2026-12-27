@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 
@@ -108,6 +109,50 @@ static int write_all(const std::string& folder) {
     return 0;
 }
 
+// What an ELF puts into the flash, and whether that is the .bin its core made:
+// the check of a real build (`blit_mcuboards_test loads ELF BIN`).
+static int loads_of(const char* elf, const char* bin) {
+    const auto slurp = [](const char* path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string bytes = slurp(elf), want = slurp(bin);
+    std::vector<std::pair<u64, std::string_view>> loads;
+    if (!elf_loads(bytes, &loads) || loads.empty()) return std::puts("no loads"), 1;
+    u64 lowest = ~0ull, highest = 0;
+    for (const auto& [at, data] : loads) lowest = std::min(lowest, at), highest = std::max(highest, at + data.size());
+    std::string image(highest - lowest > (16u << 20) ? 0 : highest - lowest, '\xff');
+    for (const auto& [at, data] : loads)
+        if (!image.empty()) image.replace(at - lowest, data.size(), data);
+    std::printf("0x%llx %zu bytes, the .bin %zu, %s\n", static_cast<unsigned long long>(lowest), image.size(), want.size(), image == want ? "the same" : "not the same");
+    return 0;
+}
+
+static void put_le(std::string* s, size_t at, u32 v, int n) {
+    for (int i = 0; i < n; ++i) (*s)[at + static_cast<size_t>(i)] = static_cast<char>(v >> (8 * i));
+}
+// An Arduino SAMD sketch's ELF, small: its first segment is at 0x0 and holds
+// the file's header, its code (a section) 0x2000 further on.
+static std::string samd_elf(bool sections) {
+    std::string e(0x2000 + 8 + 2 * 40, '\0');
+    e.replace(0, 7, std::string("\x7f" "ELF\x01\x01\x01", 7));
+    put_le(&e, 28, 52, 4), put_le(&e, 42, 32, 2), put_le(&e, 44, 1, 2);  // its one segment
+    put_le(&e, 52, 1, 4), put_le(&e, 52 + 16, 0x2008, 4), put_le(&e, 52 + 20, 0x2008, 4);
+    e.replace(0x2000, 8, "thecode!");
+    if (!sections) return e;
+    put_le(&e, 32, 0x2008, 4), put_le(&e, 46, 40, 2), put_le(&e, 48, 2, 2);
+    const size_t text = 0x2008 + 40;
+    put_le(&e, text + 4, 1, 4), put_le(&e, text + 8, 6, 4), put_le(&e, text + 12, 0x2000, 4), put_le(&e, text + 16, 0x2000, 4), put_le(&e, text + 20, 8, 4);
+    return e;
+}
+static void test_loads() {
+    std::vector<std::pair<u64, std::string_view>> loads;
+    const auto first = [&](const std::string& e) { return elf_loads(e, &loads) && loads.size() == 1 ? std::to_string(loads[0].first) + " " + std::to_string(loads[0].second.size()) : "none"; };
+    check("an ELF whose segment holds its own header: from its code on", first(samd_elf(true)), "8192 8");
+    check("with no sections: the segment", first(samd_elf(false)), "0 8200");
+    check("its section table cut off: the segment", first(samd_elf(true).substr(0, 0x2010)), "0 8200");
+}
+
 static void test_table() {
     std::string why;
     check("the table reads whole", std::to_string(mcu_boards_read(kMcuBoardData, &why).empty()) + why, "0");
@@ -117,7 +162,7 @@ static void test_table() {
         check(b.name + ": a chip and something that builds for it", b.chip.empty() || (b.arduino.empty() && b.pio.empty() && b.zephyr.empty()) ? "one is missing" : "", "");
         check(b.name + ": a platform with its board", b.platform.empty() == b.pio.empty() ? "" : "one alone", "");
         if (!b.load.empty()) {
-            const std::string file = b.load.contains("bossac") ? "fw.bin" : "fw.hex", ran = flashed(board_text(b, kPort), file);
+            const std::string file = b.load.contains("bossac") ? "fw.bin" : "fw.hex", ran = flashed(board_text(b, kPort), file, b.load.contains("bossac") ? "0x80000" : "");
             const std::string tool = b.load.contains("bossac") ? "bossac" : b.load.contains("teensy") ? "teensy_loader_cli" : b.load.contains("avrdude") ? "avrdude" : "";
             if (!tool.empty()) has(b.name + ": its load runs", ran, tool + " ");
         }
@@ -174,6 +219,8 @@ static void test_flash() {
     has("a Teensy's .elf", on("Teensy 4.1", "fw.elf"), "writes one .hex");
     const std::string bossac = R"({"chip": "ATSAMD21G18A", "flash": {"tool": "bossac"}, "serial": {"port": "/dev/ttyACM0"}})";
     check("a SAMD21, after its boot loader", flashed(bossac, "fw.bin", "0x2000"), "bossac -a -p /dev/ttyACM0 -e -w -v -R -o 0x2000 fw.bin");
+    has("with no address", flashed(bossac, "fw.bin"), "says no address");
+    has("built for the boot loader's place", flashed(bossac, "fw.bin", "0x00000000"), "where the boot loader bossac speaks to is");
     check("a Due, at its flash's start", flashed(R"({"chip": "ATSAM3X8E", "flash": "bossac", "serial": {"port": "/dev/ttyACM0"}})", "fw.bin", "0x80000"), "bossac -a -p /dev/ttyACM0 -e -w -v -b -R fw.bin");
     check("an MSP430's LaunchPad", flashed(R"({"chip": "MSP430F5529", "probe": {"kind": "msp-fet", "usb": "2047:0013"}})", "fw.elf"), "mspdebug ezfet 'prog fw.elf' 'verify fw.elf' reset");
     has("a CH32V by a WCH-Link", flashed(R"({"chip": "CH32V307VCT6", "probe": {"kind": "wch-link", "usb": "1a86:8010", "serial": "A1"}})", "fw.elf"), "probe-rs ");
@@ -233,7 +280,9 @@ static void test_plugged() {
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "write") return write_all(argv[2]);
+    if (argc == 4 && std::string(argv[1]) == "loads") return loads_of(argv[2], argv[3]);
     test_table();
+    test_loads();
     test_avr();
     test_flash();
     test_debug();

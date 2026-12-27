@@ -570,6 +570,20 @@ bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>
     const u64 entsize = wide ? rd(54, 2) : rd(42, 2);
     const u64 count = wide ? rd(56, 2) : rd(44, 2);
     if (!ok || entsize < (wide ? 56u : 32u)) return false;
+    // (Where the sections with something in them begin in the file. A linker
+    // that puts the file's own header in the first segment begins it before
+    // the program: an Arduino SAMD sketch's says 0x0, the boot loader's
+    // place, and its code is at 0x2000. objcopy goes by the sections too.)
+    std::vector<u64> begins;
+    const u64 shoff = wide ? rd(40, 8) : rd(32, 4), shsize = wide ? rd(58, 2) : rd(46, 2), shcount = wide ? rd(60, 2) : rd(48, 2);
+    if (shoff && shsize >= (wide ? 64u : 40u))
+        for (u64 i = 0; i < shcount && ok; ++i) {
+            const u64 at = shoff + i * shsize;
+            const u64 type = rd(at + 4, 4), flags = wide ? rd(at + 8, 8) : rd(at + 8, 4);
+            const u64 offset = wide ? rd(at + 24, 8) : rd(at + 16, 4), size = wide ? rd(at + 32, 8) : rd(at + 20, 4);
+            if ((flags & 2) && type != 0 && type != 8 && size) begins.push_back(offset);  // (SHF_ALLOC, not SHT_NOBITS)
+        }
+    if (!ok) begins.clear(), ok = true;  // (its section table cut off: the segments alone)
     for (u64 i = 0; i < count; ++i) {
         const u64 p = phoff + i * entsize;
         if (rd(p, 4) != 1) continue;  // (PT_LOAD)
@@ -577,7 +591,11 @@ bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>
         const u64 paddr = wide ? rd(p + 24, 8) : rd(p + 12, 4);
         const u64 filesz = wide ? rd(p + 32, 8) : rd(p + 16, 4);
         if (!ok || offset > b.size() || filesz > b.size() - offset) return false;  // (cut short)
-        if (filesz) out->emplace_back(paddr, b.substr(offset, filesz));
+        u64 skip = filesz;
+        for (const u64 at : begins)
+            if (at >= offset && at - offset < skip) skip = at - offset;
+        if (skip == filesz) skip = 0;  // (no section says anything of it)
+        if (filesz) out->emplace_back(paddr + skip, b.substr(offset + skip, filesz - skip));
     }
     return ok;
 }
@@ -954,8 +972,12 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         // (The place in the flash, where the chip has it elsewhere than at 0.)
         const std::string key = chip_key(chip);
         const u64 flash_at = key.starts_with("atsam3x") ? 0x80000 : key.starts_with("atsam4") || key.starts_with("atsame7") ? 0x400000 : 0;
-        // (No address: bossac's own offset for the chip, past a SAMD's boot loader.)
         const u64 at = first.address.empty() ? flash_at : std::strtoull(first.address.c_str(), nullptr, 16);
+        // (bossac speaks to a SAMD's boot loader, which is at the flash's start: BOSSA 1.9.1 would write over it.)
+        const bool loader_first = !flash_at && key.starts_with("atsam");
+        if (loader_first && at == 0)
+            return plan.why = first.path + (first.address.empty() ? " says no address: the board's flash.address says where the program goes, past the boot loader (0x2000 on a SAMD21, 0x4000 on a SAMD51)"
+                                                                  : " begins at the flash's start, where the boot loader bossac speaks to is: build it for after the boot loader, or write it with a probe"), plan;
         if (at < flash_at) return plan.why = first.path + " does not begin in the flash of " + chip, plan;
         char offset[24];
         std::snprintf(offset, sizeof offset, "0x%llx", static_cast<unsigned long long>(at - flash_at));

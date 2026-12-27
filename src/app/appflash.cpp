@@ -379,6 +379,12 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     // esptool looks for itself, and picotool is not reset by a touch.
     if (!c.action.empty() && c.board.port.empty() && host.empty() && (tool == "esptool" || (tool == "picotool" && c.board.touch) || tool == "avrdude" || tool == "bossac"))
         if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
+    // (With its port not there avrdude 8 does not stop for a Mega's boot
+    // loader: it says so again and again until it is stopped.)
+    if (tool == "avrdude" && c.board.port.starts_with("/dev/") && fs_kind(at + c.board.port) == 0) {
+        p.why = "No " + c.board.port + (host.empty() ? "" : " on " + host) + ": the board is not plugged in there (\"Choose the probe\xE2\x80\xA6\" lists what is)";
+        return p;
+    }
     // An RP2040 or RP2350: with no picotool, the .uf2 copied to its boot
     // ROM's volume, when it is in BOOTSEL; the board's "flash": "uf2", so
     // always, and so any board's whose UF2 bootloader shows a volume. Its

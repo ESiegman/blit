@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -1100,6 +1101,48 @@ def test_microcontroller_projects(t):
     form = "newproject;project:where=%s;project:kind=Zephyr;projectwait;" % p + "key:Down;" * 4
     got = t.once("workdir:%s;frame;%stext:nrf5340;frame;key:Return;frame;projectdump" % (none, form))
     t.check("a board found by its chip", " board=Nordic nRF5340 DK " in got[-1], True)
+
+
+def samd_elf():
+    """An Arduino SAMD sketch's ELF, small: its first segment is at 0x0 and
+    holds the file's own header; its code, a section, is at 0x2000."""
+    e = bytearray(0x2008 + 2 * 40)
+    e[0:52] = b"\x7fELF\x01\x01\x01" + b"\x00" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x2001, 52, 0x2008, 0x05000200, 52, 32, 1, 40, 2, 0)
+    e[52:84] = struct.pack("<IIIIIIII", 1, 0, 0, 0, 0x2008, 0x2008, 5, 0x10000)
+    e[0x2000:0x2008] = b"thecode!"
+    e[0x2030:0x2058] = struct.pack("<IIIIIIIIII", 0, 1, 6, 0x2000, 0x2000, 8, 0, 0, 4, 0)
+    return bytes(e)
+
+
+def test_flashed_past_the_boot_loader(t):
+    # bossac writes from the flash's start unless it is told where: a SAMD
+    # sketch goes where its code is, not where its ELF's first segment
+    # says, which is the boot loader's place. And avrdude is not started on
+    # a port that is not there: for a Mega's boot loader it would not stop.
+    P = t.path("samd")
+    port = t.path("port")
+    t.write("port", "")
+    for tool in ("bossac", "avrdude"):
+        t.write("bin/" + tool, '#!/bin/sh\necho "%s $*" >> "%s"\n' % (tool, t.path("ran")), 0o755)
+    t.env["HOME"] = t.path("home")  # (a Mac's login shell puts the system's folders first)
+    t.env["SHELL"] = "/bin/sh"
+    t.write("home/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+
+    def flash(board):
+        t.write("ran", "")
+        t.write("samd/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": %s } ] }\n' % board)
+        said = t.once("workdir:%s;frame;buildsettle;command:Flash the board;flashwait;buildwait;frame;toastdump" % P, env=env, cwd=P)
+        return read(t.path("ran")).replace(port, "PORT"), " ".join(said)
+
+    os.makedirs(P + "/.blit")
+    with open(P + "/fw.elf", "wb") as f:
+        f.write(samd_elf())
+    ran, said = flash('{ "chip": "ATSAMD21G18A", "flash": "bossac", "serial": { "port": "%s" } }' % port)
+    t.check("a SAMD21's sketch: at its code's address", ran, "bossac -a -p PORT -e -w -v -R -o 0x2000 fw.bin\n")
+    t.check("the .bin made begins with the code", open(P + "/fw.bin", "rb").read(), b"thecode!")
+    ran, said = flash('{ "chip": "ATmega2560", "flash": { "tool": "avrdude", "interface": "wiring" }, "serial": { "port": "/dev/blit-no-such-port" } }')
+    t.check("a port that is not there: avrdude not started, and said", (ran, "No /dev/blit-no-such-port: the board is not plugged in there" in said), ("", True))
 
 
 def test_new_board_projects(t):

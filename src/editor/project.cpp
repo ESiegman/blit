@@ -2128,7 +2128,7 @@ void loop() {
     Serial.println(count++);
 }
 )~",
-                  {{"NAME", name}, {"BOARD", b.name}, {"INCLUDE", sketch ? "" : "#include <Arduino.h>\n\n"}, {"LED", b.led.empty() ? "LED_BUILTIN" : b.led}, {"BAUD", msp430_chip(b.chip) ? "9600" : "115200"}});
+                  {{"NAME", name}, {"BOARD", b.name}, {"INCLUDE", (sketch ? "" : "#include <Arduino.h>\n") + (b.include.empty() ? std::string() : "#include <" + b.include + ">  // Serial\n") + (sketch && b.include.empty() ? "" : "\n")}, {"LED", b.led.empty() ? "LED_BUILTIN" : b.led}, {"BAUD", msp430_chip(b.chip) ? "9600" : "115200"}});
 }
 
 // The run configuration that flashes and debugs what the SDK builds, by the

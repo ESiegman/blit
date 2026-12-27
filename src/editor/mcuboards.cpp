@@ -70,6 +70,7 @@ std::vector<McuBoard> mcu_boards_read(std::string_view text, std::string* why) {
         else if (key == "arduino") b.arduino = rest;
         else if (key == "zephyr") b.zephyr = rest;
         else if (key == "led") b.led = rest;
+        else if (key == "include") b.include = rest;
         else if (key == "pio") {
             if (w.size() != 2) no("pio is the platform and the board");
             else b.platform = w[0], b.pio = w[1];

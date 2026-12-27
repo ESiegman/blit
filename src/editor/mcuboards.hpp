@@ -18,6 +18,7 @@ struct McuBoard {
     std::string arduino;  // its FQBN, options too: "arduino:avr:uno"
     std::string platform, pio;  // PlatformIO's platform (platformio.ini's words for it) and board
     std::string zephyr;   // its board target: "nrf52840dk/nrf52840"
+    std::string include;  // the header its Arduino core has Serial in, where Arduino.h does not bring it (Adafruit_TinyUSB.h)
     std::string led;      // the pin of its LED where the Arduino core names none (LED_BUILTIN)
     std::string load;     // run.json's "flash" object, for the board on its own USB
     std::vector<std::string> usb;      // its own USB's ids as its programs run ("2341:0043")

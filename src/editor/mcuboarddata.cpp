@@ -5,6 +5,7 @@
 //   arduino FQBN        the board to arduino-cli
 //   pio PLATFORM BOARD  to PlatformIO, where it has the Arduino framework
 //   zephyr TARGET       to west build -b
+//   include HEADER      where the Arduino core has Serial in a header of its own
 //   led PIN             where the Arduino core has no LED_BUILTIN
 //   load JSON           run.json's "flash" object, over the board's own USB
 //   usb IDS...          its own USB as its programs run
@@ -224,6 +225,7 @@ boot 239a:001e
 board Adafruit Feather nRF52840 Express
 chip nRF52840_xxAA
 arduino adafruit:nrf52:feather52840
+include Adafruit_TinyUSB.h
 pio nordicnrf52 adafruit_feather_nrf52840
 zephyr adafruit_feather_nrf52840/nrf52840
 usb 239a:8029 239a:802a
@@ -232,6 +234,7 @@ boot 239a:0029 239a:002a
 board Adafruit ItsyBitsy nRF52840
 chip nRF52840_xxAA
 arduino adafruit:nrf52:itsybitsy52840
+include Adafruit_TinyUSB.h
 pio nordicnrf52 adafruit_itsybitsy_nrf52840
 zephyr adafruit_itsybitsy/nrf52840
 usb 239a:8051 239a:8052
@@ -249,6 +252,7 @@ boot 2886:002f
 board Seeed XIAO nRF52840
 chip nRF52840_xxAA
 arduino Seeeduino:nrf52:xiaonRF52840
+include Adafruit_TinyUSB.h
 zephyr xiao_ble
 usb 2886:8044
 boot 2886:0044
@@ -256,6 +260,7 @@ boot 2886:0044
 board Seeed XIAO nRF52840 Sense
 chip nRF52840_xxAA
 arduino Seeeduino:nrf52:xiaonRF52840Sense
+include Adafruit_TinyUSB.h
 zephyr xiao_ble/nrf52840/sense
 usb 2886:8045
 boot 2886:0045
