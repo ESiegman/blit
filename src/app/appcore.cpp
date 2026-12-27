@@ -2611,7 +2611,7 @@ struct App::Features {
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};
-    FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
+    FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     RecoveryFeature recovery{core, core, core, core, core, core, core, core, core};

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <string>
 
+#include "espsvd.hpp"
 #include "esptools.hpp"
 #include "shell.hpp"
 

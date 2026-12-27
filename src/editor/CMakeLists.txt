@@ -22,6 +22,7 @@ target_sources(blit PRIVATE
   bazeltests.cpp
   bibtex.cpp
   boardcmd.cpp
+  espsvd.cpp
   esptools.cpp
   boardshapes.cpp
   boardsketch.cpp
@@ -274,6 +275,7 @@ target_sources(blit PRIVATE
   saif.cpp
   fpgaresults.cpp
   fpgatrenddraw.cpp
+  fsfiles.cpp
   fsimage.cpp
   fsm.cpp
   fwlibs.cpp

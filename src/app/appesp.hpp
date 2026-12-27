@@ -48,7 +48,7 @@ private:
     void part_read(const std::string& what, const EspPart& p, const std::string& kept, DeviceClaim claim, const std::function<std::string(const std::string& file)>& command,
                    std::function<void(const std::string& file)> then);
     void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
-    void fs_unpack(const std::string& image, FsKind kind, u32 size);
+    void fs_unpack(const std::string& image, FsKind kind);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

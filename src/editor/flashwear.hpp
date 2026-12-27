@@ -46,6 +46,9 @@ struct WearFormat {
 };
 const std::vector<WearFormat>& wear_formats();
 extern const WearFormat kWearLittlefs, kWearEsp;
+// What is over ESP-IDF's wear levelling: the filesystem's sectors in their
+// own order, wherever the layer has them now.
+bool wear_esp_plain(std::string_view bytes, std::string* out, std::string* why);
 
 bool flash_wear_read(std::string_view bytes, FlashWear* out, std::string* why);
 

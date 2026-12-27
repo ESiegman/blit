@@ -551,6 +551,23 @@ def test_a_pattern_watched_for(t):
         dev.stop()
 
 
+def test_a_heap_trace(t):
+    # ESP-IDF's heap_trace_dump(), as an ESP32-S3 printed it, in the serial
+    # monitor: read from there, lines of the program's own after it.
+    dev = setup(t)
+    o = opened(dev)
+    t.write("trace.txt", "====== Heap Trace: 2 records (40 capacity) ======\r\n"
+            "   100 bytes (@ 0x3fcee0f4, Internal) allocated CPU 0 ccount 0x3a5bb0c0 caller 0x4200a1c2\r\n"
+            "   132 bytes (@ 0x3fcee15c, Internal) allocated CPU 0 ccount 0x3a5bb9d8 caller 0x4200a1c2\r\n"
+            "====== Heap Trace Summary ======\r\nMode: Heap Trace Leaks\r\n232 bytes 'leaked' in trace (2 allocations)\r\n"
+            "records: 2 (40 capacity, 3 high water mark)\r\ntotal allocations: 3\r\ntotal frees: 1\r\n================================\r\n")
+    try:
+        got = " / ".join(run(t, dev, o + ";fake:file %s;fake:ticks 2;termwait:tick 2;command:Show the heap trace (ESP-IDF);frame;docdump:20" % t.path("trace.txt"), lines=30).split(" ~ "))
+        t.check("the last dump heard", "2 records of 40 (Heap Trace Leaks). 232 bytes in 2 allocations not freed." in got, True)
+    finally:
+        dev.stop()
+
+
 def crc8(data):
     c = 0
     for b in data:

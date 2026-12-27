@@ -79,8 +79,8 @@ bool esp_app(const std::string& elf, FlashImage* img, std::string* app, u64* at)
 }  // namespace
 
 FwImageFeature::FwImageFeature(BinaryFeature& binary, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
-                               DeviceAccess& devices)
-    : binary_(binary), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), devices_(devices) {}
+                               DeviceAccess& devices, TermAccess& terms)
+    : binary_(binary), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), devices_(devices), terms_(terms) {}
 FwImageFeature::~FwImageFeature() = default;
 
 // The board's firmware.

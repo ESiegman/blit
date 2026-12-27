@@ -22,13 +22,17 @@
 #include "build.hpp"
 #include "espparts.hpp"
 #include "esptools.hpp"
+#include "fsfiles.hpp"
 #include "fsimage.hpp"
 #include "fsio.hpp"
+#include "mdtext.hpp"
 #include "uri.hpp"
 
 namespace blit {
 
 namespace {
+
+constexpr u64 kImageMost = u64{256} << 20;  // (an image read into memory: larger than any board's flash)
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
@@ -36,12 +40,6 @@ std::string host_of(const std::string& path) {
     std::string host, there;
     split_remote(path, &host, &there);
     return host;
-}
-
-u64 fs_size(const std::string& path) {
-    std::error_code ec;
-    const auto n = std::filesystem::file_size(path, ec);
-    return ec ? 0 : static_cast<u64>(n);
 }
 
 }  // namespace
@@ -118,12 +116,17 @@ void EspFeature::fs_build() {
     auto go = [this, root, esp](FsKind kind, u32 size, u32 offset, const std::string& name, const std::string& dir) {
         FsBuild b;
         b.kind = kind, b.dir = path_there(dir), b.size = size;
-        // (ESP-IDF's scripts, from the ESP-IDF that builds the project: blit
-        // is seldom started from a shell that has its IDF_PATH.)
-        if (esp && workspace_.build_root() == root)
-            for (const BuildTask& t : build_.build_tasks())
-                if (t.system == "ESP-IDF" && b.idf_setup.empty()) b.idf_setup = t.setup;
-        if (const char* idf = std::getenv("IDF_PATH"); b.idf_setup.empty() && idf && *idf && esp && !is_remote(root)) b.idf_path = idf;  // (this machine's)
+        if (esp) {
+            // (ESP-IDF's scripts, from the ESP-IDF that builds the project:
+            // blit is seldom started from a shell that has its IDF_PATH.)
+            if (workspace_.build_root() == root)
+                for (const BuildTask& t : build_.build_tasks())
+                    if (t.system == "ESP-IDF" && b.idf_setup.empty()) b.idf_setup = t.setup;
+            if (const char* idf = std::getenv("IDF_PATH"); b.idf_setup.empty() && idf && *idf && !is_remote(root)) b.idf_path = idf;  // (this machine's)
+            std::string sdk;
+            fs_read(root + "/sdkconfig", &sdk, 1 << 20);
+            fs_fat_config(sdk, &b);
+        }
         const std::string outdir = root + "/build";
         std::string why;
         (void)fs_mkdirs(outdir, &why);  // (what is made in it says if this failed)
@@ -186,12 +189,11 @@ void EspFeature::fs_pick() {
             path = here;
         }
         if (!fs_read(path, &head, 64 * 1024)) return status_.notify("Cannot read " + path, 1);
-        const u64 size = fs_size(path);
         const FsKind k = fs_image_kind(head);
-        if (k != FsKind::kUnknown) return fs_unpack(path, k, static_cast<u32>(size));
+        if (k != FsKind::kUnknown) return fs_unpack(path, k);
         // (no magic: SPIFFS, or one blit cannot tell; asked)
-        status_.choose("What is " + leaf(path) + "?", {"SPIFFS", "LittleFS", "FAT"}, [this, path, size](int i) {
-            if (i >= 0) fs_unpack(path, i == 0 ? FsKind::kSpiffs : i == 1 ? FsKind::kLittlefs : FsKind::kFat, static_cast<u32>(size));
+        status_.choose("What is " + leaf(path) + "?", {"SPIFFS", "LittleFS", "FAT"}, [this, path](int i) {
+            if (i >= 0) fs_unpack(path, i == 0 ? FsKind::kSpiffs : i == 1 ? FsKind::kLittlefs : FsKind::kFat);
         });
     });
 }
@@ -220,39 +222,49 @@ void EspFeature::fs_save_then(std::function<void(const std::string&, const EspPa
 
 void EspFeature::fs_read_board() {
     if (!here()) return status_.notify("Reading the filesystem off a board is for ESP-IDF projects (an RP2040's: picotool save -r, then Show a filesystem image\xE2\x80\xA6)", 1);
-    fs_save_then([this](const std::string& out, const EspPart& p, FsKind kind) {
+    fs_save_then([this](const std::string& out, const EspPart&, FsKind kind) {
         std::string head;
         fs_read(out, &head, 64 * 1024);
         const FsKind seen = fs_image_kind(head);
-        fs_unpack(out, seen != FsKind::kUnknown ? seen : kind, p.size);
+        fs_unpack(out, seen != FsKind::kUnknown ? seen : kind);
     });
 }
 
-// An image unpacked into a folder in the cache, then its files listed on a page.
-void EspFeature::fs_unpack(const std::string& image, FsKind kind, u32 size) {
+// An image's files written into a folder in the cache, then listed on a page.
+void EspFeature::fs_unpack(const std::string& image, FsKind kind) {
     const std::string dir = cache_dir() + "/fsimage/" + leaf(image) + ".files";
-    const std::string root = workspace_.work_root();
-    tasks_.run_command(root.empty() || is_remote(root) ? cache_dir() : root, esp_tools_sh() + fs_unpack_command(kind, image, size, dir), std::string("Unpack the ") + fs_kind_name(kind) + " image", [this, image, kind, dir](int status) {
-        if (status == 127) return status_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs" : "mtools (mcopy)") + " is not installed", 1);
-        if (status != 0) return status_.notify("The image could not be unpacked (not " + std::string(fs_kind_name(kind)) + ", or a different block size): the output is in its tab", 1);
-        std::string md = "# " + leaf(image) + "\n\nA " + std::string(fs_kind_name(kind)) + " image, unpacked into `" + dir + "`.\n\n| File | Size |\n|---|---|\n";
-        u64 total = 0;
-        size_t n = 0;
-        std::function<void(const std::string&, const std::string&)> walk = [&](const std::string& at, const std::string& rel) {
-            for (const FsEntry& e : fs_list(at)) {
-                const std::string path = at + "/" + e.name, r = rel.empty() ? e.name : rel + "/" + e.name;
-                if (fs_kind(path) == 2) {
-                    walk(path, r);
-                } else {
-                    const u64 s = fs_size(path);
-                    total += s, ++n;
-                    md += "| [" + r + "](" + file_uri(path) + ") | " + size_text(s) + " |\n";
+    tasks_.job([this, image, kind, dir](std::stop_token stop) -> std::function<void()> {
+        const std::string name = fs_kind_name(kind);
+        std::string bytes, why;
+        Archive a;
+        const bool ok = fs_read_whole(image, &bytes, &why, kImageMost, stop) && fs_image_files(std::make_shared<const std::string>(std::move(bytes)), kind, &a, &why);
+        std::string md = "# " + leaf(image) + "\n\nA " + name + " image, unpacked into `" + dir + "`.\n\n| File | Size |\n|---|---|\n";
+        if (ok) {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);  // (what an image of that name held before)
+            u64 total = 0;
+            size_t n = 0;
+            for (const auto& [e, to] : archive_part(a, "")) {
+                if (stop.stop_requested()) return [] {};
+                const std::string path = dir + "/" + to;
+                std::string file, no;
+                if (e->dir) {
+                    (void)fs_mkdirs(path, &no);  // (a file in it says if this failed)
+                    continue;
                 }
+                if (!archive_take(a, *e, &file, &no) || !fs_mkdirs(parent_of(path), &no) || !fs_write(path, file, &no)) {
+                    md += "| " + md_cell(md_escape(to)) + " | not read: " + md_cell(md_escape(no)) + " |\n";
+                    continue;
+                }
+                total += file.size(), ++n;
+                md += "| " + md_cell(md_link(to, file_uri(path))) + " | " + size_text(file.size()) + " |\n";
             }
+            md += "\n" + std::to_string(n) + (n == 1 ? " file, " : " files, ") + size_text(total) + ".\n";
+        }
+        return [this, ok, why, name, image, md = std::move(md)] {
+            if (!ok) return status_.notify(leaf(image) + " could not be read as " + name + ": " + why, 1);
+            panels_.open_page("Files: " + leaf(image), md);
         };
-        walk(dir, "");
-        md += "\n" + std::to_string(n) + (n == 1 ? " file, " : " files, ") + size_text(total) + ".\n";
-        panels_.open_page("Files: " + leaf(image), md);
     });
 }
 

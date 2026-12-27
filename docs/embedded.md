@@ -2215,8 +2215,9 @@ picked) for the board's flash:
   (its component in `idf_component.yml`, `managed_components` or
   `components`). The image is built with `mklittlefs`, ESP-IDF's
   `spiffsgen.py` (else `mkspiffs`), or ESP-IDF's `wl_fatfsgen.py` (FAT in
-  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it): those of
-  the ESP-IDF that builds the project.
+  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it, with the
+  long names and the sector size sdkconfig sets): those of the ESP-IDF that
+  builds the project.
 - For an RP2040 or RP2350 (or any other board) type its kind, size and
   flash address (`littlefs 1M 0x10100000`, for arduino-pico's or
   littlefs-lib's region). FAT without ESP-IDF is made with mtools.
@@ -2229,12 +2230,14 @@ flashed. In a folder on another machine, it is built and flashed there.
 
 **Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
 FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
-with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
-files with their sizes; each opens with a click. **Read the filesystem from
-the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
-with esptool first. An image on another machine is fetched, and unpacked
-here. A FAT partition the board has written to may be
-shifted by wear levelling, and then can't be read as it is.
+into a folder of blit's, and lists its files with their sizes; each opens
+with a click. blit reads all three itself: none of the tools that make them
+is needed. **Read the filesystem from the board (ESP-IDF)** (`\ h H r`)
+reads the partition off the board with esptool first. An image on another
+machine is fetched, and unpacked here. ESP-IDF's wear levelling moves the
+sectors of a FAT partition the board writes to; that is undone first. (An
+image of one that is not whole, its last sectors missing, can't be put in
+order.) A file that is damaged is listed with why, and the others are read.
 
 ## Flash wear
 

@@ -3,7 +3,7 @@
 // debugged or not: the one its run configuration names (board.svd), else
 // that of the chip's CMSIS pack, fetched before into the cache ("Find the
 // pack for this chip…"), or for an ESP32 the one Arduino's core installs
-// (esptools.hpp). The debugger's Peripherals tab, the bit fields,
+// (espsvd.hpp). The debugger's Peripherals tab, the bit fields,
 // the Inspector and the simulator's comparison all ask here.
 #include <stop_token>
 #include <string>

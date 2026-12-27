@@ -1,7 +1,7 @@
 // Which SVD describes a board's chip. See boardsvd.hpp.
 #include "boardsvd.hpp"
 
-#include "esptools.hpp"
+#include "espsvd.hpp"
 #include "fsio.hpp"
 #include "packs.hpp"
 #include "remote.hpp"

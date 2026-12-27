@@ -4,9 +4,8 @@
 // and FAT, as ESP-IDF's partitions and an RP2040's or RP2350's flash hold
 // them. What an image is, told from its bytes; and the command lines that
 // build one from a folder (mklittlefs, ESP-IDF's spiffsgen.py and
-// fatfsgen.py), unpack one into a folder (mklittlefs, mkspiffs, mtools),
-// and write one to the board (esptool, picotool). Nothing here runs
-// anything.
+// fatfsgen.py) and write one to the board (esptool, picotool). Nothing here
+// runs anything. (Its files: fsfiles.hpp.)
 
 #include <string>
 #include <string_view>
@@ -33,11 +32,14 @@ struct FsBuild {
     std::string idf_path;  // ($IDF_PATH: ESP-IDF's spiffsgen.py and fatfsgen.py)
     std::string idf_setup;  // else a shell command that sets it, and ESP-IDF's Python (its build tasks' own: BuildTask::setup)
     bool wear_levelling = true;  // (FAT for ESP-IDF's esp_vfs_fat_spiflash: in its wear-levelling layer)
+    bool long_names = false;     // (FAT: names longer than 8.3)
+    u32 sector = 4096;           // (FAT's)
 };
+// How an ESP-IDF project's sdkconfig has its FAT made, as ESP-IDF's own
+// fatfs_create_spiflash_image reads it: long names, and the sector's size.
+void fs_fat_config(std::string_view sdkconfig, FsBuild* b);
 // A shell command line (its words quoted) that builds the image.
 std::string fs_build_command(const FsBuild& b);
-// One that unpacks an image into a folder (made first).
-std::string fs_unpack_command(FsKind kind, const std::string& image, u32 size, const std::string& dir);
 // One that writes it to the board: esptool's write_flash at the offset
 // (chip and port when known), or picotool's load at the flash address.
 std::string fs_flash_command(bool esp, const std::string& chip, const std::string& port, u32 offset, const std::string& image);

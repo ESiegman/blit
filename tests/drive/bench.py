@@ -5,11 +5,13 @@ bus through a DBC (src/app/appcan.cpp), stand-ins for candump and cansend.
 """
 
 import json
+import lzma
 import os
 import re
 import struct
 import sys
 import time
+import urllib.parse
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -620,8 +622,8 @@ def test_ble_device_that_does_not_let_go(t):
 def test_filesystem_image(t):
     # An ESP-IDF project with a storage partition and esp_littlefs: its
     # image built from data/ (a stand-in for mklittlefs, its command line
-    # kept), flashed (a stand-in for esptool), and an image shown (the
-    # stand-in unpacking two files).
+    # kept, which gives an image mklittlefs made), flashed (a stand-in for
+    # esptool), and the image shown.
     setup(t)
     p = t.path("proj")
     t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
@@ -631,8 +633,10 @@ def test_filesystem_image(t):
     t.write("proj/main/main.c", "void app_main(void) {}\n")
     t.write("proj/data/index.html", "<h1>hi</h1>\n")
     log = t.path("log")
-    t.write("bin/mklittlefs", '#!/bin/sh\necho "mklittlefs $*" >>"%s"\nif [ "$1" = -u ]; then mkdir -p "$2/www"; echo hello >"$2/config.json"; echo "<h1>hi</h1>" >"$2/www/index.html"; exit 0; fi\n'
-            'for last; do :; done\nprintf "\\377\\377\\377\\377\\377\\377\\377\\377littlefs" >"$last"\n' % log, 0o755)
+    t.write("bin/mklittlefs", '#!/bin/sh\necho "mklittlefs $*" >>"%s"\n'
+            'for last; do :; done\ncp "%s" "$last"\n' % (log, t.path("made.littlefs")), 0o755)
+    with lzma.open(os.path.join(t.here, "nest", "root.littlefs.xz")) as f, open(t.path("made.littlefs"), "wb") as to:
+        to.write(f.read())
     t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
     out = t.once("workdir:%s;command:Build the filesystem image…;key:Return;buildwait;settle;command:Flash the filesystem image;buildwait;settle;"
                  "command:Show a filesystem image…;text:build/storage.bin;key:Return;buildwait;settle;frame;docdump:20" % p, p + "/main/main.c")
@@ -641,9 +645,21 @@ def test_filesystem_image(t):
         lines = [re.sub(r"\S*/proj/", "PROJ/", re.sub(r"\S*/fsimage/", "CACHE/", l)) for l in f.read().strip().split("\n")]
     t.check("built for the storage partition, as LittleFS (esp_littlefs is in the project)", lines[0], "mklittlefs -c PROJ/data -s 1048576 -b 4096 -p 256 PROJ/build/storage.bin")
     t.check("flashed at its offset", lines[1], "esptool --chip esp32s3 write_flash 0x110000 PROJ/build/storage.bin")
-    t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
-    t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 B \|", got) is not None
-            and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 B \|", got) is not None and "2 files, 18 B." in got, True)
+    t.check("its files listed, told LittleFS by its superblock, nothing more run", ("A LittleFS image, unpacked into" in got, len(lines)), (True, 2))
+
+
+def test_fat_image_of_the_board(t):
+    # The FAT partition of an ESP32-S3 (tests/fsfiles), its sectors moved by
+    # ESP-IDF's wear levelling: unpacked by blit itself, and what the page
+    # links to is the file.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    with lzma.open(os.path.join(t.here, "fsfiles", "esp32s3-fat.bin.xz")) as f, open(p + "/fat.bin", "wb") as to:
+        to.write(f.read())
+    got = " / ".join(t.once("workdir:%s;command:Show a filesystem image…;text:fat.bin;key:Return;key:Down;key:Down;key:Return;settle;frame;docdump:20" % p, p + "/main/main.c"))
+    m = re.search(r"\[Readings of today\.txt\]\(file://([^)]+)\) \| 430 B \|", got)
+    t.check("a file of a long name", m is not None and open(urllib.parse.unquote(m.group(1))).read().endswith("reading 39\n"), True)
 
 
 def test_filesystem_image_not_built(t):
