@@ -49,10 +49,22 @@ int main() {
     check("in a debug session it is gdb's to run", board_streams(b, "openocd", without, [] { return u16{4000}; }, "/tmp/x", false).openocd_words, "");
     // (An STM32H743 whose PLL gave its trace output no clock.)
     std::string log = "Info : Listening on port 46999 for tpiu_swo_trace connections\nError: Error!\nblit-swo: not enabled\r\nInfo : next\n";
-    check("SWO not enabled: told", swo_refused(&log) ? "yes" : "no", "yes");
+    check("SWO not enabled: told", swo_refused(&log), "OpenOCD could not set up the chip's SWO output, so the SWO tab stays empty");
     check("and blit's own line taken out", log, "Info : Listening on port 46999 for tpiu_swo_trace connections\nError: Error!\nInfo : next\n");
     std::string echoed = "monitor if {[catch {x enable}]} {echo \"blit-swo: not enabled\"}\n";
-    check("the command itself, repeated, is not it", swo_refused(&echoed) ? "yes" : "no", "no");
+    check("the command itself, repeated, is not it", swo_refused(&echoed), "");
+    std::string dark = "blit-swo: no trace clock\n";
+    check("an STM32H743 whose PLL1 has its R output off: told what to turn on", swo_refused(&dark),
+          "SWO has no clock, so its tab stays empty: the core runs from PLL1, whose R output is off. Turn it on in the program (DIVR1EN in RCC_PLLCFGR)");
+    b.chip = "STM32H743ZITx";
+    b.swo_cpu_hz = 200000000;
+#define ITM "enable; itm ports on; mmw 0xE000EDFC 0x01000000 0; mww 0xE0000FB0 0xC5ACCE55; mww 0xE0000E80 0x0001000F; mww 0xE0001000 0x0001161F"
+    const std::string h7 = swo_commands(b, 4000)[1];
+    b.chip = "STM32F411CE";
+    check("an STM32H7: its clock looked at before its SWO block is", h7,
+          "if {[catch {if {([read_memory 0x58024410 32 1] >> 3 & 7) == 3 && !([read_memory 0x5802442C 32 1] >> 18 & 1)} {echo \"blit-swo: no trace clock\"} "
+          "else {[lindex [tpiu names] 0] " ITM "}}]} {echo \"blit-swo: not enabled\"}");
+    check("another chip's: only enabled", swo_commands(b, 4000)[1], "if {[catch {[lindex [tpiu names] 0] " ITM "}]} {echo \"blit-swo: not enabled\"}");
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("rtt plan: ok\n");
     return 0;

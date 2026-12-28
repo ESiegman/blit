@@ -126,11 +126,10 @@ bool board_live(BoardStreams* s, const std::string& preset, const std::function<
 // ports on, the DWT's exception trace and PC sampling as the board asks.
 std::vector<std::string> swo_commands(const Board& b, u16 port);
 
-// Whether what OpenOCD said has the line those commands print when the
-// chip's SWO output could not be enabled (taken out of `said`), and what
-// blit says then.
-bool swo_refused(std::string* said);
-std::string swo_refused_why();
+// What blit says when what OpenOCD said has a line those commands print,
+// the chip's SWO output not enabled (the line taken out of `said`); "" when
+// it has none.
+std::string swo_refused(std::string* said);
 
 // What J-Link's RTT telnet port is sent first for channel n ("" for 0).
 std::string jlink_channel(int n);

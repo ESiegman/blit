@@ -1001,12 +1001,12 @@ void RttFeature::sync() {
     }
     for (auto it = u.servers.begin(); it != u.servers.end();) {
         RttServer& s = **it;
-        bool refused = false;
+        std::string refused;
         {
             std::lock_guard lock(s.mu);
             refused = swo_refused(&s.err);
         }
-        if (refused) status_.notify(swo_refused_why(), 1);
+        if (!refused.empty()) status_.notify(refused, 1);
         if (!s.ended) {
             ++it;
             continue;

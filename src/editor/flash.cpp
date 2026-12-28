@@ -458,13 +458,13 @@ std::string mspdebug_driver(const Board& b, bool debugging) {
     return b.probe_usb == "2047:0013" && !debugging ? "ezfet" : "tilib";
 }
 
-namespace {
-// An STM32H7 (not an H7R or H7S, which are another design with another
-// script) on an ST-LINK whose interface script is blit's to choose.
 bool h7_chip(const Board& b) {
     const std::string chip = chip_key(b.chip);
     return chip.starts_with("stm32h7") && !chip.starts_with("stm32h7r") && !chip.starts_with("stm32h7s");
 }
+
+namespace {
+// One on an ST-LINK whose interface script is blit's to choose.
 bool h7_direct(const Board& b) { return b.flash_interface.empty() && b.probe_kind == "stlink" && h7_chip(b); }
 }  // namespace
 
