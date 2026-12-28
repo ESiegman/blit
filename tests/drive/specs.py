@@ -196,7 +196,7 @@ def test_tlc_configurations(t):
     t.check("again, the same configuration", len([l for l in open(t.path("asked")) if l.startswith("tlc") and "Live.cfg" in l]), 2)
     t.write("p/Bank.cfg", "\\* slow\nSPECIFICATION Spec\n")
     b = project_as_it_is(t, "Bank.tla")
-    out = b("command:Check the specification;settle;command:Show what the specification's check found;embwait:spec=1,234 states so far;"
+    out = b("command:Check the specification;messagewait:Checking Bank.tla;command:Show what the specification's check found;embwait:spec=1,234 states so far;"
             "command:Stop the specification's check;settle;frame;wait:400;settle;toastdump")
     t.check("stopped", any("The check was stopped" in l for l in out), True)
     os.remove(t.path("p/Bank.cfg"))

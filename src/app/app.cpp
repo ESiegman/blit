@@ -4555,8 +4555,12 @@ u64 App::drive_slowdown() {
 // the tests' is one: what is waited for is synced by its own wake as the
 // loop takes it, with everything else. (The limit, as settle's: longer in a
 // slow build, drive_slowdown.)
-bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) {
-    const u64 until = now_ns() + limit_ms * drive_slowdown() * 1'000'000ull;
+bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) { return turns_until(done, limit_ms * drive_slowdown()); }
+
+// The same with the limit as it is said, in any build: for time itself
+// (the tests' wait:MS), which is as long however slow the build is.
+bool App::turns_until(const std::function<bool()>& done, u64 limit_ms) {
+    const u64 until = now_ns() + limit_ms * 1'000'000ull;
     // (What has come already taken in first: a worker's news waiting in
     // the queue is not yet what it says, and nothing would look busy.)
     loop_once(0);

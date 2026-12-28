@@ -671,6 +671,7 @@ private:
     void loop();
     bool loop_once(int block_ms);  // one turn of the main loop: whether anything happened (app.cpp)
     bool settle_until(const std::function<bool()>& done, u64 limit_ms);  // turns of it until done (false: at the limit)
+    bool turns_until(const std::function<bool()>& done, u64 limit_ms);  // the same, that limit never longer in a slow build
     static u64 drive_slowdown();  // how many times longer those limits are (1; more in a sanitizer's build)
     bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each

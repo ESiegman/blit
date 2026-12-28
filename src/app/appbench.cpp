@@ -1230,7 +1230,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 want_grammars();
             }
             if (verb == "wait")  // (wait:MS: time itself, the main loop run through it)
-                settle_until([] { return false; }, static_cast<u64>(std::atof(arg.c_str())));
+                turns_until([] { return false; }, static_cast<u64>(std::atof(arg.c_str())));
             else
                 settle_until(
                     [&] {
