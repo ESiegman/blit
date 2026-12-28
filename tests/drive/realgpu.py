@@ -10,10 +10,11 @@ unless REAL_ARCH names the GPU's architecture. One at a time, on Linux:
     REAL_TRITON=FOLDER     a venv with PyTorch for ROCm and Triton
     REAL_RDC=FILE          a frame of tests/graphics/frame.c on the GPU
                            (tests/gpu/real/capture.sh takes one)
-    REAL_FAULT=1           a kernel that writes through a null pointer too: a
-                           GPU that draws the desktop may be reset by one
+    REAL_FAULT=1           a kernel that writes through a null pointer, one that
+                           never ends, and all the GPU's memory taken, too: one
+                           that draws the desktop may be reset, or slow
 
-The kernels are short, and none hangs. The programs are in tests/gpu/real.
+The other kernels are short. The programs are in tests/gpu/real.
 """
 
 import difflib
@@ -29,6 +30,12 @@ ARCH = os.environ.get("REAL_ARCH", "")
 DEBUGGED = {"Show the GPU's waves": r"256 GPU waves in 1 dispatch|128 GPU waves in 1 dispatch", "Show the GPU's vector registers": r"v\d+ +\w{8} ", "Show the GPU's dispatches": r"tiles\(float const\*, float\*, int\)"}
 # (A Radeon: no PC sampling, and rocprof-compute knows none.)
 RADEON = ARCH.startswith(("gfx10", "gfx11", "gfx12"))
+
+
+def needs_leave(t):
+    needs_gpu(t)
+    if os.environ.get("REAL_FAULT") != "1":
+        t.skip("no REAL_FAULT=1: a GPU that draws the desktop may be reset, or slow")
 
 
 def needs_gpu(t):
@@ -252,12 +259,41 @@ def test_dump(t):
 
 def test_fault(t):
     # A kernel that writes through a null pointer, run with rocr-debug-agent: the run fails, its dump opens at the line.
-    if os.environ.get("REAL_FAULT") != "1":
-        t.skip("no REAL_FAULT=1: a GPU that draws the desktop may be reset by a fault")
+    needs_leave(t)
     p = project(t, "fault")
     os.remove(p + "/Makefile")
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } }, "configurations": [ { "name": "fault", "program": "fault" } ] }\n')
     line = next(i + 1 for i, l in enumerate(open(p + "/fault.hip")) if "// (faults)" in l)
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     show(t, "fault", once(t, choose + ";buildrun:fault;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:12;problemsdump", env={"HSA_TOOLS_LIB": None}),
-         r"GPU dump: fault\.txt", r"MEMORY_VIOLATION in fault\(", r"E %d " % line)
+         r"GPU dump: fault\.txt", r"MEMORY_VIOLATION in fault\(", r"E (%d|%d) " % (line, line + 1))  # (the GPU tells of it late: the wave may be past the store)
+
+
+def test_hang(t):
+    # A kernel that never ends (hours of turns): its waves dumped, then Stop, and the GPU is free again.
+    needs_leave(t)
+    p = project(t, "hold", "waves")
+    os.remove(p + "/Makefile")
+    t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } }, "configurations": [ { "name": "hang", "program": "hold", "args": ["1000000000"] } ] }\n')
+    choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
+    show(t, "hang", once(t, choose + ";buildrun:hang;wait:3000;command:Dump the GPU's waves;problemswait:hold;frame;docdump:8;command:Stop the build;buildwait;frame;builddump", env={"HSA_TOOLS_LIB": None}),
+         r"4 waves in hang\.txt \(rocr-debug-agent\)")
+    r = subprocess.run(["pgrep", "-x", "hold"], stdout=subprocess.PIPE, text=True)
+    t.check("the program is gone", r.stdout, "")
+    r = subprocess.run(["./waves", "65536", "1"], cwd=p, env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+    show(t, "a kernel after it", r.stdout.splitlines(), r": 0 wrong")
+
+
+def test_full(t):
+    # The GPU's memory taken until hipMalloc fails: the debugger stops at the call, and a trace shows how much it was.
+    needs_leave(t)
+    p = project(t, "full")
+    line = next(i + 1 for i, l in enumerate(open(p + "/full.hip")) if "(fails, once it is full)" in l)
+    b = t.blit(p + "/full.hip", cwd=p, size="1700x1000", timeout=120)
+    b("workdir:%s;debug:program=%s/full;frame" % (p, p))
+    show(t, "stopped", b("key:F5;debugwait:stopped;debugwait:answers;debugdump;statusdump"), r"hipMalloc failed: hipErrorOutOfMemory", r"full\.hip \| Ln %d," % line)
+    b("key:shift+F5;settle;frame")
+    r = subprocess.run([ROCM + "/bin/rocprofv3", "--runtime-trace", "--output-format", "rocpd", "-d", "run", "-o", "full", "--", "./full"], cwd=p, env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+    show(t, "run", [l for l in r.stdout.splitlines() if "full at" in l], r"hipErrorOutOfMemory, the kernels: hipSuccess")
+    path = next(os.path.join(d, f) for d, _, fs in os.walk(p + "/run") for f in fs if f.endswith(".db"))
+    show(t, "memory", once(t, "workdir:%s;frame;command:Open a trace\u2026;key:ctrl+U;text:%s;key:Return;tracewait;frame;command:Show the trace's GPU memory;settle;frame;diagramwait;key:t;frame;docdump:22" % (p, path)), r"GPU 0 +[\d.]+ GiB", r"Allocations that failed \(1\)")

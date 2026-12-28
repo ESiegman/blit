@@ -1082,9 +1082,12 @@ environment's own `ROCM_PATH`, if it sets one),
 `/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
 after any tools already named), which writes every wave of a GPU fault to
 `gpu-dumps/NAME.txt` in [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`.blit/gpu-dumps` of the
-project on another machine). When the run fails, that dump opens as a *GPU
+project on another machine). When the run fails, or
+goes on after a fault (with core dumps off, `ulimit -c 0`, ROCm 10 does not
+end it: the next HIP call has the error), that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
-reason and place, each group a problem at its line (F8). Of a dump of
+reason and place, each group a problem at its line (F8). (A GPU tells of a
+bad access late: the wave can be a line or two past it.) Of a dump of
 more than 64 MB the end is read, as the tab says. For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
 running program SIGQUIT, on which the agent writes every wave there, and

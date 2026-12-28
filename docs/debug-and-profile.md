@@ -500,7 +500,9 @@ dispatch, NVIDIA calls a warp of a block in a kernel launched.
 
 A breakpoint in a kernel stops a GPU wave there, with the kernel's frame
 and variables. A HIP or CUDA call that fails stops the program too
-(rocgdb's `catch hiperr`, cuda-gdb's `set cuda api_failures stop`); "Stop
+(rocgdb's `catch hiperr`, cuda-gdb's `set cuda api_failures stop`), at your
+line that made it, with its name and error (`hipMalloc failed:
+hipErrorOutOfMemory`; cuda-gdb prints CUDA's in the console); "Stop
 when a HIP or CUDA call fails (on or off)" (`\dgh`) turns that off, from the
 next session. A kernel that made a bad access stops with what it did and in
 which lane (`Warp Illegal Address in lane 5`). A GPU core dump opens as any

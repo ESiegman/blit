@@ -1400,7 +1400,7 @@ struct App::Lent final : AppCore {
     }
     void run_problems(u64 doc, std::vector<BuildProblem> found) override { app.build_found(doc, std::move(found)); }
     void hipify_output(u64 term) override { app.gpu_dumps().hipify_output(term); }
-    void gpu_dump_after(const std::string& dir, const std::string& dump) override { app.gpu_dumps().dump_after(dir, dump); }
+    void gpu_dump_after(const std::string& dir, const std::string& dump, bool failed) override { app.gpu_dumps().dump_after(dir, dump, failed ? GpuDumpFeature::DumpOf::kFailed : GpuDumpFeature::DumpOf::kPassed); }
     void machine_tabs_fill() override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& d : p->docs)

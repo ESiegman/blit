@@ -221,7 +221,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             const auto known = std::ranges::find(use.pools, process, &GpuUse::Pool::process);
             if (frees && known == use.pools.end()) continue;
             const u32 pool = frees ? static_cast<u32>(known - use.pools.begin()) : use.pool(process, host ? "Host" : "GPU " + index, "", static_cast<i32>(proc(pid)), 900000 + static_cast<u32>(whole(index)));
-            use.events.push_back({whole(ms->cell(r, 1)), whole(ms->cell(r, 5)), whole(ms->cell(r, 6)), whole(ms->cell(r, 7)), pool, -1, 0, frees, -1});
+            use.events.push_back({whole(ms->cell(r, 1)), whole(ms->cell(r, 5)), whole(ms->cell(r, 6)), whole(ms->cell(r, 7)), pool, -1, 0, frees, -1, !frees && ms->cell(r, 5) == "0"});
         }
         use.settle(out);
     }

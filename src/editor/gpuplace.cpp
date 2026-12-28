@@ -16,6 +16,8 @@ GpuPlaces::GpuPlaces(const TraceIndex& ix, const GpuUse& use) : ix_(ix), use_(us
     std::unordered_set<u64> asked;
     for (const GpuUse::Event& e : use.events)
         if (e.corr) asked.insert(e.corr);
+    for (const GpuUse::Event& e : use.failed)
+        if (e.corr) asked.insert(e.corr);
     for (const GpuUse::Copy& c : use.copies)
         if (c.corr) asked.insert(c.corr);
     if (asked.empty()) return;

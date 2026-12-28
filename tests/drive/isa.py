@@ -497,7 +497,7 @@ def test_the_kernel_log_of_a_failed_run(t):
     t.write("bin/journalctl", "#!/bin/sh\nnow=$(date +%%s)\necho '{\"__REALTIME_TIMESTAMP\":\"'\"$now\"'000000\",\"MESSAGE\":\"amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)\"}'\n"
             "echo '{\"__REALTIME_TIMESTAMP\":\"'\"$now\"'100000\",\"MESSAGE\":\"amdgpu 0000:03:00.0: amdgpu: Faulty UTCL2 client ID: TCP (0x8)\"}'\n", 0o755)
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])
-    t.write("proj/Makefile", "app:\n\t@echo '%s'\n\t@exit 3\nsegv:\n\t@echo 'Segmentation fault'\n\t@exit 3\n" % FAULT)
+    t.write("proj/Makefile", "app:\n\t@echo '%s'\n\t@exit 3\nsegv:\n\t@echo 'Segmentation fault'\n\t@exit 3\non:\n\t@echo 'Warning: Queue error - HSA_STATUS_ERROR_MEMORY_FAULT'\nlib:\n\t@echo 'cc amdgpu.c hipError.c'\n" % FAULT)
     t.init(INIT)
     got = once(t, "workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;buildproblemsdump" % t.path("proj"))
     t.check("the driver's telling line the problem's message, an error, each of its lines a note under it", re.sub(r"\+\d+\.\d s", "+S s", got[-1]),
@@ -508,3 +508,7 @@ def test_the_kernel_log_of_a_failed_run(t):
             "button: \u25b6 make app \u00b7 1 error | make app 1 \u00b7 failed (exit 2) | no file | >\u25b8E GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)")
     got = once(t, "workdir:%s;frame;buildrun:make segv;buildwait;frame;frame;problemsdump" % t.path("proj"))
     t.check("a failure that is not a GPU's: not looked for", "GPU driver" in " ".join(got), False)
+    got = once(t, "workdir:%s;frame;buildrun:make on;buildwait;problemswait:GPU driver;buildproblemsdump" % t.path("proj"))
+    t.check("a program that went on after a fault, and ended well: its lines too", "GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault" in got[-1] or got, True)
+    got = once(t, "workdir:%s;frame;buildrun:make lib;buildwait;settle;frame;frame;problemsdump" % t.path("proj"))
+    t.check("one that ended well and only names them: not looked for", "GPU driver" in " ".join(got), False)

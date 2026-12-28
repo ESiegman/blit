@@ -13,3 +13,5 @@ hold: hold.hip
 	$(HIPCC) -g -O2 --offload-arch=$(ARCH) -o $@ $<
 fault: fault.hip
 	$(HIPCC) -g -O2 --offload-arch=$(ARCH) -o $@ $<
+full: full.hip
+	$(HIPCC) -g -O2 --offload-arch=$(ARCH) -o $@ $<

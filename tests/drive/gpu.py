@@ -207,12 +207,12 @@ def test_a_run_with_the_debug_agent(t):
     dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", p + "/")
     t.write("proj/dump.txt", dump)
     t.write("proj/fault", '#!/bin/sh\necho "lib: $HSA_TOOLS_LIB" > seen.txt\necho "opts: $ROCM_DEBUG_AGENT_OPTIONS" >> seen.txt\n'
-            '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
+            '[ "$1" = ok ] && exit 0\ncp ${2:-dump.txt} "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\n[ "$1" = on ] && exit 0\nexit 134\n', mode=0o755)
     t.write("proj/hang", HANG, mode=0o755)
     # (What the agent writes on a machine with an RX 7900 XT and the processor's graphics, no kernel running.)
     t.write("proj/none.txt", "rocm-dbgapi: warning: os_agent_id 44197 (`Device 1002:13c0.c9'): architecture gfx1036 not supported.\n\n")
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm", "ROCM_PATH": "%s/rocm" } },\n' % p +
-            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" }, { "name": "idle", "program": "hang", "args": ["idle"] }, { "name": "own", "program": "own", "env": { "ROCM_DEBUG_AGENT_OPTIONS": "--all --output=%s/mine.txt" } } ] }\n' % p)
+            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "on", "program": "fault", "args": ["on"] }, { "name": "ran", "program": "fault", "args": ["on", "ran.txt"] }, { "name": "hang", "program": "hang" }, { "name": "idle", "program": "hang", "args": ["idle"] }, { "name": "own", "program": "own", "env": { "ROCM_DEBUG_AGENT_OPTIONS": "--all --output=%s/mine.txt" } } ] }\n' % p)
     t.write("proj/own", "#!/bin/sh\necho here\nexec sleep 60\n", mode=0o755)
     env = {"HSA_TOOLS_LIB": None}  # (ROCM_PATH the environment's: a login shell's profile may set its own, as Arch's ROCm does)
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
@@ -225,6 +225,12 @@ def test_a_run_with_the_debug_agent(t):
     os.remove(t.state(p, "gpu-dumps", "fault.txt"))
     got = t.once(choose + ";buildrun:fine;buildwait;frame;frame;docdump:0", env=env)
     t.check("a run that did not fail: none opened", got[-2] != "GPU dump: fine.txt" and not os.path.exists(t.state(p, "gpu-dumps", "fine.txt")), True)
+    # ROCm 10 gives a fault to the program as an error: one that does not look ends well.
+    got = t.once(choose + ";buildrun:on;buildwait;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
+    t.check("a program that went on after its fault: its dump opened", got[-1].split(" | ")[-3:], ["GPU dump: on.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
+    shutil.copy(rocgdb(t, "debug-agent-running.txt"), p + "/ran.txt")
+    got = t.once(choose + ";buildrun:ran;buildwait;settle;frame;frame;docdump:0", env=env)
+    t.check("the waves of one asked for as it ran, which then ended well: not opened again", (got[-2] != "GPU dump: ran.txt", os.path.exists(t.state(p, "gpu-dumps", "ran.txt"))), (True, True))
     got = t.once(choose + ";key:Return;frame;buildrun;buildwait;frame;frame;docdump:0", env=env)
     t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")
     # "Dump the GPU's waves": a hung run sent SIGQUIT, its dump opened. (Its

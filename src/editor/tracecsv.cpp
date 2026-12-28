@@ -256,7 +256,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             const u32 pool = frees ? p.first_pool : use.pool("Process " + f.proc, place, "", p.group, 3000 + p.pools);
             if (!frees && !p.pools) p.first_pool = pool;
             if (!frees && pool >= p.first_pool + p.pools) p.pools = pool - p.first_pool + 1;
-            use.events.push_back({t0, num(address(r)), num(size(r)), pkey(p, num(correlation(r))), pool, -1, 0, frees, -1});
+            use.events.push_back({t0, num(address(r)), num(size(r)), pkey(p, num(correlation(r))), pool, -1, 0, frees, -1, !frees && !address(r).empty() && !num(address(r))});
         }
     }
     use.settle(out);

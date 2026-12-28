@@ -247,6 +247,21 @@ def test_the_checkers(t):
     t.check("no compute-sanitizer: named", got, ["blit: Nothing to check the kernels with: compute-sanitizer (the CUDA toolkit's) is not installed on " + t.machine])
 
 
+def test_a_failed_hip_call(t):
+    """What rocgdb stops in is HIP's own function: the project's line is shown, and which call failed, with what."""
+    if t.mac:
+        t.skip("no GPU's debugger runs on a Mac")
+    setup(t)
+    gpu = os.path.join(t.here, "gpu")
+    shutil.copy(os.path.join(gpu, "real", "full.hip"), t.path("proj"))
+    with open(t.path("bin/rocgdb")) as f:
+        text = f.read()
+    t.write("bin/rocgdb", text.replace(os.path.join(gpu, "rocgdb/mi300x", "session.txt"), os.path.join(gpu, "rocgdb", "hiperr.txt")), 0o755)
+    got = t.once("workdir:%s;debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;frame;debugdump;statusdump" % (t.path("proj"), t.path("proj/rocgdb.out")), t.path("proj/k.hip"))
+    t.check("a HIP call that failed: which, its error, and the project's line", [got[-2].split("; vars")[0].split(", #")[0], "#1 shown" in got[-2], got[-1].split(" | ")[0].split("/")[-1], "Ln 17" in got[-1]],
+            ["stopped (hipMalloc failed: hipErrorOutOfMemory); threads: 3", True, "full.hip", True])
+
+
 def real_tool(name):
     for d in (name, "/usr/local/cuda/bin/" + name, "/opt/cuda/bin/" + name, "/opt/rocm/bin/" + name):
         if shutil.which(d):

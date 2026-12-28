@@ -670,7 +670,8 @@ blocks still held, all of them together and the largest one. The lines above
 say what was never freed and what keeps growing. `t` opens the details
 in a tab: the peaks, who keeps growing (a call in `step 3` and in `step 4`
 is one place), and each block that was never freed, largest first, with its
-address, size and the call that allocated it. `]` and `[` go to the next GPU's
+address, size and the call that allocated it, and those AMD's profiler says
+failed, which hold nothing. `]` and `[` go to the next GPU's
 memory and back, where there are several.
 
 An allocator that keeps its memory can fill a hole only with something
