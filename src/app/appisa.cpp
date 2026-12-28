@@ -340,7 +340,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
         if (n.cells.empty()) continue;
         std::vector<GridNote>& notes = u.view_notes[vi];
         notes.assign(g.notes.begin(), g.notes.end());
-        if (std::ranges::any_of(notes, [&](const GridNote& x) { return x.line == row; })) continue;
+        if (std::ranges::any_of(notes, [&](const GridNote& x) { return x.after(row); })) continue;
         notes.push_back({row, d->ed.col_between(start, end) + 3, n.cells.data(), static_cast<u32>(n.cells.size())});
         g.notes = notes;
     }
@@ -398,7 +398,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
         for (const auto& [l, cells] : nt.lines) {
             if (l < g.top_line || l >= g.bottom() || l >= count) continue;
             bool taken = false;
-            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].line == l;
+            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].after(l);
             if (taken) continue;
             const u64 start = d->ed.buf.line_start(l), end = d->ed.line_end(l);
             notes.push_back({l, d->ed.col_between(start, end) + 3, cells.data(), static_cast<u32>(cells.size())});

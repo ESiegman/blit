@@ -658,7 +658,7 @@ void LiterateFeature::marks(FrameDesc& fd, Font& font) {
             if (m.line >= d->ed.buf.line_count() || d->ed.buf.text(d->ed.buf.line_start(m.line), std::min<u64>(d->ed.line_end(m.line) - d->ed.buf.line_start(m.line), 1000)).find("file=") == std::string::npos) continue;
             m.col = d->ed.col_between(d->ed.buf.line_start(m.line), d->ed.line_end(m.line)) + 3;
             if (g.wrap_cols) m.count = std::min(m.count, g.wrap_cols - std::min(g.wrap_cols, m.col));  // (not over the scroll bar)
-            if (m.count && std::ranges::none_of(all, [&](const GridNote& o) { return o.line == m.line; })) all.push_back(m);
+            if (m.count && std::ranges::none_of(all, [&](const GridNote& o) { return o.after(m.line); })) all.push_back(m);
         }
         g.notes = all;
     }

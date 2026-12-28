@@ -9615,7 +9615,7 @@ void Debugger::debug_marks(std::span<const View> views) {
         std::vector<GridNote>& notes = u.notes_all[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : c.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) notes.push_back(n);
         g.notes = notes;
     }
 }
@@ -11203,7 +11203,7 @@ void Debugger::debug_probe_marks(std::span<const View> views) {
         std::vector<GridNote>& notes = u.notes_all[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : c.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) notes.push_back(n);
         g.notes = notes;
     }
 }

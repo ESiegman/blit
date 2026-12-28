@@ -288,7 +288,7 @@ void RunbookFeature::marks(FrameDesc& fd, Font& font) {
         if (!m.on) continue;
         GridNote note{m.line, m.col, m.cells.data(), static_cast<u32>(m.cells.size())};
         if (g.wrap_cols) note.count = std::min(note.count, g.wrap_cols - std::min(g.wrap_cols, note.col));
-        if (!note.count || std::ranges::any_of(g.notes, [&](const GridNote& o) { return o.line == note.line; })) continue;
+        if (!note.count || std::ranges::any_of(g.notes, [&](const GridNote& o) { return o.after(note.line); })) continue;
         std::vector<GridNote>& all = notes_on_[vi];
         all.assign(g.notes.begin(), g.notes.end());
         all.push_back(note);
