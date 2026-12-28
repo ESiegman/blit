@@ -268,27 +268,26 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
 }
 
 namespace {
-constexpr std::string_view kSwoRefused = "blit-swo: not enabled";
+constexpr std::string_view kSwoRefused = "blit-swo: not enabled", kSwoUnclocked = "blit-swo: no trace clock";
 }
 
-bool swo_refused(std::string* said) {
+std::string swo_refused(std::string* said) {
     // (A line of its own: not the command, which gdb or a log may repeat.)
-    bool any = false;
+    std::string why;
     for (size_t at = 0; at < said->size();) {
         const size_t nl = said->find('\n', at), end = nl == std::string::npos ? said->size() : nl + 1;
         std::string_view line = std::string_view(*said).substr(at, (nl == std::string::npos ? end : nl) - at);
         if (line.ends_with('\r')) line.remove_suffix(1);
-        if (line == kSwoRefused) {
+        if (line == kSwoRefused || line == kSwoUnclocked) {
+            why = line == kSwoUnclocked ? "SWO has no clock, so its tab stays empty: the core runs from PLL1, whose R output is off. Turn it on in the program (DIVR1EN in RCC_PLLCFGR)"
+                                        : "OpenOCD could not set up the chip's SWO output, so the SWO tab stays empty";
             said->erase(at, end - at);
-            any = true;
         } else {
             at = end;
         }
     }
-    return any;
+    return why;
 }
-
-std::string swo_refused_why() { return "OpenOCD could not set up the chip's SWO output, so the SWO tab stays empty. The chip may have no clock for its trace output yet"; }
 
 std::vector<std::string> swo_commands(const Board& b, u16 port) {
     // (OpenOCD 0.12's TPIU/SWO objects, src/target/arm_tpiu_swo.c: the
@@ -302,21 +301,26 @@ std::vector<std::string> swo_commands(const Board& b, u16 port) {
     // syncs, PCSAMPLENA, EXCTRCENA): ARMv7-M ARM C1.6 to C1.8.)
     const std::string tpiu = "[lindex [tpiu names] 0]";
     const int baud = b.swo_baud > 0 ? b.swo_baud : 2000000;
-    std::vector<std::string> out = {
-        tpiu + " configure -protocol uart -output :" + std::to_string(port) + " -traceclk " + std::to_string(b.swo_cpu_hz) + " -pin-freq " + std::to_string(baud) + " -formatter off",
-        "if {[catch {" + tpiu + " enable}]} {echo \"" + std::string(kSwoRefused) + "\"}",  // (caught: on its command line, OpenOCD would end)
-        "itm ports on",
-        "mmw 0xE000EDFC 0x01000000 0",
-        "mww 0xE0000FB0 0xC5ACCE55",
-        "mww 0xE0000E80 0x0001000F",
-    };
+    // (An STM32H7's trace clock is PLL1's R output while PLL1's P is the
+    // core's. With that off, the first look at the SWO block hangs the bus
+    // it is on, and probe-rs finds no chip until a reset (an STM32H743's:
+    // SwdApFault). So it is asked first: RCC_CFGR's SWS, 3 for PLL1, and
+    // RCC_PLLCFGR's DIVR1EN.)
     u32 dwt = 1u | 15u << 1 | 1u << 9 | 1u << 10;
     if (b.swo_pc) dwt |= 1u << 12;
     if (b.swo_exceptions) dwt |= 1u << 16;
     char w[64];
     std::snprintf(w, sizeof w, "mww 0xE0001000 0x%08X", dwt);
-    out.emplace_back(w);
-    return out;
+    // (All in one: an ITM whose trace has no way out stays busy, and `itm
+    // ports on` then fails too. Caught, as on its command line OpenOCD would
+    // end, and RTT with it.)
+    std::string enable = tpiu + " enable; itm ports on; mmw 0xE000EDFC 0x01000000 0; mww 0xE0000FB0 0xC5ACCE55; mww 0xE0000E80 0x0001000F; " + w;
+    if (h7_chip(b))
+        enable = "if {([read_memory 0x58024410 32 1] >> 3 & 7) == 3 && !([read_memory 0x5802442C 32 1] >> 18 & 1)} {echo \"" + std::string(kSwoUnclocked) + "\"} else {" + enable + "}";
+    return {
+        tpiu + " configure -protocol uart -output :" + std::to_string(port) + " -traceclk " + std::to_string(b.swo_cpu_hz) + " -pin-freq " + std::to_string(baud) + " -formatter off",
+        "if {[catch {" + enable + "}]} {echo \"" + std::string(kSwoRefused) + "\"}",
+    };
 }
 
 std::string jlink_channel(int n) { return n ? "$$SEGGER_TELNET_ConfigStr=RTTCh;" + std::to_string(n) + "$$" : std::string(); }

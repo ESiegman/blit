@@ -4749,6 +4749,14 @@ has OpenOCD serve what comes out of the pin on that port (its TPIU
 turns the ITM's ports on, and sets the DWT to send an exception's entries
 and exits and a PC sample every 16,384 cycles, with local timestamps.
 
+An STM32H7 has a trace clock of its own. While the core runs from PLL1 it
+is PLL1's R output: `cpu_hz` is then that output's speed, and the program
+has to turn it on (`DIVR1EN` in `RCC_PLLCFGR`). When it is off as blit
+attaches, blit says so and leaves the SWO block alone, as looking at it
+hangs the chip's debug bus until a reset. A program that is started from
+reset sets its PLL later, which blit does not see: the tab then stays
+empty.
+
 The **SWO** tab shows what the program writes to the ITM's stimulus
 ports: port 0's characters as they are (`ITM_SendChar`, a `_write` that
 calls it), another port's lines after `[N] `; it has the serial tab's
@@ -4764,7 +4772,9 @@ trace overflows, that is said and counted as the RTT channels' losses are
 ### Limits
 
 checked against a stand-in OpenOCD that serves ITM packets as
-the ARMv7-M manual lays them out; not yet on a board. J-Link's,
+the ARMv7-M manual lays them out. On a real STM32H743 OpenOCD has set SWO
+up, but its ST-LINK had no SWO pin, so no packet of a board's has been
+read yet. J-Link's,
 pyOCD's and probe-rs's SWO are not read yet (said, when `swo` is on with
 their preset).
 

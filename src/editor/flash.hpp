@@ -159,6 +159,9 @@ std::string openocd_adapter(const Board& b);
 // board's flash object names an interface, and no wake with a target of its own.
 std::string openocd_transport(const Board& b);
 std::string openocd_wake(const Board& b);
+// Whether the board's chip is an STM32H7 (not an H7R or H7S, which are
+// another design with another script).
+bool h7_chip(const Board& b);
 // These as OpenOCD takes them: -f INTERFACE [-c TRANSPORT] [-c ADAPTER] -f TARGET [-c WAKE]; none
 // when the interface or the target is not known. And as words of a line of
 // sh's, each after a space.
