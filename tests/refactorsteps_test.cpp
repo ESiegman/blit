@@ -12,6 +12,7 @@
 #include <iterator>
 
 #include "../src/editor/refactorcount.hpp"
+#include "scratch.hpp"
 
 using namespace blit;
 namespace fs = std::filesystem;
@@ -137,8 +138,8 @@ static void write(const std::string& path, const std::string& text) {
 }
 
 static void counting() {
-    char made[] = "/tmp/blit-refactor-XXXXXX";
-    dir = ::mkdtemp(made);
+    dir = scratch_name("blit-refactor-XXXXXX");
+    if (!::mkdtemp(dir.data())) return check("a folder", "none", "one");
     write("core/a.c", "Widget *a;\nWidgets b; Widget c, Widget;\nwidget w;\n");
     write("core/b.c", "int x;\n");
     write("core/gen.bin", std::string("Widget\0Widget", 13));
