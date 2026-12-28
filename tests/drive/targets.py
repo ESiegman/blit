@@ -547,6 +547,24 @@ def test_inspector_pins(t):
             ["Pin", "a", "package | B2", "standard | LVCMOS33 \u00b7 3.3 V", "board | led[0] \u00b7 user LED", "Pins in this file", "a"])
 
 
+def test_inspector_ports(t):
+    # A module's ports, and where the constraints put each: a bus by its bits.
+    t.write("po/basys3.xdc", XDC + "".join("set_property PACKAGE_PIN %s [get_ports {led[%d]}]\n" % (pin, k) for k, pin in enumerate(("U16", "E19", "U19", "V19")))
+            + "set_property PACKAGE_PIN V17 [get_ports {sw[0]}]\nset_property PACKAGE_PIN V16 [get_ports {sw[1]}]\nset_property PACKAGE_PIN W19 [get_ports {btn[0]}]\n")
+    t.write("po/top.sv", "module top #(parameter int W = 4)(input logic clk, input logic [7:0] sw, input logic [pkg::N-1:0] btn, input logic rst, input logic [1:0] mode, output logic [W-1:0] led);\nendmodule\n")
+
+    def said():
+        out = t.once("workdir:%s;frame;buildsettle;command:Show or hide the Inspector;click:@1,3;frame;settle;frame;targets:inspector" % t.path("po"), t.path("po/top.sv"), size="1500x900")
+        return [l.split(" | ", 1)[1] for l in out if l.startswith(("\u2190 |", "\u2192 |"))]
+
+    want = ["clk | W5 CLK100MHZ", "sw | 2 of 8 placed", "btn | 1 placed", "rst | unplaced", "mode | unplaced", "led | V19\u2026U16 led[3]\u2026led[0]"]
+    t.check("an XDC's", said(), want)
+    # nextpnr's names, in a .pcf: the same.
+    os.remove(t.path("po/basys3.xdc"))
+    t.write("po/icebreaker.pcf", "set_io clk 35\nset_io sw[0] 1\nset_io led[0] 11\nset_io led[1] 37\nset_io led[2] 3\nset_io led[3] 4\n")
+    t.check("a PCF's", [l for l in said() if l.startswith(("sw", "btn", "led"))], ["sw | 1 of 8 placed", "btn | unplaced", "led | 4\u202611 PMOD1A1\u2026led[0]"])
+
+
 REMARKS = """--- !Passed
 Pass:            inline
 Name:            Inlined

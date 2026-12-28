@@ -3,13 +3,16 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
 #include "mdtext.hpp"
+#include "rtlwidth.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -246,7 +249,7 @@ struct Linker {
             q.name = p.name, q.dir = p.dir, q.range = p.range;
             const auto s = m->second.signals.find(p.name);
             q.at = s != m->second.signals.end() ? s->second : m->second.at;
-            const std::vector<PinPort> bits = pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb);
+            const std::vector<PinPort> bits = pins_of_port(m->second, p, had.pins);
             q.bits = bits.size();
             // A clock: one registers run on, one a clock is made from, or one a constraint makes a clock of.
             for (const CdcClock& k : l.clocks_of)
@@ -303,8 +306,9 @@ struct Linker {
                         if (m == ix.modules.end()) continue;
                         if (!std::ranges::any_of(m->second.ports, [&](const HdlPort& p) {
                                 const std::string low = m->second.vhdl ? str_lower(t.name) : t.name;
-                                return pins_match(low, p.name) || std::ranges::any_of(pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb), [&](const PinPort& b) { return pins_match(low, b.name); }) ||
-                                       (low.starts_with(p.name + "[") && !p.range.empty() && !p.ranged);  // (its range is a parameter's)
+                                bool known = false;
+                                const std::vector<PinPort> bits = pins_of_port(m->second, p, {}, &known);
+                                return pins_match(low, p.name) || std::ranges::any_of(bits, [&](const PinPort& b) { return pins_match(low, b.name); }) || (!known && low.starts_with(p.name + "["));
                             }))
                             l.on_nothing[i] = "port " + t.name;
                     } else if (t.what == What::kClock && !makes_own && named(t).empty()) {
@@ -364,6 +368,32 @@ std::string constraint_top(const HdlIndex& ix, const Constraints& c, const std::
         if (n > most) best = t, most = n;
     }
     return best;
+}
+
+std::vector<PinPort> pins_of_port(const HdlModule& m, const HdlPort& p, const std::vector<PinSetting>& settings, bool* known) {
+    bool ranged = p.ranged;
+    i32 msb = p.msb, lsb = p.lsb;
+    if (!ranged && p.range.size() > 2) {  // (of names: "[W-1:0]", "(W-1 downto 0)")
+        const std::string inside = p.range.substr(1, p.range.size() - 2);
+        constexpr i64 kFar = 1 << 30;
+        const std::optional<RtlRange> r = rtl_range(m.vhdl ? str_lower(inside) : inside, {}, hdl_param_defaults(m));
+        if (r && std::abs(r->left) < kFar && std::abs(r->right) < kFar) ranged = true, msb = static_cast<i32>(r->left), lsb = static_cast<i32>(r->right);
+    }
+    const std::string type = str_lower(p.type);
+    const bool of_bits = type.empty() || type == "logic" || type == "wire" || type == "reg" || type == "bit" || type.starts_with("std_");
+    const bool sure = p.array.empty() && std::ranges::count(p.written, '[') < 2 && (ranged || (p.range.empty() && of_bits));
+    if (known) *known = sure;
+    std::vector<PinPort> bits;
+    if (sure) {
+        bits = pins_bits(p.name, p.dir, ranged, msb, lsb);
+        // (A bus of one bit: nextpnr calls it by the port's name alone.)
+        if (ranged && bits.size() == 1 && std::ranges::any_of(settings, [&](const PinSetting& s) { return s.prop == "pin" && s.name == p.name; })) bits[0].name = p.name;
+        return bits;
+    }
+    for (const PinSetting& s : settings)
+        if (s.name.starts_with(p.name + "[") && s.name.find_first_of("*?") == std::string::npos && std::ranges::find(bits, s.name, &PinPort::name) == bits.end()) bits.push_back({s.name, p.dir});
+    if (bits.empty()) bits.push_back({p.name, p.dir});
+    return bits;
 }
 
 ConLinks constraint_links(const HdlIndex& ix, const std::string& top, std::vector<CdcClock> clocks, const Constraints& c) {
