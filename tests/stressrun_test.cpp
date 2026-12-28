@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "process.hpp"
+#include "scratch.hpp"
 #include "stressrun.hpp"
 
 using namespace blit;
@@ -367,9 +368,7 @@ int main() {
     test_messages();
     test_page();
     test_ctest_file();
-    char made[] = "/tmp/blit-stressrun-XXXXXX";
-    const char* tmp = std::getenv("TMPDIR");
-    std::string where = tmp && *tmp ? std::string(tmp) + "/blit-stressrun-XXXXXX" : std::string(made);
+    std::string where = scratch_name("blit-stressrun-XXXXXX");
     if (!::mkdtemp(where.data())) return std::printf("no temporary folder\n"), 1;
     // (By sh, and by bash where there is one; and by bash with no setsid to
     // be had, as on a Mac, whose sh it is.)
