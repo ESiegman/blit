@@ -231,6 +231,10 @@ std::string TermsFeature::tty(u64 doc_id) {
     return d ? TermTabs::tty(*d->term) : std::string();
 }
 
+void TermsFeature::let_go(u64 doc_id) {
+    if (const Doc* d = doc(doc_id)) TermTabs::let_go(*d->term);
+}
+
 // A command's program ended from here (the Run button's Stop): its tab
 // stays, with what it wrote, and says it was stopped when it has ended.
 void TermsFeature::stop(u64 doc, bool hard) {

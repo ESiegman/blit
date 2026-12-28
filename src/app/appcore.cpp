@@ -2388,6 +2388,7 @@ struct App::Lent final : AppCore {
     void term_ended(u64 doc, std::function<void(int)> then) override { app.term_ended_[doc] = std::move(then); }
     i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
     std::string term_tty(u64 doc) override { return app.terms().tty(doc); }
+    void term_let_go(u64 doc) override { app.terms().let_go(doc); }
     void build_first_settle() override { app.build_first_settle(); }
     bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }

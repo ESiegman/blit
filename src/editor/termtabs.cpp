@@ -163,6 +163,7 @@ struct TermView {
     bool unstarted = false;  // (there: it never started, and the screen says why; set before ended)
     bool keep = false;    // a command's (a build's): the tab stays when it ends, and says how it went
     std::atomic<bool> stopped{false}, stop_hard{false};  // (and it was ended from here: term_stop)
+    std::atomic<bool> let_go{false};  // (or no longer needed: TermTabs::let_go)
     std::string command;  // (that command)
     std::string title;    // the tab's name, whatever the program calls itself
     std::string dir;      // the folder it was started in
@@ -629,6 +630,7 @@ struct TermView {
         }
         if (!typed.empty()) put(typed);
         if (stopped) signal_group(pty.pid, stop_hard ? SIGKILL : SIGINT);
+        if (let_go) ::kill(pty.pid, SIGTERM);
     }
     // Its size told to the program, in pixels too. (mu held)
     void size_told() {
@@ -1068,7 +1070,7 @@ struct TermView {
             }
             st = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
         }
-        status = st;
+        status = let_go ? 0 : st;  // (done, however far it had come: its shell may not have been ready to be told so)
         ended = true;
         wake();
         return false;
@@ -1800,6 +1802,13 @@ void TermTabs::stop(TermView& v, bool hard) {
     const int sig = hard ? SIGKILL : SIGINT;
     if (v.in >= 0) v.far_signal(sig);  // (there: once it has started, which `in` says)
     signal_group(v.pid(), sig);
+}
+
+// A command that only holds its terminal for someone else's program (the
+// debugged one's), which has ended: it is done, not stopped or failed.
+void TermTabs::let_go(TermView& v) {
+    v.let_go = true;
+    if (const i64 p = pid(v); p > 0) ::kill(static_cast<pid_t>(p), SIGTERM);
 }
 
 std::string TermTabs::process_folder(i64 pid) {

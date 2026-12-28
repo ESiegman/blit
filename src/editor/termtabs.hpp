@@ -219,6 +219,7 @@ public:
     static bool send_lines(TermView& v, const std::string& name, std::string_view text, const LineWait& wait);  // a text file (called `name`) a line at a time, each ended as Return is (false: one is being sent)
     static size_t file_stop(TermView& v);                        // the rest of it not sent: how many bytes
     void stop(TermView& v, bool hard);               // its program ended (hard: killed), its tab and text kept
+    static void let_go(TermView& v);                 // its program here, which only held the terminal, no longer needed: ended, and said to be done
     void python_code(TermView& v, const std::string& code);  // code to the console, as a paste, and run (kept until it can take one)
     // Text pasted, as Cmd+V pastes it (bracketed when the program asked for
     // it), and Return after it if `run` (a line sent from a file's tab).
