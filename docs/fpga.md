@@ -23,7 +23,7 @@ its cells). Its sections are the numbered headings ("1. Slice Logic",
 "1.1 ..."), an underlined line ("Design Summary"), a heading in a box of
 dashes ("| Timer Settings") and yosys's `=== name ===`.
 
-![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fpgareport.png)
+![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fpgareport.png)
 
 - `gO` lists the sections; one chosen is gone to.
 - **Enter** on a table's line opens that table in the table view, to sort
@@ -359,7 +359,7 @@ opens `build/post_route.dcp` (which blit's `build.tcl` writes, with
 `build/post_synth.dcp`), or a project run's `*_routed.dcp`, in Vivado's
 session, for timing closure at the console. Its tab is in the terminals' split:
 
-![Vivado's Tcl console: commands and their results, a report opened above it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tcl.png)
+![Vivado's Tcl console: commands and their results, a report opened above it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/tcl.png)
 
 - The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
   through what was typed before, **Tab** completes a command's name from
@@ -574,6 +574,8 @@ blit_netlist build/top.edf
 
 ## The Pins tab
 
+![the Timing tab, and beside it the Pins tab: each port's pin, standard and bank, what is wrong with them, and the board's parts](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fpga.png)
+
 **Show the pins** lists the top module's ports in the Pins tab (the
 design's top, where a simulation's testbench is what runs), a row for
 each bit (`led[3]`), with what the project's constraint files set for it:
@@ -588,7 +590,7 @@ and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`. A VHDL top's ports are the
 same in any case, as its names are: `[get_ports RsRx]` is `rsrx`.
 
-![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/inspector.png)
+![the Inspector beside an FPGA design's top: its ports and the Basys 3 pins they are on](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/inspector.png)
 
 Under the ports come the checks, which are in the Problems tab too: a name
 the constraints use that no port of the top has, a port with no pin, a
@@ -861,7 +863,7 @@ installed the tab says which it looked for and shows the words alone.
 
 ## The ILA tab
 
-![the ILA tab: probes and triggers sent to Vivado, a capture taken and opened at its trigger](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/ila.png)
+![the ILA tab: probes and triggers sent to Vivado, a capture taken and opened at its trigger](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/ila.png)
 
 ### Marking signals
 

@@ -23,7 +23,7 @@ what is wrong and on which line (`init.lua:12: unknown setting
 editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
-![the settings screen: relative numbers turned off, then a theme picked](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/settings.gif)
+![the settings screen: relative numbers turned off, then a theme picked](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/settings.webp)
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
@@ -389,7 +389,7 @@ two commands, keys mapped twice in your own files, a chord given to a command
 where Vim's modes or a terminal's program have it first, and two commands
 with the same title.
 
-![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/keys.png)
+![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/keys.png)
 
 ### A command's own keys
 
@@ -1384,8 +1384,6 @@ blit.menu.group("D", "droplets")
 blit.menu.add("Dd", "show droplets", function() blit.panel.toggle("droplets") end)
 ```
 
-Saving the file reloads it, and the tab changes while blit runs (left). A
-fuller version of the plugin, with creating MI300X droplets, cost so far, an
-SSH readiness check and a status bar item, is on the right:
+Saving the file reloads it, and the tab changes while blit runs:
 
-<img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/plugin.gif" alt="the droplets plugin edited and saved, and its side panel tab changing at once" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/plugin.png" alt="a Droplets tab in blit's left strip, listing one MI300X droplet with its address, uptime and cost" width="49%">
+![the droplets plugin edited and saved, and its side panel tab changing at once](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/plugin.webp)

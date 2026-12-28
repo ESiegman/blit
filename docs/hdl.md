@@ -295,7 +295,7 @@ problem.
 
 ### VHDL
 
-![a VHDL UART transmitter, coloured by its grammar](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/vhdl.png)
+![a VHDL UART transmitter, and its outline from vhdl_ls](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/vhdl.png)
 
 `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
 tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
@@ -651,7 +651,7 @@ tab's test chosen, else the first that failed), opens its counterexample
 (`engine_0/trace.vcd`) in a [wave tab](#waves), the cursor at its end,
 the step that failed.
 
-![a SymbiYosys run in the Tests tab: an assertion failed under its line, and its counterexample in the waves](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/formal.png)
+![a SymbiYosys run in the Tests tab: an assertion failed under its line, and its counterexample in the waves](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/formal.png)
 
 ### Equivalence checks
 
@@ -781,7 +781,7 @@ so, with Install where it can install it. Another machine's design
 which blit says, and yosys runs there, on that machine's paths; `gd`
 goes to its sources there.
 
-![a UART receiver's schematic made by yosys, one register chosen](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/schematic.png)
+![a UART receiver's schematic made by yosys, one register chosen](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/schematic.png)
 
 The tab shows one module, left to right:
 - its inputs at the left edge and its outputs at the right;
@@ -966,7 +966,7 @@ bottom says the file, the stretch of time it covers, how many signals it
 has and how large it is, how much of it is read while it is being read,
 and how much time the view spans.
 
-![waves: a counter's bus opened into its bits, two markers and the time from each to the cursor](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/waves.png)
+![waves: a counter's bus opened into its bits, two markers and the time from each to the cursor](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/waves.png)
 
 The dump is read on a thread of its own (as fast as the disk gives it), and what has arrived shows while the rest comes.
 A VCD of 1 GB or more on this machine is read in parts at once: once its
@@ -1201,7 +1201,7 @@ known to have names only once one comes. Lattice Reveal's captures are VCD and
 open as any VCD does (not checked with one: their times are in the unit
 their VCD gives).
 
-![a UART line decoded under its signal: each byte in hex with its character](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/decoder.png)
+![a UART line decoded under its signal: each byte in hex with its character](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/decoder.png)
 
 #### Protocol decoders
 
@@ -1416,6 +1416,8 @@ checks are read.
   been checked against a real log.
 
 ### Waves from simulation runs
+
+![a SystemVerilog design and its test bench simulated with Icarus Verilog from the Build tab, its dump opening as waves](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/hdlsim.webp)
 
 #### Times in a terminal
 

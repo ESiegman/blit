@@ -28,7 +28,7 @@ bench/results/*.jsonl
 # The pictures docs/media/make.sh makes: published on the gh-pages branch
 # by docs/media/publish.sh, not committed here.
 /docs/media/*.png
-/docs/media/*.gif
+/docs/media/*.webp
 
 # The Linux agents built here by src/agent/build.sh: not kept in git (they
 # are a release's assets, fetched by cmake/agents.cmake).

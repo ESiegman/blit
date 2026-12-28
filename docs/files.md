@@ -52,7 +52,7 @@ file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
 `.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`), [queues](#queues-throughput-and-latency) (`.queues`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
-![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
+![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/markdown.png)
 
 It draws headings (each level its own, below), **bold**, *italic*, `code`,
 ~~struck~~ text, links and autolinks (and links defined elsewhere with
@@ -906,7 +906,7 @@ eighth of it more each way), drawn over the overview. The range keys use
 the whole array's range; the value under the mouse is the finest one
 fetched there.
 
-![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/image.png)
+![a NumPy array as a picture in the inspector, with a colour map and the value under the mouse](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/image.png)
 
 #### Comparing two pictures
 
@@ -1053,7 +1053,7 @@ pages one under another, fitted to the width of the widest, on the
 theme's background. The row at the bottom says which page is in the
 middle of the view, of how many, and the zoom.
 
-![a PDF with the matches of Cmd+F lit up](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pdf.png)
+![a PDF with the matches of a search lit up](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/pdf.png)
 
 | | |
 |---|---|
@@ -1251,7 +1251,7 @@ separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
 many rows, how they are sorted and filtered, and what is being worked on.
 
-![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/table.png)
+![a CSV as a table: each column's kind, sorted, filtered, with a number column's spread](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/table.png)
 
 | | |
 |---|---|
