@@ -78,15 +78,35 @@ constexpr std::string_view kStoppedFirst =
 // printed, when that fails (kServerSaid): gdb runs its `target remote` with
 // what it prints kept back, and drops it with the error, "Remote connection
 // closed" being all that is left of OpenOCD's word of why (gdb 18.1's
-// gdb/dap/startup.py, exec_and_log). Here it goes to a file instead.
+// gdb/dap/startup.py, exec_and_log). Here it goes to a file instead. On
+// Linux gdb does not even read it: a server that ends with gdb's first
+// packet unread resets the socket between them, and gdb gives up at that
+// ("error while reading: Connection reset by peer") before it looks at what
+// the server printed. So there it prints to a pipe of blit's own, passed on
+// to gdb's errors, where gdb would have put it, once connected. (By its
+// place in /proc: gdb closes its other files in what it starts.)
 constexpr std::string_view kServerHeard =
     "python exec(\"\"\"\n"
-    "import gdb, gdb.dap, os, sys, tempfile\n"
+    "import gdb, gdb.dap, os, sys, tempfile, threading\n"
     "l = sys.modules['gdb.dap.launch']\n"
+    "class Said:\n"
+    "    def __init__(self):\n"
+    "        self.words, self.on, (self.r, self.w) = b'', False, os.pipe()\n"
+    "        self.thread = threading.Thread(target=self.read, daemon=True)\n"
+    "        self.thread.start()\n"
+    "    def read(self):\n"
+    "        while b := os.read(self.r, 4096):\n"
+    "            if self.on: os.write(2, b)\n"
+    "            else: self.words += b\n"
+    "        os.close(self.r)\n"
     "def heard(old):\n"
     "    def run(cmd):\n"
     "        if not cmd.startswith('target remote |'): return old(cmd)\n"
-    "        why = None\n"
+    "        why, said = None, None\n"
+    "        if sys.platform == 'linux':\n"
+    "            said = Said()\n"
+    "            at = '/proc/%d/fd/%d' % (os.getpid(), said.w)\n"
+    "            cmd = 'target remote | [ -w ' + at + ' ] && exec 2>' + at + ';' + cmd[15:]\n"
     "        with tempfile.TemporaryFile() as f:\n"
     "            gdb.flush()\n"
     "            kept = os.dup(1), os.dup(2)\n"
@@ -96,8 +116,14 @@ constexpr std::string_view kServerHeard =
     "            finally:\n"
     "                gdb.flush(), gdb.flush(gdb.STDERR)\n"
     "                for n, k in enumerate(kept, 1): os.dup2(k, n), os.close(k)\n"
+    "            words = b''\n"
+    "            if said:\n"
+    "                said.on = why is None\n"
+    "                os.close(said.w)\n"
+    "                if why is not None: said.thread.join(1)\n"
+    "                words = said.words\n"
     "            f.seek(0)\n"
-    "            if why is not None: raise l.DAPException(why + '\\\\nThe gdb server said:\\\\n' + f.read().decode(errors='replace'))\n"
+    "            if why is not None: raise l.DAPException(why + '\\\\nThe gdb server said:\\\\n' + (words + f.read()).decode(errors='replace'))\n"
     "    return run\n"
     "l.exec_and_log = heard(l.exec_and_log)\n"
     "\"\"\")";

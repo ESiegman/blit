@@ -399,7 +399,7 @@ def test_rtos(t):
             "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
             "|  lock    mutex, held by blink"
             "|Heap"
-            "|  heap_4: 632 B free of 1024 B, least ever 400 B \u00b7 3 allocations, 1 frees"
+            "|  heap_4: 632 B free of 1024 B, least ever 400 B \u00b7 3 allocations, 1 free"
             "|  2 free blocks, largest 504 B, 632 B in all"
             "|    0xADDR  128 B"
             "|    0xADDR  504 B"])
