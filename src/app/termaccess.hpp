@@ -78,6 +78,7 @@ public:
     virtual void term_ended(u64 doc, std::function<void(int)> then) = 0;
     virtual i64 term_pid(u64 doc) = 0;
     virtual std::string term_tty(u64 doc) = 0;
+    virtual void term_let_go(u64 doc) = 0;  // (its program, which only held the terminal, is done)
 
     // What the terminals ask (appterm.hpp): the find box's key for a
     // terminal's text and what it finds on its rows (0, none: not open); the

@@ -984,6 +984,10 @@ def test_a_program_that_reads_its_input(t):
     hide = "command:Show or hide the terminal;frame;"
     got = run(t, "frame;debug:program=%s;break:8;key:F5;debugwait:answers;command:Go to the split below;termwait:name?;" % t.path("here/asks") + hide + "key:shift+F5;debugwait:idle;" + hide + "command:Go to the split below;termend;termdump", t.path("here/asks.c"))
     t.check("ended with the terminals hidden: its tab done as well", " ended 0" in got, True)
+    # Ended before that shell was ready (a login shell with much to read): done all the same, not failed.
+    slow = t.write("slowsh", "#!/bin/sh\nsleep 3\nexec /bin/sh \"$@\"\n", 0o755)
+    got = run(t, "frame;debug:program=%s;break:8;key:F5;debugwait:answers;command:Go to the split below;termwait:name?;command:Go to the split above;key:shift+F5;debugwait:idle;command:Go to the split below;termend;termdump" % t.path("here/asks"), t.path("here/asks.c"), env={"SHELL": slow})
+    t.check("ended before its shell was ready: its tab done", (" ended 0" in got, "[done in " in got), (True, True))
 
 
 def read(path):

@@ -163,6 +163,7 @@ struct DebugFeature::Host final : Debugger::Host {
     void console(bool toggle) override { f.console(toggle); }
     i64 term_pid(u64 doc) override { return f.terms_.term_pid(doc); }
     std::string term_tty(u64 doc) override { return f.terms_.term_tty(doc); }
+    void term_let_go(u64 doc) override { f.terms_.term_let_go(doc); }
     const BuildTask* run_config() override { return f.build_.run_config(); }
     void run_config_take() override { f.build_.run_config_take(); }
     bool run_config_trusted() override { return f.build_.run_config_trusted(); }

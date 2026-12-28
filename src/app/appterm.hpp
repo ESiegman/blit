@@ -84,6 +84,7 @@ public:
     static bool hardware_tab(const TermView& v);  // (a serial port, a board stream, a device link)
     i64 pid(u64 doc);
     std::string tty(u64 doc);
+    void let_go(u64 doc);  // (its program, which only held the terminal, is done)
     void stop(u64 doc, bool hard);
 
     // Its stored lines (taken again if they changed); one of them brought
