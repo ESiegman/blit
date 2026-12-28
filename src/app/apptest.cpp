@@ -823,12 +823,20 @@ void TestsFeature::find(bool built) {
         // HDL tests: in the folder and the folders in it (not a build's, nor
         // a formal run's own folder, which has a copy of its file).
         std::vector<std::string> folders{root};
-        for (const FsEntry& e : fs_list(root))
+        const std::vector<FsEntry> top = fs_list(root);
+        // (Whether a folder has this file, a path from it: only asked for where
+        // its list has the name, as on another machine each question waits for
+        // its answer, and there are ten a folder.)
+        const auto has_file = [](const std::string& d, const std::vector<FsEntry>& here, std::string_view file) {
+            const std::string_view first = file.substr(0, file.find('/'));
+            return std::ranges::any_of(here, [&](const FsEntry& e) { return e.name == first; }) && fs_kind(d + "/" + std::string(file)) == 1;
+        };
+        for (const FsEntry& e : top)
             if (e.dir && !e.name.starts_with('.') && e.name != "node_modules" && !e.name.starts_with("build") && !e.name.starts_with("cmake-build")) folders.push_back(root + "/" + e.name);
         std::vector<const TestAdapter*> whole;  // (adapters the folder itself is one's: the folders in it are listed with it)
         std::string runner_said;  // (a runner found whose list said nothing: its last line)
         for (const std::string& d : folders) {
-            const std::vector<FsEntry> here = fs_list(d);
+            const std::vector<FsEntry> here = d == root ? top : fs_list(d);
             const bool formal_own = std::ranges::any_of(here, [](const FsEntry& e) { return !e.dir && e.name == "logfile.txt"; });
             const std::string rel = d == root ? std::string() : d.substr(root.size() + 1);
             for (const FsEntry& e : here) {
@@ -853,12 +861,12 @@ void TestsFeature::find(bool built) {
             for (const TestRunner& r : runners) {
                 if (r.adapter && r.adapter->suite) continue;  // (below)
                 if (r.adapter && d != root && std::ranges::any_of(whole, [&](const TestAdapter* a) {
-                        return a->extension == std::string_view(r.adapter->extension) && (!*a->apart_unless || fs_kind(root + "/" + a->apart_unless) == 1);
+                        return a->extension == std::string_view(r.adapter->extension) && (!*a->apart_unless || has_file(root, top, a->apart_unless));
                     }))
                     continue;
-                if (!r.unless.empty() && fs_kind(d + "/" + r.unless) == 1) continue;
+                if (!r.unless.empty() && has_file(d, here, r.unless)) continue;
                 if (r.adapter) {
-                    if (std::ranges::none_of(r.detect, [&](const std::string& g) { return fs_kind(d + "/" + g) == 1; })) continue;
+                    if (std::ranges::none_of(r.detect, [&](const std::string& g) { return has_file(d, here, g); })) continue;
                     if (d == root) whole.push_back(r.adapter);
                     if (r.adapter->trusted && folder_held_back(root)) {
                         const std::string wait = r.name + "'s tests are listed once this folder is trusted";
