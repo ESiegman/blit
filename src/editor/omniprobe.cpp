@@ -38,6 +38,10 @@ std::string omniprobe_kernel(std::string_view name) {
 
 OpReport omniprobe_read(std::string_view text) {
     OpReport r;
+    if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+        r.error = "it wrote an empty report";
+        return r;
+    }
     json::Doc d;
     if (!d.parse(std::string(text))) {
         r.error = "not Omniprobe's JSON (" + d.error_where() + ")";
@@ -61,6 +65,7 @@ OpReport omniprobe_read(std::string_view text) {
             if (!av.is_object()) continue;
             OpAccess a;
             a.file = std::string(av["source_file"].str());
+            if (a.file.starts_with('<')) a.file.clear();  // ("<unknown source file>": a program built without -g)
             a.line = static_cast<u32>(u(av["line"]));
             a.col = static_cast<u32>(u(av["column"]));
             a.space = std::string(av["memory_space"].str());
@@ -76,6 +81,8 @@ OpReport omniprobe_read(std::string_view text) {
             a.conflicts = u(av["bank_conflicts"]);
             dp.accesses.push_back(std::move(a));
         }
+        dp.unplaced = u(dv["unattributed_accesses"]), dp.mixed = u(dv["unanalyzed_flat_accesses"]);
+        r.unplaced += dp.unplaced, r.mixed += dp.mixed;
         r.dispatches.push_back(std::move(dp));
     }
     // The findings: by kernel and place, summed over its dispatches.
@@ -119,6 +126,7 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
     std::string md = "# GPU memory accesses (Omniprobe)\n\n";
     if (!r.error.empty()) return md + "Nothing to show: " + r.error + ".\n";
     auto place = [&](const OpAccess& a) {
+        if (a.file.empty()) return std::string("no line");
         std::string shown = a.file;
         if (!dir.empty() && shown.starts_with(dir + "/")) shown = shown.substr(dir.size() + 1);
         const std::string at = std::to_string(a.line) + (a.col ? ":" + std::to_string(a.col) : "");
@@ -132,8 +140,9 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
     if (r.line_bytes) md += " (" + std::to_string(r.line_bytes) + "-byte cache lines)";
     md += ".\n\n";
     if (r.dispatches.empty())
-        md += "No kernel was instrumented: build the program with Omniprobe's pass plugin (`-fpass-plugin=.../lib/plugins/libAMDGCNSubmitAddressMessages-rocm.so`) and with `-g`.\n";
-    else if (r.findings.empty()) md += "Every access is coalesced, and no LDS access has bank conflicts.\n";
+        md += "No kernel was instrumented: build the program with Omniprobe's pass plugin (`-fpass-plugin=.../lib/plugins/libAMDGCNSubmitAddressMessages-rocm.so`) and with `-g`, and with ROCm 7: Omniprobe does not see the queues ROCm 10's HIP makes.\n";
+    else if (r.findings.empty() && !accesses) md += "Nothing is known of the accesses.\n";
+    else if (r.findings.empty()) md += r.unplaced || r.mixed ? "Every access analyzed is coalesced, and none of LDS has bank conflicts.\n" : "Every access is coalesced, and no LDS access has bank conflicts.\n";
     else {
         md += "| Line | Kernel | Access | Cache lines used / needed | Bank conflicts | Runs |\n|---|---|---|---|---|---|\n";
         for (const OpFinding& f : r.findings) {
@@ -144,8 +153,10 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
     }
     for (const OpDispatch& dp : r.dispatches) {
         md += "\n## " + md_escape(omniprobe_kernel(dp.kernel)) + " (dispatch " + std::to_string(dp.id) + ")\n\n";
+        if (dp.unplaced) md += "- " + num(dp.unplaced) + (dp.unplaced == 1 ? " access" : " accesses") + " left out: no line is known for them (build with `-g`)\n";
+        if (dp.mixed) md += "- " + num(dp.mixed) + (dp.mixed == 1 ? " access" : " accesses") + " left out: made through a pointer whose lanes were in several memories at once\n";
         if (dp.accesses.empty()) {
-            md += "No accesses it could attribute to a line.\n";
+            if (!dp.unplaced && !dp.mixed) md += "No accesses it could attribute to a line.\n";
             continue;
         }
         for (const OpAccess& a : dp.accesses) {

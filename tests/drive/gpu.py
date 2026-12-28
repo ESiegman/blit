@@ -512,6 +512,14 @@ def test_the_projects_rocm_and_architectures(t):
     t.write("out.txt", "blit-rocm\t/opt/rocm\t6.2.0-62000\t/opt/rocm-6.2.0\nblit-rocm\t/opt/rocm-7.0.1\t\t/opt/rocm-7.0.1\nnot ours\n")
     t.check("the installs script's lines read: a version from .info, else the folder's name", run_tool(b, "installs", t.path("out.txt")),
             "/opt/rocm | 6.2.0-62000 | /opt/rocm-6.2.0\n/opt/rocm-7.0.1 | 7.0.1 | /opt/rocm-7.0.1\n")
+    # ROCm 10's /opt/rocm: links into its core-10.1, which has the version, and beside it others of its parts.
+    t.write("ten/rocm/core-10.1/bin/hipcc", "", 0o755)
+    t.write("ten/rocm/core-10.1/.info/version", "10.1.0\n")
+    os.symlink("core-10.1/bin", t.path("ten/rocm/bin"))
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.init(INIT)
+    got = t.once("workdir:%s;command:Choose the project's ROCm…;luawait;settle;frame;finddump" % t.path("proj"), env={"BLIT_ROCM_OPT": t.path("ten"), "ROCM_PATH": None})
+    t.check("ROCm 10's: its version, and which it is", got[-1].split(" : ")[-1], ">None pinned: whatever the PATH and ROCM_PATH find  (chosen) ROCm 10.1.0  · %s/rocm → %s/rocm/core-10.1 ROCm 10.1.0  · %s/rocm/core-10.1" % ((t.path("ten"),) * 3))
     opt = t.path("opt")
     t.write("opt/rocm-6.2.0/bin/hipcc", "", 0o755)
     t.write("opt/rocm-6.2.0/.info/version", "6.2.0-62000\n")
@@ -704,7 +712,7 @@ def test_a_kernel_tuning_sweep(t):
     t.check("its columns", csv[0], "BLOCK,seconds,kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy,status")
     rows = [l.split(",") for l in csv[1:]]
     t.check("each point's kernel: GPU ms, VGPRs, work-group, occupancy", [[r[0], r[2], r[4], r[5], r[10], r[11], r[12]] for r in rows],
-            [["64", "void tile<64>(float*)", "0.0640", "32", "64", "8 waves/SIMD (VGPRs)", "0"],
+            [["64", "void tile<64>(float*)", "0.0640", "32", "64", "8 waves/SIMD (full)", "0"],
              ["128", "void tile<128>(float*)", "0.1280", "64", "128", "8 waves/SIMD (VGPRs)", "0"],
              ["256", "void tile<256>(float*)", "0.2560", "128", "256", "4 waves/SIMD (VGPRs)", "0"]])
 
@@ -835,7 +843,7 @@ def test_omniprobe_memory_accesses(t):
     # "Open an Omniprobe report…": Omniprobe's JSON (as an MI300X wrote it)
     # read; the strided read and the LDS accesses as warnings at their lines
     # in the Problems tab, the coalesced kernel not; the report with each.
-    # (Omniprobe itself runs only on a data-center GPU: CI has none.)
+    # (Omniprobe itself runs only on an AMD GPU: tests/drive/realgpu.py has it.)
     t.init(INIT)
     P = t.path("proj")
     t.write("proj/mem.hip", "// three kernels\n")
@@ -858,4 +866,10 @@ def test_omniprobe_memory_accesses(t):
     t.check("the coalesced kernel's lines not among them", " 6:" in probs, False)
     t.write("proj/none.json", "[]")
     out = t.once("workdir:%s;panel;frame;command:Open an Omniprobe report of the GPU's memory accesses…;key:ctrl+U;text:%s;key:Return;messagewait:Omniprobe;settle" % (P, P + "/none.json"))
-    t.check("none instrumented: said how to build for it", [l for l in out if l.startswith("blit: Omniprobe") and "(omniprobe)" not in l], ["blit: Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g"])
+    t.check("none instrumented: said how to build for it", [l for l in out if l.startswith("blit: Omniprobe") and "(omniprobe)" not in l], ["blit: Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g, and with ROCm 7 (it does not see the queues of ROCm 10's HIP)"])
+    # One built without -g: what has no line is left out, and that is said.
+    t.write("proj/nog.json", omniprobe_json("<unknown source file>").replace('"unattributed_accesses": 0', '"unattributed_accesses": 3072'))
+    out = t.once("workdir:%s;panel;frame;command:Open an Omniprobe report of the GPU's memory accesses…;key:ctrl+U;text:%s;key:Return;messagewait:Omniprobe;settle;problemsdump" % (P, P + "/nog.json"), size="1600x900")
+    t.check("no lines: said how to have them", [l for l in out if l.startswith("blit: Omniprobe") and "(omniprobe)" not in l],
+            ["blit: Omniprobe: 3 dispatches checked; 1 access not coalesced, 2 LDS accesses with bank conflicts. Some of the program's accesses have no line and are left out: build it with -g"])
+    t.check("and those findings under no file, not one of that name", ["no file | " in out[-1], "unknown source" in out[-1]], [True, False])

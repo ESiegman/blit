@@ -204,7 +204,7 @@ struct SweepKernel {
     double gpu_ms = 0;
     int vgprs = -1, agprs = -1, sgprs = -1, lds = -1, scratch = -1, group = -1;
     int registers = -1, shared = -1;  // (NVIDIA's: registers a thread, bytes of shared memory)
-    std::string occupancy;  // "8 waves/SIMD (VGPRs)", "" not known
+    std::string occupancy;  // "4 waves/SIMD (VGPRs)": what limits them, or "full"; "" not known
 };
 // What is shown of it, in the words of its maker: a column's name in the CSV
 // and in the tab, how wide it is there, and the count (none: its occupancy).

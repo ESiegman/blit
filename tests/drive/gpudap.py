@@ -230,14 +230,45 @@ def test_the_checkers(t):
     # AMD's: the program itself, built with AddressSanitizer for the GPU too.
     with open(os.path.join(t.here, "gpu", "amdgpu-asan.txt")) as f:
         t.write("report.txt", f.read().replace("/p/", t.path("proj") + "/"))
-    t.write("proj/asan.out", '#!/bin/sh\n# .hipFatBinSegment __asan_init\necho "xnack $HSA_XNACK $ASAN_OPTIONS" > "%s"\ncat "%s" >&2\nexit 1\n' % (t.path("asan.env"), t.path("report.txt")), 0o755)
+    t.write("proj/asan.out", '#!/bin/sh\n# .hipFatBinSegment __asan_init\necho "xnack $HSA_XNACK $ASAN_OPTIONS" > "%s"\nprintf %%s "$LD_PRELOAD" > "%s"\ncat "%s" >&2\nexit 1\n' % (t.path("asan.env"), t.path("asan.preload"), t.path("report.txt")), 0o755)
+    # ROCm 10's /opt/rocm (a folder of links into its core-10.1), whose libraries built with AddressSanitizer are a ROCm beside it.
+    rt = "lib/llvm/lib/clang/24/lib/linux/libclang_rt.asan-x86_64.so"
+    os.makedirs(t.path("opt/rocm/core-10.1/lib"))
+    os.makedirs(t.path("opt/rocm/core-asan-9.9/lib"))
+    os.symlink("core-10.1/lib", t.path("opt/rocm/lib"))
+    env = {"ROCM_PATH": t.path("opt/rocm"), "LD_PRELOAD": None}
+    # (Libraries that can be loaded: ld.so says so of any other, in every program's output.)
+    if not t.mac:
+        t.write("empty.c", "")
+        subprocess.check_call(["cc", "-shared", "-fPIC", "-nostdlib", "-o", t.path("empty.so"), t.path("empty.c")])
+
+    def library(path):
+        os.makedirs(os.path.dirname(t.path(path)), exist_ok=True)
+        shutil.copy(t.path("empty.so"), t.path(path)) if not t.mac else t.write(path, "")
+        return os.path.join(os.path.realpath(os.path.dirname(t.path(path))), os.path.basename(path))
+
+    def preloaded():
+        with open(t.path("asan.preload")) as f:
+            return [os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)) for p in f.read().split(":")]
     t.write("proj/src/k.hip", "// a line\n" * 40)
-    got = t.once(start + CHECK % "./asan.out" + "settle;buildwait;problemsdump", t.path("proj/k.hip"))
-    t.check("a HIP program built with AddressSanitizer: run, its report's kernel line a problem", re.sub(r"asan.out \d+", "asan.out", got[-1].split(" | no file")[0]),  # (after it, where the kernel's log cannot be read: that)
+    got = t.once(start + CHECK % "./asan.out" + "messagewait:AddressSanitizer", t.path("proj/k.hip"), env=env)
+    t.check("no such libraries of ROCm's, which are what reports: said, and which packages have them", got,
+            ["blit: Nothing to check the kernels with: ROCm's own libraries built with AddressSanitizer, whose HIP reports what a kernel did, are not there (from ROCm 10 on the packages amdrocm-asan10.1-gfx942 and the like, for gfx942 and gfx950; lib/asan in a ROCm before it) on " + t.machine])
+    library("opt/rocm/core-asan-9.9/lib/libamdhip64.so"), library("opt/rocm/core-asan-9.9/" + rt)
+    want = [library("opt/rocm/core-asan-10.1/" + rt), library("opt/rocm/core-asan-10.1/lib/libamdhip64.so")]
+    got = t.once(start + CHECK % "./asan.out" + "settle;buildwait;settle;problemsdump", t.path("proj/k.hip"), env=env)
+    # (Nothing after it: the driver knows nothing of what AddressSanitizer stopped, so the kernel's log is not read for it.)
+    t.check("a HIP program built with AddressSanitizer: run, its report's kernel line a problem", re.sub(r"asan.out \d+", "asan.out", got[-1]),
             "button: \u25b6  \u00b7 1 error | AddressSanitizer: ./asan.out \u00b7 failed (exit 1) | file src/k.hip | >\u25b8E 7:10 AddressSanitizer: heap-buffer-overflow: WRITE of size 4")
     with open(t.path("asan.env")) as f:
         # (With what the machine's own ASAN_OPTIONS say after it, as a sanitizer's build of blit is tested with some.)
         t.check("with the page faults its GPU code needs", f.read(), "xnack 1 " + ":".join(o for o in ("detect_leaks=0", t.env.get("ASAN_OPTIONS", os.environ.get("ASAN_OPTIONS", ""))) if o) + "\n")
+    if not t.mac:  # (which has no LD_PRELOAD)
+        t.check("ROCm's libraries built so loaded first, of the same version: the program's RPATH would find the others", preloaded(), want)
+    want = [library("opt/rocm7/" + rt), library("opt/rocm7/lib/asan/libamdhip64.so")]
+    t.once(start + CHECK % "./asan.out" + "settle;buildwait;settle", t.path("proj/k.hip"), env=dict(env, ROCM_PATH=t.path("opt/rocm7")))
+    if not t.mac:
+        t.check("an earlier ROCm's, in its own lib/asan", preloaded(), want)
     got = t.once(start + CHECK % "./rocgdb.out" + "messagewait:AddressSanitizer", t.path("proj/k.hip"))
     t.check("one that is not: how it is built so", got, ["blit: Nothing to check the kernels with: the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for a target that retries page faults: --offload-arch=gfx90a:xnack+ and the other Instinct GPUs' to gfx950, or gfx1250 as it is; Radeon RX 6000 and later have none)"])
     if real_tool("compute-sanitizer"):

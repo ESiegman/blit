@@ -1395,6 +1395,23 @@ std::string last_line(std::string s) {
     return nl == std::string::npos ? s : s.substr(nl + 1);
 }
 
+// What a ROCm tool said last that is not its log's own news (glog's lines:
+// "W1228 17:19:07.214421    1678 tool.cpp:4484] ... waiting for 0 children to
+// exit", and the files it opened, which it logs as errors).
+std::string last_said(const std::string& s) {
+    std::string last;
+    for (size_t at = 0; at < s.size();) {
+        const size_t nl = std::min(s.find('\n', at), s.size());
+        std::string_view l(s.data() + at, nl - at);
+        at = nl + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
+        const bool logged = l.size() > 5 && (l[0] == 'I' || l[0] == 'W' || l[0] == 'E') && std::ranges::all_of(l.substr(1, 4), [](char c) { return c >= '0' && c <= '9'; }) && l[5] == ' ';
+        if (l.empty() || (logged && (l[0] != 'E' || l.find("] Opened result file") != std::string_view::npos))) continue;
+        last = l;
+    }
+    return last;
+}
+
 // xctrace through xcrun, with Xcode's developer folder when the one chosen
 // is only the command line tools (which have no xctrace).
 const std::vector<std::string> kXctrace = {
@@ -2344,15 +2361,23 @@ struct ProfileJob::Impl {
             // analyze, whose database the Compute tab shows. The workload's
             // folder stays, for comparing runs.
             const std::string workload = dir + "/" + name + "/workload";
-            std::vector<std::string> argv = engine("rocprof_compute");
+            std::string out, err;
+            // (Only its analysis needs its Python packages, and says so before
+            // it looks for the workload: asked first, not after minutes of
+            // profiling. This one is not there yet.)
+            std::vector<std::string> argv = engine("analyze");
+            argv.insert(argv.end(), {"analyze", "-p", workload});
+            std::optional<int> code = run_rocm(argv, dir, kRecording, "Looking for rocprof-compute", &out, &err);
+            if (gone(code, err)) return;
+            if (code != 0 && rocprof_compute_python_missing(both(out, err))) return fail(rocprof_compute_python_text(both(out, err), host));
+            argv = engine("rocprof_compute");
             argv.insert(argv.end(), {"profile", "--output-directory", workload});
             argv.insert(argv.end(), program.begin(), program.end());
-            std::string out, err;
-            std::optional<int> code = run_rocm(argv, cwd, kRecording, "Profiling the GPU's counters", &out, &err);
+            out.clear(), err.clear();
+            code = run_rocm(argv, cwd, kRecording, "Profiling the GPU's counters", &out, &err);
             if (gone(code, err)) return;
             p->output = both(out, err);
             if (code != 0 && stop) return fail("Stopped before rocprof-compute had all its counters");
-            if (code != 0 && rocprof_compute_python_missing(p->output)) return fail(rocprof_compute_python_text(p->output, host));
             if (code != 0) return fail("rocprof-compute could not profile it" + where + compute_errors(p->output));
             argv = engine("analyze");
             argv.insert(argv.end(), {"analyze", "-p", workload, "--output-format", "db", "--output-name", name});
@@ -2426,7 +2451,10 @@ struct ProfileJob::Impl {
         p->output = both(out, err);
         const std::string file = made(suffix);
         if (file.empty()) {
-            const std::string why = last_line(err);
+            // (No samples, no file: a run whose kernels were over before the first one.)
+            if (req.kind != ProfileRequest::kGpuTrace && !made("_kernel_trace.csv").empty())
+                return fail("The kernels ran" + where + ", for too short a time to be sampled: give the program more work (or trace it, which times every kernel however short)");
+            const std::string why = last_said(err);
             return fail("rocprofv3 recorded nothing" + where + (why.empty() ? std::string() : ": " + why));
         }
         set(kReading, "Reading what rocprofv3 recorded" + where);

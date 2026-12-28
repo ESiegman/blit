@@ -513,18 +513,22 @@ Occupancy occupancy(const GpuArch& a, int vgprs, int agprs, int sgprs, int lds, 
     const auto [file, granule] = vgpr_file(a, wave);
     o.waves_per_group = (group + wave - 1) / wave;
     // VGPRs (and AGPRs): the waves a SIMD holds with as many as the kernel's.
+    // (Where the registers would let more in than a SIMD takes, they are not what limits it: vgpr_room, sgpr_room.)
     int by_vgpr_waves = a.max_waves;
+    bool vgpr_room = false, sgpr_room = false;
     const int used = a.unified ? round_up(std::max(0, vgprs), 4) + std::max(0, agprs) : std::max(0, vgprs);
     if (used > 0) {
         o.vgpr_alloc = round_up(used, granule);
-        by_vgpr_waves = std::min(a.max_waves, file / o.vgpr_alloc);
+        by_vgpr_waves = file / o.vgpr_alloc;
         if (used > a.max_vgprs) o.fits = false, o.why = std::to_string(used) + " VGPRs: more than a wave can have (" + std::to_string(a.max_vgprs) + ")";
     }
     if (a.agprs && agprs > 0) by_vgpr_waves = std::min(by_vgpr_waves, a.agprs / round_up(agprs, granule));
+    if ((vgpr_room = by_vgpr_waves > a.max_waves)) by_vgpr_waves = a.max_waves;
     int by_sgpr_waves = -1;
     if (a.sgprs && sgprs > 0) {
         o.sgpr_alloc = round_up(sgprs, a.sgpr_granule);
-        by_sgpr_waves = std::min(a.max_waves, a.sgprs / o.sgpr_alloc);
+        by_sgpr_waves = a.sgprs / o.sgpr_alloc;
+        if ((sgpr_room = by_sgpr_waves > a.max_waves)) by_sgpr_waves = a.max_waves;
     }
     // In work-groups a unit (a CU, a WGP) holds at once.
     const int wpg = o.waves_per_group;
@@ -542,8 +546,13 @@ Occupancy occupancy(const GpuArch& a, int vgprs, int agprs, int sgprs, int lds, 
     if (const std::string no = no_such_wave(a, wave); !no.empty()) o.fits = false, o.why = no;
     if (group > 1024) o.fits = false, o.why = std::to_string(group) + " work-items: more than a work-group can have (1024)";
     o.groups = o.by_waves, o.limit = "waves";
-    for (const auto& [n, what] : {std::pair{o.by_sgpr, "SGPRs"}, std::pair{o.by_lds, "LDS"}, std::pair{o.by_barriers, "barriers"}, std::pair{o.by_vgpr, "VGPRs"}})
-        if (n >= 0 && n <= o.groups) o.groups = n, o.limit = what;
+    struct By {
+        int n;
+        const char* what;
+        bool room;  // (as many as the waves let in, and no more to say of it)
+    };
+    for (const By& by : {By{o.by_sgpr, "SGPRs", sgpr_room}, By{o.by_lds, "LDS", false}, By{o.by_barriers, "barriers", true}, By{o.by_vgpr, "VGPRs", vgpr_room || used <= 0}})
+        if (by.n >= 0 && (by.n < o.groups || (by.n == o.groups && !by.room))) o.groups = by.n, o.limit = by.what;
     if (!o.fits) o.groups = 0;
     o.waves_unit = o.groups * wpg;
     o.waves_simd = static_cast<double>(o.waves_unit) / a.simds;
@@ -566,8 +575,8 @@ std::string occupancy_text(const GpuArch& a, int vgprs, int agprs, int sgprs, in
     if (!o.fits) {
         t += "  Does not fit: " + o.why + "\n";
     } else {
-        std::snprintf(b, sizeof b, "  %.4g waves a SIMD (of %d at most), %d a %s: %d work-group%s at once, limited by its %s\n", o.waves_simd, a.max_waves, o.waves_unit, a.unit, o.groups,
-                      o.groups == 1 ? "" : "s", o.limit.c_str());
+        std::snprintf(b, sizeof b, "  %.4g waves a SIMD (of %d at most), %d a %s: %d work-group%s at once, %s%s\n", o.waves_simd, a.max_waves, o.waves_unit, a.unit, o.groups,
+                      o.groups == 1 ? "" : "s", o.limit == "waves" ? "as many as it holds" : "limited by its ", o.limit == "waves" ? "" : o.limit.c_str());
         t += b;
     }
     t += "\n";
@@ -736,7 +745,8 @@ std::string rocm_installs_script(const std::string& opt) {
     const std::string o = opt.empty() ? std::string("/opt") : opt;
     return "for d in ${ROCM_PATH:+\"$ROCM_PATH\"} " + o + "/rocm " + o + "/rocm-* " + o + "/rocm/core-*; do "
            "[ -d \"$d/bin\" ] || continue; "
-           "v=$(head -n 1 \"$d/.info/version\" 2>/dev/null); r=$(cd \"$d\" 2>/dev/null && pwd -P); "
+           "r=$(cd \"$d/bin\" 2>/dev/null && pwd -P); r=${r%/bin}; "  // (ROCm 10's /opt/rocm is a folder of links into its core-10.1, where its version is)
+           "v=$(head -n 1 \"$d/.info/version\" 2>/dev/null || head -n 1 \"$r/.info/version\" 2>/dev/null); "
            "printf 'blit-rocm\\t%s\\t%s\\t%s\\n' \"$d\" \"$v\" \"$r\"; done; true";
 }
 
@@ -1357,7 +1367,7 @@ std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, Swe
         const Occupancy o = occupancy(*arch, k.vgprs, std::max(0, k.agprs), std::max(0, k.sgprs), std::max(0, k.lds), k.group, 0);
         char b[64];
         if (!o.fits) k.occupancy = "does not fit";
-        else std::snprintf(b, sizeof b, "%.0f waves/SIMD (%s)", o.waves_simd, o.limit.c_str()), k.occupancy = b;
+        else std::snprintf(b, sizeof b, "%.0f waves/SIMD (%s)", o.waves_simd, o.limit == "waves" ? "full" : o.limit.c_str()), k.occupancy = b;
     }
     *out = std::move(k);
     return said;
