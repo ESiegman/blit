@@ -9,6 +9,8 @@ the environment:
   GPU_FAKE_LOG   a file each run's words are added to, a line each
   GPU_FAKE_ARCH  a GPU rocprof-compute does not profile ("gfx1100"): it
                  says so, as 3.9.0 does
+  GPU_FAKE_BARE  set: `analyze` has none of its Python packages, as where
+                 only ROCm's own package of it is installed
 """
 
 import os
@@ -40,6 +42,9 @@ if args[0] == "profile":
     with open(os.path.join(work, "sysinfo.csv"), "w") as f:  # (some of its columns, as 3.9.0 writes them)
         f.write("workload_path,command,gpu_model,gpu_arch,compute_partition\n%s,%s,MI300X_A1,%s,SPX\n" % (work, " ".join(args[args.index("--") + 1 :]), os.environ.get("GPU_FAKE_WORKLOAD_ARCH", "gfx942")))
     sys.exit(subprocess.call(args[args.index("--") + 1 :]))
+if args[0] == "analyze" and os.environ.get("GPU_FAKE_BARE"):
+    print("  \x1b[31mERROR\x1b[0m The 'plotext==5.3.2' package was not found in the current execution environment.")
+    sys.exit(1)
 if args[0] == "analyze":
     paths = [args[i + 1] for i, a in enumerate(args) if a == "-p"]
     for p in paths:

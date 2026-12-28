@@ -854,7 +854,10 @@ say "no c grammar"; the rest run.
 The GPU suites run against stand-ins for ROCm's tools. `realgpu` runs blit
 with the real ones on a real AMD GPU, and is skipped unless `REAL_ARCH`
 names its architecture (`tests/drive/realgpu.py` has the other settings;
-about a minute on an RX 7900 XT):
+about a minute on an RX 7900 XT, and some minutes on an MI300X, whose
+counters take two). AddressSanitizer
+needs ROCm's packages built with it, and Omniprobe its own folder in
+`REAL_PROBE` (and in `REAL_PROBE_ROCM` a ROCm it works with):
 
 ```bash
 REAL_ARCH=gfx942 python3 tests/drive/run.py realgpu build-debug/blit

@@ -121,6 +121,25 @@ int main(int argc, char** argv) {
         check("a link to a name with a bracket", omniprobe_report(r, "/p").find("](</p/a (copy).hip#L3>)") != std::string::npos ? "yes" : "no", "yes");
     }
 
+    // What Omniprobe says of a program built without -g, as it wrote it on an MI300X: accesses with no line, and those it left out.
+    {
+        const std::string left = ",\"unanalyzed_flat_accesses\":1,\"unattributed_accesses\":3072,\"metadata\":{\"gpu_info\":{\"architecture\":\"gfx942\",\"cache_line_size\":128}}";
+        const std::string lds = "{\"source_file\":\"<unknown source file>\",\"line\":0,\"column\":0,\"memory_space\":\"lds\",\"access_type\":\"write\",\"execution_count\":1024,\"ir_bytes\":4,\"bank_conflicts\":";
+        const OpReport r = omniprobe_read("[{\"kernel\":\"saxpy(int) [clone .kd]\",\"dispatch_id\":1,\"accesses\":[]" + left + "},{\"kernel\":\"tiles(int) [clone .kd]\",\"dispatch_id\":2,\"accesses\":[" + lds + "14336}]" + left + "}]");
+        check("Omniprobe: the accesses it left out, of every dispatch", std::to_string(r.unplaced) + " " + std::to_string(r.mixed), "6144 2");
+        check("a finding with no line is in no file", r.findings.empty() ? "none" : "[" + r.findings[0].a.file + "] " + std::to_string(r.findings[0].a.conflicts), "[] 14336");
+        const std::string md = omniprobe_report(r, "/p");
+        auto in = [&md](const char* what) { return std::string(md.find(what) != std::string::npos ? "yes" : "no"); };
+        check("its report: no line", in("| no line | tiles | lds write |") + in("unknown source"), "yesno");
+        check("its report: what is left out, and why", in("## saxpy(int) (dispatch 1)\n\n- 3,072 accesses left out: no line is known for them (build with `-g`)\n- 1 access left out: made through a pointer"), "yes");
+        // With no conflicts that is still no clean bill for the accesses left out.
+        const std::string clean = omniprobe_report(omniprobe_read("[{\"kernel\":\"tiles(int)\",\"dispatch_id\":2,\"accesses\":[" + lds + "0}]" + left + "}]"), "/p");
+        check("nothing found, with some left out", clean.find("Every access analyzed is coalesced") != std::string::npos ? "yes" : "no", "yes");
+        const std::string bare = omniprobe_report(omniprobe_read("[{\"kernel\":\"saxpy(int)\",\"dispatch_id\":1,\"accesses\":[]" + left + "}]"), "/p");
+        check("every access left out", bare.find("Nothing is known of the accesses.") != std::string::npos ? "yes" : "no", "yes");
+        check("an empty report", omniprobe_read("\n").error, "it wrote an empty report");
+    }
+
     if (failed) return 1;
     std::printf("mca: all passed\n");
     return 0;

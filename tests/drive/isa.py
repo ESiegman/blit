@@ -308,6 +308,9 @@ def test_occupancy_and_the_architectures(t):
     t.check("from the ISA tab's kernel: its registers, LDS and wave, on its architecture", got[-5:-2], ["Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 4 · SGPRs 18 · LDS 0 B a work-group · 256 work-items (4 waves of 64)"])
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
     t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
+    # (A kernel of six registers leaves room for more waves than the SIMD takes: they do not limit it.)
+    t.check("one the registers do not limit", [l for l in run_tool(b, "occupancy", "gfx942 vgpr=6 sgpr=16 lds=0 group=256", "text").split("\n") if "waves a SIMD" in l],
+            ["  8 waves a SIMD (of 8 at most), 32 a CU: 8 work-groups at once, as many as it holds"])
     t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
     # (rocminfo runs as a program of the scripts' own, which settle does not wait for: luawait does)
     got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;luawait;frame;docdump:100" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
@@ -496,6 +499,7 @@ def test_the_kernel_log_read(t):
     t.write("fault.txt", "start\n" + FAULT + "\nAborted (core dumped)\n")
     t.write("plain.txt", "Segmentation fault\n")
     t.check("a GPU's failure told from another", [run_tool(b, "gpufail", t.path("fault.txt")), run_tool(b, "gpufail", t.path("plain.txt"))], ["yes\n", "no\n"])
+    t.check("AddressSanitizer's report of a kernel (\"on amdgpu device 0\") is no failure of the driver's", run_tool(b, "gpufail", os.path.join(t.here, "gpu", "amdgpu-asan.txt")), "no\n")
 
 
 def test_the_kernel_log_of_a_failed_run(t):
