@@ -178,7 +178,7 @@ def test_the_language_server_not_all_there(t):
     t.init(INIT)
     P = crate(t)
     t.write("bin/rust-analyzer", "#!/bin/sh\necho \"error: Unknown binary 'rust-analyzer' in official toolchain 'stable'.\" >&2\nexit 1\n", 0o755)
-    out = lines(t, "messagewait:rustup component add;statusdump", P + "/src/main.rs", env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    out = lines(t, "lspsettle;statusdump", P + "/src/main.rs", env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
     t.check("how to add it", any("rustup component add rust-analyzer" in l for l in out), True)
 
 

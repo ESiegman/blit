@@ -106,7 +106,7 @@ def test_what_another_program_changes(t):
     # A tool writing its cache in the project (clangd's index, in .cache/clangd,
     # for minutes as it builds): not heard at all, so an idle window is left
     # idle. (The second watchwait hears nothing.)
-    out = tree_lines(t, "lua:os.execute('mkdir -p {T}/.cache/clangd/index');watchwait;lua:os.execute('echo s > {T}/.cache/clangd/index/a.idx');watchwait".format(T=T))
+    out = tree_lines(t, "lua:os.execute('mkdir -p {T}/.cache/clangd/index');watchwait;lua:os.execute('echo s > {T}/.cache/clangd/index/a.idx');watchwait:2000".format(T=T))
     got = re.sub(r"@[0-9]*", "", "".join(l + "#" for l in out))
     t.check("a cache written in the project: not heard", got, "watchwait: nothing heard#tree: .cache/ sub/ x.txt y.txt z.txt#")
     # (Where the folder's row is, with this font, to open it with a click.)
@@ -291,7 +291,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     check(
         t,
         "a file dragged onto a folder with a link of its name (to nothing) in it: not put over the link",
-        "lua:os.execute('ln -s nowhere %s/sub/y.txt');watchwait;click:60,73;drag:70,60;drag:60,42;release;panel" % T,
+        "lua:os.execute('ln -s nowhere %s/sub/y.txt');click:60,73;drag:70,60;drag:60,42;release;panel" % T,
         "tree: sub/@42 x.txt@57 >y.txt@73 z.txt@88",
         "./sub/q.txt ./x.txt ./y.txt ./z.txt ",
     )
@@ -497,5 +497,5 @@ def test_files_no_longer_open(t):
     more = "lua:os.execute('echo more >> %s');watchwait;" % log
     out = t.once("workdir:%s;key:cmd+B;panel;open:%s;frame;%streedump" % (T, log, more), t.path("work/x.txt"), size="1600x900")
     t.check("open: heard", [l for l in out if "nothing heard" in l], [])
-    out = t.once("workdir:%s;key:cmd+B;panel;open:%s;frame;key:cmd+W;frame;frame;%streedump" % (T, log, more), t.path("work/x.txt"), size="1600x900")
+    out = t.once("workdir:%s;key:cmd+B;panel;open:%s;frame;key:cmd+W;frame;frame;%streedump" % (T, log, more.replace("watchwait", "watchwait:2000")), t.path("work/x.txt"), size="1600x900")
     t.check("closed: not", [l for l in out if "nothing heard" in l], ["watchwait: nothing heard"])

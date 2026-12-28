@@ -142,8 +142,10 @@ def test_a_terminal_and_a_build(t):
         b("remotewait;key:ctrl+`;text:`;frame;termwait:PS C")
         b("text:hello;key:Return;termwait:said:")
         t.check("a terminal there is PowerShell", b.one("termtext").split("|")[1:], ["PS C:\\src\\app> hello", "said: hello", "PS C:\\src\\app>"])
-        b("text:where;key:Return;termwait:C:\\src\\app|")
-        t.check("in the folder open", b.one("termtext").split("|")[-2:], ["C:\\src\\app", "PS C:\\src\\app>"])
+        b("text:where;key:Return")
+        told = lambda: b.one("termtext").split("|")[-2:]
+        drive.wait_for(lambda: told()[0] == "C:\\src\\app" and told()[-1].endswith(">"))
+        t.check("in the folder open", told(), ["C:\\src\\app", "PS C:\\src\\app>"])
         b.close()
 
         b = t.blit("ssh://box/C:/src/app", size="1400x800")

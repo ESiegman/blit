@@ -1897,9 +1897,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s", t.c_str());
         } else if (verb == "watchhow") {  // how the working folder is watched when it is on another machine
             std::fprintf(stderr, "watch: %s\n", rwatch_ ? rwatch_->how().c_str() : "");
-        } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most), settled and looked at (the tree read again, the open files looked at)
+        } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most, or watchwait:MS, where nothing is to be heard), settled and looked at (the tree read again, the open files looked at)
             const u64 seen = watch_events_;
-            if (!settle_until([&] { return watch_events_ != seen; }, 10'000)) std::fprintf(stderr, "watchwait: nothing heard\n");
+            if (!settle_until([&] { return watch_events_ != seen; }, arg.empty() ? 10'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "watchwait: nothing heard\n");
             settle_until([&] { return !watch_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
@@ -2224,8 +2224,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", testing().golden().dump().c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
             std::fprintf(stderr, "%s\n", testing().failure_dump().c_str());
-        } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
-            settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
+        } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's; debugmixed:now, not waited for), or why there is none
+            if (arg != "now") settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
             std::fprintf(stderr, "%s\n", dbg().debug_mixed_dump().c_str());
         } else if (verb == "debugsignals") {  // the signals tab's SIGINT, SIGUSR1, SIGSEGV, SIGALRM, as last read (after every request is answered)
             settle_until([&] { return dbg().debug_signals_dump() != "none"; }, 5'000);
@@ -2330,7 +2330,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", notebooks().kernel_dump().c_str());
         } else if (verb == "matlabwait" && arg == "none") {  // matlabwait:none, until the MATLAB kept running has gone (its idle time out: 10 s at most)
-            settle_until([&] { return matlab().dump().starts_with("none"); }, 10'000);
+            settle_until([&] { return matlab().dump().starts_with("matlab: none"); }, 10'000);
+            dirty_ = true;
+        } else if (verb == "matlabwait" && arg == "ended") {  // matlabwait:ended, until the MATLAB of the command window has ended (another may be ready at once: 10 s at most)
+            settle_until([&] { return matlab().dump().find("(blit's)") == std::string::npos; }, 10'000);
             dirty_ = true;
         } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
             matlab().tick();

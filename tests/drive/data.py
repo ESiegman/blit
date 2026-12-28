@@ -662,7 +662,7 @@ def test_a_log_file_started_over(t):
     log = t.write("sim.log", "INFO one\nINFO two\nINFO three\nWARN last")
     b = t.blit(log)
     dump = lambda: b.last("logdump").split(" | ")
-    b("command:Read the file as a log;logwait:4;settle")
+    b("command:Read the file as a log;logwait:3;settle")  # (the last line has no end yet)
     with open(log, "w") as f:  # (shorter; the line before it had no end)
         f.write("INFO again one\nWARN again two\n")
     b("logwait:6")

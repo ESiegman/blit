@@ -1011,7 +1011,7 @@ def test_builds_first(t):
     got += " ;; " + read(B + "/log").rstrip("\n")
     check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE compile_commands.json ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE compile_commands.json (last: 0) ;; built")
     t.write("built/Makefile", "count: FORCE\n\techo broken >>log\n\texit 2\nFORCE:\n")
-    got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump" % (B, B), B + "/count.c")
+    got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;messagewait:Debug did not start;debugdump" % (B, B), B + "/count.c")
     got += " ;; " + read(B + "/log").rstrip("\n").split("\n")[-1]
     check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE compile_commands.json ;; blit: make failed: Debug did not start ;; idle ;; broken")
     # (A run configuration's build is the one, and Restart builds again first: twice, then.)
@@ -2295,7 +2295,7 @@ def test_fake_python_and_native_together(t):
     fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugstoppedwait:2;debugwait:answers;wait:300" % (F, F), F + "/py/a.py", env=dict(env, BLIT_FAKE_DAP_MIXED="own"))
     t.check("a stop of its own kept: gone on from its attach alone", len(logged(t, "continue")), 1)
     # Without the pair, as before: "not mixed".
-    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed" % F)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed:now" % F)
     check(t, "a session alone: no mixed stack", got, "not mixed")
 
 
