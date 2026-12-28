@@ -5,6 +5,7 @@
 add_library(blit_core STATIC
   actionrank.cpp
   addrsrc.cpp
+  amdgpus.cpp
   amdtools.cpp
   armtools.cpp
   askhistory.cpp

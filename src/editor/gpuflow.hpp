@@ -58,6 +58,7 @@ struct GpuStep {
     std::string test;
     std::vector<std::string> targets;  // labels as the listing has them; a function's name
     std::vector<std::string> sets, reads;
+    std::optional<std::pair<size_t, size_t>> second;  // (two instructions in one: where in `sets` and `reads` the second one's begin)
     bool keeps = false;    // what it sets is partly what was there
     GpuSpread makes = GpuSpread::kSame;    // the least its result differs, whatever it reads
     GpuSpread at_most = GpuSpread::kByThread;  // and the most (a value read from one lane for all)

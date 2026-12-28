@@ -57,7 +57,8 @@ struct Family {
     const char* text;
 };
 
-// The common CDNA (gfx9: MI100 to MI355) and RDNA (gfx10 to gfx12) families,
+// The common CDNA (gfx9: MI100 to MI355; gfx1250: MI455X) and RDNA (gfx10 to
+// gfx12) families, CDNA 5's own as its ISA guide and LLVM's say them,
 // in plain words: longest prefix wins.
 constexpr Family kFamilies[] = {
     // Waits and barriers.
@@ -66,19 +67,32 @@ constexpr Family kFamilies[] = {
     {"s_waitcnt_vmcnt", "Waits for the vector memory loads still outstanding (vmcnt alone)."},
     {"s_waitcnt_lgkmcnt", "Waits for the LDS, scalar memory and message operations still outstanding (lgkmcnt alone)."},
     {"s_waitcnt_expcnt", "Waits for the exports (and GDS operations) still outstanding."},
-    {"s_wait_loadcnt", "Waits for the vector memory loads still outstanding (RDNA 4's own counter for them)."},
-    {"s_wait_storecnt", "Waits for the vector memory stores still outstanding (RDNA 4)."},
-    {"s_wait_dscnt", "Waits for the LDS operations still outstanding (RDNA 4)."},
-    {"s_wait_kmcnt", "Waits for the scalar memory loads and messages still outstanding (RDNA 4)."},
+    {"s_wait_loadcnt", "Waits for the vector memory loads still outstanding (RDNA 4 and CDNA 5 have a counter of their own for them)."},
+    {"s_wait_storecnt", "Waits for the vector memory stores still outstanding (RDNA 4 and CDNA 5)."},
+    {"s_wait_dscnt", "Waits for the LDS operations still outstanding (RDNA 4 and CDNA 5)."},
+    {"s_wait_kmcnt", "Waits for the scalar memory loads and messages still outstanding (RDNA 4 and CDNA 5)."},
     {"s_wait_samplecnt", "Waits for the image samples still outstanding (RDNA 4)."},
     {"s_wait_bvhcnt", "Waits for the ray-tracing (BVH) operations still outstanding (RDNA 4)."},
     {"s_wait_expcnt", "Waits for the exports still outstanding (RDNA 4)."},
+    {"s_wait_loadcnt_dscnt", "Waits for the vector memory loads and the LDS operations still outstanding, both in one (RDNA 4 and CDNA 5)."},
+    {"s_wait_storecnt_dscnt", "Waits for the vector memory stores and the LDS operations still outstanding, both in one (RDNA 4 and CDNA 5)."},
+    {"s_wait_xcnt", "Waits until the addresses of the memory operations before it are translated (CDNA 5): only then can none of them fault and be done again, so the registers they read may be written over. Shorter than waiting for their data."},
+    {"s_wait_asynccnt", "Waits for the loads that go straight from global memory to LDS (CDNA 5's global_load_async_to_lds). The compiler never adds it by itself."},
+    {"s_wait_tensorcnt", "Waits for the tensor data mover's copies (CDNA 5's tensor_load_to_lds and tensor_store_from_lds). The compiler never adds it by itself."},
     {"s_wait_alu", "Waits for earlier ALU results a later instruction depends on (RDNA 4's hazard wait)."},
     {"s_barrier", "The work-group's barrier (__syncthreads()): the wave waits here until every wave of its work-group has come. It does not wait for memory: an s_waitcnt before it does."},
-    {"s_barrier_signal", "Says this wave has reached the barrier (RDNA 4's split barrier: s_barrier_wait waits for the others)."},
-    {"s_barrier_wait", "Waits for every wave of the work-group to have signalled the barrier (RDNA 4)."},
+    {"s_barrier_signal", "Says this wave has reached the barrier (the split barrier of RDNA 4 and CDNA 5: s_barrier_wait waits for the others; -1 is the work-group's own, m0 or a number a named one)."},
+    {"s_barrier_wait", "Waits for every wave to have signalled the barrier (RDNA 4 and CDNA 5): all of the work-group's for -1, those that joined it for a named one."},
+    {"s_barrier_signal_isfirst", "Says this wave has reached the barrier, and gives in SCC whether it is the first to."},
+    {"s_barrier_init", "Sets up a named barrier (CDNA 5): how many waves it waits for."},
+    {"s_barrier_join", "Joins this wave to a named barrier (CDNA 5): from now on it is one of those the barrier waits for. A wave is in one at a time."},
+    {"s_barrier_leave", "Leaves the named barrier the wave had joined (CDNA 5): it waits for one fewer."},
+    {"s_wakeup_barrier", "Wakes the waves that wait at a named barrier (CDNA 5), whether the others have come or not."},
+    {"s_get_barrier_state", "Reads a barrier's state: how many waves it waits for and how many have come."},
+    {"s_monitor_sleep", "Sleeps until a line of memory that a load_monitor watches changes, or a time has passed (CDNA 5): waiting for a flag without a loop of loads."},
+    {"s_set_vgpr_msb", "Says which quarter of the registers the numbers of the next instructions' VGPRs mean (CDNA 5): an instruction can name 256, and a wave has up to 1,024. The listing says the register meant beside each: v24 /*v792*/. It does no work of its own."},
     {"s_nop", "Does nothing for a cycle or a few: the compiler's wait between two instructions the hardware cannot issue back to back."},
-    {"s_delay_alu", "Tells RDNA 3 how far back the next VALU instruction's input was made, so that it waits just long enough (in place of s_nop)."},
+    {"s_delay_alu", "Tells RDNA 3 and later (and CDNA 5) how far back the next VALU instruction's input was made, so that it waits just long enough (in place of s_nop)."},
     {"s_sleep", "Puts the wave to sleep for a while (a spin loop's back-off)."},
     {"s_setprio", "Raises or lowers the wave's priority among the SIMD's waves (the compiler raises it around matrix core work)."},
     {"s_clause", "Keeps the memory instructions that follow together as one clause, issued back to back."},
@@ -94,6 +108,10 @@ constexpr Family kFamilies[] = {
     {"s_trap", "Traps to the trap handler or the debugger (an assert that failed, __builtin_trap, abort)."},
     {"s_setpc", "Jumps to an address in SGPRs (a return from a call)."},
     {"s_swappc", "Calls a function: jumps to an address in SGPRs, keeping the return address (a call that was not inlined)."},
+    {"s_set_pc", "Jumps to an address in SGPRs (a return from a call)."},
+    {"s_swap_pc", "Calls a function: jumps to an address in SGPRs, keeping the return address (a call that was not inlined)."},
+    {"s_get_pc", "Reads the program counter into SGPRs (to find constants and functions relative to the code)."},
+    {"s_add_pc", "Jumps by a distance, for the whole wave (CDNA 5's branch to a place too far for s_branch)."},
     {"s_getpc", "Reads the program counter into SGPRs (to find constants and functions relative to the code)."},
     {"s_call", "Calls a function, keeping the return address in SGPRs."},
     {"s_sendmsg", "Sends a message to the hardware (a wave's end, freeing its VGPRs early, a debugger's)."},
@@ -104,10 +122,13 @@ constexpr Family kFamilies[] = {
     {"s_or_saveexec", "Saves the exec mask and adds lanes back to it: where divergent paths meet again."},
     {"s_xor_saveexec", "Saves the exec mask and flips it to the lanes that did not take the if: the else of a divergent branch."},
     // Scalar memory.
-    {"s_load", "A scalar memory load: values the same for every lane (the kernel's arguments, a uniform pointer's data) read through the scalar cache into SGPRs, once for the wave. Waited for with lgkmcnt (kmcnt on RDNA 4)."},
+    {"s_load", "A scalar memory load: values the same for every lane (the kernel's arguments, a uniform pointer's data) read through the scalar cache into SGPRs, once for the wave. Waited for with lgkmcnt (kmcnt on RDNA 4 and CDNA 5)."},
     {"s_buffer_load", "A scalar load through a buffer resource: uniform data (a constant buffer) into SGPRs, once for the wave."},
     {"s_store", "A scalar memory store from SGPRs."},
     {"s_buffer_store", "A scalar store through a buffer resource."},
+    {"s_prefetch_inst", "Brings code into the instruction cache before it is reached."},
+    {"s_prefetch_data", "Brings memory into the scalar data cache before it is loaded."},
+    {"s_buffer_prefetch", "Brings memory into the scalar data cache before it is loaded, through a buffer resource."},
     {"s_dcache_inv", "Invalidates the scalar data cache, so the next scalar loads read memory again."},
     {"s_dcache_wb", "Writes the scalar data cache back to memory."},
     {"s_memtime", "Reads the shader clock (64 bits) into SGPRs: clock64() and timing code."},
@@ -135,6 +156,8 @@ constexpr Family kFamilies[] = {
     {"v_mbcnt_lo", "Counts the bits of a mask below this lane (with v_mbcnt_hi for lanes 32 to 63): the lane's own index (with -1 as the mask), or its place among the active lanes."},
     {"v_mbcnt_hi", "Counts the bits of a mask below this lane in lanes 32 to 63 (after v_mbcnt_lo): the lane's index in a wave64."},
     {"v_permlane", "Exchanges values between lanes across rows (RDNA's v_permlane16, v_permlanex16, v_permlane64): shuffles wider than DPP's 16 lanes, without LDS."},
+    {"v_permlane16_swap", "Exchanges values between the two halves of each row of 32 lanes (CDNA 4 and 5): a step of a transpose, without LDS."},
+    {"v_dual_", "Two vector ALU instructions in one (VOPD: RDNA 3 and later in waves of 32, and CDNA 5): the one after :: is done at the same time, on registers of other banks."},
     {"v_swap", "Swaps two VGPRs."},
     // Vector ALU: arithmetic.
     {"v_add", "Adds, for each active lane (_f32 floats, _u32 and _i32 integers; _co with a carry out to VCC, the low half of a 64-bit add)."},
@@ -151,7 +174,7 @@ constexpr Family kFamilies[] = {
     {"v_fmac", "A fused multiply-add into its destination (d = a*b + d), for each active lane."},
     {"v_fmamk", "A fused multiply-add with a constant as the multiplier."},
     {"v_fmaak", "A fused multiply-add with a constant to add."},
-    {"v_pk_", "Packed math: two 16-bit values in each register (and on CDNA 2 and 3, v_pk_fma_f32 and its kin: two 32-bit ones in a pair), both done at once."},
+    {"v_pk_", "Packed math: two 16-bit values in each register (and from CDNA 2 on, v_pk_fma_f32 and its kin: two 32-bit ones in a pair), both done at once."},
     {"v_dot", "A dot product of packed small values into one (v_dot2_f32_f16: two halves multiplied and summed into a float; v_dot4_i32_i8: four bytes)."},
     {"v_max", "The larger of its operands, for each active lane (v_max3: of three)."},
     {"v_min", "The smaller of its operands, for each active lane (v_min3: of three)."},
@@ -166,6 +189,9 @@ constexpr Family kFamilies[] = {
     {"v_log", "An approximate log base 2, for each lane."},
     {"v_sin", "An approximate sine (of x turns), for each lane."},
     {"v_cos", "An approximate cosine (of x turns), for each lane."},
+    {"v_tanh", "An approximate hyperbolic tangent, for each lane (CDNA 5)."},
+    {"v_prng", "The next number of a pseudo-random series, for each lane (CDNA 4 and 5): rounding by chance."},
+    {"v_cvt_scale", "Converts from a small float format and multiplies by a power of two, for each lane: a block of numbers that share a scale (MX formats, CDNA 4 and 5)."},
     {"v_div_scale", "A step of an exact (IEEE) division: a / b without fast math is v_div_scale, v_rcp, a few FMAs, v_div_fmas and v_div_fixup."},
     {"v_div_fmas", "A step of an exact (IEEE) division (see v_div_scale)."},
     {"v_div_fixup", "The last step of an exact division: infinities, zeros and NaNs put right."},
@@ -189,6 +215,7 @@ constexpr Family kFamilies[] = {
     {"v_bfe", "Takes a field of bits out of a value, for each lane."},
     {"v_bfi", "Puts bits into a field of a value, for each lane."},
     {"v_alignbit", "Takes 32 bits out of a 64-bit pair at a bit offset, for each lane (a rotate, a funnel shift)."},
+    {"v_bitop3", "Any bitwise function of three values, for each lane: bitop3: is its truth table (CDNA 4 and 5)."},
     {"v_perm", "Picks bytes out of two values into one, for each lane."},
     {"v_bfrev", "Reverses the bits, for each lane."},
     {"v_ffbh", "Finds the first set bit from the top, for each lane (count leading zeros)."},
@@ -197,15 +224,15 @@ constexpr Family kFamilies[] = {
     // Matrix cores.
     {"v_mfma", "A matrix fused multiply-add on CDNA's matrix cores: a block of A times a block of B added to C, the blocks spread over the wave's lanes, C in AGPRs or VGPRs. The name says its shape: v_mfma_f32_32x32x8_f16 is a 32x32 result, 8 deep, f16 in and f32 out. It takes many cycles: independent ones in a row keep the matrix cores busy."},
     {"v_smfmac", "A sparse matrix multiply-add (CDNA 3 on): A with two of every four values zero (4:2 structured sparsity), at twice the dense rate."},
-    {"v_wmma", "A wave matrix multiply-accumulate (RDNA 3 and 4's matrix instructions): a 16x16 tile of A times one of B added to C, held across the wave's lanes in VGPRs."},
-    {"v_swmmac", "A sparse wave matrix multiply-accumulate (RDNA 4)."},
+    {"v_wmma", "A wave matrix multiply-accumulate (RDNA 3 and 4's matrix instructions, and in CDNA 5 those of its matrix cores): a tile of A times one of B added to C, held across the wave's lanes in VGPRs. The name says its shape: v_wmma_f32_16x16x64_fp8_fp8 is a 16x16 result, 64 deep, fp8 in and f32 out. It takes many cycles: independent ones in a row keep the unit busy."},
+    {"v_swmmac", "A sparse wave matrix multiply-accumulate (RDNA 4 and CDNA 5): A with two of every four values zero (4:2 structured sparsity)."},
     {"v_accvgpr_read", "Copies an AGPR (an accumulation register, where MFMA keeps its results) into a VGPR."},
     {"v_accvgpr_write", "Copies a value into an AGPR, ready for MFMA (or a spill of a VGPR into an AGPR)."},
     {"v_accvgpr_mov", "Copies one AGPR into another."},
     {"v_", "A vector ALU instruction: done for each active lane (exec) on its own values in VGPRs."},
     // LDS.
-    {"ds_read", "Reads LDS (__shared__ memory, the work-group's own) into VGPRs; _b128 reads 16 bytes a lane. Lanes reading the same bank at different addresses wait for each other (bank conflicts). Waited for with lgkmcnt (dscnt on RDNA 4)."},
-    {"ds_load", "Reads LDS (__shared__ memory, the work-group's own) into VGPRs; _b128 reads 16 bytes a lane. Bank conflicts slow it. Waited for with lgkmcnt (dscnt on RDNA 4)."},
+    {"ds_read", "Reads LDS (__shared__ memory, the work-group's own) into VGPRs; _b128 reads 16 bytes a lane. Lanes reading the same bank at different addresses wait for each other (bank conflicts). Waited for with lgkmcnt (dscnt on RDNA 4 and CDNA 5)."},
+    {"ds_load", "Reads LDS (__shared__ memory, the work-group's own) into VGPRs; _b128 reads 16 bytes a lane. Bank conflicts slow it. Waited for with lgkmcnt (dscnt on RDNA 4 and CDNA 5)."},
     {"ds_read2", "Reads two values from LDS at two offsets in one instruction (read2st64: offsets in steps of 64 elements)."},
     {"ds_load_2addr", "Reads two values from LDS at two offsets in one instruction."},
     {"ds_write", "Writes VGPRs into LDS (__shared__ memory). Bank conflicts slow it."},
@@ -225,6 +252,9 @@ constexpr Family kFamilies[] = {
     {"ds_cmpstore", "An atomic compare-and-swap in LDS."},
     {"ds_wrxchg", "An atomic exchange in LDS."},
     {"ds_storexchg", "An atomic exchange in LDS."},
+    {"ds_load_tr", "Reads LDS and transposes: the lanes' values as the columns of a block, not its rows (a matrix's other order, for v_wmma)."},
+    {"ds_atomic_barrier_arrive", "Arrives at a barrier kept in LDS (CDNA 5): counts down those it waits for, and starts its next round when all have come."},
+    {"ds_atomic_async_barrier_arrive", "Arrives at a barrier kept in LDS once the asynchronous loads before it are done (CDNA 5)."},
     {"ds_bpermute", "Each lane reads the value of the lane its address names, through LDS's crossbar but not its memory: __shfl and its kin."},
     {"ds_permute", "Each lane writes its value to the lane its address names, through LDS's crossbar but not its memory."},
     {"ds_swizzle", "Lanes exchange values in a fixed pattern (a butterfly, a broadcast in groups), through LDS's crossbar but not its memory: __shfl_xor's kin."},
@@ -233,8 +263,22 @@ constexpr Family kFamilies[] = {
     {"ds_gws", "Global wave sync: a barrier or semaphore across work-groups (GDS)."},
     {"ds_", "An LDS instruction: the work-group's local data share (__shared__ memory)."},
     // Global, buffer, flat and scratch memory.
-    {"global_load", "Reads global memory: each lane from its own address (a 64-bit pointer in VGPRs, or an SGPR base and a VGPR offset), through the vector L1 and L2 caches. Waited for with vmcnt (loadcnt on RDNA 4). Neighbouring lanes reading neighbouring addresses (coalesced) is what makes it fast."},
+    {"global_load", "Reads global memory: each lane from its own address (a 64-bit pointer in VGPRs, or an SGPR base and a VGPR offset), through the vector L1 and L2 caches. Waited for with vmcnt (loadcnt on RDNA 4 and CDNA 5). Neighbouring lanes reading neighbouring addresses (coalesced) is what makes it fast."},
     {"global_load_lds", "Reads global memory straight into LDS, past the VGPRs (CDNA 3 on): a tile staged for the matrix cores."},
+    {"global_load_async_to_lds", "Copies global memory straight into LDS while the wave goes on (CDNA 5): a tile staged ahead of the matrix work. Waited for with asynccnt."},
+    {"cluster_load_async_to_lds", "Copies global memory straight into the LDS of several work-groups of a cluster at once (CDNA 5), M0 saying which: what they all need is read from L2 once. Waited for with asynccnt."},
+    {"cluster_load", "Reads global memory once for several work-groups of a cluster (CDNA 5), M0 saying which."},
+    {"tensor_load_to_lds", "Has the tensor data mover copy a tile of a tensor from global memory into LDS (CDNA 5): its place, shape and strides are in descriptors in SGPRs, and the wave goes on meanwhile. Waited for with tensorcnt."},
+    {"tensor_store_from_lds", "Has the tensor data mover copy a tile from LDS to global memory (CDNA 5), as its descriptors in SGPRs say. Waited for with tensorcnt."},
+    {"tensor_stop", "Stops the wave's tensor data mover copies (CDNA 5)."},
+    {"global_load_monitor", "Reads global memory and watches the line it came from: s_monitor_sleep then sleeps until it changes (CDNA 5)."},
+    {"flat_load_monitor", "Reads memory at a flat address and watches the line it came from: s_monitor_sleep then sleeps until it changes (CDNA 5)."},
+    {"global_load_tr", "Reads global memory and transposes: the lanes' values as the columns of a block, not its rows (for v_wmma)."},
+    {"global_prefetch", "Brings a line of global memory into the L2 cache before it is loaded (CDNA 5): no register waits for it."},
+    {"flat_prefetch", "Brings a line of memory into the L2 cache before it is loaded (CDNA 5): no register waits for it."},
+    {"global_wb", "Writes caches back to memory as far as its scope says: a release's part (RDNA 4 and CDNA 5)."},
+    {"global_inv", "Invalidates caches as far as its scope says: an acquire's part (RDNA 4 and CDNA 5)."},
+    {"global_wbinv", "Writes caches back and invalidates them, as far as its scope says (RDNA 4 and CDNA 5)."},
     {"global_store", "Writes global memory from each lane's VGPRs, through the caches (waited for with vscnt or storecnt on RDNA, vmcnt on CDNA)."},
     {"global_atomic", "An atomic read-modify-write in global memory, done in the L2 cache (a return form, glc or sc0 set, gives back the value before; without it the wave does not wait for it)."},
     {"buffer_load", "Reads memory through a buffer resource (base, size and stride in four SGPRs) plus each lane's offset: out of range it reads zero, so it needs no bounds check of its own. Waited for with vmcnt."},
@@ -358,7 +402,8 @@ std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
         return {{}, 0};
     };
     each_line(text, [&](std::string_view raw) {
-        const std::string_view l = uncommented(raw);
+        const std::string said = written.meant ? written.meant(raw) : std::string();
+        const std::string_view l = uncommented(written.meant ? std::string_view(said) : raw);
         if (trim(l).empty()) return;
         if (!gpu_function(l).empty()) {
             regs.clear(), next.clear(), labels.clear();
@@ -377,7 +422,7 @@ std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
         const std::string_view name = t.substr(0, gap);
         const std::string_view ops = gap == std::string_view::npos ? std::string_view() : trim(t.substr(gap));
         std::string o;
-        const bool branch = name.starts_with("s_branch") || name.starts_with("s_cbranch") || name == "s_call_b64";
+        const bool branch = name.starts_with("s_branch") || name.starts_with("s_cbranch") || name.starts_with("s_call_");
         for (size_t i = 0; i < ops.size();) {
             const char c = ops[i];
             if (i == 0 || (!word_char(ops[i - 1]) && ops[i - 1] != '.')) {
@@ -434,54 +479,21 @@ std::string isa_function_text(std::string_view text, std::string_view name) {
 
 // ---------------------------------------------------------------- occupancy
 
-// The limits are those of AMD's ISA documents and of LLVM's AMDGPU backend
-// (AMDGPUBaseInfo: getMaxWavesPerEU, getTotalNumVGPRs, getVGPRAllocGranule,
-// the SGPRs a SIMD); the products' figures are AMD's specifications.
-const std::vector<GpuArch>& gpu_archs() {
-    static const std::vector<GpuArch> all = {
-        {"gfx906", "GCN 5 (Vega 20)", "Instinct MI50 (60 CUs), MI60 (64 CUs), Radeon VII (60 CUs)", 60, 1725, 64, "CU", 4, 10, 256, 4, 256, 0, 800, 16, 64, 64},
-        {"gfx908", "CDNA 1", "Instinct MI100 (120 CUs)", 120, 1502, 64, "CU", 4, 10, 256, 4, 256, 256, 800, 16, 64, 64},
-        {"gfx90a", "CDNA 2", "Instinct MI210 (104 CUs), MI250 (208 CUs), MI250X (220 CUs)", 104, 1700, 64, "CU", 4, 8, 512, 8, 512, 0, 800, 16, 64, 64},
-        {"gfx940", "CDNA 3", "Instinct MI300 (early)", 304, 2100, 64, "CU", 4, 8, 512, 8, 512, 0, 800, 16, 64, 64},
-        {"gfx941", "CDNA 3", "Instinct MI300 (early)", 304, 2100, 64, "CU", 4, 8, 512, 8, 512, 0, 800, 16, 64, 64},
-        {"gfx942", "CDNA 3", "Instinct MI300X (304 CUs), MI300A (228 CUs), MI325X (304 CUs)", 304, 2100, 64, "CU", 4, 8, 512, 8, 512, 0, 800, 16, 64, 64},
-        {"gfx950", "CDNA 4", "Instinct MI355X (256 CUs), MI350X (256 CUs)", 256, 2400, 64, "CU", 4, 8, 512, 8, 512, 0, 800, 16, 160, 160},
-        {"gfx1030", "RDNA 2", "Radeon RX 6800 XT (72 CUs), RX 6900 XT (80 CUs), PRO W6800 (60 CUs)", 72, 2250, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1031", "RDNA 2", "Radeon RX 6700 XT (40 CUs)", 40, 2581, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1032", "RDNA 2", "Radeon RX 6600 XT (32 CUs), RX 6600 (28 CUs)", 32, 2589, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1100", "RDNA 3", "Radeon RX 7900 XTX (96 CUs), RX 7900 XT (84 CUs), PRO W7900 (96 CUs)", 96, 2500, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
-        {"gfx1101", "RDNA 3", "Radeon RX 7800 XT (60 CUs), RX 7700 XT (54 CUs)", 60, 2430, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
-        {"gfx1102", "RDNA 3", "Radeon RX 7600 (32 CUs)", 32, 2655, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1103", "RDNA 3", "Radeon 780M (12 CUs, in Ryzen 7040/8040)", 12, 2700, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1150", "RDNA 3.5", "Radeon 890M (16 CUs, in Ryzen AI 300)", 16, 2900, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
-        {"gfx1151", "RDNA 3.5", "Radeon 8060S (40 CUs, in Ryzen AI Max)", 40, 2900, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
-        {"gfx1200", "RDNA 4", "Radeon RX 9060 XT (32 CUs)", 32, 3130, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
-        {"gfx1201", "RDNA 4", "Radeon RX 9070 XT (64 CUs), RX 9070 (56 CUs), AI PRO R9700 (64 CUs)", 64, 2970, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
-    };
-    return all;
-}
-
-const GpuArch* gpu_arch(std::string_view name) {
-    name = trim(name);
-    name = name.substr(0, name.find(':'));
-    for (const GpuArch& a : gpu_archs())
-        if (name == a.name) return &a;
-    return nullptr;
-}
-
 namespace {
 
 int round_up(int n, int step) { return step <= 0 ? n : (n + step - 1) / step * step; }
 
-constexpr int kLdsGranule = 512;  // (bytes: LDS is given to work-groups in blocks of this, GCN on)
-
 // A SIMD's VGPRs a lane and their step, for a wave of `wave` lanes (RDNA's wave64 has half).
 std::pair<int, int> vgpr_file(const GpuArch& a, int wave) {
-    if (std::string_view(a.unit) == "WGP" && wave == 64) return {a.vgprs / 2, a.vgpr_granule / 2};
+    if (a.wave == 32 && wave == 64) return {a.vgprs / 2, a.vgpr_granule / 2};
     return {a.vgprs, a.vgpr_granule};
 }
 
-bool unified(const GpuArch& a) { return a.max_vgprs == 512 && a.agprs == 0; }
+// Why a wave cannot have so many lanes there ("" where it can).
+std::string no_such_wave(const GpuArch& a, int wave) {
+    if (wave == a.wave || (wave == 64 && a.wave64)) return {};
+    return std::string(a.name) + "'s waves have " + std::to_string(a.wave) + " lanes, not " + std::to_string(wave);
+}
 
 std::string kb(int bytes) { return size_text(static_cast<u64>(std::max(bytes, 0))); }
 
@@ -502,7 +514,7 @@ Occupancy occupancy(const GpuArch& a, int vgprs, int agprs, int sgprs, int lds, 
     o.waves_per_group = (group + wave - 1) / wave;
     // VGPRs (and AGPRs): the waves a SIMD holds with as many as the kernel's.
     int by_vgpr_waves = a.max_waves;
-    const int used = unified(a) ? round_up(std::max(0, vgprs), 4) + std::max(0, agprs) : std::max(0, vgprs);
+    const int used = a.unified ? round_up(std::max(0, vgprs), 4) + std::max(0, agprs) : std::max(0, vgprs);
     if (used > 0) {
         o.vgpr_alloc = round_up(used, granule);
         by_vgpr_waves = std::min(a.max_waves, file / o.vgpr_alloc);
@@ -521,13 +533,16 @@ Occupancy occupancy(const GpuArch& a, int vgprs, int agprs, int sgprs, int lds, 
     o.by_sgpr = by_sgpr_waves < 0 ? -1 : by_sgpr_waves * a.simds / wpg;
     o.by_lds = -1;
     if (lds > 0) {
-        o.lds_alloc = round_up(lds, kLdsGranule);
+        o.lds_alloc = round_up(lds, a.lds_granule);
         o.by_lds = a.lds_kb * 1024 / o.lds_alloc;
         if (lds > a.lds_wg_kb * 1024) o.fits = false, o.why = kb(lds) + " of LDS: more than a work-group can have (" + std::to_string(a.lds_wg_kb) + " KB)";
     }
+    // (A work-group of one wave needs no barrier of the hardware's.)
+    o.by_barriers = wpg > 1 ? a.max_groups : -1;
+    if (const std::string no = no_such_wave(a, wave); !no.empty()) o.fits = false, o.why = no;
     if (group > 1024) o.fits = false, o.why = std::to_string(group) + " work-items: more than a work-group can have (1024)";
     o.groups = o.by_waves, o.limit = "waves";
-    for (const auto& [n, what] : {std::pair{o.by_sgpr, "SGPRs"}, std::pair{o.by_lds, "LDS"}, std::pair{o.by_vgpr, "VGPRs"}})
+    for (const auto& [n, what] : {std::pair{o.by_sgpr, "SGPRs"}, std::pair{o.by_lds, "LDS"}, std::pair{o.by_barriers, "barriers"}, std::pair{o.by_vgpr, "VGPRs"}})
         if (n >= 0 && n <= o.groups) o.groups = n, o.limit = what;
     if (!o.fits) o.groups = 0;
     o.waves_unit = o.groups * wpg;
@@ -543,6 +558,7 @@ std::string occupancy_text(const GpuArch& a, int vgprs, int agprs, int sgprs, in
     std::string t;
     char b[256];
     t += "Occupancy on " + std::string(a.name) + " (" + a.family + ")\n";
+    if (*a.runs_on) t += "  (code " + gpu_products(a) + ": the limits LLVM compiles it by, and one of them may have others)\n";
     std::snprintf(b, sizeof b, "  VGPRs %d%s \xC2\xB7 SGPRs %d \xC2\xB7 LDS %s a work-group \xC2\xB7 %d work-items (%d %s of %d)\n", vgprs, agprs > 0 ? (" \xC2\xB7 AGPRs " + std::to_string(agprs)).c_str() : "", sgprs,
                   kb(lds).c_str(), group, o.waves_per_group, o.waves_per_group == 1 ? "wave" : "waves", wave);
     t += b;
@@ -555,22 +571,23 @@ std::string occupancy_text(const GpuArch& a, int vgprs, int agprs, int sgprs, in
         t += b;
     }
     t += "\n";
-    t += "  " + pad("Limit", 8) + pad("work-groups a " + std::string(a.unit), 20) + "uses\n";
+    t += "  " + pad("Limit", 10) + pad("work-groups a " + std::string(a.unit), 20) + "uses\n";
     auto row = [&](const char* what, int n, const std::string& uses) {
-        t += "  " + pad(what, 8) + pad(n < 0 ? std::string("no limit") : std::to_string(n), 20) + uses + "\n";
+        t += "  " + pad(what, 10) + pad(n < 0 ? std::string("no limit") : std::to_string(n), 20) + uses + "\n";
     };
-    const int used = unified(a) ? round_up(std::max(0, vgprs), 4) + std::max(0, agprs) : vgprs;
-    row("VGPRs", o.by_vgpr, std::to_string(used) + (unified(a) && agprs > 0 ? " with the AGPRs" : "") + ", given " + std::to_string(o.vgpr_alloc) + " of " + std::to_string(file) + " a lane (in steps of " + std::to_string(granule) + ")");
+    const int used = a.unified ? round_up(std::max(0, vgprs), 4) + std::max(0, agprs) : vgprs;
+    row("VGPRs", o.by_vgpr, std::to_string(used) + (a.unified && agprs > 0 ? " with the AGPRs" : "") + ", given " + std::to_string(o.vgpr_alloc) + " of " + std::to_string(file) + " a lane (in steps of " + std::to_string(granule) + ")");
     if (a.sgprs) row("SGPRs", o.by_sgpr, std::to_string(sgprs) + ", given " + std::to_string(o.sgpr_alloc) + " of " + std::to_string(a.sgprs) + " (in steps of " + std::to_string(a.sgpr_granule) + ")");
     else row("SGPRs", -1, std::to_string(sgprs) + " (each wave has its own: they do not limit waves here)");
     row("LDS", o.by_lds, lds > 0 ? kb(lds) + ", given " + kb(o.lds_alloc) + " of " + std::to_string(a.lds_kb) + " KB" : std::string("none"));
     row("waves", o.by_waves, std::to_string(o.waves_per_group) + " a work-group, " + std::to_string(a.max_waves * a.simds) + " a " + a.unit + " at most");
+    row("barriers", o.by_barriers, o.by_barriers < 0 ? std::string("none needed: a work-group is one wave") : std::string("one a work-group"));
     // What-if: the VGPRs that would allow each count of waves, and the LDS each count of work-groups.
     t += "\n  VGPRs a wave for each count of waves a SIMD\n";
     int last = -1;
     for (int w = a.max_waves; w >= 1; --w) {
         int most = std::min(a.max_vgprs, file / w / granule * granule);
-        if (unified(a)) most = std::min(most, 512);
+        if (a.unified) most = std::min(most, 512);
         if (most < granule || most == last) continue;
         last = most;
         std::snprintf(b, sizeof b, "    \xE2\x89\xA4 %-4d %2d %s%s\n", most, w, w == 1 ? "wave" : "waves", used > 0 && used <= most && (w == a.max_waves || used > file / (w + 1) / granule * granule) ? "   \xE2\x86\x90 this kernel" : "");
@@ -578,7 +595,7 @@ std::string occupancy_text(const GpuArch& a, int vgprs, int agprs, int sgprs, in
     }
     t += "\n  LDS a work-group for each count of work-groups a " + std::string(a.unit) + "\n";
     for (int n = 1; n <= std::min(8, std::max(1, o.by_waves)); ++n) {
-        const int most = std::min(a.lds_wg_kb * 1024, a.lds_kb * 1024 / n / kLdsGranule * kLdsGranule);
+        const int most = std::min(a.lds_wg_kb * 1024, a.lds_kb * 1024 / n / a.lds_granule * a.lds_granule);
         std::snprintf(b, sizeof b, "    \xE2\x89\xA4 %-9s %d work-group%s (%d waves)%s\n", kb(most).c_str(), n, n == 1 ? "" : "s", n * o.waves_per_group, lds > 0 && o.by_lds == n ? "   \xE2\x86\x90 this kernel" : "");
         t += b;
     }
@@ -634,13 +651,16 @@ bool read_occupancy_ask(std::string_view line, OccupancyAsk* out, std::string* w
     }
     if (q.arch.empty()) return fail("No architecture named (gfx90a, gfx942, gfx1100, ...)");
     if (!gpu_arch(q.arch)) {
-        if (why) {
-            *why = q.arch + " is not one blit knows the limits of: ";
-            for (const GpuArch& a : gpu_archs()) *why += std::string(a.name) + (&a == &gpu_archs().back() ? "" : ", ");
-        }
-        return false;
+        // (The nearest by name: those that begin as it does, the longest beginning first.)
+        std::string near;
+        for (size_t n = q.arch.size(); near.empty() && n > 3; --n)
+            for (const GpuArch& a : gpu_archs())
+                if (std::string_view(a.name).starts_with(std::string_view(q.arch).substr(0, n))) near += (near.empty() ? "" : ", ") + std::string(a.name);
+        return fail(q.arch + " is not one blit knows the limits of" + (near.empty() ? std::string() : ": " + near));
     }
     if (q.wave != 0 && q.wave != 32 && q.wave != 64) return fail("wave is 32 or 64");
+    if (const GpuArch& a = *gpu_arch(q.arch); q.wave)
+        if (const std::string no = no_such_wave(a, q.wave); !no.empty()) return fail(no);
     *out = q;
     return true;
 }
@@ -691,6 +711,25 @@ std::vector<RocmAgent> read_rocminfo(std::string_view text) {
     });
     flush();
     return out;
+}
+
+std::vector<std::string> read_machine_archs(std::string_view text) {
+    std::vector<std::string> out;
+    auto add = [&](const std::string& a) {
+        if (std::ranges::find(out, a) == out.end()) out.push_back(a);
+    };
+    const size_t split = text.find("--- amdgpu-arch");
+    for (const RocmAgent& a : read_rocminfo(text.substr(0, split))) add(a.name);
+    if (out.empty() && split != std::string_view::npos)
+        for (const std::string_view l : str_split(text.substr(split), '\n'))
+            if (l.starts_with("gfx")) add(std::string(l));
+    return out;
+}
+
+std::string main_arch(const std::vector<std::string>& archs) {
+    for (const std::string& a : archs)
+        if (!integrated_gpu(a)) return a;
+    return archs.empty() ? std::string() : archs.front();
 }
 
 std::string rocm_installs_script(const std::string& opt) {
@@ -1200,11 +1239,17 @@ void add_dispatch(std::map<std::string, std::pair<u64, SweepKernel>>* by, const 
 using SweepKernels = std::map<std::string, std::pair<u64, SweepKernel>>;  // by name: its time in ns, and the rest
 
 void rocprof_kernels(std::string_view csv, SweepKernels* by) {
+    // (Its table of the machine's agents comes first: which GPU "Agent 1" is.)
+    std::map<std::string, std::string> gpus;
+    each_record(csv, "Logical_Node_Id", [&](const auto& get) {
+        if (get("Agent_Type") == "GPU") gpus["Agent " + get("Logical_Node_Id")] = get("Name");
+    });
     each_record(csv, "Kind", [&](const auto& get) {
         const std::string name = get("Kernel_Name");
         if (name.empty()) return;
         const u64 t0 = ns_of(get("Start_Timestamp")), t1 = ns_of(get("End_Timestamp"));
         add_dispatch(by, name, t1 > t0 ? t1 - t0 : 0, [&](SweepKernel& k) {
+            if (const auto on = gpus.find(get("Agent_Id")); on != gpus.end()) k.gpu = on->second;
             k.vgprs = count_of(get("VGPR_Count")), k.agprs = count_of(get("Accum_VGPR_Count")), k.sgprs = count_of(get("SGPR_Count"));
             k.lds = count_of(get("LDS_Block_Size")), k.scratch = count_of(get("Scratch_Size"));
             k.group = volume_of(count_of(get("Workgroup_Size_X")), count_of(get("Workgroup_Size_Y")), count_of(get("Workgroup_Size_Z")));
@@ -1252,7 +1297,7 @@ struct SweepTracer {
 const SweepTracer kTracers[] = {
     {"amd", "rocprofv3", "PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\"; command -v rocprofv3 >/dev/null 2>&1 && blit_have=1\n",
      "rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c \"$blit_run\"; blit_s=$?\n"
-     "printf '@@blit-sweep-kernels@@ amd\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +\n",
+     "printf '@@blit-sweep-kernels@@ amd\\n'; find \"$blit_t\" -name '*agent_info.csv' -exec cat {} +; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +\n",
      rocprof_kernels, kAmdColumns},
     // (What nsys says on its way is not the program's: the program's output
     // goes by files, and its exit status too, which nsys may put its own for.)
@@ -1307,6 +1352,7 @@ std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, Swe
     SweepKernel k = std::move(best->second.second);
     k.maker = t.maker;
     k.gpu_ms = static_cast<double>(best->second.first) / 1e6;
+    if (!k.gpu.empty()) arch = gpu_arch(k.gpu);  // (the one it ran on, whatever the project is set to)
     if (arch && k.vgprs >= 0 && k.group > 0) {
         const Occupancy o = occupancy(*arch, k.vgprs, std::max(0, k.agprs), std::max(0, k.sgprs), std::max(0, k.lds), k.group, 0);
         char b[64];

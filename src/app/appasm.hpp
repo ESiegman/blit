@@ -128,6 +128,7 @@ private:
     void isa_build_output(u64 term, const std::string& dir);
     std::string gpu_project_archs() const;  // (those chosen for the project, ";" between them)
     std::string gpu_project_arch() const;   // (the first of them)
+    const std::string* machine_arch(std::function<void()> again);
     std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
     void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
     void isa_occupancy_show(const std::string& line);
@@ -140,7 +141,7 @@ private:
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_fill();
     void sweep_done();
-    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
+    void gpu_kernel_log(u64 term, const std::string& dir, bool failed, i64 started_at);
     static bool triton_source(const Doc& d);
     void triton_open(std::shared_ptr<const TritonKernel> k, bool follow, bool stay);
     void triton_stage_set(Doc& d, size_t stage);

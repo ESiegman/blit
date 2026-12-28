@@ -60,7 +60,7 @@ std::vector<std::string> with_rocm_path(std::vector<std::string> argv);
 // AMD GPU. clang takes that for each kind there is: with a card beside the
 // processor's own there are two assemblies, which cannot go to one output.
 // Then for one of them, asked as it runs (amdgpu-arch, on the PATH): the
-// first that is not a processor's own (amdtools.hpp's kIntegratedGpus).
+// first that is not a processor's own (amdgpus.hpp).
 std::vector<std::string> one_native_gpu(std::vector<std::string> argv);
 // Whether a compiler's errors say that it found no GPU here to be "native"
 // (not only that its command line, which hipcc repeats, names it).
@@ -83,6 +83,8 @@ std::string hip_db_without_rocm(std::string_view db, const std::string& stub);
 // and that script's output read: the GPU driver's lines (amdgpu, its kfd,
 // drm) since then, each "+S.S s text" from the run's start.
 bool gpu_failure_seen(std::string_view output);
+// Whether ROCm said a kernel faulted: surer, for a program that ended well after it.
+bool gpu_fault_seen(std::string_view output);
 std::string kernel_log_script(i64 since);
 struct KernelLog {
     std::vector<std::string> lines;
@@ -109,6 +111,11 @@ void add_symbolized(IsaView* view, std::string_view text);
 // and spills (where there is one: ROCm has it).
 // (ROCm's programs on the PATH: kRocmPath.)
 std::string isa_from_binary_script();
+// A line of a listing with its registers by the numbers they mean. From
+// gfx1250 on an instruction names one of 256 VGPRs, s_set_vgpr_msb says of
+// which of the wave's 1,024, and LLVM writes it beside: "v24 /*v792*/" is
+// v792. "" for the s_set_vgpr_msb itself, which does nothing else.
+std::string registers_meant(std::string_view line);
 extern const char* const kRocmPath;  // as GpuVendor::path
 
 // The kind of an AMDGPU instruction, from its name.

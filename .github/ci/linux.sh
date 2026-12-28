@@ -28,7 +28,8 @@ build)
     ccache --zero-stats
     cmake --build "$build" -j "$(nproc)"
     ccache --show-stats
-    "$build"/blit --install-grammar all
+    # (GitHub answers 503 for some seconds now and then: those not there yet once more, after a pause.)
+    "$build"/blit --install-grammar all || { sleep 60; "$build"/blit --install-grammar all; }
     "$build"/blit --grammars
     ;;
 test)

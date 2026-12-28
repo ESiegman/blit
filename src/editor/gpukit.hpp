@@ -8,8 +8,7 @@
 //   two builds (or two kernels) compare by what they do, not by which
 //   registers the allocator happened to pick;
 // - the occupancy a kernel's registers, LDS and work-group size allow on a
-//   GPU architecture, from the limits AMD documents for each (and LLVM's
-//   AMDGPU backend uses), and a spec sheet of the architectures;
+//   GPU architecture, from its limits (amdgpus.hpp);
 // - rocminfo's agents, the ROCm installs on a machine, the variables that
 //   pin one, and those that choose the GPUs a run sees;
 // - a compilation database whose HIP commands clangd reads as the host's
@@ -22,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "amdgpus.hpp"
 #include "common.hpp"
 
 namespace blit {
@@ -53,30 +53,7 @@ std::string isa_function_text(std::string_view text, std::string_view name);
 
 // ---------------------------------------------------------------- occupancy
 
-// An architecture's limits, and what is known of its products. 0: not known (or no limit).
-struct GpuArch {
-    const char* name;      // "gfx90a"
-    const char* family;    // "CDNA 2"
-    const char* products;  // "Instinct MI210 (104 CUs), MI250X (220 CUs)"
-    int cus;               // the first product's compute units
-    int mhz;               // its peak engine clock
-    int wave;              // the wavefront's size HIP compiles for (RDNA: 32; 64 too)
-    const char* unit;      // where a work-group runs: "CU", or on RDNA (in WGP mode) "WGP"
-    int simds;             // SIMDs in that unit
-    int max_waves;         // waves a SIMD holds at most
-    int vgprs;             // a SIMD's VGPRs a lane (gfx90a on: VGPRs and AGPRs together), at `wave`
-    int vgpr_granule;      // a wave's VGPRs are given in steps of this
-    int max_vgprs;         // a wave's most (gfx90a on: VGPRs and AGPRs together)
-    int agprs;             // AGPRs a lane, a file of their own (gfx908); 0: none, or with the VGPRs
-    int sgprs;             // a SIMD's SGPRs (GCN and CDNA); 0: they do not limit waves (RDNA)
-    int sgpr_granule;
-    int lds_kb;            // LDS in the unit
-    int lds_wg_kb;         // a work-group's most
-};
-const std::vector<GpuArch>& gpu_archs();
-// By its gfx name ("gfx90a:sramecc+:xnack-" as gfx90a); nullptr if not one of them.
-const GpuArch* gpu_arch(std::string_view name);
-
+// (An architecture's limits: amdgpus.hpp.)
 struct Occupancy {
     bool fits = true;
     std::string why;            // (when it does not: what is over)
@@ -84,8 +61,8 @@ struct Occupancy {
     int groups = 0;             // work-groups in a unit at once
     int waves_unit = 0;         // waves in a unit at once
     double waves_simd = 0;      // and a SIMD's share of them
-    int by_vgpr = 0, by_sgpr = 0, by_lds = 0, by_waves = 0;  // work-groups each allows (-1: no limit)
-    std::string limit;          // "VGPRs", "SGPRs", "LDS", "waves" (the one that allows fewest)
+    int by_vgpr = 0, by_sgpr = 0, by_lds = 0, by_waves = 0, by_barriers = 0;  // work-groups each allows (-1: no limit)
+    std::string limit;          // "VGPRs", "SGPRs", "LDS", "waves", "barriers" (the one that allows fewest)
     int vgpr_alloc = 0, sgpr_alloc = 0, lds_alloc = 0;
 };
 // vgprs: the kernel's VGPRs (with agprs: its AGPRs, apart); sgprs; lds:
@@ -114,6 +91,12 @@ struct RocmAgent {
 };
 // rocminfo's GPU agents, in its order.
 std::vector<RocmAgent> read_rocminfo(std::string_view text);
+// The architectures of a machine's AMD GPUs, each once, in ROCm's order: from
+// what kArchsScript prints there (rocminfo's agents, else amdgpu-arch's).
+inline constexpr const char* kArchsScript = "rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true";
+std::vector<std::string> read_machine_archs(std::string_view text);
+// The one to work for: a card before a processor's own graphics ("" of none).
+std::string main_arch(const std::vector<std::string>& archs);
 
 // The ROCm installs on a machine: the script run there (`opt`: where they
 // are, /opt but for the tests), and what it printed read.
@@ -216,6 +199,7 @@ std::string sweep_metric(std::string_view output, std::string_view pattern);
 struct SweepKernel {
     std::string maker;  // whose tool traced it ("amd", "nvidia"), "" none did
     std::string name;  // ("" none traced)
+    std::string gpu;   // the architecture it ran on ("gfx1100"), "" not said
     u64 dispatches = 0;
     double gpu_ms = 0;
     int vgprs = -1, agprs = -1, sgprs = -1, lds = -1, scratch = -1, group = -1;
@@ -247,7 +231,7 @@ std::string sweep_maker(const std::vector<SweepRow>& rows);
 inline constexpr const char* kSweepKernelsMark = "@@blit-sweep-kernels@@";
 std::string sweep_kernels_command(const std::string& command, const std::string& maker = {});
 // That run's output split: what the program printed, and its kernels read
-// (the busiest one; its occupancy on `arch` where the architecture is known).
+// (the busiest one; its occupancy on the GPU it ran on, else on `arch`).
 std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out);
 
 }  // namespace blit

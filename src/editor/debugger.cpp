@@ -727,6 +727,8 @@ struct DebugSession {
     // (a temporary breakpoint there: main), and whether what it debugs is a
     // simulator started for the session (ended with it, not let go).
     bool board = false, simulator = false;
+    // Whether the end of the session lets go of what it debugs, which goes on.
+    bool lets_go() const { return how == "attach" && !simulator; }
     std::string run_to;
     // A board's stop in a fault (fault.hpp, debug_fault_look): the ELF its
     // addresses are named from (as blit knows it), what has been read of
@@ -885,8 +887,8 @@ struct Debugger::State : DebugSession {
     ~State() {
         const auto let_go_of = [&](DebugSession& o) {
             if (!o.board || !o.dap || o.dap->ended()) return;
-            o.dap->request("disconnect", o.how == "attach" ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
-            letting_go.push_back(o.dap->stop(o.how == "attach" ? 2000 : 300, 2000));
+            o.dap->request("disconnect", o.lets_go() ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
+            letting_go.push_back(o.dap->stop(o.lets_go() ? 2000 : 300, 2000));
         };
         let_go_of(*this);
         for (DebugSession& o : others) let_go_of(o);
@@ -6312,7 +6314,7 @@ void Debugger::debug_end() {
             if (b.by && b.by == u.dap.get()) b.id = 0, b.by = nullptr;
     // (An attached process here, its debugger gone of itself, a crash of
     // it or killed: left stopped as well, and told to go on too.)
-    if (u.dap && u.dap->ended() && u.how == "attach" && !u.simulator && u.pid > 0 && u.remote.empty() && u.state != State::kStarting && u.exit_code < 0)
+    if (u.dap && u.dap->ended() && u.lets_go() && u.pid > 0 && u.remote.empty() && u.state != State::kStarting && u.exit_code < 0)
         u.letting_go.push_back(u.dap->stop(0, 500, [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); }));
     if (u.dap && !u.dap->ended()) {
         // (A process attached to is let go of, which takes the debugger a
@@ -6321,7 +6323,7 @@ void Debugger::debug_end() {
         // here is told to go on: lldb on a Mac at times leaves the stop it
         // attached with to come after it has let go, and the process
         // stopped, as `ps` says, T, until it is sent SIGCONT.)
-        const bool let_go = u.how == "attach" && !u.simulator;
+        const bool let_go = u.lets_go();
         u.dap->request("disconnect", let_go ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
         std::function<void()> after;
         if (let_go && u.pid > 0 && u.remote.empty()) after = [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); };
@@ -6724,6 +6726,28 @@ bool Debugger::debug_stop_call() {
     return true;
 }
 
+// Stopped where a HIP or CUDA call failed: the call (the last frame of the
+// runtime's before `first`, the first with source) and its error are why.
+void Debugger::debug_gpu_call_failed(u32 first) {
+    State& u = *s_;
+    std::string call = std::string(u.gpu->api) + " call";
+    for (u32 i = 1; i < first && i < u.frames.size(); ++i)
+        if (!u.frames[i].name.empty() && !u.frames[i].name.starts_with("?")) call = u.frames[i].name;
+    u.reason = call + " failed";
+    if (u.gpu->error_value.empty()) return;
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(u.gpu->error_value) + ",\"context\":\"repl\"}", [this, stops = u.stops, call](const Dap::Message& r) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (!r.success || v.state != State::kStopped || v.stops != stops) return;
+        std::string said(r.body()["result"].str());  // ("$1 = hipErrorOutOfMemory\n")
+        said.resize(std::min(said.find('\n'), said.size()));
+        if (const size_t eq = said.find(" = "); eq != std::string::npos) v.reason = call + " failed: " + said.substr(eq + 3);
+        ++gen_;
+        host_.redraw();
+    });
+}
+
 void Debugger::debug_stack() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
@@ -6750,10 +6774,14 @@ void Debugger::debug_stack() {
         // own that it is of, past the runtime's.)
         const bool report = thread == v.stopped_thread && !v.frames.empty() && sanitizer_hook(v.frames.front().name) && v.compiled();
         if (report && !v.reason.starts_with("sanitizer")) v.reason = "sanitizer report";
+        // (A HIP or CUDA call that failed: which, and with what, and the
+        // project's own frame, past the runtime's and its headers' wrappers.)
+        const bool call = thread == v.stopped_thread && v.gpu && !v.frames.empty() && v.frames.front().name.starts_with(v.gpu->error_frame);
+        if (call && v.reason == "breakpoint") debug_gpu_call_failed(first);
         // (Another thread chosen, not the one that stopped: its first frame
         // in the project's own files, past the library's it is waiting in,
         // a vector's operator[], a mutex's wait.)
-        if (const std::string root = host_.folder(); !instructions && (thread != v.stopped_thread || report) && !root.empty())
+        if (const std::string root = host_.folder(); !instructions && (thread != v.stopped_thread || report || call) && !root.empty())
             for (u32 i = first; i < v.frames.size(); ++i)
                 if (v.frames[i].path.starts_with(root + "/")) {
                     first = i;

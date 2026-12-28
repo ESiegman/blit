@@ -1,6 +1,6 @@
 #include "isa.hpp"
 
-#include "amdtools.hpp"
+#include "amdgpus.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
@@ -220,13 +220,11 @@ const char* const kRocmPath = "${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}
 std::vector<std::string> one_native_gpu(std::vector<std::string> argv) {
     const std::string native = "--offload-arch=native";
     if (std::ranges::find(argv, native) == argv.end()) return argv;
-    std::string integrated;
-    for (const std::string_view g : kIntegratedGpus) integrated += (integrated.empty() ? "" : "|") + std::string(g);
     // (Not two kinds of GPU, or nothing to ask: left to the compiler.)
     std::vector<std::string> out = {"sh", "-c",
                                     "g=$( (amdgpu-arch || rocm_agent_enumerator) 2>/dev/null | grep '^gfx' | grep -v '^gfx000$' | awk '!seen[$0]++')\n"
                                     "if [ \"$(echo \"$g\" | wc -l)\" -gt 1 ]; then\n"
-                                    "  c=; for a in $g; do case \"$a\" in " + integrated + ") ;; *) c=$a; break ;; esac; done\n"
+                                    "  c=; for a in $g; do case \"$a\" in " + integrated_gpus("|") + ") ;; *) c=$a; break ;; esac; done\n"
                                     "  [ -n \"$c\" ] || c=$(echo \"$g\" | head -n 1)\n"
                                     "  n=$#; while [ $n -gt 0 ]; do w=$1; shift; n=$((n-1)); [ \"$w\" != " + native + " ] || w=--offload-arch=$c; set -- \"$@\" \"$w\"; done\n"
                                     "fi\nexec \"$@\"", "sh"};
@@ -324,8 +322,9 @@ std::string code_object_arch(std::string_view notes) {
     const size_t at = notes.find("amdhsa.target:");
     if (at == std::string_view::npos) return {};
     const std::string_view l = trim(notes.substr(at, notes.find('\n', at) - at));
-    const size_t dd = l.rfind("--");
-    return dd == std::string_view::npos ? std::string() : std::string(l.substr(dd + 2));
+    // ("amdgcn-amd-amdhsa--gfx90a:xnack+"; from ROCm 10.2 "amdgpu12.50-amd-amdhsa-unknown-gfx1250".)
+    const size_t gfx = l.rfind("-gfx");
+    return gfx == std::string_view::npos ? std::string() : std::string(l.substr(gfx + 1, l.find_first_of("'\"", gfx) - gfx - 1));
 }
 
 void add_symbolized(IsaView* iv, std::string_view text) {
@@ -409,6 +408,12 @@ std::string hip_db_without_rocm(std::string_view db, const std::string& stub) {
 bool gpu_failure_seen(std::string_view output) {
     for (const std::string_view sign : {"Memory access fault by GPU", "HSA_STATUS_ERROR", "hipError", "HIP error", "HIP failure", "Queue error", "GPU core dump",
                                         "HW Exception by GPU", "amdgpu", "hsa_queue", "Callback: Queue"})
+        if (output.find(sign) != std::string_view::npos) return true;
+    return false;
+}
+
+bool gpu_fault_seen(std::string_view output) {
+    for (const std::string_view sign : {"Memory access fault by GPU", "HSA_STATUS_ERROR_MEMORY", "HSA_STATUS_ERROR_EXCEPTION", "HSA_STATUS_ERROR_ILLEGAL", "HW Exception by GPU"})
         if (output.find(sign) != std::string_view::npos) return true;
     return false;
 }
@@ -514,7 +519,8 @@ std::string isa_from_binary_script() {
     // (No architecture chosen: the first the program names, or, of a bundle, the
     // first the bundler lists, which is not always the first in it and is the
     // one the tab says it shows: llvm 23 lists them in an order of its own.)
-    std::string s = "asked=$a; [ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
+    // (Asked for a GPU the program has code for under a generic target's name only: that code.)
+    std::string s = "asked=$a; g=; case \"${a%%:*}\" in " + generic_cases() + "esac; [ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
                     "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; "
                     "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-isa.XXXXXX\") || exit 3; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
@@ -523,7 +529,7 @@ std::string isa_from_binary_script() {
                     "  in=\"$d/fat\"; "
                     "elif llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.llvm\\.offloading'; then "
                     "  (cd \"$d\" && llvm-objdump --offloading \"$p\" >/dev/null 2>&1); "
-                    "  for f in \"$d\"/*; do case \"$f\" in *\"$a\"*) co=\"$f\";; esac; done; "
+                    "  for t in \"$a\" $g; do [ -n \"$co\" ] || for f in \"$d\"/*; do case \"$f\" in *\"$t\"*) co=\"$f\"; a=$t;; esac; done; done; "
                     "  [ -n \"$co\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; ls \"$d\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; exit 4; }; "
                     // (A code object by itself, ELF for AMD's GPUs, of the one architecture it says: Triton's .hsaco, ROCm's .co.)
                     "elif [ \"$(od -An -tx1 -j18 -N1 \"$p\" 2>/dev/null | tr -d ' \\n')\" = e0 ]; then co=\"$p\"; a=; "
@@ -534,6 +540,7 @@ std::string isa_from_binary_script() {
                     "  echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; "
                     "  [ -n \"$asked\" ] || a=$(echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/\\1/p' | head -n 1); "
                     "  tg=$(echo \"$t\" | grep \"amdgcn.*--$a\\$\" | head -n 1); "
+                    "  [ -n \"$tg\" ] || [ -z \"$g\" ] || { tg=$(echo \"$t\" | grep \"amdgcn.*--$g\\$\" | head -n 1); [ -z \"$tg\" ] || a=$g; }; "
                     "  [ -n \"$tg\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; exit 4; }; "
                     "  co=\"$d/co\"; clang-offload-bundler --unbundle --type=o --targets=\"$tg\" --input=\"$in\" --output=\"$co\" || exit 5; "
                     "fi; "
@@ -545,15 +552,32 @@ std::string isa_from_binary_script() {
     return s;
 }
 
+std::string registers_meant(std::string_view line) {
+    if (trim(line).starts_with("s_set_vgpr_msb")) return {};
+    std::string out(line);
+    for (size_t open = out.find(" /*"); open != std::string::npos; open = out.find(" /*", open)) {
+        const size_t shut = out.find("*/", open);
+        if (shut == std::string::npos) break;
+        const std::string means = out.substr(open + 3, shut - open - 3);
+        size_t from = open;
+        while (from > 0 && (std::isalnum(static_cast<unsigned char>(out[from - 1])) || std::string_view("[]:_").find(out[from - 1]) != std::string_view::npos)) --from;
+        out.replace(from, shut + 2 - from, means);
+        open = from + means.size();
+    }
+    return out;
+}
+
 InsnKind insn_kind(std::string_view m) {
     if (m.starts_with("s_waitcnt") || m.starts_with("s_wait_")) return InsnKind::kWait;
-    if (m.starts_with("s_cbranch") || m.starts_with("s_branch") || m.starts_with("s_setpc") || m.starts_with("s_swappc") || m.starts_with("s_endpgm")) return InsnKind::kBranch;
+    if (m.starts_with("s_cbranch") || m.starts_with("s_branch") || m.starts_with("s_setpc") || m.starts_with("s_swappc") || m.starts_with("s_endpgm") ||
+        m.starts_with("s_set_pc") || m.starts_with("s_swap_pc") || m.starts_with("s_add_pc") || m.starts_with("s_call")) return InsnKind::kBranch;
     if (m.starts_with("v_mfma") || m.starts_with("v_smfmac") || m.starts_with("v_wmma") || m.starts_with("v_swmmac")) return InsnKind::kMfma;
     if (m.starts_with("ds_")) return InsnKind::kLds;
     if (m.starts_with("s_load") || m.starts_with("s_buffer_load") || m.starts_with("s_store") || m.starts_with("s_buffer_store") || m.starts_with("s_dcache") ||
-        m.starts_with("s_scratch"))
+        m.starts_with("s_scratch") || m.starts_with("s_prefetch") || m.starts_with("s_buffer_prefetch"))
         return InsnKind::kSmem;
-    if (m.starts_with("global_") || m.starts_with("buffer_") || m.starts_with("flat_") || m.starts_with("scratch_") || m.starts_with("image_") || m.starts_with("tbuffer_"))
+    if (m.starts_with("global_") || m.starts_with("buffer_") || m.starts_with("flat_") || m.starts_with("scratch_") || m.starts_with("image_") || m.starts_with("tbuffer_") ||
+        m.starts_with("cluster_") || m.starts_with("tensor_"))
         return InsnKind::kVmem;
     if (m.starts_with("v_")) return InsnKind::kValu;
     if (m.starts_with("s_")) return InsnKind::kSalu;

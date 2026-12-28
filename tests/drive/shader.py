@@ -16,6 +16,9 @@ import struct
 import sys
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
 MAC = sys.platform == "darwin"
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.shader.timeout_ms = %d\n"
 FOCUS = "command:Go to the split on the right"
@@ -175,10 +178,11 @@ def test_time_and_the_mouse(t):
     b(RUN)
     t.check("blit gives them", [value(b, n) for n in ("resolution", "mouse", "time")], ["automatic"] * 3)
     t.check("it moves", b.one("shaderdump:state"), "moving")
-    was = float(b.one("shaderdump:clock").split()[0])
-    b("wait:300")
-    now = float(b.one("shaderdump:clock").split()[0])
-    t.check("its time goes on", now > was, True)
+    clock = lambda: float(b.last("wait:20;shaderdump:clock").split()[0])
+    was = clock()
+    # (With its next frame, however long this machine takes to draw one: a
+    # Mac of GitHub's has taken over 300 ms.)
+    t.check("its time goes on", drive.wait_for(lambda: clock() > was), True)
     b(FOCUS + ";key:Space;settle;shaderwait")
     held = b.one("shaderdump:clock")
     b("wait:200")

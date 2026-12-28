@@ -172,6 +172,9 @@ struct LspServer {
     // never again. The project's Python, found later or changed, starts it
     // again.)
     bool settings_once = false;
+    // (Blit's own, not a setting: how messages of its begin that are only
+    // logged, not shown: what it says is missing, blit gave it another way.)
+    std::vector<std::string> not_said = {};
     bool operator==(const LspServer&) const = default;
 };
 

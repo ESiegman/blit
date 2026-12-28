@@ -178,11 +178,13 @@ build; see [Testing](development.md#testing).
 
 ## blit.app
 
-The same build makes `build/blit.app` beside the program: its
-icon in the Dock, Spotlight and Launchpad, and "Open With" in the Finder
-for text, source code, pictures, PDFs and folders (blit is offered there,
-never made the default). `cmake --install build --prefix /Applications`
-puts it in Applications (or drag it there). It is signed for this Mac only
+The same build makes `build/app.noindex/blit.app`: its icon in the Dock,
+and "Open With" in the Finder for text, source code, pictures, PDFs and
+folders (blit is offered there, never made the default). `cmake --install
+build --prefix /Applications` puts it in Applications (or drag it there),
+where Spotlight finds it. Spotlight looks in no folder whose name ends in
+`.noindex`, so a build's blit is not offered beside the one in
+Applications. It is signed for this Mac only
 (ad hoc). Started from the Dock, blit has launchd's bare PATH, which has
 none of Homebrew's programs; it takes the environment your login shell has
 instead: its PATH, and the variables it sets that blit was not given (kept

@@ -109,11 +109,14 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     // describes it: its place on the bus, its links to the others).
     GpuTimeline gpus(out, about);
     GpuTraffic& traffic = gpus.traffic;
+    GpuNumbers number;
+    if (auto a = ask(db, "SELECT absolute_index FROM rocpd_info_agent WHERE type = 'GPU'", stop, &ignore))
+        for (u64 r = 0; r < a->rows(); ++r) number.add(whole(a->cell(r, 0)));
     if (auto a = ask(db, "SELECT absolute_index, product_name, extdata FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore)) {
         std::vector<json::Doc> said(a->rows());
         std::map<i64, u32> node;  // (the driver's number of each)
         for (u64 r = 0; r < a->rows(); ++r) {
-            const u32 g = traffic.gpu(about->host, static_cast<u32>(whole(a->cell(r, 0))));
+            const u32 g = traffic.gpu(about->host, static_cast<u32>(number(whole(a->cell(r, 0)))));
             traffic.gpus[g].name = a->cell(r, 1);
             if (!said[r].parse(a->cell(r, 2))) continue;
             const json::Value v = said[r].root();
@@ -134,7 +137,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
         if (!traffic.links.empty()) traffic.links_from = "the trace";
     }
     if (auto a = ask(db, "SELECT absolute_index, product_name, name FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore)) {
-        for (u64 r = 0; r < a->rows(); ++r) gpus.name_gpu({}, whole(a->cell(r, 0)), a->cell(r, 1).empty() ? a->cell(r, 2) : a->cell(r, 1) + " (" + a->cell(r, 2) + ")");
+        for (u64 r = 0; r < a->rows(); ++r) gpus.name_gpu({}, number(whole(a->cell(r, 0))), a->cell(r, 1).empty() ? a->cell(r, 2) : a->cell(r, 1) + " (" + a->cell(r, 2) + ")");
     }
 
     // The tracks: processes first (by pid), then GPUs, then copies (gputimeline.hpp).
@@ -188,7 +191,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             std::string q = ks->cell(r, 2);
             if (q.empty() && !ks->cell(r, 3).empty()) q = "Queue " + ks->cell(r, 3);
             const auto three = [&](u64 at) { return ks->cell(r, at) + "\xC3\x97" + ks->cell(r, at + 1) + "\xC3\x97" + ks->cell(r, at + 2); };
-            gpus.kernel({}, {.gpu = whole(ks->cell(r, 1)), .queue = q, .name = ks->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(ks->cell(r, 6)), .id = ks->cell(r, 15), .registers = {}, .grid = three(7), .workgroup = three(10), .lds = whole(ks->cell(r, 13)), .scratch = whole(ks->cell(r, 14))});
+            gpus.kernel({}, {.gpu = number(whole(ks->cell(r, 1))), .queue = q, .name = ks->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(ks->cell(r, 6)), .id = ks->cell(r, 15), .registers = {}, .grid = three(7), .workgroup = three(10), .lds = whole(ks->cell(r, 13)), .scratch = whole(ks->cell(r, 14))});
         }
     }
 
@@ -202,7 +205,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
             const u64 t0 = whole(cs->cell(r, 1)), t1 = whole(cs->cell(r, 2));
             if (t1 < t0) continue;
-            gpus.copy({}, {.name = cs->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(cs->cell(r, 3)), .bytes = whole(cs->cell(r, 4)), .from = cs->cell(r, 5), .to = cs->cell(r, 6), .from_agent = whole(cs->cell(r, 9)), .to_agent = whole(cs->cell(r, 10)), .between = cs->cell(r, 7) == "GPU" && cs->cell(r, 8) == "GPU"});
+            gpus.copy({}, {.name = cs->cell(r, 0), .t0 = t0, .t1 = t1, .corr = whole(cs->cell(r, 3)), .bytes = whole(cs->cell(r, 4)), .from = cs->cell(r, 5), .to = cs->cell(r, 6), .from_agent = number(whole(cs->cell(r, 9))), .to_agent = number(whole(cs->cell(r, 10))), .between = cs->cell(r, 7) == "GPU" && cs->cell(r, 8) == "GPU"});
         }
     }
 
@@ -210,7 +213,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     if (auto ms = ask(db, "SELECT pid, start, type, agent_abs_index, agent_type, address, size, stack_id FROM memory_allocations WHERE level IS NOT 'SCRATCH' ORDER BY start", stop, &ignore)) {
         for (u64 r = 0; r < ms->rows(); ++r) {
             if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
-            const std::string pid = ms->cell(r, 0), type = ms->cell(r, 2), index = ms->cell(r, 3);
+            const std::string pid = ms->cell(r, 0), type = ms->cell(r, 2), index = std::to_string(number(whole(ms->cell(r, 3))));
             const bool frees = type == "FREE", host = ms->cell(r, 4) == "CPU";
             if (!frees && type != "ALLOC") continue;
             // (A free says no agent: any pool of its process's will do.)
@@ -218,7 +221,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             const auto known = std::ranges::find(use.pools, process, &GpuUse::Pool::process);
             if (frees && known == use.pools.end()) continue;
             const u32 pool = frees ? static_cast<u32>(known - use.pools.begin()) : use.pool(process, host ? "Host" : "GPU " + index, "", static_cast<i32>(proc(pid)), 900000 + static_cast<u32>(whole(index)));
-            use.events.push_back({whole(ms->cell(r, 1)), whole(ms->cell(r, 5)), whole(ms->cell(r, 6)), whole(ms->cell(r, 7)), pool, -1, 0, frees, -1});
+            use.events.push_back({whole(ms->cell(r, 1)), whole(ms->cell(r, 5)), whole(ms->cell(r, 6)), whole(ms->cell(r, 7)), pool, -1, 0, frees, -1, !frees && ms->cell(r, 5) == "0"});
         }
         use.settle(out);
     }
@@ -300,9 +303,9 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
                     const size_t link = low.rfind("link");
                     const std::string which = link == std::string::npos ? std::string() : low.substr(low.find_first_of("0123456789", link) == std::string::npos ? low.size() : low.find_first_of("0123456789", link));
                     const std::string said = "XGMI link" + (which.empty() ? std::string("s") : " " + which) + (reads ? " read" : " written") + " (GB/s)";
-                    const u32 g = traffic.gpu(about->host, static_cast<u32>(whole(agent)));
+                    const u32 g = traffic.gpu(about->host, static_cast<u32>(number(whole(agent))));
                     if (traffic.group < 0) traffic.group = static_cast<i32>(out->track("GPU links", -1, TraceKind::kGroup, 1900));
-                    c.track = out->track("GPU " + agent + " \xC2\xB7 " + said, traffic.group, TraceKind::kCounter, 1000 + static_cast<u32>(counters.size()));
+                    c.track = out->track("GPU " + std::to_string(number(whole(agent))) + " \xC2\xB7 " + said, traffic.group, TraceKind::kCounter, 1000 + static_cast<u32>(counters.size()));
                     traffic.counters.push_back({g, said, c.track});
                 } else {
                     c.track = out->track(name, static_cast<i32>(proc(pid)), TraceKind::kCounter, 1000000 + static_cast<u32>(counters.size()));

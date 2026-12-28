@@ -850,6 +850,15 @@ for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
 
+The GPU suites run against stand-ins for ROCm's tools. `realgpu` runs blit
+with the real ones on a real AMD GPU, and is skipped unless `REAL_ARCH`
+names its architecture (`tests/drive/realgpu.py` has the other settings;
+about a minute on an RX 7900 XT):
+
+```bash
+REAL_ARCH=gfx942 python3 tests/drive/run.py realgpu build-debug/blit
+```
+
 ### Soak tests
 
 A soak test uses one blit for a long time and fails if anything it holds
@@ -912,8 +921,8 @@ Only changed files are copied and each folder (worktree) has a copy and a
 build of its own there, so builds are incremental and several can run at
 once, beside a CI job too. Ctrl+C ends everything the command started.
 `check` also runs quietly before each command, which stops if the account
-can reach anything of yours. The debugger suites (build, debug, cosimdebug, rust and spackbazel) are left
-out on a Mac, where they run on GitHub's.
+can reach anything of yours. The debugger suites (build, debug, cosimdebug, rust, spackbazel,
+boards, faults and rtoslive) are left out on a Mac, where they run on GitHub's.
 
 Each test has a home of its own as well (`tests/testhome.py`, which
 CMakeLists.txt puts before every test's command): a new folder that is its
@@ -1117,7 +1126,8 @@ The suites that run programs under lldb (build, debug, cosimdebug, rust and spac
 GitHub's Macs, which builds for them alongside (`build-debugger`,
 `test-debugger`; the other tests do not wait for it): macOS lets one program
 debug another only with a password or a user at the screen, and the account
-has neither.
+has neither. So do the suites that debug a board in QEMU (boards, faults and
+rtoslive): they need Arm's compiler, which the Mac's runner has not.
 
 ```bash
 sudo .github/ci/runner.sh add OWNER/REPO     # run its jobs here (gh signed in as its owner); makes the account the first time

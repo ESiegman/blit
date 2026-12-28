@@ -13,6 +13,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -606,6 +607,36 @@ def test_another_machines_design(t):
     t.check("its list's problems, read there", "no such file: ssh://box@/far/gone.sv" in got, True)
 
 
+VHDL_LS_SAYS = """#!%s
+# What vhdl_ls 0.88 says of a folder with no vhdl_ls.toml, once it is up.
+import json, os, sys, tomllib
+
+def send(m):
+    d = json.dumps({"jsonrpc": "2.0", **m}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %%d\\r\\n\\r\\n" %% len(d) + d)
+    sys.stdout.buffer.flush()
+
+while True:
+    n = 0
+    while (line := sys.stdin.buffer.readline()).strip():
+        if line.lower().startswith(b"content-length"):
+            n = int(line.split(b":")[1])
+    if not n:
+        break
+    m = json.loads(sys.stdin.buffer.read(n))
+    if m.get("method") == "initialize":
+        send({"id": m["id"], "result": {"capabilities": {}}})
+    elif m.get("method") == "initialized":
+        with open(os.environ["VHDL_LS_CONFIG"], "rb") as f:
+            files = tomllib.load(f)["libraries"]["defaultlib"]["files"]
+        for kind, text in ((1, "Library mapping is unknown due to missing vhdl_ls.toml config file in the workspace root path: No such file or directory (os error 2)"),
+                           (2, "Without library mapping semantic analysis might be incorrect"), (2, "Pattern '%%s' did not match any file" %% files[1]), (1, "something else")):
+            send({"method": "window/showMessage", "params": {"type": kind, "message": text}})
+    elif "id" in m and "method" in m:
+        send({"id": m["id"], "result": None})
+"""
+
+
 def test_the_vhdl_servers_list(t):
     # vhdl_ls's list, written for a folder with no vhdl_ls.toml, whatever the folder's name has in it.
     import tomllib
@@ -617,7 +648,12 @@ def test_the_vhdl_servers_list(t):
     # (The file opened after its folder: a server started for it alone gets no list.)
     run(t, "workdir:%s;open:%s/count.vhd;lspsettle;lspdump" % (p, p), cwd=p, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
     with open(t.path("list.toml"), "rb") as f:
-        t.check("its library's files", tomllib.load(f)["libraries"]["work"]["files"], [p + "/**/*.vhd", p + "/**/*.vhdl"])
+        libraries = tomllib.load(f)["libraries"]
+    t.check("its library's files", libraries, {"defaultlib": {"files": [p + "/**/*.vhd", p + "/**/*.vhdl"]}})  # (a recent vhdl_ls refuses one named work)
+    # What it says of the project's own file, not there, and of a pattern no file has is only logged; the rest is shown.
+    t.write("bin/vhdl_ls", VHDL_LS_SAYS % sys.executable, 0o755)
+    got = run(t, "workdir:%s;open:%s/count.vhd;messagewait:something else;frame;toastdump" % (p, p), cwd=p, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    t.check("what it says that blit gave it another way", [w in got for w in ("something else", "Library mapping", "semantic analysis", "did not match")], [True, False, False, False])
 
 
 def test_a_large_designs_first_index(t):
@@ -1035,6 +1071,19 @@ def test_pins(t):
 
 
 
+def test_pins_of_a_bus_as_wide_as_a_parameter(t):
+    # A bus of a parameter's width is its bits, as the constraints name them; one of a package's constant has those they name.
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    t.write("wide/build.tcl", "set part xc7a35tcpg236-1\n")
+    t.write("wide/top.sv", "module top #(parameter int N = 2)(input logic [pkg::K-1:0] sw, output logic [N-1:0] led);\nendmodule\n")
+    t.write("wide/top.xdc", "set_property PACKAGE_PIN E19 [get_ports {led[1]}]\nset_property PACKAGE_PIN V17 [get_ports {sw[0]}]\n")
+    t.init(INIT)
+    p = t.path("wide")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump" % p, p + "/top.sv", cwd=p)
+    t.check("a row a bit", re.findall(r"\| (\w+\[\d\]) +(?:in|out) +(\S+) ", got), [("sw[0]", "V17"), ("led[1]", "E19"), ("led[0]", "-")])
+    t.check("none said not to be a port; the one with no pin said", ("is not a port" in got, "led[0] has no pin" in got), (False, True))
+
+
 def test_pins_of_a_vhdl_top(t):
     # VHDL's names are the same in any case: the ports as the entity writes them, and as the constraints do.
     t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
@@ -1046,6 +1095,8 @@ def test_pins_of_a_vhdl_top(t):
     got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump" % p, p + "/echo.vhd", cwd=p)
     t.check("each port on its pin", re.findall(r"\| (clk|led\[\d\]) +(?:in|out) +(\w+) ", got), [("clk", "W5"), ("led[1]", "E19"), ("led[0]", "U16")])
     t.check("none said not to be a port; the one with no pin said", ("is not a port" in got, "rsrx has no pin" in got), (False, True))
+    got = run(t, "workdir:%s;frame;click:@1,42;frame;command:Go to the port's declaration in the RTL;settle;frame;statusdump" % p, p + "/echo.xdc", cwd=p)
+    t.check("from its name as the entity writes it to its declaration", "echo.vhd" in got.split(" ;; ")[-1], True)
 
 
 def test_lint_of_vhdl_that_needs_other_files(t):

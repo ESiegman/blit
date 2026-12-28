@@ -68,6 +68,8 @@ struct GpuDebugger {
     std::string (*dispatch_of)(std::string_view line);
 
     std::string_view stop_at_errors;  // the command that stops the program where a call of `api` fails
+    std::string_view error_frame;     // the function it stops in then,
+    std::string_view error_value;     // and what prints the error ("": nothing does)
     // Its address spaces, as typed ("local#0x10") and as `x` reads one ("":
     // the global one), and that of a pointer it printed (false: it says
     // none). own_memory: DAP's own requests reach the program's memory

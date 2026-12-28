@@ -317,6 +317,16 @@ DiagramPage gpu_memory_page(const TraceIndex& ix, const GpuUse& use, const GpuMe
     else page.heading = left ? gpu_bytes(left) + " never freed" : std::string("Everything allocated was freed");
     page.details = "# GPU memory\n\n" + table;
     if (use.unknown_frees) page.details += "\n" + gpu_lines(counted(use.unknown_frees, "free", "frees") + " of memory allocated before the trace began " + (use.unknown_frees == 1 ? "is" : "are") + " not counted.") + "\n";
+    if (!use.failed.empty()) {
+        const GpuPlaces places(ix, use);
+        page.details += "\nAllocations that failed (" + std::to_string(use.failed.size()) + "):\n\n| Memory | Size | Asked by | At |\n|---|---|---|---|\n";
+        for (size_t i = 0; i < std::min(use.failed.size(), kListed); ++i) {
+            const GpuUse::Event& e = use.failed[i];
+            const std::string call = places.of(e.corr, e.track, since(ix, e.t)).call;
+            page.details += "| " + use.pools[e.pool].words() + " | " + gpu_bytes(e.bytes) + " | " + md_code_cell(call.empty() ? std::string("a call the trace does not name") : call) + " | " + gpu_time(since(ix, e.t)) + " |\n";
+        }
+        if (use.failed.size() > kListed) page.details += "\n(and " + std::to_string(use.failed.size() - kListed) + " more)\n";
+    }
     page.details += rest;
     page.details += "\n" + gpu_lines("A hole is memory freed between two blocks still held. An allocator that keeps its memory (PyTorch's, a pool of your own) can fill it only with something smaller; one that is given back to the driver each time is not lost.") + "\n";
     if (unplaced) page.details += "\n" + gpu_lines("Where the trace does not say each block's address, neither holes nor which blocks were kept can be told: a newer Nsight Systems records them.") + "\n";

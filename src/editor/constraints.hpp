@@ -19,6 +19,7 @@
 #include "cdcsource.hpp"
 #include "common.hpp"
 #include "diagrampage.hpp"
+#include "hdlindex.hpp"
 #include "pins.hpp"
 
 namespace blit {
@@ -62,6 +63,12 @@ void constraints_read(const std::string& path, std::string_view text, Constraint
 // modules with ports none instantiates (or only a testbench does), the one
 // with the most of the ports they name.
 std::string constraint_top(const HdlIndex& ix, const Constraints& c, const std::string& said);
+
+// A top's port as the bits constraints name, its range worked out with the
+// parameters' defaults ([W-1:0]). One whose bits cannot be told (a range of
+// a package's constant, an array, a type by name) has those `settings` name,
+// and `known` false; it is itself where they name none.
+std::vector<PinPort> pins_of_port(const HdlModule& m, const HdlPort& p, const std::vector<PinSetting>& settings, bool* known = nullptr);
 
 struct ConPort {
     std::string name, dir, range;

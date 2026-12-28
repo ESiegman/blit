@@ -395,6 +395,7 @@ Quick lookup for the most common targets:
 | A machine's GPUs: busy, VRAM, processes | src/editor/gpusample.* (`kMakers`: a row a maker, with the script that asks its tool and the reader of what it said); src/app/appgpu.cpp (the status word), appmachine.cpp (the Machine tab); the GPUs runs see and the kernels a sweep traces: src/editor/gpukit.* (`gpu_visible_vars`, `kTracers`) |
 | AMD GPU profiles | src/editor/sqtt.* (a thread trace's tokens: a generation is a table), rgpfile.* (the file, its markers, waves and waits as a trace) |
 | A Triton kernel's compile, stage by stage | src/editor/triton.* (`triton_stages()`: a row a stage, with the IR adapter or the GPU's maker that reads it; the cache listed by one script); src/app/apptriton.cpp (its tabs are the IR's and the ISA's); Proton's profiles: src/editor/proton.* |
+| AMD's GPUs: names, products, limits, which are part of a processor | src/core/amdgpus.cpp: a new GPU is one row (and a new generation its limits, from the one it is like); the choosers, the occupancy calculator, the figures page, the bank rules and the scripts that pick a GPU all read it |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Bank conflicts of a GPU memory access, with no run | src/editor/bankpattern.* (a GPU's banks are a row of its table: how many, how wide, how many lanes at once; the access read from any GPU language's code); asked for and shown by appgpukit.cpp |
 | GPU memory and copies over a trace, whoever wrote it | src/editor/gpuuse.hpp (`GpuUse`: allocations, copies, queues and marked ranges, filled by each trace reader), gpuplace.* (the call and range that something came from), gpumemory.* (peaks, holes, what is not freed or keeps growing, the map's blocks), gpucopies.* (copies that ran alone, and why); src/app/apptrace.cpp, appheapmap.cpp (the map). A new kind of trace fills `GpuUse` in its reader and gets all of it |
@@ -653,7 +654,7 @@ Run these locally before pushing when your change touches what they check:
 |---|---|---|
 | `.github/ci/layers.py build-debug` | includes respect the library layers; files in the right folder | you add an include or move a file |
 | `.github/ci/domains.py` | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
-| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit | always cheap, just run it |
+| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit, no test folder made in /tmp itself | always cheap, just run it |
 | `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
 | `tests/docs_check.py` | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
 | ctest `manualpages` (`docs/generate.py BLIT --check`) | every command, setting and Lua function has a description; docs/lua.md, init.example.lua and docs/commands.md's list are current | you add, rename or describe one (drop `--check` to write the pages) |

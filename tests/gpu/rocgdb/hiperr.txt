@@ -1,0 +1,11 @@
+=== says blit-debugger: gdb (rocgdb)
+=== focus 1
+=== lane lane (\d+)
+>>> threads
+{"threads":[{"id":1,"name":"full"},{"id":2,"name":"full"},{"id":3,"name":"full"}]}
+>>> stackTrace
+{"stackFrames": [{"id": 0, "line": 0, "column": 0, "instructionPointerReference": "0x7ffff65700e0", "moduleId": "/opt/rocm-10.1.0/lib/libamdhip64.so.7", "name": "__hipOnError"}, {"id": 1, "line": 0, "column": 0, "instructionPointerReference": "0x7ffff66ab37e", "moduleId": "/opt/rocm-10.1.0/lib/libamdhip64.so.7", "name": "???"}, {"id": 2, "line": 0, "column": 0, "instructionPointerReference": "0x7ffff68be831", "moduleId": "/opt/rocm-10.1.0/lib/libamdhip64.so.7", "name": "hipMalloc"}, {"id": 3, "line": 11012, "column": 0, "instructionPointerReference": "0x55555555f7b7", "source": {"name": "hip_runtime_api.h", "path": "/opt/rocm-10.1.0/include/hip/hip_runtime_api.h"}, "name": "hipMalloc<char>"}, {"id": 4, "line": 17, "column": 0, "instructionPointerReference": "0x55555555f7b7", "source": {"name": "full.hip", "path": "DIR/full.hip"}, "name": "main"}]}
+>>> catch hiperr
+Catchpoint 1 (HIP error)
+>>> p $_hiperr
+$1 = hipErrorOutOfMemory

@@ -116,19 +116,22 @@ void GpuDumpFeature::dump_pick() {
 // (Read and taken apart on a worker: a big kernel's dump is tens of
 // megabytes, and may be on another machine. Of a larger file its end: a
 // job's log has them there, after all the job said.)
-void GpuDumpFeature::dump_open(const std::string& path, bool quiet) {
+void GpuDumpFeature::dump_open(const std::string& path, DumpOf of) {
+    const bool quiet = of == DumpOf::kFailed || of == DumpOf::kPassed;
     const std::string reading = "Reading " + dump_leaf(path) + "\xE2\x80\xA6";
     if (!quiet) status_.notify(reading);
-    tasks_.job([this, path, quiet, reading](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, path, quiet, of, reading](std::stop_token stop) -> std::function<void()> {
         std::string text, why;
         u64 before = 0;
         const bool read = fs_read_tail(path, kDumpMost, &text, &why, stop, &before);
         if (stop.stop_requested()) return {};
         std::vector<GpuDumpWave> waves;
         if (read) waves = read_debug_agent_dump(text);
-        return [this, path, quiet, reading, read, why, cut = before > 0, waves = std::move(waves)] {
+        if (of == DumpOf::kPassed && std::ranges::none_of(waves, [](const GpuDumpWave& w) { return !w.reason.empty(); })) waves.clear();
+        return [this, path, quiet, of, reading, read, why, cut = before > 0, waves = std::move(waves)] {
             if (!quiet) status_.unnotify(reading);
             if (!waves.empty()) return dump_show(path, waves, cut);
+            if (read && of == DumpOf::kRunning) return status_.notify("No waves to dump: no kernel was on the GPU just then (between two short ones, or the program is working on the CPU)", 1);
             if (!quiet) status_.notify(!read ? "Could not read " + path + ": " + why : dump_leaf(path) + " has no waves in " + (cut ? kDumpEnd : "it") + " (not a rocr-debug-agent dump?)", 1);
         };
     });
@@ -214,15 +217,15 @@ void GpuDumpFeature::dump_show(const std::string& path, const std::vector<GpuDum
     build_.build_crashes(d->id, d->title, std::move(problems));
 }
 
-// A run with rocr-debug-agent has failed: its dump, if it wrote one (a GPU
+// A run with rocr-debug-agent has ended: its dump, if it wrote one (a GPU
 // fault's), opened, its places problems. `file` as the run's command
 // names it: a whole path on the run's machine, or from its folder `dir`.
-void GpuDumpFeature::dump_after(const std::string& dir, const std::string& file, bool quiet) {
+void GpuDumpFeature::dump_after(const std::string& dir, const std::string& file, DumpOf of) {
     std::string host, there;
     const bool far = split_remote(dir, &host, &there);
     std::string path = file.starts_with('/') ? file : (far ? there : dir) + "/" + file;
     if (far) path = remote_prefix(host) + path;
-    dump_open(path, quiet);
+    dump_open(path, of);
 }
 
 // "Dump the GPU's waves", for a kernel that hangs: the program the Run
@@ -250,7 +253,7 @@ void GpuDumpFeature::dump_waves() {
         if (out.find("blit-not-running") != std::string::npos) return status_.notify("The program is not running: Run it first, in ROCm's environment", 1);
         if (out.find("blit-no-agent") != std::string::npos) return status_.notify("The program running does not have rocr-debug-agent loaded (no librocm-debug-agent.so.2 under ROCm's folders?)", 1);
         if (status != 0) return status_.notify("Could not send the program SIGQUIT" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
-        dump_after(root, file, false);
+        dump_after(root, file, DumpOf::kRunning);
     });
 }
 
@@ -297,7 +300,7 @@ void GpuDumpFeature::report() {
     split_remote(root, &host, &there);
     const char* opt = SDL_getenv("BLIT_ROCM_OPT");  // (the tests' /opt)
     const std::string script = "echo '== rocm-path'; echo \"$ROCM_PATH\"; echo '== rocm'; " + rocm_installs_script(opt ? opt : "") +
-        "; echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
+        "; echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z-]*\\).*/\\1/p'; fi; "
         "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
         "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
         "echo '== kernel'; { dmesg 2>/dev/null || journalctl -k -n 400 --no-pager 2>/dev/null; } | grep -i -E 'amdgpu|drm|kfd' | tail -n 20; true";

@@ -40,6 +40,7 @@ struct GpuUse {
         u32 name = 0;      // a name the trace gives it (the index's), 0 none
         bool free = false;
         i64 pair = -1;     // an allocation's free, a free's allocation (settle(); -1: none)
+        bool nowhere = false;  // an allocation the trace says is at address 0: one that failed, where it says others' addresses
     };
     enum class Way : u8 { kIn, kOut };  // to the GPU, from it
     struct Copy {
@@ -62,6 +63,7 @@ struct GpuUse {
     std::vector<Queue> queues;
     std::map<u32, u32> markers;  // a thread's track: that of its markers (ROCTx, NVTX), where they have one
     u64 unknown_frees = 0;       // of what was allocated before the trace began
+    std::vector<Event> failed;   // allocations that got no memory, by time, once settled
 
     u32 pool(const std::string& process, const std::string& place, const std::string& kind, i32 parent, u32 order) {
         const auto [it, first] = pool_ids_.try_emplace({process, place, kind}, static_cast<u32>(pools.size()));
@@ -87,7 +89,12 @@ struct GpuUse {
         std::map<std::pair<std::string_view, u64>, size_t> live;
         std::vector<Event> kept;
         kept.reserve(events.size());
+        const bool addresses = std::ranges::any_of(events, [](const Event& e) { return e.address != 0; });
         for (Event e : events) {
+            if (e.nowhere && addresses) {
+                failed.push_back(e);
+                continue;
+            }
             const std::pair key{std::string_view(pools[e.pool].process), e.address};
             if (!e.address) {  // (all that is known is how much)
                 if (e.bytes) kept.push_back(e);

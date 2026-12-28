@@ -4,7 +4,8 @@
 Each rule names a pattern that may appear only in the files that are the
 one place for it (so that a fix there reaches every use), and fails for
 any other file of src/ that has it, with the place to use instead. Also: no
-two flags of one enum with the same bit.
+two flags of one enum with the same bit, and no test that makes its folder in
+/tmp itself.
 """
 
 import os
@@ -119,6 +120,22 @@ def same_bits(code):
                 yield e.start(1) + m.start(1), f"{m.group(1)} has the bit of {other}: give it one of its own"
 
 
+# A test's own folder: scratch.hpp's scratch_name, which is in $TMPDIR. One in
+# /tmp itself is there for every test that ends meanwhile, and fails those
+# (tests/testhome.py).
+SCRATCH = re.compile(r'"/tmp/[^"\s]*XXXXXX')
+
+
+def scratch_in_tmp(top):
+    """The tests that name a folder or file for mkdtemp or mkstemp in /tmp."""
+    tests = os.path.join(top, "tests")
+    for f in sorted(os.listdir(tests)):
+        if f.endswith((".cpp", ".hpp")):
+            text = open(os.path.join(tests, f), errors="ignore").read()
+            for m in SCRATCH.finditer(text):
+                yield f"tests/{f}:{text.count(chr(10), 0, m.start()) + 1}: a test's folder in /tmp itself: use scratch_name (tests/scratch.hpp)"
+
+
 def main():
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     bad = 0
@@ -140,6 +157,9 @@ def main():
             for at, why in same_bits(code):
                 print(f"{rel}:{code.count(chr(10), 0, at) + 1}: {why}")
                 bad += 1
+    for said in scratch_in_tmp(top):
+        print(said)
+        bad += 1
     print(f"{bad} found")
     return 1 if bad else 0
 

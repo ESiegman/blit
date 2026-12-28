@@ -1100,9 +1100,18 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     }
     std::string gpu;
     std::map<std::string, std::string> gpu_names;  // (by absolute_index: "RX 7900 XT (gfx1100)", for the lanes)
+    GpuNumbers gpu_number;
     if (auto a = ask(db, "SELECT product_name, name, absolute_index FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore); a && a->rows()) {
         gpu = a->cell(0, 0).empty() ? a->cell(0, 1) : a->cell(0, 0) + " (" + a->cell(0, 1) + ")";
-        for (u64 r = 0; r < a->rows(); ++r) gpu_names[a->cell(r, 2)] = a->cell(r, 0).empty() ? a->cell(r, 1) : a->cell(r, 0) + " (" + a->cell(r, 1) + ")";
+        std::map<std::string, int> of_name;
+        for (u64 r = 0; r < a->rows(); ++r) {
+            std::string& name = gpu_names[a->cell(r, 2)];
+            name = a->cell(r, 0).empty() ? a->cell(r, 1) : a->cell(r, 0) + " (" + a->cell(r, 1) + ")";
+            gpu_number.add(std::strtoull(a->cell(r, 2).c_str(), nullptr, 10));
+        }
+        for (const auto& g : gpu_names) ++of_name[g.second];
+        for (auto& [agent, name] : gpu_names)  // (several of one model, as eight MI300X: which one, first)
+            if (of_name[name] > 1) name = "GPU " + std::to_string(gpu_number(std::strtoull(agent.c_str(), nullptr, 10))) + " " + name;
     }
     // (SQLite's CURRENT_TIMESTAMP, which rocpd's is: UTC; shown in this machine's time, as a profile blit records is)
     if (std::tm t{}; std::sscanf(created.c_str(), "%d-%d-%d %d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) == 6) {
@@ -1134,7 +1143,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
         if (!std::isfinite(start) || !std::isfinite(end) || end < start) continue;
         // (Its GPU by name where there are two, an iGPU beside a card: "GPU 1" says which only to the runtime.)
         const auto named = gpu_names.size() > 1 ? gpu_names.find(ks->cell(r, 3)) : gpu_names.end();
-        const std::string dev = named != gpu_names.end() ? named->second : "GPU " + ks->cell(r, 3);
+        const std::string dev = named != gpu_names.end() ? named->second : "GPU " + std::to_string(gpu_number(std::strtoull(ks->cell(r, 3).c_str(), nullptr, 10)));
         const std::string where = dev + " \xC2\xB7 " + (ks->cell(r, 4).empty() ? std::string("queue") : ks->cell(r, 4));
         frames[0] = {name, name.starts_with("__amd_rocclr") ? runtime : p.program, {}, 0};
         frames[1] = {kernels, {}, {}, 0};
