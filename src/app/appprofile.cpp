@@ -3037,7 +3037,7 @@ void ProfileFeature::prof_marks(FrameDesc& fd) {
             const u64 start = d->ed.buf.line_start(l), end = d->ed.line_end(l);
             u64 col = d->ed.col_between(start, end) + 3;
             for (size_t k = 0; k < had; ++k)
-                if (notes[k].line == l) col = std::max<u64>(col, notes[k].col + notes[k].count + 3);
+                if (notes[k].after(l)) col = std::max<u64>(col, notes[k].col + notes[k].count + 3);
             notes.push_back({l, static_cast<u32>(col), cells.data(), static_cast<u32>(cells.size())});
         }
         g.notes = notes;

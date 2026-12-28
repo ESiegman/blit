@@ -318,7 +318,7 @@ void PrecisionFeature::marks(FrameDesc& fd, Font& font) {
         out.assign(g.notes.begin(), g.notes.end());
         const size_t had = out.size();
         for (const auto& [l, cells] : dr.lines) {
-            if (std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(had), [&](const GridNote& n) { return n.line == l; })) continue;
+            if (std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(had), [&](const GridNote& n) { return n.after(l); })) continue;
             out.push_back({l, doc->ed.col_between(buf.line_start(l), doc->ed.line_end(l)) + 3, cells.data(), static_cast<u32>(cells.size())});
         }
         g.notes = out;

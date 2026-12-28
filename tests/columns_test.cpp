@@ -120,6 +120,9 @@ void arithmetic() {
     same("both bases in one column", changed("{0x10, 16}", true, "2"), "{0x20, 32}");
     same("not a name's digits", changed("x86 r2 v1.2.3 7", false, "1"), "x86 r2 v1.2.3 8");
     same("a minus between is no sign", changed("3-5 a - 5 (-5)", false, "1"), "4-6 a - 6 (-4)");
+    // (A number with no digit before its point, not at the line's start: this never ended.)
+    same("a point first, further on", changed("x = .5; y = .25f", false, "1"), "x = 1.5; y = 1.25f");
+    same("a printf's precision is left", changed("\"%.2e\\n\", 7", false, "1"), "\"%.2e\\n\", 8");
     same("fractions keep their digits", changed("1.50 2.25", false, "0.5"), "2.00 2.75");
     same("and get those they need", changed("1.5 3", true, "0.25"), "0.375 0.75");
     same("0.1 + 0.2", changed("0.1f", false, "0.2"), "0.3f");

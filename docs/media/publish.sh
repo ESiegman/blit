@@ -1,6 +1,6 @@
 #!/bin/sh
-# Puts the pictures make.sh made (docs/media/*.png and *.gif) on the gh-pages
-# branch, under media/, where README.md and docs/*.md show them from:
+# Puts the pictures make.sh made (docs/media/*.png and *.webp) on the gh-pages
+# branch, under shots/, where README.md and docs/*.md show them from:
 #
 #   docs/media/publish.sh [--push]
 #
@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 set -- "$@" ""
 push=$1
-ls "$here"/*.png "$here"/*.gif >/dev/null 2>&1 || { echo "no pictures in $here: run make.sh first" >&2; exit 1; }
+ls "$here"/*.png "$here"/*.webp >/dev/null 2>&1 || { echo "no pictures in $here: run make.sh first" >&2; exit 1; }
 work=$(mktemp -d /tmp/blit-pages.XXXXXX)
 trap 'git -C "$repo" worktree remove --force "$work" 2>/dev/null; rm -rf "$work"' EXIT
 git -C "$repo" fetch -q origin gh-pages 2>/dev/null || true
@@ -21,9 +21,9 @@ if git -C "$repo" rev-parse -q --verify origin/gh-pages >/dev/null; then
 else
     git -C "$repo" worktree add -q --detach "$work" gh-pages
 fi
-mkdir -p "$work/media"
-cp "$here"/*.png "$here"/*.gif "$work/media/" 2>/dev/null || true
-git -C "$work" add media
+mkdir -p "$work/shots"
+cp "$here"/*.png "$here"/*.webp "$work/shots/" 2>/dev/null || true
+git -C "$work" add shots
 if git -C "$work" diff --cached --quiet; then
     echo "gh-pages already has these pictures"
     exit 0

@@ -5384,7 +5384,7 @@ void LspFeature::lens_marks(FrameDesc& fd) {
     // Each where nothing else is said (a problem's message, a value while debugging, come first).
     lens_view_notes_.assign(g.notes.begin(), g.notes.end());
     for (const GridNote& n : a.lens_notes)
-        if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) lens_view_notes_.push_back(n), a.lens_lines.push_back(n.line);
+        if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) lens_view_notes_.push_back(n), a.lens_lines.push_back(n.line);
     g.notes = lens_view_notes_;
 }
 

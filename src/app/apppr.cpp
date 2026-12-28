@@ -258,7 +258,7 @@ void PrFeature::marks(FrameDesc& fd, Font& font) {
         if (v.notes.empty()) continue;
         u.merged[vi].assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : v.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) u.merged[vi].push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) u.merged[vi].push_back(n);
         g.notes = u.merged[vi];
     }
 }

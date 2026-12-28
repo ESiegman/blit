@@ -722,6 +722,27 @@ def test_values_in_the_code(t):
     check(t, "the values in the code", got, "16: ◀ stopped: breakpoint   i = 2, total = 5 ;; 16: ◀ stopped: breakpoint")
 
 
+def test_the_stop_beside_the_scroll_bars_marks(t):
+    # A mark of the scroll bar on the row of the line it stopped on (here one
+    # on every row: every line changed since the commit, and the text longer
+    # than the view) is no note after that line: where it stopped is said.
+    setup(t)
+    t.init(INIT.replace("git.enabled = false", "git.enabled = true"))
+    path = t.path("here/count.c")
+    with open(path) as f:
+        text = f.read()
+    with open(path, "w") as f:
+        f.write("".join(l + "  // before\n" for l in text.splitlines()))
+    git = ("git", "-c", "user.name=T", "-c", "user.email=t@example.invalid")
+    for cmd in (("init", "-q"), ("add", "count.c"), ("commit", "-qm", "before")):
+        build(t.path("here"), *git, *cmd)
+    with open(path, "w") as f:
+        f.write(text)
+    out = t.once("workdir:%s;frame;gitwait;settle;%s;break:16;key:F5;debugwait:stopped;settle;frame;rulerdump;linemarks" % (t.path("here"), program(t)), path, size="1200x500")
+    t.check("marks down the whole scroll bar", len(out[-2].split()) > 7 or out, True)
+    t.check("where it stopped, after its line", bool(re.search(r" 16:. stopped: breakpoint", out[-1])) or out, True)
+
+
 def test_two_sessions_and_completion(t):
     # Two sessions at once (the breakpoints are both's): each stopped, one run
     # on, the other chosen in the Debug tab as it was left; one stopped, the

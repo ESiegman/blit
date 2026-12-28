@@ -381,7 +381,7 @@ void ScriptMarksFeature::draw(FrameDesc& fd) {
             if (!m.note.empty()) {
                 // One note to a line: the first there, a language server's before a script's.
                 for (const GridNote& n : notes)
-                    if (n.line == line) return;
+                    if (n.after(line)) return;
                 cells_of(m.note, kNoteMost, m.note_ink, &m.cells, &m.font);
                 notes.push_back({line, ed.col_between(start, end) + 3, m.cells.data(), static_cast<u32>(m.cells.size())});
             }

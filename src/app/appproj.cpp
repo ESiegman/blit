@@ -498,7 +498,7 @@ void ProjFeature::marks(FrameDesc& fd) {
         std::vector<GridNote>& notes = notes_[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : p.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) notes.push_back(n);
         g.notes = notes;
     }
 }

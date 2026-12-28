@@ -123,11 +123,11 @@ this machine, with `blit.opt.panel.watch` on in Settings. On Linux that is the
 folders the tree has read (a folder made in one is looked into as it is
 made); on a Mac, every folder under it.
 
-![clangd: a completion list, a problem underlined, inlay hints and colours from the server](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/lsp.png)
+![clangd: a completion list, a problem underlined, inlay hints and colours from the server](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/lsp.png)
 
 ### Problems
 
-![the Problems tab: clangd's errors and warnings in each file, one with the places it relates to](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/problems.png)
+![the Problems tab: clangd's errors and warnings in each file, one with the places it relates to](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/problems.png)
 
 - **Problems** get a wavy underline in the colour of their kind (error,
   warning, information, hint). The line the cursor is on shows its first
@@ -292,9 +292,9 @@ first few things of each source.
 
 ### Going to definitions and references
 
-![the definition of step() peeked under the line that calls it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/peek.png)
+![the definition of step() peeked under the line that calls it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/peek.png)
 
-![the calls to step(), as a tree](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/calls.png)
+![the calls to step(), as a tree](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/calls.png)
 
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file. Several (an overloaded name,
@@ -437,7 +437,7 @@ first few things of each source.
 
 ### Renaming, formatting and fixes
 
-![rename with clangd: step() becomes advance(), file by file](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/rename.gif)
+![rename with clangd: step() becomes advance(), file by file](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/rename.webp)
 
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
@@ -673,7 +673,7 @@ uses the first one for the file's language that it finds on `PATH` or in
 `~/go/bin`. `blit --info FILE` says which. Nothing is downloaded or
 installed unless you press Install on the message that names a missing one.
 
-![a language server that is not installed, with Install on the message](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/install.png)
+![a language server that is not installed, with Install on the message](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/install.png)
 
 | Language | Servers, the first one found is used |
 |---|---|
@@ -1115,7 +1115,7 @@ What is not about a place runs once, at the caret you were at: the `:`
 line, a search, `u` and Ctrl+R (after which one caret is left), macros.
 Neovim's own keys for carets work too (see [Multiple cursors](editing.md#multiple-cursors)).
 
-![the next matches added to the carets, all changed at once](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/carets.gif)
+![the next matches added to the carets, all changed at once](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/carets.webp)
 
 ### A name's case, and text transformed
 
@@ -1501,7 +1501,7 @@ faces come from. A setting that is wrong is reported with the line of
 
 ## Finding files and text
 
-![Cmd+P narrowing the files as letters are typed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/find.gif)
+![Go to file narrowing the files as letters are typed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/find.webp)
 
 **Cmd+P**, Go to file, finds a file by name. With nothing typed it lists
 the files pinned (Pinned, below), the files open (Open, the one used last
@@ -1594,6 +1594,8 @@ files, Search everywhere, the command search or a list of blit's own (a
 symbol picker, a choice of instances), with what was typed and the row it
 was on, so going back and forth between its results costs no retyping.
 
+![Search everywhere: a file, a function and commands that have the word typed, each kind under its heading](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/everywhere.png)
+
 **Cmd+K**, Search everywhere, finds four kinds of thing at once, each
 under its heading: files (as Go to file finds them, the best eight), the
 project's symbols (from the language server, as Cmd+Option+P has them),
@@ -1610,7 +1612,7 @@ sets the setting, with its value selected; a setting the file does not set
 yet is added (the template's commented line made a setting, else a new
 line at the end), and saving it applies it.
 
-![Cmd+Shift+F: the lines that have both words](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/search.png)
+![Search in files: the lines that have both words](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/search.png)
 
 **Cmd+F**, with Vim's modes off, opens the box that finds in the file,
 at the top right of its split, with the word at the cursor (or what is
@@ -1896,7 +1898,7 @@ with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.
 Drag the panel's edge to change its width.
 
-![files made and removed by another program appearing in the tree, then one dragged into a folder](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tree.gif)
+![files made and removed by another program appearing in the tree, then one dragged into a folder](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/tree.webp)
 
 **Files** is a tree of the working directory. Folders come first, each kind
 of file has its icon, and the file in front is picked out. Click a file to

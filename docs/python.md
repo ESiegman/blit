@@ -245,6 +245,8 @@ folder.
 
 ## The Python console
 
+![a script sent to the Python console, and its matplotlib figure in the Plots tab](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/python.png)
+
 "Open the Python console" starts the [project's
 Python](#the-projects-python) in the terminals' split, as a tab named
 Python (IPython, where a venv has it), in the project's folder (the
@@ -421,9 +423,9 @@ and [Profiling](debug-and-profile.md#profiling) have the rest, including
 attaching to a Python that is already running, and debugging Python and
 native code together.
 
-![a Python program stopped at a breakpoint under debugpy: its stack, its variables, the values after the lines](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pydebug.png)
+![a Python program stopped at a breakpoint under debugpy: its stack, its variables, the values after the lines](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/pydebug.png)
 
-![a Python program's profile: its flame graph and the functions by their own time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/pyprofile.png)
+![a Python program's profile: its flame graph and the functions by their own time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/pyprofile.png)
 
 ## Notebooks
 
@@ -486,6 +488,8 @@ installed, else by a small git filter of blit's (in `.git`, named in
 then shows only the cells' sources.
 
 ### The notebook's view
+
+![a notebook as a script on the left and as Jupyter shows it on the right](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/notebook.png)
 
 Opening a notebook (from the side panel, the finder, the command line or
 a session) shows the notebook itself in a split to the right of its
