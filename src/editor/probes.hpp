@@ -59,6 +59,10 @@ ProbeSerial probe_serial(const Board& b);
 // DfuSe, which writes at an address and erases.
 bool board_boot_rom(const Board& b);
 bool board_dfuse(const Board& b);
+// The board as dfu-util reaches it, whose probe may be another device: an
+// STM32's debugged by an ST-LINK (or with none named) by its boot ROM's ids,
+// another chip's by none (dfu-util takes the one DFU device there is).
+Board board_by_dfu(Board b);
 
 // A row of the picker: a device, named, with its serial number and its
 // serial port (the console; for Black Magic, the UART port, with its GDB

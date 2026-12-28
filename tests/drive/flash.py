@@ -457,7 +457,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "an ST-LINK V2 through OpenOCD: by where it is plugged in",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'",
     )
     # Plugged in again, the clone gives another serial number (the lab box's,
     # the second time): the one ST-LINK V2 there is taken all the same, and
@@ -466,7 +466,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "(its serial number changed since: the one there is)",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter usb location 6-3' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'",
     )
     board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "probe-rs"'))
     t.check(
@@ -479,7 +479,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "(not plugged in: its serial number)",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'",
     )
 
 
@@ -967,6 +967,10 @@ dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin""
         last(flash(t, "dfu-util", F + ";" + END, env={"BLIT_USB_ROOT": t.path("usb-rom")})),
         "dfu-util -d 0483:df11 -p 6-4 -a 0 -s 0x08000000:leave -D build/fw.bin",
     )
+    # An ST-LINK the board's probe, and flashed over its own USB: the boot
+    # ROM's ids, not the ST-LINK's ids and number.
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "dfu-util"'))
+    t.check("dfu-util beside an ST-LINK: the boot ROM, the ELF's address", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/fw.bin")
     t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.bin", "board": {"probe": {"kind": "dfu", "usb": "0483:df11"}}}]}\n')
     t.check("and a .bin alone, with no address: said", flash(t, "dfu-util", F), "blit: build/fw.bin is a .bin: the board's flash.address says where it goes")
 
@@ -1143,7 +1147,7 @@ def test_only_the_sectors_that_changed(t):
     elf = P + "/build/fw.elf"
     swap = "lua:os.rename('%s.next', '%s')" % (elf, elf)  # (the build that changed it, between two flashes)
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --binary-format bin --base-address 0x08020000 --verify --reset .blit/flash/sectors-08020000.bin"),
         ("pyocd", "pyocd", "pyocd load -W -t stm32h743xihx -u 6068FF286068FF286068FF28 --format bin .blit/flash/sectors-08020000.bin@0x08020000"),
         ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD sn=6068FF286068FF286068FF28 -w .blit/flash/sectors-08020000.bin 0x08020000 -v -rst"),
@@ -1154,6 +1158,13 @@ def test_only_the_sectors_that_changed(t):
         h7elf(elf + ".next", "A", "b", "C")
         got = flash(t, sample, "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
         t.check("%s: one sector of three written" % tool, re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got), "1 of 3 sectors written, 2 unchanged\n" + want)
+    # A flash of one sector that fails (an ST-LINK V2's bad wires): no sector is said to be written.
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "probe-rs"'))
+    h7elf(elf, "A", "B", "C")
+    h7elf(elf + ".next", "A", "b", "C")
+    bad = "lua:io.open('%s','w'):write('%s/progress/probe-rs-link.txt'):close()" % (t.path("sample"), t.here)
+    got = flash(t, "probe-rs", "%s;go:a;go:b;buildwait;%s;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, bad, F))
+    t.check("one that failed: no sectors said to be written", (" --base-address 0x08020000 " in last(got), [re.sub(r"^.*row: ", "", l) for l in got.split("\n") if "row: " in l]), (True, ["failed: exited with code 1"]))
     with open(P + "/.blit/flash/sectors-08020000.bin", "rb") as f:
         data = f.read()
     t.check("the sector's .bin: the segment's bytes, then 0xff to the sector's end", "%d %r %r" % (len(data), data[:256] == b"b" * 256, data[256:] == b"\xff" * (128 * 1024 - 256)), "131072 True True")
@@ -1167,18 +1178,18 @@ def test_only_the_sectors_that_changed(t):
     t.check(
         "two sectors apart: a program for each, the last resetting",
         re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got),
-        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
+        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
     )
     # Flash anyway: the whole image; and flash.sectors false: always whole.
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;command:Flash anyway;flashwait;go:a;go:b;buildwait;progressdump" % (F, swap))
-    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'")
     board(t, '{%s, "flash": {"tool": "openocd", "sectors": false}}' % V2.replace(', "flash": "openocd"', ""))
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
-    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'")
 
 
 def test_failed_or_stopped_not_remembered(t):
@@ -1485,8 +1496,19 @@ def test_connecting_under_reset(t):
     board(t, "{%s}" % V2)
     got = flash(t, "openocd-connect-fail", F + ";buildwait")
     t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions…")
+    # What else goes wrong between the probe and the chip, each said for what it is.
+    for sample, words in (
+        ("openocd-asleep", "connecting under reset"),
+        ("probe-rs-noreset", "RST has to reach the chip's NRST"),
+        ("probe-rs-link", "shorter SWD wires"),
+        ("probe-rs-busy", "Another program has the probe"),
+        ("openocd-busy", "Another program has the probe"),
+        ("pyocd-target", "pyocd pack install"),
+    ):
+        got = flash(t, sample, F + ";buildwait")
+        t.check(sample + ": said", words in grep(got, "^blit: "), True)
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --connect-under-reset --verify --reset build/fw.elf"),
         ("pyocd", "pyocd", "pyocd load -W --connect under-reset -t stm32h743xihx -u 6068FF286068FF286068FF28 build/fw.elf"),
         ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD mode=UR sn=6068FF286068FF286068FF28 -w build/fw.elf -v -rst"),
@@ -1501,6 +1523,6 @@ def test_connecting_under_reset(t):
     # (Once: the next flash is as ever.)
     board(t, "{%s}" % V2)
     got = flash(t, "openocd", "command:Flash the board, connecting under reset;flashwait;go:a;go:b;buildwait;command:Flash anyway;flashwait;" + END)
-    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("only that flash", last(got), "openocd -f interface/stlink-dap.cfg -c 'transport select dapdirect_swd' -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x_dual_bank.cfg -c 'stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }' -c 'program build/fw.elf verify reset exit'")
     board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": {"tool": "openocd", "under_reset": true}'))
     t.check("flash.under_reset: every flash", last(flash(t, "openocd", F + ";" + END)), cases[0][2])

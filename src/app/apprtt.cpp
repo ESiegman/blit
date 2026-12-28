@@ -174,7 +174,7 @@ struct RttDriver {
                 }
                 if (!a.empty() && a.find("rtt:") != std::string::npos) said.push_back("OpenOCD: " + a), news = true;
                 step = kStart;
-                send("rtt start");
+                send(live_tcl_quiet("rtt start"));
                 break;
             case kStart:
                 step = kChannels;
@@ -211,7 +211,7 @@ struct RttDriver {
                 }
                 break;
             case kDone:
-                if (asked) ring_answer(a);
+                if (asked && !a.empty()) ring_answer(a);  // (nothing: the second answer, live_tcl_ask's)
                 break;
             default:
                 break;
@@ -261,7 +261,7 @@ struct RttDriver {
         if (step == kDone) ring_ask();
         if (step == kWaiting && now_ns() >= due) {
             step = kStart;
-            send("rtt start");
+            send(live_tcl_quiet("rtt start"));
         }
     }
 };
@@ -313,6 +313,10 @@ struct RttReady {
 };
 
 struct RttFeature::RttUi {
+    // The board whose RTT was asked for by its command, the first of its tabs
+    // not made yet (OpenOCD names its channels a moment later), and until when.
+    std::string keys_for;
+    u64 keys_by = 0, keys_doc = 0;
     // Being made ready, one for each board: asked for again, the one before
     // is given up. (`session`: for its debug session, not RTT alone.)
     struct Pending {
@@ -456,12 +460,14 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
     for (const StreamPlan& p : s.tabs) tab(c, elf, p);
     // OpenOCD's driver: one for each board, pointed at this OpenOCD's Tcl port.
     std::erase_if(u.drivers, [&](const std::shared_ptr<RttDriver>& d) { return d->board == c.name; });
-    if (s.tcl_port) {
+    // (None where the block's address is not known, which the notes say.)
+    const RttElf re = says(elf);
+    const u64 block = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
+    if (s.tcl_port && block) {
         auto d = std::make_shared<RttDriver>();
         d->board = c.name;
         d->base = s.rtt_base;
-        const RttElf re = says(elf);
-        d->addr = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
+        d->addr = block;
         d->size = re.size;
         d->ptr = re.ptr;
         RttDriver* raw = d.get();
@@ -494,13 +500,14 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
 // A stream's tab: the open one of that board, kind and channel (pointed at
 // this plan's port), else a new one.
 u64 RttFeature::tab(const BuildTask& c, const std::string& elf, const StreamPlan& p) {
+    const u64 front = docs_.front_doc() ? docs_.front_doc()->id : 0;
     for (const auto& [d, t] : terms_.term_links())
         if (t->is(c.name, p.kind, p.channel)) {
             t->retarget(p);
             if (t->spec().plan.name != p.name && p.kind == "rtt") t->rename(p.name);
             if (p.kind == "swo") t->swo_clear();  // (a session begun again: counted from its start)
             t->retry_now();
-            return d->id;
+            return asked_for(c.name, p, d->id, front);
         }
     LinkSpec spec;
     spec.board = c.name;
@@ -510,7 +517,17 @@ u64 RttFeature::tab(const BuildTask& c, const std::string& elf, const StreamPlan
     spec.dir = workspace_.build_root();
     std::string host, there;
     if (split_remote(elf, &host, &there) && !p.pushed) spec.dial = forward_dial(host);  // (its port there, through the agent)
-    return debug_.link_tab_open(std::move(spec), board_.crash_options(&c), false);
+    return asked_for(c.name, p, debug_.link_tab_open(std::move(spec), board_.crash_options(&c), false), front);
+}
+
+u64 RttFeature::asked_for(const std::string& board, const StreamPlan& p, u64 doc, u64 front) {
+    if (!rttui_ || rttui_->keys_for != board) return doc;
+    if (now_ns() >= rttui_->keys_by) return rttui_->keys_for.clear(), doc;
+    // (The board's next channels open in front of it: it stays there, unless
+    // the person has gone elsewhere since.)
+    if (!rttui_->keys_doc && p.input) terms_.tab_show_docked(rttui_->keys_doc = doc, true);
+    else if (rttui_->keys_doc && front == rttui_->keys_doc) terms_.tab_show_docked(front, true);
+    return doc;
 }
 
 // What the SWO trace's DWT packets have said (itm.hpp): the exceptions by
@@ -706,10 +723,10 @@ void RttFeature::open() {
     if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { open(); });
     const BuildTask* found = build_.board_config();
     if (!found) return status_.notify("No run configuration has a board");
-    begin(BuildTask(*found));
+    begin(BuildTask(*found), true);
 }
 
-void RttFeature::begin(const BuildTask& c) {
+void RttFeature::begin(const BuildTask& c, bool asked) {
     const Board& b = c.board;
     const std::string root = workspace_.build_root();
     const std::string elf = c.elf(root);
@@ -718,7 +735,7 @@ void RttFeature::begin(const BuildTask& c) {
     const std::string preset = board_preset(b);
     if (preset.empty()) return status_.notify(c.name + "'s board names no debug preset (board.debug), and its probe says none", 1);
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
-    if (served_or_held(c)) return;
+    if (served_or_held(c, asked)) return;
     Board rb = b;
     rb.rtt = true;
     BuildTask rc = c;
@@ -729,8 +746,12 @@ void RttFeature::begin(const BuildTask& c) {
     // (Its probe found and its ELF read on a worker first, which another
     // machine can keep waiting; and then it may be debugged, or its probe
     // have been taken.)
-    make_ready(rc, elf, preset, true, [this, elf, preset, far](const RttReady& f) {
-        if (served_or_held(f.task)) return;
+    const bool others = !b.rtt && (b.semihosting || b.swo) && b.rtt_address.empty();
+    make_ready(rc, elf, preset, true, [this, elf, preset, far, asked, others](const RttReady& ready) {
+        if (served_or_held(ready.task, asked)) return;
+        RttReady f = ready;
+        if (others && !far && !says(elf).addr) f.task.board.rtt = false;  // (its semihosting or SWO is what there is to open)
+        if (asked) rttui_->keys_for = f.task.name, rttui_->keys_doc = 0, rttui_->keys_by = now_ns() + 5'000'000'000ull;
         start(f.task, elf, preset, far ? f.streams : streams(f.task, elf, preset, true));
     });
 }
@@ -738,12 +759,9 @@ void RttFeature::begin(const BuildTask& c) {
 // Whether RTT alone is not to be started for that board: its debug session
 // serves it (its tabs shown), or is about to, or someone else has its probe
 // (another board's session, a flash: not stopped for this), which is said.
-bool RttFeature::served_or_held(const BuildTask& c) {
+bool RttFeature::served_or_held(const BuildTask& c, bool asked) {
     if (debug_.debug_running() && debug_.debug_board_name() == c.name) {
-        bool any = false;
-        for (const auto& [d, t] : terms_.term_links())
-            if (t->spec().board == c.name) any = true, show(d->id);
-        if (!any) status_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
+        if (!show_board(c.name, asked)) status_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
         return true;
     }
     if (const auto it = rttui_->pending.find(c.name); it != rttui_->pending.end() && it->second.session) {
@@ -824,6 +842,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
                         std::lock_guard lock(raw->mu);
                         raw->err.append(buf, static_cast<size_t>(k));
                         if (raw->err.size() > 16384) raw->err.erase(0, raw->err.size() - 16384);
+                        if (raw->err.find("blit-swo:") != std::string::npos) wake();  // (sync() says it)
                     } else if (k <= 0 && !(k < 0 && errno == EAGAIN)) {
                         (i == 0 ? out : err) = false;
                     }
@@ -856,6 +875,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
                 std::lock_guard lock(raw->mu);
                 raw->err.append(buf, static_cast<size_t>(k));
                 if (raw->err.size() > 16384) raw->err.erase(0, raw->err.size() - 16384);
+                if (raw->err.find("blit-swo:") != std::string::npos) wake();  // (sync() says it)
                 continue;
             }
             if (k < 0 && errno == EAGAIN) continue;
@@ -981,6 +1001,12 @@ void RttFeature::sync() {
     }
     for (auto it = u.servers.begin(); it != u.servers.end();) {
         RttServer& s = **it;
+        bool refused = false;
+        {
+            std::lock_guard lock(s.mu);
+            refused = swo_refused(&s.err);
+        }
+        if (refused) status_.notify(swo_refused_why(), 1);
         if (!s.ended) {
             ++it;
             continue;
@@ -1071,6 +1097,16 @@ std::optional<BuildTask> RttFeature::config(const std::string& name) {
 
 // A stream's tab brought to the front of its split (shown, if hidden).
 void RttFeature::show(u64 doc) { terms_.tab_show_docked(doc, false); }
+
+bool RttFeature::show_board(const std::string& name, bool keys) {
+    u64 first = 0;
+    for (const auto& [d, t] : terms_.term_links())
+        if (t->spec().board != name) continue;
+        else if (!first) first = d->id;
+        else show(d->id);
+    if (first) terms_.tab_show_docked(first, keys);
+    return first != 0;
+}
 
 // (The tests: the link tabs, each "TITLE: dump", and the drivers' steps.)
 std::string RttFeature::dump() {

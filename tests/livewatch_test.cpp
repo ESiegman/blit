@@ -69,7 +69,9 @@ int main() {
     check("QEMU's xp", live_xp_bytes("0000000020000000: 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08\r\n0000000020000008: 0x09 0x0a\r\n", 0x20000000, 10, &out, &why) ? out : "false: " + why,
           bytes({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     check("OpenOCD's words of 32 bits", live_tcl_bytes("0x10203 0xffffffff", 8, &out, &why, 32) ? out : "false: " + why, bytes({3, 2, 1, 0, 0xff, 0xff, 0xff, 0xff}));
-    check("a read asked so that its answer is known", live_tcl_ask(0x3fc96400, 32, 2), "catch {read_memory 0x3fc96400 32 2} blit_r; set blit_r \"blit: $blit_r\"");
+    check("a read asked so that its answer is known", live_tcl_ask(0x3fc96400, 32, 2), "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; "
+          "catch {read_memory 0x3fc96400 32 2} blit_r; set blit_r \"blit: $blit_r\"\x1a" "debug_level $blit_d; list");
+    check("a command asked quietly", live_tcl_quiet("rtt start"), "set blit_l [lindex [debug_level] end]; if {$blit_l > -2} {set blit_d $blit_l}; debug_level -2; catch {rtt start}; debug_level $blit_d; list");
     check("its answer", live_tcl_bytes("blit: 0x3 0xff", 2, &out, &why) ? out : "false: " + why, bytes({3, 0xff}));
     check("and its error", live_tcl_bytes("blit: failed to read memory", 4, &out, &why) ? out : why, "failed to read memory");
     // (What a real ESP32-S3's session printed as the Kernel tab read its
@@ -81,6 +83,10 @@ int main() {
     said = "a5a5 0x1\ntick 2\n";
     live_tcl_unsaid(&said, &within);
     check("nor the rest of one", said + (within ? "| within" : "|"), "tick 2\n|");
+    // (An STM32H743's session, stopped at main, its RTT asked for every so often.)
+    said = "Info : accepting 'tcl' connection on tcp/49815\nInfo : rtt: Searching for control block 'SEGGER RTT'\nInfo : rtt: No control block found\nrtt: Control block not available\nInfo : rtt: Control block found at 0x20000008\n";
+    live_tcl_unsaid(&said, &within);
+    check("nor OpenOCD's word of an RTT that is not there yet", said, "Info : accepting 'tcl' connection on tcp/49815\nInfo : rtt: Control block found at 0x20000008\n");
     check("(one too wide)", live_tcl_bytes("0x10203", 2, &out, &why, 16) ? out : why, "0x10203");
     check("QEMU's words of 16 and 32 bits", (live_xp_bytes("0000000040000000: 0x0102 0x0304\r\n", 0x40000000, 4, &out, &why, 16) ? out : "false: " + why) +
           (live_xp_bytes("0000000040000000: 0x00000001 0x00000002 0x00000003 0x00000004\r\n0000000040000010: 0x00000005\r\n", 0x40000000, 20, &out, &why, 32) ? out.substr(16) : "false: " + why),
@@ -106,6 +112,49 @@ int main() {
     for (const double d : live_numbers(live_type("type = short [3]", 6), bytes({1, 0, 0xff, 0xff, 3, 0}))) nums += std::to_string(static_cast<int>(d)) + " ";
     check("an array's numbers", nums, "1 -1 3 ");
     check("a float's", live_numbers(live_type("type = float", 4), bytes({0, 0, 0x50, 0x40}))[0] == 3.25 ? "3.25" : "not 3.25", "3.25");
+    // (gdb 18.1's ptype/o, of an STM32H743's program.)
+    static const char* const kMotor =
+        "/* offset      |    size */  type = volatile struct motor {\n"
+        "/*      0      |       4 */    float speed;\n"
+        "/*      4      |       4 */    int32_t error;\n"
+        "/*      8      |       1 */    enum mode mode;\n"
+        "/* XXX  1-byte hole      */\n"
+        "/*     10      |       4 */    uint16_t samples[2];\n"
+        "/*     14      |       2 */    char tag[2];\n"
+        "/*     16      |       8 */    struct in {\n"
+        "/*     16      |       1 */        int8_t a;\n"
+        "/* XXX  3-byte hole      */\n"
+        "/*     20      |       4 */        uint32_t b;\n"
+        "\n"
+        "                                   /* total size (bytes):    8 */\n"
+        "                               } one;\n"
+        "/*     24      |       4 */    union {\n"
+        "/*                     4 */        uint32_t all;\n"
+        "/*                     4 */        uint8_t part[4];\n"
+        "\n"
+        "                                   /* total size (bytes):    4 */\n"
+        "                               } u;\n"
+        "/*     28: 0   |       4 */    unsigned int ready : 1;\n"
+        "/*     28: 1   |       4 */    unsigned int state : 3;\n"
+        "/* XXX  4-bit hole       */\n"
+        "/* XXX  3-byte hole      */\n"
+        "/*     32      |       4 */    void (*cb)(int);\n"
+        "/*     36      |       4 */    struct motor *next;\n"
+        "\n"
+        "                               /* total size (bytes):   40 */\n"
+        "                             }";
+    const std::string motor = bytes({0, 0, 0xc0, 0x3f, 0xfd, 0xff, 0xff, 0xff, 1, 0, 1, 0, 2, 0, 'o', 0xc8, 0xff, 0, 0, 0, 7, 0, 0, 0, 1, 2, 0, 0, 0x0b, 0, 0, 0, 0x11, 1, 0, 8, 0x04, 0, 0, 0x20});
+    LiveType st = live_type(kMotor, 40);
+    check("a struct: its members", live_format(st, motor, false),
+          "{speed = 1.5, error = -3, mode = 1, samples = {1, 2}, tag = {111 'o', -56}, one = {a = -1, b = 7}, u = {all = 513, part = {1, 2, 0, 0}}, ready = 1, state = 5, cb = 0x08000111, next = 0x20000004}");
+    check("its type", st.shown, "struct motor");
+    check("whether its char has a sign: asked", (st.plain_char ? "asked " : "") + live_char_ask("motor", st), "asked ((char)255) < 0");
+    st.char_unsigned = true;
+    check("and where it has none", live_format(st, motor, false).find("tag = {111 'o', 200}") != std::string::npos ? "200" : live_format(st, motor, false), "200");
+    const std::string in = "type = struct in {\n/*      0      |       1 */    int8_t a;\n/* XXX  3-byte hole      */\n/*      4      |       4 */    uint32_t b;\n\n                               /* total size (bytes):    8 */\n                             } ";
+    check("an array of them", live_format(live_type(in + "[2]", 16), bytes({1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0}), false) + " " + live_type(in + "[2]", 16).shown, "{{a = 1, b = 2}, {a = 3, b = 4}} struct in [2]");
+    check("a pointer to one", live_format(live_type(in + "*", 4), bytes({0x10, 0, 0, 0x20}), false) + " " + live_type(in + "*", 4).shown, "0x20000010 struct in *");
+    check("an enum, a name on each line", live_format(live_type("type = enum mode {\n    IDLE = 0,\n    RUN = 1,\n    FAULT = 2\n}", 1), bytes({2}), false), "FAULT (2)");
     check("a struct has none", std::to_string(live_numbers(live_type("type = struct m {\n int a;\n}", 4), bytes({1, 0, 0, 0})).size()), "0");
     LiveTrigger tr;
     check("a trigger", live_trigger_parse("motor.speed rises 100 pre 3 post 4 single", &tr, &why) ? live_trigger_words(tr) : why, "motor.speed rises 100, 3 before, 4 after, single");

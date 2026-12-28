@@ -94,6 +94,7 @@
 #include "cxxtext.hpp"
 #include "custominsn.hpp"
 #include "elf.hpp"
+#include "embcheck.hpp"
 #include "insnuse.hpp"
 #include "livewatch.hpp"
 #include "lockorder.hpp"
@@ -878,8 +879,19 @@ struct Debugger::State : DebugSession {
         bool late = false;  // (the main thread's: it has been waited for, and had not come)
     };
     std::shared_ptr<SanitizedLook> sanitized_look;
+    // (A board's gdb server as well, its session let go of just before or
+    // still under way: gdb 18.1 on a Mac, left to itself, waits for ever for
+    // a QEMU it started, which does not end with its pipe.)
     ~State() {
-        for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
+        const auto let_go_of = [&](DebugSession& o) {
+            if (!o.board || !o.dap || o.dap->ended()) return;
+            o.dap->request("disconnect", o.how == "attach" ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
+            letting_go.push_back(o.dap->stop(o.how == "attach" ? 2000 : 300, 2000));
+        };
+        let_go_of(*this);
+        for (DebugSession& o : others) let_go_of(o);
+        letting_go.insert(letting_go.end(), board_gone.begin(), board_gone.end());
+        for (const u64 until = now_ns() + 4'500'000'000ull; now_ns() < until; SDL_Delay(5)) {
             std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
             if (letting_go.empty()) break;
         }
@@ -6051,6 +6063,7 @@ void Debugger::debug_send_after() {
         u.dap->request("evaluate", "{\"expression\":" + json::quoted(a) + ",\"context\":\"repl\"}", [this, a](const Dap::Message& r) {
             State& v = *s_;
             std::string said = r.success ? std::string(r.body()["result"].str()) : a + ": " + why_not(r.message);
+            if (v.board && swo_refused(&said)) host_.notify(swo_refused_why(), 1);
             if (!said.empty() && !said.ends_with('\n')) said += '\n';
             v.print(said);
             ++gen_;
@@ -6253,15 +6266,19 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        auto ask = [this, request, args] {
                            s_->dap->request(request, args, [this, request](const Dap::Message& r) {
                                if (!r.success) {
-                                   s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
+                                   s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message.substr(0, r.message.find(kServerSaid)));
                                    if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
                                        s_->error += ptrace_hint(s_->remote);
                                    if (s_->board) {
-                                       const std::string said = s_->dap->errors();
+                                       // (What the gdb server printed: on blit's own pipe, or, of one
+                                       // gdb started itself, in gdb's message after kServerSaid.)
+                                       const std::string said = s_->dap->errors() + "\n" + r.message;
                                        s_->error += server_said(said);
                                        // (The probe could not reach the core: firmware that sleeps,
                                        // takes the debug pins or faults at once is reached under reset.)
-                                       if (flash_connect_failed(said) || flash_connect_failed(r.message))
+                                       const FlashFault fault = flash_fault(said);
+                                       if (fault == FlashFault::kResetWire || fault == FlashFault::kBusy || fault == FlashFault::kTarget) s_->error += ". " + std::string(flash_fault_words(fault));
+                                       if (fault == FlashFault::kConnect)
                                            s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
                                    }
                                    s_->end_soon = true;
@@ -10218,6 +10235,12 @@ bool Debugger::debug_answered() const {
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
+// Where a chip's SVD is had, to put after what is said of having none.
+// (Not for a simulator's machine: it is no chip, and has no pack.)
+static std::string svd_from(const std::string& chip, const std::shared_ptr<BoardHold>& hold) {
+    return chip.empty() || (hold && board_simulated(board_preset(hold->task.board))) ? "" : esp_chip(chip) ? "; Arduino's ESP32 core has Espressif's, used from there once it is installed, and github.com/espressif/svd" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + chip + "'s";
+}
+
 // The board's SVD, read the first time it is wanted (null, with why said,
 // if it cannot be): board.svd; else the SVD of the chip's pack, fetched
 // before by "Find the pack for this chip…" into the cache; with the
@@ -10237,8 +10260,9 @@ const Svd* Debugger::debug_svd() {
     if (cm) core_peripherals(svd.get());
     if (path.empty()) {
         if (!cm)
-            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_svd.chip.empty() ? "" : esp_chip(u.board_svd.chip) ? "; Arduino's ESP32 core has Espressif's, used from there once it is installed, and github.com/espressif/svd" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_svd.chip + "'s") + ")", nullptr;
+            return u.svd_why = "The board names no SVD file (board.svd in its run configuration" + svd_from(u.board_svd.chip, u.hold) + ")", nullptr;
         svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
+        svd->nvic_bits = nvic_priority_bits(u.board_svd.chip);  // (the interrupts' priorities are read by it)
     }
     u.svd_core_only = path.empty();
     u.svd = std::move(svd);
@@ -10891,7 +10915,7 @@ bool is_identifier(const std::string& e) {
 }  // namespace
 
 // At a stop: each expression not known yet asked of the debugger, its
-// address, its size and its type (gdb's ptype, typedefs resolved).
+// address, its size and its type (gdb's ptype/o, with where a struct's members are).
 void Debugger::debug_live_resolve() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || !u.gdb) return;
@@ -10959,7 +10983,7 @@ void Debugger::debug_live_resolve() {
             done(1, m);
         });
         ++u.asking;
-        u.dap->request("evaluate", "{\"expression\":" + json::quoted("ptype " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted("ptype/o " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
             if (s_->asking) --s_->asking;
             done(2, m);
         });
@@ -11227,7 +11251,7 @@ std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
     State& u = *s_;
     if (!u.board || u.state == State::kIdle) return {};
     debug_svd();
-    if (why) *why = !u.svd ? u.svd_why : u.svd_core_only ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
+    if (why) *why = !u.svd ? u.svd_why : u.svd_core_only ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" + svd_from(u.board_svd.chip, u.hold) : "";
     return u.svd;
 }
 

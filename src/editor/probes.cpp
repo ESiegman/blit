@@ -245,6 +245,14 @@ bool board_dfuse(const Board& b) {
     return k && k->kind == std::string_view("dfu");
 }
 
+Board board_by_dfu(Board b) {
+    const ProbeKind* k = probe_kind(b);
+    const bool other = k ? k->role == kProbe : !b.probe_kind.empty() && b.probe_kind != "dfu";
+    if (other) b.probe.clear(), b.probe_location.clear(), b.probe_usb.clear(), b.probe_kind.clear();
+    if (b.probe.empty() && b.probe_location.empty() && b.probe_usb.empty() && b.probe_kind.empty() && str_lower(b.chip).starts_with("stm32")) b.probe_usb = "0483:df11", b.probe_kind = "dfu";
+    return b;
+}
+
 std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const std::string& host) {
     std::vector<ProbeRow> named, others;
     for (const UsbDevice& d : devices) {

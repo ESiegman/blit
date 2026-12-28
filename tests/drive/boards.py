@@ -140,6 +140,10 @@ def test_qemu(t):
         # (Restart: QEMU ended, and another started, to main again.)
         got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+        # (blit quit with the session under way: QEMU ended with it, though
+        # it does not end with its pipe on a Mac, and gdb waits for it there.)
+        got = run(t, "key:F5;debugwait:stopped;debugdump")
+        t.check("QEMU: blit quit while it is debugged", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
     finally:
         end_qemus(t)
 
@@ -353,7 +357,7 @@ def test_chained_sessions(t):
                 ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
         got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
-        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@185 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@199 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
         t.check("QEMU ended with them", left(t), "nothing left")
         # (A chain naming no configuration: said.)
         t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)
@@ -383,19 +387,19 @@ def test_rtos(t):
         got = " ;; ".join(l.replace(t.dir, "@") for l in out)
         parts = got.split(" ;; ")
         t.check("before a session", parts[0], "No board is stopped: the kernel's objects are read at each stop (F5 starts a session)")
-        t.check("at the stop (with heap_4's free list)", [re.sub(r"0x[0-9a-f]+  ", "0xADDR  ", p) for p in parts if p.startswith("FreeRTOS")][:1], [
+        t.check("at the stop (with heap_4's free list)", [re.sub(r"rtos\.c:\d+", "rtos.c:N", re.sub(r"0x[0-9a-f]+  ", "0xADDR  ", p)) for p in parts if p.startswith("FreeRTOS")][:1], [
             "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues"
             "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
             "|Tasks"
             "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
             "|  blink   running, priority 2 \u00b7 stack least 176 B free of 256 B"
             "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
-            "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
+            "|  IDLE    ready, priority 0 \u00b7 stack 192 B free, least 128 B of 256 B \u00b7 in idle_task (rtos.c:N)"  # (called by nothing: not "\u2190 before_it")
             "|Queues, semaphores and mutexes"
             "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
             "|  lock    mutex, held by blink"
             "|Heap"
-            "|  heap_4: 632 B free of 1024 B, least ever 400 B \u00b7 3 allocations, 1 frees"
+            "|  heap_4: 632 B free of 1024 B, least ever 400 B \u00b7 3 allocations, 1 free"
             "|  2 free blocks, largest 504 B, 632 B in all"
             "|    0xADDR  128 B"
             "|    0xADDR  504 B"])
@@ -447,8 +451,9 @@ def test_reading_the_flash_back(t):
         t.write("bin/openocd", FAKE_OPENOCD, 0o755)
         board(t, '{ %s, "debug": "openocd" }' % STLINK)
         env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "FAKE_FLASH": P + "/flash.bin"}
-        got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
+        got = run(t, "command:Read the flash back and compare;settle;frame;statusdump;bindump", env=env)
         t.check("through OpenOCD: the same", said(got.split(" ;; ")[-1]), same)
+        t.check("no longer said to be under way", got.count("Reading back"), 1)
         line = [l for l in open(t.path("log")).read().split("\n") if l.startswith("openocd ")][-1]
         t.check("OpenOCD's line", re.sub(r"\S*/readback/\d+-0\.bin", "FILE", re.sub(r"0x[0-9a-f]{8} \d+", "0x00000000 N", line)),
                 "openocd -c gdb_port disabled -c tcl_port disabled -c telnet_port disabled -f interface/stlink.cfg -c adapter serial 004D00283133510F37363734 -f target/stm32f4x.cfg -c init -c dump_image FILE 0x00000000 N -c shutdown")
@@ -653,7 +658,7 @@ def test_what_each_preset_starts(t):
     t.check("openocd, an ST-LINK V2: by where it is plugged in", "".join(a + "|" for a in sorted(set(re.findall(r"adapter [a-z ]*[^']*", got)))), "adapter usb location 6-3|")
     # ("probe": "stlink", the kind alone: its interface; OpenOCD takes the ST-LINK it finds.)
     got = first(plan(t, '{ "probe": "stlink", "chip": "STM32H743XIHx", "debug": "openocd" }'))
-    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink.cfg")
+    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink-dap.cfg")  # (an H7's debug clock is woken through it)
     t.env["BLIT_USB_ROOT"] = t.path("nousb")
     t.check(
         "jlink: SEGGER's GDB server",

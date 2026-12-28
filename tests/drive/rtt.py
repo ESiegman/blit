@@ -377,6 +377,11 @@ def test_openocd(t):
             tries(got),
             "RTT 0: Terminal: open rtt 0 port %d of fw kept 60 gaps 0 opens 1 | RTT 1: defmt: open rtt 1 port %d of fw kept 51 gaps 0 opens 1 | driver fw done tries N opens 1" % (p, p + 1),
         )
+        t.check(
+            "asked for, it has the keyboard: what is typed goes to the board, not into the file",
+            s.run("command:Open the board's RTT;rttwait:driver fw done;rttwait:RTT 1: defmt: open;rttwait:kept 60;text:help;key:Return;termwait:down 0;frame;termdump", path=s.path).split(" @")[0].split("|")[-1],
+            "down 0: help",
+        )
         # (What it was told by the time channel 1's server is open: logged as
         # it was asked, before it answered.)
         s.run("command:Open the board's RTT;rttwait:driver fw done;rttwait:RTT 1: defmt: open", path=s.path)
@@ -448,7 +453,7 @@ def test_swo(t):
         t.check(
             "what OpenOCD was told, after init: the TPIU at the pin's speed from the core's clock, the ITM's ports, the DWT's traces",
             words,
-            ["init", "[lindex [tpiu names] 0] configure -protocol uart -output :%d -traceclk 16000000 -pin-freq 2000000 -formatter off" % (BASE + 20), "[lindex [tpiu names] 0] enable",
+            ["init", "[lindex [tpiu names] 0] configure -protocol uart -output :%d -traceclk 16000000 -pin-freq 2000000 -formatter off" % (BASE + 20), 'if {[catch {[lindex [tpiu names] 0] enable}]} {echo "blit-swo: not enabled"}',
              "itm ports on", "mmw 0xE000EDFC 0x01000000 0", "mww 0xE0000FB0 0xC5ACCE55", "mww 0xE0000E80 0x0001000F", "mww 0xE0001000 0x0001161F"],
         )
         # (The PC samples by the ELF's functions: three in main.)
@@ -460,6 +465,11 @@ def test_swo(t):
         t.check("its local timestamps beside the host's: the board's clock on the time bus (timebus.hpp)",
                 re.sub(r"offset -?[0-9]+, drift -?[0-9.]+ ppm, pairs [1-9][0-9]*", "offset O, drift D, pairs N", [l for l in got.split(" ;; ") if "clock" in l][0] if "clock" in got else got),
                 "SWO: the board's clock: unlinked, known, offset O, drift D, pairs N")
+        # (An STM32H743 whose PLL gives its trace output no clock: OpenOCD
+        # 0.12 says "Error!" and cannot enable it.)
+        got = s.run("command:Open the board's RTT;messagewait:OpenOCD could not set up;rttwait:RTT 0: Terminal: open", path=s.path, env={"FAKE_SWO_REFUSED": "1"}, lines=20)
+        t.check("a chip whose SWO output OpenOCD cannot enable: said, and RTT still opens",
+                ["OpenOCD could not set up the chip's SWO output" in got, "ended (exit" in got], [True, False])
     finally:
         s.end()
 
@@ -629,7 +639,7 @@ def test_two_boards_at_once(t):
         board(s, STLINK + ', "debug": "openocd", "rtt": true')
         shutil.copy(s.p + "/.blit/run.json", p2 + "/.blit/")
         open(s.log, "w").close()
-        rest = "rttwait:RTT 1: defmt: open;rttwait:kept 57;rttwait:kept 66;%s;frame;termdump" % TERM
+        rest = "rttwait:RTT 1: defmt: open;rttwait:kept 57;rttwait:kept 66;frame;termdump"
         a = t.blit(size="1400x1400", cwd=s.p, env={"PATH": s.path, "FAKE_RTT_TAG": "A"})
         b = t.blit(size="1400x1400", cwd=p2, env={"PATH": s.path, "FAKE_RTT_TAG": "B"})
         # (Both asked for before either has its servers: at once.)
@@ -639,7 +649,7 @@ def test_two_boards_at_once(t):
         t.check(
             "two boards' RTT at once, no port named: each tab its own board's lines",
             got,
-            "A 1 defmt: line 1|A 1 defmt: line 2|A 1 defmt: line 3 @3,0 11x86 ~ B 1 defmt: line 1|B 1 defmt: line 2|B 1 defmt: line 3 @3,0 11x86",
+            "A 0 Terminal: line 1|A 0 Terminal: line 2|A 0 Terminal: line 3 @3,0 11x86 ~ B 0 Terminal: line 1|B 0 Terminal: line 2|B 0 Terminal: line 3 @3,0 11x86",
         )
     finally:
         s.end()
@@ -738,6 +748,23 @@ def test_not_installed(t):
 # ---------------------------------------------------------------- a board on another machine
 
 
+def test_semihosting_alone(t):
+    # A board whose object asks for semihosting, not RTT, and an ELF with no
+    # control block: nothing said of the RTT it does not have.
+    s = Suite(t)
+    try:
+        firmware(s)
+        with open(s.p + "/plain.c", "w") as f:
+            f.write("int main(void) { for (;;) {} }\n")
+        subprocess.run([arm_cc() or "cc"] + (["-mcpu=cortex-m3", "-mthumb", "-nostdlib", "-T", "cm.ld", "-e", "main"] if arm_cc() else []) + ["-g", "-o", "fw.elf", "plain.c"], cwd=s.p, check=True)
+        for more, said in ((', "semihosting": true', False), (', "semihosting": true, "rtt": true', True)):
+            board(s, STLINK + ', "debug": "openocd"' + more)
+            got = s.run("command:Open the board's RTT;messagewait:RTT on fw's board;frame", path=s.path, lines=20)
+            t.check("the control block missed" + more, "needs the control block's address" in got, said)
+    finally:
+        s.end()
+
+
 def test_asked_twice_and_stopped(t):
     # What is made ready before RTT starts (its ELF read, on a worker; on
     # another machine, fetched) is one for each board: asked for again
@@ -807,14 +834,14 @@ def test_board_on_another_machine(t):
         t.check("the block's address from the ELF there, read here", s.logged("^tcl rtt setup"), "tcl rtt setup %s %d {SEGGER RTT}" % (s.rttaddr, s.rttsize))
         pumps = []
         got = farrun(
-            "command:Open the board's RTT;rttwait:RTT 1: defmt: open;rttwait:kept 51;rttwait:kept 60;%s;frame" % TERM,
+            "command:Open the board's RTT;rttwait:RTT 1: defmt: open;rttwait:kept 51;rttwait:kept 60;frame",
             # (Each pump starts there as its channel opens: counted once all
             # three are, or at the wait's limit, what there are then.)
             lambda: pumps.append(len(procs(agent, "--connect")) if drive.wait_for(lambda: len(procs(agent, "--connect")) >= 3, seconds=20) else len(procs(agent, "--connect"))),
             "termdump",
             path=s.path,
         )
-        t.check("its lines on the tab; the Tcl port and each channel a pump there", "%s | %d pumps" % (got, pumps[0] if pumps else 0), "1 defmt: line 1|1 defmt: line 2|1 defmt: line 3 @3,0 11x86 | 3 pumps")
+        t.check("its lines on the tab; the Tcl port and each channel a pump there", "%s | %d pumps" % (got, pumps[0] if pumps else 0), "0 Terminal: line 1|0 Terminal: line 2|0 Terminal: line 3 @3,0 11x86 | 3 pumps")
         board(s, STLINK + ', "debug": "pyocd", "rtt": { "port": %d, "channels": [0, 1] }' % p)
         t.check(
             "pyOCD there: a server for each channel the board lists",
@@ -831,7 +858,7 @@ def test_board_on_another_machine(t):
         got = farrun("command:Open the board's RTT;rttwait:driver fw;messagewait:openocd is not installed on box;rttdump", lines=20)
         t.check("no OpenOCD there: said, naming that machine", said(got, "blit: openocd is not installed on "), "blit: openocd is not installed on box")
         board(s, JLINK + ', "rtt": { "port": %d }' % (BASE + 40))
-        got = farrun("command:Open the board's RTT;rttwait:RTT 0 (waiting);%s;frame;termwait:connection refused on box;termdump" % TERM)
+        got = farrun("command:Open the board's RTT;rttwait:RTT 0 (waiting);frame;termwait:connection refused on box;termdump")
         t.check("a channel there that nothing serves: waited for, and why, through the agent", got.rsplit(" @", 1)[0], "[waiting for 127.0.0.1:%d: connection refused on box, trying again]" % (BASE + 40))
     finally:
         s.end()
@@ -874,10 +901,13 @@ def test_presets(t):
             got = re.sub(r"semihosting_redirect tcp [0-9]+", "semihosting_redirect tcp FREE", got, count=1)
             return usual_ports(re.sub(r"-RTTTelnetPort [0-9]+", "-RTTTelnetPort FREE", got, count=1))
 
+        # (The last run's control block zeroed before the driver can read it.)
+        fresh = " -c init -c 'catch {reset halt; mww %s 0 %d}'" % (s.rttaddr, (s.rttsize + 3) // 4)
         t.check(
             "openocd: its Tcl port open for RTT; semihosting on and to a port of its own, once attached",
             plan(STLINK + ', "debug": "openocd", "rtt": true, "semihosting": true'),
-            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }' | after: set remote memory-read-packet-size 4096; monitor reset halt; maintenance flush register-cache; monitor arm semihosting enable; monitor arm semihosting_redirect tcp FREE stdio | to main | flashed first",
+            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'%s | after: set remote memory-read-packet-size 4096; monitor reset halt; maintenance flush register-cache; monitor arm semihosting enable; monitor arm semihosting_redirect tcp FREE all | to main | flashed first"
+            % fresh,
         )
         t.check(
             "pyocd: its RTT config, semihosting on its telnet port",
@@ -894,7 +924,7 @@ def test_presets(t):
         t.check(
             "an ST-LINK board with RTT on, no preset named: openocd, which serves RTT beside gdb",
             re.sub(r" \| after:.*", "", plan(STLINK + ', "rtt": true')),
-            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'",
+            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'" + fresh,
         )
         t.check("and with semihosting on", plan(STLINK + ', "semihosting": true').split(" |")[0], "openocd")
         board(s, STLINK + ', "debug": "probe-rs", "rtt": true')

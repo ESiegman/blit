@@ -39,7 +39,9 @@
 
 namespace blit {
 
-// A variable's type, as decoded from `ptype`.
+struct LiveField;
+
+// A variable's type, as decoded from `ptype/o`.
 struct LiveType {
     enum Kind : u8 { kBytes, kSigned, kUnsigned, kFloat, kBool, kChar, kPointer, kEnum };
     Kind kind = kBytes;
@@ -52,14 +54,23 @@ struct LiveType {
     bool char_unsigned = false;
     std::vector<std::pair<i64, std::string>> names;  // an enum's
     std::string shown;  // the type in words ("unsigned int", "enum mode", "float [3]")
+    std::vector<LiveField> fields;  // a struct's or a union's members (kBytes), where gdb said where each is
 };
-// `ptype`'s answer ("type = ...") and the size sizeof gave.
+// A member: where it is from the start of the outermost struct (as gdb counts).
+struct LiveField {
+    std::string name;  // ("" for an unnamed struct's or union's)
+    u32 at = 0, size = 0;
+    u32 bit = 0, bits = 0;  // a bit field's (bits: 0 for any other)
+    LiveType type;
+};
+// `ptype/o`'s answer ("type = ...") and the size sizeof gave.
 LiveType live_type(std::string_view ptype, u32 size);
 // What to ask gdb of EXPR, a plain char or an array of them: its answer is
 // "true" (or 1) where the target's char is signed.
 std::string live_char_ask(const std::string& expr, const LiveType& t);
 // The bytes (little-endian) as the type says: in decimal, or in hex
-// (`hex`); an array's elements in braces, an enum's name and number.
+// (`hex`); an array's elements in braces, an enum's name and number, a struct's
+// members by name.
 std::string live_format(const LiveType& t, std::string_view bytes, bool hex);
 
 // A scalar's or an array's elements as numbers (a struct's: none).
@@ -129,12 +140,19 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 m
 // ..." lines); of 16 or 32 bits each (`width`), little-endian in the bytes.
 // False (why said) when it is not that: an error's words.
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
-// A read put to OpenOCD's Tcl port so that its answer is known for one:
-// OpenOCD prints what each command answers in its log too, and while the
-// program runs gdb is sent the log, as if the program had said it (0.12's
-// command_run_line, LOG_USER_N; gdb_server.c's gdb_log_callback). The
-// answer begins with "blit: ", which live_tcl_bytes takes off.
+// A read put to OpenOCD's Tcl port, two commands: the read, its answer
+// beginning with "blit: " (which live_tcl_bytes takes off), and one that
+// answers nothing. The first keeps OpenOCD's log quiet, the second puts its
+// level back: OpenOCD prints what each command answers in its log too, and
+// while the program runs gdb is sent the log, as if the program had said it
+// (0.12's command_run_line; gdb_server.c's gdb_log_callback). Its pipe to
+// gdb does not wait (server.c's socket_nonblock): once it is full, 8 KB on a
+// Mac, OpenOCD drops gdb, and the session is over (seen on an STM32H743
+// whose FreeRTOS tasks were read live).
 std::string live_tcl_ask(u64 addr, u32 width, u32 count);
+// A command whose answer is not wanted, put to it so that neither it nor
+// what it logs is sent to gdb. It answers nothing.
+std::string live_tcl_quiet(std::string_view command);
 // Those lines taken out of what the session printed; `within`: a piece
 // ended inside one, whose rest the next begins with.
 void live_tcl_unsaid(std::string* words, bool* within);

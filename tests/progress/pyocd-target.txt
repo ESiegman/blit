@@ -1,0 +1,5 @@
+# pyocd 0.47.0 load -W -t stm32h743zitx fw.elf, the chip's pack not
+# installed (its own name for the chip is stm32h743xx), 2026-12-27: all it
+# printed.
+0001090 C Target type stm32h743zitx not recognized. Use 'pyocd list --targets' to see currently available target types. See <https://pyocd.io/docs/target_support.html> for how to install additional target support. [__main__]
+@exit 1

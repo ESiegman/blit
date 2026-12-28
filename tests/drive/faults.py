@@ -18,6 +18,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 
 REAL_HOME = os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME", "")
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -522,6 +524,96 @@ def test_pioasm_that_does_not_run(t):
         b.close()
     t.check("why it did not check, said", "pioasm did not check the file: pioasm: cannot allocate memory" in got, True)
     t.check("the problem found before still there", "E blink.pio:3:5 syntax error, unexpected identifier" in got, True)
+
+
+def test_a_running_board_let_go(t):
+    # Shift+F5 while the program runs: gdb cannot let go of a gdb server's
+    # target that runs, so it is stopped first, and the server and the probe
+    # are free at once. (Without that gdb hung until it was killed, 10 s
+    # later.) A board's session, by OpenOCD: QEMU in its place, on the pipe
+    # gdb starts it with.
+    gdb, fw = arm(t)
+    fw(0, "cortex-m3", "boards/cm.ld")
+    p = t.path("fw")
+    # (Ending once gdb has let go, as OpenOCD does and QEMU does not.)
+    t.write("bin/openocd", """#!%s
+import os, subprocess, threading
+q = subprocess.Popen(["%s", "-M", "mps2-an385", "-display", "none", "-monitor", "none", "-serial", "none", "-S", "-gdb", "stdio", "-kernel", "%s/fw.elf"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+def answers():
+    while d := q.stdout.read(4096):
+        os.write(1, d)
+threading.Thread(target=answers, daemon=True).start()
+while d := os.read(0, 4096):
+    q.stdin.write(d)
+q.kill()
+""" % (sys.executable, shutil.which("qemu-system-arm"), p))
+    os.chmod(t.path("bin/openocd"), 0o755)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F205RB", "probe": { "kind": "stlink", "usb": "0483:3748" }, "debug": { "preset": "openocd", "gdb": "%s" } } } ] }\n' % gdb)
+
+    def servers():
+        out = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+        return [l for l in out.splitlines() if p + "/fw.elf" in l and l.split()[0].endswith("qemu-system-arm")]
+
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))
+    b = t.blit(p + "/cm.c", size="1600x900", cwd=p)
+    try:
+        said(b, "workdir:" + p)
+        said(b, "command:Attach to the running board;debugwait:stopped;key:F5;debugwait:answers")
+        t.check("running, its gdb server there", len(servers()), 1)
+        said(b, "key:shift+F5")
+        until = time.monotonic() + 5
+        while servers() and time.monotonic() < until:
+            time.sleep(0.1)
+        t.check("ended: the gdb server gone within 5 s", servers(), [])
+    finally:
+        b.close()
+        end_left(t)
+
+
+def test_why_a_board_was_not_reached(t):
+    # The gdb server's own words, which gdb passes on as output (OpenOCD
+    # 0.12.0's, on an STM32H743 and an ST-LINK V2): the probe another program
+    # has, of which OpenOCD says nothing at all, and a core that sleeps.
+    gdb, fw = arm(t)
+    fw(0, "cortex-m3", "boards/cm.ld")
+    p = t.path("fw")
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F205RB", "probe": { "kind": "stlink", "usb": "0483:3748" }, "debug": { "preset": "openocd", "gdb": "%s" } } } ] }\n' % gdb)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))
+    for sample, words in (("openocd-busy", "Another program has the probe"), ("openocd-asleep", "connecting under reset")):
+        t.write("bin/openocd", "#!/bin/sh\ngrep -v '^#' %s/progress/%s.txt >&2\nexit 1\n" % (t.here, sample))
+        os.chmod(t.path("bin/openocd"), 0o755)
+        got = run(t, "cm.c", "command:Attach to the running board;debugwait:idle;debugdump")
+        t.check(sample + ": said", words in got or got, True)
+
+
+def test_cycles_at_the_clock_there_is(t):
+    # Cycles counted from the first stop, before the firmware has set its
+    # clocks: the time is by the SystemCoreClock of the stop that says it. The
+    # next session's first stop says none: the counter holds what was before
+    # its reset. (QEMU's Cortex-M3 has no cycle counter: it reads as 0.)
+    gdb, _ = arm(t)
+    cc = shutil.which("arm-none-eabi-gcc") or sorted(glob.glob(REAL_HOME + "/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc"))[-1]
+    board(t, "mps2-an385", gdb)
+    p = t.path("fw")
+    t.write("fw/clk.c", """extern unsigned _estack;
+void reset(void);
+__attribute__((section(".vectors"), used)) void *const vectors[] = {&_estack, (void *)reset};
+unsigned SystemCoreClock;
+int main(void) {
+    SystemCoreClock = 25000000;
+    __asm volatile("nop");
+    SystemCoreClock = 400000000;
+    for (;;) __asm volatile("nop");
+}
+void reset(void) { main(); }
+""")
+    subprocess.run([cc, "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-Wl,--no-warn-rwx-segments", "-T", os.path.join(t.here, "boards/cm.ld"), "-o", "fw.elf", "clk.c"], cwd=p, check=True)
+    COUNT = "command:Count cycles between stops (DWT), or stop counting;debugwait:answers"
+    got = run(t, "clk.c", "break:7;break:9;key:F5;debugwait:stopped;key:F5;debugwait:stopped;" + COUNT, "key:F5;debugwait:stopped;debugwait:answers;embdump:cycles",
+              "key:F5;debugwait:stopped;debugwait:answers;embdump:cycles", "key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;debugwait:answers;frame").split(" ;; ")
+    t.check("the clock as it is at the stop", [l for l in got if "counting | " in l][-1:], ["emb: counting | 0 cycles, 0 s at 400 MHz"])
+    t.check("said twice, and not at the next session's first stop", len([l for l in got if "Since the last stop: " in l]), 2)
 
 
 def test_the_core_without_an_svd(t):

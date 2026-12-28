@@ -610,8 +610,8 @@ from it from then on.
 | Vivado (`"flash": "vivado"`) | `vivado -mode batch -nojournal -nolog -notrace -source FILE`, the file made for the run: the hardware manager, the cable whose name has the probe's serial number, the device whose part begins the board's `chip` (`xc7a35t` for `xc7a35tcpg236-1`; else the first of AMD's), `program_hw_devices` with the bitstream into SRAM; for the FPGA's flash, `write_cfgmem` (an `.mcs` beside the file, the bitstream's own SPI bus width as `-interface`), `create_hw_cfgmem` with the board's flash part, `program_hw_cfgmem` (erase, program, verify), then `boot_hw_device` |
 | picotool | `picotool load -v -x build/blinky.elf --ser SERIAL -f`: read back, then run; `--ser` the board's serial number (left out for an RP2040's boot ROM, which has none of its own); `-f` always, which reboots a board running the Pico SDK's USB serial into BOOTSEL first and leaves one in BOOTSEL as it is; a `.uf2`, or a `.bin` with `-o ADDRESS` (the flash object's `address`, else the start of flash) |
 | UF2 copy (`"flash": "uf2"`) | the `.uf2` beside the ELF copied to the boot ROM's (or another UF2 bootloader's) volume, then done once the board restarts (below) |
-| dfu-util | `dfu-util -d VID:PID -S SERIAL -a 0 -s ADDRESS:leave -D build/fw.bin` (DfuSe, the flash object's `address`; without one, `-R` after), the `.bin` (or `.dfu`) beside the ELF; it reads nothing back. For an STM32's DFU boot ROM (DfuSe) with no `address`, where the ELF loads first (`objcopy -O binary` starts the `.bin` there: 0x08000000 on most); the board gone to run what was written before dfu-util's last question, which dfu-util then calls an error (exit code 74), is flashed, the code said in the tab |
-| pyOCD (`"flash": "pyocd"`) | `pyocd load -W -t TARGET -u SERIAL build/fw.elf` (a `.bin` with `-a ADDRESS --format bin`), the target the flash object's `device`, else the `chip`, in lower case; it reads nothing back |
+| dfu-util | `dfu-util -d VID:PID -S SERIAL -a 0 -s ADDRESS:leave -D build/fw.bin` (DfuSe, the flash object's `address`; without one, `-R` after), the `.bin` (or `.dfu`) beside the ELF; it reads nothing back. An STM32 whose probe is another device (an ST-LINK beside the board's own USB cable), or that names none, is written through its boot ROM: `-d 0483:df11`. For an STM32's DFU boot ROM (DfuSe) with no `address`, where the ELF loads first (`objcopy -O binary` starts the `.bin` there: 0x08000000 on most); the board gone to run what was written before dfu-util's last question, which dfu-util then calls an error (exit code 74), is flashed, the code said in the tab |
+| pyOCD (`"flash": "pyocd"`) | `pyocd load -W -t TARGET -u SERIAL build/fw.elf` (a `.bin` with `-a ADDRESS --format bin`), the target the flash object's `device`, else the `chip`, in lower case (its own names, `stm32h743xx`, or a chip's whose pack `pyocd pack install` has added; its gdb server is given the same); it reads nothing back |
 | STM32CubeProgrammer (`"flash": "stm32cubeprogrammer"`) | `STM32_Programmer_CLI -c port=SWD sn=SERIAL -w build/fw.elf [ADDRESS] -v -rst` |
 | iceprog, ecpprog | `iceprog -d s:0x0403:0x6010:SERIAL -S build/top.bin` into SRAM; without `-S` the flash, read back after (ecpprog the same, for an ECP5 or a CrossLink-NX) |
 | pgrcmd (`"flash": "pgrcmd"`) | `pgrcmd -infile impl/top.xcf`: what it does (the device, the bitstream, the cable, SRAM or flash) is the chain file's to say, so it is run every time |
@@ -799,6 +799,15 @@ its `target/stm32h7x_dual_bank.cfg`, as plain `stm32h7x.cfg` declares
 bank 1 alone: bank 2 is then written, and Board actions' erase and
 mass-erase clear both banks.
 
+An STM32H7 whose program sleeps from power-on stops the clock of its
+core's debug port, and OpenOCD's usual ST-LINK driver then finds no core
+(`Cortex-M PARTNO 0x0 is unrecognized`). So for an STM32H7, blit has
+OpenOCD tell the chip's DBGMCU to keep that clock on before it looks for
+the core, and drives an ST-LINK directly (`interface/stlink-dap.cfg`,
+`transport select dapdirect_swd`), which that takes. This needs an
+ST-LINK whose firmware is V2J24 or later; an older one works with the
+flash object's `"interface": "interface/stlink.cfg"`.
+
 ### Connecting under reset
 
 Firmware that turns its SWD pins into GPIO,
@@ -828,6 +837,21 @@ A board session that fails to attach because the probe could not reach
 the core says so. The debug object's `"under_reset": true` does it for
 every session; with none, the flash object's `under_reset` counts for
 debugging too.
+
+If the reset line does not hold the chip, probe-rs times out and blit
+says that the probe's RST has to reach the chip's NRST. Some ST-LINK V2
+clones only drive that pin for an STM8, whatever it is wired to.
+
+### When the probe and the chip lose data
+
+Long or loose SWD wires lose a word now and then. A flash then fails on
+one run and works on the next, with a different message each time:
+probe-rs's `Command failed with status SwdApFault`, `RAM contents did not
+match`, `Flash content verification failed`, OpenOCD's `** Verify Failed
+**`. blit says that it is the link: push the wires in, use shorter ones,
+and add a second ground. A slower clock does not always help. When
+another program has the probe, blit says that instead, and [the Devices
+tab](#devices) names it.
 
 ### Programming an FPGA
 
@@ -1441,7 +1465,8 @@ gains  = {1, 0.5, 0.25}  float [3]  0x20000008
 ```
 
 At a stop, the debugger says what each expression is: its address, its
-size and its type (gdb's `ptype`, typedefs resolved); then its bytes are
+size and its type (gdb's `ptype/o`, a struct's members named: `{speed = 1.5,
+error = -3, ...}`); then its bytes are
 read through a second connection to the board's server, which gdb cannot
 give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
 serves gdb and this at once, and a Cortex-M reads its memory while it
@@ -1607,7 +1632,7 @@ time at the core's clock: `Since the last stop: 12345 cycles, 30.9 µs at
 400 MHz`. The counter is zeroed again at each stop, so each breakpoint
 after says the cycles since the one before, until the command is run
 again. The clock is the board's `swo.cpu_hz`, else the firmware's
-`SystemCoreClock` read at the first stop. The counter runs through
+`SystemCoreClock`, read at each stop. The counter runs through
 interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
 
 **Measure cycles over the selected lines (DWT)** (`\hY`) does the same
@@ -1640,7 +1665,8 @@ input and output levels (`PA5   output push-pull, low speed  in 1  out
 1`). The ports and their addresses are those of the board's SVD, for any
 chip with this layout of registers (GigaDevice's and Artery's too), else
 those of the board's `chip` (STM32's families but the F1). `r` reads them
-again.
+again. A port whose clock is off has no registers to read (an STM32H7
+answers with whatever was last on the bus), and is said to be off.
 
 **Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
 RP2040 or RP2350 (the board's `chip`; or any chip whose SVD names PIO0,
@@ -1823,9 +1849,10 @@ What it cannot do:
   ends the run.
 
 It has been run on QEMU's emulated Arm (Cortex-M3) and RISC-V (FE310)
-boards, over their serial ports and through QEMU's gdb server, and not
-yet on a real board. The four probe tools' servers have not been tried
-with a probe.
+boards, over their serial ports and through QEMU's gdb server, and on an
+STM32H743 through an ST-LINK V2 and OpenOCD, where a call took about 7
+milliseconds and 2 more for each 100 bytes. The other three probe tools'
+servers have not been tried with a probe, nor a real board's serial port.
 
 What blit makes for a run is in `.blit/hostlogic/NAME`, which git is
 told to leave out.
@@ -2086,7 +2113,7 @@ session, using the tool the board's run configuration flashes with:
 | probe-rs | erase the chip; recover a locked chip (`--allow-erase-all`); reset |
 | OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
 | J-Link | erase; reset; halt; resume |
-| pyOCD | erase; reset |
+| pyOCD | erase; reset; halt; resume |
 | esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`, then a reset: espefuse leaves the chip in its boot ROM, its program not running) |
 | STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
 | picotool (RP2040, RP2350) | erase the flash (`erase -a`); reset (`reboot`); reset into BOOTSEL (`reboot -u`) |
@@ -2840,7 +2867,7 @@ folder it is run in (or `--root DIR`), or the file it is given.
 
 ### Limits
 
-- Tried on QEMU and Renode, on Arm and RISC-V, with a simulator behind a probe's gdb server in the board's place. No real board has been compared yet.
+- Tried on QEMU and Renode, on Arm and RISC-V, with a simulator behind a probe's gdb server in the board's place, and with QEMU's `olimex-stm32-h405` against a real STM32H743.
 - Without an SVD only the core's registers and, on Cortex-M, the interrupt controller are compared.
 - A register whose read has an effect (a FIFO, a flag cleared by reading) is never read.
 - The points are where both programs stop, so a stop changes what depends on time: timers, watchdogs, a peer on a bus.
@@ -3331,7 +3358,8 @@ calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
 `Middlewares/`, build folders and hidden ones left out), read off the main thread. The check knows an
 H7's memory map only: a project for another chip (as its board, its
 `.ioc` file or the headers it includes say) is not checked, which blit
-says, and one that names no chip is read as an H7's, said too.
+says, and one that names no chip is read as an H7's, said too. A project
+with no such call is told that there was nothing to check.
 
 ## Stack depth
 
@@ -3399,9 +3427,9 @@ that enum type, the number written again as `7'h..`.
 project's C and C++ and finds its entry points:
 
 - `main`, `app_main`, and Arduino's `setup` and `loop`.
-- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
-  an interrupt attribute, by AVR's `ISR(vector)` (each named by its
-  vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
+- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`; not
+  `Reset_Handler`, which runs before `main` and calls it), by an
+  interrupt attribute, by AVR's `ISR(vector)` (each named by its vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
   `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
   `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
   STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
@@ -4600,13 +4628,13 @@ semihosting.
 
 **An ST-LINK board** names no preset of its own and is debugged through
 probe-rs; with `rtt` or `semihosting` on, it is debugged through
-`openocd` instead (`interface/stlink.cfg` and the chip's target script),
+`openocd` instead (the ST-LINK's interface script and the chip's target script),
 which serves them while gdb debugs. A `"debug": "probe-rs"` written in
 the board is kept, and the session says RTT cannot run beside it.
 
 | Preset | RTT | Semihosting |
 |---|---|---|
-| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT stdio` once attached, and the tab connects there |
+| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. F5 zeroes the block first, as RAM outlives a reset and the last run's output would show as this one's. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT all` once attached, and the tab connects there |
 | `pyocd` | a config file for its gdb server (`--config`) with the control block and a server per channel in `channels` (pyOCD looks for the block itself while the board runs) | `-S`, its console on the telnet port (the gdb port + 1) |
 | `jlink` | `-RTTTelnetPort` on a free port (its own 19021 is left alone); `monitor exec SetRTTAddr` at the ELF's block; a tab per channel in `channels`, a channel other than 0 chosen by J-Link's config string as the tab connects | `monitor semihosting enable` and `monitor semihosting IOClient 1`, its output on the telnet port (the gdb port + 2) |
 | `qemu` | none (QEMU has no RTT) | QEMU runs beside gdb with semihosting its own, its output in a file the tab reads as it grows (QEMU sends a `SYS_WRITE` to `:tt` to its own stdout alone) |
@@ -4631,7 +4659,9 @@ Tcl port and no gdb port, J-Link's GDB server with `-nohalt`, pyOCD's
 gdb server with `-M attach`, or probe-rs's DAP server (its RTT and
 semihosting come as events; its defmt channels are decoded by probe-rs
 itself, and its down-channels take nothing). With the board's debug
-session under way, it shows that session's tabs. "Stop the board's RTT
+session under way, it shows that session's tabs. Either way the board's first
+tab takes the keyboard, as the serial monitor does: what you type next goes to
+the firmware. "Stop the board's RTT
 server" ends it. A debug session or a flash that needs the probe has the
 server stop, and it starts again afterwards. A tool that is not installed is said, naming it and the
 machine (`openocd is not installed on this Mac`).
@@ -4852,6 +4882,7 @@ A project's `.blit/chip.json` says how its chip's unit is used; its
 The decoders agree with Arm's own (OpenCSD) on its test recordings, with
 RISC-V's reference encoder, and with what QEMU ran. Setting a unit up is
 tested against a stand-in on emulated boards, and follows each chip's
-manual; none has been tried on a real chip yet. Data, timestamps and
+manual. On a real chip, the ETM and trace FIFO of an STM32H743 have
+been tried; the others have not. Data, timestamps and
 cycle counts are passed over. Trace over pins (TPIU, with a trace probe)
 is not read. The program must be the ELF on this machine.

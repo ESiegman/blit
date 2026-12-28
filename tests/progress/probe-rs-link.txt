@@ -1,0 +1,13 @@
+# probe-rs 0.32.0 (Homebrew, macOS) download --chip STM32H743ZITx
+# --non-interactive --verify fw.elf, an ST-LINK V2 and an STM32H743,
+# wires that lose about a word in 500, 2026-12-27: all it printed.
+Error: An error with the flashing procedure has occurred.
+
+Caused by:
+    0: Failed to erase flash sector at address 0x08000000.
+    1: Failed to read the core status.
+    2: An ARM specific error occurred.
+    3: The debug probe encountered an error.
+    4: An error which is specific to the debug probe in use occurred.
+    5: Command failed with status SwdApFault.
+@exit 1

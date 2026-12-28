@@ -66,7 +66,7 @@ run configurations it is for (`{ "nucleo" }`; on the others it is skipped).
 | | |
 | --- | --- |
 | `t:flash({force =, timeout =})` | builds the run configuration's program if it is not current, and flashes it as "Flash the board" does; nothing is written when the board has it already, unless `force` |
-| `t:reset()`, `t:halt()`, `t:resume()` | through the tool the board is flashed with. What the serial port had said before a reset is forgotten |
+| `t:reset()`, `t:halt()`, `t:resume()` | through the tool the board is flashed with (OpenOCD, pyOCD and J-Link can halt a core and let it go on, probe-rs cannot). What the serial port had said before a reset is forgotten |
 | `t:serial({baud =})` | its serial port, open (see [Serial ports](#serial-ports)); the same one each time |
 | `t:read(at, count, {bits =})` | its memory while it runs, at an address or a variable's name: a number, or with a count a list. `bits` is 8, 16 or 32 |
 | `t:write(at, values, {bits =})` | a number, or a list of up to 256, written there |

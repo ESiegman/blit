@@ -27,6 +27,7 @@
 #include <cstring>
 #include <regex>
 #include <set>
+#include <utility>
 
 #include "amount.hpp"
 #include "appemb.hpp"
@@ -78,6 +79,8 @@ struct EmbFeature::EmbUi {
     double hz = 0;
     u64 cycles_gen = 0;
     std::string cycles_said;
+    bool hz_read = false;     // (hz is the firmware's SystemCoreClock, not the run configuration's)
+    bool count_anew = false;  // (the session the count was begun in has ended: the next one's first stop begins it again)
     // A measurement between two lines (cycles_measure): blit's own
     // breakpoints on both; at the first the counter is started and the
     // program goes on, at the second the count is read, said on that line,
@@ -96,7 +99,7 @@ struct EmbFeature::EmbUi {
     std::vector<GridNote> note_views[kMaxViews];
     // the DMA check, on a worker
     bool dma_running = false;
-    std::string dma_said;
+    std::string dma_said, dma_doing;
     u64 dma_id = 0;
     // the GPIO and clock tabs
     u64 gpio_doc = 0, clock_doc = 0;
@@ -428,12 +431,21 @@ void EmbFeature::cycles_start() {
         embui_->cycles_said.clear();
         status_.notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
     });
-    if (ui.hz <= 0)  // (the core's clock: SystemCoreClock, as CMSIS keeps it)
-        debug_.debugger_line("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
-            if (!embui_ || embui_->cycles_gen != gen || !ok) return;
-            const size_t eq = out.find("= ");
-            if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
-        });
+    ui.hz_read = ui.hz <= 0;
+    ui.count_anew = false;
+    cycles_clock();
+}
+
+// The core's clock, unless the run configuration says it: SystemCoreClock,
+// as CMSIS keeps it. Asked at each stop that counts: the firmware sets it
+// once it has set its clocks, most often after the first.
+void EmbFeature::cycles_clock() {
+    if (!embui_->hz_read) return;
+    debug_.debugger_line("print/u SystemCoreClock", [this, gen = embui_->cycles_gen](bool ok, std::string out) {
+        if (!embui_ || embui_->cycles_gen != gen || !ok) return;
+        const size_t eq = out.find("= ");
+        if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
+    });
 }
 
 // The counter started from zero (DEMCR's TRCENA, CYCCNT zeroed, DWT_CTRL's
@@ -475,8 +487,9 @@ void EmbFeature::cycles_measure(int which) {
     if (ui.measure_path != path) ui.measure_from = ui.measure_to = -1;
     ui.measure_path = path;
     if (which == 0) {
-        if (!ed.has_selection()) return status_.notify("Select the lines to measure first: from the first to the last", 1);
-        const u64 lo = std::min(ed.cursor(), ed.anchor()), hi = std::max(ed.cursor(), ed.anchor());
+        u64 lo = ed.sel_min(), hi = ed.sel_max();  // (or Visual mode's)
+        if (!(workspace_.config().modal ? input_.vim_selected(&lo, &hi) : ed.has_selection()))
+            return status_.notify("Select the lines to measure first: from the first to the last", 1);
         u64 last = ed.buf.line_of(hi);
         if (last > ed.buf.line_of(lo) && hi == ed.buf.line_start(last)) --last;  // (a selection of whole lines ends at the next one's start)
         ui.measure_from = static_cast<i64>(ed.buf.line_of(lo));
@@ -618,6 +631,11 @@ void EmbFeature::cycles_stopped() {
     if (embui_ && embui_->measure_phase) cycles_measure_stop();
     if (!embui_ || !embui_->counting) return;
     const u64 gen = embui_->cycles_gen;
+    if (std::exchange(embui_->count_anew, false)) {  // (another session: what the counter holds is from before its reset, or the last one's)
+        cycles_clock();
+        return cycles_zero([](bool, std::string) {});
+    }
+    cycles_clock();
     debug_.read_memory(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
         if (!embui_ || embui_->cycles_gen != gen || !embui_->counting) return;
         if (bytes.size() < 4) return status_.notify("DWT's cycle count could not be read", 1);
@@ -634,6 +652,7 @@ void EmbFeature::cycles_stopped() {
 void EmbFeature::stopped(bool stopped) {
     if (!stopped) {
         if (embui_ && embui_->measure_phase) cycles_measure_end();  // (the session ended: blit's breakpoints go with it)
+        if (embui_) embui_->count_anew = true;
         return;
     }
     cycles_stopped();
@@ -666,11 +685,12 @@ void EmbFeature::dma_check() {
         return status_.notify("The check knows only an STM32H7's RAMs and DMAs: " + c->board.chip + "'s buffers are not checked", 1);
     }
     ui.dma_running = true;
-    status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
+    status_.notify(ui.dma_doing = "Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
     tasks_.job([this, root, elf, known = !chip.empty()](const std::stop_token&) -> std::function<void()> {
         std::vector<DmaProblem> found;
         std::string why;
         bool assumed = false;
+        size_t looked = 0;  // (the buffers its transfers use)
         std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
         if (!e) why = "Cannot read " + elf + ": " + why;
         else {
@@ -715,18 +735,20 @@ void EmbFeature::dma_check() {
             for (const auto& [f, text] : sources) {
                 const std::vector<DmaUse> uses = dma_uses(text);
                 if (uses.empty()) continue;
+                looked += uses.size();
                 for (DmaProblem& p : blit::dma_check(f, uses, syms, mpu, cache, handles)) found.push_back(std::move(p));
             }
         }
-        return [this, found = std::move(found), why = std::move(why), assumed] { dma_checked(found, why, assumed); };
+        return [this, found = std::move(found), why = std::move(why), assumed, looked] { dma_checked(found, why, assumed, looked); };
     });
 }
 
 // The check's answer: its problems in the Problems tab, in place of the
 // last check's. (`assumed`: nothing says which chip, and it was taken for an H7.)
-void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed) {
+void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed, size_t looked) {
     EmbUi& ui = emb();
     ui.dma_running = false;
+    status_.unnotify(ui.dma_doing);
     if (!why.empty()) {
         if (ui.dma_id) build_.forget_problems(ui.dma_id);
         ui.dma_said = why;
@@ -747,6 +769,8 @@ void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::st
     const size_t n = problems.size();
     ui.dma_said = n == 0 ? "no problems" : std::to_string(n) + (n == 1 ? " problem" : " problems");
     for (const DmaProblem& p : found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
+    if (!looked) ui.dma_said = "no DMA calls";
+    if (!looked) return status_.notify("No DMA buffers to check: none of the project's sources starts a transfer with a HAL_..._DMA call");
     if (n == 0) return status_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
     build_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(problems));
     status_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
@@ -859,7 +883,10 @@ void EmbFeature::gpio_show() {
                 };
                 GpioRegs r;
                 r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
-                (*ports)[p] = gpio_lines(p, r);
+                char all[16];
+                std::snprintf(all, sizeof all, "0x%08x", r.idr);
+                if (gpio_unclocked(r)) (*ports)[p] = {std::string("its clock is off, so its registers cannot be read (they answer ") + all + "): the program turns it on in RCC"};
+                else (*ports)[p] = gpio_lines(p, r);
             }
             if (--*pending) return;
             EmbUi& u = *embui_;

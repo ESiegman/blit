@@ -1,0 +1,8 @@
+# probe-rs 0.32.0 download --chip STM32H743ZITx --non-interactive --verify
+# --reset build/lab.elf, an STM32H743 through an ST-LINK V2, 2026-12-27, on a
+# terminal of 80 columns: the last it wrote. As it ended it wiped its bars
+# before the last of them were drawn: Verifying was at half, and no bar said
+# so again. (Another time it left none of the three.) \z: see probe-rs.txt.
+@pace 2
+\e[32m\e[1m      Erasing\e[0m ✔ 100% [####################] 128.00 KiB @  70.25 KiB/s (took 2s)\z\e[32m\e[1m  Programming\e[0m ✔ 100% [####################]   2.00 KiB @  18.09 KiB/s (took 0s)\z\e[32m\e[1m    Verifying\e[0m ⠖  50% [###########---------]   1.00 KiB @  41.77 KiB/s (ETA 0s)\z\c
+\e[1A\r\e[2K\e[1B\r\e[2K\e[1A\e[32m\e[1m  Programming\e[0m ✔ 100% [####################]   2.00 KiB @  18.09 KiB/s (took 0s)\z     \e[38;5;10m\e[1mFinished\e[0m in 2.06s

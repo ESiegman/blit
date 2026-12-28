@@ -199,6 +199,14 @@ struct GpioRegs {
     u32 moder = 0, otyper = 0, ospeedr = 0, pupdr = 0, idr = 0, odr = 0, afrl = 0, afrh = 0;
 };
 std::vector<std::string> gpio_lines(char port, const GpioRegs& r);
+// Whether these are no port's registers: OTYPER, IDR and ODR have 16 bits, so
+// ones above them are the bus's leftovers, which is how a port whose clock is
+// off reads (an STM32H743's: 0xabffffff in every register, 2026-12-27).
+bool gpio_unclocked(const GpioRegs& r);
+// The bits of an interrupt's priority a chip has, by its name (__NVIC_PRIO_BITS
+// in its CMSIS header), 0 not known: 4 in an STM32 but for the Cortex-M0 and
+// M0+ ones, which have 2; an nRF52's and nRF53's 3; an RP2350's 4, an RP2040's 2.
+u32 nvic_priority_bits(std::string_view chip);
 // The GPIO ports' base addresses of an STM32 family, by its chip's name
 // (H7: 0x58020000 apart by 0x400; F4/F7/F2: 0x40020000; L4/G4/WB/WL/F0/F3:
 // 0x48000000; G0/C0/U0/L0: 0x50000000; U5/H5/L5: 0x42020000); 0 none known.

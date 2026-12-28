@@ -14,7 +14,7 @@
 //     cannot pass `monitor` commands while the board runs, so blit drives
 //     these through OpenOCD's Tcl port (a loopback link) until the block is
 //     found. Semihosting: `arm semihosting enable` and `arm
-//     semihosting_redirect tcp PORT stdio`, through gdb once attached.
+//     semihosting_redirect tcp PORT all`, through gdb once attached.
 //   - pyOCD (0.46): its gdb server's `rtt` session option (a YAML config:
 //     the control block and a TCP server per channel), which it looks for
 //     on its own while the board runs. Semihosting: `-S`, its console on
@@ -89,6 +89,7 @@ struct BoardStreams {
     u16 rtt_base = 0;                 // channel n's server at rtt_base + n, when the board names its port; 0: each a free port
     std::string server_words;         // put on the gdb server's command line (sh words, each with a space before it)
     std::string openocd_words;        // put on OpenOCD's (the Tcl port, in place of "disabled")
+    std::string openocd_fresh;        // put after its target, when the session starts the program afresh: the last run's RTT cleared
     std::string qemu_words;           // put on QEMU's
     std::string qemu_serial = "none"; // QEMU's -serial: its first UART, to a tab of its own
     std::vector<std::string> after;   // gdb's commands once attached
@@ -124,6 +125,12 @@ bool board_live(BoardStreams* s, const std::string& preset, const std::function<
 // init): the TPIU set to the pin's speed from the core's clock, the ITM's
 // ports on, the DWT's exception trace and PC sampling as the board asks.
 std::vector<std::string> swo_commands(const Board& b, u16 port);
+
+// Whether what OpenOCD said has the line those commands print when the
+// chip's SWO output could not be enabled (taken out of `said`), and what
+// blit says then.
+bool swo_refused(std::string* said);
+std::string swo_refused_why();
 
 // What J-Link's RTT telnet port is sent first for channel n ("" for 0).
 std::string jlink_channel(int n);

@@ -302,6 +302,15 @@ struct Walk {
 
 void freertos_heap(Walk& w, RtosHeap& h, bool list);
 
+// Whether a task waits for a notification (taskWAITING_NOTIFICATION, 1), in
+// any entry of its ucNotifyState (an array since FreeRTOS 10.4).
+bool notification_awaited(Walk& w, u64 tcb) {
+    const RtosField* f = w.l.field("tcb", "ucNotifyState");
+    for (u64 i = 0; f && i < std::min<u64>(f->size, 32); ++i)
+        if (w.word(tcb + f->off + i, 1).value_or(0) == 1) return true;
+    return false;
+}
+
 }  // namespace
 
 void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosHow& how) {
@@ -387,8 +396,8 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const Rto
             t.run_bits = static_cast<u32>(8 * f->size);
         }
         if (container) t.event_list = w.word(t.tcb + container->off, l.ptr).value_or(0);
-        // (Suspended, but on an event list: blocked with no time out, as eTaskGetState says.)
-        if (t.state == "suspended" && t.event_list) t.state = "blocked";
+        // (Suspended, but on an event list or waiting for a notification: blocked with no time out, as eTaskGetState says.)
+        if (t.state == "suspended" && (t.event_list || notification_awaited(w, t.tcb))) t.state = "blocked";
         // (Its stack, which grows down from pxEndOfStack to pxStack: free now, and least free, the 0xA5 fill left untouched.)
         if (t.stack && t.top >= t.stack && t.top - t.stack < (16u << 20)) {
             // (Of one that runs, the stack pointer is the core's: the TCB
@@ -441,7 +450,6 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const Rto
             t.waiting = q.kind == "queue" ? (send ? "sending to " : "receiving from ") + what : send ? "giving " + what : "taking " + what;
         }
     }
-    const RtosField* notify = l.field("tcb", "ucNotifyState");
     for (RtosTask& t : v.tasks) {
         if (t.state != "blocked" || !t.waiting.empty()) continue;
         if (t.event_list) {
@@ -450,7 +458,7 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const Rto
                 std::snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(x));
                 return std::string(b);
             }(t.event_list);
-        } else if (notify && w.word(t.tcb + notify->off, 1).value_or(0) == 1) {
+        } else if (notification_awaited(w, t.tcb)) {
             t.waiting = "a notification";
         } else {
             t.waiting = "a delay";
@@ -507,6 +515,13 @@ void freertos_heap(Walk& w, RtosHeap& h, bool list) {
     h.frees = w.var("xNumberOfSuccessfulFrees");
     if (h.scheme == "heap_2") h.note = "heap_2 keeps no least-ever free, and does not join freed blocks";
     if (h.scheme == "heap_5") h.note = "heap_5's regions are given at run time (vPortDefineHeapRegions): its size is not known";
+    // (heap_4 and heap_5 are set up by the first pvPortMalloc: until then pxEnd is NULL, and their counts are 0.)
+    if (!has_end && h.allocs == 0 && w.word(l.symbol("pxEnd")->off, w.ptr) == 0) {
+        h.free = h.least_free = h.allocs = h.frees = -1;
+        h.listed = false;
+        h.note = "nothing allocated yet: the first pvPortMalloc sets it up";
+        return;
+    }
     h.listed = list;
     if (!list) return;
     const RtosField* nf = l.field("block", "pxNextFreeBlock");
@@ -1042,6 +1057,9 @@ std::string rtos_where_command(const RtosLayout& l, const std::vector<std::pair<
                               "    f = gdb.newest_frame()\n"
                               "    d = 0\n"
                               "    while f is not None and d < 8 and f.function() is not None:\n"
+                              // (Where a task's function would return to, were it to: nothing called it.
+                              // gdb names the function before it, a return address being looked up a byte back.)
+                              "      if d and gdb.execute('info symbol %d' % (f.pc() & ~1), to_string=True).startswith('prvTaskExitError in '): break\n"
                               "      P(tcb, d, f.function(), f.find_sal())\n"
                               "      f = f.older()\n"
                               "      d += 1\n"
@@ -1125,7 +1143,7 @@ std::vector<std::string> rtos_heap_lines(const RtosHeap& h) {
     if (h.free >= 0) s += " " + std::to_string(h.free) + " B free";
     if (h.total >= 0) s += (h.free >= 0 ? " of " : " ") + std::to_string(h.total) + " B";
     if (h.least_free >= 0) s += ", least ever " + std::to_string(h.least_free) + " B";
-    if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + " allocations, " + std::to_string(std::max<i64>(h.frees, 0)) + " frees";
+    if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + (h.allocs == 1 ? " allocation, " : " allocations, ") + std::to_string(std::max<i64>(h.frees, 0)) + (h.frees == 1 ? " free" : " frees");
     out.push_back(s);
     if (h.scheme != "heap_1" && h.listed) {
         u64 largest = 0, sum = 0;

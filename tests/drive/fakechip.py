@@ -83,10 +83,12 @@ def write(args):
 
 
 def read(tool, args):
-    m = re.search(r"\b0x([0-9a-fA-F]{8})\b", " ".join(args))
+    # (The last address there: what comes before the read, an STM32H7's
+    # debug clock, has some of its own.)
+    m = re.findall(r"\b0x([0-9a-fA-F]{8})\b", " ".join(args))
     if not m:
         return 1
-    addr = int(m.group(1), 16)
+    addr = int(m[-1], 16)
     mem = load()
     got = b"\xff" * 16
     for a, d in mem.items():

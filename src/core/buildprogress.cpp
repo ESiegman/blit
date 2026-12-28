@@ -19,6 +19,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <utility>
 
 #include "amount.hpp"
 #include "buildscan.hpp"
@@ -56,6 +57,7 @@ enum Kind : u8 {
     kFailedHere,  // the run failed: what follows the prefix is the problem
     kFailedLine,  // the run failed: the line is the problem
     kFailedThen,  // the run failed: the words matched after the prefix (`then`) are the problem
+    kCaused,      // the run failed: the message after the prefix, and the causes listed under it ("Caused by:" and indented lines, Rust's anyhow), whose last is the one that says what happened
     kHeld,        // the run failed: the line begins the problem, whose words may go on over the next lines; the lines after it are notes on it
     kWrite,       // the writing begins: Program where the flash is written (kFlash said so before), else Load (SRAM)
     kCount,       // a stage's count, "N/M" after the prefix: its bytes done, and in all
@@ -145,7 +147,7 @@ constexpr Shape kShapes[] = {
     {kProbeRs, kBar, "Verifying ", "% [", "Verify"},
     {kProbeRs, kBar, "Reading flash ", "% [", "Read"},
     {kProbeRs, kTook, "Finished in ", "", "", true},
-    {kProbeRs, kFailedHere, "Error: ", "", "", true},
+    {kProbeRs, kCaused, "Error: ", "", "", true},
     // openFPGALoader
     {kOpenFpgaLoader, kFlash, "write to flash", "$", ""},
     {kOpenFpgaLoader, kBar, "Load SRAM: [", "%", "Load"},
@@ -545,7 +547,9 @@ void BuildScan::use_command(std::string_view command) {
         for (const Named& n : kNamed)
             if (word == n.program) {
                 if (n.engine == kVivado) tool_script(command.substr(at));
-                return progress_engine(n.engine);
+                progress_engine(n.engine);
+                prog_verify_ = command.find(" --verify", e) != std::string_view::npos;
+                return;
             }
         at = e;
     }
@@ -566,8 +570,12 @@ void BuildScan::screen(const std::vector<std::string>& rows) {
 bool BuildScan::progress_line(std::string_view text, bool unfinished) {
     // (After a failure whose words go on, the rest is its: held.)
     if (prog_holding_) {
-        if (!unfinished) progress_hold(text);
-        return true;
+        // (Causes are indented, under "Caused by:": any other line is not theirs.)
+        const bool theirs = !prog_caused_ || text.empty() || text.front() == ' ' || text.starts_with("Caused by:");
+        if (theirs && !unfinished) progress_hold(text);
+        if (theirs) return true;
+        if (unfinished) return false;
+        progress_release();
     }
     if (engine_ == kPyOcd) text = pyocd_message(text);
     // (Spaces first: probe-rs right-aligns its names.)
@@ -734,6 +742,13 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
             } else if (decimal_at(line, &k, &s)) {
                 prog_took_ = s;
             }
+            // probe-rs says it of a download that went well, all of it. As it
+            // ends it may wipe its bars before the last were drawn: an
+            // STM32H743's were gone at "Verifying 50%", or all three.
+            if (engine_ == kProbeRs) {
+                done("Program");
+                if (prog_verify_) done("Verify");
+            }
             break;
         }
         case kVerified:
@@ -757,6 +772,11 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
         }
         case kFailedLine: fail(line); break;
         case kFailedThen: fail(shape->then); break;
+        case kCaused:
+            progress_.failed = prog_holding_ = prog_caused_ = true;
+            prog_held_ = std::string(trim(line.substr(after)));
+            prog_notes_.clear();
+            break;
         case kHeld:
             progress_.failed = prog_holding_ = true;
             prog_held_ = std::string(line);
@@ -841,6 +861,17 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
 void BuildScan::progress_hold(std::string_view text) {
     const std::string_view t = trim(text);
     if (t.empty() || t == "but:") return;
+    if (prog_caused_) {
+        // ("    0: Failed to read the core status.", or a lone cause with no
+        // number; one with none among numbered ones goes on with the last.)
+        if (t == "Caused by:") return;
+        size_t n = 0;
+        while (n < t.size() && digit(t[n])) ++n;
+        if (n && t.substr(n).starts_with(": ")) prog_notes_.emplace_back(t.substr(n + 2));
+        else if (prog_notes_.empty()) prog_notes_.emplace_back(t);
+        else prog_notes_.back() += " " + std::string(t);
+        return;
+    }
     if (!prog_held_.ends_with('.')) {
         prog_held_ += ' ';
         prog_held_ += t;
@@ -856,6 +887,13 @@ void BuildScan::progress_hold(std::string_view text) {
 void BuildScan::progress_release() {
     if (!prog_holding_) return;
     prog_holding_ = false;
+    if (std::exchange(prog_caused_, false) && !prog_notes_.empty()) {
+        // ("An error with the flashing procedure has occurred" says nothing
+        // by itself: its last cause goes with it.)
+        if (prog_held_.ends_with('.')) prog_held_.pop_back();
+        prog_held_ += ": " + prog_notes_.back();
+        if (prog_notes_.size() == 1) prog_notes_.clear();
+    }
     if (BuildProblem* p = add(kProgram[engine_], 1, 0, 1, prog_held_))
         for (std::string& n : prog_notes_) p->notes.push_back(BuildNote{{}, 0, 0, std::move(n)});
     prog_held_.clear();
@@ -870,7 +908,7 @@ void BuildScan::progress_engine(u8 engine) {
     const bool had = !progress_.engine.empty();
     progress_ = Progress{};
     prog_error_.clear();
-    prog_verified_ = prog_unchanged_ = prog_flash_ = prog_wrote_ = false;
+    prog_verified_ = prog_unchanged_ = prog_flash_ = prog_wrote_ = prog_verify_ = false;
     prog_seconds_ = prog_took_ = -1;
     prog_start_ = 0;
     prog_bytes_ = 0;

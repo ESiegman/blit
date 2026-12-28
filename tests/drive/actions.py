@@ -103,6 +103,16 @@ def test_a_dfu_board(t):
     t.check("the STM32's actions over USB, through its DFU boot ROM", run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;boardtabledump") and logged(t), ["STM32_Programmer_CLI -c port=usb1 -ob displ"])
 
 
+def test_halted_by_pyocd(t):
+    # pyOCD lets a core run on as it leaves unless told not to: halted, an
+    # STM32H743 answered "Core 0 (None):  Halted" to the next command.
+    p = setup(t, STM32.replace('"flash": "probe-rs"', '"flash": "pyocd"') % "")
+    t.write("bin/pyocd", '#!/bin/sh\necho "pyocd $*" >>"$LOG"\n', 0o755)
+    for name, command in (("Halt", "halt"), ("Resume", "go")):
+        run(t, p, OPEN + ";text:%s the core;key:Return;buildwait" % name)
+        t.check(name, logged(t), ["pyocd cmd --connect attach -O resume_on_disconnect=false -W -t stm32f103c8 -u 066D -c " + command])
+
+
 def test_an_rp2040_and_dfu(t):
     # picotool's and dfu-util's: an RP2040 erased, restarted and taken into
     # its boot ROM; a DfuSe boot ROM erased and left; another DFU device only

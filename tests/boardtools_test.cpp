@@ -152,6 +152,14 @@ static void probes() {
     check("ST's boot ROM", boot(with("0483:df11")), "boot dfuse");
     check("a Pico's", boot(with("2e8a:0003")), "boot");
     check("a debug probe", boot(with("0483:374b", "stlink")), "no");
+    // (dfu-util's device, where the board's probe is another one.)
+    const auto dfu = [](Board b, const char* chip) { return b.chip = chip, dfu_util_device(b) + (board_dfuse(board_by_dfu(b)) ? " dfuse" : ""); };
+    check("an STM32 on an ST-LINK, by DFU: its boot ROM", dfu(with("0483:3748", "stlink", "066D"), "STM32H743ZITx"), " -d 0483:df11 -a 0 dfuse");
+    check("the probe's kind alone", dfu(with("", "stlink"), "STM32H743ZITx"), " -d 0483:df11 -a 0 dfuse");
+    check("no probe named", dfu(with(""), "stm32f411ce"), " -d 0483:df11 -a 0 dfuse");
+    check("the boot ROM itself", dfu(with("0483:df11", "dfu", "2036"), "STM32F411CE"), " -d 0483:df11 -S 2036 -a 0 dfuse");
+    check("a boot loader of its own", dfu(with("1eaf:0003", "dfu"), "STM32F103C8"), " -d 1eaf:0003 -a 0");
+    check("another maker's chip on a probe", dfu(with("0483:3748", "stlink", "066D"), "GD32F103C8"), " -a 0");
 }
 
 static void tools() {
@@ -166,6 +174,52 @@ static void tools() {
     b.flash_interface = "interface/cmsis-dap.cfg", b.flash_target = "target/other.cfg";
     b.probe.clear();
     check("the files its settings name", joined(openocd_words(b)), "-f interface/cmsis-dap.cfg -f target/other.cfg");
+
+    // An STM32H7 whose program sleeps from power-on answers its debug port
+    // with nothing until DBGMCU is told to keep its clock on (an H743 on an
+    // ST-LINK V2, 2026-12-27): through the access port of the debug bus, which
+    // OpenOCD's hla driver does not reach.
+    const std::string wake = "-c stm32h7x.cpu0 configure -event examine-start { catch { stm32h7x.dap apreg 2 4 0xE00E1004; stm32h7x.dap apreg 2 0xc 0x00700007 } }";
+    Board h = with("0483:3748", "stlink", "066D");
+    h.chip = "STM32H743ZITx";
+    check("an STM32H7 on an ST-LINK", joined(openocd_words(h)),
+          "-f interface/stlink-dap.cfg -c transport select dapdirect_swd -c adapter serial 066D -f target/stm32h7x_dual_bank.cfg " + wake);
+    h.probe_kind = "cmsis-dap", h.probe.clear();
+    check("on a CMSIS-DAP probe", joined(openocd_words(h)), "-f interface/cmsis-dap.cfg -f target/stm32h7x_dual_bank.cfg " + wake);
+    h.probe_kind = "stlink", h.flash_interface = "interface/stlink.cfg";
+    check("its flash object naming the interface: as it says", joined(openocd_words(h)), "-f interface/stlink.cfg -f target/stm32h7x_dual_bank.cfg");
+    h.flash_interface.clear(), h.chip = "STM32H7S3L8Hx", h.flash_target = "target/stm32h7rsx.cfg";
+    check("an H7S, another design", joined(openocd_words(h)), "-f interface/stlink.cfg -f target/stm32h7rsx.cfg");
+}
+
+// What went wrong between a probe and a chip, from what the tools printed
+// (tests/progress has the outputs whole).
+static void faults() {
+    const auto of = [](const char* sample) {
+        std::string out, all;
+        for (const char* at : {"tests/progress/", "../tests/progress/"})
+            if (fs_read(std::string(at) + sample + ".txt", &all, 1u << 20)) break;
+        for (size_t i = 0; i < all.size();) {  // (without what the sample says of itself)
+            const size_t e = std::min(all.find('\n', i), all.size() - 1) + 1;
+            if (all[i] != '#') out += all.substr(i, e - i);
+            i = e;
+        }
+        static const char* const k[] = {"none", "connect", "reset wire", "link", "busy", "target"};
+        return out.empty() ? std::string("no sample") : std::string(k[static_cast<size_t>(flash_fault(out))]) + (flash_connect_failed(out) ? ", nothing written" : "");
+    };
+    check("OpenOCD that cannot connect", of("openocd-connect-fail"), "connect, nothing written");
+    check("an H7 that sleeps", of("openocd-asleep"), "connect, nothing written");
+    check("under reset, with no reset line", of("probe-rs-noreset"), "reset wire, nothing written");
+    check("wires that lose words", of("probe-rs-link"), "link");
+    check("read back wrong", of("probe-rs-verify-fail"), "link");
+    check("a probe another program has", of("probe-rs-busy"), "busy, nothing written");
+    check("a probe another program has, OpenOCD silent", of("openocd-busy"), "busy, nothing written");
+    check("the same as gdb starts it", flash_fault("Open On-Chip Debugger 0.12.0\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html\ndapdirect_swd\n"
+                                                   "Info : tcl server disabled\nInfo : telnet server disabled\n\n") == FlashFault::kBusy ? "busy" : "not said", "busy");
+    check("a chip pyOCD has no pack of", of("pyocd-target"), "target");
+    check("no probe", of("probe-rs-fail"), "none");
+    check("no probe, OpenOCD", of("openocd-serial-fail"), "none");
+    check("a flash that went well", of("openocd"), "none");
 }
 
 int main() {
@@ -175,6 +229,7 @@ int main() {
     built(top);
     probes();
     tools();
+    faults();
     gdbs(top);
     fs::remove_all(top);
     if (failed) std::printf("%d failed\n", failed);

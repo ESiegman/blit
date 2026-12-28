@@ -375,8 +375,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             at += " (" + count_text(ed.carets().size() + 1) + " carets)";
         } else if (hi > lo) {
             const u64 l0 = ed.buf.line_of(lo), l1 = ed.buf.line_of(hi);
-            if (l1 > l0) {
-                at += " (" + count_text(l1 - l0 + 1) + " lines)";
+            if (l1 > l0) {  // (whole lines, Visual Line mode's too, end at the next one's start, which is not of them)
+                const u64 n = l1 - l0 + (hi > ed.buf.line_start(l1));
+                at += " (" + count_text(n) + (n == 1 ? " line)" : " lines)");
             } else if (hi - lo <= 65536) {  // (characters, counted; a longer stretch is told in bytes)
                 const std::string t = ed.buf.text(lo, hi - lo);
                 u64 chars = 0;

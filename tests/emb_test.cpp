@@ -246,6 +246,13 @@ int main() {
     g.odr = 1u << 5;
     const std::vector<std::string> pins = gpio_lines('A', g);
     check("GPIO pins", pins[0] + " | " + pins[2] + " | " + pins[5] + " | " + pins[9], "PA0   analog | PA2   input pull-up  in 0 | PA5   output push-pull, low speed  in 1  out 1 | PA9   AF7 push-pull, very high speed  in 1");
+    // (A port whose clock is off, on an STM32H743: the same leftover in each register.)
+    GpioRegs dark;
+    dark.moder = dark.otyper = dark.ospeedr = dark.pupdr = dark.idr = dark.odr = dark.afrl = dark.afrh = 0xabffffff;
+    check("a port whose clock is off", std::string(gpio_unclocked(dark) ? "off" : "on") + " " + (gpio_unclocked(g) ? "off" : "on"), "off on");
+    std::string bits;
+    for (const char* c : {"STM32H743ZITx", "STM32F411CEUx", "stm32g071rb", "nRF52840_xxAA", "RP2040", "RP2350", "ESP32-S3", ""}) bits += std::to_string(nvic_priority_bits(c));
+    check("priority bits by the chip's name", bits, "44232400");
     char base[32];
     std::snprintf(base, sizeof base, "%llx %llx", static_cast<unsigned long long>(gpio_base("STM32H743ZITx", 'B')), static_cast<unsigned long long>(gpio_base("STM32F411CEUx", 'C')));
     check("GPIO bases", base, "58020400 40020800");

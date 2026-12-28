@@ -205,6 +205,15 @@ problems: 0""",
     )
 
 
+def test_probe_rs_wipes_its_bars(t):
+    # Finished before its last bars were drawn: that it says so is enough for
+    # what it did, and that it verified, where its command asks for it.
+    setup(t)
+    t.init(INIT.replace("B/", t.path("bin") + "/").replace("--base-address 0x08000000 app.bin", "--base-address 0x08000000 --verify app.bin"))
+    for sample, want in (("probe-rs-wiped", "Flashed 2 KB in 2.06 s, verified"), ("probe-rs-no-bars", "Flashed in 2.06 s, verified")):
+        t.check(sample, flash(t, "probe-rs", "probe-rs", sample, END, timed=True), "button: ▶ probe-rs · %s | row: done · %s\nproblems: 0" % (want, want))
+
+
 def test_probe_rs(t):
     # probe-rs (the H743's, captured): three bars drawn again and again in
     # place (moved up to, cleared, written, wrapping), read from the rows the
@@ -474,6 +483,26 @@ E esptool:1 Could not open /dev/cu.nothere, the port is busy or doesn't exist.""
         """button: ▶ probe-rs · 1 error | row: failed: exited with code 1
 problems: 1
 E probe-rs:1 No connected probes were found.""",
+    )
+    t.check(
+        "probe-rs over bad wires: its first words with the cause, all of them its notes",
+        flash(t, "probe-rs", "probe-rs", "probe-rs-link", END),
+        """button: ▶ probe-rs · 1 error | row: failed: exited with code 1
+problems: 1
+E probe-rs:1 An error with the flashing procedure has occurred: Command failed with status SwdApFault.
+  note Failed to erase flash sector at address 0x08000000.
+  note Failed to read the core status.
+  note An ARM specific error occurred.
+  note The debug probe encountered an error.
+  note An error which is specific to the debug probe in use occurred.
+  note Command failed with status SwdApFault.""",
+    )
+    t.check(
+        "probe-rs with one cause",
+        flash(t, "probe-rs", "probe-rs", "probe-rs-verify-fail", END),
+        """button: ▶ probe-rs · 1 error | row: failed: exited with code 1
+problems: 1
+E probe-rs:1 An error with the flashing procedure has occurred: Flash content verification failed.""",
     )
     t.check(
         "J-Link failing to write",

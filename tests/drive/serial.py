@@ -125,16 +125,16 @@ def setup(t):
     return Device(t)
 
 
-def run(t, dev, *steps, size="1200x1400", lines=1, init=None, path=None, work=None, level=None, start=True):
+def run(t, dev, *steps, size="1200x1400", lines=1, init=None, path=None, work=None, level=None, start=True, env=None):
     """blit with the device started afresh; the last line it printed (or
     `lines` of them, joined by " ~ "), the folder written @, times as
     HH:MM:SS.mmm and spans as N s. Each step a script, in which "fake:WORDS"
     tells the device WORDS, or a function run between. (init, path, work
     and level: init.lua and PATH of one run, the folder it works in, and the
-    level the agent there is taken to have.)"""
+    level the agent there is taken to have; env: more of its environment.)"""
     if start:
         dev.start()
-    env = {"BLIT_AGENT_LEVEL": level or ""}
+    env = {"BLIT_AGENT_LEVEL": level or "", **(env or {})}
     if init:
         env["BLIT_INIT"] = init
     if path:
@@ -391,6 +391,14 @@ def test_around_flashing(t):
         path = flash_board(t, dev)
         got = run(t, dev, "command:Open the board's serial monitor;serialstate:open;command:Flash the board;flashwait;buildwait;command:Open the board's serial monitor;serialstate:open;frame;termdump", path=path)
         t.check("Flash the board: the tool can open the port, the tab has it back after", tried(t, "try-flash") + got, "opened [released for flashing from HH:MM:SS.mmm to HH:MM:SS.mmm, N s] @1,0 11x74")
+        # Flashed again, the chip read first (what blit wrote last is not what
+        # it holds, says the stand-in): the port is let go of before that, and
+        # the flash begun again from there used what it had freed (blit crashed
+        # on an STM32H743). glibc writes over what is freed here.
+        freed = {"GLIBC_TUNABLES": "glibc.malloc.perturb=85:glibc.malloc.tcache_count=0"}
+        twice = "command:Flash the board;flashwait;buildwait;"
+        got = run(t, dev, "command:Open the board's serial monitor;serialstate:open;" + twice + twice + "serialstate:open;progressdump", path=path, env=freed)
+        t.check("flashed twice with the monitor open", "all of it written: the chip no longer held what blit flashed last" in got, True)
         # F5 on the board flashes it the same way, and the tab has its port back
         # before the debugger starts (here one that is not installed, so that no
         # gdb server is needed: the session ends at once, saying so). (The Debug

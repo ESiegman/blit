@@ -49,6 +49,85 @@ constexpr std::string_view kThreadsSaid =
     "python import gdb; from gdb.dap import events as e; gdb.events.new_thread.disconnect(e._new_thread); "
     "gdb.events.new_thread.connect(lambda ev: e.thread_event(ev, 'started'))";
 
+// Another that has gdb's DAP stop a running board before it lets go of it.
+// gdb can neither detach from a gdb server's target nor kill it while it
+// runs ("Cannot execute this command while the target is running"), so gdb
+// 18.1 waited for an answer that never came until blit killed it, 10 s
+// later, the probe held meanwhile (OpenOCD 0.12.0 and an STM32H743,
+// 2026-12-27). The stop is waited for on the DAP's own thread, 2 s at most,
+// as gdb's has to be free to see it.
+constexpr std::string_view kStoppedFirst =
+    "python exec(\"\"\"\n"
+    "import gdb, gdb.dap, sys, time\n"
+    "s = sys.modules['gdb.dap.server']\n"  // (the name gdb.dap.server is its Server by now)
+    "def first(old):\n"
+    "    def running(): return (t := gdb.selected_thread()) is not None and t.is_running()\n"
+    "    def end(**args):\n"
+    "        try:\n"
+    "            if s.send_gdb_with_response(running):\n"
+    "                s.send_gdb_with_response(lambda: gdb.execute('interrupt'))\n"
+    "                until = time.monotonic() + 2\n"
+    "                while time.monotonic() < until and s.send_gdb_with_response(running): time.sleep(0.02)\n"
+    "        except Exception: pass\n"
+    "        return old(**args)\n"
+    "    return end\n"
+    "s._commands['disconnect'] = first(s._commands['disconnect'])\n"
+    "\"\"\")";
+
+// And one that has the DAP's attach say what the gdb server it started
+// printed, when that fails (kServerSaid): gdb runs its `target remote` with
+// what it prints kept back, and drops it with the error, "Remote connection
+// closed" being all that is left of OpenOCD's word of why (gdb 18.1's
+// gdb/dap/startup.py, exec_and_log). Here it goes to a file instead. On
+// Linux gdb does not even read it: a server that ends with gdb's first
+// packet unread resets the socket between them, and gdb gives up at that
+// ("error while reading: Connection reset by peer") before it looks at what
+// the server printed. So there it prints to a pipe of blit's own, passed on
+// to gdb's errors, where gdb would have put it, once connected. (By its
+// place in /proc: gdb closes its other files in what it starts.)
+constexpr std::string_view kServerHeard =
+    "python exec(\"\"\"\n"
+    "import gdb, gdb.dap, os, sys, tempfile, threading\n"
+    "l = sys.modules['gdb.dap.launch']\n"
+    "class Said:\n"
+    "    def __init__(self):\n"
+    "        self.words, self.on, (self.r, self.w) = b'', False, os.pipe()\n"
+    "        self.thread = threading.Thread(target=self.read, daemon=True)\n"
+    "        self.thread.start()\n"
+    "    def read(self):\n"
+    "        while b := os.read(self.r, 4096):\n"
+    "            if self.on: os.write(2, b)\n"
+    "            else: self.words += b\n"
+    "        os.close(self.r)\n"
+    "def heard(old):\n"
+    "    def run(cmd):\n"
+    "        if not cmd.startswith('target remote |'): return old(cmd)\n"
+    "        why, said = None, None\n"
+    "        if sys.platform == 'linux':\n"
+    "            said = Said()\n"
+    "            at = '/proc/%d/fd/%d' % (os.getpid(), said.w)\n"
+    "            cmd = 'target remote | [ -w ' + at + ' ] && exec 2>' + at + ';' + cmd[15:]\n"
+    "        with tempfile.TemporaryFile() as f:\n"
+    "            gdb.flush()\n"
+    "            kept = os.dup(1), os.dup(2)\n"
+    "            os.dup2(f.fileno(), 1), os.dup2(f.fileno(), 2)\n"
+    "            try: gdb.execute(cmd, True)\n"
+    "            except gdb.error as e: why = str(e)\n"
+    "            finally:\n"
+    "                gdb.flush(), gdb.flush(gdb.STDERR)\n"
+    "                for n, k in enumerate(kept, 1): os.dup2(k, n), os.close(k)\n"
+    "            words = b''\n"
+    "            if said:\n"
+    "                said.on = why is None\n"
+    "                os.close(said.w)\n"
+    "                if why is not None: said.thread.join(1)\n"
+    "                words = said.words\n"
+    "            f.seek(0)\n"
+    "            if why is not None: raise l.DAPException(why + '\\\\nThe gdb server said:\\\\n' + (words + f.read()).decode(errors='replace'))\n"
+    "    return run\n"
+    "l.exec_and_log = heard(l.exec_and_log)\n"
+    "\"\"\")";
+
 // The gdbs for a machine, in the order looked for. ELF's e_machine: 40 Arm,
 // 94 Xtensa, 243 RISC-V. Espressif's Xtensa gdbs are one for each chip
 // (ESP-IDF 6.1's xtensa-esp-elf-gdb 17.1 has xtensa-esp32-elf-gdb,
@@ -314,7 +393,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  (esp ? std::string() : words({"-c", "[target current] configure -rtos auto"})) +
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
-                 words({"-c", "[target current] configure -event gdb-detach { resume }"});
+                 words({"-c", "[target current] configure -event gdb-detach { resume }"}) +
+                 (attach || sim || b.debug_load ? std::string() : st.openocd_fresh);
         // (gdb's end of the pipe is a socket pair, which holds 8 KB on a Mac,
         // and OpenOCD drops gdb when an answer does not fit in one go
         // ("Error writing to GDB socket", v0.12's gdb_server.c): a read of
@@ -344,9 +424,9 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // 59-71, base.py lines 82-88): -t the target type (pyocd list
         // --targets), -u the probe, -p and -T its ports; without --persist
         // it ends when gdb lets go.
-        if (b.chip.empty()) return d.why = "pyOCD needs the board's chip (its target type, as pyocd list --targets names it)", d;
+        if (b.chip.empty() && b.flash_device.empty()) return d.why = "pyOCD needs the board's chip (its target type, as pyocd list --targets names it)", d;
         std::string type;
-        for (const char c : b.chip) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        for (const char c : b.flash_device.empty() ? b.chip : b.flash_device) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;  // (as it is flashed)
         server_named("pyocd");
         server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", probe_serial_bytes(b)})) +
                  words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + (b.debug_under_reset ? words({"-O", "connect_mode=under-reset"}) : std::string()) + st.server_words;
@@ -570,7 +650,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // Espressif's has it on by default; pyOCD's, J-Link's plug-ins): every
     // request after says "notStopped". So here a thread it is told of is
     // said and nothing more; its going on is told of as ever (_cont).)
-    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + extra + " <&3 3<&- & gp=$!; wait $gp";
+    sh += "\"$g\" -q -i dap -iex " + sh_word(kThreadsSaid) + " -iex " + sh_word(kStoppedFirst) + " -iex " + sh_word(kServerHeard) + extra + " <&3 3<&- & gp=$!; wait $gp";
     d.adapter = std::move(sh);
     auto named = [&](std::string line) {  // ($BLIT_SERVER as the programs it is the first of)
         if (const size_t at = line.find("\"$BLIT_SERVER\""); at != std::string::npos) line.replace(at, 14, "{" + servers + "}");

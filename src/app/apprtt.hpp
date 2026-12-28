@@ -58,16 +58,23 @@ private:
     void start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
     void make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void(RttReady)> then);
     static void far_ready(const std::string& elf, const std::string& preset, bool standalone, const std::string& local_dir, RttReady* f, const std::stop_token& stop);
-    bool served_or_held(const BuildTask& c);
+    bool served_or_held(const BuildTask& c, bool asked);
     RttElf says(const std::string& elf) const;
     std::string readable(const std::string& elf);
     void probe_rs(const BuildTask& c, const std::string& elf);
     // Its server alone, for that configuration's board; a server's probe
     // let go of, `gone` called once it has.
-    void begin(const BuildTask& c);
+    void begin(const BuildTask& c, bool asked = false);
     void probe_rs_stop(std::function<void(std::string why)> gone);
     void let_go(u64 key, std::function<void(std::string why)> gone);
     void show(u64 doc);
+    // A board's tabs, its first in front (with the keyboard, where the person
+    // asked for it: what is typed goes to the board, as to the serial
+    // monitor's port); false: it has none.
+    bool show_board(const std::string& name, bool keys);
+    // The tab `doc` of a board whose RTT was just asked for (RttUi::keys_for):
+    // its first that takes typing has the keyboard. `front`: the tab in front before it. (Its own id again.)
+    u64 asked_for(const std::string& board, const StreamPlan& p, u64 doc, u64 front);
     std::optional<BuildTask> config(const std::string& name);
     BufferAccess& docs_;
     PanelHost& panels_;

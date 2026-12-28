@@ -187,7 +187,7 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     // ST's DFU boot ROM is DfuSe, which writes a .bin at an address: with
     // none said, where the ELF beside it loads first, as objcopy -O binary
     // starts the .bin there (an STM32's flash, 0x08000000 on most).
-    const bool st_rom = tool == "dfu-util" && board_dfuse(b);
+    const bool st_rom = tool == "dfu-util" && board_dfuse(board_by_dfu(b));
     std::string address = b.flash_address;
     if (tool == "teensy_loader_cli" && !elf.ends_with(".hex")) {
         const std::string hex = stem_of(elf) + ".hex";
@@ -564,6 +564,7 @@ struct FlashFeature::FlashUi {
         bool keep = false;
         std::shared_ptr<const FlashContents> contents;
         std::string elf;
+        std::string note;  // what of the image it writes, said once it has
     } run;
     // The device borrowed for it (devicedesk.hpp), from the first look at
     // the chip to the tool's end; and what is said of it when it is given
@@ -803,7 +804,10 @@ void FlashFeature::ready(const std::shared_ptr<FlashPrepared>& p) {
     }
     if (p->wants)  // (the chip is to be read first: whoever has the probe lets go of it)
         return borrow(u.looked_for, [this](const std::string& why) {
-            if (why.empty()) return flashui_->look_again();
+            if (why.empty()) {
+                const auto again = flashui_->look_again;  // (kept: look() puts another in its place while this one runs)
+                return again();
+            }
             over(false, why);
             status_.notify("Not flashed: " + why, 1);
         });
@@ -837,8 +841,7 @@ void FlashFeature::ready(const std::shared_ptr<FlashPrepared>& p) {
                 over(false, "cannot run " + q.task.name);
                 return status_.notify("Cannot run " + q.task.name, 1);
             }
-            fu.run = {doc, q.device, q.key, q.target, q.keep, q.contents, q.elf};
-            if (!q.note.empty()) build_.build_results(doc, q.note);
+            fu.run = {doc, q.device, q.key, q.target, q.keep, q.contents, q.elf, q.note};
         });
     };
     // A layout that cannot work (flashlayout.hpp): asked first, the safe answer first.
@@ -897,6 +900,7 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     if (flashui_ && doc && flashui_->run.doc != doc && (kind == "flash" || kind == "program")) return forget();
     if (!flashui_ || flashui_->run.doc != doc || !doc) return;
     FlashUi& u = *flashui_;
+    if (well) build_.build_results(doc, u.run.note);
     if (u.run.keep) {
         if (well) u.flashed[u.run.device] = {u.run.key, u.run.target, u.run.contents};
         else u.flashed.erase(u.run.device);  // (half written, or not at all: what is on it is not known)
@@ -911,8 +915,8 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
     // under reset is offered, which gets past firmware that sleeps, turns
     // its debug pins to GPIO, or faults at once.)
     if (!well) {
-        if (flash_connect_failed(out))
-            status_.notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
+        const std::string_view said = flash_fault_words(flash_fault(out));
+        if (!said.empty()) status_.notify(std::string(said), 1);
 #ifdef __linux__
         // (The probe's device not this user's to open: udev's rules, or a group.)
         else if (out.find("LIBUSB_ERROR_ACCESS") != std::string::npos || out.find("insufficient permissions") != std::string::npos ||

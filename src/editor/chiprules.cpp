@@ -35,7 +35,9 @@ constexpr const char* kBuiltIn = R"json({
   "urgent": "low",
   "held": [ { "if": "has($basepri) && $basepri && set >= $basepri", "say": "BASEPRI holds it back" } ],
   "notes": [
-    { "say": "{1 << 8 - cut} levels that interrupt one another, {1 << cut - unused} orders within each" },
+    { "if": "cut > unused && cut < 8", "say": "{1 << 8 - cut} levels that interrupt one another, {1 << cut - unused} orders within each" },
+    { "if": "cut == unused", "say": "{1 << 8 - cut} levels that interrupt one another" },
+    { "if": "cut == 8", "say": "None interrupts another: one level, {1 << cut - unused} orders within it" },
     { "say": "(AIRCR.PRIGROUP is {split - 1})" },
     { "if": "has($primask) && $primask[0]", "say": "PRIMASK is set: only NMI and HardFault are taken now" },
     { "if": "has($faultmask) && $faultmask[0]", "say": "FAULTMASK is set: only NMI is taken now" } ],

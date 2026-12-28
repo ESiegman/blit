@@ -2379,6 +2379,9 @@ def test_cycles_measured_between_lines(t):
     t.check("to this line, then from this one", [l for l in got if l.startswith("emb:") or "Measuring" in l], [
         "blit: Measuring to line 4: now choose the line it is from (Measure cycles from this line)",
         "blit: Measuring cycles from line 2 to line 4: counted from the stop at the first (F5 on to it), said at the second", "emb: phase 1 from 2 to 4 | breaks 2 4"])
+    got = t.once("open:%s;key:Down;text:Vj;frame;statusdump;command:Measure cycles over the selected lines (DWT);embdump:measure" % src, size="900x600", env={"BLIT_INIT": t.write("vim.lua", INIT.replace("modal = false", "modal = true"))})
+    t.check("lines chosen in Vim's Visual mode: as many as the status bar says", [l for l in got if l.startswith(("emb:", "V-LINE"))],
+            ["V-LINE m.c | Ln 3, Col 1 (2 lines) Spaces: 4 LF C", "emb: phase 1 from 2 to 3 | breaks 2 3"])
     got = t.once("open:%s;command:Measure cycles over the selected lines (DWT)" % src, size="900x600")
     t.check("nothing selected: said", [l for l in got if l.startswith("blit:")][-1:], ["blit: Select the lines to measure first: from the first to the last"])
 

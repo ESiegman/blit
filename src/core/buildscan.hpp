@@ -406,6 +406,7 @@ private:
     bool line_new_ = false;  // (the line has changed since it was last looked at)
     bool screen_row_ = false;  // (a row of the terminal's being read: screen)
     bool prog_verified_ = false, prog_unchanged_ = false, prog_flash_ = false, prog_wrote_ = false;
+    bool prog_verify_ = false;  // (its command asks for the flash to be verified)
     bool prog_build_ = false;  // (a build's stage has begun: Vivado's synth_design and the rest)
     int prog_steps_ = 0;       // (synthesis's steps begun)
     u64 prog_bytes_ = 0;  // written, as the tool says
@@ -416,6 +417,7 @@ private:
     // them at its width), and the notes after it (the devices it saw), all
     // held until the output ends.
     bool prog_holding_ = false;
+    bool prog_caused_ = false;  // (what is held is an error and its causes: probe-rs's)
     std::string prog_held_;
     std::vector<std::string> prog_notes_;
     void progress_hold(std::string_view text);
