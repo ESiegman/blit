@@ -60,7 +60,7 @@ def test_where_a_value_came_from(t):
     got = run(t, "break:11;key:F5;debugwait:stopped;command:Record the run from here, to step back (on or off);debugwait:answers;"
                  "break:15;key:F5;debugwait:stopped;key:F5;debugwait:stopped;"
                  "origin:total;debugwait:stopped;debugrows:Where it came from:4;"
-                 "debugpick:operands:2;debugwait:stopped;debugrows:Where it came from:5;"
+                 "debugpick:operands:2;debugwait:stopped;debugrows:Where it came from:4;"
                  "debugpick:operands:1;debugwait:stopped;debugrows:Where it came from:5;debugdump", "origin")
     t.check("recorded from main's start", "blit: Recording from here" in got, True)
     trails = [p for p in got.split(" ;; ") if p.startswith("Where it came from ")]

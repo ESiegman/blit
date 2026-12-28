@@ -240,7 +240,10 @@ def test_the_projects_environment_late(t):
     setup(t)
     P = fresh(t)
     fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
-    t.write("proj/.blit/env", 'if [ ! -e "$HOME/asked" ]; then : >"$HOME/asked"; exit 1; fi\nexport BLIT_PROJ_VAR=second-time\n')
+    # (Asked again, it comes only once the first server has written that it
+    # started: on a busy machine that one's shell could get to it last.)
+    t.write("proj/.blit/env", 'if [ ! -e "$HOME/asked" ]; then : >"$HOME/asked"; exit 1; fi\n'
+            'n=0; while [ ! -s "$HOME/started" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done\nexport BLIT_PROJ_VAR=second-time\n')
     t.write("bin/envlsp", '#!/bin/sh\necho "started with ${BLIT_PROJ_VAR:-nothing}" >>"$HOME/started"\nexec "%s" --name c "$@"\n' % fake, 0o755)
     t.write("envlate.lua", BASE + 'blit.opt.lsp.servers.envc = { command = { "%s" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n' % t.path("bin/envlsp"))
     env = {"BLIT_INIT": t.path("envlate.lua"), "SHELL": "/bin/sh", "BLIT_ENV_RETRY_MS": "300", "HOME": t.path("home")}

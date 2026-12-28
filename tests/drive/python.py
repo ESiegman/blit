@@ -14,6 +14,7 @@ anything else they are asked to run, python3 runs.
 import glob
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -756,6 +757,35 @@ def test_console_variables(t):
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
     t.check("a dict of columns", dumped[-1][:len("blit-console-value.csv 100000 rows 3 cols ',' | cursor 1,1 | cols a# bT c# | rows 1:1,x,0 2:2,y,1 3:3,,2 4:,,3 ")] if dumped else out[-4:],
             "blit-console-value.csv 100000 rows 3 cols ',' | cursor 1,1 | cols a# bT c# | rows 1:1,x,0 2:2,y,1 3:3,,2 4:,,3 ")
+
+
+def test_a_busy_console(t):
+    # Code for a console that does not read for a while (a busy machine; here
+    # its Python is stopped): it runs once the console has read it. The Return
+    # that runs it, in one read with the paste, would be a part of the paste:
+    # the code left at the prompt. What is sent after it runs after it.
+    setup(t)
+    C, pid = t.path("busy"), t.path("busy/pid")
+    t.write("busy/a.py", "# %%\nfirst = 6 * 7\nfor i in range(2):\n    first += i\n\n# %%\nprint('it is', first)\n")
+    b = t.blit(C + "/a.py", size="1400x800")
+    b("workdir:%s;command:Open the Python console;termwait:>>>;text:open('%s', 'w').write(str(__import__('os').getpid()));key:Return;termlast:>>>" % (C, pid))
+    drive.wait_for(lambda: os.path.exists(pid) and read(t, "busy/pid"))
+    python = int(read(t, "busy/pid"))
+
+    def stopped(script, then):
+        os.kill(python, signal.SIGSTOP)
+        try:
+            b(script + ";wait:600")
+        finally:
+            os.kill(python, signal.SIGCONT)
+        return b(then)
+
+    out = stopped("command:Show the Python console's variables", "cppwait;tablewait;frame;tabledump")
+    t.check("asked for its names while it does not read", out[-1:], ["Variables: Python console (0) 0 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shapeT valueT | rows"])
+    run = "open:%s/a.py;command:Run the cell (# %%%%)" % C
+    out = stopped("command:Close the tab;%s;%s" % (run, run), "command:Open the Python console;termwait:it is 43;termlast:>>>;termtext")
+    t.check("two cells, a block and a line: each run, in their order", "it is 43" in out[-1] and out[-1].rstrip("|").endswith(">>>"), True)
+    b.close()
 
 
 def test_debugpy_value_as_a_table(t):

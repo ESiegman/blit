@@ -1696,5 +1696,6 @@ bool Term::at_empty_prompt() const {
 }
 
 std::string Term::row_text(u32 row) const { return line_text(screen()[row].data(), cols_); }
+std::string Term::row_text(u32 row, u32 cols) const { return line_text(screen()[row].data(), std::min(cols, cols_)); }
 
 }  // namespace blit

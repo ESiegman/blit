@@ -237,6 +237,7 @@ public:
 
     // A row as text (trailing blanks dropped): of the screen, and of the history.
     std::string row_text(u32 row) const;
+    std::string row_text(u32 row, u32 cols) const;  // its first columns only
     static std::string line_text(const TermCell* cells, u32 n);
 
 private:

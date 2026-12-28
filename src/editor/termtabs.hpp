@@ -389,7 +389,7 @@ private:
     void vi_text(TermView& v, const char* text);
     void vi_yank(TermView& v, u64 lines = 1);
     bool go_place(TermView& v, u64 line, u32 col);
-    void flush_python(TermView& v);
+    void flush_python(TermView& v, bool now = false);
     void folds_ended(TermView& v);
     static std::string missing_of(TermView& v);
     void lit_rows(TermView& v, u32 rows, u32 cols, std::vector<TermLit>* out);
