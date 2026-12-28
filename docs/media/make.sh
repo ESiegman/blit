@@ -1,55 +1,74 @@
 #!/bin/sh
-# The README's screenshots and animations (docs/media/*.png and *.gif), made
-# by a Debug build's offscreen harness on the demo project beside this file:
+# The pictures (*.png) and videos (*.webp) of the README and the docs, made
+# by a Debug build with no window, on the projects beside this file:
 #
 #   docs/media/make.sh build-debug/blit [NAME...]
 #   docs/media/publish.sh
 #
-# The pictures are not committed on main (.gitignore): publish.sh puts them
-# on the gh-pages branch, which README.md and docs/*.md show them from.
-# With names, only those are made again. Needs ffmpeg for the animations,
-# clangd for the language-server shots, lldb-dap (Xcode) for the debugger
-# and xctrace for the profile; cmake for the build; uv (with the network the
-# first time) for the Python and MATLAB shots' packages; yosys for the
-# schematic; Icarus Verilog for the simulation; tclsh for the Vivado stand-in;
-# Arm's GNU toolchain, QEMU and arm-none-eabi-gdb for the firmware shots;
-# defmt-print for RTT; vhdl_ls and the VHDL grammar for the VHDL shot. A
-# shot whose tool is missing is skipped. Where no real
-# tool or board is at hand (MATLAB, hipcc, rocprof, Vivado, sby, ssh, docker,
-# a probe, a PPK2, a serial port) the stand-ins in tests/ are used, as the
-# tests use them. Nothing outside a scratch folder is touched: HOME, the
-# settings, the caches and the demo's git repository all live in it.
+# They are not committed on main (.gitignore): publish.sh puts them on the
+# gh-pages branch, which README.md and docs/*.md show them from. With names,
+# only those are made again.
+#
+# Runs on Linux and on a Mac (these were made on Linux). Needs ffmpeg and
+# img2webp (libwebp), and for each shot the tools it shows, or it is skipped:
+# clangd; lldb-dap; cmake; uv (with the network the first time) for the Python
+# and MATLAB shots; yosys; Icarus Verilog; tclsh; Arm's GNU toolchain, QEMU
+# and arm-none-eabi-gdb; defmt-print; vhdl_ls; perf or xctrace for the
+# profile. On Linux, JetBrains Mono and Inter make the text look as it does in
+# the published ones. Where no real tool or board is at hand (MATLAB, hipcc,
+# rocprof, Vivado, sby, ssh, docker, a probe, a PPK2, a serial port) the
+# stand-ins in tests/ are used, as the tests use them. Nothing outside a
+# scratch folder is touched: HOME, the settings, the caches and the demo's git
+# repository all live in it.
 set -eu
 blit=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 shift
 here=$(cd "$(dirname "$0")" && pwd)
+# Each is made by a run of its own, JOBS at a time (4), so that none shows what
+# another left: a theme chosen, a tab restored, a file changed.
+if [ $# -ne 1 ]; then
+    [ $# -gt 0 ] || set -- $(sed -nE 's/^(if )?want ([a-z0-9]+).*/\2/p' "$here/make.sh" | sort -u)
+    printf '%s\n' "$@" | xargs -n 1 -P "${JOBS:-4}" sh "$here/make.sh" "$blit"
+    exit
+fi
 # (In /tmp, not the user's own temporary folder, whose name would show
 # wherever a tool prints a whole path; resolved, as macOS reaches /tmp
 # through /private.)
 work=$(cd "$(mktemp -d /tmp/blit-media.XXXXXX)" && pwd -P)
-trap 'rm -rf "$work"' EXIT
-want() { [ -z "$WANT" ] && return 0; for n in $WANT; do [ "$n" = "$1" ] && return 0; done; return 1; }
-WANT="$*"
+[ -n "${KEEP:-}" ] || trap 'rm -rf "$work"' EXIT
+real=$HOME  # (this machine's own, for the grammars and toolchains there)
+WANT=$1
+want() { [ "$WANT" = "$1" ]; }
 
 export HOME="$work/home" BLIT_APPEARANCE=dark BLIT_RECENT_FILE="$work/recent" BLIT_CACHE_DIR="$work/cache" BLIT_HISTORY_DIR="$work/history"
+cxx=$(command -v g++-16 || echo c++)
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
-mkdir -p "$HOME/.config/blit" "$HOME/.local/share"
+mkdir -p "$HOME/.config/blit" "$HOME/.config/fontconfig" "$HOME/.local/share"
+# (On Linux the same faces wherever it runs: JetBrains Mono where it is installed.)
+printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><match target="pattern"><test name="family"><string>monospace</string></test><edit name="family" mode="prepend" binding="strong"><string>JetBrains Mono</string></edit></match></fontconfig>\n' >"$HOME/.config/fontconfig/fonts.conf"
 # A terminal's shell with a plain prompt (no user or machine name in a picture).
 printf "PROMPT='%%F{blue}%%1~%%f %%# '\n" >"$HOME/.zshrc"
 # The grammars this machine has, for the colours (only those: not its
 # plugins, sessions or history, which are this machine's own).
 mkdir -p "$HOME/.local/share/blit"
 for d in parsers queries debugpy; do
-    [ -d "/Users/$(id -un)/.local/share/blit/$d" ] && ln -s "/Users/$(id -un)/.local/share/blit/$d" "$HOME/.local/share/blit/$d"
+    [ -d "$real/.local/share/blit/$d" ] && ln -s "$real/.local/share/blit/$d" "$HOME/.local/share/blit/$d"
 done
 for d in /opt/homebrew/opt/llvm/bin /Library/Developer/CommandLineTools/usr/bin; do [ -x "$d/clangd" ] && PATH="$d:$PATH" && break; done
 export PATH
 # The settings: Vim's modes, and the language servers only where a shot
 # is about them (lsp.lua). (A shell keeps a variable set before a function
 # call after it, so BLIT_INIT is set and taken away around that shot.)
-printf 'blit.opt.lsp.enabled = false\nblit.opt.editor.modal = true\n' >"$HOME/.config/blit/init.lua"
-printf 'blit.opt.lsp.inlay_hints = true\nblit.opt.editor.modal = true\n' >"$HOME/.config/blit/lsp.lua"
+look='blit.opt.editor.modal = true\nblit.opt.editor.relative_numbers = false\nblit.opt.editor.spell_check = false\n'
+printf "${look}blit.opt.lsp.enabled = false\n" >"$HOME/.config/blit/init.lua"
+printf "${look}blit.opt.lsp.inlay_hints = true\n" >"$HOME/.config/blit/lsp.lua"
 unset BLIT_INIT
+
+# edit SED... FILE: the file changed in place (sed -i is not the same on a Mac and on Linux).
+edit() {
+    for f in "$@"; do :; done
+    sed "$@" >"$work/edited" && cat "$work/edited" >"$f"
+}
 
 # The demo project, as a git repository with a commit and changes since
 # (in the scratch home, so that it shows as ~/orbits).
@@ -60,15 +79,16 @@ cp -R "$here/demo" "$demo"
     git init -q -b main
     git add -A
     git -c user.name=blit -c user.email=blit@example.invalid commit -qm "Orbits: the sun, the earth and the moon"
-    sed -i '' 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-6);  \/\/ closer before it is cut off/' src/body.cpp
-    sed -i '' 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
+    edit 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-6);  \/\/ closer before it is cut off/' src/body.cpp
+    edit 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
 )
 
-W=2560 H=1600
+# Every picture and video is one window: 1120 x 700 points, two pixels each.
+W=2240 H=1400
 # small FILE.png: a picture over 600 KB in 256 colours (a window's flat
 # colours and text lose nothing a reader would see; a third of the bytes).
 small() {
-    [ "$(stat -f %z "$1")" -le 600000 ] && return 0
+    [ "$(wc -c <"$1")" -le 600000 ] && return 0
     ffmpeg -loglevel error -y -i "$1" -vf "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=none" "$work/small.png" &&
         mv "$work/small.png" "$1"
 }
@@ -76,53 +96,114 @@ small() {
 shot() {
     name=$1 script=$2
     shift 2
-    "$blit" --offscreen ${W}x$H --shot "$work/$name.bmp" --script "$script" "$@" >"$work/$name.out" 2>"$work/$name.log" || true
+    "$blit" --offscreen ${W}x$H --scale 2 --shot "$work/$name.bmp" --script "$script" "$@" >"$work/$name.out" 2>"$work/$name.log" || true
     if [ -f "$work/$name.bmp" ]; then
-        sips -s format png "$work/$name.bmp" --out "$here/$name.png" >/dev/null
+        ffmpeg -loglevel error -y -i "$work/$name.bmp" -pix_fmt rgb24 "$here/$name.png"
         small "$here/$name.png"
         echo "$name.png"
     else
-        echo "$name: no frame (see $work/$name.log)" >&2
+        echo "$name: no frame (see its log)" >&2
         cat "$work/$name.log" >&2
     fi
 }
-# anim NAME FPS STEP...: one frame after each step (each step's script is
-# the steps before it and itself), made into NAME.gif, from a smaller
-# window than the stills' (AW x AH) at three quarters, so that its text
-# reads at the width the README shows it.
-AW=1600 AH=1000
-anim() {
-    name=$1 fps=$2
-    shift 2
+# film NAME STEP...: a video of one run, as NAME.webp. A step is
+# "SECONDS|SCRIPT": the script is done, and the window as it is then stays
+# for that long. "type|TEXT" types the text a letter at a time. (An animated
+# WebP: GitHub plays it in a page as it does a GIF, in all its colours and a
+# fraction of the size.) FILM_FILE is a file to open it on.
+film() {
+    name=$1
+    shift
     frames="$work/$name.frames"
-    mkdir -p "$frames"
-    script="" n=0
+    rm -rf "$frames" && mkdir -p "$frames"
+    script="" n=100
+    : >"$frames/times"
     for s in "$@"; do
-        script="${script:+$script;}$s"
-        [ -n "${ANIM_RESET:-}" ] && eval "$ANIM_RESET"  # (what a step changes on disk, put back before the next replays them all)
-        "$blit" --offscreen ${AW}x$AH --shot "$frames/f.bmp" --script "$script" $ANIM_FILE >/dev/null 2>&1 || true
-        sips -s format png "$frames/f.bmp" --out "$(printf '%s/%03d.png' "$frames" "$n")" >/dev/null
-        n=$((n + 1))
+        secs=${s%%|*} what=${s#*|}
+        if [ "$secs" = type ]; then
+            while [ -n "$what" ]; do
+                rest=${what#?}
+                script="$script;text:${what%"$rest"};shotnow:$frames/$n.bmp"
+                echo "$n 70" >>"$frames/times"
+                what=$rest n=$((n + 1))
+            done
+        else
+            script="$script;$what;shotnow:$frames/$n.bmp"
+            echo "$n $(awk "BEGIN { print int($secs * 1000) }")" >>"$frames/times"
+            n=$((n + 1))
+        fi
     done
-    [ -n "${ANIM_RESET:-}" ] && eval "$ANIM_RESET"
-    ffmpeg -loglevel error -y -framerate "$fps" -i "$frames/%03d.png" \
-        -vf "scale=$((AW * 3 / 4)):-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none" \
-        "$here/$name.gif"
-    echo "$name.gif"
+    "$blit" --offscreen ${W}x$H --scale 2 --shot "$frames/end.bmp" --script "${script#;}" ${FILM_FILE:+"$FILM_FILE"} >"$work/$name.out" 2>"$work/$name.log" || true
+    set --
+    while read -r n ms; do
+        [ -f "$frames/$n.bmp" ] || { echo "$name: no frame $n" >&2; cat "$work/$name.log" >&2; return 0; }
+        ffmpeg -nostdin -loglevel error -y -i "$frames/$n.bmp" -vf "scale=$((W * 3 / 4)):-1:flags=lanczos" -pix_fmt rgb24 "$frames/$n.png"
+        set -- "$@" -d "$ms" "$frames/$n.png"
+    done <"$frames/times"
+    img2webp -loop 0 -mixed -q 82 -m 4 "$@" -o "$here/$name.webp" >/dev/null
+    echo "$name.webp"
 }
 
 cd "$demo"
 
 # The editor on the demo project: the side panel's tree, a file with its
 # colours, and the README's preview beside it.
-want hero && shot hero "folder:$demo;key:cmd+b;panel;open:$demo/README.md;frame;mdpreview;mdwait;imagewait;frame;mdwait;open:$demo/src/body.cpp;frame;frame"
+want hero && shot hero "folder:$demo;command:Show Files;panel;open:$demo/README.md;frame;mdpreview;mdwait;imagewait;frame;mdwait;open:$demo/src/body.cpp;frame;frame"
+
+# The README's: a weather station, as a project of its own (station/ beside
+# this file), with a program for this computer, a board's firmware, an FPGA's
+# design and a GPU kernel.
+station="$HOME/station"
+station_repo() {
+    rm -rf "$station"
+    cp -R "$here/station" "$station"
+    git -C "$station" init -q -b main
+    printf 'build/\n.cache/\n*.vcd\n*.vvp\n' >"$station/.gitignore"
+    git -C "$station" add -A
+    git -C "$station" -c user.name=blit -c user.email=blit@example.invalid commit -qm "The station's reader, firmware, FPGA and kernels"
+}
+
+# station_built: with this computer's program built, as a day's work leaves it.
+station_built() {
+    station_repo
+    cmake -S "$station" -B "$station/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER="$cxx" >/dev/null && cmake --build "$station/build" >/dev/null
+}
+
+# One project for four machines, each with its own card in the Targets tab,
+# and the Inspector on the FPGA's top: its ports and the pins they are on.
+# (The vendors' tools are looked for, not run: empty ones will do.)
+if want targets; then
+    station_built
+    mkdir -p "$work/tools"
+    for t in vivado openFPGALoader hipcc arm-none-eabi-gcc; do printf '#!/bin/sh\n' >"$work/tools/$t" && chmod +x "$work/tools/$t"; done
+    (PATH="$work/tools:$PATH" && shot targets "folder:$station;open:$station/rtl/station_top.sv;frame;buildsettle;command:Show Targets;command:Show or hide the Inspector;frame;wait:1500;frame;frame")
+fi
+
+# Why a signal has its value: the UART's bench run, its waves, and the lines
+# that gave the state its value at the cursor.
+if want why && command -v iverilog >/dev/null; then
+    station_repo
+    (cd "$station/rtl" && printf 'uart_rx.sv\ntb_uart_rx.sv\n' >files.f && iverilog -g2012 -o tb.vvp uart_rx.sv tb_uart_rx.sv && vvp -n tb.vvp >/dev/null &&
+        shot why "workdir:$station/rtl;open:$station/rtl/uart.vcd;wavewait;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;frame;key:n;key:n;key:n;frame;key:w;frame;wait:500;command:Move the tab to the split below;frame;frame")
+fi
+
+# A note whose code runs where it is, its figure under it.
+if want cells && command -v uv >/dev/null; then
+    station_repo
+    uv venv -q "$station/notes/.venv" && VIRTUAL_ENV="$station/notes/.venv" uv pip install -q matplotlib numpy ipykernel
+    # (Only the settings' own notes folder may run code unasked.)
+    printf "${look}blit.opt.lsp.enabled = false\nblit.opt.notes.folder = \"$station/notes\"\n" >"$HOME/.config/blit/notes.lua"
+    export BLIT_INIT="$HOME/.config/blit/notes.lua"
+    shot cells "frame;mdwait;command:Run all the cells;nbwait:started;nbwait;settle:800;imagewait;text:gg;text:9G;key:ctrl+e;key:ctrl+e;key:ctrl+e;frame;mdwait;frame" --notes "$station/notes" "$station/notes/Dew point.md"
+    unset BLIT_INIT
+fi
 
 # Language servers: clangd's completions, a problem underlined with its
 # message, parameter names as inlay hints, and colours from the server.
 if want lsp && command -v clangd >/dev/null; then
     export BLIT_INIT="$HOME/.config/blit/lsp.lua"
     cp src/main.cpp "$work/main.cpp"
-    sed -i '' 's|    std::printf("energy drift: %.2e\\n", (after - before) / before);|    const double drift = (after - before) / befor;\n    std::printf("energy drift: %.2e\\n", drift);|' src/main.cpp
+    edit 's|    std::printf("energy drift: %.2e\\n", (after - before) / before);|    const double drift = (after - before) / befor;\n    std::printf("energy drift: %.2e\\n", drift);|' src/main.cpp
     shot lsp "open:$demo/src/main.cpp;ready;lspsettle;wait:1500;frame;wait:800;text::22;key:Return;text:o;frame;text:bodies.front().;wait:1500;frame;key:ctrl+space;wait:1500;frame;wait:300;frame"
     cp "$work/main.cpp" src/main.cpp
     unset BLIT_INIT
@@ -130,8 +211,7 @@ fi
 
 
 # Go to file, narrowing as letters are typed.
-ANIM_FILE="$demo/src/main.cpp"
-want find && anim find 3 "folder:$demo;frame" "key:cmd+p;findwait" "text:b;findwait" "text:o;findwait" "text:d;findwait" "text:y;findwait" "frame" "key:Return;frame" "frame"
+want find && film find "1|folder:$demo;open:$demo/src/main.cpp;frame" "0.8|key:cmd+p;findwait" "type|body" "1.5|findwait" "2|key:Return;frame"
 
 # Search in files.
 want search && shot search "folder:$demo;open:$demo/src/body.cpp;frame;key:cmd+shift+f;text:bodies position;findwait;frame;frame"
@@ -140,11 +220,11 @@ want search && shot search "folder:$demo;open:$demo/src/body.cpp;frame;key:cmd+s
 want splits && shot splits "folder:$demo;open:$demo/src/main.cpp;frame;key:cmd+\\;text:body.hpp;findwait;key:Return;frame;key:cmd+\\;text:body.cpp;findwait;key:Return;frame;command:Show or hide the terminal;termwait:%;text:git --no-pager log --stat -1;key:Return;termwait:insertions;frame;frame"
 
 # Git: the Git tab, and a diff in two columns.
-want git && shot git "folder:$demo;open:$demo/src/body.cpp;key:cmd+b;panel;command:Show Git;gitwait;git:diff:src/body.cpp;gitwait;git:columns;gitwait;frame;frame"
+want git && shot git "folder:$demo;open:$demo/src/body.cpp;command:Show Files;panel;command:Show Git;gitwait;git:diff:src/body.cpp;gitwait;git:columns;gitwait;frame;frame"
 
 # The debugger, stopped at a breakpoint: the stack, the variables, a watch.
 if want debug; then
-    g++-16 -g -O0 -std=c++23 -Isrc src/main.cpp src/body.cpp -o "$work/orbits-debug" 2>/dev/null &&
+    $cxx -g -O0 -std=c++23 -Isrc src/main.cpp src/body.cpp -o "$work/orbits-debug" 2>/dev/null &&
         shot debug "debug:program=$work/orbits-debug;debug:args=50;open:$demo/src/body.cpp;break:17;key:F5;debugwait:stopped;debugpanel;frame;frame"
 fi
 
@@ -152,8 +232,8 @@ fi
 if want profile; then
     # (The folder's build the debugger's shot left is built first, and the
     # program named here, with its arguments, is still what is recorded.)
-    g++-16 -g -O2 -std=c++23 -Isrc src/main.cpp src/body.cpp -o "$work/orbits" &&
-        shot profile "prof:program=$work/orbits;prof:args=40000000;profrecord;profwait;frame;frame"
+    $cxx -g -O2 -fno-omit-frame-pointer -std=c++23 -Isrc src/main.cpp src/body.cpp -o "$work/orbits" &&
+        shot profile "prof:program=$work/orbits;prof:args=40000000;profrecord;profwait;frame;command:Show or hide the terminal;command:Show or hide the terminal;frame;frame"
     rm -rf "$HOME/.local/share/blit/sessions" "$demo/build"  # (the shots after start without them)
 fi
 
@@ -162,9 +242,9 @@ want markdown && shot markdown "open:$demo/notes.md;frame;mdpreview;mdwait;frame
 
 # A PDF, with what Cmd+F found on its pages.
 if want pdf; then
-    clang -fobjc-arc "$here/tools/pdf.m" -framework AppKit -o "$work/pdf" 2>/dev/null &&
-        "$work/pdf" "$demo/src/body.cpp" "$demo/body.pdf" &&
-        shot pdf "open:$demo/body.pdf;pdfwait;frame;key:cmd+f;text:bodies;pdfwait;frame;frame"
+    python3 "$here/tools/pdf.py" "$demo/notes.md" "$demo/src/body.cpp" "$demo/orbits.pdf" &&
+        shot pdf "open:$demo/orbits.pdf;pdfwait;frame;key:cmd+f;text:bodies;pdfwait;frame;frame"
+    rm -f "$demo/orbits.pdf"
 fi
 
 # The start screen, with what was opened lately.
@@ -174,8 +254,7 @@ if want start; then
 fi
 
 # Choosing a theme: each put on as the list comes to it.
-ANIM_FILE="$demo/src/body.cpp"
-want theme && anim theme 2 "frame" "command:Choose a theme;frame" "key:Down;frame" "key:Down;frame" "key:Down;frame" "key:Down;frame" "key:Down;frame" "key:Up;frame"
+want theme && film theme "1|folder:$demo;open:$demo/src/body.cpp;frame" "1|command:Choose a theme;frame" "1|key:Down;frame" "1|key:Down;frame" "1|key:Down;frame" "1|key:Down;frame" "1|key:Down;frame" "2|key:Down;frame"
 
 # The command search: every command, with its keys.
 want commands && shot commands "open:$demo/src/main.cpp;frame;key:cmd+shift+p;text:split;frame;frame"
@@ -216,52 +295,46 @@ want notebook && shot notebook "open:$demo/orbits.ipynb;frame;wait:300;frame"
 
 
 # Vim: a word changed, then the change repeated at the next ones with n and .
-ANIM_FILE="$demo/src/main.cpp"
-want vimdot && anim vimdot 2 "frame" "text:/gravity;key:Return;frame" "text:ciw;frame" "text:g;frame" "key:Escape;frame" \
-    "text:n;frame" "text:.;frame" "text:n;frame" "text:.;frame" "text:n;frame" "text:.;frame" "frame"
+want vimdot && film vimdot "0.8|open:$demo/src/main.cpp;frame" "type|/gravity" "0.8|key:Return;text::noh;key:Return;frame" "0.4|text:c;frame" "0.4|text:iw;frame" "0.4|text:g;frame" "0.8|key:Escape;frame" \
+    "0.6|text:n;frame" "0.6|text:.;frame" "0.6|text:n;frame" "0.6|text:.;frame" "0.6|text:n;frame" "2|text:.;frame"
 
 # Vim's Visual Block mode: a block chosen across four lines (the bodies' names).
 want vim && shot vim "open:$demo/src/main.cpp;frame;vim:11G;text:^;text:l;key:ctrl+V;text:3j;text:6l;frame;frame"
 
 # Several carets: the next match added to them, each taking the change.
-ANIM_FILE="$demo/src/body.cpp"
-want carets && anim carets 2 "frame" "text:/bodies;key:Return;frame" "command:Add the next match to the carets;frame" \
-    "command:Add the next match to the carets;frame" "command:Add the next match to the carets;frame" \
-    "command:Add the next match to the carets;frame" "text:c;frame" "text:bs;frame" "key:Escape;frame" "frame"
+want carets && film carets "0.8|open:$demo/src/body.cpp;frame" "type|/bodies" "0.8|key:Return;frame" "0.5|command:Add the next match to the carets;frame" \
+    "0.5|command:Add the next match to the carets;frame" "0.5|command:Add the next match to the carets;frame" "0.8|command:Add the next match to the carets;frame" "0.6|text:c;frame" "type|planets" "2|key:Escape;frame"
 
 # The settings screen: a switch flipped, a theme picked, each written into init.lua.
-ANIM_FILE="$demo/src/body.cpp"
 if want settings; then
     cp "$HOME/.config/blit/init.lua" "$work/init.lua"
-    ANIM_RESET='cp "$work/init.lua" "$HOME/.config/blit/init.lua"'
-    anim settings 1 "frame" "key:cmd+,;frame" "text:/editor.relative_numbers;key:Return;text::noh;key:Return;frame" "key:Return;frame" \
-        "text:/theme.dark;key:Return;text::noh;key:Return;frame" "key:Return;frame" "key:Down;frame" "key:Down;frame" "key:Return;frame" "frame"
-    ANIM_RESET=
+    film settings "0.8|open:$demo/src/body.cpp;frame" "1|key:cmd+,;frame" "1|text:/editor.relative_numbers;key:Return;text::noh;key:Return;frame" "1.2|key:Return;frame" \
+        "1|text:/theme.dark;key:Return;text::noh;key:Return;frame" "0.8|key:Return;frame" "0.8|key:Down;frame" "0.8|key:Down;frame" "2|key:Return;frame"
+    cp "$work/init.lua" "$HOME/.config/blit/init.lua"
 fi
 
 # Distraction-free, then presentation mode.
 # (What the shots before left in the folder, and the session they kept, gone first.)
-want focus && rm -rf "$demo/.cache" "$demo/build" "$demo/body.pdf" "$HOME/.local/share/blit/sessions"
-ANIM_FILE=
-want focus && anim focus 1 "folder:$demo;key:cmd+b;panel;open:$demo/src/body.cpp;frame" "command:Distraction-free mode (on or off);frame" \
-    "command:Distraction-free mode (on or off);command:Presentation mode (on or off);frame" "command:Presentation mode (on or off);frame"
+want focus && rm -rf "$demo/.cache" "$demo/build" "$HOME/.local/share/blit/sessions"
+want focus && film focus "1.5|folder:$demo;command:Show Files;panel;open:$demo/src/body.cpp;frame" "2|command:Distraction-free mode (on or off);frame" \
+    "2|command:Distraction-free mode (on or off);command:Presentation mode (on or off);frame" "1|command:Presentation mode (on or off);frame"
 
 # The tree keeps up with the disk: a file made and one removed by another
 # program, then a file dragged into a folder.
 if want tree; then
     # (What the shots before left in the folder, and the session they kept, gone first.)
-    rm -rf "$demo/.cache" "$demo/build" "$demo/body.pdf" "$HOME/.local/share/blit/sessions"
-    ANIM_RESET='rm -rf "$demo/plot.py" "$demo/data"; git -C "$demo" checkout -q -- logo.png; [ -f "$demo/src/notes.md" ] && mv "$demo/src/notes.md" "$demo/notes.md"; true'
-    anim tree 2 "folder:$demo;key:cmd+b;panel;open:$demo/README.md;frame" "lua:os.execute('echo import math > $demo/plot.py');watchwait;frame" \
-        "lua:os.execute('mkdir $demo/data');watchwait;frame" "lua:os.execute('rm $demo/logo.png');watchwait;frame" \
-        "click:112,157;drag:122,149;frame" "drag:117,128;frame" "drag:112,110;frame" "release;panel;frame" "click:112,110;release;panel;frame" "frame"
-    ANIM_RESET=
+    rm -rf "$demo/.cache" "$demo/build" "$HOME/.local/share/blit/sessions"
+    film tree "1.2|folder:$demo;command:Show Files;panel;open:$demo/README.md;frame" "1|lua:os.execute('echo import math > $demo/plot.py');watchwait;frame" \
+        "1|lua:os.execute('mkdir $demo/data');watchwait;frame" "1|lua:os.execute('rm $demo/logo.png');watchwait;frame" \
+        "0.3|click:112,157;drag:122,149;frame" "0.3|drag:117,128;frame" "0.6|drag:112,110;frame" "1|release;panel;frame" "2|click:112,110;release;panel;frame"
+    rm -rf "$demo/plot.py" "$demo/data"
+    git -C "$demo" checkout -q -- logo.png
+    [ ! -f "$demo/src/notes.md" ] || mv "$demo/src/notes.md" "$demo/notes.md"
 fi
 
 # A tab dragged to the right edge: a split of its own.
-ANIM_FILE=
-want splitdrag && anim splitdrag 3 "open:$demo/src/main.cpp;open:$demo/src/body.cpp;frame" "click:230,52;drag:247,80;frame" \
-    "drag:450,220;frame" "drag:620,250;frame" "drag:735,260;frame" "release;frame" "frame"
+want splitdrag && film splitdrag "1|open:$demo/src/main.cpp;open:$demo/src/body.cpp;frame" "0.25|click:230,52;drag:247,80;frame" \
+    "0.25|drag:450,220;frame" "0.25|drag:720,320;frame" "0.8|drag:960,360;frame" "2|release;frame"
 
 # The welcome screen: the projects opened lately, the templates to start one from.
 if want welcome; then
@@ -274,8 +347,7 @@ if want welcome; then
 fi
 
 # The command menu: \ in Vim's Normal mode, its groups, then the keys of one.
-ANIM_FILE=
-want menu && anim menu 1 "folder:$demo;open:$demo/src/body.cpp;wait:500;frame" "text:\\;frame;wait:600;frame" "text:g;frame;wait:600;frame" "frame"
+want menu && film menu "1|folder:$demo;open:$demo/src/body.cpp;wait:500;frame" "2|text:\\;frame;wait:600;frame" "3|text:g;frame;wait:600;frame"
 
 # The command menu opened with Cmd+; while typing (Insert mode): its groups.
 want cmdmenu && shot cmdmenu "folder:$demo;open:$demo/src/body.cpp;wait:500;vim:14G;text:A;frame;key:cmd+semicolon;frame;wait:600;frame;frame"
@@ -286,7 +358,7 @@ if want everywhere && command -v clangd >/dev/null; then
     export BLIT_INIT="$HOME/.config/blit/lsp.lua"
     mkdir -p "$demo/tests"
     printf '#include "body.hpp"\n#include <cassert>\n\n// A body alone does not move faster: no force on it.\nint main() {\n    std::vector<Body> one{{"sun", {0, 0}, {1, 0}, 1}};\n    step(one, 0.5, 1.0);\n    assert(one[0].position.x == 0.5);\n}\n' >"$demo/tests/step_test.cpp"
-    shot everywhere "folder:$demo;open:$demo/src/body.cpp;ready;lspsettle;wait:1500;key:cmd+k;text:step;findwait;wait:1500;frame;wait:300;frame"
+    shot everywhere "folder:$demo;open:$demo/src/body.cpp;ready;lspsettle;wait:1500;command:Search everywhere;text:step;findwait;wait:1500;frame;wait:300;frame"
     rm "$demo/tests/step_test.cpp" && rmdir "$demo/tests"
     unset BLIT_INIT
 fi
@@ -356,11 +428,8 @@ LUA
     cp "$work/droplets.lua" "$plug"
     oldpath=$PATH
     export PATH="$work/bin:$PATH"
-    # (In a wider window than the other animations': the file's lines whole beside the tab.)
-    ANIM_RESET='cp "$work/droplets.lua" "$plug"' ANIM_FILE= AW=2200 AH=1375
-    anim plugin 1 "folder:$demo;open:$plug;lua:blit.panel.show('droplets');luawait;wait:500;frame" "text::27;key:Return;text:o;wait:500;frame" \
-        "text:rows[#rows + 1] = { text = d.ip, indent = 1, ink = \"muted\" };wait:500;frame" "key:Escape;text::w;key:Return;luawait;frame" "frame"
-    ANIM_RESET= AW=1600 AH=1000
+    film plugin "1.5|folder:$demo;open:$plug;lua:blit.panel.show('droplets');luawait;wait:500;frame" "0.8|text::27;key:Return;text:o;wait:500;frame" \
+        "type|rows[#rows + 1] = { text = d.ip, indent = 1 }" "0.6|key:Escape;frame" "3|text::w;key:Return;luawait;frame"
     export PATH="$oldpath"
     rm "$plug" && rmdir "$HOME/.local/share/blit/plugins/droplets/plugin" "$HOME/.local/share/blit/plugins/droplets" "$HOME/.local/share/blit/plugins"
 fi
@@ -369,7 +438,7 @@ fi
 # and the error under its word in the file.
 if want build; then
     cp src/body.cpp "$work/body.cpp"
-    sed -i '' '16s/size_t i/int i/; s/    return kinetic + potential;/    return kinetic + potentail;/' src/body.cpp
+    edit '16s/size_t i/int i/; s/    return kinetic + potential;/    return kinetic + potentail;/' src/body.cpp
     # (The compiler through a stand-in that writes the project's files from
     # its folder, as src/body.cpp, not by the scratch folder's whole path.)
     printf '#!/bin/sh\n"$@" 2>"%s/cc.err"; s=$?\nsed "s|%s/||g" "%s/cc.err" >&2\nexit $s\n' "$work" "$demo" "$work" >"$work/cc"
@@ -479,7 +548,7 @@ PY
     uv venv -q "$kepler/.venv" && VIRTUAL_ENV="$kepler/.venv" uv pip install -q pytest matplotlib
     "$kepler/.venv/bin/python" -c "import matplotlib.pyplot" 2>/dev/null  # (its font cache made now, not said in the console)
     # (Each shot of it from nothing: not what the one before left open.)
-    printf 'blit.opt.lsp.enabled = false\nblit.opt.editor.modal = true\nblit.opt.editor.restore = false\n' >"$HOME/.config/blit/fresh.lua"
+    printf "${look}blit.opt.lsp.enabled = false\nblit.opt.editor.restore = false\n" >"$HOME/.config/blit/fresh.lua"
 fi
 
 # The Tests tab: the project's tests run, one failing, with what it said.
@@ -584,7 +653,7 @@ if want isa; then
     sed "s|@DIR@|$k|g" "$here/../../tests/gpu/isa/samples.csv" >"$k/run_pc_sampling_stochastic.csv"
     path=$PATH
     export PATH="$work/bin:$PATH"
-    shot isa "workdir:$k;profopen:$k/run_pc_sampling_stochastic.csv;open:$k/kernels.hip;command:Show the assembly beside the file;isadump;settle;click:640,400;drag:560,400;release;key:cmd+alt+Right;vim:gg;key:];key:s;wait:4000;frame;frame" "$k/kernels.hip"
+    shot isa "workdir:$k;profopen:$k/run_pc_sampling_stochastic.csv;open:$k/kernels.hip;command:Show the assembly beside the file;isadump;settle;click:556,400;drag:430,400;release;command:Go to the split on the right;vim:gg;key:];key:s;wait:4000;frame;frame" "$k/kernels.hip"
     export PATH=$path
 fi
 
@@ -698,9 +767,7 @@ for _ in range(3):
     region("HIP_RUNTIME_API", "hipFree", t, t + 12_000); t += 14_000
 db.commit()
 PY
-    H=1100
     shot gputrace "workdir:$HOME/kernels;frame;command:Open a trace…;key:ctrl+U;text:$HOME/kernels/bench_results.db;key:Return;tracewait;frame;key:w;key:w;key:w;key:w;key:w;key:w;key:w;key:w;key:w;key:f;key:z;key:-;key:-;key:-;key:shift+K;frame;wait:500;frame;frame"
-    H=1600
 fi
 
 
@@ -860,7 +927,8 @@ EOF
     # (With vhdl_ls, rust_hdl's server, the outline beside it; without, the colours alone.)
     if command -v vhdl_ls >/dev/null; then
         export BLIT_INIT="$HOME/.config/blit/lsp.lua"
-        (cd "$HOME/uartv" && shot vhdl "workdir:$HOME/uartv;open:$HOME/uartv/uart_tx.vhd;ready;lspsettle;wait:1500;vim:32G;command:Show the file's outline;wait:1500;frame;frame")
+        printf '[libraries]\nuart.files = ["*.vhd"]\n' >"$HOME/uartv/vhdl_ls.toml"
+        (cd "$HOME/uartv" && shot vhdl "workdir:$HOME/uartv;open:$HOME/uartv/uart_tx.vhd;ready;lspsettle;wait:1500;vim:32G;command:Dismiss the messages;command:Show the file's outline;wait:1500;frame;frame")
         unset BLIT_INIT
     else
         (cd "$HOME/uartv" && shot vhdl "workdir:$HOME/uartv;open:$HOME/uartv/uart_tx.vhd;frame;vim:32G;frame;frame")
@@ -896,7 +964,7 @@ EOF
     echo top.sv >"$HOME/blink/files.f"
     printf 'read_xdc top.xdc\nsynth_design -top top -part xc7a35tcpg236-1\n' >"$HOME/blink/build.tcl"
     printf 'pin,bank,site,tile,pin_function\nA1,,,,GND\nA2,15,IOB_X0Y1,LIOB33_X0Y1,IO_L1P_T0_15\nE19,14,,,IO_L3N_T0_DQS_EMCCLK_14\nU16,14,,,IO_L23N_T3_A02_D18_14\nV17,14,,,IO_L19N_T3_A09_D25_VREF_14\nW4,34,,,VCCO_34\nW5,34,,,IO_L12P_T1_MRCC_34\n' >"$BLIT_CACHE_DIR/parts/xc7a35tcpg236-1.csv"
-    (cd "$HOME/blink" && shot fpga "workdir:$HOME/blink;frame;key:cmd+\\;text:top.sv;findwait;key:Return;frame;command:Show the pins;frame;key:cmd+alt+Left;open:$HOME/blink/timing.rpt;frame;command:Show the timing paths;frame;vim:2G;key:Return;frame;frame;frame" "$HOME/blink/top.xdc")
+    (cd "$HOME/blink" && shot fpga "workdir:$HOME/blink;frame;key:cmd+\\;text:top.sv;findwait;key:Return;frame;command:Show the pins;frame;command:Go to the split on the left;open:$HOME/blink/timing.rpt;frame;command:Show the timing paths;frame;vim:2G;key:Return;frame;frame;frame" "$HOME/blink/top.xdc")
 fi
 
 # An STM32CubeMX project: its pins in the package's order, what each is
@@ -905,7 +973,7 @@ if want ioc; then
     mkdir -p "$HOME/blinky"
     cp "$here/../../tests/stm32/blinky.ioc" "$HOME/blinky/"
     export BLIT_STM32_PIN_DATA="$here/../../tests/stm32"
-    (cd "$HOME/blinky" && shot ioc "workdir:$HOME/blinky;open:$HOME/blinky/blinky.ioc;iocwait:Pins;key:cmd+shift+];command:Move the tab to the split on the right;frame;iocwait:Pins;key:cmd+alt+Left;key:cmd+shift+[;key:cmd+w;frame;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;key:Return;iocwait:8 of 37;key:l;findwait;text:LD2;key:Return;iocwait:LD2;frame;frame")
+    (cd "$HOME/blinky" && shot ioc "workdir:$HOME/blinky;open:$HOME/blinky/blinky.ioc;iocwait:Pins;command:Go to the next tab;command:Move the tab to the split on the right;frame;iocwait:Pins;command:Go to the split on the left;command:Go to the previous tab;command:Close the tab;frame;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;key:Return;iocwait:8 of 37;key:l;findwait;text:LD2;key:Return;iocwait:LD2;frame;frame")
     unset BLIT_STM32_PIN_DATA
 fi
 
@@ -915,12 +983,12 @@ fi
 if want kicad; then
     mkdir -p "$HOME/sensor"
     for f in board.kicad_pro board.kicad_sch sensor.kicad_sch board.ioc; do cp "$here/../../tests/kicad/$f" "$HOME/sensor/"; done
-    (cd "$HOME/sensor" && shot kicad "workdir:$HOME/sensor;frame;command:Check the schematic against the CubeMX pins (KiCad);settle;command:Close the other splits;frame;wait:6000;frame;frame")
+    (cd "$HOME/sensor" && shot kicad "workdir:$HOME/sensor;frame;command:Check the schematic against the CubeMX pins (KiCad);settle;command:Close the other splits;frame;mdpreview;mdwait;frame;command:Go to the split on the right;command:Close the other splits;command:Go to the previous tab;wait:6000;frame;frame")
 fi
 
 # Where the bytes are: a Cortex-M firmware's ELF and its linker map as a
 # tree (region, section, object, symbol) and a treemap of what is open.
-gcc_arm=$(command -v arm-none-eabi-gcc || ls -d "/Users/$(id -un)"/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc 2>/dev/null | tail -1 || true)
+gcc_arm=$(command -v arm-none-eabi-gcc || ls -d "$real"/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc 2>/dev/null | tail -1 || true)
 if want sizes && [ -n "$gcc_arm" ]; then
     m="$HOME/motor"
     mkdir -p "$m/.blit"
@@ -968,8 +1036,8 @@ SECTIONS {
 }
 EOF
     printf '{ "configurations": [ { "name": "motor", "program": "motor.elf", "board": { "chip": "STM32F407VG" } } ] }\n' >"$m/.blit/run.json"
-    f="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -g -Os -ffunction-sections -fdata-sections --specs=nano.specs"
-    (cd "$m" && for c in main motor ring; do "$gcc_arm" $f -c -o $c.o $c.c || exit 1; done &&
+    f="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -g -ffunction-sections -fdata-sections --specs=nano.specs"
+    (cd "$m" && for c in main motor ring; do "$gcc_arm" $f -Os -c -o $c.o $c.c || exit 1; done &&
         "$gcc_arm" $f -nostartfiles -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map=motor.map -T motor.ld -o motor.elf main.o motor.o ring.o -lm) &&
         (cd "$m" && shot sizes "workdir:$m;command:Show where the bytes are;buildsettle;settle;frame;key:ctrl+Home;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;settle;frame;frame" "$m/main.c")
 fi
@@ -983,7 +1051,7 @@ if want fault && [ -n "$gcc_arm" ] && command -v qemu-system-arm >/dev/null && c
     cp "$here/../../tests/faults/cm.c" "$m/"
     printf '{ "configurations": [ { "name": "fault", "program": "fault.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "arm-none-eabi-gdb" } } } ] }\n' >"$m/.blit/run.json"
     (cd "$m" && "$gcc_arm" -mcpu=cortex-m3 -mthumb -g -O0 -nostdlib -Wl,--no-warn-rwx-segments -T "$here/../../tests/boards/cm.ld" -DMODE=3 -o fault.elf cm.c) &&
-        (cd "$m" && shot fault "workdir:$m;buildsettle;key:F5;debugwait:stopped;key:F5;debugwait:answers;wait:1500;key:F6;debugwait:stopped;debugpanel;debugpick:fault;frame;debugfaultline:PC;key:Return;debugwait:answers;frame;key:cmd+shift+];command:Move the tab to the split below;frame;key:cmd+alt+Up;key:cmd+shift+[;vim:zz;frame;frame;frame" "$m/cm.c")
+        (cd "$m" && shot fault "workdir:$m;buildsettle;key:F5;debugwait:stopped;key:F5;debugwait:answers;wait:1500;key:F6;debugwait:stopped;debugpanel;debugpick:fault;frame;debugfaultline:PC;key:Return;debugwait:answers;frame;command:Go to the next tab;command:Move the tab to the split below;frame;command:Go to the split above;command:Go to the previous tab;vim:zz;frame;frame;frame" "$m/cm.c")
     pkill -f "$m/" || true
 fi
 
@@ -1032,11 +1100,10 @@ module tb_pwm;
 endmodule
 SV
     printf '{ "tasks": [\n  { "label": "Simulate", "command": "iverilog -g2012 -o tb.vvp pwm.sv tb_pwm.sv && vvp -n tb.vvp" }\n] }\n' >"$p/.blit/tasks.json"
-    ANIM_FILE="$p/tb_pwm.sv"
-    (cd "$p" && anim hdlsim 1 "workdir:$p;open:$p/pwm.sv;frame" "open:$p/tb_pwm.sv;frame" "buildpanel;frame" "buildrun:Simulate;frame" \
-        "buildwait;simwait;wavewait;frame" "key:cmd+b;wavewait;frame" \
-        "key:j;key:j;key:n;key:n;key:n;key:n;key:n;wavewait;frame" \
-        "key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:a;wavewait;frame" "frame")
+    (cd "$p" && film hdlsim "1|workdir:$p;open:$p/pwm.sv;frame" "1|open:$p/tb_pwm.sv;frame" "1|buildpanel;frame" "0.5|buildrun:Simulate;frame" \
+        "1.5|buildwait;simwait;wavewait;frame" "1|command:Show or hide the side panel;wavewait;frame" \
+        "0.3|key:j;key:j;key:n;wavewait;frame" "0.3|key:n;key:n;wavewait;frame" "0.8|key:n;key:n;wavewait;frame" \
+        "2.5|key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:a;wavewait;frame")
 fi
 
 # The Inspector beside an FPGA design's top: its ports, each with the pin
@@ -1106,7 +1173,7 @@ exit 2
 SH
     chmod +x "$work/bin/sby"
     (cd "$p" && export PATH="$work/bin:$PATH" &&
-        shot formal "workdir:$p;frame;command:Show Tests;frame;testdump;command:Run the tests;testdump;frame;command:Show Tests;frame;key:Down;key:Down;frame;testdump:rows;command:Show the test's waves;wavewait;frame;command:Move the tab to the split below;wavewait;frame;key:cmd+alt+Up;text::14;key:Return;text:w;frame;wait:4000;frame;frame" "$p/counter.v")
+        shot formal "workdir:$p;frame;command:Show Tests;frame;testdump;command:Run the tests;testdump;frame;command:Show Tests;frame;key:Down;key:Down;frame;testdump:rows;command:Show the test's waves;wavewait;frame;command:Move the tab to the split below;wavewait;frame;command:Go to the split above;text::14;key:Return;text:w;frame;wait:4000;frame;frame" "$p/counter.v")
 fi
 
 # The ILA: its probes and their triggers, set from the tab and sent to
@@ -1131,7 +1198,7 @@ if want fpgareport; then
     p="$HOME/report"
     mkdir -p "$p"
     sed 's/archlinux running/lab running/' "$here/../../tests/reports/util.rpt" >"$p/util.rpt"
-    (cd "$p" && shot fpgareport "workdir:$p;frame;right:outline;wait:600;frame;text:/Slice LUTs;key:Return;text::noh;key:Return;key:Return;tablewait;frame;command:Move the tab to the split below;tablewait;frame;key:l;key:l;key:l;key:l;key:l;key:s;key:s;tablewait;key:0;tablewait;frame;key:cmd+alt+Up;text::29;key:Return;text:zt;frame;wait:300;frame;frame" "$p/util.rpt")
+    (cd "$p" && shot fpgareport "workdir:$p;frame;right:outline;wait:600;frame;text:/Slice LUTs;key:Return;text::noh;key:Return;key:Return;tablewait;frame;command:Move the tab to the split below;tablewait;frame;key:l;key:l;key:l;key:l;key:l;key:s;key:s;tablewait;key:0;tablewait;frame;command:Go to the split above;text::29;key:Return;text:zt;frame;wait:300;frame;frame" "$p/util.rpt")
 fi
 
 # Vivado's Tcl console (a stand-in answering as Vivado's shell, with a
@@ -1151,7 +1218,7 @@ proc report_utilization {args} { set f [open $::env(UTIL_RPT)]; puts -nonewline 
 TCL
     chmod +x "$work/bin/vivado"
     (cd "$p" && export PATH="$work/bin:$PATH" ILA_LOG="$work/ila.log" UTIL_RPT="$work/util.rpt" &&
-        shot tcl "workdir:$p;frame;command:Open the Tcl console…;text:Vivado;key:Return;frame;tclwait;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;frame;text:version;key:Return;tclwait;text:report_utilization;key:Return;tclwait;frame;text:get_hw_devices;key:Return;tclwait;text:get_property PART [get_hw_devices];key:Return;tclwait;text:get_ports;key:Return;tclwait;text:get_property SPEED [get_hw_devices];key:Return;tclwait;frame;key:cmd+alt+Up;text::28;key:Return;text:zt;key:cmd+alt+Down;frame;wait:500;frame;frame" "$p/build.tcl")
+        shot tcl "workdir:$p;frame;command:Open the Tcl console…;text:Vivado;key:Return;frame;tclwait;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;command:Make the split taller;frame;text:version;key:Return;tclwait;text:report_utilization;key:Return;tclwait;frame;text:get_hw_devices;key:Return;tclwait;text:get_property PART [get_hw_devices];key:Return;tclwait;text:get_ports;key:Return;tclwait;text:get_property SPEED [get_hw_devices];key:Return;tclwait;frame;command:Go to the split above;text::28;key:Return;text:zt;key:cmd+alt+Down;frame;wait:500;frame;frame" "$p/build.tcl")
 fi
 
 
@@ -1193,7 +1260,7 @@ fi
 
 # RTT: a board's channels read through its probe while it runs, its defmt
 # logs decoded with the firmware's ELF, a record a line, each at its level.
-defmt=$(command -v defmt-print || echo "/Users/$(id -un)/.cargo/bin/defmt-print")
+defmt=$(command -v defmt-print || echo ""$real"/.cargo/bin/defmt-print")
 if want rtt && [ -x "$defmt" ]; then
     # (OpenOCD a stand-in that serves the channels as it would, tests/fake-rtt.py,
     # channel 1's bytes the defmt frames tests/rtt/defmt-qemu.elf wrote; defmt-print
@@ -1215,7 +1282,7 @@ if want rtt && [ -x "$defmt" ]; then
 JSON
     oldpath=$PATH
     export PATH="$work/rttbin:$PATH" FAKE_RTT_FRAMES="$here/../../tests/rtt/defmt-qemu.frames" FAKE_RTT_LINES=8
-    shot rtt "folder:$motor;open:$motor/src/main.rs;frame;text::24;key:Return;command:Open the board's RTT;rttwait:records 6;rttwait:RTT 0: Terminal: open;key:ctrl+\`;text:\`;frame;frame;frame"
+    shot rtt "folder:$motor;open:$motor/src/main.rs;frame;text::24;key:Return;command:Open the board's RTT;rttwait:records 6;rttwait:RTT 0: Terminal: open;frame;command:Go to the next tab;frame;command:Dismiss the messages;frame;frame"
     export PATH=$oldpath
     unset FAKE_RTT_FRAMES FAKE_RTT_LINES
 fi
@@ -1378,16 +1445,14 @@ PY
     chmod +x "$work/python-ppk2"
     # (The trace kept under ~, as the status bar names it.)
     export BLIT_PPK2_PYTHON="$work/python-ppk2" BLIT_CACHE_DIR="$HOME/.cache/blit"
-    H=1300  # (no more rows than the trace has)
     shot power "folder:$HOME/sensor;frame;command:Record the board's current with a PPK2…;findwait;key:Return;wait:2200;frame;wavewait;command:Stop recording the PPK2;settle;wait:7000;frame;wavewait;click:645,300;release;frame;wavewait;frame;frame"
-    H=1600
     export BLIT_CACHE_DIR="$work/cache"
     unset BLIT_PPK2_PYTHON
 fi
 
 # Arm's GNU toolchain, for the firmware shots: on the PATH, else where Arm's
 # installer leaves it (unpacked in ~/.local/opt).
-armgcc=$(command -v arm-none-eabi-gcc || ls /Users/$(id -un)/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc 2>/dev/null | tail -1)
+armgcc=$(command -v arm-none-eabi-gcc || ls "$real"/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc 2>/dev/null | tail -1)
 
 # FreeRTOS's tasks and queues, read from the board where it stopped: each
 # task's state, what it waits on and its stack, and who holds the mutex.
@@ -1577,12 +1642,13 @@ SH
     "debug": { "port": 3334, "gdb": "%s" } } } ] }\n' "$(command -v arm-none-eabi-gdb)" >"$blinky/.blit/run.json"
     oldpath=$PATH
     export PATH="$HOME/.cargo/bin:$(dirname "$armgcc"):$PATH" REPLAY_HOLD="$work/hold"
-    ANIM_FILE="$blinky/blinky.c"
-    ANIM_RESET='rm -f "$blinky/blinky.elf" "$work/hold/a"; pkill -f "qemu-system-arm.*$blinky" || true'
+    rm -f "$blinky/blinky.elf" "$work/hold/a"
     # (The side panel put away while it flashes: probe-rs's bars are 80 columns.)
-    anim flash 1 "folder:$blinky;buildsettle;frame" "key:F5;command:Show or hide the side panel;termwait:filename;frame" "wait:1800;frame" \
-        "lua:os.execute('touch $work/hold/a');termwait:Finished;wait:100;command:Show or hide the side panel;wait:100;frame" "debugwait:stopped;debugpanel;frame" "frame"
-    ANIM_RESET=
+    FILM_FILE="$blinky/blinky.c"
+    film flash "1.2|folder:$blinky;buildsettle;frame" "0.8|key:F5;termwait:filename;frame" "1|wait:1800;frame" \
+        "0.8|lua:os.execute('touch $work/hold/a');termwait:Finished;wait:200;frame" "3|debugwait:stopped;debugpanel;frame"
+    FILM_FILE=
+    pkill -f "qemu-system-arm.*$blinky" || true
     export PATH=$oldpath
     unset REPLAY_HOLD
 fi
@@ -1616,14 +1682,14 @@ if want merge; then
     (
         cd "$m"
         gitat switch -qc collisions
-        sed -i '' 's|^    double mass = 1;|    double mass = 1;\
+        edit 's|^    double mass = 1;|    double mass = 1;\
     double radius = 0.01;  // they touch|; s|^double energy(const std::vector<Body>\& bodies, double gravity);|&\
 \
 // Bodies that touch, made one: their mass and momentum kept.\
 void merge_touching(std::vector<Body>\& bodies);|' src/body.hpp
         gitat commit -qam "Merge bodies that touch"
         gitat switch -q main
-        sed -i '' 's|^    double mass = 1;|    double mass = 1;\
+        edit 's|^    double mass = 1;|    double mass = 1;\
     bool fixed = false;  // stays put|; s|^    double length() const;|    double dot(Vec2 o) const { return x * o.x + y * o.y; }\
 &|; s|^// A body in the plane:.*|// A body in the plane: where, how fast, how heavy.|' src/body.hpp
         gitat commit -qam "Bodies pinned in place"
@@ -1641,20 +1707,20 @@ if want gitgraph; then
     (
         cd "$g"
         gitat switch -qc softening
-        sed -i '' 's/const double r = std::max(d.length(), 1e-3);/const double r = std::hypot(d.x, d.y, 0.01);/' src/body.cpp
+        edit 's/const double r = std::max(d.length(), 1e-3);/const double r = std::hypot(d.x, d.y, 0.01);/' src/body.cpp
         gitat commit -qam "Soften the pull at short range"
         gitat switch -q main
-        sed -i '' 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/&\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
+        edit 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/&\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
         gitat commit -qam "Add mars"
         gitat switch -qc leapfrog
-        sed -i '' 's/        bodies\[i\].velocity = bodies\[i\].velocity + pull\[i\] \* dt;/        bodies[i].velocity = bodies[i].velocity + pull[i] * (dt \/ 2);/' src/body.cpp
+        edit 's/        bodies\[i\].velocity = bodies\[i\].velocity + pull\[i\] \* dt;/        bodies[i].velocity = bodies[i].velocity + pull[i] * (dt \/ 2);/' src/body.cpp
         gitat commit -qam "Leapfrog: half a kick, a drift, half a kick"
         gitat switch -q softening
-        sed -i '' 's/0\.01);/soft);/; s/^void step(std::vector<Body>\& bodies, double dt, double gravity) {/&\n    const double soft = 0.01;/' src/body.cpp
+        edit 's/0\.01);/soft);/; s/^void step(std::vector<Body>\& bodies, double dt, double gravity) {/&\n    const double soft = 0.01;/' src/body.cpp
         gitat commit -qam "Name the softening length"
         gitat switch -q main
         gitat merge -q --no-ff -m "Merge branch 'softening'" softening
-        sed -i '' 's/A few bodies pulling on one another, stepped with semi-implicit Euler./A few bodies pulling on one another, stepped with leapfrog./' README.md
+        edit 's/A few bodies pulling on one another, stepped with semi-implicit Euler./A few bodies pulling on one another, stepped with leapfrog./' README.md
         gitat commit -qam "README: leapfrog, not Euler"
         gitat switch -q leapfrog
         printf '\n// The energy after each hundred steps, to watch it drift.\n' >>src/body.hpp
@@ -1663,13 +1729,13 @@ if want gitgraph; then
         gitat merge -q --no-ff -m "Merge branch 'leapfrog'" leapfrog
         gitat tag v0.2
         gitat switch -qc collisions
-        sed -i '' 's/^    double mass = 1;/&\n    double radius = 0.01;/' src/body.hpp
+        edit 's/^    double mass = 1;/&\n    double radius = 0.01;/' src/body.hpp
         gitat commit -qam "Bodies with a radius, for collisions"
         gitat switch -q main
-        sed -i '' 's/^- \[ \] a picture of the orbits/- [x] a picture of the orbits/' README.md
+        edit 's/^- \[ \] a picture of the orbits/- [x] a picture of the orbits/' README.md
         gitat commit -qam "README: the picture is done"
     ) >/dev/null
-    shot gitgraph "folder:$g;open:$g/src/body.cpp;lua:blit.opt.panel.width = 58;key:cmd+b;panel;command:Show Git;gitwait;git:allbranches;gitwait;git:show:$(git -C "$g" rev-parse ":/Leapfrog: half");gitwait;frame;command:Git: Search the history…;text:soft;frame;frame"
+    shot gitgraph "folder:$g;open:$g/src/body.cpp;lua:blit.opt.panel.width = 58;command:Show Files;panel;command:Show Git;gitwait;git:allbranches;gitwait;git:show:$(git -C "$g" rev-parse ":/Leapfrog: half");gitwait;frame;command:Git: Search the history…;text:soft;frame;frame"
 fi
 
 # A commit: one change of a file staged from its diff, the message typed,
@@ -1678,28 +1744,25 @@ commit_repo() {
     demo_repo "$1"
     (
         cd "$1"
-        sed -i '' 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/&\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
+        edit 's/        {"moon", {1.05, 0}, {0, 36.1}, 0.01},/&\n        {"mars", {1.52, 0}, {0, 25.6}, 0.1},/' src/main.cpp
         gitat commit -qam "Add mars"
         gitat switch -qc leapfrog
-        sed -i '' 's/        bodies\[i\].velocity = bodies\[i\].velocity + pull\[i\] \* dt;/        bodies[i].velocity = bodies[i].velocity + pull[i] * (dt \/ 2);/' src/body.cpp
+        edit 's/        bodies\[i\].velocity = bodies\[i\].velocity + pull\[i\] \* dt;/        bodies[i].velocity = bodies[i].velocity + pull[i] * (dt \/ 2);/' src/body.cpp
         gitat commit -qam "Leapfrog: half a kick, a drift, half a kick"
         gitat switch -q main
-        sed -i '' 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-6);/; s/    return kinetic + potential;/    return kinetic + potential;  \/\/ below zero: bound/' src/body.cpp
-        sed -i '' 's/const double gravity = 1.0, dt = 0.001;/const double gravity = 1.0, dt = 0.0005;/' src/main.cpp
+        edit 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-6);/; s/    return kinetic + potential;/    return kinetic + potential;  \/\/ below zero: bound/' src/body.cpp
+        edit 's/const double gravity = 1.0, dt = 0.001;/const double gravity = 1.0, dt = 0.0005;/' src/main.cpp
     ) >/dev/null
 }
 if want commit; then
     c="$HOME/nbody"
     commit_repo "$c"
-    ANIM_RESET='commit_repo "$c"'
-    ANIM_FILE=
     # (The commit made at a time of its own, the same in each frame.)
     export GIT_AUTHOR_DATE=2026-11-02T11:00:00+0000 GIT_COMMITTER_DATE=2026-11-02T11:00:00+0000
-    anim commit 1 "folder:$c;lua:blit.opt.panel.width = 36;open:$c/src/body.cpp;key:cmd+b;panel;command:Show Git;gitwait;git:allbranches;gitwait;frame" \
-        "git:diff:src/body.cpp;gitwait;frame" "key:Return;gitwait;frame" "key:ctrl+shift+G;frame" "text:Cut the pull off;frame" \
-        "text: closer in;frame" "key:cmd+Return;gitwait;frame" "frame"
+    film commit "1.2|folder:$c;lua:blit.opt.panel.width = 36;open:$c/src/body.cpp;command:Show Files;panel;command:Show Git;gitwait;git:allbranches;gitwait;frame" \
+        "1.5|git:diff:src/body.cpp;gitwait;frame" "1.2|key:Return;gitwait;frame" "0.6|key:ctrl+shift+G;frame" "type|Cut the pull off closer in" \
+        "2.5|key:cmd+Return;gitwait;frame"
     unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
-    ANIM_RESET=
 fi
 
 # Rename: step() named advance() where it is declared, with clangd: what
@@ -1711,14 +1774,11 @@ if want rename && command -v clangd >/dev/null; then
     # (A compilation database, for clangd's index of the files not open.)
     printf '[{"directory": "%s", "file": "src/%s.cpp", "command": "c++ -std=c++23 -Isrc -c src/%s.cpp"},\n {"directory": "%s", "file": "src/%s.cpp", "command": "c++ -std=c++23 -Isrc -c src/%s.cpp"}]\n' \
         "$r" main main "$r" body body >"$r/compile_commands.json"
-    printf 'blit.opt.editor.modal = true\n' >"$work/rename.lua"
+    printf "$look" >"$work/rename.lua"
     export BLIT_INIT="$work/rename.lua"
-    ANIM_RESET='rm -rf "$r/src"; cp -R "$here/demo/src" "$r/src"'
-    ANIM_FILE=
-    anim rename 1 "folder:$r;open:$r/src/main.cpp;ready;key:cmd+shift+\;text:body.hpp;findwait;key:Return;ready;frame;key:cmd+alt+Up;text:/step(;key:Return;text:zz;frame;key:cmd+alt+Down;lspsettle;lspwait:indexed;text:/step(;key:Return;text::noh;key:Return;lspwait;frame" \
-        "key:F2;lspwait;frame" "key:ctrl+U;text:adv;frame" "text:ance;frame" "key:Return;lspwait;frame" "key:Return;lspwait;wait:500;frame" "frame"
+    film rename "1.2|folder:$r;open:$r/src/main.cpp;ready;key:cmd+shift+\;text:body.hpp;findwait;key:Return;ready;frame;command:Go to the split above;text:/step(;key:Return;text:zz;frame;key:cmd+alt+Down;lspsettle;lspwait:indexed;text:/step(;key:Return;text::noh;key:Return;lspwait;frame" \
+        "0.8|key:F2;lspwait;frame" "0.3|key:ctrl+U;frame" "type|advance" "0.3|frame" "2|key:Return;lspwait;frame" "2.5|key:Return;lspwait;wait:500;frame"
     unset BLIT_INIT
-    ANIM_RESET=
 fi
 
 # The Problems tab: clangd's errors and warnings in each file, one with the
@@ -1728,10 +1788,10 @@ if want problems && command -v clangd >/dev/null; then
     rm -rf "$p"
     cp -R "$here/demo" "$p"
     printf -- '-std=c++23\n-Isrc\n-Wall\n-Wextra\n' >"$p/compile_flags.txt"
-    sed -i '' 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-3f);/; s/    double kinetic = 0, potential = 0;/    double kinetic = 0, potential = 0, total = 0;/' "$p/src/body.cpp"
-    sed -i '' 's/    for (int i = 0; i < steps; ++i) step(bodies, dt, gravity);/    for (size_t i = 0; i < steps; ++i) step(bodies, dt);/' "$p/src/main.cpp"
+    edit 's/const double r = std::max(d.length(), 1e-3);/const double r = std::max(d.length(), 1e-3f);/; s/    double kinetic = 0, potential = 0;/    double kinetic = 0, potential = 0, total = 0;/' "$p/src/body.cpp"
+    edit 's/    for (int i = 0; i < steps; ++i) step(bodies, dt, gravity);/    for (size_t i = 0; i < steps; ++i) step(bodies, dt);/' "$p/src/main.cpp"
     export BLIT_INIT="$HOME/.config/blit/lsp.lua"
-    shot problems "folder:$p;lua:blit.opt.panel.width = 50;open:$p/src/main.cpp;open:$p/src/body.cpp;ready;lspsettle;problemswait:file main.cpp;problemswait:file body.cpp;key:cmd+b;panel;key:cmd+shift+m;frame;key:Right;frame;key:Return;frame;frame"
+    shot problems "folder:$p;lua:blit.opt.panel.width = 50;open:$p/src/main.cpp;open:$p/src/body.cpp;ready;lspsettle;problemswait:file main.cpp;problemswait:file body.cpp;command:Show Files;panel;key:cmd+shift+m;frame;key:Right;frame;key:Return;frame;frame"
     unset BLIT_INIT
 fi
 
@@ -1747,7 +1807,7 @@ if want install; then
     chmod +x "$work/fakebrew/brew"
     old_path=$PATH
     export PATH="$work/fakebrew:/usr/bin:/bin" BLIT_INSTALL_MANAGERS=brew BLIT_PROGRAM_DIRS= BLIT_INIT="$HOME/.config/blit/lsp.lua"
-    shot install "folder:$i;key:cmd+b;panel;open:$i/CMakeLists.txt;frame;wait:1500;frame;frame"
+    shot install "folder:$i;command:Show Files;panel;open:$i/CMakeLists.txt;frame;wait:1500;frame;frame"
     export PATH=$old_path
     unset BLIT_INSTALL_MANAGERS BLIT_PROGRAM_DIRS BLIT_INIT
 fi
@@ -1769,7 +1829,7 @@ if want container; then
 }
 JSON
     export BLIT_DOCKER="$here/../../tests/fake-docker.sh" BLIT_FAKE_DOCKER_STATE="$work/docker" BLIT_FAKE_HOME="$HOME"
-    shot container "folder:$k;command:Open in the dev container;luawait;remotewait;treewait;frame;key:cmd+b;panel;key:cmd+p;text:body.cpp;findwait;key:Return;remotewait;frame;frame"
+    shot container "folder:$k;command:Open in the dev container;luawait;remotewait;treewait;frame;command:Show Files;panel;key:cmd+p;text:body.cpp;findwait;key:Return;remotewait;frame;frame"
     unset BLIT_DOCKER BLIT_FAKE_DOCKER_STATE BLIT_FAKE_HOME
 fi
 
@@ -1821,7 +1881,7 @@ head += " " * (63 - (10 + len(head)) % 64) + "\n"
 with open(sys.argv[1], "wb") as f:
     f.write(b"\x93NUMPY\x01\x00" + struct.pack("<H", len(head)) + head.encode() + b"".join(rows))
 PY
-    shot image "folder:$im;key:cmd+b;panel;open:$im/potential.npy;imagewait;frame;mouse:820,330;frame;frame"
+    shot image "folder:$im;command:Show Files;panel;open:$im/potential.npy;imagewait;frame;mouse:820,330;frame;frame"
 fi
 
 
@@ -1834,12 +1894,9 @@ if want f5; then
     f5="$HOME/dbg/orbits"
     rm -rf "$f5" && mkdir -p "$HOME/dbg" && cp -R "$here/demo" "$f5"
     cmake -S "$f5" -B "$f5/build" -DCMAKE_BUILD_TYPE=Debug >/dev/null
-    ANIM_FILE= AW=2240 AH=1400
-    ANIM_RESET='rm -f "$f5"/build/CMakeFiles/orbits.dir/src/*.o "$f5/build/orbits"'  # (built again in each frame's run, as in the first)
-    (cd "$f5" && anim f5 1 "debug:program=$f5/build/orbits;open:$f5/src/body.cpp;text::17;key:Return;frame" "break:17;frame" "key:F5;buildtextwait:Building CXX;frame" \
-        "debugwait:stopped;debugpanel;frame" "key:F10;debugwait:stopped;frame" "key:F10;debugwait:stopped;frame" "key:F10;debugwait:stopped;frame" \
-        "key:F5;debugwait:stopped;frame" "frame")
-    ANIM_RESET= AW=1600 AH=1000
+    (cd "$f5" && film f5 "1|debug:program=$f5/build/orbits;open:$f5/src/body.cpp;text::17;key:Return;frame" "0.8|break:17;frame" "1|key:F5;buildtextwait:Building CXX;frame" \
+        "1.5|debugwait:stopped;debugpanel;frame" "1|key:F10;debugwait:stopped;frame" "1|key:F10;debugwait:stopped;frame" "1|key:F10;debugwait:stopped;frame" \
+        "2|key:F5;debugwait:stopped;frame")
     rm -rf "$HOME/dbg"
 fi
 
@@ -1849,8 +1906,8 @@ fi
 if want memory; then
     m="$HOME/mem/orbits"
     rm -rf "$m" && mkdir -p "$m" && cp -R "$here/demo/src" "$m/"
-    (cd "$m" && c++ -g -O0 -std=c++23 -Isrc src/main.cpp src/body.cpp -o orbits) &&
-        (cd "$m" && shot memory "folder:$m;debug:program=$m/orbits;debug:args=50;open:$m/src/body.cpp;break:17;key:F5;debugwait:stopped;debugpanel;command:Show the disassembly;debugwait:answers;key:F10;debugwait:stopped;debugwait:answers;key:F10;debugwait:stopped;debugwait:answers;command:Show memory at…;text:bodies.data(), 288;key:Return;debugwait:answers;command:Move the tab to the split below;frame;key:cmd+alt+Up;vim:zz;frame;frame")
+    (cd "$m" && $cxx -g -O0 -std=c++23 -Isrc src/main.cpp src/body.cpp -o orbits) &&
+        (cd "$m" && shot memory "folder:$m;debug:program=$m/orbits;debug:args=50;open:$m/src/body.cpp;break:17;key:F5;debugwait:stopped;debugpanel;command:Show the disassembly;debugwait:answers;key:F10;debugwait:stopped;debugwait:answers;key:F10;debugwait:stopped;debugwait:answers;command:Show memory at…;text:&bodies[0], 288;key:Return;debugwait:answers;command:Move the tab to the split below;frame;command:Go to the split above;vim:zz;frame;frame")
     rm -rf "$HOME/mem"
 fi
 
@@ -1887,7 +1944,7 @@ for rnd in range(3):
 out += ["runtime\ttime=30000000000"] + ["samples\tlocation=%s/%s\tcount=%d" % (src, l, n) for l, n in samples.items()]
 open(sys.argv[1], "w").write("\n".join(out) + "\n")
 EOF
-    shot causal "folder:$demo;panel;frame;command:Open a Coz profile…;key:ctrl+U;text:$demo/profile.coz;key:Return;messagewait:Causal profile;mdwait;key:cmd+alt+Right;command:Move the tab to the split on the left;frame;mdwait;wait:6000;frame;frame"
+    shot causal "folder:$demo;panel;frame;command:Open a Coz profile…;key:ctrl+U;text:$demo/profile.coz;key:Return;messagewait:Causal profile;mdwait;command:Go to the split on the right;command:Move the tab to the split on the left;frame;mdwait;wait:6000;frame;frame"
     rm -f "$demo/profile.coz"
 fi
 
@@ -1928,8 +1985,6 @@ fi
 # The tests run from the Tests tab (a), the one that failed in Problems,
 # and Enter on it: the line where it failed, with what pytest said.
 if want testrun && pyorbits; then
-    ANIM_FILE= AW=2240 AH=1400
-    (cd "$py" && anim testrun 1 "folder:$py;open:$py/tests/test_orbits.py;frame" "command:Show Tests;testdump;frame" "key:a;testdump;frame" \
-        "key:cmd+shift+m;frame" "key:Return;settle;frame" "frame")
-    AW=1600 AH=1000
+    (cd "$py" && film testrun "1|folder:$py;open:$py/tests/test_orbits.py;frame" "1|command:Show Tests;testdump;frame" "1.5|key:a;testdump;frame" \
+        "1.5|key:cmd+shift+m;frame" "3|key:Return;settle;frame")
 fi

@@ -10,6 +10,8 @@ On this page:
 
 ## Building
 
+![a CMake build that failed: its output, the problems in the side panel, and the error under its word in the file](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/build.png)
+
 The side panel's **Build** tab (Cmd+Shift+U) lists what the working
 folder builds with, found from its files: CMake (its presets, and each
 folder it was configured in: `build*`, `cmake-build-*`, `out`), Meson,
@@ -1172,7 +1174,7 @@ run with coverage, as pytest's are. A file that cannot be imported is
 said, with why. What pytest itself does (fixtures shown as a graph,
 replayed properties, `blit.opt.python.pytest_args`) needs pytest.
 
-![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
+![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/tests.png)
 
 Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **o** opens the file at the line it failed at, **u** runs
@@ -1334,7 +1336,7 @@ fails if any of them failed, not only the last. A CTest test is debugged
 in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
 (valgrind, env, timeout) in front of its program.
 
-![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/testrun.gif)
+![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/testrun.webp)
 
 ### Until it fails
 
@@ -1437,7 +1439,7 @@ coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
 
-![pytest's coverage: lines the tests ran in green, those they did not in red, and each file's share](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/coverage.png)
+![pytest's coverage: lines the tests ran in green, those they did not in red, and each file's share](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/coverage.png)
 
 MATLAB's tests run with coverage through matlab.unittest's
 `CodeCoveragePlugin`, over the folder the tests are in (or the one above
@@ -1639,7 +1641,7 @@ the form's bottom line. On another machine a Libraries row says
 *Looking…* until what the machine has has come, and Enter there opens the
 search when it does.
 
-![the New project form](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/newproject.png)
+![the New project form](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/newproject.png)
 
 | Kind | What it is | Its choices |
 |---|---|---|

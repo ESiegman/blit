@@ -16,7 +16,7 @@ the binary inspector: one tab of the window with tabs of its own, on its
 first line. Opening such a file from the tree or the file finder does the
 same. A file read back from a board opens in it too.
 
-![the binary inspector: a firmware's sections as a strip coloured by how random their bytes are](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
+![the binary inspector: a firmware's sections as a strip coloured by how random their bytes are](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fwimage.png)
 
 A click on a tab's name goes to it, as do **1** to **9**, **0** (the tenth) and **Tab**
 (Shift+Tab back). A tab that has nothing to say of the file is not there: a

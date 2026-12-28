@@ -342,7 +342,7 @@ void HdlFeature::cdc_marks(FrameDesc& fd, Font& font) {
         for (const auto& [l, cells] : dr.lines) {
             if (l < g.top_line || l >= g.bottom() || l >= buf.line_count()) continue;
             bool taken = false;
-            for (size_t k = 0; k < had && !taken; ++k) taken = out[k].line == l;
+            for (size_t k = 0; k < had && !taken; ++k) taken = out[k].after(l);
             if (taken) continue;
             const u64 start = buf.line_start(l), end = d->ed.line_end(l);
             out.push_back({l, d->ed.col_between(start, end) + 3, cells.data(), static_cast<u32>(cells.size())});
