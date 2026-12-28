@@ -290,7 +290,12 @@ def test_occupancy_and_the_architectures(t):
             "gfx1100 vgpr=96 sgpr=40 lds=0 group=128 | fits 1 | 16 waves/SIMD | 16 groups | limit VGPRs | vgpr 16 sgpr -1 lds -1 waves 16\n")
     t.check("gfx908's AGPRs apart", run_tool(b, "occupancy", "gfx908 vgpr=128 agpr=256 sgpr=40 group=64").split(" | ")[2:5], ["1 waves/SIMD", "4 groups", "limit VGPRs"])
     t.check("too much LDS: does not fit", run_tool(b, "occupancy", "gfx90a vgpr=32 lds=80k group=64").split(" | ")[1], "fits 0")
-    t.check("an architecture not known: said", run_tool(b, "occupancy", "gfx1234 vgpr=3").startswith("no: gfx1234 is not one blit knows the limits of: gfx906, gfx908"), True)
+    t.check("an architecture not known: said", run_tool(b, "occupancy", "gfx1234 vgpr=3").startswith("no: gfx1234 is not one blit knows the limits of: gfx1200, gfx1201, gfx1250"), True)
+    # The MI455X: waves of 32, a WGP's 320 KB of LDS in steps of 2 KB, 1,024 VGPRs a wave.
+    t.check("gfx1250 (CDNA 5): more than 256 VGPRs", run_tool(b, "occupancy", "gfx1250 vgpr=400 sgpr=66 lds=5000 group=256"),
+            "gfx1250 vgpr=400 sgpr=66 lds=5000 group=256 | fits 1 | 2 waves/SIMD | 1 groups | limit VGPRs | vgpr 1 sgpr -1 lds 53 waves 8\n")
+    t.check("its waves have 32 lanes only", run_tool(b, "occupancy", "gfx1250 vgpr=8 wave=64"), "no: gfx1250's waves have 32 lanes, not 64\n")
+    t.check("a generic target: what it is for", "code for gfx1200, gfx1201: the limits LLVM compiles it by" in run_tool(b, "occupancy", "gfx12-generic vgpr=8 group=64", "text"), True)
     t.write("rocminfo.txt", "*******\nAgent 1\n*******\n  Name:                    AMD EPYC 9474F\n  Device Type:             CPU\n"
             "*******\nAgent 2\n*******\n  Name:                    gfx942\n  Uuid:                    GPU-1234\n  Marketing Name:          AMD Instinct MI300X\n"
             "  Device Type:             GPU\n  Compute Unit:            304\n  SIMDs per CU:            4\n  Max Clock Freq. (MHz):   2100\n  Wavefront Size:          64(0x40)\n"
@@ -300,15 +305,16 @@ def test_occupancy_and_the_architectures(t):
             "gfx942 | AMD Instinct MI300X | cus 304 simds 4 mhz 2100 wave 64 waves/cu 32 lds 64 KB group 1024\n")
     fake_project(t)
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:3G;command:Work out a kernel's occupancy…;key:Return;docdump:3" % (t.dir, t.path("kernels.hip")))
-    t.check("from the ISA tab's kernel: its registers, LDS and wave, on its architecture", got[-5:-2], ["Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 4 · SGPRs 18 · LDS 0 B a work-group · 256 work-items (8 waves of 32)"])
+    t.check("from the ISA tab's kernel: its registers, LDS and wave, on its architecture", got[-5:-2], ["Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 4 · SGPRs 18 · LDS 0 B a work-group · 256 work-items (4 waves of 64)"])
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
     t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
     t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
     # (rocminfo runs as a program of the scripts' own, which settle does not wait for: luawait does)
-    got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;luawait;frame;docdump:40" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
+    got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;luawait;frame;docdump:100" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
     rows = [l for l in got if "gfx942" in l]
-    t.check("each architecture a line, the machine's own marked", rows[0].startswith("  ▸ gfx942   CDNA 3"), True)
+    t.check("each architecture a line, the machine's own marked", any(l.split()[:4] == ["▸", "gfx942", "CDNA", "3"] for l in rows), True)
     t.check("and rocminfo's view of it", [l.strip() for l in got if "MI300X" in l and "GPU 0" in l], ["GPU 0  gfx942  AMD Instinct MI300X"])
+    t.check("the MI455X's", [" ".join(l.split()[:12]) for l in got if l.split()[:1] == ["gfx1250"]], ["gfx1250 CDNA 5 32 WGP 4 16 1024 (≤ 1024) - 320"])
 
 
 def test_clangd_host_or_device(t):

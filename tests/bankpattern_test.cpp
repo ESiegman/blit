@@ -3,6 +3,8 @@
 // - AMD: the patterns of Omniprobe's own hardware check
 //   (tests/lds_bank_check.py, MIT), whose figures equal SQ_LDS_BANK_CONFLICT
 //   on an MI210 (CDNA 2) and an MI350X (CDNA 4), per wave;
+// - AMD's CDNA 5: what the bank model of its rocjitsu, timed on a gfx1250,
+//   gives for the same accesses (ROCm/rocm-systems, pull request 18383);
 // - NVIDIA: the wavefronts Nsight Compute counts for a row of 32 ints,
 //   floats' worth of 4, 8 and 16 bytes (NVIDIA's forum, "Problem about bank
 //   conflict test").
@@ -90,6 +92,30 @@ int main() {
     check("atomics on one address, 8 bytes", conflicts("cdna3 shared ulong[0] block=64 atomic"), "60");
     check("compare and swap in one bank", conflicts("cdna3 shared uint[16 * x] block=64 swap"), "60");
 
+    // ---- CDNA 5: waves of 32, 64 banks, fewer lanes a pass the less an address is aligned
+    struct {
+        const char* access;
+        const char* want;  // (conflicts, and the passes there are with none)
+    } const kCdna5[] = {
+        {"float[x] block=32 read", "0 1"},        {"float[2 * x] block=32 read", "0 1"},     {"float[4 * x] block=32 read", "1 1"},      {"float[32 * x] block=32 write", "15 1"},
+        {"float[64 * x] block=64 read", "62 2"},  {"char[x * 256] block=32 read", "31 1"},   {"double[x] block=32 read", "0 1"},         {"double[8 * x] block=32 read", "7 1"},
+        {"double[x] block=32 base=4 read", "0 2"}, {"float4[x] block=32 read", "0 2"},       {"float4[16 * x] block=32 write", "30 2"},  {"float4[x] block=32 base=4 read", "0 4"},
+        {"12[x] block=32 read", "0 3"},           {"12[x] block=32 write", "0 4"},           {"12[64 * x] block=32 read", "30 2"},       {"uint[64 * x] block=32 atomic", "31 1"},
+        {"float[64 * x] block=32 atomic", "30 2"}, {"ulong[32 * x] block=32 atomic", "30 2"}, {"uint[64 * x] block=32 swap", "30 2"},     {"float[x] block=32 base=2 read", "0 4"},
+    };
+    for (const auto& m : kCdna5) {
+        const BankCost c = cost(std::string("gfx1250 shared ") + m.access);
+        check(std::string("gfx1250 ") + m.access, std::to_string(c.conflicts) + " " + std::to_string(c.least), m.want);
+    }
+    check("pairs of halves are not served by banks", refused("gfx1250 shared half2[x] atomic"), "how many passes AMD CDNA 5's LDS takes for atomics on 16-bit floats is not worked out: it does not go by banks");
+    // Which rules an architecture has, and one nobody has measured.
+    const auto rules = [](const char* arch) { const GpuBanks* const g = gpu_banks_of(arch); return std::string(g ? g->name : "none"); };
+    check("an architecture's rules", rules("gfx900") + " " + rules("gfx702") + " " + rules("gfx908:sramecc+") + " " + rules("GFX950") + " " + rules("gfx1036") + " " + rules("gfx12-generic") + " " + rules("gfx1250-strict") + " " + rules("mi455x") + " " + rules("mi325x") + " " + rules("mi25") + " " + rules("gfx1310") + " " + rules("gfx1299"),
+          "gcn gcn16 cdna3 cdna4 rdna rdna cdna5 cdna5 cdna3 gcn none none");
+    check("banks not measured", refused("gfx1251 shared float[x]"), "how AMD GFX12.5's LDS serves its lanes is not published");
+    check("its cache lines are known", lines("gfx1251 global float[x * 32] block=32"), "32/1 32/1");
+    check("nothing known", refused("gfx1310 global float[x]"), "how gfx1310 serves its lanes' memory accesses is not published");
+
     // ---- NVIDIA, as measured: 32, 32 and 32 wavefronts where 1, 2 and 4 are needed
     struct {
         const char* type;
@@ -128,7 +154,7 @@ int main() {
     check("a block's third size", (read_access_ask("nvidia shared int[z] block=4,4,4", &q, &why), access_ask_text(q)), "nvidia shared int[z] block=4,4,4 read");
     check("a name with no value", refused("nvidia shared int[x * N]"), "give N a value too: N=1024 (the thread's place in its block is x, y and z)");
     check("a value left open", refused("nvidia shared int[x * N] N=?"), "give N a value: the code at the cursor does not say it");
-    check("no such GPU", refused("vax shared int[x]"), "no GPU called \"vax\" is known: nvidia, cdna3, cdna4, rdna, intel, or an architecture's name (gfx942)");
+    check("no such GPU", refused("vax shared int[x]"), "no GPU called \"vax\" is known: nvidia, cdna3, cdna4, cdna5, rdna, intel, gcn, gcn16, gfx12.5, or an architecture's name (gfx942)");
     check("an index read from memory", refused("nvidia shared int[order[x]]"), "an index that is itself read from memory is not known before the program runs");
     check("a type of its own", refused("nvidia shared Cell[x]"), "how large a Cell is is not known: write its bytes in its place (12[...])");
     check("atomics nobody measured", refused("nvidia shared int[x] atomic"), "how NVIDIA's shared memory serves atomics of 4 bytes is not published");

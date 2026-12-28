@@ -72,7 +72,9 @@ struct Listing {
 constexpr Listing kListings[] = {
     {"gfx90a.s", "AMD", 0, "gfx90a.err", false, ""},
     {"gfx1201.s", "AMD", 0, "gfx1201.err", false, ""},
+    {"gfx1250.s", "AMD", 0, "gfx1250.err", false, ""},
     {"gfx90a.program", "AMD", 0, "", true, "halves calls crowded"},
+    {"gfx1250.program", "AMD", 0, "", true, "halves calls crowded"},
     {"sm_90.sass", "NVIDIA", 0, "sm_90.err", false, ""},
     {"checks.ptx", "NVIDIA", 1, "", false, ""},
 };
@@ -153,6 +155,21 @@ void one_by_one() {
     check("a branch all take alike", barriers(amd(branch("s_cmp_eq_u32 s8, 0"))), "");
     check("one lane's value for the whole wave", barriers(amd(branch("v_readfirstlane_b32 s0, v0\ns_cmp_eq_u32 s0, 0"))), "5 deadlock\n");
     check("a kernel that ends right after", barriers(amd("k:\nv_readfirstlane_b32 s0, v0\ns_cmp_eq_u32 s0, 0\ns_cbranch_scc1 .L1\ns_barrier\n.L1:\ns_endpgm\n")), "5 ended\n");
+    // gfx1250's: a named barrier is waited for by the waves that joined it; v1 /*v257*/ is not v1; a load to LDS sets no register.
+    const auto part = [](const std::string& before, const std::string& barrier) { return "k:\n" + before + "v_cmpx_ne_u32_e32 0, v1\ns_cbranch_execz .L1\n" + barrier + "\n.L1:\nds_store_b32 v2, v3\ns_endpgm\n"; };
+    check("the work-group's barrier", barriers(amd(part("v_mov_b32_e32 v1, v0\n", "s_barrier_wait -1"))), "5 deadlock\n");
+    check("a named barrier", barriers(amd(part("v_mov_b32_e32 v1, v0\n", "s_barrier_wait 1"))), "");
+    check("a register above the 256th", barriers(amd(part("v_mov_b32_e32 v1, 0\ns_set_vgpr_msb 0x40\nv_mov_b32_e32 v1 /*v257*/, v0\n", "s_barrier_wait -1"))), "");
+    check("a load straight to LDS", barriers(amd(part("v_mov_b32_e32 v1, 0\nglobal_load_async_to_lds_b32 v1, v[4:5], s[0:1]\n", "s_barrier_wait -1"))), "");
+    // Two instructions in one: each result is its own half's, with what it adds to and the mask that is not written.
+    check("a constant beside a sum", barriers(amd(part("v_dual_mov_b32 v1, 0 :: v_dual_add_nc_u32 v0, 1, v0\n", "s_barrier"))), "");
+    check("the sum beside it", barriers(amd(part("v_dual_mov_b32 v3, 0 :: v_dual_add_nc_u32 v1, 1, v0\n", "s_barrier"))), "5 deadlock\n");
+    check("a sum onto what was there", barriers(amd(part("v_mov_b32_e32 v1, v0\nv_dual_mov_b32 v3, 0 :: v_dual_fmac_f32 v1, v4, v5\n", "s_barrier"))), "6 deadlock\n");
+    check("a choice by vcc", barriers(amd(part("v_cmp_eq_u32_e32 vcc_lo, 0, v0\nv_dual_mov_b32 v3, 0 :: v_dual_cndmask_b32 v1, v4, v5\n", "s_barrier"))), "6 deadlock\n");
+    // An else whose lanes are kept in another register than the whole mask (gfx600's compiler's choice).
+    check("an else, its mask elsewhere",
+          barriers(amd("k:\nv_cmp_eq_u32_e32 vcc, 1, v0\ns_and_saveexec_b64 s[0:1], vcc\ns_xor_b64 s[4:5], exec, s[0:1]\ns_cbranch_execz .L1\ns_barrier\n.L1:\ns_or_saveexec_b64 s[0:1], s[4:5]\ns_xor_b64 exec, exec, s[0:1]\ns_cbranch_execz .L2\ns_barrier\n.L2:\ns_or_b64 exec, exec, s[0:1]\nds_write_b32 v2, v3\ns_endpgm\n")),
+          "6 another\n11 another\n");
     // What a function that is not in the listing answers can be anything.
     check("a call not known", barriers(amd("k:\ns_swappc_b64 s[30:31], s[4:5]\nv_cmp_eq_u32_e32 vcc, 0, v0\ns_and_saveexec_b64 s[0:1], vcc\ns_cbranch_execz .L1\ns_barrier\n.L1:\ns_or_b64 exec, exec, s[0:1]\nds_write_b32 v2, v3\ns_endpgm\n")), "6 deadlock\n");
     // A function that calls itself, and one that waits two calls down.

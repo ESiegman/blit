@@ -744,7 +744,7 @@ def test_a_memory_access_worked_out(t):
     for tool in ("rocminfo", "amdgpu-arch"):
         t.write("bin/" + tool, "#!/bin/sh\nexit 1\n", mode=0o755)
     out = t.once(hip + "text:RDNA;frame;key:Return;frame;finddump", t.path("proj/tiles.hip"), env=env)
-    t.check("no GPU here: which one is asked", [w for w in ("AMD CDNA 1 to 3", "AMD CDNA 4", "AMD RDNA", "NVIDIA") if any(w in l for l in out)], ["AMD CDNA 1 to 3", "AMD CDNA 4", "AMD RDNA"])
+    t.check("no GPU here: which one is asked", [w for w in ("AMD CDNA 1 to 3", "AMD CDNA 4", "AMD CDNA 5", "AMD RDNA", "NVIDIA") if any(w in l for l in out)], ["AMD CDNA 1 to 3", "AMD CDNA 4", "AMD CDNA 5", "AMD RDNA"])
     t.check("and that one's access", any("rdna shared float[x * 32]" in l for l in out) or out, True)
 
 

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "amdgpus.hpp"
 #include "amdtools.hpp"
 #include "json.hpp"
 #include "shell.hpp"
@@ -43,9 +44,11 @@ std::string rocm_prepare() {
            // against rocm_agent_enumerator's GPUs, the CPU's gfx000 left out.)
            "if [ -z \"${ROCR_VISIBLE_DEVICES+x}${HIP_VISIBLE_DEVICES+x}\" ]; then "
            "e=$(command -v rocm_agent_enumerator || ls ${ROCM_PATH:+\"$ROCM_PATH/bin/rocm_agent_enumerator\"} /opt/rocm/bin/rocm_agent_enumerator 2>/dev/null | head -n 1); "
-           "if [ -n \"$e\" ]; then t=$(grep -a -o 'amdgcn-amd-amdhsa--gfx[0-9a-z]*' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null | sed 's/.*--//' | sort -u); "
+           // (Code for a generic target is code for each GPU it stands for.)
+           "if [ -n \"$e\" ]; then t=$(grep -a -o 'amdgcn-amd-amdhsa--gfx[0-9a-z-]*' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null | sed 's/.*--//' | sort -u); "
            "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
-           "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
+           "g=$a; case \"$a\" in " + generic_cases() + "esac; "
+           "if printf '%s\\n' $t | grep -qx -e \"$a\" -e \"$g\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
            "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; ";
 }
 
