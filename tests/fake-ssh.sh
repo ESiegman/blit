@@ -57,16 +57,26 @@ if [ -n "${BLIT_FAKE_PASSWORD:-}" ]; then
     [ "$got" = "$BLIT_FAKE_PASSWORD" ] || { echo "tester@box: Permission denied, please try again." >&2; exit 255; }
 fi
 # BLIT_FAKE_SLOW=SECONDS: a slow host. Once blit's agent has started, each
-# piece of what it sends back is held that long first, so that every request
-# blit makes waits at least that long for its answer.
+# piece of what it sends back comes that much later than it was sent, as over a
+# long line, so that every request blit makes waits at least that long for its
+# answer. (Pieces sent one after another come so too: their waits do not add up.)
 if [ -n "${BLIT_FAKE_SLOW:-}" ]; then
-    /bin/sh -c "$*" | exec perl -e '
+    /bin/sh -c "$*" | exec perl -MTime::HiRes=time -e '
         $| = 1;
-        my ($slow, $on, $seen) = ($ENV{BLIT_FAKE_SLOW}, 0, "");
-        while (sysread(STDIN, my $b, 65536)) {
-            if ($on) { select(undef, undef, undef, $slow) }
-            else { $seen = substr($seen . $b, -64); $on = 1 if $seen =~ /BLIT-START\n/ }
-            syswrite(STDOUT, $b) or exit 0;
+        my ($slow, $on, $seen, $open, @due) = ($ENV{BLIT_FAKE_SLOW}, 0, "", 1);
+        while ($open || @due) {
+            my $wait = @due ? $due[0][0] - time : undef;
+            $wait = 0 if defined $wait && $wait < 0;
+            my $in = "";
+            vec($in, 0, 1) = 1 if $open;
+            if (select($in, undef, undef, $wait) > 0) {
+                if (!sysread(STDIN, my $b, 65536)) { $open = 0 }
+                else {
+                    push @due, [time + ($on ? $slow : 0), $b];
+                    if (!$on) { $seen = substr($seen . $b, -64); $on = 1 if $seen =~ /BLIT-START\n/ }
+                }
+            }
+            while (@due && $due[0][0] <= time) { syswrite(STDOUT, (shift @due)->[1]) or exit 0 }
         }'
     exit
 fi
