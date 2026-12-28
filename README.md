@@ -6,7 +6,7 @@ hardware as well as it knows code: the same window that debugs a C++ program
 also flashes a microcontroller, reads an FPGA's timing report and shows a GPU
 kernel's instructions.
 
-![A C++ file found with a few letters, a line written with completion, the program built, and stopped at a breakpoint with its values beside the code](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/tour.webp)
+https://github.com/user-attachments/assets/a2592f37-775a-4b6f-a192-41c38016d40a
 
 **Who it is for.** People who write C, C++, Rust, Python, TypeScript or
 MATLAB, and people whose projects reach past the CPU: firmware, Verilog and
