@@ -54,9 +54,6 @@ std::string rocm_newest_command(std::string_view leaf);
 // is "Host to device" (another name: as it is).
 std::string rocm_copy_name(std::string_view name);
 
-// The architectures of GPUs that are part of a processor: beside a card, not the one to compile for.
-inline constexpr std::string_view kIntegratedGpus[] = {"gfx902", "gfx909", "gfx90c", "gfx1033", "gfx1035", "gfx1036", "gfx1037", "gfx1103", "gfx1150", "gfx1152", "gfx1153"};
-
 // rocprofiler numbers a machine's agents, its processors first ("Agent 4" is
 // the first GPU of a machine with four): the GPUs' own numbers, which are
 // ROCm's (ROCR_VISIBLE_DEVICES, amd-smi, blit's Machine tab). add: each GPU's

@@ -38,7 +38,7 @@ OmniprobeFeature::~OmniprobeFeature() = default;
 
 void OmniprobeFeature::check() {
     if (Lsp::find_program("omniprobe").empty())
-        return status_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, on a data-center AMD GPU: an MI200 or MI300), which is not on the PATH", 1);
+        return status_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, for AMD Instinct GPUs), which is not on the PATH", 1);
     tool_->start();
 }
 

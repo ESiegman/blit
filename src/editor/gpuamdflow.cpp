@@ -8,6 +8,7 @@
 
 #include "gpucode.hpp"
 #include "gpuflow.hpp"
+#include "isa.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -93,7 +94,8 @@ bool stack_place(std::string_view name, const std::vector<std::string_view>& ops
 
 void scalar(std::string_view name, const std::vector<std::string_view>& ops, Step* s) {
     if (name.starts_with("s_endpgm")) return void(s->kind = Step::kEnd);
-    if (name == "s_barrier" || name == "s_barrier_wait") return void(s->kind = Step::kBarrier);
+    // (gfx12's: -1 is the work-group's. A named one is waited for by the waves that joined it, whichever those are.)
+    if (name == "s_barrier" || (name == "s_barrier_wait" && (ops.empty() || ops[0] == "-1" || ops[0] == "0xffff"))) return void(s->kind = Step::kBarrier);
     if (name == "s_branch") return s->kind = Step::kBranch, s->targets.emplace_back(ops.empty() ? "" : ops[0]), void();
     if (name.starts_with("s_cbranch")) {
         s->kind = Step::kBranch, s->either = true, s->at_most = GpuSpread::kByWarp;
@@ -103,15 +105,15 @@ void scalar(std::string_view name, const std::vector<std::string_view>& ops, Ste
         else if (has(name, "vcc")) s->reads.emplace_back("vcc");
         return;
     }
-    if (name.starts_with("s_setpc")) return void(s->kind = Step::kReturn);
-    if (name.starts_with("s_swappc") || name.starts_with("s_call")) {
+    if (starts(name, {"s_setpc", "s_set_pc"})) return void(s->kind = Step::kReturn);
+    if (starts(name, {"s_swappc", "s_swap_pc", "s_call"})) {
         s->kind = Step::kCall;
         if (name.starts_with("s_call") && ops.size() > 1) s->targets.emplace_back(ops[1]);
         else if (ops.size() > 1) registers(ops[1], &s->reads);  // (what `named` made)
         s->answers = {"v0", "v1", "v2", "v3"};
         return;
     }
-    if (starts(name, {"s_wait", "s_nop", "s_sleep", "s_delay_alu", "s_clause", "s_setreg", "s_set_", "s_trap", "s_inst_prefetch", "s_icache", "s_dcache", "s_code_end", "s_ttrace", "s_barrier"}) ||
+    if (starts(name, {"s_wait", "s_nop", "s_sleep", "s_delay_alu", "s_clause", "s_setreg", "s_set_", "s_trap", "s_inst_prefetch", "s_icache", "s_dcache", "s_code_end", "s_ttrace", "s_barrier", "s_wakeup_barrier", "s_monitor_sleep", "s_prefetch", "s_buffer_prefetch"}) ||
         name == "s_sendmsg")
         return;
     const auto mask = [](std::string_view o) { return o.starts_with("exec"); };
@@ -146,13 +148,13 @@ void scalar(std::string_view name, const std::vector<std::string_view>& ops, Ste
         s->sets.emplace_back("scc");
     // (s_add_u32 s4, s4, _Z4pickfi@rel32@lo+4: the function a call after it goes to.)
     if (ops.size() == 3)
-        if (const size_t at = ops[2].find('@'); at != std::string_view::npos && has(ops[2], "@lo")) s->named = ops[2].substr(0, at);
-    // (In a program, s_getpc_b64 s[4:5]; s_add_u32 s4, s4, 0xffffff74.)
-    s->here = name == "s_getpc_b64";
+        if (const size_t at = ops[2].find('@'); at != std::string_view::npos && (has(ops[2], "@lo") || has(ops[2], "@rel64"))) s->named = ops[2].substr(0, at);
+    // (In a program, s_getpc_b64 s[4:5]; s_add_u32 s4, s4, 0xffffff74. gfx1250: s_get_pc_i64, s_add_nc_u64.)
+    s->here = name == "s_getpc_b64" || name == "s_get_pc_i64";
     if (ops.size() == 3 && name.starts_with("s_add_") && ops[1] == ops[0]) {
         const bool hex = ops[2].starts_with("0x");
-        u32 n = 0;
-        if (const auto [end, bad] = std::from_chars(ops[2].data() + (hex ? 2 : 0), ops[2].data() + ops[2].size(), n, hex ? 16 : 10); bad == std::errc() && end == ops[2].data() + ops[2].size()) s->beyond = static_cast<i32>(n);
+        u64 n = 0;
+        if (const auto [end, bad] = std::from_chars(ops[2].data() + (hex ? 2 : 0), ops[2].data() + ops[2].size(), n, hex ? 16 : 10); bad == std::errc() && end == ops[2].data() + ops[2].size()) s->beyond = name.ends_with("64") ? static_cast<i64>(n) : static_cast<i32>(static_cast<u32>(n));
     }
     if (s->sets.size() == 0 && !store) s->keeps = false;
 }
@@ -196,6 +198,11 @@ void vector(std::string_view name, const std::vector<std::string_view>& ops, Ste
 void memory(std::string_view name, const std::vector<std::string_view>& ops, Step* s) {
     if (ops.empty()) return;
     if (stack_place(name, ops, s)) return;
+    // (Memory to LDS, past the registers: each operand is an address or a descriptor.)
+    if (has(name, "_to_lds") || has(name, "_from_lds") || starts(name, {"global_load_lds", "global_prefetch", "flat_prefetch", "tensor_"})) {
+        for (const std::string_view o : ops) registers(o, &s->reads);
+        return;
+    }
     const std::string_view last = ops.back();
     const bool atomic = has(name, "_atomic") || (name.starts_with("ds_") && has(name, "_rtn")) || starts(name, {"ds_append", "ds_consume"});
     const bool answers = atomic ? name.starts_with("ds_") || has(last, "glc") || has(last, "RETURN") || has(name, "_rtn")
@@ -208,15 +215,25 @@ void memory(std::string_view name, const std::vector<std::string_view>& ops, Ste
     if (name.starts_with("scratch_") && answers) s->makes = GpuSpread::kByThread, s->why = "an array of the thread's own";
 }
 
-Step step(std::string_view line, size_t) {
+Step step(std::string_view whole, size_t) {
     Step s;
+    const std::string meant = whole.find("/*") == std::string_view::npos ? std::string() : registers_meant(whole);
+    const std::string_view line = meant.empty() ? whole : meant;
     const size_t semi = line.find(';');
     const std::string_view note = semi == std::string_view::npos ? std::string_view() : line.substr(semi);
     std::string_view text = str_trim(line.substr(0, semi));
     // (Two instructions in one: "v_dual_add_f32 v0, v1, v2 :: v_dual_mul_f32 v3, v4, v5".)
     if (const size_t two = text.find(" :: "); two != std::string_view::npos) {
-        s = step(text.substr(0, two), 0);
-        Step b = step(text.substr(two + 4), 0);
+        // (Each as if alone: what it adds to is read, and the mask a v_dual_cndmask_b32 of three goes by, which is not written.)
+        const auto half = [](std::string_view one) {
+            Step h = step("v_" + std::string(one.substr(one.starts_with("v_dual_") ? 7 : 2)), 0);
+            if (h.keeps) h.reads.insert(h.reads.end(), h.sets.begin(), h.sets.end()), h.keeps = false;
+            if (one.starts_with("v_dual_cndmask") && std::ranges::count(one, ',') == 2) h.reads.emplace_back("vcc");
+            return h;
+        };
+        s = half(text.substr(0, two));
+        const Step b = half(text.substr(two + 4));
+        s.second.emplace(s.sets.size(), s.reads.size());
         s.sets.insert(s.sets.end(), b.sets.begin(), b.sets.end());
         s.reads.insert(s.reads.end(), b.reads.begin(), b.reads.end());
         return s;

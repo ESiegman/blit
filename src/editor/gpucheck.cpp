@@ -26,7 +26,7 @@ const std::vector<GpuChecker>& gpu_checkers() {
             .name = "AddressSanitizer",
             .api = "HIP",
             .ready = "grep -q -a -m1 '__asan_ini[t]' \"$1\" 2>/dev/null",
-            .needs = "the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for an xnack+ target such as --offload-arch=gfx90a:xnack+; AMD's Instinct GPUs have one, Radeon RX 6000 and later have none)",
+            .needs = "the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for a target that retries page faults: --offload-arch=gfx90a:xnack+ and the other Instinct GPUs' to gfx950, or gfx1250 as it is; Radeon RX 6000 and later have none)",
             .setup = "r=${ROCM_PATH:-/opt/rocm}; LD_LIBRARY_PATH=\"$r/lib/asan:$r/lib/llvm/lib/asan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; "
                      "ASAN_OPTIONS=\"detect_leaks=0${ASAN_OPTIONS:+:$ASAN_OPTIONS}\"; HSA_XNACK=1; export LD_LIBRARY_PATH ASAN_OPTIONS HSA_XNACK; ",
             .checks = {{"AddressSanitizer", "accesses out of bounds or freed", ""}},

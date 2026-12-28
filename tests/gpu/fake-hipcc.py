@@ -2,7 +2,7 @@
 """A stand-in for ROCm's hipcc (or amdclang++) for tests/drive/isa.py: its
 words are written to $BLIT_FAKE_HIPCC_LOG; a device-only compile to
 assembly (--cuda-device-only -S) prints isa/kernels.s, made for the source
-it is given, and the resource remarks clang 18 printed for it; an
+and with the wavefront size of the GPU it is given, and the resource remarks clang 18 printed for it; an
 --offload-arch=native compile fails as clang does on a machine with no GPU,
 or is for $BLIT_FAKE_NATIVE.
 A source with "// renumbered" in it gets its VGPRs numbered ten higher (the
@@ -34,6 +34,8 @@ with open(os.path.join(here, "isa", "kernels.s")) as f:
     asm = f.read().replace("@DIR@", folder).replace('"kernels.hip"', '"%s"' % os.path.basename(source))
 if native:
     asm = asm.replace("amdgcn-amd-amdhsa--gfx1100", "amdgcn-amd-amdhsa--" + native)
+if (native or next((a[15:] for a in args if a.startswith("--offload-arch=")), "")).startswith("gfx9"):
+    asm = asm.replace(".wavefront_size: 32", ".wavefront_size: 64")  # (these GPUs' only)
 if "// renumbered" in said:
     asm = re.sub(r"\bv\[(\d+):(\d+)\]", lambda m: "v[%d:%d]" % (int(m.group(1)) + 10, int(m.group(2)) + 10), asm)
     asm = re.sub(r"(?<![\w.])v(\d+)\b", lambda m: "v%d" % (int(m.group(1)) + 10), asm)
