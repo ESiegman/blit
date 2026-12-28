@@ -300,7 +300,7 @@ void GpuDumpFeature::report() {
     split_remote(root, &host, &there);
     const char* opt = SDL_getenv("BLIT_ROCM_OPT");  // (the tests' /opt)
     const std::string script = "echo '== rocm-path'; echo \"$ROCM_PATH\"; echo '== rocm'; " + rocm_installs_script(opt ? opt : "") +
-        "; echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
+        "; echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z-]*\\).*/\\1/p'; fi; "
         "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
         "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
         "echo '== kernel'; { dmesg 2>/dev/null || journalctl -k -n 400 --no-pager 2>/dev/null; } | grep -i -E 'amdgpu|drm|kfd' | tail -n 20; true";

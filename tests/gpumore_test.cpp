@@ -12,7 +12,10 @@
 #include "arraycmp.hpp"
 #include "gpukit.hpp"
 #include "gpuplace.hpp"
+#include "isa.hpp"
 #include "npy.hpp"
+#include "remarks.hpp"
+#include "strutil.hpp"
 #include "tracereaders.hpp"
 
 using namespace blit;
@@ -169,7 +172,39 @@ int main() {
         check("rocminfo's", machine("*******\nAgent 1\n*******\n  Name:  gfx1036\n  Device Type:  GPU\n*******\nAgent 2\n*******\n  Name:  gfx1100\n  Device Type:  GPU\n*******\nAgent 3\n*******\n  Name:  gfx1100\n  Device Type:  GPU\n--- amdgpu-arch\ngfx906\n"), "gfx1100 of gfx1036 gfx1100");
         check("amdgpu-arch's", machine("--- amdgpu-arch\ngfx942\ngfx942\n"), "gfx942 of gfx942");
         check("a processor's alone", machine("--- amdgpu-arch\ngfx1036\n"), "gfx1036 of gfx1036");
+        check("a processor's own of any kind", machine("--- amdgpu-arch\ngfx1154\ngfx1250\n"), "gfx1250 of gfx1154 gfx1250");
         check("none", machine("--- amdgpu-arch\n") + "|" + machine(""), " of| of");
+    }
+
+    // ---- the table of AMD's GPUs: each row whole, a generic target's GPUs all in it
+    {
+        std::string wrong;
+        for (const GpuArch& g : gpu_archs()) {
+            const std::string n = g.name;
+            if (gpu_arch(n + ":xnack+") != &g) wrong += n + " not found; ";
+            if (g.max_groups <= 0 || g.lds_granule <= 0 || g.lds_kb * 1024 % g.lds_granule || g.vgprs % g.vgpr_granule || g.max_vgprs > g.vgprs || g.lds_wg_kb > g.lds_kb || (g.wave != 32 && g.wave != 64)) wrong += n + " does not add up; ";
+            for (const std::string_view of : str_split(g.runs_on, ' '))
+                if (!of.empty() && (!gpu_arch(of) || *gpu_arch(of)->runs_on)) wrong += n + " runs on " + std::string(of) + "; ";
+            if (!occupancy(g, 8, 0, 16, 1024, 256, 0).fits) wrong += n + " holds nothing; ";
+        }
+        check("each row", wrong, "");
+        const auto of = [](const char* arch, int vgprs, int lds, int group) {
+            const Occupancy o = occupancy(*gpu_arch(arch), vgprs, 0, 40, lds, group, 0);
+            return std::to_string(o.groups) + " " + o.limit;
+        };
+        // (LLVM's getMaxWorkGroupsPerCU, getMaxNumVGPRs and LDS granules.)
+        check("a GCN unit has 16 barriers", of("gfx900", 8, 0, 128), "16 barriers");
+        check("a work-group of one wave needs none", of("gfx900", 8, 0, 64), "40 VGPRs");
+        check("Tonga gives each wave 96 SGPRs", of("gfx802", 8, 0, 64), "32 SGPRs");
+        check("RDNA 1 holds 20 waves a SIMD", of("gfx1010", 48, 0, 32), "80 VGPRs");
+        check("RDNA 2 gives LDS by the kilobyte", of("gfx1030", 8, 600, 32), "64 VGPRs");
+        check("an MI455X's WGP", of("gfx1250", 1024, 0, 128) + ", " + of("gfx1250", 16, 160 * 1024, 64) + ", " + of("gfx1250", 16, 0, 64), "1 VGPRs, 2 LDS, 32 VGPRs");
+        check("code for sh: a GPU's generic target", generic_cases().find("gfx1200|gfx1201) g=gfx12-generic ;; ") != std::string::npos ? "yes" : "no", "yes");
+        // The targets' names of ROCm 10.2's compiler beside those before it.
+        const auto arch = [](const char* triple) { return code_object_arch(std::string("amdhsa.kernels:\n  - .name: k\namdhsa.target:   ") + triple + "\n"); };
+        check("a code object's GPU", arch("amdgcn-amd-amdhsa--gfx90a:xnack+") + " " + arch("'amdgpu12.50-amd-amdhsa-unknown-gfx1250'") + " " + arch("amdgpu12-amd-amdhsa-unknown-gfx12-generic"), "gfx90a:xnack+ gfx1250 gfx12-generic");
+        check("a remarks file's GPU", remarks_target("/b/k-hip-amdgcn-amd-amdhsa-gfx942.opt.yaml") + " " + remarks_target("/b/k-hip-amdgpu12.50-amd-amdhsa-gfx1250.opt.yaml") + " " + remarks_target("/b/k-host-x86_64-unknown-linux-gnu.opt.yaml"), "gfx942 gfx1250 host");
+        check("registers above the 256th", registers_meant("v_add_u64 v[84:85] /*v[340:341]*/, v[2:3], v1 /*v257*/") + "|" + registers_meant("s_set_vgpr_msb 0x40 ;  msbs: dst=1"), "v_add_u64 v[340:341], v[2:3], v257|");
     }
 
     // ---- what an instruction does: insn_doc_table's families, each found by

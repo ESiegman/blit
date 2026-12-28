@@ -65,7 +65,7 @@ BLIT_GPU(amd, 100, {
     .doc = insn_doc,
     .kind = [](std::string_view insn) { return insn_kind(insn_name(insn)); },
     .kinds = "VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour",
-    .registers = {{"v", "s", "a"}, true, {".L"}},
+    .registers = {{"v", "s", "a"}, true, {".L"}, registers_meant},
     .occupancy = true,
     .flow = &kAmdFlow,
 })
