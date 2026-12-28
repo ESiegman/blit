@@ -14,7 +14,9 @@ folder's CTestCostData.txt, so ctest starts the long ones first.
 With debugger, only the suites that run programs under lldb; with
 nodebugger, every test but those. (The Mac's own runner is a daemon, and
 macOS lets a program debug another only with a password or a user at the
-screen, so those suites go to GitHub's Macs when it runs the rest.)
+screen, so those suites go to GitHub's Macs when it runs the rest. So do
+boards, faults and rtoslive, which debug a board in QEMU: they need Arm's
+compiler, which the Mac's own runner has not, and skipped there.)
 """
 
 import json
@@ -25,7 +27,7 @@ import subprocess
 import sys
 
 JOBS = 3.5  # (how many at once a machine's -j 4 is worth, on its 3 cores)
-DEBUGGER = re.compile(r"build|rust|cosimdebug|spackbazel|debug(:\d+/\d+)?")
+DEBUGGER = re.compile(r"build|rust|cosimdebug|spackbazel|debug(:\d+/\d+)?|boards|faults|rtoslive")
 
 
 def main(argv):

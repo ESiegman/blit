@@ -10,6 +10,7 @@
 #include <string>
 
 #include "pydeps.hpp"
+#include "scratch.hpp"
 
 using namespace blit;
 
@@ -43,9 +44,8 @@ int main() {
     check("a name imported from a module", distribution_of("requests.get"), "requests");
     // What removes a package, and installs what is locked, run by sh in a
     // project of each kind with stand-ins that say what they were asked.
-    char dir[] = "/tmp/blit-pydeps-XXXXXX";
-    if (!::mkdtemp(dir)) return 1;
-    const std::string at = dir;
+    std::string at = scratch_name("blit-pydeps-XXXXXX");
+    if (!::mkdtemp(at.data())) return std::printf("no temporary folder\n"), 1;
     const auto sh = [&](const std::string& cmd) {
         std::string out;
         if (FILE* p = ::popen(("cd " + at + "/w && PATH=" + at + "/bin:/usr/bin:/bin; ( " + cmd + " ) 2>/dev/null; echo \"= $?\"").c_str(), "r")) {

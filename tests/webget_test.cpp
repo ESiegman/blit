@@ -6,7 +6,6 @@
 #include <utime.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <ctime>
 #include <functional>
 #include <stop_token>
@@ -14,6 +13,7 @@
 
 #include "fsio.hpp"
 #include "netlog.hpp"
+#include "scratch.hpp"
 #include "webget.hpp"
 
 using namespace blit;
@@ -44,9 +44,7 @@ static std::string got(const WebGet& get, const std::string& to, size_t most = 1
 }
 
 int main() {
-    char base[] = "/tmp/blit-webget-XXXXXX";
-    const char* made = std::getenv("TMPDIR");
-    std::string dir = made && *made ? std::string(made) + "/blit-webget-XXXXXX" : base;
+    std::string dir = scratch_name("blit-webget-XXXXXX");
     if (!mkdtemp(dir.data())) return std::printf("no folder\n"), 1;
     std::string err, why;
     (void)fs_write(dir + "/from here.txt", "what it says\n", &err);
