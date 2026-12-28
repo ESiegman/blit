@@ -383,15 +383,18 @@ jobs:
         continue-on-error: true
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
-          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g -e BLIT_CI_BUILD=build-cov
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g -e BLIT_CI_BUILD=build-cov -e BLIT_COVERAGE=1
           -e GITHUB_STEP_SUMMARY=/src/summary.md
           blit-ci .github/ci/linux.sh test 1 1 coverage --timeout 1800
+      # (threshold 0: a count over 2^32 is no fault of gcov's here, but the
+      # hash of src/base/fnv.hpp, a step for each byte.)
       - name: Report
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home blit-ci sh -c '
           python3 -m venv /tmp/v && /tmp/v/bin/pip install -q gcovr &&
           mkdir -p coverage && /tmp/v/bin/gcovr -r . --object-directory build-cov --filter "src/" --gcov-executable gcov
-          --html-details coverage/index.html --json-summary coverage/summary.json --print-summary -j "$(nproc)" &&
+          --html-details coverage/index.html --json-summary coverage/summary.json --print-summary -j "$(nproc)"
+          --gcov-suspicious-hits-threshold 0 &&
           python3 .github/ci/coverage.py coverage/summary.json >> summary.md'
       - name: Summary
         if: ${{ !cancelled() }}

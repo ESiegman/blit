@@ -187,8 +187,8 @@ def test_this_machines_compiler(t):
         same(t, b, elf, "addr2line", "this machine's cc, DWARF %d" % v)
     # (A sanitizer's build of blit is gigabytes, more than the reader takes
     # (2 GB), and the suite was still at it after an hour: its agent, built
-    # the same way.)
-    if t.sanitized:
+    # the same way. So for a build that counts its lines, ten times slower.)
+    if t.slowdown > 1:
         same(t, b, os.path.join(os.path.dirname(t.binary), "blit-agent"), "addr2line", "blit's agent")
     else:
         same(t, b, t.binary, "addr2line", "blit itself")
