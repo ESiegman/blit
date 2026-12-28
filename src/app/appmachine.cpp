@@ -416,7 +416,7 @@ void MachineFeature::fill(Doc& d) {
             char b[64];
             std::snprintf(b, sizeof b, "GPU %-4d ", g.gpu);
             const double busy = std::max(0.0, g.busy);
-            put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0, {.gpu = gpu_choice_text(g.maker, std::to_string(g.gpu))});
+            put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0, {.gpu = g.numbered ? gpu_choice_text(g.maker, std::to_string(g.gpu)) : std::string()});
             std::string more = "         " + g.name;
             if (!g.name.empty() && g.vram_total > 0) more += "  \xC2\xB7 ";
             if (g.vram_total > 0) more += (g.vram_used >= 0 ? size_text(static_cast<u64>(g.vram_used * 1048576.0)) : std::string("N/A")) + " of " + size_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";

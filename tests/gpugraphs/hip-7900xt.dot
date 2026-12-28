@@ -1,0 +1,31 @@
+digraph dot {
+subgraph cluster_0 {
+label="graph_0"graph[style="dashed"];
+
+"graph_0_node_0"[style="solid"shape="trapezium"label="0
+MEMCPY
+(HtoD,16384)"];
+
+"graph_0_node_1"[style="bold"shape="octagon"label="1
+scale(float const*, float*, float, int)
+"];
+
+"graph_0_node_2"[style="bold"shape="octagon"label="2
+scale(float const*, float*, float, int)
+"];
+
+"graph_0_node_3"[style="bold"shape="octagon"label="3
+add(float const*, float const*, float*, int)
+"];
+
+"graph_0_node_4"[style="solid"shape="trapezium"label="4
+MEMCPY
+(DtoH,16384)"];
+
+"graph_0_node_0" -> "graph_0_node_1"
+"graph_0_node_0" -> "graph_0_node_2"
+"graph_0_node_1" -> "graph_0_node_3"
+"graph_0_node_2" -> "graph_0_node_3"
+"graph_0_node_3" -> "graph_0_node_4"
+}
+}

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 
+#include "amdtools.hpp"
 #include "amount.hpp"
 #include "cxxtext.hpp"
 #include "sdkfind.hpp"
@@ -449,6 +450,7 @@ const std::vector<GpuArch>& gpu_archs() {
         {"gfx1030", "RDNA 2", "Radeon RX 6800 XT (72 CUs), RX 6900 XT (80 CUs), PRO W6800 (60 CUs)", 72, 2250, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
         {"gfx1031", "RDNA 2", "Radeon RX 6700 XT (40 CUs)", 40, 2581, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
         {"gfx1032", "RDNA 2", "Radeon RX 6600 XT (32 CUs), RX 6600 (28 CUs)", 32, 2589, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
+        {"gfx1036", "RDNA 2", "Radeon 610M (2 CUs, in Ryzen 7000/9000)", 2, 2200, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
         {"gfx1100", "RDNA 3", "Radeon RX 7900 XTX (96 CUs), RX 7900 XT (84 CUs), PRO W7900 (96 CUs)", 96, 2500, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
         {"gfx1101", "RDNA 3", "Radeon RX 7800 XT (60 CUs), RX 7700 XT (54 CUs)", 60, 2430, 32, "WGP", 4, 16, 1536, 24, 256, 0, 0, 0, 128, 64},
         {"gfx1102", "RDNA 3", "Radeon RX 7600 (32 CUs)", 32, 2655, 32, "WGP", 4, 16, 1024, 16, 256, 0, 0, 0, 128, 64},
@@ -691,6 +693,25 @@ std::vector<RocmAgent> read_rocminfo(std::string_view text) {
     });
     flush();
     return out;
+}
+
+std::vector<std::string> read_machine_archs(std::string_view text) {
+    std::vector<std::string> out;
+    auto add = [&](const std::string& a) {
+        if (std::ranges::find(out, a) == out.end()) out.push_back(a);
+    };
+    const size_t split = text.find("--- amdgpu-arch");
+    for (const RocmAgent& a : read_rocminfo(text.substr(0, split))) add(a.name);
+    if (out.empty() && split != std::string_view::npos)
+        for (const std::string_view l : str_split(text.substr(split), '\n'))
+            if (l.starts_with("gfx")) add(std::string(l));
+    return out;
+}
+
+std::string main_arch(const std::vector<std::string>& archs) {
+    for (const std::string& a : archs)
+        if (std::ranges::find(kIntegratedGpus, a) == std::end(kIntegratedGpus)) return a;
+    return archs.empty() ? std::string() : archs.front();
 }
 
 std::string rocm_installs_script(const std::string& opt) {
@@ -1200,11 +1221,17 @@ void add_dispatch(std::map<std::string, std::pair<u64, SweepKernel>>* by, const 
 using SweepKernels = std::map<std::string, std::pair<u64, SweepKernel>>;  // by name: its time in ns, and the rest
 
 void rocprof_kernels(std::string_view csv, SweepKernels* by) {
+    // (Its table of the machine's agents comes first: which GPU "Agent 1" is.)
+    std::map<std::string, std::string> gpus;
+    each_record(csv, "Logical_Node_Id", [&](const auto& get) {
+        if (get("Agent_Type") == "GPU") gpus["Agent " + get("Logical_Node_Id")] = get("Name");
+    });
     each_record(csv, "Kind", [&](const auto& get) {
         const std::string name = get("Kernel_Name");
         if (name.empty()) return;
         const u64 t0 = ns_of(get("Start_Timestamp")), t1 = ns_of(get("End_Timestamp"));
         add_dispatch(by, name, t1 > t0 ? t1 - t0 : 0, [&](SweepKernel& k) {
+            if (const auto on = gpus.find(get("Agent_Id")); on != gpus.end()) k.gpu = on->second;
             k.vgprs = count_of(get("VGPR_Count")), k.agprs = count_of(get("Accum_VGPR_Count")), k.sgprs = count_of(get("SGPR_Count"));
             k.lds = count_of(get("LDS_Block_Size")), k.scratch = count_of(get("Scratch_Size"));
             k.group = volume_of(count_of(get("Workgroup_Size_X")), count_of(get("Workgroup_Size_Y")), count_of(get("Workgroup_Size_Z")));
@@ -1252,7 +1279,7 @@ struct SweepTracer {
 const SweepTracer kTracers[] = {
     {"amd", "rocprofv3", "PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\"; command -v rocprofv3 >/dev/null 2>&1 && blit_have=1\n",
      "rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c \"$blit_run\"; blit_s=$?\n"
-     "printf '@@blit-sweep-kernels@@ amd\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +\n",
+     "printf '@@blit-sweep-kernels@@ amd\\n'; find \"$blit_t\" -name '*agent_info.csv' -exec cat {} +; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +\n",
      rocprof_kernels, kAmdColumns},
     // (What nsys says on its way is not the program's: the program's output
     // goes by files, and its exit status too, which nsys may put its own for.)
@@ -1307,6 +1334,7 @@ std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, Swe
     SweepKernel k = std::move(best->second.second);
     k.maker = t.maker;
     k.gpu_ms = static_cast<double>(best->second.first) / 1e6;
+    if (!k.gpu.empty()) arch = gpu_arch(k.gpu);  // (the one it ran on, whatever the project is set to)
     if (arch && k.vgprs >= 0 && k.group > 0) {
         const Occupancy o = occupancy(*arch, k.vgprs, std::max(0, k.agprs), std::max(0, k.sgprs), std::max(0, k.lds), k.group, 0);
         char b[64];

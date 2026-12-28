@@ -158,12 +158,20 @@ def test_occupancy_with_no_gpu_known(t):
     # The machine's own GPU asked for and nothing compiled yet: which it is
     # is not known, so it is asked for and not guessed.
     t.init(INIT + 'blit.opt.gpu.arch = "native"\n')
-    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;frame;text:gfx90a;frame;finddump;key:Return;frame;finddump;key:Return;docdump:2" % t.dir)
+    # (No GPU here, whatever this machine has.)
+    for tool in ("rocminfo", "amdgpu-arch"):
+        t.write("bin/" + tool, "#!/bin/sh\nexit 1\n", 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;frame;text:gfx90a;frame;finddump;key:Return;frame;finddump;key:Return;docdump:2" % t.dir)
     t.check("chosen from those it knows, then the line with it", [got[0].split(" : ")[-1].startswith(">gfx90a  \u00b7 CDNA 2 ")] + got[1:],
             [True, "input [gfx90a vgpr=64 sgpr=32 lds=0 group=256] 0 :", "Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 64 \u00b7 SGPRs 32 \u00b7 LDS 0 B a work-group \u00b7 256 work-items (4 waves of 64)", "  "])
     # A line that cannot be read is asked for again, with what is wrong with it.
-    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;frame;text:gfx90a;key:Return;frame;text:gfx90a vgprs=x;key:Return;frame;finddump" % t.dir)
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;frame;text:gfx90a;key:Return;frame;text:gfx90a vgprs=x;key:Return;frame;finddump" % t.dir)
     t.check("a line it cannot read: kept, asked again", got, ["input [gfx90a vgprs=x] 0 :"])
+    # A machine with one: its card, not the processor's own graphics.
+    t.write("bin/rocminfo", "#!/bin/sh\nprintf '*******\\nAgent 1\\n*******\\n  Name:  gfx1036\\n  Device Type:  GPU\\n*******\\nAgent 2\\n*******\\n  Name:  gfx1100\\n  Device Type:  GPU\\n'\n", 0o755)
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;frame;finddump" % t.dir)
+    t.check("the machine's own GPU found", got, ["input [gfx1100 vgpr=64 sgpr=32 lds=0 group=256] 0 :"])
 
 
 def test_samples_beside_the_instructions(t):
@@ -293,7 +301,7 @@ def test_occupancy_and_the_architectures(t):
     fake_project(t)
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:3G;command:Work out a kernel's occupancy…;key:Return;docdump:3" % (t.dir, t.path("kernels.hip")))
     t.check("from the ISA tab's kernel: its registers, LDS and wave, on its architecture", got[-5:-2], ["Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 4 · SGPRs 18 · LDS 0 B a work-group · 256 work-items (8 waves of 32)"])
-    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
     t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
     t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
     # (rocminfo runs as a program of the scripts' own, which settle does not wait for: luawait does)

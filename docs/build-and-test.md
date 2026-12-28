@@ -1088,7 +1088,8 @@ reason and place, each group a problem at its line (F8). Of a dump of
 more than 64 MB the end is read, as the tab says. For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
 running program SIGQUIT, on which the agent writes every wave there, and
-opens that dump the same way (on Linux, where the agent is). Debug runs
+opens that dump the same way (on Linux, where the agent is); if no kernel
+was on the GPU at that moment, that is said. Debug runs
 without it, since rocgdb does the agent's work there. A configuration
 whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
 `ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the

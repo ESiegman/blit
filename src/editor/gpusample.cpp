@@ -122,25 +122,53 @@ bool read_amd_smi_process(std::string_view text, std::vector<GpuProc>* out) {
 
 std::string gpu_sysfs_script() {
     return "for d in /sys/class/drm/card*/device; do [ -r \"$d/gpu_busy_percent\" ] && [ -r \"$d/mem_info_vram_total\" ] && "
-           "echo \"${d%/device}\" \"$(cat \"$d/gpu_busy_percent\")\" \"$(cat \"$d/mem_info_vram_used\")\" \"$(cat \"$d/mem_info_vram_total\")\"; done; true\n";
+           "echo \"${d%/device}\" \"$(cat \"$d/gpu_busy_percent\")\" \"$(cat \"$d/mem_info_vram_used\")\" \"$(cat \"$d/mem_info_vram_total\")\" "
+           "\"$(sed -n 's/^PCI_SLOT_NAME=//p' \"$d/uevent\" 2>/dev/null)\"; done; "
+           "for f in /sys/class/kfd/kfd/topology/nodes/*/properties; do [ -r \"$f\" ] && awk -v \"n=${f%/properties}\" "
+           "'$1 == \"gfx_target_version\" { g = $2 } $1 == \"location_id\" { l = $2 } $1 == \"domain\" { d = $2 } "
+           "END { sub(/.*\\//, \"\", n); print \"kfd\", n, g + 0, l + 0, d + 0 }' \"$f\" 2>/dev/null; done; true\n";
 }
 
 std::vector<GpuStat> read_gpu_sysfs(std::string_view text) {
     std::vector<GpuStat> out;
+    std::vector<std::string> address;                 // (each card's on the PCI bus, "0000:03:00.0"; "" if not said)
+    std::vector<std::pair<int, std::string>> agents;  // (the GPUs ROCm sees: the node, its address)
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
         const std::string line(text.substr(at, nl - at));
         at = nl + 1;
-        char card[256];
+        int node = 0;
+        unsigned gfx = 0, place = 0, domain = 0;
+        if (std::sscanf(line.c_str(), "kfd %d %u %u %u", &node, &gfx, &place, &domain) == 4) {
+            if (!gfx) continue;  // (a processor's node)
+            char b[48];
+            std::snprintf(b, sizeof b, "%04x:%02x:%02x.%x", domain, (place >> 8) & 0xff, (place >> 3) & 0x1f, place & 7);
+            agents.emplace_back(node, b);
+            continue;
+        }
+        char card[256], pci[64] = "";
         double busy = 0, used = 0, total = 0;
-        if (std::sscanf(line.c_str(), "%255s %lf %lf %lf", card, &busy, &used, &total) != 4 || total <= 0) continue;
+        if (std::sscanf(line.c_str(), "%255s %lf %lf %lf %63s", card, &busy, &used, &total, pci) < 4 || total <= 0) continue;
         GpuStat s;
         s.gpu = static_cast<int>(out.size());
         s.busy = busy;
         s.vram_used = used / (1024.0 * 1024.0), s.vram_total = total / (1024.0 * 1024.0);
         out.push_back(s);
+        address.emplace_back(pci);
     }
+    // ROCm's numbers, which the runs' choice of GPUs is in: its nodes' order,
+    // not the cards' (a processor's own GPU may be card0 and ROCm's GPU 1).
+    // A card ROCm does not see comes after them, and cannot be chosen.
+    if (agents.empty() || std::ranges::all_of(address, [](const std::string& a) { return a.empty(); })) return out;
+    std::ranges::stable_sort(agents, {}, &std::pair<int, std::string>::first);
+    int next = static_cast<int>(agents.size());
+    for (size_t i = 0; i < out.size(); ++i) {
+        const auto it = std::ranges::find(agents, address[i], &std::pair<int, std::string>::second);
+        out[i].numbered = it != agents.end();
+        out[i].gpu = out[i].numbered ? static_cast<int>(it - agents.begin()) : next++;
+    }
+    std::ranges::stable_sort(out, {}, &GpuStat::gpu);
     return out;
 }
 
@@ -221,7 +249,8 @@ struct GpuMaker {
 std::string amd_look(bool brief) {
     const std::string files = "echo blit-sysfs; " + gpu_sysfs_script();
     if (brief) return files;
-    return "if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --json 2>/dev/null; echo; echo '@@blit-process'; amd-smi process --json 2>/dev/null; "
+    // (A blit started from the desktop has no ROCm on its PATH.)
+    return "PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --json 2>/dev/null; echo; echo '@@blit-process'; amd-smi process --json 2>/dev/null; "
            "else " + files + "fi\n";
 }
 
@@ -272,8 +301,11 @@ constexpr GpuMaker kMakers[] = {
 std::string gpu_look_script(bool brief, const char* drm) {
     std::string out;
     for (const GpuMaker& m : kMakers) out += "echo; echo '" + std::string(kMakerMark) + m.id + "'\n" + m.look(brief);
-    if (drm && *drm)
-        for (size_t at; (at = out.find("/sys/class/drm")) != std::string::npos;) out.replace(at, 14, drm);
+    if (drm && *drm) {
+        const std::string at = drm;
+        for (const auto& [what, with] : {std::pair<std::string_view, std::string>{"/sys/class/drm", at}, {"/sys/class/kfd/kfd/topology/nodes", at + "/kfd"}, {":${ROCM_PATH:-/opt/rocm}/bin", ""}})
+            for (size_t i; (i = out.find(what)) != std::string::npos;) out.replace(i, what.size(), with);
+    }
     return out + "true\n";
 }
 

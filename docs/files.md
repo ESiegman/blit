@@ -1907,8 +1907,11 @@ looked at every other second. AMD's come from `amd-smi metric --json` and
 `K` ends one of those as it does any process, for the forgotten kernel
 holding the GPU. **Enter** on a GPU's line makes it the one the project's
 runs see ([the project's ROCm and GPUs](gpu.md#the-projects-rocm-and-gpus)).
-Where amd-smi is not there, AMD's driver's own files say
-the busy and VRAM. A machine with no such GPU (a Mac) has no such section.
+amd-smi is looked for on the PATH, then in ROCm's folder (`$ROCM_PATH`,
+else `/opt/rocm`); where it is not there, AMD's driver's own files say
+the busy and VRAM. A GPU has ROCm's number either way (`GPU 0` is what
+`ROCR_VISIBLE_DEVICES=0` leaves); one ROCm does not see has none to choose
+it by. A machine with no such GPU (a Mac) has no such section.
 (Tested with nvidia-smi's documented output, not on an NVIDIA GPU.)
 
 "Show the GPU machine's report" looks at the project's machine once, for

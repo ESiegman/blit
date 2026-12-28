@@ -460,7 +460,9 @@ how many.
   `-g -fsanitize=address -shared-libsan` and a target with `xnack+`
   (`--offload-arch=gfx90a:xnack+`). blit runs it with `HSA_XNACK=1` and
   ROCm's own libraries built so where they are installed (`lib/asan`). A
-  program built without it is said to be, with these flags.
+  program built without it is said to be, with these flags. AMD's Instinct
+  GPUs have such a target; Radeon RX 6000 and later have none, so nothing
+  checks a kernel's memory there.
 
 The same reports are problems wherever a task or a run configuration prints
 them, as one that runs `compute-sanitizer` by itself.
@@ -478,7 +480,10 @@ nvidia shared float[x * 32 + y] block=32,32 read
 ```
 
 - the GPU: `nvidia`, `cdna3` (MI100 to MI300), `cdna4` (MI350), `rdna`,
-  `intel`, or an architecture (`gfx942`);
+  `intel`, or an architecture (`gfx942`). It starts as the last one used, else the project's,
+  else the machine's own, as ROCm names it (a card before a processor's
+  graphics). With none of them it is `nvidia`, but for a `.hip` file, where
+  which AMD GPU is asked first;
 - `shared` (LDS, SLM, threadgroup memory) or `global`;
 - the type (or its bytes) and the index, where `x`, `y` and `z` are the
   thread's place in its block, and `dx`, `dy`, `dz` the block's size;
@@ -741,9 +746,13 @@ For a trace looked at somewhere else, save the links once:
 amd-smi topology --json > gpu-links.txt
 ```
 
+The GPUs of a rocprofv3 or rocprof-sys trace have ROCm's numbers, as in the
+Machine tab: rocprofiler's own ("Agent 1") count the processors too.
+
 Where none says it, the copies are shown without their link, and the page
 says so. The readers were written to the tools' documented output and
-their source, not tried on a machine with several GPUs.
+their source; amd-smi's was also read on a machine with a card and a
+processor's own graphics, not on one with several cards.
 
 ## GPU graphs and command buffers
 
@@ -911,6 +920,11 @@ A Radeon GPU Profiler file (`.rgp`), as AMD's Radeon Developer Panel or
 Mesa (`MESA_VK_TRACE=rgp`) writes one, opens in the Trace tab, from the
 file tree or with "Open a trace…". So does an `.rdc` that RenderDoc took a
 profile with. It is read without a GPU and without AMD's tools.
+
+Taking one with Mesa can hang the GPU: an RX 7900 XT with Mesa 26.3 and
+Linux 7.3 stopped at the start of its trace, and the driver's reset ended
+the desktop that was drawn on it. Save your work first, or take it on a GPU
+that draws no screen.
 
 - **The frame**: its command buffers, its render passes and the program's
   own groups, the pipelines as they were bound, each draw and dispatch from

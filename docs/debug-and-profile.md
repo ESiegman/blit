@@ -1738,13 +1738,14 @@ its `cuda_gpu_trace` report. Where both are there, the GPU the project's
 runs see says which. With rocprofv3, beside its time, each point has the kernel that took the most GPU time,
 its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
 work-group size, and the occupancy they allow (waves a SIMD, and what
-limits them) on the project's architecture (`blit.opt.gpu.arch`, or the
-first the build names). The CSV has them all as columns (`kernel`,
+limits them) on the GPU it ran on, as rocprofv3 names it (where it does
+not, the project's architecture: `blit.opt.gpu.arch`, or the first the
+build names). The CSV has them all as columns (`kernel`,
 `dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,
 `workgroup`, `occupancy`). With nsys, a point has the kernel, its dispatches
 and GPU milliseconds, its registers a thread, its shared memory (static and
-dynamic) and its block's size (`registers`, `shared`, `block`). (Tested with
-stand-ins for both, written to their documented CSV columns.)
+dynamic) and its block's size (`registers`, `shared`, `block`). (nsys's was tested with
+a stand-in, written to its documented CSV columns.)
 
 #### Comparing two arrays
 

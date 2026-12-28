@@ -117,6 +117,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
         GpuTimeline::Of gpus;                    // whose its GPUs are: its own, where there are several processes
         std::map<u64, u32> threads, rccl_track;  // tid -> track
         std::set<u64> hosts;                     // the agents that are no GPU
+        GpuNumbers number;                       // and those that are, by ROCm's numbers
         u32 first_pool = 0, pools = 0;           // its GpuUse::pools
     };
     std::map<std::string, Proc> procs;
@@ -164,15 +165,20 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     for (const File& f : tables) {
         if (f.kind != "agent_info" || !procs.contains(f.proc)) continue;
         Proc& p = procs[f.proc];
+        GpuNumbers& number = p.number;
         const Column type = f.t["Agent_Type"], logical = f.t["Logical_Node_Id"], node = logical ? logical : f.t["Node_Id"], product = f.t["Product_Name"], name = f.t["Name"];
+        for (const auto& r : f.t.rows)
+            if (type(r) == "GPU") number.add(num(node(r)));
         for (const auto& r : f.t.rows) {
             if (type(r) == "CPU") p.hosts.insert(num(node(r)));
-            else if (type(r) == "GPU" && !product(r).empty()) gpus.name_gpu(p.gpus, num(node(r)), product(r) + " (" + name(r) + ")");
-            else if (type(r) == "GPU" && !name(r).empty()) gpus.name_gpu(p.gpus, num(node(r)), name(r));
+            else if (type(r) == "GPU" && !product(r).empty()) gpus.name_gpu(p.gpus, number(num(node(r))), product(r) + " (" + name(r) + ")");
+            else if (type(r) == "GPU" && !name(r).empty()) gpus.name_gpu(p.gpus, number(num(node(r))), name(r));
         }
     }
     auto on_host = [](const Proc& p, const std::string& agent) { return agent.starts_with("CPU") || (!agent.starts_with("GPU") && p.hosts.contains(agent_of(agent))); };
-    auto place_of = [&](const Proc& p, const std::string& agent) { return on_host(p, agent) ? std::string("Host") : "GPU " + std::to_string(agent_of(agent)); };
+    // (rocprofv3 --agent-index type-relative says "GPU 0" itself.)
+    auto gpu_of = [](const Proc& p, const std::string& agent) { return agent.starts_with("GPU") ? agent_of(agent) : p.number(agent_of(agent)); };
+    auto place_of = [&](const Proc& p, const std::string& agent) { return on_host(p, agent) ? std::string("Host") : "GPU " + std::to_string(gpu_of(p, agent)); };
 
     // API calls first.
     for (const File& f : tables) {
@@ -211,7 +217,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             for (const auto& r : f.t.rows) {
                 u64 t0 = 0, t1 = 0;
                 if (!times(r, &t0, &t1)) continue;
-                GpuTimeline::Kernel k{.gpu = agent_of(agent_id(r)), .queue = "Queue " + std::to_string(num(queue_id(r))), .name = kernel(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .id = dispatch(r), .registers = {}, .grid = {}, .workgroup = {}, .lds = {}, .scratch = {}};
+                GpuTimeline::Kernel k{.gpu = gpu_of(p, agent_id(r)), .queue = "Queue " + std::to_string(num(queue_id(r))), .name = kernel(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .id = dispatch(r), .registers = {}, .grid = {}, .workgroup = {}, .lds = {}, .scratch = {}};
                 if (vgprs) k.registers = "VGPRs " + vgprs(r) + (num(agprs(r)) ? " (+" + agprs(r) + " AGPRs)" : "") + ", SGPRs " + sgprs(r);
                 if (grid[0]) k.grid = three(grid, r);
                 if (group[0]) k.workgroup = three(group, r);
@@ -226,7 +232,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
                 u64 t0 = 0, t1 = 0;
                 if (!times(r, &t0, &t1)) continue;
                 // (No size: rocprofv3's CSV has none.)
-                gpus.copy(p.gpus, {.name = direction(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .bytes = {}, .from = source(r), .to = destination(r), .from_agent = agent_of(source(r)), .to_agent = agent_of(destination(r)), .between = direction(r) == "MEMORY_COPY_DEVICE_TO_DEVICE"});
+                gpus.copy(p.gpus, {.name = direction(r), .t0 = t0, .t1 = t1, .corr = pkey(p, num(correlation(r))), .bytes = {}, .from = source(r), .to = destination(r), .from_agent = gpu_of(p, source(r)), .to_agent = gpu_of(p, destination(r)), .between = direction(r) == "MEMORY_COPY_DEVICE_TO_DEVICE"});
             }
         }
     }

@@ -69,6 +69,15 @@ def test_sysfs_read(t):
             "gpu 0 @0: busy 43 mem -1 vram 4096/20464 MB power -1 W edge -1 hotspot -1 mem -1 C clock -1\n"
             "gpu 1 @0: busy 0 mem -1 vram 25/512 MB power -1 W edge -1 hotspot -1 mem -1 C clock -1\n"
             "word: GPU 45% 4/20 GB\n")
+    # A Ryzen 9950X3D beside an RX 7900 XT: card0 is the processor's own GPU, which is ROCm's GPU 1.
+    cards = "/sys/class/drm/card0 3 26214400 536870912 0000:0e:00.0\n/sys/class/drm/card1 43 4294967296 21458059264 0000:03:00.0\n"
+    t.write("two.txt", cards + "kfd 0 0 0 0\nkfd 10 100306 3584 0\nkfd 2 110000 768 0\n")
+    short = lambda text: [l.split(" mem ")[0] + l.split("vram", 1)[1].split(" MB")[0] for l in text.splitlines() if l.startswith("gpu ")]
+    t.check("numbered in ROCm's order, not the cards'", short(run_tool(b, "sysfs", t.path("two.txt"))), ["gpu 0 @0: busy 43 4096/20464", "gpu 1 @0: busy 3 25/512"])
+    t.write("one.txt", cards + "kfd 0 0 0 0\nkfd 1 110000 768 0\n")
+    t.check("a card ROCm does not see: after its own", short(run_tool(b, "sysfs", t.path("one.txt"))), ["gpu 0 @0: busy 43 4096/20464", "gpu 1 @0: busy 3 25/512"])
+    t.write("nokfd.txt", cards + "kfd 0 0 0 0\n")
+    t.check("no ROCm driver: the cards' own order", short(run_tool(b, "sysfs", t.path("nokfd.txt"))), ["gpu 0 @0: busy 3 25/512", "gpu 1 @0: busy 43 4096/20464"])
 
 
 def test_the_status_word(t):
@@ -119,6 +128,8 @@ def test_rocgdb_read(t):
             run_tool(b, "dump", rocgdb(t, "debug-agent-dump.txt")),
             "wave_7 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n"
             "wave_6 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n")
+    t.check("and one of a kernel still running, asked for with SIGQUIT", run_tool(b, "dump", rocgdb(t, "debug-agent-running.txt")).splitlines()[:1],
+            ["wave_4 pc 0x7fd00ad69c58 kernel hold(unsigned int*, unsigned long) reason  at /work/hold.hip:12 exec ffffffff lines 90"])
 
     # And an MI300X's (tests/gpu/rocgdb/mi300x: gfx942, wave64, rocgdb 16.3).
     m = lambda name: os.path.join(t.here, "gpu", "rocgdb", "mi300x", name)
@@ -172,10 +183,10 @@ def test_a_dump_opened(t):
 # A kernel that hangs, as rocr-debug-agent would have it: the agent's
 # library mapped, and on SIGQUIT the waves written to its --output.
 HANG = """#!/usr/bin/env python3
-import mmap, os, shutil, signal, time
+import mmap, os, shutil, signal, sys, time
 m = mmap.mmap(os.open(os.environ["HSA_TOOLS_LIB"], os.O_RDONLY), 0, prot=mmap.PROT_READ)
 out = os.environ["ROCM_DEBUG_AGENT_OPTIONS"].split("=", 1)[1]
-signal.signal(signal.SIGQUIT, lambda *a: shutil.copy("dump.txt", out))
+signal.signal(signal.SIGQUIT, lambda *a: shutil.copy("none.txt" if "idle" in sys.argv else "dump.txt", out))
 print("hanging", flush=True)
 while True:  # (deliberate: a program that hangs, until the debug agent's SIGQUIT)
     time.sleep(0.1)
@@ -198,8 +209,10 @@ def test_a_run_with_the_debug_agent(t):
     t.write("proj/fault", '#!/bin/sh\necho "lib: $HSA_TOOLS_LIB" > seen.txt\necho "opts: $ROCM_DEBUG_AGENT_OPTIONS" >> seen.txt\n'
             '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
     t.write("proj/hang", HANG, mode=0o755)
+    # (What the agent writes on a machine with an RX 7900 XT and the processor's graphics, no kernel running.)
+    t.write("proj/none.txt", "rocm-dbgapi: warning: os_agent_id 44197 (`Device 1002:13c0.c9'): architecture gfx1036 not supported.\n\n")
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm", "ROCM_PATH": "%s/rocm" } },\n' % p +
-            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" }, { "name": "own", "program": "own", "env": { "ROCM_DEBUG_AGENT_OPTIONS": "--all --output=%s/mine.txt" } } ] }\n' % p)
+            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" }, { "name": "idle", "program": "hang", "args": ["idle"] }, { "name": "own", "program": "own", "env": { "ROCM_DEBUG_AGENT_OPTIONS": "--all --output=%s/mine.txt" } } ] }\n' % p)
     t.write("proj/own", "#!/bin/sh\necho here\nexec sleep 60\n", mode=0o755)
     env = {"HSA_TOOLS_LIB": None}  # (ROCM_PATH the environment's: a login shell's profile may set its own, as Arch's ROCm does)
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
@@ -225,6 +238,8 @@ def test_a_run_with_the_debug_agent(t):
         return t.skip("Dump the GPU's waves: /proc is Linux's")
     got = t.once(choose + ";buildrun:hang;key:cmd+alt+Down;termwait:hanging;key:cmd+alt+Up;command:Dump the GPU's waves;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
     t.check("a hung run's waves: its dump opened, its places problems", got[-1].split(" | ")[-3:], ["GPU dump: hang.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
+    got = t.once(choose + ";buildrun:idle;key:cmd+alt+Down;termwait:hanging;key:cmd+alt+Up;command:Dump the GPU's waves;messagewait:No waves;frame", env=env)
+    t.check("no kernel on the GPU just then: said", any("No waves to dump: no kernel was on the GPU just then" in l for l in got) or got, True)
 
 
 def test_hipify_statistics(t):
@@ -296,6 +311,18 @@ def test_the_machine_tabs_gpus(t):
         "GPU 0    " + "\u2588" * 19 + "\u258c" + "\u00b7" * 4 + "  81%   \u2587",
         "         65 GB of 192 GB VRAM",
     ])
+    # Two cards, whose order is not ROCm's: each line's GPU is ROCm's, and a card it does not see is no choice.
+    for card, at, total in (("card0", "0000:0e:00.0", 512 << 20), ("card1", "0000:03:00.0", 20 << 30), ("card2", "0000:41:00.0", 8 << 30)):
+        for name, v in (("gpu_busy_percent", "5"), ("mem_info_vram_used", 1 << 20), ("mem_info_vram_total", total), ("uevent", "DRIVER=amdgpu\nPCI_SLOT_NAME=" + at)):
+            t.write("drm2/%s/device/%s" % (card, name), "%s\n" % v)
+    for node, gfx, place in ((0, 0, 0), (1, 110000, 768), (2, 100306, 3584)):
+        t.write("drm2/kfd/%d/properties" % node, "simd_count 1\ngfx_target_version %d\nlocation_id %d\ndomain 0\n" % (gfx, place))
+    env = {"BLIT_GPU_SYSFS": t.path("drm2"), "PATH": path}
+    got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env=env)
+    t.check("the cards in ROCm's order", [" ".join(l.split()[3:5] if "VRAM" in l else l.split()[:2]) for l in got[-1].split(" | ")[1:7]],
+            ["GPU 0", "20 GB", "GPU 1", "512 MB", "GPU 2", "8 GB"])
+    got = t.once("workdir:%s;command:Show the machine;machinewait:2;frame;machinedump:gpuline:0;key:Return;gpukitdump:choices;machinedump:gpuline:2;key:Return;gpukitdump:choices" % os.path.dirname(t.write("pick/Makefile", "all:\n")), env=env)
+    t.check("Enter on a card ROCm does not see: the choice stays", [l.split(" | ")[2] for l in got if l.startswith("rocm ")], ["gpus 0", "gpus 0"])
 
 
 # nvidia-smi's CSV, as its --help-query-gpu names the fields: a PCIe card, and
@@ -700,6 +727,19 @@ def test_a_memory_access_worked_out(t):
     out = t.once(ask % (5, 26) + "key:Return;frame;finddump;key:End;key:Backspace;text:1024;key:Return;frame;docdump:60", t.path("proj/transpose.cu"))
     t.check("a name with no value: asked for again", any("read pitch=?]" in l for l in out) or out, True)
     t.check("then worked out: a row is a warp's, lines whole", any("Global memory \u00b7 float[y * pitch + x] \u00b7 read \u00b7 NVIDIA" in l for l in out) or out, True)
+    # HIP code is for an AMD GPU: the machine's own, as ROCm names it (a card before a processor's graphics).
+    t.write("proj/tiles.hip", "__global__ void f(const float* in, float* out) {\n    __shared__ float tile[256];\n    out[threadIdx.x] = tile[threadIdx.x * 32];\n}\n")
+    env = {"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])}
+    hip = (ask % (3, 28)).replace("access\u2026;", "access\u2026;luawait;") + "finddump;"
+    t.write("bin/rocminfo", "#!/bin/sh\nprintf '*******\\nAgent 1\\n*******\\n  Name:  gfx1036\\n  Device Type:  GPU\\n*******\\nAgent 2\\n*******\\n  Name:  gfx1100\\n  Device Type:  GPU\\n'\n", mode=0o755)
+    out = t.once(hip, t.path("proj/tiles.hip"), env=env)
+    t.check("a HIP file: on this machine's GPU", any("gfx1100 shared float[x * 32]" in l for l in out) or out, True)
+    # And asked for where ROCm names none.
+    for tool in ("rocminfo", "amdgpu-arch"):
+        t.write("bin/" + tool, "#!/bin/sh\nexit 1\n", mode=0o755)
+    out = t.once(hip + "text:RDNA;frame;key:Return;frame;finddump", t.path("proj/tiles.hip"), env=env)
+    t.check("no GPU here: which one is asked", [w for w in ("AMD CDNA 1 to 3", "AMD CDNA 4", "AMD RDNA", "NVIDIA") if any(w in l for l in out)], ["AMD CDNA 1 to 3", "AMD CDNA 4", "AMD RDNA"])
+    t.check("and that one's access", any("rdna shared float[x * 32]" in l for l in out) or out, True)
 
 
 def test_two_arrays_compared(t):
