@@ -141,9 +141,15 @@ def test_qemu(t):
         got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
         # (blit quit with the session under way: QEMU ended with it, though
-        # it does not end with its pipe on a Mac, and gdb waits for it there.)
+        # it does not end with its pipe on a Mac, and gdb waits for it there.
+        # So gdb is told to end it, not to let go of it: read in gdb's own log,
+        # as elsewhere a QEMU let go of ends all the same.)
+        t.write("bin/logged-gdb", '#!/bin/sh\nexec "%s" -iex "set debug dap-log-file %s" "$@"\n' % (tools(t)["gdb"], t.path("dap.log")), 0o755)
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "%s" } }' % t.path("bin/logged-gdb"))
         got = run(t, "key:F5;debugwait:stopped;debugdump")
         t.check("QEMU: blit quit while it is debugged", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+        with open(t.path("dap.log")) as f:
+            t.check("and gdb was told to end it", re.findall(r'"disconnect", "arguments": (\{.*?\})', f.read()), ['{"terminateDebuggee": true}'])
     finally:
         end_qemus(t)
 
