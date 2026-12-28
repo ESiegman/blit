@@ -406,6 +406,8 @@ std::string hip_db_without_rocm(std::string_view db, const std::string& stub) {
 }
 
 bool gpu_failure_seen(std::string_view output) {
+    // (AddressSanitizer in a kernel names its "amdgpu device": it stopped the program itself, and the driver knows nothing of it.)
+    if (output.find("ERROR: AddressSanitizer: ") != std::string_view::npos) return gpu_fault_seen(output);
     for (const std::string_view sign : {"Memory access fault by GPU", "HSA_STATUS_ERROR", "hipError", "HIP error", "HIP failure", "Queue error", "GPU core dump",
                                         "HW Exception by GPU", "amdgpu", "hsa_queue", "Callback: Queue"})
         if (output.find(sign) != std::string_view::npos) return true;

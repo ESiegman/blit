@@ -15,3 +15,5 @@ fault: fault.hip
 	$(HIPCC) -g -O2 --offload-arch=$(ARCH) -o $@ $<
 full: full.hip
 	$(HIPCC) -g -O2 --offload-arch=$(ARCH) -o $@ $<
+past: past.hip
+	$(HIPCC) -g -O2 -fsanitize=address -shared-libsan --offload-arch=$(ARCH):xnack+ -o $@ $<

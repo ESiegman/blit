@@ -54,7 +54,7 @@ static std::string found(std::string code, const char* gpu = "nvidia") {
 }
 
 int main() {
-    // ---- AMD, as measured: CDNA 2's read and write, CDNA 4's read and write
+    // ---- AMD, as measured: CDNA 2's read and write (an MI300X's, CDNA 3, are the same), CDNA 4's read and write
     struct {
         const char* type;
         const char* index;
@@ -83,6 +83,8 @@ int main() {
         const std::string access = std::string(" shared ") + m.type + "[" + m.index + "] block=64 ";
         check("gfx90a reads" + access, conflicts("gfx90a" + access + "read"), std::to_string(m.want[0]));
         check("gfx90a writes" + access, conflicts("gfx90a" + access + "write"), std::to_string(m.want[1]));
+        check("gfx942 reads" + access, conflicts("gfx942" + access + "read"), std::to_string(m.want[0]));
+        check("gfx942 writes" + access, conflicts("gfx942" + access + "write"), std::to_string(m.want[1]));
         check("gfx950 reads" + access, conflicts("gfx950" + access + "read"), std::to_string(m.want[2]));
         check("gfx950 writes" + access, conflicts("gfx950" + access + "write"), std::to_string(m.want[3]));
     }

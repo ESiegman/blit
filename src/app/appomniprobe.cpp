@@ -38,7 +38,7 @@ OmniprobeFeature::~OmniprobeFeature() = default;
 
 void OmniprobeFeature::check() {
     if (Lsp::find_program("omniprobe").empty())
-        return status_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, for AMD Instinct GPUs), which is not on the PATH", 1);
+        return status_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, for AMD GPUs), which is not on the PATH", 1);
     tool_->start();
 }
 
@@ -61,14 +61,15 @@ void OmniprobeFeature::open(const std::string& path) {
     }
     panels_.own_problems("Omniprobe: memory accesses", "omniprobe", std::move(found));
     if (!tool_->show(path, [&r](const std::string& root) { return omniprobe_report(r, root); })) return;
-    if (r.dispatches.empty()) return status_.notify("Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g", 1);
+    if (r.dispatches.empty()) return status_.notify("Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g, and with ROCm 7 (it does not see the queues of ROCm 10's HIP)", 1);
     size_t lds = 0;
     for (const OpFinding& f : r.findings) lds += f.a.space == "lds";
     const size_t global = r.findings.size() - lds;
     status_.notify("Omniprobe: " + std::to_string(r.dispatches.size()) + (r.dispatches.size() == 1 ? " dispatch" : " dispatches") + " checked; " +
-           (r.findings.empty() ? std::string("every access coalesced, no bank conflicts")
+           (r.findings.empty() ? std::string(r.unplaced || r.mixed ? "every access it could place coalesced, no bank conflicts" : "every access coalesced, no bank conflicts")
                                : std::to_string(global) + (global == 1 ? " access" : " accesses") + " not coalesced, " + std::to_string(lds) + (lds == 1 ? " LDS access" : " LDS accesses") +
-                                     " with bank conflicts"));
+                                     " with bank conflicts") +
+           (r.unplaced ? ". Some of the program's accesses have no line and are left out: build it with -g" : ""));
 }
 
 }  // namespace blit

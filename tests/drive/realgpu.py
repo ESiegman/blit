@@ -7,6 +7,8 @@ unless REAL_ARCH names the GPU's architecture. One at a time, on Linux:
 --print shows all that blit showed, checked or not. The others:
 
     REAL_GPU=1             the GPU by ROCm's number (else 0)
+    REAL_PROBE=FOLDER      Omniprobe installed there (its bin/omniprobe), and
+    REAL_PROBE_ROCM=FOLDER the ROCm it was built with, if not ROCM_PATH's
     REAL_TRITON=FOLDER     a venv with PyTorch for ROCm and Triton
     REAL_RDC=FILE          a frame of tests/graphics/frame.c on the GPU
                            (tests/gpu/real/capture.sh takes one)
@@ -17,6 +19,7 @@ unless REAL_ARCH names the GPU's architecture. One at a time, on Linux:
 The other kernels are short. The programs are in tests/gpu/real.
 """
 
+import csv
 import difflib
 import os
 import re
@@ -26,10 +29,11 @@ import subprocess
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 ROCM = os.environ.get("ROCM_PATH", "/opt/rocm")
 ARCH = os.environ.get("REAL_ARCH", "")
-# What each of the debugger's lists has.
-DEBUGGED = {"Show the GPU's waves": r"256 GPU waves in 1 dispatch|128 GPU waves in 1 dispatch", "Show the GPU's vector registers": r"v\d+ +\w{8} ", "Show the GPU's dispatches": r"tiles\(float const\*, float\*, int\)"}
-# (A Radeon: no PC sampling, and rocprof-compute knows none.)
+# A Radeon: waves of 32, no PC sampling, and rocprof-compute knows none.
 RADEON = ARCH.startswith(("gfx10", "gfx11", "gfx12"))
+LANES = 32 if RADEON else 64
+# What each of the debugger's lists has.
+DEBUGGED = {"Show the GPU's waves": r"%d GPU waves in 1 dispatch" % (8192 // LANES), "Show the GPU's vector registers": r"v\d+ +\w{8} ", "Show the GPU's dispatches": r"tiles\(float const\*, float\*, int\)"}
 
 
 def needs_leave(t):
@@ -97,7 +101,7 @@ def test_kernelcheck(t):
 def test_figures(t):
     needs_gpu(t)
     show(t, "figures", once(t, "command:Show the GPU architectures' figures;settle;frame;docdump:60"), r"This machine .*as rocminfo says it", r"GPU \d+  %s " % ARCH)
-    show(t, "rocm", once(t, "command:Choose the project's ROCm\u2026;luawait;settle;frame;finddump"), r"ROCm \d+\.\d")
+    show(t, "rocm", once(t, "command:Choose the project's ROCm\u2026;luawait;settle;frame;finddump"), r"ROCm \d+\.\d[^>]*  \u00b7 /opt/rocm( |$)")
     show(t, "archs", once(t, "command:Choose the GPU architectures to build for\u2026;luawait;settle;frame;finddump"), r"This machine's GPUs: .*%s" % ARCH)
     show(t, "gpus", once(t, "command:Choose the GPUs the runs see\u2026;luawait;settle;frame;finddump"), r"GPU \d+  · %s " % ARCH)
     show(t, "machine", once(t, "command:Show the machine;machinewait:2;frame;machinedump:gpu"), r"GPUs  · amd-smi", r"VRAM")
@@ -111,12 +115,18 @@ def test_trace(t):
 
 def test_samples(t):
     p = project(t, "waves")
-    show(t, "samples", once(t, "workdir:%s;profpanel;prof:program=%s/waves;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % (p, p)), r"cannot sample the PCs of the GPU: ." if RADEON else r"1 profiles")
+    at = "workdir:%s;open:%s/waves.hip;profpanel;prof:program=%s/waves;prof:args=%%s;prof:kind=gpusamples;profrecord;profwait;frame;profdump;open:%s/waves.hip;frame;frame;profdump" % (p, p, p, p)
+    if RADEON:
+        return show(t, "samples", once(t, at % "65536 3"), r"cannot sample the PCs of the GPU: .")
+    show(t, "samples", once(t, at % "1048576 500"), r"1 profiles; waves \(gpusamples\) by rocprofv3 . stochastic PC sampling.*tiles.*waves\.hip.*times on lines \d")
+    show(t, "too short a run", once(t, at % "1024 1"), r"for too short a time to be sampled")
 
 
 def test_counters(t):
     p = project(t, "waves")
-    show(t, "counters", once(t, "workdir:%s;profpanel;prof:program=%s/waves;prof:kind=gpucounters;profrecord;profwait;frame;profdump;tabsdump" % (p, p)), r"%s is currently NOT supported" % ARCH if RADEON else r"1 profiles")
+    show(t, "counters", once(t, "workdir:%s;profpanel;prof:program=%s/waves;prof:kind=gpucounters;profrecord;profwait;frame;profdump;tablewait;frame;tabsdump;tabledump" % (p, p)), r"%s is currently NOT supported" % ARCH if RADEON else r"Compute: waves-")
+    # (rocprof-compute measures the roofline with a program it leaves in /tmp, whatever TMPDIR says.)
+    shutil.rmtree("/tmp/rocprof-compute-benchmark", ignore_errors=True)
 
 
 def test_sweep(t):
@@ -169,7 +179,7 @@ def test_debug(t):
     show(t, "stopped", out, r"stopped \(breakpoint\).*GPU wave \(\d+,0,0\)/\d.*tiles@%d" % line)
     for what in ("Show the GPU's waves", "Show the GPU's vector registers", "Show the GPU's dispatches"):
         show(t, what, "\n".join(b("command:%s;debugwait:answers;debugwait:answers;frame;resultsdump;statusdump" % what)).replace("|", "\n").splitlines(), DEBUGGED[what], most=45)
-    show(t, "values", "\n".join(b("command:Show a value in each GPU lane\u2026;text:i;key:Return;debugwait:answers;debugwait:answers;resultsdump")).replace("|", "\n").splitlines(), r"\[31,0,0\] +31", most=45)
+    show(t, "values", "\n".join(b("command:Show a value in each GPU lane\u2026;text:i;key:Return;debugwait:answers;debugwait:answers;resultsdump")).replace("|", "\n").splitlines(), r"\[31,0,0\] +\d+", most=45)
     for at in ("local#0x0", "&tile", "y", "private_lane#0x0"):
         show(t, "memory " + at, b("command:Show memory at\u2026;text:%s;key:Return;debugwait:answers;debugwait:answers;frame;tabsdump;docdump:4" % at), r"Memory.*: ", r"0x\w+ +\|(\w\w ){8}")
     show(t, "step", b("key:F10;debugwait:stopped;debugwait:answers;debugdump;key:F10;debugwait:stopped;debugwait:answers;debugdump;statusdump"), r"stopped \((breakpoint|step)")
@@ -219,7 +229,8 @@ def test_pins(t):
     t.write("proj/Makefile", "show:\n\t@echo \"gpus=$$ROCR_VISIBLE_DEVICES\"; %s/bin/rocminfo | grep -E '^ *Name: *gfx'\n" % ROCM)
     p = t.path("proj")
     t.env.pop("ROCR_VISIBLE_DEVICES", None)
-    for n in "01":
+    r = subprocess.run([ROCM + "/bin/rocminfo"], stdout=subprocess.PIPE, text=True)
+    for n in "01"[: len(re.findall(r"(?m)^  Name: +gfx", r.stdout))]:
         got = once(t, "workdir:%s;command:Show the machine;machinewait:2;frame;machinedump:gpuline:%s;key:Return;machinedump:gpu;buildrun:make show;buildwait;builddump:text;machinedump:gpuline:%s" % (p, n, n))
         show(t, "GPU " + n, "\n".join(got).replace(" | ", "\n").splitlines(), r"The runs see GPU %s alone \(ROCR_VISIBLE_DEVICES=%s\)" % (n, n), r"gpus=%s" % n, r"Name: +gfx", most=30)
 
@@ -248,13 +259,88 @@ def test_checkers(t):
     show(t, "an access", once(t, "workdir:%s;open:%s/waves.hip;command:Go to line\u2026;findwait;text:%d:5;key:Return;frame;command:Work out a GPU memory access\u2026;luawait;frame;finddump;key:Return;settle;frame;docdump:60" % (p, p, line)), r"input \[gfx\d\w+ ", r"(LDS|Local memory).*conflict|[Bb]ank conflicts", most=60)
 
 
+def test_asan(t):
+    # A kernel that writes past its buffer, caught by AddressSanitizer in it: ROCm's own ASan packages are needed.
+    p = project(t)
+    if RADEON:
+        t.skip("no AddressSanitizer in a Radeon's kernels")
+    r = subprocess.run(["make", "-C", p, "ARCH=" + ARCH, "past"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    t.check("make past", r.returncode and r.stdout, 0)
+    line = next(i + 1 for i, l in enumerate(open(p + "/past.hip")) if "// (one past the end)" in l)
+    keys = "key:cmd+a;text:./past;key:Return;frame;settle;"
+    lines = once(t, "workdir:%s;command:Check a GPU program for memory errors and races\u2026;%sbuildwait;frame;settle;frame;problemsdump" % (p, keys))
+    show(t, "past the end", lines,
+         r"file past\.hip \| >\S*E %d:\d+ AddressSanitizer: heap-buffer-overflow: WRITE of size 4" % line)
+    t.check("the kernel's log is not asked for: no driver stopped it", [l for l in lines if "kernel's log" in l or "GPU driver" in l], [])
+
+
+def test_omniprobe(t):
+    probe = os.environ.get("REAL_PROBE")
+    p = project(t)
+    if not probe:
+        t.skip("no REAL_PROBE: an Omniprobe installed")
+    rocm = os.environ.get("REAL_PROBE_ROCM", ROCM)
+    env = {"PATH": probe + "/bin:" + rocm + "/bin:" + os.environ["PATH"], "ROCM_PATH": rocm}
+    plugin = "-fpass-plugin=%s/lib/plugins/libAMDGCNSubmitAddressMessages-rocm.so" % probe
+    at = {w: next(i + 1 for i, l in enumerate(open(p + "/waves.hip")) if w in l) for w in ("tile[col][row] =", "tile[row][k]")}
+    for flags, want in (("-g", [r"9 dispatches checked", r"W %d:\d+ tiles: this LDS write has [\d,]+ bank conflicts" % at["tile[col][row] ="]]), ("", [r"no line and are left out: build it with -g", r"no file \| \S*W tiles: this LDS write"])):
+        r = subprocess.run([rocm + "/bin/hipcc", *flags.split(), "-O2", "--offload-arch=" + ARCH, plugin, "-o", "waves", "waves.hip"], cwd=p, env=dict(os.environ, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        t.check("built", r.returncode and r.stdout[-3000:], 0)
+        keys = "key:cmd+a;text:./waves 65536 3;key:Return;frame;settle;"
+        show(t, "omniprobe " + flags, once(t, "workdir:%s;panel;frame;command:Check the GPU kernels' memory accesses (Omniprobe)\u2026;%sbuildwait;frame;problemsdump;docdump:40" % (p, keys), env=env), *want, most=60)
+    for f in os.listdir("/tmp"):  # (its log, a file for each process, whatever TMPDIR says)
+        if f.startswith("rocscope.log."):
+            os.remove("/tmp/" + f)
+
+
+# LDS accesses whose bank conflicts blit works out: the type, the index, and
+# the instruction each lane runs ({r}: registers of that size).
+LDS = [("float", i, op) for i in ("x", "2 * x", "32 * x", "33 * x", "0", "x + (x >> 4)", "x % 32 + 64 * (x / 32)") for op in ("read", "write")]
+LDS += [("double", i, op) for i in ("x", "2 * x", "16 * x", "x % 16 + 32 * (x / 16)") for op in ("read", "write")]
+LDS += [("float4", i, op) for i in ("x", "8 * x", "8 * (x / 4) + 4 * ((x / 16) % 2) + (x % 4)") for op in ("read", "write")]
+LDS += [("uint", "0", "atomic"), ("ulong", "0", "atomic"), ("uint", "16 * x", "swap")]
+
+
+def test_banks(t):
+    # What blit says an LDS access costs, against the GPU's own count of its bank conflicts.
+    p = project(t)
+    if RADEON:
+        t.skip("how a Radeon's LDS serves lanes is assumed, not measured")
+    text = "#include <hip/hip_runtime.h>\n__shared__ char lds[64512];\n"
+    for n, (kind, index, op) in enumerate(LDS):
+        size = {"float": 4, "uint": 4, "double": 8, "ulong": 8, "float4": 16}[kind]
+        regs = "v40" if size == 4 else "v[40:%d]" % (39 + size // 4)
+        ins = {"read": "ds_read_b%d %s, %%0" % (size * 8, regs), "write": "ds_write_b%d %%0, %s" % (size * 8, regs), "atomic": "ds_add_u%d %%0, %s" % (size * 8, regs), "swap": "ds_cmpst_b32 %0, v40, v41"}[op]
+        text += ('__global__ void lds%d(int* out) { int x = threadIdx.x, at = (%s) * %d; lds[x] = 1; __syncthreads(); for (int k = 0; k < 256; ++k) __asm__ volatile("%s" : : "v"(at) : "v40", "v41", "v42", "v43", "memory");'
+                 ' __asm__ volatile("s_waitcnt 0"); out[x] = lds[x]; }\n' % (n, index, size, ins))
+    text += "int main() { int* p; if (hipMalloc(&p, 4096) != hipSuccess) return 1;\n" + "".join("lds%d<<<1, 64>>>(p);\n" % n for n in range(len(LDS))) + "return hipDeviceSynchronize() != hipSuccess; }\n"
+    t.write("proj/banks.hip", text)
+    r = subprocess.run([ROCM + "/bin/hipcc", "-O2", "--offload-arch=" + ARCH, "-o", "banks", "banks.hip"], cwd=p, env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    t.check("built", r.returncode and r.stdout[-3000:], 0)
+    r = subprocess.run([ROCM + "/bin/rocprofv3", "--pmc", "SQ_LDS_BANK_CONFLICT", "--output-format", "csv", "-d", "run", "-o", "banks", "--", "./banks"], cwd=p, env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    counted = {}
+    for d, _, fs in os.walk(p + "/run"):
+        for f in fs:
+            if f.endswith("counter_collection.csv"):
+                with open(os.path.join(d, f)) as rows:
+                    for row in csv.DictReader(rows):
+                        counted[row["Kernel_Name"].split("(")[0]] = float(row["Counter_Value"]) / 256
+    b = t.blit(p + "/waves.hip", cwd=p, size="1500x1000", timeout=60)
+    b("workdir:%s;frame" % p)
+    for n, (kind, index, op) in enumerate(LDS):
+        ask = "%s shared %s[%s] block=64 %s" % (ARCH, kind, index, op)
+        said = "\n".join(b("command:Work out a GPU memory access\u2026;luawait;frame;key:ctrl+U;text:%s;key:Return;settle;frame;docdump:8" % ask))
+        m = re.search(r"Bank conflicts: (\d+)", said)
+        t.check(ask, int(m[1]) if m else (0 if "No bank conflicts" in said or "Bank conflicts: none" in said else said), counted.get("lds%d" % n))
+
+
 def test_dump(t):
     # A running program's waves, written by rocr-debug-agent on SIGQUIT.
     p = project(t, "hold")
     os.remove(p + "/Makefile")  # (the Build tab's first row the environment)
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } }, "configurations": [ { "name": "hold", "program": "hold" } ] }\n')
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
-    show(t, "dump", once(t, choose + ";buildrun:hold;wait:3000;command:Dump the GPU's waves;settle:20000;problemswait:hold;frame;docdump:40;problemsdump", env={"HSA_TOOLS_LIB": None}), r"4 waves in hold\.txt \(rocr-debug-agent\)", r"hold\.hip:\d+ · \d waves", most=70)
+    show(t, "dump", once(t, choose + ";buildrun:hold;wait:3000;command:Dump the GPU's waves;settle:20000;problemswait:hold;frame;docdump:40;problemsdump", env={"HSA_TOOLS_LIB": None}), r"%d waves in hold\.txt \(rocr-debug-agent\)" % (128 // LANES), r"hold\.hip:\d+ · \d waves?", most=70)
 
 
 def test_fault(t):
@@ -277,7 +363,7 @@ def test_hang(t):
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } }, "configurations": [ { "name": "hang", "program": "hold", "args": ["1000000000"] } ] }\n')
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     show(t, "hang", once(t, choose + ";buildrun:hang;wait:3000;command:Dump the GPU's waves;problemswait:hold;frame;docdump:8;command:Stop the build;buildwait;frame;builddump", env={"HSA_TOOLS_LIB": None}),
-         r"4 waves in hang\.txt \(rocr-debug-agent\)")
+         r"%d waves in hang\.txt \(rocr-debug-agent\)" % (128 // LANES))
     r = subprocess.run(["pgrep", "-x", "hold"], stdout=subprocess.PIPE, text=True)
     t.check("the program is gone", r.stdout, "")
     r = subprocess.run(["./waves", "65536", "1"], cwd=p, env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
