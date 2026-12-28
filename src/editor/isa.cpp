@@ -413,6 +413,12 @@ bool gpu_failure_seen(std::string_view output) {
     return false;
 }
 
+bool gpu_fault_seen(std::string_view output) {
+    for (const std::string_view sign : {"Memory access fault by GPU", "HSA_STATUS_ERROR_MEMORY", "HSA_STATUS_ERROR_EXCEPTION", "HSA_STATUS_ERROR_ILLEGAL", "HW Exception by GPU"})
+        if (output.find(sign) != std::string_view::npos) return true;
+    return false;
+}
+
 std::string kernel_log_script(i64 since) {
     const std::string s = std::to_string(since);
     return "echo \"--- clock $(date +%s) $(cut -d' ' -f1 /proc/uptime 2>/dev/null)\"\n"

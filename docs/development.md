@@ -850,6 +850,15 @@ for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
 
+The GPU suites run against stand-ins for ROCm's tools. `realgpu` runs blit
+with the real ones on a real AMD GPU, and is skipped unless `REAL_ARCH`
+names its architecture (`tests/drive/realgpu.py` has the other settings;
+about a minute on an RX 7900 XT):
+
+```bash
+REAL_ARCH=gfx942 python3 tests/drive/run.py realgpu build-debug/blit
+```
+
 ### Soak tests
 
 A soak test uses one blit for a long time and fails if anything it holds

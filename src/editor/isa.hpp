@@ -83,6 +83,8 @@ std::string hip_db_without_rocm(std::string_view db, const std::string& stub);
 // and that script's output read: the GPU driver's lines (amdgpu, its kfd,
 // drm) since then, each "+S.S s text" from the run's start.
 bool gpu_failure_seen(std::string_view output);
+// Whether ROCm said a kernel faulted: surer, for a program that ended well after it.
+bool gpu_fault_seen(std::string_view output);
 std::string kernel_log_script(i64 since);
 struct KernelLog {
     std::vector<std::string> lines;

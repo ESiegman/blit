@@ -585,6 +585,7 @@ public:
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);
     void debug_stack();
+    void debug_gpu_call_failed(u32 first);
     bool debug_stop_call();
     void debug_more_frames();  // more of the call stack, past the 64 frames read at a stop
     void debug_threads();

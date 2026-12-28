@@ -72,6 +72,7 @@ struct GpuKitUi {
     std::string occ_line;  // (the calculator's last line)
     u64 access_doc = 0;    // a memory access worked out: its tab, the last line typed and its GPU
     std::string access_line, access_gpu;
+    std::map<std::string, std::string> machine_archs;  // (machine_arch's: by host and the GPUs chosen; "": it has none)
     std::string sweep_line, sweep_pattern;  // (the last sweep's, offered again)
     // A sweep running (or the last one).
     struct SweepRun {
@@ -198,6 +199,22 @@ void AsmFeature::gpu_choice_set(const std::string& root, const std::string& what
     status_.redraw();
 }
 
+// The project machine's own GPU (main_arch: as the runs see it), asked of
+// ROCm once: null while it is being asked, `again` run once it has said.
+const std::string* AsmFeature::machine_arch(std::function<void()> again) {
+    GpuKitUi& u = kit(gpukit_);
+    std::string host, there;
+    split_remote(workspace_.build_root(), &host, &there);
+    const std::string of = host + "\n" + gpu_devices_chosen();
+    if (const auto it = u.machine_archs.find(of); it != u.machine_archs.end()) return &it->second;
+    input_.find_wait("Asking rocminfo\xE2\x80\xA6");
+    tasks_.host_run(host, gpu_sh(kArchsScript), "/", [this, of, again = std::move(again)](int, const std::string& out, const std::string&) {
+        kit(gpukit_).machine_archs[of] = main_arch(read_machine_archs(out));
+        again();
+    });
+    return nullptr;
+}
+
 // "Choose the GPU architectures to build for…": those of the project
 // machine's GPUs (rocminfo's, else amdgpu-arch's), then every one blit
 // knows; or several typed. Given each CMake configure as
@@ -209,19 +226,8 @@ void AsmFeature::gpu_archs_choose() {
     std::string host, there;
     split_remote(root, &host, &there);
     input_.find_wait("Asking rocminfo\xE2\x80\xA6");
-    tasks_.host_run(host, gpu_sh("rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
-        std::vector<std::string> here;
-        const size_t split = out.find("--- amdgpu-arch");
-        for (const RocmAgent& a : read_rocminfo(std::string_view(out).substr(0, split)))
-            if (std::ranges::find(here, a.name) == here.end()) here.push_back(a.name);
-        if (here.empty() && split != std::string::npos)
-            for (size_t at = split + 16; at < out.size();) {
-                size_t nl = out.find('\n', at);
-                if (nl == std::string::npos) nl = out.size();
-                const std::string a = out.substr(at, nl - at);
-                if (a.starts_with("gfx") && std::ranges::find(here, a) == here.end()) here.push_back(a);
-                at = nl + 1;
-            }
+    tasks_.host_run(host, gpu_sh(kArchsScript), "/", [this, root](int, const std::string& out, const std::string&) {
+        const std::vector<std::string> here = read_machine_archs(out);
         const std::string now = cmake_choice(root, "gpu archs");
         auto chosen = [&](const std::string& a) { return a == now ? std::string("  (chosen)") : std::string(); };
         std::vector<std::string> items, values;
@@ -346,9 +352,29 @@ std::string AsmFeature::gpu_devices_chosen() const {
 // last one asked for (bankpattern.hpp).
 void AsmFeature::gpu_access() {
     GpuKitUi& u = kit(gpukit_);
-    std::string gpu = u.access_gpu;
+    const Doc* front = docs_.front_doc();
+    const bool hip = front && front->ed.path.ends_with(".hip"), cuda = front && front->ed.path.ends_with(".cu");
+    auto amd = [](std::string_view name) {
+        const GpuBanks* g = gpu_banks_of(name);
+        return g && std::string_view(g->title).starts_with("AMD ");
+    };
+    // (The last one asked for, unless the file is for another maker's.)
+    std::string gpu = (hip && !amd(u.access_gpu)) || (cuda && amd(u.access_gpu)) ? std::string() : u.access_gpu;
     const std::string arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
-    if (gpu.empty()) gpu = gpu_banks_of(arch) ? arch : "nvidia";
+    if (gpu.empty() && gpu_banks_of(arch)) gpu = arch;
+    if (gpu.empty() && !cuda) {
+        const std::string* here = machine_arch([this] { gpu_access(); });
+        if (!here) return;
+        if (gpu_banks_of(*here)) gpu = *here;
+    }
+    if (gpu.empty() && hip) {
+        // (HIP code is for an AMD GPU, and they serve accesses in different ways: which, nothing says.)
+        std::vector<std::string> named, names;
+        for (const GpuBanks& g : gpu_banks())
+            if (std::string_view(g.title).starts_with("AMD ")) names.emplace_back(g.name), named.push_back(names.back() + "  \xC2\xB7 " + std::string(g.title));
+        return status_.choose("The access on which GPU?", std::move(named), [this, names](int i) { kit(gpukit_).access_gpu = names[static_cast<size_t>(i)], gpu_access(); });
+    }
+    if (gpu.empty()) gpu = "nvidia";
     std::string line;
     if (const Doc* d = docs_.front_doc(); d && !d->ed.path.empty()) line = access_at(docs_.front_text(), d->ed.cursor(), gpu);
     if (line.empty()) line = u.access_line.empty() ? gpu + " shared float[x * 32] block=256 read" : u.access_line;
@@ -381,10 +407,15 @@ void AsmFeature::isa_occupancy() {
     q.arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
     const KernelResources* r = nullptr;
     Doc* d = docs_.front_doc();
+    if (d && d->asmv && d->asmv->vendor) q.arch = d->asmv->arch;
+    if ((q.arch.empty() || q.arch == "native") && !(d && d->asmv && d->asmv->vendor && !d->asmv->vendor->occupancy)) {
+        const std::string* here = machine_arch([this] { isa_occupancy(); });
+        if (!here) return;
+        if (gpu_arch(*here)) q.arch = *here;
+    }
     if (d && d->asmv && d->asmv->vendor) {
         AsmTab& t = *d->asmv;
         if (!t.vendor->occupancy) return status_.notify("The waves a GPU can hold are worked out from limits blit knows for AMD's GPUs only: this is " + t.vendor->name + "'s code", 1);
-        q.arch = t.arch;
         // (The kernel whose heading is the nearest above the cursor.)
         for (u64 row = d->ed.buf.line_of(d->ed.cursor()) + 1; row-- > 0 && !r;) {
             const std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));

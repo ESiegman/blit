@@ -102,6 +102,17 @@ int main() {
     check("the program's own output, apart", said, "rate 12.5\n");
     check("the busiest kernel: dispatches, GPU time, registers, LDS, group", sk.name + " " + std::to_string(sk.dispatches) + " " + std::to_string(sk.gpu_ms) + " " + std::to_string(sk.vgprs) + " " + std::to_string(sk.sgprs) + " " + std::to_string(sk.lds) + " " + std::to_string(sk.group), "void gemm<128>(float*) 2 4 128 32 16384 256");
     check("its occupancy on gfx942: 512 VGPRs a lane over 128", sk.occupancy, "4 waves/SIMD (VGPRs)");
+    // rocprofv3 10.1's own tables of an RX 7900 XT beside a Ryzen's GPU (the agents' cut to a few columns): the GPU it ran on, whatever the project is set to.
+    const std::string real = std::string(kSweepKernelsMark) + " amd\n"
+                             "\"Node_Id\",\"Logical_Node_Id\",\"Agent_Type\",\"Gfx_Target_Version\",\"Name\",\"Vendor_Name\",\"Product_Name\"\n"
+                             "0,0,\"CPU\",0,\"AMD Ryzen 9 9950X3D 16-Core Processor\",\"CPU\",\"AMD Ryzen 9 9950X3D 16-Core Processor\"\n"
+                             "1,1,\"GPU\",110000,\"gfx1100\",\"AMD\",\"AMD Radeon RX 7900 XT\"\n"
+                             "2,2,\"GPU\",100306,\"gfx1036\",\"AMD\",\"AMD Radeon Graphics\"\n"
+                             "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Stream_Id\",\"Thread_Id\",\"Dispatch_Id\",\"Kernel_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\",\"LDS_Block_Size\",\"Scratch_Size\",\"VGPR_Count\",\"Accum_VGPR_Count\",\"SGPR_Count\",\"Workgroup_Size_X\",\"Workgroup_Size_Y\",\"Workgroup_Size_Z\",\"Grid_Size_X\",\"Grid_Size_Y\",\"Grid_Size_Z\"\n"
+                             "\"KERNEL_DISPATCH\",\"Agent 1\",1,0,1045693,2,20,\"tiles(float const*, float*, int)\",2,23419265006429,23419265009909,1024,0,16,0,128,256,1,1,65536,1,1\n";
+    SweepKernel rk;
+    sweep_kernels_read(real, gpu_arch("gfx942"), &rk);
+    check("the GPU it ran on, and its occupancy there", rk.gpu + " " + rk.name + ": " + rk.occupancy, "gfx1100 tiles(float const*, float*, int): 16 waves/SIMD (VGPRs)");
     Sweep sw;
     read_sweep("B=1,2 : ./b {B}", &sw, &why);
     SweepRow row;
@@ -146,6 +157,20 @@ int main() {
     check("what was never freed, and what allocated it", about.use->events.size() == 1 && about.use->events[0].address == 0x7f00 && about.use->events[0].bytes == 2097152 && about.use->pools[0].place == "GPU 2" && GpuPlaces(ix, *about.use).of(about.use->events[0].corr, -1, 0).call == "hipMalloc" ? "yes" : "no", "yes");
 
     check("any of its files opens them: the HSA calls' too", looks_like_rocprof_csv("/r/n/11/11_hsa_api_trace.csv") ? "yes" : "no", "yes");
+
+    // ---- a machine's GPUs: rocminfo's, else amdgpu-arch's; the card before a processor's graphics
+    {
+        auto machine = [](std::string_view text) {
+            const std::vector<std::string> archs = read_machine_archs(text);
+            std::string list = main_arch(archs) + " of";
+            for (const std::string& arch : archs) list += " " + arch;
+            return list;
+        };
+        check("rocminfo's", machine("*******\nAgent 1\n*******\n  Name:  gfx1036\n  Device Type:  GPU\n*******\nAgent 2\n*******\n  Name:  gfx1100\n  Device Type:  GPU\n*******\nAgent 3\n*******\n  Name:  gfx1100\n  Device Type:  GPU\n--- amdgpu-arch\ngfx906\n"), "gfx1100 of gfx1036 gfx1100");
+        check("amdgpu-arch's", machine("--- amdgpu-arch\ngfx942\ngfx942\n"), "gfx942 of gfx942");
+        check("a processor's alone", machine("--- amdgpu-arch\ngfx1036\n"), "gfx1036 of gfx1036");
+        check("none", machine("--- amdgpu-arch\n") + "|" + machine(""), " of| of");
+    }
 
     // ---- what an instruction does: insn_doc_table's families, each found by
     // its own name (none hidden behind another's, none empty)

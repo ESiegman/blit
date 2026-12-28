@@ -680,27 +680,32 @@ void AsmFeature::isa_build_output(u64 term, const std::string& dir) {
 // read (on the loop's next turn).
 // One that failed, with a GPU's failure in what it printed: the kernel's
 // log too (gpu_kernel_log), and rocr-debug-agent's dump, where it ran
-// with it ("capture": "rocm"), opened (gpu_dump_after).
+// with it ("capture": "rocm"), opened (gpu_dump_after). A program that did not
+// look at its errors ends well after a fault too: with core dumps off
+// (ulimit -c 0), ROCm 10 gives the fault as an error of the next call, and
+// does not end the program.
 void AsmFeature::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) {
     const bool failed = status != 0 && !stopped;
-    std::string dump = failed ? gpu_dump_of(cmd) : std::string();
-    tasks_.main_queue().post([this, term, dir, failed, started_at, dump = std::move(dump)] {
+    bool preset = false;
+    std::string dump = stopped ? std::string() : gpu_dump_of(cmd, &preset);
+    if (!failed && !preset) dump.clear();  // (one's own file may be an earlier run's: the preset's is taken away first)
+    tasks_.main_queue().post([this, term, dir, failed, stopped, started_at, dump = std::move(dump)] {
         isa_build_output(term, dir);
         perf_.hipify_output(term);
-        if (failed) gpu_kernel_log(term, dir, started_at);
-        if (!dump.empty()) perf_.gpu_dump_after(dir, dump);
+        if (!stopped) gpu_kernel_log(term, dir, failed, started_at);
+        if (!dump.empty()) perf_.gpu_dump_after(dir, dump, failed);
     });
 }
 
-// A GPU program's run failed: the GPU driver's lines of the kernel's log
+// A GPU program's run failed, or went on after a fault: the GPU driver's lines of the kernel's log
 // since it began (on its machine), as a problem of the run's, its telling
 // line (a fault, a reset, a timeout) its message and every line a note
 // under it. Where the log cannot be read, a warning that says why.
-void AsmFeature::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
+void AsmFeature::gpu_kernel_log(u64 term, const std::string& dir, bool failed, i64 started_at) {
     const Doc* d = docs_.find_doc(term);
     if (!d || !d->term) return;
     TermLines lines;
-    if (!panels_.term_lines(*d, &lines) || !gpu_failure_seen(lines.text)) return;
+    if (!panels_.term_lines(*d, &lines) || !(failed ? gpu_failure_seen(lines.text) : gpu_fault_seen(lines.text))) return;
     std::string host, there;
     split_remote(dir, &host, &there);
     tasks_.host_run(host, {"sh", "-c", kernel_log_script(started_at)}, "/", [this, term, host, started_at](int, const std::string& out, const std::string&) {

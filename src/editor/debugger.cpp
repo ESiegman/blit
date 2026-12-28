@@ -6726,6 +6726,28 @@ bool Debugger::debug_stop_call() {
     return true;
 }
 
+// Stopped where a HIP or CUDA call failed: the call (the last frame of the
+// runtime's before `first`, the first with source) and its error are why.
+void Debugger::debug_gpu_call_failed(u32 first) {
+    State& u = *s_;
+    std::string call = std::string(u.gpu->api) + " call";
+    for (u32 i = 1; i < first && i < u.frames.size(); ++i)
+        if (!u.frames[i].name.empty() && !u.frames[i].name.starts_with("?")) call = u.frames[i].name;
+    u.reason = call + " failed";
+    if (u.gpu->error_value.empty()) return;
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(u.gpu->error_value) + ",\"context\":\"repl\"}", [this, stops = u.stops, call](const Dap::Message& r) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (!r.success || v.state != State::kStopped || v.stops != stops) return;
+        std::string said(r.body()["result"].str());  // ("$1 = hipErrorOutOfMemory\n")
+        said.resize(std::min(said.find('\n'), said.size()));
+        if (const size_t eq = said.find(" = "); eq != std::string::npos) v.reason = call + " failed: " + said.substr(eq + 3);
+        ++gen_;
+        host_.redraw();
+    });
+}
+
 void Debugger::debug_stack() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
@@ -6752,10 +6774,14 @@ void Debugger::debug_stack() {
         // own that it is of, past the runtime's.)
         const bool report = thread == v.stopped_thread && !v.frames.empty() && sanitizer_hook(v.frames.front().name) && v.compiled();
         if (report && !v.reason.starts_with("sanitizer")) v.reason = "sanitizer report";
+        // (A HIP or CUDA call that failed: which, and with what, and the
+        // project's own frame, past the runtime's and its headers' wrappers.)
+        const bool call = thread == v.stopped_thread && v.gpu && !v.frames.empty() && v.frames.front().name.starts_with(v.gpu->error_frame);
+        if (call && v.reason == "breakpoint") debug_gpu_call_failed(first);
         // (Another thread chosen, not the one that stopped: its first frame
         // in the project's own files, past the library's it is waiting in,
         // a vector's operator[], a mutex's wait.)
-        if (const std::string root = host_.folder(); !instructions && (thread != v.stopped_thread || report) && !root.empty())
+        if (const std::string root = host_.folder(); !instructions && (thread != v.stopped_thread || report || call) && !root.empty())
             for (u32 i = first; i < v.frames.size(); ++i)
                 if (v.frames[i].path.starts_with(root + "/")) {
                     first = i;

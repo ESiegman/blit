@@ -95,6 +95,16 @@ const std::string kXgmi = R"([
 ]
 )";
 
+const std::string kDesktop = R"([
+    {"gpu": 0, "bdf": "0000:03:00.0", "links": [
+        {"gpu": 0, "bdf": "0000:03:00.0", "weight": 0, "link_status": "ENABLED", "link_type": "SELF", "num_hops": 0, "bandwidth": "N/A", "coherent": "SELF", "atomics": "SELF", "dma": "SELF", "bi_dir": "SELF"},
+        {"gpu": 1, "bdf": "0000:0e:00.0", "weight": 40, "link_status": "ENABLED", "link_type": "PCIE", "num_hops": 2, "bandwidth": "N/A", "coherent": "NC", "atomics": "64,32", "dma": "T", "bi_dir": "F"}]},
+    {"gpu": 1, "bdf": "0000:0e:00.0", "links": [
+        {"gpu": 0, "bdf": "0000:03:00.0", "weight": 40, "link_status": "ENABLED", "link_type": "PCIE", "num_hops": 2, "bandwidth": "N/A", "coherent": "NC", "atomics": "64,32", "dma": "T", "bi_dir": "F"},
+        {"gpu": 1, "bdf": "0000:0e:00.0", "weight": 0, "link_status": "ENABLED", "link_type": "SELF", "num_hops": 0, "bandwidth": "N/A", "coherent": "SELF", "atomics": "SELF", "dma": "SELF", "bi_dir": "SELF"}]}
+]
+)";
+
 void tools() {
     check("a PCI address", gpu_bus("00000000:0B:00.0") + " " + gpu_bus("0001:01:00.0") + " " + gpu_bus("0000:01:00.0") + "|" + gpu_bus("N/A"), "0:0b:00.0 1:01:00.0 0:01:00.0|");
     GpuTraffic t = machine({0, 1, 2, 3});
@@ -123,6 +133,10 @@ void tools() {
     t = machine({4, 5, 6});
     gpu_links_read("amd-smi says:\n" + kXgmi, "box", &t);
     check("amd-smi's, in order", said(t), "4-5 XGMI 128, 4-6 PCIe");
+    // (amd-smi 26's own on a desktop: an RX 7900 XT, and the processor's graphics.)
+    t = machine({0, 1});
+    gpu_links_read(kDesktop, "box", &t);
+    check("a card and the processor's graphics", said(t), "0-1 PCIe");
     t = machine({4, 5});
     gpu_links_read(kXgmi, "box", &t);
     check("not guessed where there are fewer", said(t), "");
@@ -337,20 +351,20 @@ void amd(const std::string& dir) {
     rocpd(dir + "/run_results.db", "gpubox");
     Read r(dir + "/run_results.db");
     check("rocpd's tracks", tracks(r.ix),
-          "GPU 1 \xC2\xB7 XGMI link 0 read (GB/s): 1000=16 2000=32\n"
-          "1 \xE2\x86\x92 2 \xC2\xB7 XGMI: [1000-2000 Copy of 45.8 MB to GPU 2 | GPU 1 \xE2\x86\x92 GPU 2 \xC2\xB7 45.8 MB \xC2\xB7 48 GB/s \xC2\xB7 XGMI, 75% of its 64 GB/s one way]\n"
-          "1 \xE2\x86\x92 2 (GB/s): 1000=48 2000=0\n"
-          "1 \xE2\x86\x92 3: [3000-4000 Copy of 7.63 MB to GPU 3 | GPU 1 \xE2\x86\x92 GPU 3 \xC2\xB7 7.63 MB \xC2\xB7 8 GB/s]\n"
-          "1 \xE2\x86\x92 3 (GB/s): 3000=8 4000=0\n"
-          "2 \xE2\x86\x92 1 \xC2\xB7 XGMI: [2000-3000 Copy of 15.3 MB to GPU 1 | GPU 2 \xE2\x86\x92 GPU 1 \xC2\xB7 15.3 MB \xC2\xB7 16 GB/s \xC2\xB7 XGMI, 25% of its 64 GB/s one way]\n"
-          "2 \xE2\x86\x92 1 (GB/s): 2000=16 3000=0\n");
+          "GPU 0 \xC2\xB7 XGMI link 0 read (GB/s): 1000=16 2000=32\n"
+          "0 \xE2\x86\x92 1 \xC2\xB7 XGMI: [1000-2000 Copy of 45.8 MB to GPU 1 | GPU 0 \xE2\x86\x92 GPU 1 \xC2\xB7 45.8 MB \xC2\xB7 48 GB/s \xC2\xB7 XGMI, 75% of its 64 GB/s one way]\n"
+          "0 \xE2\x86\x92 1 (GB/s): 1000=48 2000=0\n"
+          "0 \xE2\x86\x92 2: [3000-4000 Copy of 7.63 MB to GPU 2 | GPU 0 \xE2\x86\x92 GPU 2 \xC2\xB7 7.63 MB \xC2\xB7 8 GB/s]\n"
+          "0 \xE2\x86\x92 2 (GB/s): 3000=8 4000=0\n"
+          "1 \xE2\x86\x92 0 \xC2\xB7 XGMI: [2000-3000 Copy of 15.3 MB to GPU 0 | GPU 1 \xE2\x86\x92 GPU 0 \xC2\xB7 15.3 MB \xC2\xB7 16 GB/s \xC2\xB7 XGMI, 25% of its 64 GB/s one way]\n"
+          "1 \xE2\x86\x92 0 (GB/s): 2000=16 3000=0\n");
     bool other = false;
     for (const TraceTrack& t : r.ix.tracks()) other = other || (t.name == "device_temp" && t.kind == TraceKind::kCounter);
     check("another counter as it was", other);
     const DiagramPage p = r.page();
-    has("a pair", p.diagrams[0].source, "([\"XGMI, 64 GB/s one way<br>GPU 1 \xE2\x86\x92 GPU 2: 45.8 MB at 48 GB/s (75%)<br>GPU 2 \xE2\x86\x92 GPU 1: 15.3 MB at 16 GB/s (25%)\"])");
+    has("a pair", p.diagrams[0].source, "([\"XGMI, 64 GB/s one way<br>GPU 0 \xE2\x86\x92 GPU 1: 45.8 MB at 48 GB/s (75%)<br>GPU 1 \xE2\x86\x92 GPU 0: 15.3 MB at 16 GB/s (25%)\"])");
     has("one the trace does not say", p.details, "The links are from the trace. Which link joins some of them is not known");
-    has("a link's counter", p.details, "| GPU 1 | XGMI link 0 read (GB/s) | 24 | 32 |");
+    has("a link's counter", p.details, "| GPU 0 | XGMI link 0 read (GB/s) | 24 | 32 |");
 
     // rocprofv3's CSV has no sizes: when, how often and over what.
     spill(dir + "/7_memory_copy_trace.csv",
@@ -358,13 +372,17 @@ void amd(const std::string& dir) {
           "\"MEMORY_COPY\",\"MEMORY_COPY_DEVICE_TO_DEVICE\",1,\"Agent 4\",\"Agent 5\",1,1000000,2000000\n"
           "\"MEMORY_COPY\",\"MEMORY_COPY_DEVICE_TO_DEVICE\",1,\"Agent 4\",\"Agent 6\",2,2000000,2500000\n"
           "\"MEMORY_COPY\",\"MEMORY_COPY_HOST_TO_DEVICE\",1,\"Agent 0\",\"Agent 4\",3,0,500000\n");
+    // (Its table of the agents says which are the processors': the GPUs are numbered as ROCm does, from 0.)
+    std::string agents = "\"Node_Id\",\"Logical_Node_Id\",\"Agent_Type\",\"Name\",\"Product_Name\"\n";
+    for (int n = 0; n < 7; ++n) agents += std::to_string(n) + "," + std::to_string(n) + (n < 4 ? ",\"CPU\",\"EPYC\",\"EPYC\"\n" : ",\"GPU\",\"gfx942\",\"AMD Instinct MI300A\"\n");
+    spill(dir + "/7_agent_info.csv", agents);
     spill(dir + "/gpu-links.txt", kXgmi);
     Read csv(dir + "/7_memory_copy_trace.csv");
     check("the CSV's tracks", tracks(csv.ix),
-          "4 \xE2\x86\x92 5 \xC2\xB7 XGMI: [1000-2000 Copy to GPU 5 | GPU 4 \xE2\x86\x92 GPU 5 \xC2\xB7 XGMI]\n"
-          "4 \xE2\x86\x92 6 \xC2\xB7 PCIe: [2000-2500 Copy to GPU 6 | GPU 4 \xE2\x86\x92 GPU 6 \xC2\xB7 PCIe]\n");
+          "0 \xE2\x86\x92 1 \xC2\xB7 XGMI: [1000-2000 Copy to GPU 1 | GPU 0 \xE2\x86\x92 GPU 1 \xC2\xB7 XGMI]\n"
+          "0 \xE2\x86\x92 2 \xC2\xB7 PCIe: [2000-2500 Copy to GPU 2 | GPU 0 \xE2\x86\x92 GPU 2 \xC2\xB7 PCIe]\n");
     const DiagramPage c = csv.page();
-    has("counted", c.diagrams[0].source, "GPU 4 \xE2\x86\x92 GPU 5: 1 copy\"])");
+    has("counted", c.diagrams[0].source, "GPU 0 \xE2\x86\x92 GPU 1: 1 copy\"])");
     has("and said", c.diagrams[0].about, "This trace does not say how large its copies were.");
 }
 

@@ -105,7 +105,8 @@ static void run(SqlDb& db, const std::string& sql) {
 }
 
 // rocpd's views, as tables of the columns they have (rocprofiler-sdk's data_views.sql).
-static void rocpd(Trace* t, const std::string& path) {
+// (full: an allocation more, which the GPU has no room for: at address 0, as rocprofv3 writes one that failed.)
+static void rocpd(Trace* t, const std::string& path, bool full = false) {
     std::string why;
     const auto db = empty_db(path, &why);
     for (const char* q : {
@@ -133,10 +134,14 @@ static void rocpd(Trace* t, const std::string& path) {
         if (c.does == "in" || c.does == "out")
             run(*db, std::string("INSERT INTO memory_copies VALUES ('MEMORY_COPY_") + (c.does == "in" ? "HOST_TO_DEVICE" : "DEVICE_TO_HOST") + "', " + ns(c.w0) + ", " + ns(c.w1) + ", " + corr + ", " + num(c.bytes) + ", 'a', 'b', " + (c.does == "in" ? "1, 0" : "0, 1") + ")");
     }
+    if (full) {
+        run(*db, "INSERT INTO regions VALUES ('HIP_RUNTIME_API_EXT', 'hipMalloc', 4242, 4242, " + ns(9000) + ", " + ns(9001) + ", 999, '{}')");
+        run(*db, "INSERT INTO memory_allocations VALUES (4242, " + ns(9000) + ", 'ALLOC', 'REAL', 0, 'GPU', 0, 21474836480, 999)");
+    }
     done(t, read_rocpd_trace(*db, {}, &t->ix, &t->about, &why), why, "rocpd");
 }
 
-static void csv(Trace* t) {
+static void csv(Trace* t, bool full = false) {
     std::string api = "\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n", marks = api;
     std::string kernels = "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\",\"Dispatch_Id\",\"Grid_Size_X\",\"Grid_Size_Y\",\"Grid_Size_Z\",\"Workgroup_Size_X\",\"Workgroup_Size_Y\",\"Workgroup_Size_Z\",\"LDS_Block_Size\",\"Scratch_Size\"\n";
     std::string copies = "\"Kind\",\"Direction\",\"Source_Agent_Id\",\"Destination_Agent_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n";
@@ -158,6 +163,10 @@ static void csv(Trace* t) {
         if (c.does == "launch") kernels += row({"KERNEL_DISPATCH", "Agent 0", "1", "forward", corr, ns(c.w0), ns(c.w1), "1", "64", "1", "1", "64", "1", "1", "0", "0"});
         if (c.does == "in") copies += row({"MEMORY_COPY", "MEMORY_COPY_HOST_TO_DEVICE", "Agent 1", "Agent 0", corr, ns(c.w0), ns(c.w1)});
         if (c.does == "out") copies += row({"MEMORY_COPY", "MEMORY_COPY_DEVICE_TO_HOST", "Agent 0", "Agent 1", corr, ns(c.w0), ns(c.w1)});
+    }
+    if (full) {
+        api += row({"HIP_RUNTIME_API", "hipMalloc", "4242", "4242", "999", ns(9000), ns(9001)});
+        memory += row({"MEMORY_ALLOCATION", "MEMORY_ALLOCATION_ALLOCATE", "Agent 0", "21474836480", "0x0000000000000000", "999", ns(9000), ns(9001)});
     }
     const std::string agents = "\"Node_Id\",\"Logical_Node_Id\",\"Agent_Type\",\"Name\",\"Product_Name\"\n\"0\",\"0\",\"GPU\",\"gfx942\",\"Test GPU\"\n\"1\",\"1\",\"CPU\",\"a CPU\",\"a CPU\"\n", d = "/r/n/4242/4242_";
     std::string why;
@@ -309,6 +318,15 @@ int main() {
     check("the queues' scratch is no allocation", page.find("0x4d") == std::string::npos ? "left out" : page, "left out");
     // The CSV's agents: a CPU's memory is the host's.
     has("the host's memory apart", all_of(files), "| Host | 4.0 KiB | 1.0 \xC2\xB5s | 4.0 KiB | 1 | 0 |");
+    // One that failed holds nothing: told apart, with who asked.
+    Trace full, full_files;
+    rocpd(&full, tmp + ".full.db", true);
+    csv(&full_files, true);
+    std::filesystem::remove(tmp + ".full.db");
+    for (const Trace* t : {&full, &full_files}) {
+        check("an allocation that failed: not in use", numbers(*t), want);
+        has("and said", all_of(*t), "Allocations that failed (1):\n\n| Memory | Size | Asked by | At |\n|---|---|---|---|\n| GPU 0 | 20.00 GiB | `hipMalloc` | 8.99 ms |\n");
+    }
     // PyTorch's allocator, by the operations around it.
     check("PyTorch's: the numbers", numbers(py), "18 allocated 9 freed, most 116.0 MiB at 7.11 ms, left 96.0 MiB in 9, worst 44.0 MiB in 8 largest 16.0 MiB");
     has("PyTorch's: by the operation and what it was in", all_of(py), "| `aten::empty in ProfilerStep#` | 32.0 MiB | 8 | ");

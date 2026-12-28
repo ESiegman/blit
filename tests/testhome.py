@@ -54,7 +54,8 @@ HOME_LOOK = (
 # and the keymap it compiles as it starts (Xvfb, tests/xwindows.py: X fixes
 # their names). And a here-document of bash 3.2, a Mac's /bin/sh: it writes
 # each to /var/tmp/sh-thd-NUMBER, whatever TMPDIR says, and removes it once read.
-TMP_SKIP = ("__KMP_REGISTERED_LIB_", ".X", "server-", "sh-thd-")
+# And amd-smi's library notes each GPU's partitions there, once after a boot.
+TMP_SKIP = ("__KMP_REGISTERED_LIB_", ".X", "server-", "sh-thd-", "rocmsmi_boot_")
 TMP_TOPS = tuple(sorted({os.path.realpath("/tmp"), os.path.realpath("/var/tmp")}))
 LONGEST = 900  # (seconds a test may take: ctest's --timeout, in .github/ci/ctest.py)
 
