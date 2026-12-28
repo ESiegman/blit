@@ -242,7 +242,7 @@ def test_the_agent_outlives_the_connection(t):
         # what the cell wrote meanwhile comes once back. (Python there: plain python3.)
         t.write(
             os.path.join(there.work, "k.ipynb"),
-            '{"cells": [{"cell_type": "code", "execution_count": null, "metadata": {}, "outputs": [], "source": ["import time\\n", "time.sleep(2)\\n", "print(\\"LATE\\")"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n',
+            '{"cells": [{"cell_type": "code", "execution_count": null, "metadata": {}, "outputs": [], "source": ["import time\\n", "print(\\"EARLY\\", flush=True)\\n", "time.sleep(2)\\n", "print(\\"LATE\\")"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n',
         )
         modal = t.write("modal.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
         got = run(

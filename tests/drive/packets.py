@@ -138,7 +138,7 @@ def test_by_its_fields(t):
         got = words(b("key:Return;settle;frame;key:cmd+a;text:VOLTS;key:Return;settle;frame;docdump:60;key:s;messagewait:read sent;settle;frame"))
         t.check("changed, by its name", "sensor u8 VOLTS (1)" in got, True)
         t.check("sent, its CRC the device's own", heard(t), [VOLTS])
-        got = words(b("viewwait:reading len=4;docdump:60"))
+        got = words(b("viewwait:len=4;docdump:60"))
         t.check("what went and what came", [bool(re.search(x, got)) for x in (r"→ mcu AA 55 02 01 01 \w\w \w\w read", r"← mcu 6F 6B 0D 0A AA 55 04 81", r"← mcu reading len=4 cmd=129 status=OK value=3.3")], [True] * 3)
         t.check("the port is the packets'", "the packets tab's port" in " ".join(b("desk")), True)
         b("key:d;settle")

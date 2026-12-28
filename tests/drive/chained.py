@@ -184,7 +184,7 @@ def works(t, w, how, variable, value):
         t.write("proj/e.cpp", "int a;\nint b; // an ERROR here\nint c;\n")
         init = t.write("lsp.lua", 'blit.opt.git.enabled = false\nblit.opt.editor.restore = false\nblit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % t.path("proj/server"))
         b = t.blit(w.path(how, "/e.cpp"), env={"BLIT_INIT": init})
-        b("remotewait;frame;ready;diag;frame;text:];text:d")
+        b("remotewait;frame;ready;diagwait;frame;text:];text:d")
         t.check(how + ": a language server there: its diagnostic gone to", b.one("vimdump"), "NORMAL |  | 2:14 | int b; // an ERROR here")
         with open(t.path("served")) as f:
             t.check(how + ": and it ran there", f.read().strip(), value)

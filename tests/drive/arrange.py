@@ -16,7 +16,7 @@ VIM = INIT.replace("modal = false", "modal = true")
 SHELL = "exec env PS1='$ ' /bin/sh -i"
 SIZE = "1600x900"
 UNDO, REDO, MAX, LOCK = "key:cmd+alt+Z", "key:cmd+alt+shift+Z", "key:cmd+alt+Return", "key:cmd+alt+\\"
-PRINTS = ("H(", "V(", ">[", "[", "undo ", "pulse", "no pulse", "views:", "blit: ", "status", "note", "Terminal | ", "no drawer")
+PRINTS = ("H(", "V(", ">[", "[", "undo ", "pulse", "no pulse", "views:", "blit: ", "status", "note", "Terminal | ", "no drawer", "termwait: ")
 
 
 def setup(t, init=INIT):
@@ -116,7 +116,7 @@ def test_with_the_drawer_open(t):
          "command:Pin to the reference slot;command:Show or hide the drawer;open:%s/b.txt;key:cmd+alt+shift+Down;key:cmd+alt+shift+Down;frame;drawerdump" % T,
          ["blit: Pinned a.txt to the reference slot", "no drawer"])
     said(t, "undo from the drawer: it goes, its terminal running on, and comes back with it",
-         two + ";" + D + ";text:X=kept;key:Return;%s;dump;drawerdump;%s;dump;%s;text:echo is $X;key:Return;termwait:is kept;drawerdump" % (UNDO, REDO, D),
+         two + ";" + D + ";text:X=kept;key:Return;%s;dump;drawerdump;%s;dump;%s;key:e;text:echo is $X;key:Return;termwait:is kept;drawerdump" % (UNDO, REDO, D),
          [">[a.txt b.txt* c.txt]", "no drawer", TWO, "Terminal | Terminal | keyboard | inside"])
 
 

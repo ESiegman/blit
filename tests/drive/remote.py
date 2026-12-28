@@ -722,7 +722,7 @@ def test_a_language_server_run_there(t):
         init = t.write("lsp.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s", "--utf8" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % lsp)
         t.write("proj/CMakeLists.txt", "")
         t.write("proj/src/e.cpp", "int a;\nint b; // an ERROR here\nint c;\nint d; // and a WARN\n")
-        check(t, 'its diagnostics, in the file here', run(there, "remotewait;frame;ready;diag;frame;text:];text:d;vimdump", "ssh://box%s/proj/src/e.cpp" % d, init=init), 'NORMAL |  | 2:14 | int b; // an ERROR here')
+        check(t, 'its diagnostics, in the file here', run(there, "remotewait;frame;ready;diagwait;frame;text:];text:d;vimdump", "ssh://box%s/proj/src/e.cpp" % d, init=init), 'NORMAL |  | 2:14 | int b; // an ERROR here')
         # A symbol in a file there not open yet, past letters a server counting
         # UTF-16 counts one unit each: the cursor at its name once the file is here.
         init16 = t.write("lsp16.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % lsp)

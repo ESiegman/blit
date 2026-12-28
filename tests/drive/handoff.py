@@ -423,6 +423,6 @@ def test_where_amd_installs_them(t):
     ports(t, debugger(t, "riscv:rv32"))
     t.write("amd/2026.2/Vivado/bin/xsdb", STANDIN.replace("TOOL", "xsdb"), 0o755)
     t.write("amd/2026.2/Vivado/bin/hw_server", STANDIN.replace("TOOL", "hw_server") + 'echo "ERROR: no cable" >&2; exit 1\n', 0o755)
-    got = said(run(t, DEBUG + "flashwait;debugwait:idle;debugdump", env={"PATH": bare, "BLIT_VIVADO_HOMES": amd}))
+    got = said(run(t, DEBUG + "flashwait;filewait:%s|hw_server;debugdump" % t.path("log"), env={"PATH": bare, "BLIT_VIVADO_HOMES": amd}))
     t.check("none of them said to be missing", "not installed" in got, False)
     t.check("AMD's xsdb and hw_server run", [l.split()[0] for l in log(t)][:2], ["xsdb", "hw_server"])

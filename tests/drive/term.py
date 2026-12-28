@@ -1333,21 +1333,22 @@ def test_the_python_console_reloads(t):
     os.utime(P + "/mod.py", ns=(at, at))
     steps = ["import mod, os", 'print("one", mod.f())', "[open('mod.py', 'w').write('def f():\\n    return 2\\n'), os.utime('mod.py', ns=(%d, %d))]" % (at + 5, at + 5), 'print("two", mod.f())']
     steps_again = steps
-    # (Up to the end of the last line said: the prompt after it comes a moment later.)
+    # (The prompt after the last line said comes a moment later, or is there.)
+    said = lambda got, line: any(line in l.split("|") for l in got)
     script = lambda last: "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join(
         "text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, (">>>", "one 1", ">>>", last))) + ";termtext"
-    got = py(t, script("two 2|"))
-    t.check("changed on disk: imported again", any("|two 2|" in l for l in got), True)
+    got = py(t, script("two 2"))
+    t.check("changed on disk: imported again", said(got, "two 2"), True)
     # (Edited by the very statement after its import: seen at the next.)
     t.write("ar/mod.py", "def f():\n    return 1\n")
     steps = ["mod = [__import__('mod'), open('mod.py', 'w').write('def f():\\n    return 22\\n'), print('writ' + 'ten')][0]", 'print("now", mod.f())']
-    got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("written", "now 22|"))) + ";termtext")
-    t.check("edited right after its import: imported again too", any("|now 22|" in l for l in got), True)
+    got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("written", "now 22"))) + ";termtext")
+    t.check("edited right after its import: imported again too", said(got, "now 22"), True)
     os.utime(P + "/mod.py", ns=(at, at))
     steps = steps_again
     t.write("ar/mod.py", "def f():\n    return 1\n")
-    got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1|"))
-    t.check("python.autoreload off: as it was", any("|two 1|" in l for l in got), True)
+    got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
+    t.check("python.autoreload off: as it was", said(got, "two 1"), True)
 
 
 def test_a_matlab_errors_place(t):
