@@ -143,12 +143,13 @@ def test_pc_samples(t):
     t.check("a rocprofv3 without the beta switch: once more without it", re.sub(r";; .*", "", got).strip(),
             "1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all")
     t.check("its runs: with the switch, then without", " | ".join("beta" if "beta" in l else "none" for l in log(t).split(" ;; ")), "beta | none")
-    shutil.copy(here + "/saxpy", here + "/brief")  # (another name: a profile's is its program's and the second it began)
+    for name in ("brief", "idle"):
+        shutil.copy(here + "/saxpy", here + "/" + name)  # (another name: a profile's is its program's and the second it began)
     # Kernels over before the first sample leave no file of them, and rocprofv3 says nothing of it: its last lines are its log's own news.
     got = run(t, "profpanel;prof:program=%s/brief;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_SHORT": "1"})
     t.check("too short a run to be sampled: said, and what to do", got,
             "failed: The kernels ran, for too short a time to be sampled: give the program more work (or trace it, which times every kernel however short)")
-    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_SHORT": "nothing"})
+    got = run(t, "profpanel;prof:program=%s/idle;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_SHORT": "nothing"})
     t.check("no kernel ran: rocprofv3's reason, not its log's last line", got, "failed: rocprofv3 recorded nothing: rocprofv3: no kernel was dispatched")
 
 

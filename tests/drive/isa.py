@@ -309,7 +309,7 @@ def test_occupancy_and_the_architectures(t):
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
     t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
     # (A kernel of six registers leaves room for more waves than the SIMD takes: they do not limit it.)
-    t.check("one the registers do not limit", [l for l in run_tool(b, "occupancy", "gfx942 vgpr=6 sgpr=16 lds=0 group=256", "text").split("\n") if "waves a SIMD" in l],
+    t.check("one the registers do not limit", [l for l in run_tool(b, "occupancy", "gfx942 vgpr=6 sgpr=16 lds=0 group=256", "text").split("\n") if "waves a SIMD (" in l],
             ["  8 waves a SIMD (of 8 at most), 32 a CU: 8 work-groups at once, as many as it holds"])
     t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
     # (rocminfo runs as a program of the scripts' own, which settle does not wait for: luawait does)
