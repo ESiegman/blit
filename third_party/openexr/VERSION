@@ -4,7 +4,9 @@ sha256 66699e84a31fb787461f0fdbeff7507479ae4096119d3a12670f9baedb8288eb  openexr
 kept, as they are: LICENSE.md; src/lib/OpenEXRCore (the C library; its CMakeLists.txt left out);
   external/deflate (libdeflate 1.26, MIT: COPYING, libdeflate.h, common_defs.h, lib/; #included by
   OpenEXRCore's compression.c, not compiled on its own);
-  external/zstd (zstd 1.5.7, BSD-3-Clause: LICENSE, lib/zstd.h, zstd_errors.h, lib/{common,compress,decompress}; its .S left out);
+  external/zstd (zstd 1.5.7, BSD-3-Clause: LICENSE, lib/zstd.h, zstd_errors.h, lib/{common,compress,decompress}; its .S left out),
+    but for blit's change, marked "blit:", in lib/decompress/zstd_decompress_block.c: a prefetch's second address made as its
+    first is, which a broken file can lead past the end of memory);
   external/OpenJPH (OpenJPH 0.33.0, BSD-2-Clause: LICENSE, src/core, with its x86 SIMD files, SSE to AVX-512
   (compiled on x86_64 only, each with its own flags, picked at run time; it has none for ARM); left out:
   its VSX (POWER) and WASM files, for targets blit does not build for)
