@@ -103,7 +103,7 @@ STM32, a design for a Basys 3 and a GPU kernel.
   [95 microcontroller boards](docs/embedded.md#the-microcontroller-boards-blit-knows),
   with pins, clocks and flash tool filled in.
 
-![A UART receiver's waves, and beside them why its state changed: the conditions that held, the line that set it and the values it read](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/why.png)
+![A UART receiver's waves, and below them why its state changed: the conditions that held, the line that set it and the values it read](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/why.png)
 
 ![A board stopped in a fault handler: the fault explained, the line that caused it, and the registers at that moment](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fault.png)
 

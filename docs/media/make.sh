@@ -9,28 +9,36 @@
 # gh-pages branch, which README.md and docs/*.md show them from. With names,
 # only those are made again.
 #
-# Runs on Linux and on a Mac. Needs ffmpeg and img2webp (libwebp), and for
-# each shot the tools it shows, or it is skipped: clangd; lldb-dap; cmake; uv
-# (with the network the first time) for the Python and MATLAB shots; yosys;
-# Icarus Verilog; tclsh; Arm's GNU toolchain, QEMU and arm-none-eabi-gdb;
-# defmt-print; vhdl_ls; perf or xctrace for the profile. On Linux, JetBrains
-# Mono and Inter make the text look as it does in the published ones. Where
-# no real tool or board is at hand (MATLAB, hipcc, rocprof, Vivado, sby, ssh,
-# docker, a probe, a PPK2, a serial port) the stand-ins in tests/ are used, as
-# the tests use them. Nothing outside a scratch folder is touched: HOME, the
-# settings, the caches and the demo's git repository all live in it.
+# Runs on Linux and on a Mac (these were made on Linux). Needs ffmpeg and
+# img2webp (libwebp), and for each shot the tools it shows, or it is skipped:
+# clangd; lldb-dap; cmake; uv (with the network the first time) for the Python
+# and MATLAB shots; yosys; Icarus Verilog; tclsh; Arm's GNU toolchain, QEMU
+# and arm-none-eabi-gdb; defmt-print; vhdl_ls; perf or xctrace for the
+# profile. On Linux, JetBrains Mono and Inter make the text look as it does in
+# the published ones. Where no real tool or board is at hand (MATLAB, hipcc,
+# rocprof, Vivado, sby, ssh, docker, a probe, a PPK2, a serial port) the
+# stand-ins in tests/ are used, as the tests use them. Nothing outside a
+# scratch folder is touched: HOME, the settings, the caches and the demo's git
+# repository all live in it.
 set -eu
 blit=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 shift
 here=$(cd "$(dirname "$0")" && pwd)
+# Each is made by a run of its own, JOBS at a time (4), so that none shows what
+# another left: a theme chosen, a tab restored, a file changed.
+if [ $# -ne 1 ]; then
+    [ $# -gt 0 ] || set -- $(sed -nE 's/^(if )?want ([a-z0-9]+).*/\2/p' "$here/make.sh" | sort -u)
+    printf '%s\n' "$@" | xargs -n 1 -P "${JOBS:-4}" sh "$here/make.sh" "$blit"
+    exit
+fi
 # (In /tmp, not the user's own temporary folder, whose name would show
 # wherever a tool prints a whole path; resolved, as macOS reaches /tmp
 # through /private.)
 work=$(cd "$(mktemp -d /tmp/blit-media.XXXXXX)" && pwd -P)
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$work"' EXIT
 real=$HOME  # (this machine's own, for the grammars and toolchains there)
-want() { [ -z "$WANT" ] && return 0; for n in $WANT; do [ "$n" = "$1" ] && return 0; done; return 1; }
-WANT="$*"
+WANT=$1
+want() { [ "$WANT" = "$1" ]; }
 
 export HOME="$work/home" BLIT_APPEARANCE=dark BLIT_RECENT_FILE="$work/recent" BLIT_CACHE_DIR="$work/cache" BLIT_HISTORY_DIR="$work/history"
 cxx=$(command -v g++-16 || echo c++)
@@ -200,7 +208,7 @@ if want cells && command -v uv >/dev/null; then
     # (Only the settings' own notes folder may run code unasked.)
     printf "${look}blit.opt.lsp.enabled = false\nblit.opt.notes.folder = \"$station/notes\"\n" >"$HOME/.config/blit/notes.lua"
     export BLIT_INIT="$HOME/.config/blit/notes.lua"
-    shot cells "frame;mdwait;command:Run all the cells;nbwait:started;nbwait;settle:800;imagewait;text:20j;text:zt;frame;mdwait;frame" --notes "$station/notes" "$station/notes/Dew point.md"
+    shot cells "frame;mdwait;command:Run all the cells;nbwait:started;nbwait;settle:800;imagewait;text:gg;text:9G;key:ctrl+e;key:ctrl+e;key:ctrl+e;frame;mdwait;frame" --notes "$station/notes" "$station/notes/Dew point.md"
     unset BLIT_INIT
 fi
 

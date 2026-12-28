@@ -16,11 +16,11 @@ def dew(t, rh, a=17.62, b=243.12):
     return b * g / (a - g)
 
 rh = np.linspace(20, 100, 200)
+plt.figure(figsize=(6.4, 1.7))
 for t in (10, 20, 30):
     plt.plot(rh, dew(t, rh), label=f"{t} °C")
-plt.xlabel("relative humidity (%)")
 plt.ylabel("dew point (°C)")
-plt.legend()
+plt.legend(ncols=3, loc="lower right")
 plt.show()
 ```
 
