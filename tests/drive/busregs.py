@@ -221,7 +221,7 @@ def test_litex_server(t):
     port = free.getsockname()[1]
     free.close()
     p = project(t, {"kind": "litex", "port": port, "server": "echo served > served.txt"})
-    lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:Return;busregswait;frame;busregsdump;key:s;settle;termwait;settle", p + "/fw/main.c", cwd=p)
+    lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:Return;busregswait;frame;busregsdump;key:s;filewait:%s/served.txt|served" % p, p + "/fw/main.c", cwd=p)
     t.check("no server: said", re.sub(r"\(.*?\)", "(..)", tab(lines)[3]), "No server at localhost:%d (..): s starts it" % port)
     t.check("s starts it", os.path.exists(p + "/served.txt"), True)
 

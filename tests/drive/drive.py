@@ -32,9 +32,11 @@ SLOW_STEP = 30  # (seconds: a step that took longer is named)
 # A build that checks itself as it runs (the nightly's AddressSanitizer
 # build says so: BLIT_SANITIZED) is several times slower: the limits the
 # suites set on how long something may take are that many times longer
-# (and blit's own timed checks, within: and nbspent:, the same: appbench.cpp).
+# (and blit's own timed checks, within: and nbspent:, the same, and
+# its waits: App::drive_slowdown). So are those of a build that counts its
+# lines (BLIT_COVERAGE), which is otherwise as any other.
 SANITIZED = bool(os.environ.get("BLIT_SANITIZED"))
-SLOWDOWN = 10 if SANITIZED else 1
+SLOWDOWN = 10 if SANITIZED else 20 if os.environ.get("BLIT_COVERAGE") else 1
 # How long one answer of blit's may take (a step of a script, its start)
 # and one test may take, in seconds, before it is failed and the suite goes
 # on (a hang fails its test, not the run): many times what any takes on
