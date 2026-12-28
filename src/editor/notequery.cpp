@@ -186,7 +186,9 @@ private:
                 if (close == kNone) return no(t.from, static_cast<u32>(l.size()), "The link is not closed: ]] is missing");
                 take(Token::kLink, close + 2, rest.substr(0, close + 2));
             } else if (c == '"' || rest.starts_with("\xE2\x80\x9C")) {
-                const size_t open = c == '"' ? 1 : 3, close = std::min(rest.find('"', open), rest.find("\xE2\x80\x9D", open));
+                // (A " is closed by the next one: a curly one before it is part of what they hold.)
+                const size_t open = c == '"' ? 1 : 3, straight = rest.find('"', open), curly = rest.find("\xE2\x80\x9D", open);
+                const size_t close = open == 1 && straight != kNone ? straight : std::min(straight, curly);
                 if (close == kNone) return no(t.from, static_cast<u32>(l.size()), "The quotes are not closed: a \" is missing");
                 take(Token::kText, close + (rest[close] == '"' ? 1 : 3), rest.substr(open, close - open));
             } else {
