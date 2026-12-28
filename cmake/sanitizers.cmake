@@ -39,5 +39,6 @@ endif()
 # gcovr makes a report of (the nightly workflow's coverage job, weekly).
 if(BLIT_DEV AND BLIT_COVERAGE)
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:--coverage;-fprofile-update=atomic>")
+  add_compile_definitions(BLIT_COVERAGE)  # (its limits on time: tests/slowdown.hpp)
   add_link_options("$<$<LINK_LANGUAGE:CXX>:--coverage>")
 endif()

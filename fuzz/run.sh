@@ -41,7 +41,10 @@ one() {
         -artifact_prefix="$out/crashes/$name/" "$out/corpus/$name" 2>"$out/$name.log"; then
         failed=1
         echo "fuzz_$name crashed: $(ls "$out/crashes/$name" | head -3)"
-        grep -E "^(==[0-9]+==ERROR|SUMMARY)" "$out/$name.log" | head -5
+        grep -E "^(==[0-9]+==ERROR|SUMMARY|fuzz/.*: not so)" "$out/$name.log" | head -5
+        # (Where, and its input if it is short: enough to see it again from the log alone.)
+        grep -E "^ +#[0-9]+ .*/(src|fuzz|agent)/" "$out/$name.log" | head -12
+        grep "^Base64: " "$out/$name.log" | head -1 | cut -c1-6000
     fi
     tail -12 "$out/$name.log" | grep -E "stat::|cov:" | tail -3
     return $failed

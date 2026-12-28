@@ -139,6 +139,7 @@ struct GpuRegisters {
     std::vector<std::string_view> classes;  // what comes before their numbers: "v", "%rd", "UR"
     bool ranges = false;                    // several of them as v[4:5]
     std::vector<std::string_view> labels;   // how a local label starts where it is jumped to: ".L" (none: as a register is written)
+    std::string (*meant)(std::string_view line) = nullptr;  // a line with each register by the number it means, "" for one that only says how they are numbered (null: they are written so)
 };
 
 // ---------------------------------------------------------------- a vendor

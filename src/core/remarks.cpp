@@ -344,8 +344,9 @@ std::vector<Remark> parse_remarks(std::string_view text, size_t most, bool steps
 
 std::string remarks_target(std::string_view path) {
     const std::string_view name = path.substr(path.find_last_of('/') + 1);
-    if (const size_t at = name.find("-amdgcn-amd-amdhsa-"); at != std::string_view::npos) {
-        std::string_view arch = name.substr(at + 19);
+    // (k-hip-amdgcn-amd-amdhsa-gfx942.opt.yaml; from ROCm 10.2 k-hip-amdgpu9.42-amd-amdhsa-gfx942.)
+    if (const size_t at = name.find("-amd-amdhsa-"); at != std::string_view::npos) {
+        std::string_view arch = name.substr(at + 12);
         arch = arch.substr(0, arch.find(".opt"));
         return std::string(arch);
     }

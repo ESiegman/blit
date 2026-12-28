@@ -237,7 +237,7 @@ void AsmFeature::gpu_archs_choose() {
             for (const std::string& a : here) all += (all.empty() ? "" : ";") + a;
             items.push_back("This machine's GPUs: " + arch_list_text(all) + chosen(all)), values.push_back(all);
         }
-        for (const GpuArch& a : gpu_archs()) items.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family + "  \xC2\xB7 " + a.products + chosen(a.name)), values.push_back(a.name);
+        for (const GpuArch& a : gpu_archs()) items.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family + "  \xC2\xB7 " + gpu_products(a) + chosen(a.name)), values.push_back(a.name);
         items.push_back("Several, typed\xE2\x80\xA6"), values.push_back("\x01");
         status_.choose("Build for", items, [this, root, values, now](int i) {
             if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
@@ -447,7 +447,7 @@ void AsmFeature::isa_occupancy() {
     };
     if (!line.starts_with("vgpr=")) return ask(line);
     std::vector<std::string> archs;
-    for (const GpuArch& a : gpu_archs()) archs.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family);
+    for (const GpuArch& a : gpu_archs()) archs.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family + "  \xC2\xB7 " + gpu_products(a));
     status_.choose("Occupancy on which GPU?", std::move(archs), [ask, line](int i) { ask(std::string(gpu_archs()[static_cast<size_t>(i)].name) + " " + line); });
 }
 
@@ -507,21 +507,8 @@ void AsmFeature::gpu_specs_fill() {
     };
     char b[512];
     put("GPU architectures  \xC2\xB7 the limits that decide occupancy, and the products of each", 3);
-    put("", 0);
-    std::snprintf(b, sizeof b, "  %-8s %-17s %-4s %-5s %-6s %-7s %-12s %-7s %-12s %s", "arch", "family", "wave", "unit", "SIMDs", "waves", "VGPRs/lane", "SGPRs", "LDS", "products");
-    put(b, 4);
+    // (The machine's own first: the table under it is long.)
     const std::vector<RocmAgent> agents = u.specs_agents.size() > 1 ? read_rocminfo(u.specs_agents) : std::vector<RocmAgent>{};
-    for (const GpuArch& a : gpu_archs()) {
-        const std::string vg = std::to_string(a.vgprs) + (a.agprs ? "+" + std::to_string(a.agprs) + "a" : "");
-        const std::string lds = std::to_string(a.lds_kb) + " KB/" + std::to_string(a.lds_wg_kb);
-        const bool here = std::ranges::any_of(agents, [&](const RocmAgent& g) { return gpu_arch(g.name) == &a; });
-        std::snprintf(b, sizeof b, "%s %-8s %-17s %-4d %-5s %-6d %-7d %-12s %-7s %-12s %s", here ? "\xE2\x96\xB8" : " ", a.name, a.family, a.wave, a.unit, a.simds, a.max_waves, vg.c_str(),
-                      a.sgprs ? std::to_string(a.sgprs).c_str() : "-", lds.c_str(), a.products);
-        put(b, here ? 3 : 0);
-    }
-    put("", 0);
-    put("  waves: a SIMD's at most \xC2\xB7 VGPRs/lane: a SIMD's register file, a lane's share (gfx90a on: VGPRs and AGPRs together; gfx908: +256 AGPRs apart)", 4);
-    put("  SGPRs: a SIMD's (on RDNA each wave has its own) \xC2\xB7 LDS: the unit's, and a work-group's most \xC2\xB7 wave: what HIP compiles for", 4);
     put("", 0);
     const std::string where = machine_name(u.specs_host);
     if (u.specs_agents.empty()) {
@@ -539,6 +526,21 @@ void AsmFeature::gpu_specs_fill() {
             if (!gpu_arch(g.name)) put("         (an architecture blit does not know the limits of)", 4);
         }
     }
+    put("", 0);
+    std::snprintf(b, sizeof b, "  %-15s %-17s %-6s %-5s %-6s %-6s %-16s %-6s %-11s %s", "arch", "family", "wave", "unit", "SIMDs", "waves", "VGPRs/lane", "SGPRs", "LDS", "products");
+    put(b, 4);
+    for (const GpuArch& a : gpu_archs()) {
+        const std::string vg = std::to_string(a.vgprs) + (a.agprs ? "+" + std::to_string(a.agprs) + "a" : "") + " (\xE2\x89\xA4 " + std::to_string(a.max_vgprs) + ")";
+        const std::string wave = std::to_string(a.wave) + (a.wave == 32 && a.wave64 ? ", 64" : "");
+        const std::string lds = std::to_string(a.lds_kb) + " KB/" + std::to_string(a.lds_wg_kb);
+        const bool here = std::ranges::any_of(agents, [&](const RocmAgent& g) { return gpu_arch(g.name) == &a; });
+        std::snprintf(b, sizeof b, "%s %-15s %-17s %-6s %-5s %-6d %-6d %-18s %-6s %-11s %s", here ? "\xE2\x96\xB8" : " ", a.name, a.family, wave.c_str(), a.unit, a.simds, a.max_waves, vg.c_str(),
+                      a.sgprs ? std::to_string(a.sgprs).c_str() : "-", lds.c_str(), gpu_products(a).c_str());
+        put(b, here ? 3 : 0);
+    }
+    put("", 0);
+    put("  waves: a SIMD's at most \xC2\xB7 VGPRs/lane: a SIMD's register file, a lane's share, and a wave's most (CDNA 2 to 4: VGPRs and AGPRs together; gfx908: +256 AGPRs apart)", 4);
+    put("  SGPRs: a SIMD's (on RDNA and CDNA 5 each wave has its own) \xC2\xB7 LDS: the unit's, and a work-group's most \xC2\xB7 wave: what HIP compiles for, and what else it can be", 4);
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 

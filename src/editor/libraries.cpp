@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include "amdgpus.hpp"
 #include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
@@ -203,8 +204,7 @@ std::string gpu_targets(const std::string& where, const std::string& rocm) {
         at = nl == std::string::npos ? out.size() : nl + 1;
         if (word.starts_with("gfx") && word != "gfx000" && std::find(seen.begin(), seen.end(), word) == seen.end()) seen.push_back(word);
     }
-    const auto integrated = [](const std::string& w) { return std::ranges::find(kIntegratedGpus, w) != std::end(kIntegratedGpus); };
-    if (std::ranges::any_of(seen, [&](const std::string& w) { return !integrated(w); })) std::erase_if(seen, integrated);
+    if (!std::ranges::all_of(seen, integrated_gpu)) std::erase_if(seen, integrated_gpu);
     std::string list;
     for (const std::string& w : seen) list += (list.empty() ? "" : ";") + w;
     return list;

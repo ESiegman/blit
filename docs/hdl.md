@@ -302,8 +302,8 @@ tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
 `gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
 writes `vhdl_ls` a configuration of its own (in its cache, as
 `VHDL_LS_CONFIG`) unless the project has a `vhdl_ls.toml`: the
-project's VHDL files as the `work` library and, where Vivado is
-installed, its `unisim` library as a third party's, so `BUFG` and
+project's VHDL files as one library, `defaultlib` (`work` in each of
+them, as VHDL has it), and, where Vivado is installed, its `unisim` library as a third party's, so `BUFG` and
 `MMCME2_ADV` are found. A VHDL design is simulated through a simulation
 configuration whose simulator is `ghdl` or `nvc` (see [SystemVerilog
 verification](#systemverilog-verification)).

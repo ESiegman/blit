@@ -8,6 +8,12 @@
 // - AMD's data-center GPUs: the lanes served together for each instruction,
 //   as Omniprobe's authors measured them against SQ_LDS_BANK_CONFLICT on an
 //   MI210 and an MI350X (its src/memory_analysis_handler.cc).
+// - CDNA 5: what AMD timed on a gfx1250, "LDS Banks Plugin" of its rocjitsu
+//   (ROCm/rocm-systems, pull request 18383: docs/plugins.md): 64 banks, the
+//   lanes of a pass by an access's size and alignment.
+// - AMD's GCN, and which architecture has which row (amdgpus.cpp): the banks
+//   as LLVM's AMDGPU backend has them; 64-byte lines (AMD's "Graphics Cores
+//   Next Architecture").
 // - AMD's RDNA: 32 banks and 32 words a cycle (AMD's "RDNA Architecture").
 // - Intel: 64 bytes in a row lie in 16 banks of 4 bytes (the oneAPI GPU
 //   optimization guide, "Shared Local Memory").
@@ -24,6 +30,7 @@
 #include <optional>
 #include <set>
 
+#include "amdgpus.hpp"
 #include "calc.hpp"
 #include "strutil.hpp"
 
@@ -36,6 +43,8 @@ constexpr u32 kMostLanes = 1u << 16;
 
 constexpr u8 bit(BankOp op) { return static_cast<u8>(1u << static_cast<u8>(op)); }
 constexpr u8 kReads = bit(BankOp::kRead), kWrites = bit(BankOp::kWrite), kBoth = kReads | kWrites, kAtomics = bit(BankOp::kAtomic), kSwaps = bit(BankOp::kSwap);
+// (Atomics on floats, and on pairs of 16-bit ones, where they are not served as whole numbers' are.)
+constexpr u8 kFloatAtomics = 1u << 6, kHalfAtomics = 1u << 7;
 
 // Every `n` lanes in a row together.
 std::vector<LaneSet> in_rows(int lanes, int n) {
@@ -84,11 +93,39 @@ std::vector<BankRule> cdna_rules(bool four) {
     return r;
 }
 
-// The rule for an access: the narrowest that takes its bytes.
-const BankRule* rule_of(const GpuBanks& g, u32 bytes, BankOp op) {
+// CDNA 5's, for a wave of 32: its lanes in a row, fewer at a time the less an address is aligned.
+std::vector<BankRule> cdna5_rules() {
+    struct {
+        int bytes, align;
+        u8 ops;
+        int lanes;
+    } constexpr kTimed[] = {
+        {1, 1, kBoth, 32}, {2, 2, kBoth, 32}, {2, 1, kBoth, 8}, {4, 4, kBoth, 32}, {4, 1, kBoth, 8}, {8, 8, kBoth, 32}, {8, 4, kBoth, 16}, {8, 1, kBoth, 4},
+        {12, 16, kBoth, 16}, {12, 4, kWrites, 8}, {12, 1, kBoth, 2}, {16, 8, kBoth, 16}, {16, 4, kBoth, 8}, {16, 1, kBoth, 2},
+        {4, 1, kAtomics, 32}, {8, 1, kAtomics, 16}, {8, 1, kFloatAtomics, 16}, {8, 1, kSwaps, 16},
+    };
+    std::vector<BankRule> r;
+    for (const auto& t : kTimed) r.push_back({t.bytes, t.ops, 64, in_rows(32, t.lanes), t.align});
+    r.push_back({12, kReads, 64, in_rows(32, 32), 4, true});
+    r.push_back({16, kHalfAtomics, 64, {}});  // (served by odd and even words, not by banks)
+    return r;
+}
+
+// Atomics on floats apart, for a GPU that has rules for them.
+u8 bits_of(const GpuBanks& g, const AccessAsk& q) {
+    if (q.op != BankOp::kAtomic) return bit(q.op);
+    const std::string_view t = q.type;
+    const u8 as = t.starts_with("half") || t.starts_with("bfloat") || t.starts_with("_Float16") || t.starts_with("float16_t") ? kHalfAtomics
+                  : t.starts_with("float") || t.starts_with("double")                                                          ? kFloatAtomics
+                                                                                                                                : kAtomics;
+    return std::ranges::any_of(g.rules, [&](const BankRule& r) { return (r.ops & as) != 0; }) ? as : kAtomics;
+}
+
+// The rule for an access: the narrowest that takes its bytes, for addresses all multiples of `align`.
+const BankRule* rule_of(const GpuBanks& g, u32 bytes, u8 ops, u64 align) {
     const BankRule* best = nullptr;
     for (const BankRule& r : g.rules)
-        if ((r.ops & bit(op)) && static_cast<u32>(r.bytes) >= bytes && (!best || r.bytes < best->bytes)) best = &r;
+        if ((r.ops & ops) && static_cast<u32>(r.bytes) >= bytes && align % static_cast<u64>(r.align) == 0 && (!best || r.bytes < best->bytes || (r.bytes == best->bytes && r.align > best->align))) best = &r;
     return best;
 }
 
@@ -260,33 +297,44 @@ bool elements(const AccessAsk& q, std::string_view index, std::vector<i64>* out,
     return true;
 }
 
-void shared_cost(const BankRule& rule, const std::vector<i64>& at, const AccessAsk& q, u32 lanes, BankCost* c) {
+void shared_cost(const GpuBanks& g, const std::vector<i64>& at, const AccessAsk& q, u32 lanes, BankCost* c) {
     const bool own_turn = q.op == BankOp::kAtomic || q.op == BankOp::kSwap;  // (one lane at a time, one address or not)
-    const u32 banks = static_cast<u32>(rule.banks);
-    std::vector<std::set<std::pair<i64, u32>>> held(banks);
+    const u8 ops = bits_of(g, q);
+    std::vector<std::set<std::pair<i64, u32>>> held;
     for (u32 w = 0; w < c->warps; ++w) {
+        const auto byte_of = [&](u64 i) { return static_cast<i64>(q.base) + at[i] * static_cast<i64>(c->bytes); };
+        // (Its least aligned address, in a power of two up to 16.)
+        u64 align = 16;
+        for (u64 i = static_cast<u64>(w) * lanes; i < std::min<u64>(at.size(), static_cast<u64>(w + 1) * lanes); ++i)
+            while (static_cast<u64>(byte_of(i)) % align) align /= 2;
+        const BankRule& rule = *rule_of(g, c->bytes, ops, align);
+        const u32 banks = static_cast<u32>(rule.banks);
+        const u32 words = rule.by_word ? (c->bytes + 3) / 4 : 1;
+        if (w == 0) c->each = static_cast<u32>(rule.passes.size()) * words;
+        held.resize(banks);
         u32 conflicts = 0;
         std::vector<u32> wanted(banks);
-        for (const LaneSet& pass : rule.passes) {
-            for (auto& b : held) b.clear();
-            size_t most = 0;
-            for (const auto& [from, to] : pass)
-                for (u32 l = static_cast<u32>(from); l < static_cast<u32>(to); ++l) {
-                    const u64 i = static_cast<u64>(w) * lanes + l;
-                    if (l >= lanes || i >= at.size()) continue;
-                    const i64 byte = static_cast<i64>(q.base) + at[i] * static_cast<i64>(c->bytes);
-                    const auto word = [](i64 b) { return b >= 0 ? b / 4 : -((3 - b) / 4); };
-                    for (i64 d = word(byte); d <= word(byte + c->bytes - 1); ++d) {
-                        const size_t bank = static_cast<size_t>(((d % banks) + banks) % banks);
-                        held[bank].emplace(d, own_turn ? l : 0);
-                        most = std::max(most, held[bank].size());
-                        ++wanted[bank];
+        for (const LaneSet& pass : rule.passes)
+            for (u32 word = 0; word < words; ++word) {
+                for (auto& b : held) b.clear();
+                size_t most = 0;
+                for (const auto& [from, to] : pass)
+                    for (u32 l = static_cast<u32>(from); l < static_cast<u32>(to); ++l) {
+                        const u64 i = static_cast<u64>(w) * lanes + l;
+                        if (l >= lanes || i >= at.size()) continue;
+                        const i64 byte = byte_of(i) + 4 * static_cast<i64>(word), last = rule.by_word ? byte : byte + c->bytes - 1;
+                        const auto word_at = [](i64 b) { return b >= 0 ? b / 4 : -((3 - b) / 4); };
+                        for (i64 d = word_at(byte); d <= word_at(last); ++d) {
+                            const size_t bank = static_cast<size_t>(((d % banks) + banks) % banks);
+                            held[bank].emplace(d, own_turn ? l : 0);
+                            most = std::max(most, held[bank].size());
+                            ++wanted[bank];
+                        }
                     }
-                }
-            if (!most) continue;
-            c->passes += most, ++c->least;
-            conflicts += static_cast<u32>(most - 1);
-        }
+                if (!most) continue;
+                c->passes += most, ++c->least;
+                conflicts += static_cast<u32>(most - 1);
+            }
         if (w == 0 || conflicts > c->worst) c->worst = conflicts, c->in_bank = std::move(wanted);
     }
     c->conflicts = c->passes - c->least;
@@ -316,7 +364,10 @@ BankCost cost_of(const AccessAsk& q, std::string_view index) {
     c.bytes = bytes_of(q.type);
     if (!c.bytes) return c.why = "how large a " + q.type + " is is not known: write its bytes in its place", c;
     if (static_cast<u64>(q.block[0]) * q.block[1] * q.block[2] > kMostLanes) return c.why = "a block of at most " + std::to_string(kMostLanes) + " threads is worked out", c;
-    const BankRule* const rule = q.shared ? rule_of(*g, c.bytes, q.op) : nullptr;
+    if (q.shared && g->rules.empty()) return c.why = std::string("how ") + g->title + "'s " + g->shared_is + " serves its lanes is not published", c;
+    // (By any alignment: what the addresses allow is seen once they are known.)
+    const BankRule* const rule = q.shared ? rule_of(*g, c.bytes, bits_of(*g, q), 1) : nullptr;
+    if (rule && rule->passes.empty()) return c.why = std::string("how many passes ") + g->title + "'s " + g->shared_is + " takes for atomics on 16-bit floats is not worked out: it does not go by banks", c;
     if (q.shared && !rule)
         return c.why = q.op == BankOp::kAtomic || q.op == BankOp::kSwap ? std::string("how ") + g->title + "'s " + g->shared_is + " serves atomics of " + std::to_string(c.bytes) + " bytes is not published"
                                                                         : "an access of " + std::to_string(c.bytes) + " bytes a lane is made of several: work out one of them",
@@ -329,7 +380,7 @@ BankCost cost_of(const AccessAsk& q, std::string_view index) {
     c.stride = at.size() > 1 ? at[1] - at[0] : 0;
     for (size_t i = 1; i < at.size() && c.even; ++i)
         if (i % c.lanes) c.even = at[i] - at[i - 1] == c.stride;
-    if (rule) shared_cost(*rule, at, q, c.lanes, &c);
+    if (rule) shared_cost(*g, at, q, c.lanes, &c);
     else global_cost(*g, at, q, c.lanes, &c);
     at.resize(std::min<size_t>(at.size(), c.lanes));
     c.first = std::move(at);
@@ -341,10 +392,14 @@ BankCost cost_of(const AccessAsk& q, std::string_view index) {
 const std::vector<GpuBanks>& gpu_banks() {
     static const std::vector<GpuBanks> kAll{
         {"nvidia", "NVIDIA", "cuda sm_ ga ad gh gb", "warp", "shared memory", 32, 128, 32, "NVIDIA's answers on its forum, checked there with Nsight Compute", plain_rules(32, 32, kBoth)},
-        {"cdna3", "AMD CDNA 1 to 3", "amd hip gfx908 gfx90a gfx942 gfx940 gfx941 cdna1 cdna2 mi1 mi2 mi300", "wavefront", "LDS", 64, 128, 128, "measured on an MI210 by Omniprobe's authors", cdna_rules(false)},
-        {"cdna4", "AMD CDNA 4", "gfx950 mi35", "wavefront", "LDS", 64, 128, 128, "measured on an MI350X by Omniprobe's authors", cdna_rules(true)},
-        {"rdna", "AMD RDNA", "gfx10 gfx11 gfx12", "wavefront", "LDS", 32, 128, 128, "AMD's RDNA Architecture slides; how accesses over 4 bytes are served is assumed", plain_rules(32, 32, kBoth)},
+        {"cdna3", "AMD CDNA 1 to 3", "amd hip cdna1 cdna2 mi1 mi2 mi3", "wavefront", "LDS", 64, 128, 128, "measured on an MI210 by Omniprobe's authors", cdna_rules(false)},
+        {"cdna4", "AMD CDNA 4", "mi35", "wavefront", "LDS", 64, 128, 128, "measured on an MI350X by Omniprobe's authors", cdna_rules(true)},
+        {"cdna5", "AMD CDNA 5", "mi4", "wavefront", "LDS", 32, 128, 128, "timed on a gfx1250 by AMD (rocjitsu's LDS Banks Plugin); lanes whose atomics are on one address take 6 cycles each there, counted as a pass each here", cdna5_rules()},
+        {"rdna", "AMD RDNA", "", "wavefront", "LDS", 32, 128, 128, "AMD's RDNA Architecture slides; how accesses over 4 bytes are served is assumed", plain_rules(32, 32, kBoth)},
         {"intel", "Intel", "xe sycl dg2 pvc bmg", "sub-group", "SLM", 16, 64, 64, "Intel's oneAPI GPU optimization guide, for a sub-group of 16; how accesses over 4 bytes are served is assumed", plain_rules(16, 16, kBoth)},
+        {"gcn", "AMD GCN", "vega mi25 mi50 mi6 mi8", "wavefront", "LDS", 64, 64, 64, "the banks as LLVM's AMDGPU backend has them; how accesses over 4 bytes are served is assumed", plain_rules(64, 32, kBoth)},
+        {"gcn16", "AMD GCN with half the LDS banks", "", "wavefront", "LDS", 64, 64, 64, "the banks as LLVM's AMDGPU backend has them; how accesses over 4 bytes are served is assumed", plain_rules(64, 16, kBoth)},
+        {"gfx12.5", "AMD GFX12.5", "", "wavefront", "LDS", 32, 128, 128, "LLVM's AMDGPU backend, for the cache line", {}},
     };
     return kAll;
 }
@@ -353,8 +408,9 @@ const GpuBanks* gpu_banks_of(std::string_view name) {
     const std::string low = str_lower(name);
     const GpuBanks* best = nullptr;
     size_t longest = 0;
+    const GpuArch* const arch = gpu_arch(low);
     for (const GpuBanks& g : gpu_banks()) {
-        if (low == g.name) return &g;
+        if (low == g.name || (arch && std::string_view(arch->banks) == g.name)) return &g;
         for (const std::string_view a : str_split(g.also, ' '))
             if (!a.empty() && low.starts_with(a) && a.size() > longest) best = &g, longest = a.size();
     }
@@ -373,6 +429,7 @@ bool read_access_ask(std::string_view line, AccessAsk* out, std::string* why) {
     if (words.size() < 3) return *why = "a GPU, shared or global, and a type come before the index: nvidia shared float[x * 32]", false;
     q.gpu = words[0];
     if (!gpu_banks_of(q.gpu)) {
+        if (const GpuArch* const a = gpu_arch(str_lower(q.gpu))) return *why = std::string("how ") + a->name + " serves its lanes' memory accesses is not published", false;
         std::string all;
         for (const GpuBanks& g : gpu_banks()) all += (all.empty() ? "" : ", ") + std::string(g.name);
         return *why = "no GPU called \"" + q.gpu + "\" is known: " + all + ", or an architecture's name (gfx942)", false;
@@ -771,7 +828,8 @@ std::string access_text(const AccessAsk& q) {
     if (!c.why.empty()) return c.why;
     const GpuBanks& g = *gpu_banks_of(q.gpu);
     const std::string warp = g.lanes_are, warps = warp + "s";
-    const BankRule* const rule = q.shared ? rule_of(g, c.bytes, q.op) : nullptr;
+    const bool rule = q.shared;
+    const size_t banks = c.in_bank.size();
     std::string s = std::string(q.shared ? g.shared_is : "global memory") + kDot + q.type + "[" + q.index + "]" + kDot + std::string(op_word(q.op)) + kDot + g.title;
     s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
     s += "\n\n";
@@ -779,7 +837,7 @@ std::string access_text(const AccessAsk& q) {
     char buf[160];
     if (rule) {
         if (!c.conflicts) {
-            s += "No bank conflicts: each " + warp + " of " + std::to_string(c.lanes) + " is served in " + counted(rule->passes.size(), "pass", "passes") + ", the least there is.\n";
+            s += "No bank conflicts: each " + warp + " of " + std::to_string(c.lanes) + " is served in " + counted(c.each, "pass", "passes") + ", the least there is.\n";
         } else {
             s += "Bank conflicts: " + counted(c.conflicts, "pass", "passes") + " more than the " + std::to_string(c.least) + " needed" + all + (c.warps > 1 ? ", " + std::to_string(c.worst) + " in " + (c.conflicts == static_cast<u64>(c.worst) * c.warps ? "each" : "the worst") : "") + ".\n";
         }
@@ -802,7 +860,7 @@ std::string access_text(const AccessAsk& q) {
     }
     if (rule) {
         const size_t busy = static_cast<size_t>(std::ranges::count_if(c.in_bank, [](u32 n) { return n > 0; }));
-        s += "Banks: " + std::to_string(busy) + " of " + std::to_string(rule->banks) + (c.conflicts ? " used by the worst " : " used by a ") + warp + ". Words wanted of each, from bank 0:\n\n ";
+        s += "Banks: " + std::to_string(busy) + " of " + std::to_string(banks) + (c.conflicts ? " used by the worst " : " used by a ") + warp + ". Words wanted of each, from bank 0:\n\n ";
         for (size_t i = 0; i < c.in_bank.size(); ++i) {
             s += i % 16 == 8 ? "   " : " ";
             const std::string n = c.in_bank[i] ? std::to_string(c.in_bank[i]) : "\xC2\xB7";
@@ -820,7 +878,7 @@ std::string access_text(const AccessAsk& q) {
     };
     const std::string i = "(" + q.index + ")";
     if (rule) {
-        const int every = std::max(1, rule->banks * 4 / static_cast<int>(c.bytes));
+        const int every = std::max(1, static_cast<int>(banks * 4 / c.bytes));
         attempt("one element of padding after every " + std::to_string(every) + " (i + i / " + std::to_string(every) + ")", i + " + " + i + " / " + std::to_string(every));
     }
     if (c.even && (c.stride > 1 || c.stride < -1) && rule) {

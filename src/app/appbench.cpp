@@ -244,23 +244,6 @@ namespace blit {
 namespace {
 u64 bench_loan = 0;  // (serialrelease's, until serialreclaim)
 float script_mouse_x = 0, script_mouse_y = 0;  // (where the scripted mouse last was)
-
-// How many times longer the scripts' timed checks (within:, nbspent:) may
-// take: 1, but 10 in a build that checks itself as it runs (a sanitizer's,
-// unoptimized and 5 to 10 times slower: BLIT_SANITIZE, BLIT_TSAN) or when BLIT_SANITIZED
-// says it is one (the nightly's), so that a check of speed there checks
-// that it ends, not how fast. What is printed is the same either way.
-u64 drive_slowdown() {
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-    return 10;
-#else
-    static const u64 k = [] {
-        const char* v = std::getenv("BLIT_SANITIZED");
-        return v && *v ? 10 : 1;
-    }();
-    return k;
-#endif
-}
 }  // namespace
 
 namespace {
@@ -1247,7 +1230,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 want_grammars();
             }
             if (verb == "wait")  // (wait:MS: time itself, the main loop run through it)
-                settle_until([] { return false; }, static_cast<u64>(std::atof(arg.c_str())));
+                turns_until([] { return false; }, static_cast<u64>(std::atof(arg.c_str())));
             else
                 settle_until(
                     [&] {

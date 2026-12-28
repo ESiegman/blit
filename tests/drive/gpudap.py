@@ -239,7 +239,7 @@ def test_the_checkers(t):
         # (With what the machine's own ASAN_OPTIONS say after it, as a sanitizer's build of blit is tested with some.)
         t.check("with the page faults its GPU code needs", f.read(), "xnack 1 " + ":".join(o for o in ("detect_leaks=0", t.env.get("ASAN_OPTIONS", os.environ.get("ASAN_OPTIONS", ""))) if o) + "\n")
     got = t.once(start + CHECK % "./rocgdb.out" + "messagewait:AddressSanitizer", t.path("proj/k.hip"))
-    t.check("one that is not: how it is built so", got, ["blit: Nothing to check the kernels with: the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for an xnack+ target such as --offload-arch=gfx90a:xnack+; AMD's Instinct GPUs have one, Radeon RX 6000 and later have none)"])
+    t.check("one that is not: how it is built so", got, ["blit: Nothing to check the kernels with: the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for a target that retries page faults: --offload-arch=gfx90a:xnack+ and the other Instinct GPUs' to gfx950, or gfx1250 as it is; Radeon RX 6000 and later have none)"])
     if real_tool("compute-sanitizer"):
         return
     os.remove(t.path("bin/compute-sanitizer"))

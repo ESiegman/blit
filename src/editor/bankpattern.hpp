@@ -35,22 +35,24 @@ using LaneSet = std::vector<std::pair<int, int>>;
 // are spread over and the lanes of each pass.
 struct BankRule {
     int bytes = 4;
-    u8 ops = 0;  // (a bit for each BankOp)
+    u8 ops = 0;  // (a bit for each BankOp, and for atomics on floats)
     int banks = 32;
-    std::vector<LaneSet> passes;
+    std::vector<LaneSet> passes;  // (none: such accesses are not worked out)
+    int align = 1;                // where every lane's address is a multiple of this (of a GPU's rules, the one that asks for the most and gets it)
+    bool by_word = false;         // each pass takes one word of every lane, then the next word
 };
 
 struct GpuBanks {
     const char* name;    // what is typed: "nvidia", "cdna3"
     const char* title;   // "NVIDIA"
-    const char* also;    // the other names it answers to, one space between: a prefix each ("gfx90a gfx94")
+    const char* also;    // the other names it answers to, one space between: a prefix each ("cdna1 mi1"); an AMD architecture's row is amdgpus.cpp's to say
     const char* lanes_are;   // "warp"
     const char* shared_is;   // "shared memory"
     int lanes;           // in one of those
     int line;            // a cache line's bytes
     int sector;          // the least of it that is fetched (the line, where all of it is)
     const char* known;   // where its figures are from
-    std::vector<BankRule> rules;
+    std::vector<BankRule> rules;  // (none: how its shared memory serves lanes is not published)
 };
 const std::vector<GpuBanks>& gpu_banks();
 // By a name or an architecture's ("nvidia", "gfx942:xnack-", "intel"); nullptr: none.
@@ -89,6 +91,7 @@ struct BankCost {
     // Shared memory's:
     u64 passes = 0, least = 0;  // all the warps', and what they would be with no conflict
     u64 conflicts = 0;          // passes - least
+    u32 each = 0;               // the least a full warp takes
     u32 worst = 0;              // the most conflicts of one warp
     std::vector<u32> in_bank;   // the lanes of the worst warp that want each bank
     // Global memory's:

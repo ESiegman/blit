@@ -820,7 +820,8 @@ property wins over `ctest --timeout`), a driven test's blit that gives no
 answer to a step in `BLIT_DRIVE_STEP_TIMEOUT` seconds (300) is killed and
 the step fails, and a driven test still running after
 `BLIT_DRIVE_TEST_TIMEOUT` seconds (600; 0: no limit) fails and the suite
-goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`).
+goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`,
+twenty in one that counts its lines, `BLIT_COVERAGE`).
 
 A new MATLAB project's `buildtool` is run only with
 `BLIT_TEST_MATLAB=/path/to/matlab`: a MATLAB with no licence for the account

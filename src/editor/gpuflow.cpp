@@ -227,7 +227,12 @@ size_t widened(const Function& f, size_t at) {
     if (kept.empty()) kept = narrow.reads;
     for (size_t i = at + 1; i < f.code.size(); ++i) {
         const GpuStep& s = f.code[i].step;
-        if ((s.mask == GpuStep::kWiden || s.mask == GpuStep::kSwap) && std::ranges::any_of(s.reads, [&](const std::string& r) { return std::ranges::contains(kept, r); })) return i;
+        if (std::ranges::none_of(s.reads, [&](const std::string& r) { return std::ranges::contains(kept, r); })) continue;
+        if (s.mask == GpuStep::kWiden || s.mask == GpuStep::kSwap) return i;
+        // (Those it turned off, worked out from both masks: they can be in another register than all were.)
+        if (s.mask == GpuStep::kNone && std::ranges::any_of(s.reads, [](const std::string& r) { return r == "exec"; }))
+            for (const std::string& r : s.sets)
+                if (r != "scc") kept.push_back(r);
     }
     return ~size_t{0};
 }
@@ -578,9 +583,12 @@ private:
             if (p.leaves.spread > l.spread && p.in[f.values[v].block] && !p.in[in]) l.raise(p.leaves);
         return l;
     }
-    Level of(const Function& f, const Insn& i, u32 block) {
+    // (What the nth of its results comes to: by all it reads, or its own half's of two instructions in one.)
+    Level of(const Function& f, const Insn& i, u32 block, size_t nth = 0) {
         Level l;
-        for (const u32 v : i.used) l.raise(read(f, v, block));
+        size_t from = 0, to = i.used.size();
+        if (i.step.second) (nth < i.step.second->first ? to : from) = i.step.second->second;
+        for (; from < to; ++from) l.raise(read(f, i.used[from], block));
         if (i.step.memory && l.spread != GpuSpread::kSame) {
             // (Read from memory: by the place, and that is what to say.)
             const auto [it, fresh] = loads_.emplace(std::pair{&i, l.why}, 0);
@@ -619,6 +627,7 @@ private:
                 if (in.tested != kNone) l.raise(read(*f, in.tested, b));
                 for (size_t k = 0; k < in.made.size(); ++k) {
                     Level one = l;
+                    if (in.step.second && k >= in.step.second->first) one = of(*f, in, b, k);
                     if (in.were[k] != kNone) one.raise(read(*f, in.were[k], b));
                     more |= f->values[in.made[k]].level.raise(one);
                 }

@@ -177,15 +177,16 @@ AMD's:
 - **VGPR**, **AGPR** and **SGPR**: the vector registers (a lane's), the
   accumulation registers MFMA keeps its results in, and the scalar
   registers (the wave's) the kernel takes. Each wave is given its VGPRs
-  in steps (8 on gfx90a and later), so 65 costs as much as 72.
+  in steps (8 on the Instinct GPUs from gfx90a to gfx950, 16 on gfx1250),
+  so 65 costs as much as 72.
 - **LDS**: the bytes of `__shared__` memory a work-group takes.
 - **scratch**: bytes of a lane's private memory in VRAM: what did not fit
   in registers (an array indexed at run time, a large local, a spill).
 - **spills**: VGPRs and SGPRs spilled (`spills 33v/0s`), each a store and
   a load to scratch where a register would have done.
 - **occ**: the occupancy the compiler worked out: the waves a SIMD can
-  hold of this kernel, at most 8 (CDNA 2 and 3) or 10 (GCN, CDNA 1) or 16
-  (RDNA). Fewer waves hide less of each other's memory waits.
+  hold of this kernel, at most 8 (CDNA 2 to 4), 10 (GCN, CDNA 1), 16 (RDNA 2
+  and later, CDNA 5) or 20 (RDNA 1). Fewer waves hide less of each other's memory waits.
 
 NVIDIA's:
 
@@ -220,7 +221,7 @@ enough memory operations are still outstanding…"); **K** says all of it,
 with what its family has to say of its forms (`_dpp`: an operand read
 from another lane). blit has words for SASS's, PTX's,
 SPIR-V's and AIR's instructions, and for the families of CDNA's and RDNA's: waits and barriers (`s_waitcnt` and its counters, RDNA 4's
-`s_wait_*`, `s_barrier`), branches and the exec mask (`s_cbranch_execz`,
+and CDNA 5's `s_wait_*`, `s_barrier`, named barriers), branches and the exec mask (`s_cbranch_execz`,
 `s_and_saveexec`), scalar memory and ALU (`s_load`, `s_mov`, `s_cmp`),
 the vector ALU (`v_add`, `v_fma`, `v_cndmask`, `v_cmp`, `v_cvt`,
 `v_readfirstlane`, `v_mbcnt`, the shifts and bit operations), the
@@ -228,7 +229,9 @@ matrix cores (`v_mfma`, `v_smfmac`, `v_wmma`, `v_accvgpr_*`), LDS
 (`ds_read`, `ds_write`, their RDNA names `ds_load` and `ds_store`, the
 atomics, `ds_bpermute` and `ds_swizzle`), and global, buffer, flat and
 scratch memory (`global_load`, `global_store`, `global_atomic`,
-`buffer_load`, `buffer_store`, `flat_load`, `scratch_load`). An
+`buffer_load`, `buffer_store`, `flat_load`, `scratch_load`), with what
+CDNA 5 adds: loads straight to LDS, the tensor data mover, a cluster's
+loads. An
 instruction of no family it knows gets no note. `blit.gpu.insns` in
 init.lua gives words of your own, by the start of the instructions'
 names (the longest that fits wins, yours before blit's):
@@ -331,20 +334,29 @@ to ask "what if" (fewer VGPRs, another work-group size, another GPU).
 Where the architecture is `native` and nothing is compiled yet to say
 which GPU that is, the GPU is chosen from a list first.
 Its answer, in an *Occupancy* tab: how many waves a SIMD and work-groups
-a CU (a WGP on RDNA) run at once, which resource limits them (VGPRs,
-SGPRs, LDS or the waves themselves), each resource's own limit and what
-it is given (VGPRs in their steps, LDS in blocks of 512 bytes), then the
+a CU (a WGP on RDNA and CDNA 5) run at once, which resource limits them (VGPRs,
+SGPRs, LDS, the waves themselves, or the barriers a unit has for
+work-groups of more than one wave), each resource's own limit and what
+it is given (VGPRs and LDS in their steps), then the
 most VGPRs that allow each count of waves and the most LDS that allows
 each count of work-groups, the kernel's own place in each marked. The
-limits are those AMD documents for each architecture (and LLVM's AMDGPU
-backend uses): wave64 and 512 registers a lane, VGPRs and AGPRs
-together, from gfx90a on; gfx908's 256 AGPRs apart; RDNA's 1024 or 1536
-VGPRs a lane in wave32 (half that in wave64) with SGPRs that do not
-limit; LDS 64 KB a CU (160 KB on gfx950, 128 KB a WGP on RDNA). "Show the
-GPU architectures' figures" lists each architecture blit knows (gfx906
-to gfx950, gfx1030 to gfx1201) with its family, wave size, SIMDs,
-waves, registers, LDS and the products that have it, and under them
-rocminfo's view of the project machine's GPUs (compute units, clock,
+limits are those AMD documents for each architecture and LLVM's AMDGPU
+backend uses:
+
+| | waves a SIMD | VGPRs a lane, a SIMD's (a wave's most) | LDS a unit (a work-group's most) |
+|---|---|---|---|
+| GCN, CDNA 1 | 10, of 64 lanes | 256 (256); gfx908 has 256 AGPRs apart | 64 KB a CU (64 KB; gfx6 32 KB) |
+| CDNA 2 and 3 | 8, of 64 | 512 (512), VGPRs and AGPRs together | 64 KB a CU (64 KB) |
+| CDNA 4 | 8, of 64 | 512 (512), together | 160 KB a CU (160 KB) |
+| CDNA 5 | 16, of 32 | 1,024 (1,024) | 320 KB a WGP (320 KB) |
+| RDNA | 16, of 32 or 64; RDNA 1 20 | 1,024 or 1,536 (256); half in waves of 64 | 128 KB a WGP (64 KB); gfx1310 192 KB (192 KB) |
+
+"Show the GPU architectures' figures" lists every AMD architecture that
+ROCm's or LLVM's compiler has a name for, gfx600 to gfx1310 and the generic
+targets (`gfx11-generic`), with its family, wave size, SIMDs,
+waves, registers, LDS and the products that have it. gfx1250 is the
+Instinct MI455X and MI450X. Where neither AMD nor LLVM names a product, the
+list says so. Above them is rocminfo's view of the project machine's GPUs (compute units, clock,
 wave size, waves a CU, LDS, the largest work-group), their architectures
 marked in the list.
 
@@ -408,7 +420,7 @@ have them.
   `ROCM_PATH`). *None pinned* takes them away.
 - **"Choose the GPU architectures to build for…"** offers the project
   machine's GPUs (rocminfo's agents, else `amdgpu-arch`'s), each
-  architecture blit knows, or several typed (`gfx90a;gfx942`). They are
+  architecture blit knows (all that ROCm's and LLVM's compilers have), or several typed (`gfx90a;gfx942`). They are
   given each CMake configure the Build tab runs as
   `-DCMAKE_HIP_ARCHITECTURES` and `-DGPU_TARGETS` (ROCm's libraries' own
   name), after its CMake options (so a build configures again with
@@ -461,7 +473,8 @@ how many.
   (`--offload-arch=gfx90a:xnack+`). blit runs it with `HSA_XNACK=1` and
   ROCm's own libraries built so where they are installed (`lib/asan`). A
   program built without it is said to be, with these flags. AMD's Instinct
-  GPUs have such a target; Radeon RX 6000 and later have none, so nothing
+  GPUs have such a target (gfx1250 needs no `xnack+`: its compiler takes no
+  other form); Radeon RX 6000 and later have none, so nothing
   checks a kernel's memory there.
 
 The same reports are problems wherever a task or a run configuration prints
@@ -479,8 +492,8 @@ HLSL and Metal. What it found is shown to be changed before it is worked out:
 nvidia shared float[x * 32 + y] block=32,32 read
 ```
 
-- the GPU: `nvidia`, `cdna3` (MI100 to MI300), `cdna4` (MI350), `rdna`,
-  `intel`, or an architecture (`gfx942`). It starts as the last one used, else the project's,
+- the GPU: `nvidia`, `cdna3` (MI100 to MI325X), `cdna4` (MI350), `cdna5`
+  (MI455X), `rdna`, `gcn`, `intel`, or an architecture (`gfx942`). It starts as the last one used, else the project's,
   else the machine's own, as ROCm names it (a card before a processor's
   graphics). With none of them it is `nvidia`, but for a `.hip` file, where
   which AMD GPU is asked first;
@@ -500,9 +513,12 @@ out the same way (a row one element longer, padding, x and y turned round), and
 what other strides cost on that GPU.
 
 The model gives the counts measured on an MI210, an MI350X and NVIDIA's GPUs
-for the patterns published. For RDNA and Intel only the banks are published;
+for the patterns published, and for gfx1250 the cycles of the model AMD timed
+on one (in its rocjitsu). For RDNA, GCN and Intel only the banks are published;
 how they serve accesses over 4 bytes is assumed, and the page says so, as it does for
-atomics, which are known for AMD's CDNA alone.
+atomics, which are known for AMD's CDNA alone. For gfx1251, gfx1260 and
+gfx1310 nobody has published how LDS serves its lanes: blit says so and gives
+no count.
 
 ### Memory accesses (Omniprobe)
 
@@ -525,7 +541,7 @@ opens too (the project's state folder, `gpu/memory-accesses.md`): the
 findings, the worst first, then each dispatch's accesses with their cache
 lines and runs. "Open an Omniprobe report of the GPU's memory accesses…"
 reads a JSON report written before. Omniprobe's device code knows AMD's
-data-center GPUs (gfx90a, gfx942: an MI200 or MI300), not the Radeon ones,
+Instinct GPUs (gfx90a, gfx942), not the Radeon ones,
 and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 
 ### Races between the CPU and the GPU

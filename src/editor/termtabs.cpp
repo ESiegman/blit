@@ -163,6 +163,7 @@ struct TermView {
     bool unstarted = false;  // (there: it never started, and the screen says why; set before ended)
     bool keep = false;    // a command's (a build's): the tab stays when it ends, and says how it went
     std::atomic<bool> stopped{false}, stop_hard{false};  // (and it was ended from here: term_stop)
+    std::atomic<bool> let_go{false};  // (or no longer needed: TermTabs::let_go)
     std::string command;  // (that command)
     std::string title;    // the tab's name, whatever the program calls itself
     std::string dir;      // the folder it was started in
@@ -303,6 +304,7 @@ struct TermView {
     // paste (it has not started yet), for when it can.
     bool python = false;
     std::string waiting;
+    bool takes_pastes = false;  // (it has asked for them once: Python's own prompt, IPython)
     // Drawn as.
     TextBox box;
     u64 drawn = ~0ull;
@@ -628,6 +630,7 @@ struct TermView {
         }
         if (!typed.empty()) put(typed);
         if (stopped) signal_group(pty.pid, stop_hard ? SIGKILL : SIGINT);
+        if (let_go) ::kill(pty.pid, SIGTERM);
     }
     // Its size told to the program, in pixels too. (mu held)
     void size_told() {
@@ -1067,7 +1070,7 @@ struct TermView {
             }
             st = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
         }
-        status = st;
+        status = let_go ? 0 : st;  // (done, however far it had come: its shell may not have been ready to be told so)
         ended = true;
         wake();
         return false;
@@ -1211,7 +1214,12 @@ struct TermView {
 
     // Bytes to send at a time of their own (the Returns after a paste to
     // Python's prompt: one that comes in the same read as the paste is taken
-    // as part of it). One `asked` is sent only if the prompt then asks for
+    // as part of it, and nothing runs). One with `after` waits until the
+    // prompt has taken the paste, however busy its machine is: the paste's
+    // end stands before the cursor, or the prompt has said something since
+    // and gone quiet (one that draws it another way). A prompt that does
+    // neither in 20 seconds is sent none: the paste is left there, to be
+    // seen. One `asked` is sent only if the prompt then asks for
     // more: the cursor after a continuation prompt ("...:", "...") with
     // nothing on it. (IPython runs a whole block on one Return, Python's own
     // prompt and a block that ends indented want a second.) It is looked at
@@ -1227,12 +1235,14 @@ struct TermView {
         u32 looks = 0;
         u32 quiet = 0;  // (looks in a row that found nothing more said)
         u64 heard = 0;  // (as much as had been at the last look)
+        std::string after;   // (the paste's end, as text_end() has it)
+        u64 heard_then = 0;  // (as much as had been when it was pasted)
+        bool more = false;   // (then one `asked`)
     };
     std::deque<Later> later;  // (out_mu) in time's order
-    u64 heard = 0;     // (the reader's) bytes read from the program
+    std::atomic<u64> heard = 0;  // (the reader's to change) bytes read from the program
     u64 returned = 0;  // (the reader's) as many when the last Later not asked was sent
 
-    void send_later(u64 due, std::string s, bool asked = false) { send_later(Later{due, std::move(s), asked, 0, 0, 0}); }
     void send_later(Later l) {
         std::lock_guard lock(out_mu);
         const u64 due = l.due;
@@ -1257,6 +1267,37 @@ struct TermView {
         return row.find_first_not_of(' ', rest) == std::string::npos ? 1 : 0;
     }
 
+    // The end of some text without what a prompt changes as it draws it: its
+    // spaces and tabs, and the "\" Python's leaves where it wraps a line.
+    static std::string text_end(std::string_view text) {
+        constexpr size_t kMost = 16;
+        std::string end;
+        for (size_t i = text.size(); i-- > 0 && end.size() < kMost;)
+            if (const char c = text[i]; static_cast<unsigned char>(c) > ' ' && c != '\\') end.push_back(c);
+        std::ranges::reverse(end);
+        return end;
+    }
+
+    // Whether the prompt has taken the paste a Return waits for (Later::after).
+    bool took_paste(Later& l) {
+        const u64 now = heard;
+        l.quiet = now == l.heard ? l.quiet + 1 : 0;
+        l.heard = now;
+        if (now == l.heard_then) return false;  // (nothing said since)
+        std::string before;
+        {
+            std::lock_guard lock(mu);
+            if (!term.bracketed_paste()) {  // (what ran before still does)
+                l.quiet = 0;
+                return false;
+            }
+            const u32 row = term.cursor_row();
+            if (row > 0) before = term.row_text(row - 1);
+            before += term.row_text(row, term.cursor_col());
+        }
+        return text_end(before).ends_with(l.after) || l.quiet >= 5;
+    }
+
     void send_due() {
         std::vector<Later> due;
         {
@@ -1279,10 +1320,28 @@ struct TermView {
                 }
                 if (more != 1) continue;
             } else {
+                if (!took_paste(d)) {
+                    if (++d.looks < 500) {
+                        d.due = now_ns() + 40'000'000ull;
+                        send_later(std::move(d));
+                    }
+                    continue;
+                }
                 returned = heard;
+                if (d.more) {
+                    Later second;
+                    second.due = now_ns() + 80'000'000ull, second.bytes = "\r", second.asked = true;
+                    send_later(std::move(second));
+                }
             }
             send(d.bytes);
         }
+        if (!due.empty() && !returns_due() && !told.exchange(true)) wake();  // (more code may wait for this one's Return: flush_python)
+    }
+
+    bool returns_due() {
+        std::lock_guard lock(out_mu);
+        return !later.empty();
     }
 
     // A file to a serial port's device: what is typed meanwhile goes before
@@ -1745,6 +1804,13 @@ void TermTabs::stop(TermView& v, bool hard) {
     signal_group(v.pid(), sig);
 }
 
+// A command that only holds its terminal for someone else's program (the
+// debugged one's), which has ended: it is done, not stopped or failed.
+void TermTabs::let_go(TermView& v) {
+    v.let_go = true;
+    if (const i64 p = pid(v); p > 0) ::kill(static_cast<pid_t>(p), SIGTERM);
+}
+
 std::string TermTabs::process_folder(i64 pid) {
 #if defined(__linux__)
     char buf[4096];
@@ -2010,19 +2076,24 @@ void TermTabs::say_ended(TermView& v, int status, const std::string& missing) {
 // console can take a paste, for a while after it starts.
 void TermTabs::python_code(TermView& v, const std::string& code) {
     v.waiting += (v.waiting.empty() ? "" : "\n") + code;
-    flush_python(v);
+    flush_python(v, true);
 }
 
-void TermTabs::flush_python(TermView& v) {
+// `now`: as it is sent (not what waited since). What runs in a console whose
+// prompt takes pastes takes none itself: code waits there until the prompt is
+// back, unless something else asks at the time (a debugger's prompt, input()).
+void TermTabs::flush_python(TermView& v, bool now) {
     // (Not while its machine is still connected to: there is no program to take it.)
     const u64 since = v.running_ns;
-    if (v.waiting.empty() || v.ended || !since) return;
-    bool bracketed;
+    if (v.waiting.empty() || v.ended || !since || v.returns_due()) return;  // (the code before it not run yet: after it)
+    bool bracketed, asks;
     {
         std::lock_guard lock(v.mu);
         bracketed = v.term.bracketed_paste();
+        asks = v.term.cursor_col() > 0;
     }
-    const bool late = now_ns() - since > 5'000'000'000ull;  // (a Python that never asks for pastes: line by line)
+    v.takes_pastes = v.takes_pastes || bracketed;
+    const bool late = v.takes_pastes ? now && asks : now_ns() - since > 5'000'000'000ull;  // (a Python that never asks for pastes: line by line)
     if (!bracketed && !late) return;
     std::string code = Term::paste_safe(v.waiting);  // (as a paste is: nothing in it ends the paste early)
     v.waiting.clear();
@@ -2044,16 +2115,18 @@ void TermTabs::flush_python(TermView& v) {
     if (!bracketed) {
         v.send(out + (indented ? "\r\r" : "\r"));
     } else {
-        // Each Return a moment after (in a read of its own: with the paste
-        // it would be part of it): one runs a line; more than one line may
-        // want a second, on the empty line the first leaves, sent only if
-        // the prompt asks for it (where none is wanted, it would leave an
-        // empty prompt).
+        // Each Return once the paste is taken (in a read of its own: with
+        // the paste it would be part of it): one runs a line; more than one
+        // line may want a second, on the empty line the first leaves, sent
+        // only if the prompt asks for it (where none is wanted, it would
+        // leave an empty prompt).
+        const size_t last = out.rfind('\r');
+        TermView::Later then;
+        then.due = now_ns() + 40'000'000ull, then.bytes = "\r", then.more = last != std::string::npos;
+        then.after = TermView::text_end(std::string_view(out).substr(last == std::string::npos ? 0 : last + 1));
+        then.heard = then.heard_then = v.heard;
         v.send("\x1b[200~" + out + "\x1b[201~");
-        const bool lines = out.find('\r') != std::string::npos;
-        const u64 now = now_ns();
-        v.send_later(now + 80'000'000ull, "\r");
-        if (lines) v.send_later(now + 160'000'000ull, "\r", true);
+        v.send_later(std::move(then));
     }
 }
 
