@@ -27,7 +27,7 @@
 # uninstaller takes out and how blit knows that it may update itself.
 #
 # Options:
-#   --version VERSION  that release (v0.3.0, or 0.3.0), not the latest
+#   --version VERSION  that release (v1.0.0, or 1.0.0), not the latest
 #   --dir DIR          macOS: the folder blit.app goes in; Linux: the folder
 #                      of blit's own (its bin, lib and share), which each
 #                      update replaces whole: a new or empty folder, or one

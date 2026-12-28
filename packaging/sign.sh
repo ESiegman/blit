@@ -141,7 +141,8 @@ if [ "$provenance" = 1 ]; then
         case " $commits " in *" $c "*) ;; *) commits="$commits $c" ;; esac
     done
     echo "built by $repo's release workflow from:$commits"
-    tagged=$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null || echo "?")
+    # (A release made by hand has no tag until it is published: GitHub makes it then, at the draft's target.)
+    tagged=$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null) || tagged=$(gh release view "$tag" --repo "$repo" --json targetCommitish --jq .targetCommitish)
     echo "$tag is at $tagged"
     for c in $commits; do
         [ "$c" = "$tagged" ] || { echo "a file was built from $c, not from $tag ($tagged): not signed" >&2; exit 1; }

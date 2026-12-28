@@ -44,7 +44,7 @@ on the PATH). What it put in place is listed in
 `~/.local/share/blit/installed`. Running it again installs the latest
 release over what is there. Its options (`sh -s -- OPTION`):
 
-- `--version v0.2.0` installs that release (a preview too: `--version v1.2.0-rc.1`).
+- `--version v1.0.0` installs that release (a preview too: `--version v1.2.0-rc.1`).
 - `--dir` and `--bin` choose other folders. On Linux `--dir` names a
   folder of blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each
   update replaces it whole, so the installer refuses a folder that holds
@@ -58,7 +58,7 @@ release over what is there. Its options (`sh -s -- OPTION`):
 
 ## From the Releases page
 
-Each version tag (`v0.2.0`) builds blit on
+Each version tag (`v1.0.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
 - the [Linux packages](#linux-packages), made of the same files;
@@ -85,7 +85,7 @@ them. A grammar installed with `blit --install-grammar` is used before
 the one the release carries.
 
 A release can also be made by hand, `gh workflow run release.yml -f
-tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
+tag=v1.0.0`, and with `-f publish=false` everything is built and kept with
 the run, and nothing is released (run from a branch, it builds that
 branch; `-f mac=false` as well leaves the Mac out). Each release carries `install.sh` too, which is what the
 installer's address (`releases/latest/download/install.sh`) fetches.
