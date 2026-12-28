@@ -131,17 +131,17 @@ jobs:
       # in the app (Contents/Resources/parsers and queries).
       - name: Grammars inside the app
         run: |
-          res=build/blit.app/Contents/Resources
+          res=build/app.noindex/blit.app/Contents/Resources
           # (GitHub answers 503 for some seconds now and then: those not there yet once more, after a pause.)
           export BLIT_GRAMMAR_INSTALL_DIR="$res"
-          build/blit.app/Contents/MacOS/blit --install-grammar all || { sleep 60; build/blit.app/Contents/MacOS/blit --install-grammar all; }
+          build/app.noindex/blit.app/Contents/MacOS/blit --install-grammar all || { sleep 60; build/app.noindex/blit.app/Contents/MacOS/blit --install-grammar all; }
           unset BLIT_GRAMMAR_INSTALL_DIR
           rm -rf "$res/build"
-          build/blit.app/Contents/MacOS/blit --grammars | head -3
+          build/app.noindex/blit.app/Contents/MacOS/blit --grammars | head -3
 
       - name: Libraries inside the app
         run: |
-          app=build/blit.app
+          app=build/app.noindex/blit.app
           dylibbundler -od -b -x "$app/Contents/MacOS/blit" -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ -s "$BLIT_DEPS/lib"
           # dylibbundler adds the same search path once for each library;
           # dyld refuses a program that names one twice.
@@ -183,7 +183,7 @@ jobs:
           MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
         run: |
-          app=build/blit.app
+          app=build/app.noindex/blit.app
           if [ -z "$MACOS_CERTIFICATE" ]; then
             echo "Signed ad hoc (the normal path: no Developer ID secrets are set)"
             codesign --force --deep --sign - "$app"
@@ -220,27 +220,30 @@ jobs:
             exit 0
           fi
           printf '%s' "$APPLE_API_KEY" | base64 --decode > "$RUNNER_TEMP/key.p8"
-          ditto -c -k --keepParent build/blit.app "$RUNNER_TEMP/notarize.zip"
+          ditto -c -k --keepParent build/app.noindex/blit.app "$RUNNER_TEMP/notarize.zip"
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m
           rm -f "$RUNNER_TEMP/key.p8"
-          xcrun stapler staple build/blit.app
-          xcrun stapler validate build/blit.app
-          spctl --assess --type execute --verbose build/blit.app
+          xcrun stapler staple build/app.noindex/blit.app
+          xcrun stapler validate build/app.noindex/blit.app
+          spctl --assess --type execute --verbose build/app.noindex/blit.app
           echo notarized > signing.txt
 
       - name: It starts
         run: |
-          build/blit.app/Contents/MacOS/blit --help | head -1
-          build/blit.app/Contents/MacOS/blit --info
+          build/app.noindex/blit.app/Contents/MacOS/blit --help | head -1
+          build/app.noindex/blit.app/Contents/MacOS/blit --info
+          # (As Finder and "About" show it: the tag's, not the sources' own.)
+          says=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/app.noindex/blit.app/Contents/Info.plist)
+          [ "$says" = "${TAG#v}" ] || { echo "blit.app says it is $says, not ${TAG#v}" >&2; exit 1; }
 
       - name: Package
         run: |
           version="${TAG#v}"
           name="blit-$version-macos-arm64.zip"
           mkdir out
-          ditto -c -k --keepParent build/blit.app "out/$name"
+          ditto -c -k --keepParent build/app.noindex/blit.app "out/$name"
           (cd out && shasum -a 256 "$name" > "$name.sha256")
-          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/blit.app/Contents/Info.plist > out/macos-minimum.txt
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/app.noindex/blit.app/Contents/Info.plist > out/macos-minimum.txt
           cp signing.txt out/macos-signing.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
