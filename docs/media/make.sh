@@ -169,20 +169,6 @@ station_built() {
     cmake -S "$station" -B "$station/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER="$cxx" >/dev/null && cmake --build "$station/build" >/dev/null
 }
 
-# The tour: a file found, a line written with clangd's help, the build, and
-# the program stopped at a breakpoint with its values beside the code. (A
-# script can't type its own separator: the line's end is the one above's.)
-if want tour && command -v clangd >/dev/null; then
-    station_built
-    export BLIT_INIT="$HOME/.config/blit/lsp.lua"
-    film tour "1.5|folder:$station;command:Show Files;panel;open:$station/src/summary.cpp;ready;lspsettle;clickat:1,1;wait:2500;frame" \
-        "0.6|key:cmd+p;findwait" "type|main.cpp" "0.8|findwait" "1|key:Return;ready;lspsettle;wait:1500;frame" \
-        "0.8|clickat:19,5;text:\$;text:y;text:l;text:o;frame" "type|std::println(\"dew point {:.1f}\", s." "1.8|wait:1200;frame" "type|dew" "0.8|wait:600;frame" "0.8|key:End;key:ctrl+r;text:0;frame" \
-        "0.8|key:Escape;key:cmd+s;ready;lspsettle;wait:800;frame" "2|key:cmd+shift+b;buildwait;frame" \
-        "0.8|break:17;frame" "2|key:F5;debugwait:stopped;debugwait:answers;frame" "1.5|key:F10;debugwait:stopped;debugwait:answers;frame" "2.5|key:F10;debugwait:stopped;debugwait:answers;frame"
-    unset BLIT_INIT
-fi
-
 # One project for four machines, each with its own card in the Targets tab,
 # and the Inspector on the FPGA's top: its ports and the pins they are on.
 # (The vendors' tools are looked for, not run: empty ones will do.)
