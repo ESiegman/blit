@@ -1,14 +1,28 @@
 # Packaging: blit.app on a Mac, what `cmake --install` puts in place
 # elsewhere (included by src/app/CMakeLists.txt after the blit target is
 # made, since a POST_BUILD step must be added in the target's own folder).
-# blit.app, beside the program, in a Release build: the Dock, Spotlight,
-# "Open With" for text, pictures, PDFs and folders (res/Info.plist.in), the
-# icon (res/icon.py), the license with the libraries' notices, and the
-# installer (Resources/install.sh, which `blit --uninstall` runs). Signed for this machine only (ad hoc). Put it in
-# Applications with `cmake --install build --prefix /Applications`, or drag
+# blit.app, in a Release build: the Dock, Spotlight, "Open With" for text,
+# pictures, PDFs and folders (res/Info.plist.in), the icon (res/icon.py), the
+# license with the libraries' notices, and the installer (Resources/install.sh,
+# which `blit --uninstall` runs). Signed for this machine only (ad hoc). Put it
+# in Applications with `cmake --install build --prefix /Applications`, or drag
 # it there.
+#
+# It is made in build/app.noindex, a folder Spotlight does not look in, so that
+# a build tree's blit.app is not offered in Spotlight beside the one in
+# Applications (the installer's, of the same name and bundle identifier). One
+# that an earlier build made at build/blit.app is taken away, and Launch
+# Services told to forget it.
 if(APPLE AND NOT BLIT_DEV)
-  set(BLIT_APP ${CMAKE_BINARY_DIR}/blit.app)
+  set(BLIT_APP ${CMAKE_BINARY_DIR}/app.noindex/blit.app)
+  if(IS_DIRECTORY ${CMAKE_BINARY_DIR}/blit.app)
+    execute_process(COMMAND /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+                            -u ${CMAKE_BINARY_DIR}/blit.app
+                    OUTPUT_QUIET ERROR_QUIET)
+    file(REMOVE_RECURSE ${CMAKE_BINARY_DIR}/blit.app)
+  endif()
+  # (The build's version is numbers alone, as macOS wants it: 1.2.0-rc.1's is 1.2.0.)
+  string(REGEX MATCH "^[0-9.]*[0-9]" BLIT_VERSION_NUMBERS "${BLIT_VERSION}")
   configure_file(${CMAKE_SOURCE_DIR}/res/Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
   add_custom_command(TARGET blit POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${BLIT_APP}/Contents/MacOS ${BLIT_APP}/Contents/Resources
