@@ -185,7 +185,33 @@ void project_files() {
     check("not an IP's", all, "/w/constraints/basys3.xdc /w/ip/board.xdc /w/core/pins.xdc ");
 }
 
+// A port as the bits constraints name.
+void port_bits() {
+    auto all = [](const std::string& path, const std::string& text, const std::vector<PinSetting>& settings) {
+        const HdlIndex ix = hdl_index({{path, text}});
+        const HdlModule& m = ix.modules.at("top");
+        std::string s;
+        for (const HdlPort& p : m.ports) {
+            bool known = false;
+            for (const PinPort& b : pins_of_port(m, p, settings, &known)) s += b.name + " ";
+            s += known ? "| " : "? | ";
+        }
+        return s;
+    };
+    const std::vector<PinSetting> set{{"p[1]", "pin", "A1", "", 1}, {"p[1]", "iostd", "LVCMOS33", "", 1}, {"p[0]", "pin", "A2", "", 2}, {"m[1][0]", "pin", "A3", "", 3}, {"one", "pin", "A4", "", 4}, {"p[*]", "slew", "FAST", "", 5}};
+    check("Verilog's", all("/p/top.sv", "module top #(parameter int W = 2, localparam int D = W * 2)(input logic clk, input logic [0:1] up, output logic [D-1:0] q, output logic [0:0] one,\n"
+                                        "    input logic [k::N-1:0] p, input logic [1:0][3:0] m, input state_t s);\nendmodule\n", set),
+          "clk | up[0] up[1] | q[3] q[2] q[1] q[0] | one | p[1] p[0] ? | m[1][0] ? | s ? | ");
+    check("none named", all("/p/top.sv", "module top(input logic [k::N-1:0] p, output logic [0:0] one);\nendmodule\n", {}), "p ? | one[0] | ");
+    check("VHDL's", all("/p/top.vhd", "entity top is generic (W : integer := 3); port (Clk : in std_logic; Led : out std_logic_vector(W-1 DOWNTO 0); Up : in bit_vector(0 to 1)); end entity;\n", {}),
+          "clk | led[2] led[1] led[0] | up[0] up[1] | ");
+    const Read r = read({{"/p/top.sv", "module top #(parameter int W = 2)(output logic [W-1:0] led);\nendmodule\n"}}, {{"/p/t.xdc", "set_property PACKAGE_PIN A1 [get_ports {led[0]}]\nset_false_path -to [get_ports {led[5]}]\n"}});
+    check("the constraints graph's: one of its two bits", ports(r), "led:1/0/2");
+    has("and a bit it has not", r.l.problems.empty() ? "" : r.l.problems[0].message, "no port led[5]");
+}
+
 int main() {
+    port_bits();
     pin_changed();
     project_files();
     each_format();

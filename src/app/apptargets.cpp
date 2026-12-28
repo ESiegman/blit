@@ -70,6 +70,7 @@
 #include "appstack.hpp"
 #include "apphdl.hpp"
 #include "apphls.hpp"
+#include "constraints.hpp"
 #include "hdlindex.hpp"
 #include "hlsschedule.hpp"
 #include "archmodel.hpp"
@@ -1417,7 +1418,7 @@ std::string App::inspector_dump() {
     settle_until([&] { return !lab_->bin_busy && !lab_->svd_busy && !lab_->layout_busy && !lab_->layout_waits() && !lab_->deps_busy; }, 20'000);
     frame();
     std::string out;
-    for (const ILine& l : lab_->lines) out += l.a + (l.a.empty() || l.b.empty() ? "" : " | ") + l.b + "\n";
+    for (const ILine& l : lab_->lines) out += l.a + (l.a.empty() || l.b.empty() ? "" : " | ") + l.b + (l.kind == ILine::kPort && !l.a.empty() && !l.c.empty() ? " | " + l.c : "") + "\n";
     return out;
 }
 
@@ -2527,6 +2528,14 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 static const std::regex param(R"(parameter\s+(?:int\s+)?(\w+)\s*=\s*([^,\)\n]+))");
                 for (auto it = std::sregex_iterator(header.begin(), header.end(), param); it != std::sregex_iterator(); ++it)
                     kv("parameter", std::string((*it)[1]) + " = " + std::string((*it)[2]), kTMuted);
+                // (Where the constraints put each: a bus by its bits, which they name one by one.)
+                HdlIndex head;
+                std::vector<PinSetting> placed;
+                if (fpga) {
+                    head = hdl_index({{path, header + ");\nendmodule\n"}});
+                    for (const auto& [name, pin] : fpga->pins) placed.push_back({name, "pin", pin, {}, 0});
+                }
+                const auto top = head.modules.find(mod);
                 heading("Ports", std::to_string(ports.size()));
                 for (const auto& p : ports) {
                     const bool here = p[2] == u.word;
@@ -2535,14 +2544,30 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     l.tb = here ? kTAccent : kTText;
                     l.bold = here;
                     if (fpga) {
-                        const auto pk = fpga->pins.find(p[2]);
-                        if (pk != fpga->pins.end()) {
-                            const std::string wired = pin_name(fpga->board, pk->second);
-                            l.c = pk->second + (wired.empty() ? "" : " " + wired);
-                            l.tc = kTAccent;
-                        } else {
+                        HdlPort whole;  // (as declared; by its name alone where the index has not read it)
+                        whole.name = p[2], whole.range = p[1];
+                        if (top != head.modules.end())
+                            if (const auto q = std::ranges::find(top->second.ports, p[2], &HdlPort::name); q != top->second.ports.end()) whole = *q;
+                        bool known = false;
+                        std::vector<PinRow> bits = pins_rows(pins_of_port(top != head.modules.end() ? top->second : HdlModule{}, whole, placed, &known), placed, {});
+                        const size_t of = bits.size();
+                        std::erase_if(bits, [](const PinRow& r) { return r.pin.empty(); });
+                        if (bits.empty()) {
                             l.c = "unplaced";
                             l.tc = kTFaint;
+                        } else if (bits.size() < of || (!known && p[2] != bits[0].port.name)) {  // (some of its bits, or of how many is not known)
+                            l.c = std::to_string(bits.size()) + (known ? " of " + std::to_string(of) : std::string()) + " placed";
+                            l.tc = known ? kTAmber : kTAccent;
+                        } else {
+                            const std::string &a = bits.front().pin, &z = bits.back().pin;
+                            const std::string from = pin_name(fpga->board, a), to = pin_name(fpga->board, z);
+                            if (bits.size() == 1) {
+                                l.c = a + (from.empty() ? "" : " " + from);
+                            } else {  // (a bus's first and last: "L1…U16 led[7]…led[0]")
+                                auto brief = [](const std::string& n) { return n.substr(0, n.find(" \xC2\xB7 ")); };
+                                l.c = a + "\xE2\x80\xA6" + z + (from.empty() || to.empty() ? "" : " " + brief(from) + "\xE2\x80\xA6" + brief(to));
+                            }
+                            l.tc = kTAccent;
                         }
                     }
                     L.push_back(std::move(l));

@@ -549,13 +549,16 @@ bool HdlFeature::hdl_wait_far(std::function<void()> then) {
 void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
     if (s->name == "vhdl_ls") {
         // (Its libraries: where the project has no vhdl_ls.toml, a file of
-        // blit's that puts every .vhd and .vhdl under the folder in library
-        // work; the project's own, read after it, wins where it says.
+        // blit's that puts every .vhd and .vhdl under the folder in one
+        // library; the project's own, read after it, wins where it says.
+        // Not named work, which in VHDL is whichever library a file is in,
+        // and which a recent vhdl_ls (0.80, 0.88) refuses the whole file for; defaultlib is
+        // the name it suggests, and older ones take any.
         // Xilinx's UNISIM, where Vivado's sources of it are here, as a
         // library of a third party's: no warnings in it.)
         const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
         if (!root || is_remote(*root)) return;
-        std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  " + toml_quote(*root + "/**/*.vhd") + ",\n  " + toml_quote(*root + "/**/*.vhdl") + ",\n]\n";
+        std::string text = "# written by blit for " + *root + "\n[libraries]\ndefaultlib.files = [\n  " + toml_quote(*root + "/**/*.vhd") + ",\n  " + toml_quote(*root + "/**/*.vhdl") + ",\n]\n";
         static const std::string unisim = [] {  // (Vivado's, once: data/vhdl/src/unisims beside its bin)
             const std::string v = vivado_installed("");
             if (v.size() < 10) return std::string();
@@ -572,6 +575,11 @@ void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
         std::string had;
         if ((!fs_read(out, &had) || had != text) && !fs_write(out, text, &err)) status_.notify("Cannot write " + out + ": " + err, 1);
         s->env.push_back("VHDL_LS_CONFIG=" + out);
+        // (It looks for the project's own file all the same, and warns of a
+        // pattern no file has: a project of .vhd files alone has no .vhdl.)
+        for (const std::string& m : {std::string("Library mapping is unknown due to missing vhdl_ls.toml"), std::string("Without library mapping semantic analysis might be incorrect"),
+                                     "Pattern '" + *root + "/**/*.vhd' did not match", "Pattern '" + *root + "/**/*.vhdl' did not match"})
+            s->not_said.push_back(m);
         return;
     }
     if ((s->name != "verible" && s->name != "slang-server") || s->command.empty()) return;
