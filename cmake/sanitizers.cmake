@@ -39,6 +39,12 @@ endif()
 # gcovr makes a report of (the nightly workflow's coverage job, weekly).
 if(BLIT_DEV AND BLIT_COVERAGE)
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:--coverage;-fprofile-update=atomic>")
+  if(NOT BLIT_OPTIMIZE_DEBUG)
+    # (-O1, whose lines are still those of the source: unoptimized, all the
+    # tests take longer than GitHub lets a job run. The libraries in C,
+    # which are not counted, as in a release.)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-O1;-g1>" "$<$<COMPILE_LANGUAGE:C>:-O2;-g0>")
+  endif()
   add_compile_definitions(BLIT_COVERAGE)  # (its limits on time: tests/slowdown.hpp)
   add_link_options("$<$<LINK_LANGUAGE:CXX>:--coverage>")
 endif()
