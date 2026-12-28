@@ -727,6 +727,8 @@ struct DebugSession {
     // (a temporary breakpoint there: main), and whether what it debugs is a
     // simulator started for the session (ended with it, not let go).
     bool board = false, simulator = false;
+    // Whether the end of the session lets go of what it debugs, which goes on.
+    bool lets_go() const { return how == "attach" && !simulator; }
     std::string run_to;
     // A board's stop in a fault (fault.hpp, debug_fault_look): the ELF its
     // addresses are named from (as blit knows it), what has been read of
@@ -885,8 +887,8 @@ struct Debugger::State : DebugSession {
     ~State() {
         const auto let_go_of = [&](DebugSession& o) {
             if (!o.board || !o.dap || o.dap->ended()) return;
-            o.dap->request("disconnect", o.how == "attach" ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
-            letting_go.push_back(o.dap->stop(o.how == "attach" ? 2000 : 300, 2000));
+            o.dap->request("disconnect", o.lets_go() ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
+            letting_go.push_back(o.dap->stop(o.lets_go() ? 2000 : 300, 2000));
         };
         let_go_of(*this);
         for (DebugSession& o : others) let_go_of(o);
@@ -6312,7 +6314,7 @@ void Debugger::debug_end() {
             if (b.by && b.by == u.dap.get()) b.id = 0, b.by = nullptr;
     // (An attached process here, its debugger gone of itself, a crash of
     // it or killed: left stopped as well, and told to go on too.)
-    if (u.dap && u.dap->ended() && u.how == "attach" && !u.simulator && u.pid > 0 && u.remote.empty() && u.state != State::kStarting && u.exit_code < 0)
+    if (u.dap && u.dap->ended() && u.lets_go() && u.pid > 0 && u.remote.empty() && u.state != State::kStarting && u.exit_code < 0)
         u.letting_go.push_back(u.dap->stop(0, 500, [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); }));
     if (u.dap && !u.dap->ended()) {
         // (A process attached to is let go of, which takes the debugger a
@@ -6321,7 +6323,7 @@ void Debugger::debug_end() {
         // here is told to go on: lldb on a Mac at times leaves the stop it
         // attached with to come after it has let go, and the process
         // stopped, as `ps` says, T, until it is sent SIGCONT.)
-        const bool let_go = u.how == "attach" && !u.simulator;
+        const bool let_go = u.lets_go();
         u.dap->request("disconnect", let_go ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
         std::function<void()> after;
         if (let_go && u.pid > 0 && u.remote.empty()) after = [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); };

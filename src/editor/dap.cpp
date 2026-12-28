@@ -233,7 +233,9 @@ void Dap::Link::send(const std::string& body) {
 
 // Letting go of the adapter (on a thread of its own: each step may wait).
 void Dap::Link::end(int grace_ms, int ending_ms) {
-    for (int waited = 0; waited < grace_ms && !ended; waited += 10) ::usleep(10'000);
+    // (By the clock: 200 usleeps of 10 ms took 6.5 s on GitHub's Macs, and so
+    // outlasted the 4.5 s that a quitting blit waits for this.)
+    for (const u64 until = steady_ns() + static_cast<u64>(std::max(grace_ms, 0)) * 1'000'000; steady_ns() < until && !ended;) ::usleep(10'000);
     const bool alive = !ended;
     reader.request_stop();  // (one still connecting stops; one starting the adapter there finishes that first)
     if (reader.joinable()) reader.join();
