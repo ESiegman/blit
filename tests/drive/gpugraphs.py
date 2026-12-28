@@ -129,7 +129,7 @@ def test_traffic(t):
     t.check("the table", b("key:t;settle;docdump")[-2:], ["GPU links: run.sqlite: tables", "> |What the GPUs sent each other: run.sqlite"])
     trace(b, runs + "/amd/run_results.db")
     out = b(TRAFFIC + DUMP)
-    t.check("rocpd's", [out[0], about(out).split(" Percent")[0], ways(out)[0]], ["tab GPU links: run_results.db", "about 68.7 MB in 2 pairs of GPUs.", "GPU 1 <--> XGMI, 64 GB/s one way"])
+    t.check("rocpd's", [out[0], about(out).split(" Percent")[0], ways(out)[0]], ["tab GPU links: run_results.db", "about 68.7 MB in 2 pairs of GPUs.", "GPU 0 <--> XGMI, 64 GB/s one way"])
 
 
 def test_links_from_the_tools(t):
