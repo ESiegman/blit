@@ -80,7 +80,7 @@ public:
     // (appgpu.cpp); a failed run's rocr-debug-agent dump (as its command names
     // it, from its folder) opened, its places problems.
     virtual void hipify_output(u64 term) = 0;
-    virtual void gpu_dump_after(const std::string& dir, const std::string& dump) = 0;
+    virtual void gpu_dump_after(const std::string& dir, const std::string& dump, bool failed) = 0;
 
     // The Machine tabs open filled again (the GPUs the runs see changed).
     virtual void machine_tabs_fill() = 0;

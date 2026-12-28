@@ -24,7 +24,7 @@ def make_rocpd(t, path, samples=False):
     """(As an MI300X's rocprofv3 1.4.1 wrote one: a call and what it made
     joined by stack_id, corr_id the ROCTx range's.) One process (pid 100) and its main thread: a copy to the GPU, two
     launches (vadd's with its place in the source), a wait; a ROCTx range
-    over the launches; the two kernels on GPU 1's queue; the copy."""
+    over the launches; the two kernels on GPU 0's queue; the copy."""
     src = t.path("proj/app.hip")
     db = sqlite3.connect(path)
     for q in ("CREATE TABLE rocpd_metadata (id INTEGER PRIMARY KEY, tag TEXT, value TEXT)",
@@ -84,7 +84,7 @@ def test_a_rocpd_trace(t):
     t.check("the window shown", got[2].strip(), "0 ns – 9 ms (9.18 ms shown)")
     labels = [label(l) for l in got[5:14]]
     t.check("the tracks: the process, its thread's calls and markers, the GPU and its queue, the copies", labels[:7],
-            ["▾ app 100", "Main thread 100", "Markers 100", "▾ GPU 1 · AMD In", "Queue 0", "▾ Memory copies", "Host to device"])
+            ["▾ app 100", "Main thread 100", "Markers 100", "▾ GPU 0 · AMD In", "Queue 0", "▾ Memory copies", "Host to device"])
 
 
 def test_moving_about(t):
@@ -101,7 +101,7 @@ def test_moving_about(t):
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:shift+K;frame;tracedump")
     t.check("K: the span's fields under the tracks, and what its id joins it to", [l.strip() for l in got[-5:-1]], [
         "void vadd<float>(float const*, float*, int)",
-        "GPU 1 \u00b7 AMD Instinct MI300X VF (gfx942) \u203a Queue 0 \u00b7 3 ms from 3 ms to 6 ms",
+        "GPU 0 \u00b7 AMD Instinct MI300X VF (gfx942) \u203a Queue 0 \u00b7 3 ms from 3 ms to 6 ms",
         "dispatch 1 \u00b7 grid 4096\u00d71\u00d71 \u00b7 workgroup 256\u00d71\u00d71 \u00b7 LDS 0 B \u00b7 scratch 0 B",
         "correlation id 2 \u00b7 hipLaunchKernel on Main thread 100 at 2.1 ms"])
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:z;frame;tracedump")
@@ -197,9 +197,9 @@ def test_find_and_fold(t):
     t.check("its source, a number in its fields", (got[2].strip().split("   ")[-1], got[-4].split(" · ")[0], got[-3].split(" · ")[0]), ("/SCALE.C:2: 1 span", "scale", "store"))
     t.check("nothing: said", 'No span has "nowhere" in its name, fields or source' in got[-1], True)
     got = opened(t, t.path("proj/run_results.db"), "key:space;frame;tracedump")
-    t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 1 · AMD In", "Queue 0"])
+    t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 0 · AMD In", "Queue 0"])
     got = opened(t, t.path("proj/run_results.db"), "key:x;frame;tracedump")
-    t.check("x: the track hidden", [label(l) for l in got[5:8]], ["▾ app 100", "Markers 100", "▾ GPU 1 · AMD In"])
+    t.check("x: the track hidden", [label(l) for l in got[5:8]], ["▾ app 100", "Markers 100", "▾ GPU 0 · AMD In"])
 
 
 def test_a_gzipped_chrome_trace(t):
@@ -328,7 +328,7 @@ def test_an_mi300x_trace(t):
     shutil.copy(os.path.join(t.here, "trace", "mi300x-rocprofv3.pftrace"), t.path("proj/run_results.pftrace"))
     got = opened(t, t.path("proj/run_results.db"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
     t.check("the database: what ran where", got[1].strip().startswith("k on dropdeck-f728 · AMD Instinct MI300X VF (gfx942)"), True)
-    t.check("its tracks", [label(l) for l in got[5:9]], ["▾ k 481273", "Main thread 481", "Markers 481273", "▾ GPU 1 · AMD In"])
+    t.check("its tracks", [label(l) for l in got[5:9]], ["▾ k 481273", "Main thread 481", "Markers 481273", "▾ GPU 0 · AMD In"])
     t.check("/vadd: the first dispatch", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
     t.check("f: the launch that made it", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 104.531 ms"])
     got = opened(t, t.path("proj/run_results.pftrace"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")

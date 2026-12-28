@@ -20,6 +20,7 @@ struct GpuStat {
     std::string maker = "amd";  // its maker's row in the table ("amd", "nvidia")
     std::string name;         // what it is ("NVIDIA H100 PCIe"), where that is said
     int gpu = 0;              // its number among its maker's
+    bool numbered = true;     // (and the one ROCm or CUDA knows it by: false for a card ROCm does not see)
     i64 timestamp = 0;        // amd-smi's, with -w (seconds); 0 if not said
     double busy = -1;         // % of the time (gfx_activity, utilization.gpu) (-1: not said, as an APU's "N/A")
     double mem_busy = -1;     // its memory's, % (umc_activity, utilization.memory)
@@ -45,7 +46,9 @@ bool read_amd_smi_metric(std::string_view text, std::vector<GpuStat>* out);
 bool read_amd_smi_process(std::string_view text, std::vector<GpuProc>* out);
 
 // The script that reads the driver's own files: a line a GPU,
-// "card busy% vram_used_bytes vram_total_bytes".
+// "card busy% vram_used_bytes vram_total_bytes pci_address", then a line a
+// node ROCm has, "kfd node gfx_version pci_location pci_domain". The GPUs are
+// numbered as ROCm numbers them, which the cards' own order may not be.
 std::string gpu_sysfs_script();
 std::vector<GpuStat> read_gpu_sysfs(std::string_view text);
 
@@ -55,7 +58,7 @@ bool read_nvidia_smi(std::string_view text, std::vector<GpuStat>* gpus, std::vec
 
 // Every maker's GPUs on a machine: the script to run there (brief: only what
 // the status bar's word takes, every two seconds; `drm`: a folder in
-// /sys/class/drm's place, the tests'), and what it printed read. from: what
+// /sys/class/drm's place, the tests', its kfd/ the nodes'), and what it printed read. from: what
 // was asked, "amd-smi", "sysfs", "nvidia-smi".
 struct GpuLook {
     std::vector<GpuStat> gpus;

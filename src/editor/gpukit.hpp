@@ -114,6 +114,12 @@ struct RocmAgent {
 };
 // rocminfo's GPU agents, in its order.
 std::vector<RocmAgent> read_rocminfo(std::string_view text);
+// The architectures of a machine's AMD GPUs, each once, in ROCm's order: from
+// what kArchsScript prints there (rocminfo's agents, else amdgpu-arch's).
+inline constexpr const char* kArchsScript = "rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true";
+std::vector<std::string> read_machine_archs(std::string_view text);
+// The one to work for: a card before a processor's own graphics ("" of none).
+std::string main_arch(const std::vector<std::string>& archs);
 
 // The ROCm installs on a machine: the script run there (`opt`: where they
 // are, /opt but for the tests), and what it printed read.
@@ -216,6 +222,7 @@ std::string sweep_metric(std::string_view output, std::string_view pattern);
 struct SweepKernel {
     std::string maker;  // whose tool traced it ("amd", "nvidia"), "" none did
     std::string name;  // ("" none traced)
+    std::string gpu;   // the architecture it ran on ("gfx1100"), "" not said
     u64 dispatches = 0;
     double gpu_ms = 0;
     int vgprs = -1, agprs = -1, sgprs = -1, lds = -1, scratch = -1, group = -1;
@@ -247,7 +254,7 @@ std::string sweep_maker(const std::vector<SweepRow>& rows);
 inline constexpr const char* kSweepKernelsMark = "@@blit-sweep-kernels@@";
 std::string sweep_kernels_command(const std::string& command, const std::string& maker = {});
 // That run's output split: what the program printed, and its kernels read
-// (the busiest one; its occupancy on `arch` where the architecture is known).
+// (the busiest one; its occupancy on the GPU it ran on, else on `arch`).
 std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out);
 
 }  // namespace blit

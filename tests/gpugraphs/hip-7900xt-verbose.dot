@@ -1,0 +1,54 @@
+digraph dot {
+subgraph cluster_0 {
+label="graph_0"graph[style="dashed"];
+
+"graph_0_node_0"[style="solid"shape="record"label="{
+MEMCPY
+| {{ID | node handle} | {0 | 0x561cc08a7120}}
+| {kind | HtoD}
+| {{srcPtr | dstPtr} | {pitch | ptr | xsize | ysize | pitch | ptr | xsize | size} | {0 | 0x561cc08718e0 | 0 | 0 | 0 | 0x7f8096e00000 | 0 | 0}}
+| {{srcPos | {{x | 0} | {y | 0} | {z | 0}}} | {dstPos | {{x | 0} | {y | 0} | {z | 0}}} | {Extent | {{Width | 16384} | {Height | 1} | {Depth | 1}}}}
+}"];
+
+"graph_0_node_1"[style="bold"shape="record"label="{
+KERNEL
+| {ID | 1 | scale(float const*, float*, float, int)\<\<\<(64,1,1),(64,1,1),(0,0,0),0\>\>\>}
+| {{node handle | func handle} | {0x561cc08c1050 | 0x561c83721b38}}
+| {accessPolicyWindow | {base_ptr | num_bytes | hitRatio | hitProp | missProp} | {(nil) | 0 | 0.000000 | 0 | 0}}
+| {cooperative | 0}
+| {priority | 0}
+}"];
+
+"graph_0_node_2"[style="bold"shape="record"label="{
+KERNEL
+| {ID | 2 | scale(float const*, float*, float, int)\<\<\<(64,1,1),(64,1,1),(0,0,0),0\>\>\>}
+| {{node handle | func handle} | {0x561cc08c12e0 | 0x561c83721b38}}
+| {accessPolicyWindow | {base_ptr | num_bytes | hitRatio | hitProp | missProp} | {(nil) | 0 | 0.000000 | 0 | 0}}
+| {cooperative | 0}
+| {priority | 0}
+}"];
+
+"graph_0_node_3"[style="bold"shape="record"label="{
+KERNEL
+| {ID | 3 | add(float const*, float const*, float*, int)\<\<\<(64,1,1),(64,1,1),(0,0,0),0\>\>\>}
+| {{node handle | func handle} | {0x561cc08c1550 | 0x561c83721b40}}
+| {accessPolicyWindow | {base_ptr | num_bytes | hitRatio | hitProp | missProp} | {(nil) | 0 | 0.000000 | 0 | 0}}
+| {cooperative | 0}
+| {priority | 0}
+}"];
+
+"graph_0_node_4"[style="solid"shape="record"label="{
+MEMCPY
+| {{ID | node handle} | {4 | 0x561cc08c1860}}
+| {kind | DtoH}
+| {{srcPtr | dstPtr} | {pitch | ptr | xsize | ysize | pitch | ptr | xsize | size} | {0 | 0x7f8096e0c000 | 0 | 0 | 0 | 0x561cc08758f0 | 0 | 0}}
+| {{srcPos | {{x | 0} | {y | 0} | {z | 0}}} | {dstPos | {{x | 0} | {y | 0} | {z | 0}}} | {Extent | {{Width | 16384} | {Height | 1} | {Depth | 1}}}}
+}"];
+
+"graph_0_node_0" -> "graph_0_node_1"
+"graph_0_node_0" -> "graph_0_node_2"
+"graph_0_node_1" -> "graph_0_node_3"
+"graph_0_node_2" -> "graph_0_node_3"
+"graph_0_node_3" -> "graph_0_node_4"
+}
+}

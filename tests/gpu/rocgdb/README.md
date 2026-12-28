@@ -8,3 +8,9 @@ v0..v2 as printed and two made-up rows (v3, v4) in the same notation, for
 `<repeats N times>` after other values. debug-agent-dump.txt is
 rocr-debug-agent 2.2's --output of a kernel writing through a null pointer
 (the first wave's block whole, the second's cut short).
+debug-agent-running.txt is its answer to SIGQUIT while tests/gpu/real's
+`hold` ran on the same card (its first line is about the processor's own
+graphics; the second wave's block cut short).
+
+hiperr.txt is the same rocgdb at `catch hiperr`, in tests/gpu/real's full.hip,
+whose hipMalloc has failed for want of memory: a session for gdbsession.py.

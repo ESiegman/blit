@@ -112,6 +112,17 @@ void dots() {
                "  7 memory operation: Free after 6\n";
     };
     check("HIP's nodes", words(plain), hip_words("<float>", "to 0, 64 KB", ""));
+    // The same graph as ROCm 10.1 printed it of a run on an RX 7900 XT (tests/gpu/real/graph.hip).
+    auto ran = [](const std::string& groups) {
+        return "graph_0:\n"
+               "  0 copy: Copy, host to GPU [16 KB]\n"
+               "  1 kernel: scale" + groups + " after 0\n"
+               "  2 kernel: scale" + groups + " after 0\n"
+               "  3 kernel: add" + groups + " after 1, 2\n"
+               "  4 copy: Copy, GPU to host [16 KB] after 3\n";
+    };
+    check("a real one, plain", words(dot("hip-7900xt.dot")), ran(""));
+    check("a real one, with every field", words(dot("hip-7900xt-verbose.dot")), ran(" [64 groups of 64]"));
     check("HIP's with its kernels' parameters, a quote lost", words(params), hip_words("<float> [64 \xC3\x97 64 groups of 16 \xC3\x97 16]", "to 0, 64 KB", " [128 groups of 256]"));
     check("HIP's, all said", words(verbose), hip_words(" [64 \xC3\x97 64 groups of 16 \xC3\x97 16]", "to 7, 64 KB", ""));
     check("its parameters kept", fields(params.nodes[2]).contains("kernel=void blur<float>(float const*, float*, int)"));

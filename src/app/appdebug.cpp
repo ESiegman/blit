@@ -130,7 +130,10 @@ struct DebugFeature::Host final : Debugger::Host {
     void source_chosen(const std::string& from, const std::string& to) override { f.debug_.path_choose(from, to); }
     void scroll_to_cursor() override { f.docs_.cursor_shown(); }
     void tab(u64& id, const char* title, bool no_numbers) override {
-        if (Doc* d = f.panels_.view_open(&id, title)) d->no_numbers = no_numbers;  // (the debugger's own say: a listing keeps its numbers)
+        Doc* d = f.panels_.view_open(&id, title);
+        if (!d) return;
+        d->no_numbers = no_numbers;  // (the debugger's own say: a listing keeps its numbers)
+        d->title = title;            // (one already open too: memory elsewhere, in another address space)
     }
     void tab_fill(u64 doc, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col, bool errors) override {
         Doc* d = f.docs_.find_doc(doc);

@@ -2596,6 +2596,8 @@ if(BLIT_DEV)
   blit_drive_test(kernelcheck)
   blit_drive_test(gpu)
   blit_drive_test(gpudap)
+  # The same on a real AMD GPU, skipped unless REAL_ARCH names one.
+  blit_drive_test(realgpu)
   blit_drive_test(trace)
   # Every call a program made on the CPU: uftrace's recordings, magic-trace's (tracecpu.hpp).
   blit_drive_test(tracecpu)
