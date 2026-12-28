@@ -138,7 +138,7 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}, {}},
         {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}, {}},
         // VHDL: rust_hdl's server, its libraries from the project's
-        // vhdl_ls.toml, else the project's VHDL files as library work
+        // vhdl_ls.toml, else the project's VHDL files as one library
         // (apphdl.cpp, hdl_server_args).
         {"vhdl_ls", {"vhdl_ls"}, {"vhdl"}, {"vhdl_ls.toml", ".git"}, "", "", true, {}, {}, {}},
         // The languages that write Verilog (hdlgen.hpp): Veryl's own server
@@ -2638,11 +2638,12 @@ struct Lsp::Conn::Worker {
             else if (method == "window/logMessage") log_message(v["params"]);
             else if (method == "window/showMessage") {  // (an error or a warning for the user: said; the rest only logged)
                 log_message(v["params"]);
-                if (const i64 type = v["params"]["type"].integer(3); type <= 2) {
+                const std::string_view said = v["params"]["message"].str();
+                if (const i64 type = v["params"]["type"].integer(3); type <= 2 && std::ranges::none_of(c.server.not_said, [&](const std::string& m) { return said.starts_with(m); })) {
                     In m;
                     m.kind = kInShowMessage;
                     m.id = static_cast<u32>(std::max<i64>(1, type));
-                    m.message = v["params"]["message"].str();
+                    m.message = said;
                     c.push(std::move(m));
                 }
             }

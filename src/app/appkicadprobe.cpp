@@ -23,6 +23,7 @@
 #include "flowpage.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
+#include "constraints.hpp"
 #include "fwpins.hpp"
 #include "hdlindex.hpp"
 #include "imagetabs.hpp"
@@ -74,7 +75,7 @@ ChainSource rtl_source(const std::string& root, const HdlIndex& ix, const std::s
     std::map<std::string, const HdlPort*> of;
     std::vector<PinPort> ports;
     for (const HdlPort& p : m->second.ports)
-        for (PinPort& b : pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb)) of[b.name] = &p, ports.push_back(std::move(b));
+        for (PinPort& b : pins_of_port(m->second, p, settings)) of[b.name] = &p, ports.push_back(std::move(b));
     for (const PinRow& r : pins_rows(ports, settings, {})) {
         ChainSignal g;
         const std::string& port = of[r.port.name]->name;

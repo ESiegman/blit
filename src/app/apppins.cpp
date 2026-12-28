@@ -39,6 +39,7 @@
 #include "project.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "strutil.hpp"
 #include "taskrunner.hpp"
 #include "tclsession.hpp"
 #include "vim.hpp"
@@ -320,10 +321,10 @@ void PinsFeature::read_all() {
     const HdlModule* m = nullptr;
     if (ix)
         if (const auto it = ix->modules.find(u.top); it != ix->modules.end()) m = &it->second;
+    if (m && m->vhdl) pins_of_vhdl(&u.settings);
     if (m)
         for (const HdlPort& p : m->ports)
-            for (PinPort& b : pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb)) ports.push_back(std::move(b));
-    if (m && m->vhdl) pins_of_vhdl(&u.settings);
+            for (PinPort& b : pins_of_port(*m, p, u.settings)) ports.push_back(std::move(b));
     u.rows = pins_rows(ports, u.settings, u.package);
     u.problems = pins_check(u.top, u.rows, u.settings, u.package);
     // (as problems: those with no line at the port's declaration)
@@ -819,9 +820,10 @@ bool PinsFeature::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPla
     std::shared_ptr<const HdlIndex> keep;
     const HdlModule* top = xdc_top(&keep);
     if (!top) return false;
-    const auto p = std::ranges::find(top->ports, word, &HdlPort::name);
+    const std::string name = top->vhdl ? str_lower(word) : word;  // (VHDL's names are in lower case here)
+    const auto p = std::ranges::find(top->ports, name, &HdlPort::name);
     if (p == top->ports.end()) return false;
-    const auto s = top->signals.find(word);
+    const auto s = top->signals.find(name);
     const HdlPlace place = s != top->signals.end() ? s->second : top->at;
     if (at) *at = place;
     if (lines) {
