@@ -820,7 +820,8 @@ property wins over `ctest --timeout`), a driven test's blit that gives no
 answer to a step in `BLIT_DRIVE_STEP_TIMEOUT` seconds (300) is killed and
 the step fails, and a driven test still running after
 `BLIT_DRIVE_TEST_TIMEOUT` seconds (600; 0: no limit) fails and the suite
-goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`).
+goes on to the next (ten times each in a sanitizer's build, `BLIT_SANITIZED`,
+twenty in one that counts its lines, `BLIT_COVERAGE`).
 
 A new MATLAB project's `buildtool` is run only with
 `BLIT_TEST_MATLAB=/path/to/matlab`: a MATLAB with no licence for the account
@@ -853,7 +854,10 @@ say "no c grammar"; the rest run.
 The GPU suites run against stand-ins for ROCm's tools. `realgpu` runs blit
 with the real ones on a real AMD GPU, and is skipped unless `REAL_ARCH`
 names its architecture (`tests/drive/realgpu.py` has the other settings;
-about a minute on an RX 7900 XT):
+about a minute on an RX 7900 XT, and some minutes on an MI300X, whose
+counters take two). AddressSanitizer
+needs ROCm's packages built with it, and Omniprobe its own folder in
+`REAL_PROBE` (and in `REAL_PROBE_ROCM` a ROCm it works with):
 
 ```bash
 REAL_ARCH=gfx942 python3 tests/drive/run.py realgpu build-debug/blit

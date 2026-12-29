@@ -151,6 +151,7 @@ public:
         virtual void console(bool toggle) = 0;
         virtual i64 term_pid(u64 doc) = 0;
         virtual std::string term_tty(u64 doc) = 0;
+        virtual void term_let_go(u64 doc) = 0;  // that terminal's program, which only held it, is done
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
         virtual void run_config_take() {}  // (given again, where it names the file in front: debug_take)

@@ -78,6 +78,7 @@ static void test_filter() {
     check("not one", test("status", "!= done"), "status != done");
     check("a link", test("after", "[[Groups, rings]]"), "after = [[Groups, rings]]");
     check("in quotes where it must", test("title", "this and that") + ";" + test("is it", "a (b)"), "title = \"this and that\";\"is it\" = \"a (b)\"");
+    check("a curly quote in it", test("title", "5\xE2\x80\x9D (wide)"), "title = \"5\xE2\x80\x9D (wide)\"");
     check("nothing", test("rating", ">"), "(What it is held against is missing)");
 }
 

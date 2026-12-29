@@ -4528,11 +4528,38 @@ bool App::loop_once(int block_ms) {
     return happened;
 }
 
+// How many times longer the tests' waits and timed checks (within:,
+// nbspent:) may take: 1, but 10 in a build that checks itself as it runs (a
+// sanitizer's, unoptimized and 5 to 10 times slower: BLIT_SANITIZE,
+// BLIT_TSAN) or when BLIT_SANITIZED says it is one (the nightly's), and 20
+// in one that counts its lines (BLIT_COVERAGE, up to 16 times slower), so
+// that a check of speed there checks that it ends, not how fast. What is printed is the same either way.
+u64 App::drive_slowdown() {
+#if !BLIT_DEV
+    return 1;
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return 10;
+#elif defined(BLIT_COVERAGE)
+    return 20;
+#else
+    static const u64 k = [] {
+        const char* v = std::getenv("BLIT_SANITIZED");
+        return v && *v ? 10 : 1;
+    }();
+    return k;
+#endif
+}
+
 // Turns of the main loop until done says so (true), or limit_ms has gone
 // by (false), the first taking in what has come already. Every wait of
 // the tests' is one: what is waited for is synced by its own wake as the
-// loop takes it, with everything else.
-bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) {
+// loop takes it, with everything else. (The limit, as settle's: longer in a
+// slow build, drive_slowdown.)
+bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) { return turns_until(done, limit_ms * drive_slowdown()); }
+
+// The same with the limit as it is said, in any build: for time itself
+// (the tests' wait:MS), which is as long however slow the build is.
+bool App::turns_until(const std::function<bool()>& done, u64 limit_ms) {
     const u64 until = now_ns() + limit_ms * 1'000'000ull;
     // (What has come already taken in first: a worker's news waiting in
     // the queue is not yet what it says, and nothing would look busy.)
@@ -4548,7 +4575,7 @@ bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) {
 // two turns in a row have taken in nothing and drawn nothing: what a
 // worker finishes is heard by the next turn after it. False at the limit.
 bool App::settle(u64 limit_ms) {
-    const u64 until = now_ns() + limit_ms * 1'000'000ull;
+    const u64 until = now_ns() + limit_ms * drive_slowdown() * 1'000'000ull;
     for (int quiet = 0; quiet < 2;) {
         if (now_ns() >= until) return false;
         const bool happened = loop_once(1);

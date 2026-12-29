@@ -1191,7 +1191,7 @@ void SvFeature::cov_marks(FrameDesc& fd, Font& font) {
         for (const auto& [l, cells] : nt.lines) {
             if (l < g.top_line || l >= g.bottom() || l >= d->ed.buf.line_count()) continue;
             bool taken = false;
-            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].line == l;
+            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].after(l);
             if (taken) continue;
             const u64 start = d->ed.buf.line_start(l), end = d->ed.line_end(l);
             notes.push_back({l, d->ed.col_between(start, end) + 3, cells.data(), static_cast<u32>(cells.size())});

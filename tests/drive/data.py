@@ -93,10 +93,12 @@ def test_npy_slices(t):
     got = run(t, "frame;imagewait;frame;imagedump", g)
     t.check("bytes of a picture's shape: a picture, in the inspector", got.split(" ")[0:3], ["g.npy:", "inspect", "ready"])
     # Written again at another size while it is open: drawn as if opened so.
+    # (And read before the next frame, which the sleep sees to: no frame says
+    # Reading in between, and its line under it has the new size too.)
     for what, shape in (("larger", (100, 140)), ("smaller", (40, 50))):
         n = t.write("n.npy", npy("|u1", shape, bytes((i * 7) % 256 for i in range(shape[0] * shape[1]))))
         look = "frame;imagewait;frame;settle;key:0;frame;settle;frame;shotnow:%s"
-        t.once("frame;imagewait;frame;settle;lua:blit.fs.write('%s', blit.fs.read('%s'));reload;imagewait;settle;%s" % (g, n, look % t.path("again.bmp")), g, size="800x600")
+        t.once("frame;imagewait;frame;settle;lua:blit.fs.write('%s', blit.fs.read('%s'));reload;lua:os.execute('sleep 0.3');imagewait;settle;%s" % (g, n, look % t.path("again.bmp")), g, size="800x600")
         os.rename(g, g + ".was")
         os.rename(n, g)
         t.once(look % t.path("fresh.bmp"), g, size="800x600")
@@ -660,7 +662,7 @@ def test_a_log_file_started_over(t):
     log = t.write("sim.log", "INFO one\nINFO two\nINFO three\nWARN last")
     b = t.blit(log)
     dump = lambda: b.last("logdump").split(" | ")
-    b("command:Read the file as a log;logwait:4;settle")
+    b("command:Read the file as a log;logwait:3;settle")  # (the last line has no end yet)
     with open(log, "w") as f:  # (shorter; the line before it had no end)
         f.write("INFO again one\nWARN again two\n")
     b("logwait:6")

@@ -398,7 +398,8 @@ std::string SpellFeature::dump() {
                 std::lock_guard lock(work_->mu);
                 idle = work_->asks.empty() && !work_->busy;
             }
-            return idle && spell_ && !spell_->due_ns && !frame_.redraw_due();
+            // (No checker: what is due stays due, as nothing will look at it.)
+            return idle && spell_ && (!spell_->due_ns || work_->ready == 0) && !frame_.redraw_due();
         },
         5'000);
     take();

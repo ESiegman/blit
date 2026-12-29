@@ -22,7 +22,10 @@ struct GpuChecker {
     std::string_view api;    // the kernels it checks ("CUDA": a GpuDebugger's)
     std::string_view ready;  // sh, true where it can be used with the program "$1"
     std::string_view needs;  // what to do where it cannot
-    std::string_view setup;  // sh before the command (its folders, its environment)
+    std::string_view find;   // sh before both: where its parts are
+    std::string_view setup;  // sh after it, before the command (its environment)
+    std::string_view parts;  // sh, true where all it reports with is there too ("": nothing more)
+    std::string_view lacks;  // what to do where it is not
     std::vector<Check> checks;
 };
 const std::vector<GpuChecker>& gpu_checkers();

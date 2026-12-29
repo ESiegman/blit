@@ -5,7 +5,9 @@
 // too (noteoutline.hpp). Worked in as a table (noteview.hpp), a query is
 // still one, and a cell changed says what was put in it.
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,8 +34,10 @@ bool fs_read_whole(const std::string&, std::string*, std::string*, u64, std::sto
 
 namespace {
 
-void must(bool ok) {
-    if (!ok) std::abort();
+void must(bool ok, std::source_location at = std::source_location::current()) {
+    if (ok) return;
+    std::fprintf(stderr, "fuzz/notequery.cpp:%u: not so\n", static_cast<unsigned>(at.line()));
+    std::abort();
 }
 
 std::string changed(std::string_view text, const blit::NotePropEdit& e) {
@@ -136,9 +140,11 @@ void cells(const blit::NoteQueryAnswer& a, std::string_view note, const blit::No
                 const std::string now = changed(note, e);
                 if (f.where != blit::NoteField::kFront && f.where != blit::NoteField::kHeading) continue;
                 const blit::NoteField is = blit::note_field(now, r, c, types);
-                must(is.where == f.where);
+                // (One said twice and taken out: the other is still there, perhaps with lines of its own.)
+                const bool out = !*typed && now.size() < note.size();
+                must(is.where == f.where || out);
                 if (*typed) must(!is.values.empty());
-                else must(is.values.empty() || now.size() < note.size());  // (one said twice: the other is still there)
+                else must(is.values.empty() || out);
             }
         }
     }

@@ -12,6 +12,7 @@
 # corpus. AT_ONCE of them run side by side (default: one for each CPU).
 # Exit 1 if any crashed.
 set -u
+export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1}"  # (what is undefined says where it was called from too)
 build=${1:?usage: fuzz/run.sh BUILD_DIR [SECONDS] [OUT_DIR] [AT_ONCE]}
 seconds=${2:-120}
 out=${3:-build-fuzz-out}
@@ -41,7 +42,12 @@ one() {
         -artifact_prefix="$out/crashes/$name/" "$out/corpus/$name" 2>"$out/$name.log"; then
         failed=1
         echo "fuzz_$name crashed: $(ls "$out/crashes/$name" | head -3)"
-        grep -E "^(==[0-9]+==ERROR|SUMMARY)" "$out/$name.log" | head -5
+        grep -E "^(==[0-9]+==ERROR|SUMMARY|fuzz/.*: not so)" "$out/$name.log" | head -5
+        # (Where, and its input if it is short: enough to see it again from the log alone.)
+        grep -E "^ +#[0-9]+ .*/(src|fuzz|agent)/" "$out/$name.log" | head -12
+        for f in "$out/crashes/$name"/*; do
+            [ -f "$f" ] && [ "$(wc -c <"$f")" -le 6000 ] && echo "$(basename "$f") (Base64): $(base64 <"$f" | tr -d '\n')"
+        done | head -3
     fi
     tail -12 "$out/$name.log" | grep -E "stat::|cov:" | tail -3
     return $failed

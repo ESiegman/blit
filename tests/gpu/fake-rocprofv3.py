@@ -11,6 +11,8 @@ from the environment:
                     "host_trap", or "none" (as rocprofv3 refuses the rest)
   GPU_FAKE_NO_BETA  set: a later rocprofv3 that does not know
                     --pc-sampling-beta-enabled
+  GPU_FAKE_SHORT    set: the kernels were over before the first PC sample,
+                    so there is no file of samples; "nothing": nor of kernels
 """
 
 import os
@@ -46,6 +48,12 @@ if method and method not in os.environ.get("GPU_FAKE_PCS", "stochastic host_trap
 out_dir, name = opt("-d", "."), opt("-o", "run")
 os.makedirs(out_dir, exist_ok=True)
 code = subprocess.call(program)
+short = os.environ.get("GPU_FAKE_SHORT")
+if short == "nothing":
+    sys.stderr.write("rocprofv3: no kernel was dispatched\n")
+    opts = ["--output-format", "none"]
+if short:  # (what 1.4.1 says after a run, whatever came of it)
+    sys.stderr.write("E1228 17:19:06.904421    1678 output_stream.cpp:112] Opened result file: run_agent_info.csv\n")
 sys.stderr.write("W1201 18:41:27.551255  437207 simple_timer.cpp:55] [rocprofv3] tool finalization ::     0.014832 sec\n")
 base = os.path.join(out_dir, name)
 source = os.path.join(os.path.dirname(os.path.abspath(program[-1] if program[0] == "env" else program[0])), "saxpy.hip")
@@ -79,7 +87,7 @@ if "csv" in opt("--output-format", ""):
         )
         f.write('"KERNEL_DISPATCH","Agent 1",1,0,438249,1,2,"%s",1,29309699549260,29309699560500,0,0,8,0,128,256,1,1,10752,1,1\n' % FILL)
         f.write('"KERNEL_DISPATCH","Agent 1",1,0,438249,2,19,"%s",2,29309699802268,29309699829427,0,0,8,0,128,256,1,1,1048576,1,1\n' % SAXPY)
-    if method:
+    if method and not short:
         stochastic = method == "stochastic"
         cols = ["Sample_Timestamp", "Exec_Mask", "Dispatch_Id", "Instruction", "Instruction_Comment", "Correlation_Id"]
         if stochastic:

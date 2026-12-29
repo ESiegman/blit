@@ -6362,7 +6362,7 @@ void Debugger::debug_end() {
         for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false;
         debug_live_refill();
     }
-    if (const i64 pid = u.term_doc ? host_.term_pid(std::exchange(u.term_doc, 0)) : 0; pid > 0) ::kill(static_cast<pid_t>(pid), SIGTERM);  // (the terminal's shell ends: its tab says it is done)
+    if (u.term_doc) host_.term_let_go(std::exchange(u.term_doc, 0));  // (the terminal's shell ends: its tab says it is done)
     u.data.clear();  // (the debugger's ids for them were this session's, as the program's addresses were)
     u.ibreaks.clear();
     u.run_to_path.clear();
@@ -9615,7 +9615,7 @@ void Debugger::debug_marks(std::span<const View> views) {
         std::vector<GridNote>& notes = u.notes_all[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : c.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) notes.push_back(n);
         g.notes = notes;
     }
 }
@@ -11203,7 +11203,7 @@ void Debugger::debug_probe_marks(std::span<const View> views) {
         std::vector<GridNote>& notes = u.notes_all[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         for (const GridNote& n : c.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(n.line); })) notes.push_back(n);
         g.notes = notes;
     }
 }

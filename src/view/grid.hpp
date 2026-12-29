@@ -60,6 +60,8 @@ struct GridNote {
     // its line's last row, after its text. On a row, col is the row's own
     // column (a wrapped line's later rows start part way into it).
     i32 row = -1;
+    // Whether it is said after that line: a mark of the scroll bar on its row is not.
+    bool after(u64 l) const { return row < 0 && line == l; }
 };
 
 // A row of the view that shows something else than its part of its line's

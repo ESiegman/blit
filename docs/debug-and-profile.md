@@ -27,9 +27,9 @@ Record takes it too. Where the folder has a build (the
 Build, or make's `make`), F5 runs it first, in the output terminal, and
 debugs only if it went well (one that fails says so, and nothing starts).
 
-![stopped at a breakpoint: the call stack, the variables and the line in front](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/debug.png)
+![stopped at a breakpoint: the call stack, the variables and the line in front](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/debug.png)
 
-![F5: stopped at a breakpoint, three steps over with the values following, then on to the next hit](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/f5.gif)
+![F5: stopped at a breakpoint, three steps over with the values following, then on to the next hit](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/f5.webp)
 
 | | |
 |---|---|
@@ -323,7 +323,7 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
 
 ### Disassembly, memory and registers
 
-![the disassembly stepped an instruction at a time, and memory below it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/memory.png)
+![the disassembly stepped an instruction at a time, and memory below it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/memory.png)
 
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
@@ -989,7 +989,7 @@ The side panel's **Profile** tab records a program with the system's
 profiler and shows where its time went, where its memory came from, or
 where its threads waited:
 
-![a profile of the demo program: its flame graph and the functions by time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/profile.png)
+![a profile of the demo program: its flame graph and the functions by time](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/profile.png)
 
 - **perf** on Linux, **xctrace** (Instruments' Time Profiler) on macOS.
   Nothing else is needed; on a Mac, xctrace comes with Xcode. The raw trace
@@ -1080,10 +1080,12 @@ where its threads waited:
       kernel's own line where the code was inlined into it), so the source gets `●` labels as a CPU profile's
       does (with the code built with `-g`). Its tab is "GPU samples". A GPU
       that cannot be sampled (a Radeon RX 7900, say) gets rocprofv3's own
-      words for why.
+      words for why, and a program whose kernels were over before the first
+      sample is said to need more work.
     - **GPU counters**: rocprof-compute's `profile` step, which runs the
       program once for each pass of counters and measures the roofline,
-      then its `analyze` step into a database. The database opens as the
+      then its `analyze` step into a database (whose Python packages are
+      looked for first, before the program is run for minutes). The database opens as the
       [Compute tab](gpu.md#the-compute-tab). rocprof-compute's errors are shown
       without their colours: "gfx1100 is currently NOT supported by the
       profile mode", for one.
@@ -1239,7 +1241,7 @@ Each recording opens in a tab of its own:
   - Tracy's: a `.tracy` capture (exported with `tracy-csvexport`) or that
     CSV, each zone on its thread's lane.
 
-![two profiles compared: what took longer in red, less in blue, each function before and after](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/profcompare.png)
+![two profiles compared: what took longer in red, less in blue, each function before and after](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/profcompare.png)
 
 ### Attaching
 
@@ -1326,7 +1328,7 @@ program several times slower.
 
 ### Causal profiling (Coz)
 
-![a causal profile: the lines ranked by how much faster the program would go, each with its curve](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/causal.png)
+![a causal profile: the lines ranked by how much faster the program would go, each with its curve](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/causal.png)
 
 #### Causal profiling
 
@@ -1740,7 +1742,7 @@ its `cuda_gpu_trace` report. Where both are there, the GPU the project's
 runs see says which. With rocprofv3, beside its time, each point has the kernel that took the most GPU time,
 its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
 work-group size, and the occupancy they allow (waves a SIMD, and what
-limits them) on the GPU it ran on, as rocprofv3 names it (where it does
+limits them, or "full" where nothing but the SIMD does) on the GPU it ran on, as rocprofv3 names it (where it does
 not, the project's architecture: `blit.opt.gpu.arch`, or the first the
 build names). The CSV has them all as columns (`kernel`,
 `dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,

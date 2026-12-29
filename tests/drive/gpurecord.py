@@ -143,6 +143,14 @@ def test_pc_samples(t):
     t.check("a rocprofv3 without the beta switch: once more without it", re.sub(r";; .*", "", got).strip(),
             "1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all")
     t.check("its runs: with the switch, then without", " | ".join("beta" if "beta" in l else "none" for l in log(t).split(" ;; ")), "beta | none")
+    for name in ("brief", "idle"):
+        shutil.copy(here + "/saxpy", here + "/" + name)  # (another name: a profile's is its program's and the second it began)
+    # Kernels over before the first sample leave no file of them, and rocprofv3 says nothing of it: its last lines are its log's own news.
+    got = run(t, "profpanel;prof:program=%s/brief;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_SHORT": "1"})
+    t.check("too short a run to be sampled: said, and what to do", got,
+            "failed: The kernels ran, for too short a time to be sampled: give the program more work (or trace it, which times every kernel however short)")
+    got = run(t, "profpanel;prof:program=%s/idle;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_SHORT": "nothing"})
+    t.check("no kernel ran: rocprofv3's reason, not its log's last line", got, "failed: rocprofv3 recorded nothing: rocprofv3: no kernel was dispatched")
 
 
 def test_counters(t):
@@ -150,14 +158,19 @@ def test_counters(t):
     here = t.path("here")
     got = run(t, "profpanel;prof:program=%s/saxpy;prof:args=4;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % here)
     t.check("counters: profiled, analyzed, the analysis open as the Compute tab, named as rocprof-compute names its workload", got, "Compute: saxpy-DATE")
-    t.check("rocprof-compute's two steps, the workload kept for comparing runs", log(t),
-            "rocprof-compute profile --output-directory @KEPT/gpu/saxpy-DATE/workload -- @/here/saxpy 4"
+    t.check("rocprof-compute's two steps, after asking whether its analysis can run, the workload kept for comparing runs", log(t),
+            "rocprof-compute analyze -p @KEPT/gpu/saxpy-DATE/workload"
+            " ;; rocprof-compute profile --output-directory @KEPT/gpu/saxpy-DATE/workload -- @/here/saxpy 4"
             " ;; rocprof-compute analyze -p @KEPT/gpu/saxpy-DATE/workload --output-format db --output-name saxpy-DATE")
     kept = sorted(os.listdir(t.state(t.dir, "profiles", "gpu")))
     t.check("the analysis and the workload kept", re.sub(r"[0-9]{4}-[0-9-]{5}-[0-9]{6}", "DATE", " ".join(kept)), "saxpy-DATE saxpy-DATE.db")
     got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_ARCH": "gfx1100"})
     t.check("a GPU rocprof-compute does not profile: why, in its words without its colours", got,
             "failed: rocprof-compute could not profile it: Detected GPU architecture: gfx1100 is currently NOT supported by the profile mode.; Cannot find a supported arch in rocminfo.")
+    log(t)
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_BARE": "1"})
+    t.check("its analysis without its Python packages: said", got, "failed: rocprof-compute's Python packages are not installed on %s (plotext)" % t.machine)
+    t.check("and before the program is profiled, not after", re.findall(r"rocprof-compute (\w+)", log(t)), ["analyze"])
 
 
 def test_an_input_file_there(t):
@@ -215,7 +228,7 @@ def test_compared_runs(t):
 def test_engines_from_init(t):
     setup(t, init=INIT + 'blit.gpu.engines.here = { rocprof_compute = { "env", "FOO=profile", "rocprof-compute" }, analyze = { "env", "FOO=analyze", "rocprof-compute" } }\n')
     run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % t.path("here"))
-    t.check("init.lua's commands for this machine: each step's own", " | ".join(l.split(" ")[1] + " " + l.split(" ")[-1] for l in log(t).split(" ;; ")), "profile FOO=profile | analyze FOO=analyze")
+    t.check("init.lua's commands for this machine: each step's own", " | ".join(l.split(" ")[1] + " " + l.split(" ")[-1] for l in log(t).split(" ;; ")), "analyze FOO=analyze | profile FOO=profile | analyze FOO=analyze")
     setup(t, init=INIT + 'blit.gpu.engines.box = { rocprofv3 = { "env", "FOO=box", "rocprofv3" } }\nblit.gpu.engines.here = { rocprofv3 = "no-such-rocprofv3" }\n')
     got = run(t, "profpanel;prof:program=ssh://box%s/saxpy;prof:kind=gputrace;profrecord;profwait;frame;profdump" % t.path("there"))
     t.check("another machine's, by its name", got, "1 profiles; saxpy (gpu) by rocpd 3.0.4 · AMD Radeon RX 7900 XT (gfx1100) on box, 2 thread, over 10%: Host to device saxpy; tab: zoom all")

@@ -1785,7 +1785,7 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
         all.assign(g.notes.begin(), g.notes.end());
         for (GridNote m : n.marks) {
             if (g.wrap_cols) m.count = std::min(m.count, g.wrap_cols - std::min(g.wrap_cols, m.col));  // (not over the scroll bar)
-            if (m.count && std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == m.line; })) all.push_back(m);
+            if (m.count && std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.after(m.line); })) all.push_back(m);
         }
         g.notes = all;
     }

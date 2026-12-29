@@ -15,6 +15,7 @@ live script (.mlx) as its text, to edit (tests/drive/octave.py saves one).
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -383,7 +384,7 @@ def test_command_window_kept(t):
     got = session(t, begun + "command:MATLAB: stop on errors;matlabanswered;command:Restart MATLAB;matlabwait;matlabanswered;matlabcmd:inner(1);matlabanswered;frame;matlabdump", P + "/main.m")
     t.check("started again: it still stops at an error", got[-1], "matlab: ready (blit's) K>> inner (line 2)")
     os.remove(lines)
-    got = session(t, begun + "matlabcmd:pause(20);filewait:%s|pausing;key:ctrl+c;matlabwait:none;matlabcmd:z = 5;matlabanswered;wait:6000;frame;matlabcmd:z;matlabanswered;matlabconsole" % lines, P + "/main.m",
+    got = session(t, begun + "matlabcmd:pause(20);filewait:%s|pausing;key:ctrl+c;matlabwait:ended;matlabcmd:z = 5;matlabanswered;wait:6000;frame;matlabcmd:z;matlabanswered;matlabconsole" % lines, P + "/main.m",
                   env={"FAKE_MATLAB_LINES": lines, "FAKE_MATLAB_INT": "ends"})
     t.check("ended by Ctrl+C: the next one stays", (got[-1].count("its workspace is gone"), ">> z | ans = |  |      5 |  | > " in got[-1]), (1, True))
 
@@ -1168,6 +1169,20 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
 """
 
 
+def test_mex_there(t):
+    # On another machine: the MEX sources among the others found by one
+    # question, an odd name and all, not by reading each file there.
+    setup(t)
+    there = "ssh://box" + t.path("p")
+    t.write("p/two's.c", MEX_C)
+    t.write("p/src/twice.cpp", MEX_C)
+    for i in range(5):
+        t.write("p/src/plain%d.cpp" % i, "int plain%d() { return %d; }\n" % (i, i))
+    got = session(t, "workdir:%s;remotewait;frame;buildsettle;lua:for _, k in ipairs(blit.build.tasks()) do if k.name == 'Build the MEX files' then print(k.cmd) end end" % there,
+                  env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home"), "SHELL": "/bin/sh"})
+    t.check("both, and no other", shlex.split(got[-1])[-1] if got else got, "mex -g -outdir '.' 'two''s.c'; mex -g -outdir 'src' 'src/twice.cpp'")
+
+
 def test_mex(t):
     # A MEX function's C: the Build tab's tasks build it with mex -g; "Debug
     # the MEX file in MATLAB" builds it in the command window's MATLAB and
@@ -1193,7 +1208,7 @@ def test_mex(t):
     t.check("its tasks", run(t, "workdir:%s;frame;buildsettle;%s" % (P, tasks), n=2),
             "Build the MEX files = matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''twice.c'\\''' ;; "
             "Build the MEX file = cd ${fileDirname} && matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''${fileBasename}'\\'''")
-    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;debugwait:answers;"
+    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugoutwait:running;debugwait:answers;"
                   "matlabcmd:twice;debugwait:stopped;debugdump;key:F5;matlabanswered;matlabcmd:disp(7);matlabanswered;matlabconsole" % (P, P), P + "/main.m")
     stop = next((l for l in got if l.startswith("stopped")), "")
     pid = got[1].split("process ")[-1].split(")")[0] if len(got) > 1 else ""

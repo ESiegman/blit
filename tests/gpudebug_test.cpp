@@ -215,6 +215,8 @@ void test_checks() {
     is("a CUDA program: compute-sanitizer's", names("blit-check compute-sanitizer yes yes\nblit-check AddressSanitizer no no\n"), "memcheck racecheck initcheck synccheck | ");
     is("a HIP one built for it", names("blit-check compute-sanitizer no yes\nblit-check AddressSanitizer yes yes\n"), "AddressSanitizer | ");
     has("a HIP one that is not", names("blit-check compute-sanitizer no yes\nblit-check AddressSanitizer yes no\n"), "not built with AddressSanitizer");
+    has("a HIP one built for it, where ROCm's own libraries built so are not", names("blit-check compute-sanitizer no yes\nblit-check AddressSanitizer yes part\n"),
+        "| Nothing to check the kernels with: ROCm's own libraries built with AddressSanitizer, whose HIP reports what a kernel did, are not there");
     is("a CUDA one with no checker", names("blit-check compute-sanitizer yes no\nblit-check AddressSanitizer no no\n"),
        "| Nothing to check the kernels with: compute-sanitizer (the CUDA toolkit's) is not installed on this machine");
     is("code in a library: whatever can be used", names("blit-check compute-sanitizer no yes\nblit-check AddressSanitizer no no\n"), "memcheck racecheck initcheck synccheck | ");

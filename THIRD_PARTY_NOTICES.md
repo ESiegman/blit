@@ -962,8 +962,8 @@ Lexbor.
 ## OpenEXR
 
 https://openexr.com, the BSD 3-Clause License. OpenEXRCore, its C library
-(version 3.5.5, unchanged but for config headers written by hand), is in
-`third_party/openexr`, with its `LICENSE.md`:
+(version 3.5.5, unchanged but for config headers written by hand and one
+address in its zstd), is in `third_party/openexr`, with its `LICENSE.md`:
 
 ```text
 Copyright (c) Contributors to the OpenEXR Project. All rights reserved.

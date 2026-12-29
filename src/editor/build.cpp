@@ -527,17 +527,15 @@ void matlab(Look& c) {
     }
     // (MEX functions' sources at the top, or in a mex/ or src/ folder: each
     // built with mex -g beside its source, by a MATLAB of its own.)
-    std::vector<std::string> mex;
+    std::vector<std::string> sources, mex;
     auto look_in = [&](const std::string& rel, const std::vector<FsEntry>& files) {
-        int read = 0;
+        int some = 0;
         for (const FsEntry& e : files) {
-            if (e.dir || read >= 40) continue;
+            if (e.dir || some >= 40) continue;
             const std::string_view n = e.name;
             if (!n.ends_with(".c") && !n.ends_with(".cpp") && !n.ends_with(".cc") && !n.ends_with(".cxx")) continue;
-            ++read;
-            std::string text;
-            fs_read(c.root + "/" + rel + e.name, &text, 64 * 1024);
-            if (mex_source(text)) mex.push_back(rel + e.name);
+            ++some;
+            sources.push_back(rel + e.name);
         }
     };
     look_in("", c.files);
@@ -545,6 +543,19 @@ void matlab(Look& c) {
         if (c.dir(sub)) {
             look_in(std::string(sub) + "/", fs_list(c.root + "/" + sub));
         }
+    // (On another machine, those that may be one are asked for at once: each
+    // read costs a wait for its answer, and any C++ folder has many.)
+    if (is_remote(c.root) && !sources.empty()) {
+        std::string ask = "grep -lsE '[mM]exFunction' --", said;
+        for (const std::string& f : sources) ask += " " + sh_word("./" + f);
+        if (fs_run(c.root, ask + "; echo .", &said) && said.ends_with(".\n"))
+            std::erase_if(sources, [&](const std::string& f) { return ("\n" + said).find("\n./" + f + "\n") == std::string::npos; });
+    }
+    for (const std::string& f : sources) {
+        std::string text;
+        fs_read(c.root + "/" + f, &text, 64 * 1024);
+        if (mex_source(text)) mex.push_back(f);
+    }
     if (!any && mex.empty()) return;
     if (!mex.empty()) {
         std::string all;

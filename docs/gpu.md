@@ -471,8 +471,16 @@ how many.
 - **HIP**: AddressSanitizer, which is built into the program:
   `-g -fsanitize=address -shared-libsan` and a target with `xnack+`
   (`--offload-arch=gfx90a:xnack+`). blit runs it with `HSA_XNACK=1` and
-  ROCm's own libraries built so where they are installed (`lib/asan`). A
-  program built without it is said to be, with these flags. AMD's Instinct
+  with ROCm's own libraries built so loaded first (`LD_PRELOAD`: the
+  runtime and HIP, which is what prints a kernel's report). From ROCm 10 on
+  those are packages of AMD's own for each GPU (`amdrocm-asan10.1-gfx942`;
+  10.1 has them for gfx942 and gfx950), installed as a ROCm beside the other
+  (`/opt/rocm/core-asan-10.1`); before it they are in `/opt/rocm/lib/asan`.
+  Installing the packages also points `/opt/rocm`'s links at that ROCm,
+  which has no headers: `update-alternatives` sets them back to
+  `core-10.1`, and blit finds the others where they are. A program built
+  without AddressSanitizer is said to be, with these flags, and a machine
+  without the libraries is told which packages have them. AMD's Instinct
   GPUs have such a target (gfx1250 needs no `xnack+`: its compiler takes no
   other form); Radeon RX 6000 and later have none, so nothing
   checks a kernel's memory there.
@@ -513,7 +521,8 @@ out the same way (a row one element longer, padding, x and y turned round), and
 what other strides cost on that GPU.
 
 The model gives the counts measured on an MI210, an MI350X and NVIDIA's GPUs
-for the patterns published, and for gfx1250 the cycles of the model AMD timed
+for the patterns published, and those an MI300X's own counter gave for 31
+reads, writes and atomics, and for gfx1250 the cycles of the model AMD timed
 on one (in its rocjitsu). For RDNA, GCN and Intel only the banks are published;
 how they serve accesses over 4 bytes is assumed, and the page says so, as it does for
 atomics, which are known for AMD's CDNA alone. For gfx1251, gfx1260 and
@@ -539,10 +548,14 @@ access with bank conflicts (`bank-conflict`: lanes waiting on the same
 bank), the same line in several dispatches of a kernel summed. A report
 opens too (the project's state folder, `gpu/memory-accesses.md`): the
 findings, the worst first, then each dispatch's accesses with their cache
-lines and runs. "Open an Omniprobe report of the GPU's memory accesses…"
-reads a JSON report written before. Omniprobe's device code knows AMD's
-Instinct GPUs (gfx90a, gfx942), not the Radeon ones,
-and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
+lines and runs, and how many were left out: Omniprobe knows no line for an
+access of code built without `-g`, and gives up on one through a pointer
+whose lanes were in several memories at once. "Open an Omniprobe report of the GPU's memory accesses…"
+reads a JSON report written before. Omniprobe lists the Instinct GPUs
+(gfx90a, gfx942 and others) and some Radeon ones as its own; blit has run it on an MI300X. It
+needs a ROCm it supports: with 7.2 it worked, and with 10.1 it built but
+instrumented no kernel, as it does not see the queues ROCm 10's HIP makes. blit
+says so when a report is empty.
 
 ### Races between the CPU and the GPU
 
@@ -642,7 +655,7 @@ multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
 --hip-runtime-trace --rccl-trace --memory-allocation-trace
 --output-format csv -d out -- ./train` is read from any one of its files:
 
-![rocprofv3's trace: HIP calls, markers, kernels on the GPU's queue and copies, one dispatch's fields read out](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/gputrace.png)
+![rocprofv3's trace: HIP calls, markers, kernels on the GPU's queue and copies, one dispatch's fields read out](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/gputrace.png)
 
 - **RCCL collectives**, first: a lane for each process with its RCCL
   calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late
@@ -967,6 +980,8 @@ them, the queues' submissions are shown, and it says which it is. A file's
 performance counters are named, not shown.
 
 ## The Compute tab
+
+![the Compute tab: a rocprof-compute workload's kernels, and the roofline with each kernel's points on it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/compute.png)
 
 A rocprof-compute analysis database (`rocprof-compute analyze
 --output-format db`) opens as its report, in a tab named "Compute:" and

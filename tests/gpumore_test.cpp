@@ -115,7 +115,7 @@ int main() {
                              "\"KERNEL_DISPATCH\",\"Agent 1\",1,0,1045693,2,20,\"tiles(float const*, float*, int)\",2,23419265006429,23419265009909,1024,0,16,0,128,256,1,1,65536,1,1\n";
     SweepKernel rk;
     sweep_kernels_read(real, gpu_arch("gfx942"), &rk);
-    check("the GPU it ran on, and its occupancy there", rk.gpu + " " + rk.name + ": " + rk.occupancy, "gfx1100 tiles(float const*, float*, int): 16 waves/SIMD (VGPRs)");
+    check("the GPU it ran on, and its occupancy there", rk.gpu + " " + rk.name + ": " + rk.occupancy, "gfx1100 tiles(float const*, float*, int): 16 waves/SIMD (full)");
     Sweep sw;
     read_sweep("B=1,2 : ./b {B}", &sw, &why);
     SweepRow row;
@@ -194,11 +194,11 @@ int main() {
         };
         // (LLVM's getMaxWorkGroupsPerCU, getMaxNumVGPRs and LDS granules.)
         check("a GCN unit has 16 barriers", of("gfx900", 8, 0, 128), "16 barriers");
-        check("a work-group of one wave needs none", of("gfx900", 8, 0, 64), "40 VGPRs");
+        check("a work-group of one wave needs none", of("gfx900", 8, 0, 64), "40 waves");
         check("Tonga gives each wave 96 SGPRs", of("gfx802", 8, 0, 64), "32 SGPRs");
-        check("RDNA 1 holds 20 waves a SIMD", of("gfx1010", 48, 0, 32), "80 VGPRs");
-        check("RDNA 2 gives LDS by the kilobyte", of("gfx1030", 8, 600, 32), "64 VGPRs");
-        check("an MI455X's WGP", of("gfx1250", 1024, 0, 128) + ", " + of("gfx1250", 16, 160 * 1024, 64) + ", " + of("gfx1250", 16, 0, 64), "1 VGPRs, 2 LDS, 32 VGPRs");
+        check("RDNA 1 holds 20 waves a SIMD", of("gfx1010", 48, 0, 32), "80 waves");
+        check("RDNA 2 gives LDS by the kilobyte", of("gfx1030", 8, 600, 32), "64 waves");
+        check("an MI455X's WGP", of("gfx1250", 1024, 0, 128) + ", " + of("gfx1250", 16, 160 * 1024, 64) + ", " + of("gfx1250", 16, 0, 64), "1 VGPRs, 2 LDS, 32 waves");
         check("code for sh: a GPU's generic target", generic_cases().find("gfx1200|gfx1201) g=gfx12-generic ;; ") != std::string::npos ? "yes" : "no", "yes");
         // The targets' names of ROCm 10.2's compiler beside those before it.
         const auto arch = [](const char* triple) { return code_object_arch(std::string("amdhsa.kernels:\n  - .name: k\namdhsa.target:   ") + triple + "\n"); };

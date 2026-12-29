@@ -257,7 +257,7 @@ class Api(threading.Thread):
         self.server.settimeout(0.2)
         self.folder = folder
         self.selected, self.added, self.asked = [], [], 0
-        self.then = then  # what someone there selects once something was from here
+        self.then = then  # what someone there selects once something was twice from here (the test's click taken in)
         self.over = False
 
     def read(self, c, n):
@@ -280,7 +280,7 @@ class Api(threading.Thread):
             self.selected = [dict(fields(v))[1].decode() for n, v in fields(message) if n == 2]
             self.added.append(self.selected)
             self.asked = 0
-        elif self.added and self.then:
+        elif len(self.added) > 1 and self.then:
             self.asked += 1
             if self.asked == 3:
                 self.selected, self.then = self.then, None

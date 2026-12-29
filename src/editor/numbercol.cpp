@@ -124,7 +124,7 @@ bool read_at(std::string_view line, size_t i, bool c_octal, ColumnNumber* out) {
     }
     const std::string_view from = shift ? std::string_view(with) : line;
     c.start = i;
-    c.end = n.end - shift;
+    c.end = (shift ? i : 0) + n.end - shift;  // (`with` starts at i)
     if (n.end < from.size() && (in_word(from[n.end]) || (from[n.end] == '.' && n.is_float))) return false;
     std::string_view body = from.substr(n.start, n.end - n.start);
     NumberStyle& s = c.style;
@@ -189,7 +189,8 @@ std::vector<ColumnNumber> numbers_in(std::string_view line, size_t from, size_t 
     to = std::min(to, line.size());
     for (size_t i = from; i < to;) {
         const char before = i ? line[i - 1] : ' ';
-        const bool point = line[i] == '.' && i + 1 < to && digit10(line[i + 1]);
+        // (Not a printf format's precision: %.2f.)
+        const bool point = line[i] == '.' && before != '%' && i + 1 < to && digit10(line[i + 1]);
         if (!in_word(line[i]) && !point) {
             ++i;
             continue;

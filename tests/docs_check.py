@@ -129,12 +129,12 @@ for p, t in text.items():
 # make.sh left in docs/media (not committed) are shown by a page too.
 import subprocess
 
-PAGES = "https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/"
+PAGES = "https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/"
 PICTURE = (".png", ".jpg", ".gif", ".svg", ".webp")
 alltext = "\n".join(text.values())
 shown = {}
 for p, t in text.items():
-    for m in re.finditer(r"""(?<=[("])((?:https://raw\.githubusercontent\.com/[^"()\s]*?/)?(?:docs/)?media/)([\w.-]+)(?=[)"])""", t):
+    for m in re.finditer(r"""(?<=[("])((?:https://raw\.githubusercontent\.com/[^"()\s]*?/)?(?:docs/)?(?:media|shots)/)([\w.-]+)(?=[)"])""", t):
         if os.path.splitext(m.group(2))[1].lower() not in PICTURE:
             continue
         if m.group(1) != PAGES:
@@ -142,7 +142,7 @@ for p, t in text.items():
         shown.setdefault(m.group(2), p)
 on_pages = None
 for ref in ("origin/gh-pages", "gh-pages"):
-    r = subprocess.run(["git", "-C", ROOT, "ls-tree", "--name-only", ref, "media/"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", ROOT, "ls-tree", "--name-only", ref, "shots/"], capture_output=True, text=True)
     if r.returncode == 0 and r.stdout.strip():
         on_pages = {os.path.basename(x) for x in r.stdout.split()}
         break
@@ -152,7 +152,7 @@ if on_pages is not None:
             problems.append("%s: shows %s, which is not on gh-pages (docs/media/publish.sh)" % (p, n))
     for n in sorted(on_pages):
         if os.path.splitext(n)[1].lower() in PICTURE and n not in shown:
-            problems.append("gh-pages media/%s: no page shows it" % n)
+            problems.append("gh-pages shots/%s: no page shows it" % n)
 media = os.path.join(ROOT, "docs", "media")
 if os.path.isdir(media):
     for n in sorted(os.listdir(media)):

@@ -309,10 +309,12 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         u64 key = kFnvStart;
         auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent)), mix(std::hash<std::string>{}(v.name));
+        // (written again at another size: read before a frame said Reading, the rest can be as it was)
+        mix(static_cast<u64>(p->full_w)), mix(static_cast<u64>(p->full_h)), mix(p->bytes), mix(static_cast<u64>(p->frames)), mix(std::hash<std::string>{}(p->kind));
         std::string under;  // (the inspector's: the value under the mouse, and the view)
         if (v.data && p->state == PictureInfo::kReady) {
             under = v.data->under();
-            mix(std::hash<std::string>{}(under + "|" + v.data->status() + "|" + v.data->figures() + "|" + p->error));
+            mix(std::hash<std::string>{}(under + "|" + v.data->status() + "|" + v.data->figures() + "|" + p->error)), mix(static_cast<u64>(v.data->data().channels));
         }
         if (key != v.key) {
             v.key = key;

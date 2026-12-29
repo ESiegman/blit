@@ -7,7 +7,8 @@
 //   test"); 128-byte lines of 32-byte sectors.
 // - AMD's data-center GPUs: the lanes served together for each instruction,
 //   as Omniprobe's authors measured them against SQ_LDS_BANK_CONFLICT on an
-//   MI210 and an MI350X (its src/memory_analysis_handler.cc).
+//   MI210 and an MI350X (its src/memory_analysis_handler.cc), and as
+//   tests/drive/realgpu.py (test_banks) measured them on an MI300X.
 // - CDNA 5: what AMD timed on a gfx1250, "LDS Banks Plugin" of its rocjitsu
 //   (ROCm/rocm-systems, pull request 18383: docs/plugins.md): 64 banks, the
 //   lanes of a pass by an access's size and alignment.
@@ -392,7 +393,7 @@ BankCost cost_of(const AccessAsk& q, std::string_view index) {
 const std::vector<GpuBanks>& gpu_banks() {
     static const std::vector<GpuBanks> kAll{
         {"nvidia", "NVIDIA", "cuda sm_ ga ad gh gb", "warp", "shared memory", 32, 128, 32, "NVIDIA's answers on its forum, checked there with Nsight Compute", plain_rules(32, 32, kBoth)},
-        {"cdna3", "AMD CDNA 1 to 3", "amd hip cdna1 cdna2 mi1 mi2 mi3", "wavefront", "LDS", 64, 128, 128, "measured on an MI210 by Omniprobe's authors", cdna_rules(false)},
+        {"cdna3", "AMD CDNA 1 to 3", "amd hip cdna1 cdna2 mi1 mi2 mi3", "wavefront", "LDS", 64, 128, 128, "measured on an MI210 by Omniprobe's authors, and on an MI300X by blit's", cdna_rules(false)},
         {"cdna4", "AMD CDNA 4", "mi35", "wavefront", "LDS", 64, 128, 128, "measured on an MI350X by Omniprobe's authors", cdna_rules(true)},
         {"cdna5", "AMD CDNA 5", "mi4", "wavefront", "LDS", 32, 128, 128, "timed on a gfx1250 by AMD (rocjitsu's LDS Banks Plugin); lanes whose atomics are on one address take 6 cycles each there, counted as a pass each here", cdna5_rules()},
         {"rdna", "AMD RDNA", "", "wavefront", "LDS", 32, 128, 128, "AMD's RDNA Architecture slides; how accesses over 4 bytes are served is assumed", plain_rules(32, 32, kBoth)},

@@ -201,7 +201,7 @@ def test_following(t):
     dump(h, "following bob")
     g("key:PageDown;sharewait")
     dump(h, "here: b.txt")
-    t.check("the host follows a guest, and what the guest types does not stop it", (g("text:y;sharewait"), h("sharetextwait:b.txt||y"), "following bob" in dump(h))[2], True)
+    t.check("the host follows a guest, and what the guest types does not stop it", (g("text:y;sharewait"), h("sharetextwait:b.txt|lyine"), "following bob" in dump(h))[2], True)
     h("text:z;sharewait")
     t.check("the host's typing does", "following" in dump(h), False)
 

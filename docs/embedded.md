@@ -566,6 +566,8 @@ a board for that (a power meter, a CAN bus, a switched USB port) is its
 
 ## Flashing the board
 
+![F5 on a board: the firmware built and flashed through its ST-LINK with a progress bar, then stopped at main](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/flash.webp)
+
 "Flash the board" (Command search; **Cmd+Ctrl+B**, Alt+Shift+B where
 Ctrl is the editor's key; `gB` in Normal mode) flashes the board of the
 run configuration the Run button runs (else the first configuration that
@@ -1865,7 +1867,7 @@ wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
 folder; GNU ld's and LLD's are both read), and shows them in the Size tab
 of the [binary inspector](binaries.md) as a tree, with a treemap beside it:
 
-![where the bytes are: a Cortex-M firmware as a tree of region, section, object and symbol, with a treemap](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/sizes.png)
+![where the bytes are: a Cortex-M firmware as a tree of region, section, object and symbol, with a treemap](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/sizes.png)
 
 ```
 FLASH 4.0 KB of 512 KB (0.8%) · RAM 352 B of 128 KB (0.3%)
@@ -3467,7 +3469,7 @@ for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
 
-![FreeRTOS's tasks and queues read from the stopped board: state, what each waits on, stack use, and who holds the mutex](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/rtos.png)
+![FreeRTOS's tasks and queues read from the stopped board: state, what each waits on, stack use, and who holds the mutex](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/rtos.png)
 
 - each task, highest priority first, with its state (running, ready,
   blocked, suspended, deleted) and priority. An inherited priority is
@@ -3619,7 +3621,7 @@ read again, and the last whole one stays on show.
 
 ## RTOS timeline (SystemView)
 
-![the RTOS timeline from a SystemView recording: each task's and interrupt's runs, and the marks](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/systemview.png)
+![the RTOS timeline from a SystemView recording: each task's and interrupt's runs, and the marks](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/systemview.png)
 
 The Kernel tab shows the tasks as they are when the board stops. To see
 them over time, as the program runs, blit reads SEGGER SystemView's
@@ -3678,7 +3680,7 @@ load address and where that is). **Enter** on a range shows its bytes, a
 section's as it is where it runs. A `.hex` or `.srec` that is not one opens
 as text.
 
-![a firmware image in the binary inspector: its flash and RAM, its sections and their bytes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
+![a firmware image in the binary inspector: its flash and RAM, its sections and their bytes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fwimage.png)
 
 The [Contents](binaries.md#contents), [Checksums](binaries.md#checksums) and
 [Parts](binaries.md#parts) tabs open the filesystems and images inside it,
@@ -3708,7 +3710,7 @@ same environment as the Build tab's ESP-IDF tasks, reads the menus from
 `build/config/kconfig_menus.json` (which CMake writes as it configures,
 the first thing confserver does), and asks the server for every value.
 
-![ESP-IDF's Kconfig in a tab, as menuconfig has it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/kconfig.png)
+![ESP-IDF's Kconfig in a tab, as menuconfig has it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/kconfig.png)
 
 Each line is a menu (`▸` shut, `▾` open), a choice (its option chosen
 after it, the options under it as `( )` and `(•)`), a switch (`[ ]`,
@@ -3749,7 +3751,7 @@ debug and oscillator pins, power), and its name and label beside it; a
 BGA's or WLCSP's balls are drawn as a grid. "Open as text" shows the
 file itself.
 
-![an STM32CubeMX project: its pins in package order with what each is assigned, and the package drawn](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/ioc.png)
+![an STM32CubeMX project: its pins in package order with what each is assigned, and the package drawn](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/ioc.png)
 
 | Key (in Pins) | What it does |
 |---|---|
@@ -3794,7 +3796,7 @@ would be), then compares it with the project's files (`diff -ru`, ST's
 `Drivers` and `Middlewares` left out) in the Build tab: what the next
 "Generate code" would change, without changing anything.
 
-![a KiCad schematic checked against the CubeMX .ioc: the pins that disagree](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/kicad.png)
+![a KiCad schematic checked against the CubeMX .ioc: the pins that disagree](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/kicad.png)
 
 ### KiCad schematics
 
@@ -3978,7 +3980,7 @@ and stops powering it when the recording stops); `source 1800` or
 `ampere 3000` typed sets any voltage from 0.8 V to 5 V. **Stop recording
 the PPK2** ends it; the tab keeps what it has.
 
-![a Nordic PPK2 power trace: the board's current as it sleeps and wakes, with its logic pins under it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/power.png)
+![a Nordic PPK2 power trace: the board's current as it sleeps and wakes, with its logic pins under it](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/power.png)
 
 The current is the PPK2's 100,000 samples a second averaged to 10,000,
 in microamps (`current_uA`), with the lowest and highest sample of each
@@ -4339,7 +4341,7 @@ terminals' split along the bottom, with the keyboard on it. blit opens
 the port itself, through termios, on both systems; no monitor program is
 run.
 
-![the serial monitor: a board printing readings, and the numbers plotted as they come](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/serial.png)
+![the serial monitor: a board printing readings, and the numbers plotted as they come](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/serial.png)
 
 - **"Open a serial port…"** lists the ports of the USB devices plugged
   in, named as the probe picker names them, with their serial numbers
@@ -4585,7 +4587,7 @@ lines share the time cursor with the wave and trace tabs, and defmt's and
 SWO's timestamps put the board's own clock on it ([One time cursor across
 tabs](#one-time-cursor-across-tabs)).
 
-![RTT: defmt logs decoded with the firmware's ELF, one record a line, each at its level](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/rtt.png)
+![RTT: defmt logs decoded with the firmware's ELF, one record a line, each at its level](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/rtt.png)
 
 - **An RTT channel** is a tab of its own, named from the control block
   (`RTT 0: Terminal`, `RTT 1: defmt`) where the tool reads the names, else

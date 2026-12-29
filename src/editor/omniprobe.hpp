@@ -30,6 +30,10 @@ struct OpDispatch {
     std::string kernel;  // as Omniprobe names it ("strided_kernel(int*, unsigned long) [clone .kd]")
     u64 id = 0;          // dispatch_id
     std::vector<OpAccess> accesses;
+    // Accesses it ran and says nothing of (a wave's each): with no line of
+    // their own (a program built without -g has them all here), and through
+    // pointers whose lanes were in several memories at once.
+    u64 unplaced = 0, mixed = 0;
 };
 
 struct OpFinding {
@@ -43,6 +47,7 @@ struct OpReport {
     std::string arch;           // gpu_info.architecture
     u32 line_bytes = 0;         // gpu_info.cache_line_size
     std::vector<OpFinding> findings;  // the worst first
+    u64 unplaced = 0, mixed = 0;  // every dispatch's
     std::string error;          // why it could not be read
 };
 
