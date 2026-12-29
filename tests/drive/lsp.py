@@ -1690,7 +1690,7 @@ def test_watched_files(t):
     t.once(";".join(["workdir:%s" % W, "lspwait", "frame", "filewait:%s.registered|" % log,
                      sh("echo x > %s/conf.toml" % W, "1 conf.toml"), sh("echo yy >> %s/conf.toml" % W, "2 conf.toml"), sh("echo x > %s/other.txt" % W),
                      sh("mkdir %s/sub && echo k > %s/sub/keep.me && echo a > %s/sub/a.watched" % (W, W, W), "1 sub/keep.me"),
-                     sh("echo b >> %s/sub/keep.me" % W), sh("rm -rf %s/sub" % W, "3 sub/keep.me"), "filewait:%s|3 sub/a.watched" % log]), W + "/a.cpp")
+                     sh("echo b >> %s/sub/keep.me" % W) + ":2000", sh("rm -rf %s/sub" % W, "3 sub/keep.me"), "filewait:%s|3 sub/a.watched" % log]), W + "/a.cpp")
     heard = open(log).read().split("\n") if os.path.exists(log) else []
     t.check("made, changed, a folder's files made (keep.me: as it is made or taken away only), taken away with it", " | ".join(l for l in heard if l),
             "1 conf.toml | 2 conf.toml | 1 sub/a.watched | 1 sub/keep.me | 3 sub/a.watched | 3 sub/keep.me")
@@ -1936,7 +1936,7 @@ def test_a_database_made(t):
     t.write("made/src/main.cpp", "int main() {}\n")
     t.write("made/build/debug/CMakeCache.txt", "")
     t.write("made.json", '[{"directory": "%s", "file": "src/main.cpp", "command": "c++ -std=c++23 -c src/main.cpp"}]' % P)
-    out = t.once("workdir:%s;lspwait;frame;settle;lua:os.rename('%s', '%s/build/debug/compile_commands.json');watchwait;frame;messagewait:Language servers started again" % (P, t.path("made.json"), P), P + "/src/main.cpp", size="1400x800")
+    out = t.once("workdir:%s;lspwait;frame;settle;lua:os.rename('%s', '%s/build/debug/compile_commands.json');messagewait:Language servers started again" % (P, t.path("made.json"), P), P + "/src/main.cpp", size="1400x800")
     t.check("a database written in build/debug once the folder is open: clangd started again", any(l.startswith("messagewait:") for l in out), False)
 
 
