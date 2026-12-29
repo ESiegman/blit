@@ -128,25 +128,26 @@ done
 [ "$#" -gt 0 ] || { echo "nothing to sign in $tag" >&2; exit 1; }
 # Where each file came from: the release workflow's attestation of it, made
 # in this repository, from the commit it names (said, so a tag that points
-# somewhere unexpected is seen before it is signed).
+# somewhere unexpected is seen before it is signed). A file that came out the
+# same in several builds (install.sh) has one attestation from each: one of
+# them must be from the tag's commit.
 if [ "$provenance" = 1 ]; then
-    commits=
+    # (A release made by hand has no tag until it is published: GitHub makes it then, at the draft's target.)
+    tagged=$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null) || tagged=$(gh release view "$tag" --repo "$repo" --json targetCommitish --jq .targetCommitish)
+    echo "$tag is at $tagged"
     for f in "$@"; do
         if ! out=$(gh attestation verify "$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --format json 2>&1); then
             echo "$f has no good build provenance from $repo's release workflow: not signed" >&2
             printf '%s\n' "$out" | head -5 >&2
             exit 1
         fi
-        c=$(printf '%s' "$out" | sed -n 's/.*"sourceRepositoryDigest": *"\([0-9a-f]*\)".*/\1/p' | head -1)
-        case " $commits " in *" $c "*) ;; *) commits="$commits $c" ;; esac
+        commits=$(printf '%s' "$out" | grep -o '"sourceRepositoryDigest": *"[0-9a-f]*"' | sed 's/.*"\([0-9a-f]*\)"$/\1/' | sort -u | tr '\n' ' ')
+        case " $commits" in
+        *" $tagged "*) ;;
+        *) echo "$f was built from ${commits:-a commit its attestation does not say}, not from $tag ($tagged): not signed" >&2; exit 1 ;;
+        esac
     done
-    echo "built by $repo's release workflow from:$commits"
-    # (A release made by hand has no tag until it is published: GitHub makes it then, at the draft's target.)
-    tagged=$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null) || tagged=$(gh release view "$tag" --repo "$repo" --json targetCommitish --jq .targetCommitish)
-    echo "$tag is at $tagged"
-    for c in $commits; do
-        [ "$c" = "$tagged" ] || { echo "a file was built from $c, not from $tag ($tagged): not signed" >&2; exit 1; }
-    done
+    echo "each file was built by $repo's release workflow from that commit"
 fi
 mine=
 for p in "$work"/key-*.pub; do
