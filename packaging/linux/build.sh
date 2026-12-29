@@ -81,7 +81,9 @@ DESTDIR="$work/AppDir" cmake --install "$work/blit"
 # pins and carried in share/blit (parsers/ and queries/), so that a fresh
 # install has colours without a C compiler (blit looks there after its own
 # grammar folder).
-BLIT_GRAMMAR_INSTALL_DIR="$work/AppDir/usr/share/blit" LD_LIBRARY_PATH="$deps/lib" "$work/AppDir/usr/bin/blit" --install-grammar all
+# (GitHub answers 503 for some seconds now and then: those not there yet once more, after a pause.)
+grammars() { BLIT_GRAMMAR_INSTALL_DIR="$work/AppDir/usr/share/blit" LD_LIBRARY_PATH="$deps/lib" "$work/AppDir/usr/bin/blit" --install-grammar all; }
+grammars || { sleep 60; grammars; }
 rm -rf "$work/AppDir/usr/share/blit/build"
 ls "$work"/AppDir/usr/share/blit/parsers/cpp.so "$work"/AppDir/usr/share/blit/parsers/python.so "$work"/AppDir/usr/share/blit/queries >/dev/null
 

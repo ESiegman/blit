@@ -199,6 +199,14 @@ void write_report(int fd, int sig, siginfo_t* info, unsigned long long pc) {
             o.s(known && d.dli_sname ? d.dli_sname : "");
             o.s("\n");
         };
+        // (Said where the first frame is where it stopped, not where a call
+        // returns to, as all the others are: crash_report_readable.)
+        auto at_pc = [&] {
+            o.s("pc ");
+            o.x(pc);
+            o.s("\n");
+        };
+        if (found) at_pc();
         // (macOS's backtrace from a signal handler goes from the system's
         // _sigtramp to the caller of the function that crashed, leaving it
         // out: the program counter first, then the frames after _sigtramp.)
@@ -206,6 +214,7 @@ void write_report(int fd, int sig, siginfo_t* info, unsigned long long pc) {
             for (int i = 0; i < n && i < 12; ++i) {
                 Dl_info d{};
                 if (::dladdr(frames[i], &d) && d.dli_sname && std::strstr(d.dli_sname, "sigtramp")) {
+                    at_pc();
                     frame(reinterpret_cast<void*>(pc));
                     from = i + 1;
                     break;
@@ -310,7 +319,16 @@ std::string crash_report_readable(const std::string& path, std::string* why, std
         return {};
     }
     std::string missing;
-    const auto names = addresses_named(text, &missing, stop);
+    // (addresses_named looks one byte before each address, as a call is before
+    // where it returns to. The first is the instruction it stopped at: asked
+    // for one byte on, or the line before, of another function inlined there
+    // perhaps, would be named.)
+    const std::string_view pc = field(text, "pc");
+    const u64 stopped = pc.empty() ? 0 : std::strtoull(std::string(pc).c_str(), nullptr, 16);
+    std::string asked = text;
+    if (const std::string first = "\na " + std::string(pc) + " "; stopped)
+        if (const size_t at = asked.find(first); at != std::string::npos) asked.replace(at, first.size(), std::format("\na {:#x} ", stopped + 1));
+    const auto names = addresses_named(asked, &missing, stop);
     const auto places = alloc_places(text);
     std::string out = "blit " + std::string(field(text, "version")) + " crashed: " + crash_report_why(text);
     if (const std::string_view a = field(text, "address"); !a.empty()) out += " at address " + std::string(a);
@@ -355,7 +373,7 @@ std::string crash_report_readable(const std::string& path, std::string* why, std
         if (!line.starts_with("a ")) continue;
         const u64 addr = std::strtoull(std::string(line.substr(2, line.find(' ', 2) - 2)).c_str(), nullptr, 16);
         std::string name, where;
-        if (auto it = names.find(addr); it != names.end() && !it->second.name.empty()) {
+        if (auto it = names.find(stopped && k == 0 ? stopped + 1 : addr); it != names.end() && !it->second.name.empty()) {
             name = it->second.name;
             if (!it->second.file.empty()) where = it->second.file + ":" + std::to_string(it->second.line);
         }
