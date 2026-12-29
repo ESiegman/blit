@@ -2753,11 +2753,21 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
         } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle; appmatlabjobs.cpp's: matlabjobs; appscriptdebug.cpp's: scriptevents
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
-        } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
+        } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most with nothing new in it, a minute in all: what goes on in steps takes as long as the machine has to spare)
             const size_t eq = arg.find('=');
             const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
-            auto dump = [&] { return emb_dump(what); };
-            if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
+            std::string said;
+            u64 since = now_ns();
+            bool there = false;
+            settle_until(
+                [&] {
+                    std::string now = emb_dump(what);
+                    if ((there = now.find(want) != std::string::npos)) return true;
+                    if (now != said) said = std::move(now), since = now_ns();
+                    return now_ns() - since > 10'000'000'000ull * drive_slowdown();
+                },
+                60'000);
+            if (!there) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
         } else if (verb == "absorbdump") {  // the Absorb tab's lines, joined by | (appgitabsorb.cpp)

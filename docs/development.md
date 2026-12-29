@@ -933,7 +933,9 @@ CMakeLists.txt puts before every test's command): a new folder that is its
 `$HOME`, `$TMPDIR` and `$XDG_RUNTIME_DIR`, removed with it. A test that
 leaves a file anywhere else (the account's home, the sources, /tmp) fails,
 and names it. (What is in /tmp only for a moment is another program's, a
-compiler's say, and is not counted.) A C++ test names its scratch files with `scratch_name`
+compiler's say, and is not counted. Nor is a file outside the sources that
+changes while a command of `tests/isolated.py run` is at work in the same
+account, which can be that command's.) A C++ test names its scratch files with `scratch_name`
 (`tests/scratch.hpp`), and a new driven test needs nothing: `self.home` is
 its own. No core dumps are kept either, since the tests crash programs on
 purpose and systemd holds on to each for two weeks (`BLIT_TEST_CORES=1` keeps

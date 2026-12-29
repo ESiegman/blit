@@ -12,7 +12,9 @@ A test that leaves, changes or removes a file outside that folder (in the
 account's home, the sources, or /tmp) fails, whatever it said itself, and
 the files are named. (Tests that ran at the same time are told of the same
 file: run alone, the one that did it still fails. What another program only
-has in /tmp for a moment is nobody's doing: see left_in_tmp.)
+has in /tmp for a moment is nobody's doing: see left_in_tmp. Nor does a test
+fail for a file outside the sources while a command run by hand is at work in
+the account, tests/isolated.py run: see by_hand.)
 
 It refuses to run in a person's own account, since a home folder set by
 the environment stops an accident, not every one: only as the runner's
@@ -205,6 +207,70 @@ def differences(before, after):
     return out
 
 
+def by_hand_folder():
+    return os.path.join(pwd_home(), "tmp", "by-hand")
+
+
+def run_by_hand(argv):
+    """argv run, and said to be running (and until when it was) to the tests
+    that run in the account meanwhile: its exit code. A name for each, PID,
+    in a folder that no test looks at, and an empty PID.end when it is over."""
+    folder = by_hand_folder()
+    os.makedirs(folder, exist_ok=True)
+    for e in os.scandir(folder):
+        try:
+            if e.stat().st_mtime < time.time() - 2 * LONGEST and not (e.name.isdigit() and _runs(int(e.name))):
+                os.remove(e.path)
+        except OSError:
+            pass
+    mine = os.path.join(folder, str(os.getpid()))
+    if os.path.lexists(mine + ".end"):
+        os.remove(mine + ".end")
+    with open(mine, "w"):
+        pass
+    try:
+        code = subprocess.call(argv, env=dict(os.environ, BLIT_BY_HAND=str(os.getpid())))
+    except OSError as e:
+        print("%s: %s" % (argv[0], e.strerror), file=sys.stderr)
+        code = 127
+    finally:
+        with open(mine + ".end", "w"):
+            pass
+    return code if code >= 0 else 128 - code
+
+
+def _runs(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def by_hand(started, folder=None):
+    """Whether a command run by hand was at work in this account since then:
+    what is new outside a test's folder can be its doing, and nothing tells.
+    (Not one that this test is itself part of. One that was killed, so that
+    its end is not known, counts if it began since.)"""
+    folder = folder or by_hand_folder()
+    try:
+        names = [n for n in os.listdir(folder) if n.isdigit() and n != os.environ.get("BLIT_BY_HAND")]
+    except OSError:
+        return False
+    for n in names:
+        at = os.path.join(folder, n)
+        try:
+            if _runs(int(n)) and not os.path.exists(at + ".end"):
+                return True
+            if os.stat(at + ".end" if os.path.exists(at + ".end") else at).st_mtime >= started:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def temporary():
     """Where the test's folder goes: the account's own temporary folder, or
     /tmp where that one's path is long. A socket's path has at most 103
@@ -251,7 +317,39 @@ def environment(top):
     return env
 
 
+def test():
+    """by_hand and run_by_hand themselves."""
+    global by_hand_folder
+    before = by_hand_folder
+    with tempfile.TemporaryDirectory() as d:
+        by_hand_folder = lambda: d
+        began = time.time() - 1
+        got = [by_hand(began)]
+        self = [sys.executable, "-c", "import os, sys, time; sys.path.insert(0, %r); import testhome; b = testhome.by_hand; t = time.time() - 1; mine = b(t, %r); del os.environ['BLIT_BY_HAND']; print(mine, b(t, %r)); sys.exit(3)" % (os.path.join(SRC, "tests"), d, d)]
+        out = os.path.join(d, "out")
+        with open(out, "w") as f:
+            keep = os.dup(1)
+            os.dup2(f.fileno(), 1)
+            try:
+                got.append(run_by_hand(self))
+            finally:
+                os.dup2(keep, 1)
+                os.close(keep)
+        with open(out) as f:
+            got.append(f.read().strip())
+        got += [by_hand(began), by_hand(time.time() + 1)]
+    by_hand_folder = before
+    want = [False, 3, "False True", True, False]  # (none yet; its code; as it runs: not for a test of its own, but for others; since; long over)
+    if got != want:
+        print("testhome.py: expected %r, got %r" % (want, got), file=sys.stderr)
+        return 1
+    print("testhome.py: as it should")
+    return 0
+
+
 def main(argv):
+    if argv[1:] == ["--test"]:
+        return test()
     if len(argv) < 2:
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -274,6 +372,11 @@ def main(argv):
             signal.signal(s, lambda n, _: child.send_signal(n))
         code = child.wait()
         outside = differences(*left_in_tmp(before, snapshot(home), started))
+        if by_hand(started):
+            theirs = [l for l in outside if not l.split(" ", 1)[1].startswith(SRC + os.sep)]
+            outside = [l for l in outside if l not in theirs]
+            if theirs:
+                print("(%d files changed outside the test's own folder while a command run by hand, tests/isolated.py run, was at work in this account: not counted)" % len(theirs), flush=True)
     finally:
         remove(top)
     if outside:

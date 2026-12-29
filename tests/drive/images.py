@@ -441,8 +441,7 @@ def test_on_another_machine(t):
     slow = t.write(
         "slow-ssh.sh",
         "#!/bin/sh\n# tests/fake-ssh.sh, with what comes back from the host coming at $BLIT_NARROW bytes a second.\n"
-        "\"%s\" \"$@\" | exec perl -e '$| = 1; my $rate = $ENV{BLIT_NARROW}; while ((my $n = sysread(STDIN, my $b, 16384)) > 0) { syswrite(STDOUT, $b) or exit 0; select(undef, undef, undef, $n / $rate) }'\n"
-        % os.path.join(t.here, "fake-ssh.sh"),
+        "\"%s/fake-ssh.sh\" \"$@\" | exec perl \"%s/fake-narrow.pl\"\n" % (t.here, t.here),
         0o755,
     )
     out = t.once("remotewait;frame;fetchwait:1000000;frame;statusdump;imagewait;frame;imagedump;remoteframes", box + "large.png", size="800x600", env={"BLIT_SSH": slow, "BLIT_NARROW": "4000000"})

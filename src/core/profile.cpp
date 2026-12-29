@@ -1427,9 +1427,14 @@ const std::vector<std::string> kXctrace = {
 // removes that one when xctrace has ended, however it did. A process of
 // launchd's in a group of its own: what stops or kills the recording, or
 // blit, leaves it to do so. A hub that outlives its xctrace (killed) would
-// write on: two seconds later it is ended.
+// write on: two seconds later it is ended. A recording can be over before the
+// watch has seen its hub's file (a short one, or a busy Mac, where a look
+// takes seconds): then it is the one raw trace made since that nothing has
+// open, if no other recording of the user's runs, and stays where in doubt.
 const std::vector<std::string> kXctraceRecord = {
     "/bin/sh", "-c",
+    "dir=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)\n"
+    "had=$(cd \"${dir:-/nowhere}\" 2>/dev/null && ls | grep \"^instruments.*[.]ktrace\\$\")\n"
     "(set -m; /bin/sh -c '"
     "cd /; hub=; file=\n"
     "held() { file=$(/usr/sbin/lsof -a -p \"$hub\" -Fn 2>/dev/null | sed -n \"s,^n\\(/.*/T/instruments[A-Za-z0-9_]*\\.ktrace\\)\\$,\\1,p\" | head -n 1); }\n"
@@ -1437,10 +1442,18 @@ const std::vector<std::string> kXctraceRecord = {
     "  [ -n \"$hub\" ] || hub=$(/usr/bin/pgrep -x -P \"$1\" DTServiceHub | head -n 1)\n"
     "  if [ -n \"$file\" ]; then sleep 0.5; else [ -z \"$hub\" ] || held; sleep 0.1; fi\n"
     "done\n"
-    "[ -n \"$hub\" ] || exit 0\n"
+    "if [ -n \"$hub\" ]; then\n"
     "n=0; while [ $n -lt 20 ] && kill -0 \"$hub\" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done\n"
     "case $(ps -o comm= -p \"$hub\" 2>/dev/null) in *DTServiceHub) kill -STOP \"$hub\"; [ -n \"$file\" ] || held; kill -KILL \"$hub\" ;; esac\n"
-    "[ -z \"$file\" ] || rm -f -- \"$file\"' blit-xctrace-watch $$ </dev/null >/dev/null 2>&1 &)\n" +
+    "fi\n"
+    "if [ -z \"$file\" ] && cd \"${2:-/nowhere}\" 2>/dev/null && ! /usr/bin/pgrep -U \"$(id -u)\" -x \"xctrace|Instruments\" >/dev/null; then\n"
+    "  for f in instruments*.ktrace; do\n"
+    "    [ -f \"$f\" ] && ! printf \"%s\\n\" \"$3\" | grep -qxF -- \"$f\" && [ -z \"$(/usr/sbin/lsof -t -- \"$f\" 2>/dev/null)\" ] || continue\n"
+    "    [ -z \"$file\" ] || exit 0\n"
+    "    file=$2/$f\n"
+    "  done\n"
+    "fi\n"
+    "[ -z \"$file\" ] || rm -f -- \"$file\"' blit-xctrace-watch $$ \"$dir\" \"$had\" </dev/null >/dev/null 2>&1 &)\n" +
         kXctrace[2],
     "xctrace"};
 
