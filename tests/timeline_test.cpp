@@ -1501,6 +1501,17 @@ void fst_test(const std::string& dir, const std::string& scratch) {
     }
     writer_fst_test(scratch);
     enum_table_fst_test(scratch);
+    // A damaged one (the fuzzer's): a variable said to have 65,432 bits
+    // whose values have 96, the last of them cut short. No wider than its
+    // values (each would cost all the bits said), and the changes end with
+    // that one: 645,000 more, of 0, were read from the memory after it.
+    const auto wide = read_fst_file(dir + "/../../fuzz/corpus/fst/slow-wider-than-its-values");
+    const i64 bus = wide->find("tb.wide");
+    check(bus >= 0 && wide->lanes[wide->vars[static_cast<size_t>(bus)].lane].width() == 96 &&
+              std::ranges::count(wide->notes, std::string("a variable wider than its values, taken as 96 bits: wide")) == 1,
+          "a damaged FST: a variable no wider than its values");
+    check(wide->error.starts_with("the FST file is damaged") && std::ranges::all_of(wide->lanes, [](const Lane& l) { return l.size() < 100; }),
+          "a damaged FST: said, and no changes past the last: " + wide->error);
     // Still being written (caught while their simulations ran: tests/wave
     // says how): Icarus's, its header alone; Verilator's, a header of zeros
     // and then changes; and one still empty. Said, and not read.

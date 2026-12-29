@@ -27,10 +27,10 @@
  * some bytes that fails or that is more than the file could hold (as
  * blit_fst_catch is told: no block of an FST, however it is compressed,
  * comes to more than a few thousand times its size), and a million reads
- * in a row at the end of a file. The files libfst opened for it are kept
- * track of, and blit_fst_release closes those still open; what it had
- * allocated is not freed (its state cannot be trusted to free it): a
- * damaged file costs a little memory, not the editor. With no
+ * in a row at the end of a file. What libfst has allocated and opened for a
+ * file is kept track of (struct blit_fst_own, one for each file read, as it
+ * may go on on another thread), so that blit_fst_release frees and closes
+ * what is left: libfst's own state cannot be trusted to. With no
  * blit_fst_catch in force (another program built from these sources) each
  * is as libfst has it.
  */
@@ -49,31 +49,55 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <zlib.h>
 
 static _Thread_local jmp_buf *blit_fst_jump;
 static _Thread_local size_t blit_fst_most;
 static _Thread_local unsigned long blit_fst_eofs;
 
-/* Where libfst's checks go back to, on this thread (NULL: nowhere), and
-   the most it may allocate at once. */
-void blit_fst_catch(jmp_buf *to, size_t most);
-void blit_fst_catch(jmp_buf *to, size_t most)
+/* What libfst holds for one file: its memory, its files and gzip readers,
+   from when it takes them until it gives them back. */
+#define BLIT_FST_FILES 16
+struct blit_fst_own
+{
+    void **held;
+    size_t count, room;
+    FILE *files[BLIT_FST_FILES];
+    gzFile gz[BLIT_FST_FILES];
+};
+static _Thread_local struct blit_fst_own *blit_fst_of;
+
+struct blit_fst_own *blit_fst_own_new(void);
+struct blit_fst_own *blit_fst_own_new(void)
+{
+    return (struct blit_fst_own *)calloc(1, sizeof(struct blit_fst_own));
+}
+
+/* (The note of what is held, not what is: that is libfst's still.) */
+void blit_fst_own_delete(struct blit_fst_own *own);
+void blit_fst_own_delete(struct blit_fst_own *own)
+{
+    if (own) {
+        free(own->held);
+        free(own);
+    }
+}
+
+/* Where libfst's checks go back to, on this thread (NULL: nowhere), the
+   most it may allocate at once, and where what it holds is noted. */
+void blit_fst_catch(jmp_buf *to, size_t most, struct blit_fst_own *own);
+void blit_fst_catch(jmp_buf *to, size_t most, struct blit_fst_own *own)
 {
     blit_fst_jump = to;
     blit_fst_most = most;
     blit_fst_eofs = 0;
+    blit_fst_of = own;
 }
-
-/* The files (and gzip readers) libfst opens while blit_fst_catch is in
-   force, until it closes them. */
-#define BLIT_FST_FILES 16
-static _Thread_local FILE *blit_fst_files[BLIT_FST_FILES];
-static _Thread_local gzFile blit_fst_gz[BLIT_FST_FILES];
 
 static void blit_fst_keep(void **list, void *p)
 {
-    if (!p || !blit_fst_jump) {
+    if (!p) {
         return;
     }
     for (int i = 0; i < BLIT_FST_FILES; i++) {
@@ -96,50 +120,66 @@ static void blit_fst_drop(void **list, void *p)
 static FILE *blit_fst_fopen(const char *name, const char *mode)
 {
     FILE *f = fopen(name, mode);
-    blit_fst_keep((void **)blit_fst_files, f);
+    if (blit_fst_of) {
+        blit_fst_keep((void **)blit_fst_of->files, f);
+    }
     return f;
 }
 
 static FILE *blit_fst_tmpfile(void)
 {
     FILE *f = tmpfile();
-    blit_fst_keep((void **)blit_fst_files, f);
+    if (blit_fst_of) {
+        blit_fst_keep((void **)blit_fst_of->files, f);
+    }
     return f;
 }
 
 static int blit_fst_fclose(FILE *f)
 {
-    blit_fst_drop((void **)blit_fst_files, f);
+    if (blit_fst_of) {
+        blit_fst_drop((void **)blit_fst_of->files, f);
+    }
     return fclose(f);
 }
 
 static gzFile blit_fst_gzdopen(int fd, const char *mode)
 {
     gzFile g = gzdopen(fd, mode);
-    blit_fst_keep((void **)blit_fst_gz, g);
+    if (blit_fst_of) {
+        blit_fst_keep((void **)blit_fst_of->gz, g);
+    }
     return g;
 }
 
 static int blit_fst_gzclose(gzFile g)
 {
-    blit_fst_drop((void **)blit_fst_gz, g);
+    if (blit_fst_of) {
+        blit_fst_drop((void **)blit_fst_of->gz, g);
+    }
     return gzclose(g);
 }
 
 /* After libfst came back to blit_fst_catch's place: the files it left
-   open, closed. */
-void blit_fst_release(void);
-void blit_fst_release(void)
+   open closed, and its memory freed. */
+void blit_fst_release(struct blit_fst_own *own);
+void blit_fst_release(struct blit_fst_own *own)
 {
+    if (!own) {
+        return;
+    }
     for (int i = 0; i < BLIT_FST_FILES; i++) {
-        if (blit_fst_files[i]) {
-            fclose(blit_fst_files[i]);
-            blit_fst_files[i] = NULL;
+        if (own->files[i]) {
+            fclose(own->files[i]);
+            own->files[i] = NULL;
         }
-        if (blit_fst_gz[i]) {
-            gzclose(blit_fst_gz[i]);
-            blit_fst_gz[i] = NULL;
+        if (own->gz[i]) {
+            gzclose(own->gz[i]);
+            own->gz[i] = NULL;
         }
+    }
+    while (own->count) {
+        free(own->held[--own->count]);
     }
 }
 
@@ -154,12 +194,59 @@ static _Noreturn void blit_fst_fail(int code)
     exit(code);
 }
 
+/* Memory given to libfst, noted as held (p: NULL where there was none of n bytes). */
 static void *blit_fst_held(void *p, size_t n)
 {
-    if (!p && n && blit_fst_jump) {
-        longjmp(*blit_fst_jump, 1);
+    struct blit_fst_own *own = blit_fst_of;
+    if (!p) {
+        if (n && blit_fst_jump) {
+            longjmp(*blit_fst_jump, 1);
+        }
+        return p;
+    }
+    if (own && own->count == own->room) {
+        size_t room = own->room ? own->room * 2 : 64;
+        void **held = (void **)realloc(own->held, room * sizeof(void *));
+        if (!held) {
+            free(p);
+            if (blit_fst_jump) {
+                longjmp(*blit_fst_jump, 1);
+            }
+            return NULL;
+        }
+        own->held = held;
+        own->room = room;
+    }
+    if (own) {
+        own->held[own->count++] = p;
     }
     return p;
+}
+
+/* (From the last back: what is freed is mostly what was taken last.) */
+static void blit_fst_given(void *p)
+{
+    struct blit_fst_own *own = blit_fst_of;
+    if (!own || !p) {
+        return;
+    }
+    for (size_t i = own->count; i-- > 0;) {
+        if (own->held[i] == p) {
+            own->held[i] = own->held[--own->count];
+            return;
+        }
+    }
+}
+
+static void blit_fst_free(void *p)
+{
+    blit_fst_given(p);
+    free(p);
+}
+
+static char *blit_fst_strdup(const char *s)
+{
+    return (char *)blit_fst_held(strdup(s), 1);
 }
 
 static void blit_fst_size(size_t n, size_t size)
@@ -183,8 +270,17 @@ static void *blit_fst_calloc(size_t n, size_t size)
 
 static void *blit_fst_realloc(void *p, size_t n)
 {
+    void *q;
     blit_fst_size(n, 1);
-    return blit_fst_held(realloc(p, n), n);
+    if (!p) {
+        return blit_fst_held(malloc(n), n);
+    }
+    blit_fst_given(p);
+    q = realloc(p, n);
+    if (!q && n) {
+        blit_fst_held(p, 1); /* (it is held still) */
+    }
+    return blit_fst_held(q, n);
 }
 
 static int blit_fst_fgetc(FILE *f)
@@ -203,6 +299,9 @@ static int blit_fst_fgetc(FILE *f)
 #define malloc(n) blit_fst_malloc(n)
 #define calloc(n, size) blit_fst_calloc((n), (size))
 #define realloc(p, n) blit_fst_realloc((p), (n))
+#define free(p) blit_fst_free(p)
+#undef strdup
+#define strdup(s) blit_fst_strdup(s)
 #define fgetc(f) blit_fst_fgetc(f)
 #define fopen(name, mode) blit_fst_fopen((name), (mode))
 #define tmpfile() blit_fst_tmpfile()

@@ -27,9 +27,13 @@ extern "C" {
 #include "fstapi.h"
 // Where libfst's own checks go back to on this thread, instead of ending
 // the process (third_party/libfst/config.h); null: nowhere. And the most it
-// may allocate at once. After it came back: the files it left open closed.
-void blit_fst_catch(std::jmp_buf* to, size_t most);
-void blit_fst_release();
+// may allocate at once, and the note of what it holds for this file. After
+// it came back: the files it left open closed, and its memory freed.
+struct blit_fst_own;
+blit_fst_own* blit_fst_own_new();
+void blit_fst_own_delete(blit_fst_own* own);
+void blit_fst_catch(std::jmp_buf* to, size_t most, blit_fst_own* own);
+void blit_fst_release(blit_fst_own* own);
 }
 
 namespace blit {
@@ -83,16 +87,16 @@ u64 be64(const u8* p) {
 // may allocate at once. (f's own frame holds nothing that needs
 // destroying, so that jumping out of it is sound.)
 template <class F>
-bool guarded(size_t most, F&& f) {
+bool guarded(size_t most, blit_fst_own* own, F&& f) {
     std::jmp_buf jump;
-    blit_fst_catch(&jump, most);
+    blit_fst_catch(&jump, most, own);
     if (setjmp(jump) != 0) {
-        blit_fst_catch(nullptr, 0);
-        blit_fst_release();
+        blit_fst_catch(nullptr, 0, nullptr);
+        blit_fst_release(own);
         return false;
     }
     f();
-    blit_fst_catch(nullptr, 0);
+    blit_fst_catch(nullptr, 0, nullptr);
     return true;
 }
 
@@ -181,6 +185,7 @@ struct Fst {
     std::stop_token stop;
     const std::function<void(u64)>* progress = nullptr;
     fstReaderContext* ctx = nullptr;
+    std::unique_ptr<blit_fst_own, decltype([](blit_fst_own* o) { blit_fst_own_delete(o); })> own{blit_fst_own_new()};
     Blocks blocks;
     u64 size = 0;
     // A handle's (from 1) lane and the length of its values in bytes (its
@@ -347,9 +352,9 @@ struct Fst {
         u32 scope = 0;
         for (;;) {
             fstHier* h = nullptr;
-            if (!guarded(most(), [&] { h = fstReaderIterateHier(ctx); })) {
+            if (!guarded(most(), own.get(), [&] { h = fstReaderIterateHier(ctx); })) {
                 // (Its state is not to be trusted, nor closed: its files
-                // are, by guarded; the memory it holds is kept.)
+                // are, and its memory freed, by guarded.)
                 ctx = nullptr;
                 wv.error = "the FST file is damaged: libfst could not read its hierarchy";
                 return;
@@ -472,6 +477,13 @@ struct Fst {
             note("a variable whose handle is past the file's last, left out: " + v.name);
             return;
         }
+        // (Said to be wider than the values the file has for it: a damaged
+        // file's, where a million short values would each cost all the bits
+        // said. What is read then costs what the file holds.)
+        if (const u32 has = std::max(1u, fstReaderGetValueLen(ctx, f.handle)); lk == LaneKind::kBits && v.width > has) {
+            note("a variable wider than its values, taken as " + std::to_string(has) + (has == 1 ? " bit: " : " bits: ") + v.name);
+            v.width = has;
+        }
         if (f.handle > lane_of.size()) {
             lane_of.resize(f.handle, ~0u);
             length_of.resize(f.handle, 0);
@@ -551,7 +563,7 @@ struct Fst {
             wv.writing = blocks.writing;
             return false;
         }
-        if (!guarded(most(), [&] { ctx = fstReaderOpen(path.c_str()); }) || !ctx) {
+        if (!guarded(most(), own.get(), [&] { ctx = fstReaderOpen(path.c_str()); }) || !ctx) {
             ctx = nullptr;
             std::unique_lock lock(wv.mu);
             wv.error = "the FST file is damaged: libfst could not read its header";
@@ -576,7 +588,7 @@ struct Fst {
         for (const u32 l : lanes)
             if (l < handle_of.size()) fstReaderSetFacProcessMask(ctx, handle_of[l]);
         // (Every handle of those lanes: aliases share one, and the first is the one with changes.)
-        if (!guarded(most(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
+        if (!guarded(most(), own.get(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
             ctx = nullptr;
             piece.clear();
             std::unique_lock lock(wv.mu);
@@ -592,7 +604,7 @@ struct Fst {
         if (!open(path)) return;
         if (*progress) (*progress)(0);
         fstReaderSetFacProcessMaskAll(ctx);
-        if (!guarded(most(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
+        if (!guarded(most(), own.get(), [&] { fstReaderIterBlocks2(ctx, on_change, on_change_len, this, nullptr); })) {
             // (As for the hierarchy.)
             ctx = nullptr;
             piece.clear();

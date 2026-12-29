@@ -3536,6 +3536,13 @@ static fst_off_t fstReaderNextBlock(fst_off_t blkpos, uint64_t seclen)
     return ((blkpos >= most) || (seclen > (uint64_t)(most - blkpos))) ? most : (fst_off_t)(blkpos + seclen);
 }
 
+/* blit: what is left of a signal's changes after one of `used` bytes: nothing where that one is cut
+   short, not 4 GB (whatever is in memory after them, read as its changes) */
+static uint32_t fstReaderLeft(uint32_t remaining, uint32_t used)
+{
+    return (used < remaining) ? (remaining - used) : 0;
+}
+
 int fstReaderFseeko(struct fstReaderContext *xc, FILE *stream, fst_off_t offset, int whence)
 {
     int rc = fseeko(stream, offset, whence);
@@ -3781,6 +3788,13 @@ uint64_t fstReaderGetVarCount(fstReaderContext *xc)
 fstHandle fstReaderGetMaxHandle(fstReaderContext *xc)
 {
     return (xc ? xc->maxhandle : 0);
+}
+
+/* blit: how many characters a value of this handle has, as the file's blocks hold them (0: each
+   says its own): in a damaged file, not what the hierarchy says of the variable */
+uint32_t fstReaderGetValueLen(fstReaderContext *xc, fstHandle facidx)
+{
+    return (xc && xc->signal_lens && facidx && facidx <= xc->maxhandle) ? xc->signal_lens[facidx - 1] : 0;
 }
 
 uint64_t fstReaderGetAliasCount(fstReaderContext *xc)
@@ -5969,7 +5983,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
                             }
                         }
                         headptr[idx] += skiplen;
-                        length_remaining[idx] -= skiplen;
+                        length_remaining[idx] = fstReaderLeft(length_remaining[idx], skiplen);
 
                         tc_head[i] = scatterptr[idx];
                         scatterptr[idx] = 0;
@@ -6051,7 +6065,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                         skiplen += len;
                         headptr[idx] += skiplen;
-                        length_remaining[idx] -= skiplen;
+                        length_remaining[idx] = fstReaderLeft(length_remaining[idx], skiplen);
 
                         tc_head[i] = scatterptr[idx];
                         scatterptr[idx] = 0;
@@ -6239,7 +6253,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                     skiplen += len;
                     headptr[idx] += skiplen;
-                    length_remaining[idx] -= skiplen;
+                    length_remaining[idx] = fstReaderLeft(length_remaining[idx], skiplen);
 
                     tc_head[i] = scatterptr[idx];
                     scatterptr[idx] = 0;
