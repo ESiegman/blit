@@ -22,6 +22,7 @@ class InstanceFeature {
 public:
     InstanceFeature(BufferAccess& docs, Status& status, Workspace& workspace, LayoutAccess& layout, SessionAccess& session, ViewAccess& views)
         : docs_(docs), status_(status), workspace_(workspace), layout_(layout), session_(session), views_(views) {}
+    ~InstanceFeature();  // (a notification clicked from now on is heard by no one)
     // Listening for a later `blit` (a window's blit, or the tests' socket),
     // at `socket` (the Notes window's own, from before it has a window; "":
     // the program's). False if another blit has it.

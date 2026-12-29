@@ -263,16 +263,17 @@ std::string job_bootstrap(const HopKind& hop, const std::string& host, const std
     return b;
 }
 
-std::mutex registry_mu;
-std::map<std::string, std::shared_ptr<Remote>> registry;
+// (Never destroyed: a thread nobody waits for may still ask of a machine as blit ends.)
+std::mutex& registry_mu = *new std::mutex;
+std::map<std::string, std::shared_ptr<Remote>> registry;  // (empty by then: Remote::close_all)
 bool all_closed = false;  // (under registry_mu) blit is quitting: Remote::close_all(..., true) has been called, and no connection is made from now on
 std::function<void()> notify_fn;
 std::function<void(const std::string&, u32, u8, std::vector<std::string>)> watch_fn;  // (see Remote::set_watch_notify)
 std::function<void(const std::string&, u32, std::vector<std::string>)> edit_fn;         // (see Remote::set_edit_notify)
 std::string askpass_program;  // (see Remote::set_askpass)
-std::map<std::string, RemoteHost> host_table;  // (see Remote::set_hosts)
-std::map<std::string, RemoteHost> own_hosts;   // (see Remote::set_own_host)
-std::function<std::vector<std::string>(Remote&)> spawn_env;  // (see Remote::set_spawn_env)
+std::map<std::string, RemoteHost>& host_table = *new std::map<std::string, RemoteHost>;  // (see Remote::set_hosts)
+std::map<std::string, RemoteHost>& own_hosts = *new std::map<std::string, RemoteHost>;   // (see Remote::set_own_host)
+std::function<std::vector<std::string>(Remote&)>& spawn_env = *new std::function<std::vector<std::string>(Remote&)>;  // (see Remote::set_spawn_env)
 
 // A host's settings (registry_mu held): as written (me@box:2222), else as
 // ssh is given it (me@box), else without whose it is (box).

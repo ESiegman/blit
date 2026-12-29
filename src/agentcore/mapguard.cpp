@@ -6,11 +6,15 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 namespace blit {
 
 namespace {
 
+// (A slot is written under g_adding, its length before its base: two threads
+// mapping files at once took the same slot, and one's length was the other's,
+// so a file cut short past it ended blit. The handler takes no lock.)
 struct Mapping {
     std::atomic<char*> base{nullptr};
     std::atomic<size_t> len{0};
@@ -22,7 +26,8 @@ struct MapChunk {
     std::atomic<MapChunk*> next{nullptr};
 };
 constinit MapChunk g_maps;
-constinit std::atomic<bool> g_guard_installed{false};
+constinit std::mutex g_adding;
+constinit bool g_guard_installed = false;  // (g_adding)
 struct sigaction g_old_bus, g_old_segv;
 
 void on_bad_page(int sig, siginfo_t* info, void* ctx) {
@@ -50,7 +55,9 @@ void on_bad_page(int sig, siginfo_t* info, void* ctx) {
 
 void guard_mapping(const void* at, size_t len) {
     char* const base = static_cast<char*>(const_cast<void*>(at));
-    if (!g_guard_installed.exchange(true)) {
+    std::lock_guard lock(g_adding);
+    if (!g_guard_installed) {
+        g_guard_installed = true;
         struct sigaction sa{};
         sa.sa_sigaction = on_bad_page;
         sa.sa_flags = SA_SIGINFO | SA_ONSTACK;  // (a stack overflow: its thread's own stack for a crash, if it has one)
@@ -60,17 +67,15 @@ void guard_mapping(const void* at, size_t len) {
     }
     for (MapChunk* c = &g_maps;;) {
         for (Mapping& m : c->slots) {
-            char* expected = nullptr;
-            if (m.base.load() == nullptr) {
-                m.len.store(len);
-                if (m.base.compare_exchange_strong(expected, base)) return;
-            }
+            if (m.base.load() != nullptr) continue;
+            m.len.store(len);
+            m.base.store(base);
+            return;
         }
         MapChunk* next = c->next.load(std::memory_order_acquire);
         if (!next) {  // (all taken: another chunk)
-            auto* more = new MapChunk;
-            if (c->next.compare_exchange_strong(next, more, std::memory_order_acq_rel)) next = more;
-            else delete more;
+            next = new MapChunk;
+            c->next.store(next, std::memory_order_release);
         }
         c = next;
     }

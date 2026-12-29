@@ -1648,9 +1648,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
             std::fprintf(stderr, "%s\n", shape_dump().c_str());
-        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw|overflow: blit crashes here, as asked (the crash reports' tests)
+        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw|overflow: blit crashes here, as asked (the crash reports' tests); crashnow:quit, as it quits
             std::fflush(stderr);
-            crash_now(arg);
+            if (arg == "quit") std::atexit([] { crash_now("segv"); });
+            else crash_now(arg);
+        } else if (verb == "crashread") {  // crashread:PATH: that crash report as a person reads it, its frames named (a test's failure says it: tests/drive/drive.py)
+            std::string why, text;
+            const std::string readable = crash_report_readable(arg, &why);
+            if (readable.empty() || !fs_read(readable, &text)) std::fprintf(stderr, "crashread: %s\n", why.c_str());
+            else std::fprintf(stderr, "%s", text.c_str());
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
             std::fprintf(stderr, "%s\n", lsp().lsp_uses_dump().c_str());
         } else if (verb == "emojidump") {

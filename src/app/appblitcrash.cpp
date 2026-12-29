@@ -3,6 +3,9 @@
 // frames named. Nothing leaves this machine.
 
 #include "appblitcrash.hpp"
+
+#include <cstdlib>
+
 #include "config.hpp"
 #include "crash.hpp"
 #include "fsio.hpp"
@@ -16,7 +19,12 @@ std::string crashes_dir() {
 }
 }  // namespace
 
-void OwnCrashFeature::start() { crash_watch(workspace_.config().crash_reports ? crashes_dir() : std::string(), workspace_.version()); }
+// (BLIT_CRASH_DIR: the tests' folder for them, whatever the settings say, so
+// that a blit that dies in one leaves where: tests/drive/drive.py.)
+void OwnCrashFeature::start() {
+    const char* const tests = std::getenv("BLIT_CRASH_DIR");
+    crash_watch(workspace_.config().crash_reports ? crashes_dir() : std::string(tests ? tests : ""), workspace_.version());
+}
 
 void OwnCrashFeature::offer() {
     if (!workspace_.config().crash_reports) return;

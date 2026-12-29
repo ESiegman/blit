@@ -72,6 +72,8 @@ void InstanceFeature::remote_edits() {
     });
 }
 
+InstanceFeature::~InstanceFeature() { system_notify_on_click(nullptr); }
+
 void InstanceFeature::stop() {
     if (server_) server_->stop();
     std::lock_guard lock(mu_);
