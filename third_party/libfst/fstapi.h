@@ -500,6 +500,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *ctx,
                                         uint64_t tim,
                                         fstHandle facidx,
                                         char *buf);
+uint32_t fstReaderGetValueLen(fstReaderContext *ctx, fstHandle facidx); /* blit: */
 uint64_t fstReaderGetVarCount(fstReaderContext *ctx);
 const char *fstReaderGetVersionString(fstReaderContext *ctx);
 struct fstHier *fstReaderIterateHier(fstReaderContext *ctx);
