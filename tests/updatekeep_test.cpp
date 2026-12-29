@@ -89,12 +89,12 @@ int main() {
                 return process_run(std::move(spec), &out, 10000) == 0 && out.empty();
             };
             auto text = [&](const std::string& path) {
-                std::string s;
+                std::string got;
                 if (std::FILE* f = std::fopen((name + path).c_str(), "r")) {
-                    for (int c; (c = std::fgetc(f)) != EOF;) s += static_cast<char>(c);
+                    for (int c; (c = std::fgetc(f)) != EOF;) got += static_cast<char>(c);
                     std::fclose(f);
                 }
-                return s;
+                return got;
             };
             auto alone = [&](const char* dir) { return std::distance(std::filesystem::directory_iterator(name + dir), {}); };
             check("blit.app updated", run(update_install_argv(app, name + "/new.zip", name + "/keep", {"1.0.0", app, "1.0.1"})) && text("/Applications/blit.app/Contents/MacOS/blit") == "new\n" && text("/keep/copy/Contents/MacOS/blit") == "old\n");
