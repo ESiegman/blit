@@ -77,7 +77,8 @@ env:
 
 jobs:
   mac:
-    if: github.event_name == 'push' || github.event.inputs.mac == 'true'
+    needs: version
+    if: needs.version.outputs.published != 'true' && (github.event_name == 'push' || github.event.inputs.mac == 'true')
     runs-on: macos-26
     timeout-minutes: 90
     permissions:
@@ -257,16 +258,30 @@ jobs:
   # Linux, for x86-64 and ARM64: the AppImage, the tarball and the packages
   # (deb, rpm, the AUR's PKGBUILD, Flatpak), each tried on the systems it is
   # for (.github/workflows/linux.yml, which the nightly runs too).
+  # The version, and whether the tag pushed is only the one that publishing a
+  # draft made (packaging/sign.sh): its files are out, nothing is left to build.
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.v.outputs.version }}
+      published: ${{ steps.v.outputs.published }}
     steps:
       - id: v
-        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Released already::$TAG is published: nothing to build"
+          fi
 
   linux:
     needs: version
+    if: needs.version.outputs.published != 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/linux.yml
