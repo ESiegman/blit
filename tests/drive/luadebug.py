@@ -130,7 +130,8 @@ def test_restart_runs_them_from_the_start(t):
 def test_tasks(t):
     fresh(t, "blit.async(function()\n  local n = 1\n  blit.async.sleep(30)\n  n = n + 1\n  blit.async.sleep(30)\n  print('task ' .. n)\nend)\nblit.async(function() blit.async.sleep(60000) end)\n")
     # (Restarted, so that the task is begun with the breakpoint there.)
-    got = run(t, at(t, 4) + "key:cmd+shift+F5;" + STOP + "debugdump;key:F10;" + STOP + "key:F10;" + STOP + "debugdump;debugpanel;debugrows:Threads:4;key:F5;luawait:200")
+    # (The waits: it stops there while blit waits, and what follows is done inside. A debugwait would look for a stop still, after the end.)
+    got = run(t, at(t, 4) + "key:cmd+shift+F5;wait:200;" + STOP + "debugdump;key:F10;wait:200;" + STOP + "key:F10;wait:200;" + STOP + "debugdump;debugpanel;debugrows:Threads:4;key:F5;luawait:200")
     # (The task of before the restart may have printed its line by then.)
     if got and got[0] == "task 2":
         del got[0]

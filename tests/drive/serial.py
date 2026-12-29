@@ -709,7 +709,7 @@ def test_a_port_on_another_machine(t):
         t.check("there: the device's lines on the tab", run(t, dev, far + ";fake:ticks 3;termwait:tick 3;termdump"), "tick 1|tick 2|tick 3 @3,0 11x74")
         t.check("the tab names the port, the machine and its speed", run(t, dev, far + ";tabsdump"), "ttyACM9 on box 115200")
         t.write("proj/ff.bin", b"a\xffb\r")
-        run(t, dev, far + ";text:xy;key:Return;command:Send a file to the serial port…;text:ff.bin;key:Return")
+        run(t, dev, far + ";text:xy;key:Return;command:Send a file to the serial port…;text:ff.bin;key:Return", lambda: dev.heard("x y \\r a 377 b \\r"))  # (heard while blit still runs)
         t.check("typing and a file go to the board, a 0xFF byte as it is", dev.heard("x y \\r a 377 b \\r"), "x y \\r a 377 b \\r")
         # Line by line there: a wait after each, then at each prompt.
         t.write("proj/far.txt", b"one\ntwo\n")
