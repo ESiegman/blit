@@ -156,10 +156,26 @@ else
     check "the uninstaller: inside it" "$(yes_no "[ -f '$home_of/Contents/Resources/install.sh' ]")" yes
 fi
 
-# A newer one over it (the JSON on one line), nothing left beside it.
+# A newer one over it (the JSON on one line), nothing left beside it; on a
+# Mac, with no other folder named .app beside it at any step (mv and ditto look).
 release 9.0.1
+path=$PATH
+if [ "$os" = Darwin ]; then
+    mkdir -p "$t/look"
+    for p in mv ditto; do
+        cat >"$t/look/$p" <<EOF
+#!/bin/sh
+$(command -v $p) "\$@" || exit 1
+for f in "$HOME/Applications"/.[!.]*.app "$HOME/Applications"/.[!.]*/*.app; do [ ! -e "\$f" ] || echo "\$f" >>"$t/seen"; done
+EOF
+        chmod 755 "$t/look/$p"
+    done
+    PATH=$t/look:$PATH
+fi
 # shellcheck disable=SC2086
 install $extra || { cat "$t/out"; exit 1; }
+PATH=$path
+check "updated: never a second app beside it" "$(cat "$t/seen" 2>/dev/null)" ""
 [ -n "${BLIT_ASSET:-}" ] || check "updated: the new one runs" "$(blit)" "blit 9.0.1"
 # shellcheck disable=SC2012
 check "updated: nothing left beside it" "$(ls -A "$(dirname "$home_of")" | tr '\n' ' ')" "$(basename "$home_of") "

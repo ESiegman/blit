@@ -45,6 +45,7 @@ private:
     void fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
     void verified(const std::string& version, const std::string& where, const std::string& file);
     void install(const std::string& version, const std::string& where, const std::string& file);
+    void list_again();
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
