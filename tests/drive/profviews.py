@@ -410,6 +410,19 @@ def main():
 main()
 """
 
+# What `python -m cProfile -o OUT SCRIPT` does, timed by the CPU's time and
+# not the clock's: on a busy machine the profile is of what else ran.
+CPROF = """import cProfile, sys, time
+sys.argv = sys.argv[1:]
+with open(sys.argv[1]) as f:
+    code = compile(f.read(), sys.argv[1], "exec")
+p = cProfile.Profile(time.process_time)
+try:
+    p.runctx(code, {"__file__": sys.argv[1], "__name__": "__main__", "__package__": None, "__cached__": None}, None)
+finally:
+    p.dump_stats(sys.argv[0])
+"""
+
 # line_profiler's LineStats as it pickles them (line_profiler 5.1.0), made
 # without line_profiler: a module of the same name, so that the pickle
 # names line_profiler.line_profiler.LineStats as the real one's does.
@@ -445,7 +458,7 @@ def test_python_profiles(t):
     py = t.tool("python3")
     t.init(INIT)
     work = t.write("work.py", WORK)
-    subprocess.run([py, "-m", "cProfile", "-o", "work.prof", "work.py"], cwd=t.dir, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([py, "-c", CPROF, "work.prof", "work.py"], cwd=t.dir, check=True, stdout=subprocess.DEVNULL)
     got = whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % t.path("work.prof")).split(" ;; ")
     t.check("cProfile's: the call tree made from its callers, the time where it was spent", got[0], "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all")
     t.check("and bottom-up, parse's own time first", re.sub(r"=[0-9.]*%.*", "", got[1]), "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse")
@@ -707,7 +720,8 @@ FAKE_XCRUN = """#!/bin/sh
 shift
 [ "$1" = export ] && exec cat "$XML"
 f=$TRACES/T/instruments$$x.ktrace
-"$TRACES/DTServiceHub" "$f" </dev/null >/dev/null 2>&1 &
+run=DTServiceHub; [ "$HOW" = unseen ] && run=Unseen
+"$TRACES/$run" "$f" </dev/null >/dev/null 2>&1 &
 hub=$!
 trap '' INT
 [ "$HOW" = waits ] && trap 'kill -9 $hub; exit 0' INT
@@ -715,7 +729,7 @@ while [ ! -s "$f" ]; do sleep 0.1; done
 sleep 1  # (as long as the real one takes to start the program, at least)
 echo "$hub $f" >> "$TRACES/made"
 case $HOW in
-ends) kill -9 $hub; echo "Output file saved" ;;
+ends|unseen) kill -9 $hub; echo "Output file saved" ;;
 fails) kill -9 $hub; echo "Failed to start the recording" >&2; exit 1 ;;
 *) while :; do sleep 0.1; done ;;
 esac
@@ -727,14 +741,18 @@ def test_the_raw_traces_xctrace_leaves(t):
     # folder. blit's recordings take theirs away: one that ended, one that
     # failed, one stopped, and one that had to be killed as blit quit (whose
     # DTServiceHub writes on), here and on another machine. Another
-    # recording's, and one left before, stay.
+    # recording's, and one left before, stay. (Unseen: what a busy Mac makes
+    # of a short one, over before the watch has seen its DTServiceHub, whose
+    # name is another here.)
     setup(t)
     if not t.mac:
         t.skip("xctrace is a Mac's")
     os.makedirs(t.path("traces/T"))
     hub = t.path("traces/DTServiceHub")
     subprocess.run(["cc", "-o", hub, os.path.join(t.here, "profile", "fakehub.c")], check=True)
+    shutil.copy(hub, t.path("traces/Unseen"))
     t.write("fakebin/xcrun", FAKE_XCRUN, mode=0o755)
+    t.write("fakebin/getconf", '#!/bin/sh\necho "$TRACES/T/"\n', mode=0o755)
     t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("fakebin"))  # (a Mac's login shell puts its own folders first)
     env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "TRACES": t.path("traces"), "XML": os.path.join(t.here, "profile", "xctrace-time-profile.xml"),
            "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
@@ -758,6 +776,8 @@ def test_the_raw_traces_xctrace_leaves(t):
             got = t.once(start + "profwait;frame;profdump", env=dict(env, HOW="ends"))
             t.check(on + "ended: its profile is read", any(l.startswith("1 profiles; ls") for l in got) or got, True)
             t.check(on + "ended: its raw trace is gone, and no other", left(), kept)
+            t.once(start + "profwait;frame", env=dict(env, HOW="unseen"))
+            t.check(on + "ended before its writer was seen: the same", left(), kept)
             got = t.once(start + "profwait;frame;profdump", env=dict(env, HOW="fails", XML="/dev/null"))
             t.check(on + "failed: the same", (any(l.startswith("failed: ") for l in got) or got, left()), (True, kept))
             t.once(start + "filewait:%s|T/;profstop;profwait;frame" % t.path("traces/made"), env=dict(env, HOW="waits"))

@@ -36,7 +36,9 @@ fi
 if [ -f "$FAKE_SIM/$name.files" ]; then
     while read -r from to later; do
         mkdir -p "$(dirname "$to")"
-        cp "$from" "$to"
+        # (Put in its place whole: with two builds at once, one may be
+        # running the program that the other writes: "Text file busy".)
+        cp "$from" "$to.$$" && mv -f "$to.$$" "$to"
         [ -n "$later" ] && perl -e '$t = time + $ARGV[0]; utime($t, $t, $ARGV[1])' "$later" "$to"
     done <"$FAKE_SIM/$name.files"
 fi

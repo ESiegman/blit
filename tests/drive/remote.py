@@ -752,8 +752,12 @@ def test_no_server_for_the_language_there(t):
     try:
         check(t, 'no server there: said once, and in a toast which, and where', run(there, "remotewait;frame;lspsettle;settle;frame;lspsettle", r + "/src/a.cpp", init=init), 'blit: language server: no language server for this file is installed on box ;; blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on box (lsp.servers in Settings)')
         check(t, 'and the same with a user named', run(there, "remotewait;frame;lspsettle;settle;frame;lspsettle;settle;frame;lspsettle", "ssh://tester@box%s/src/a.cpp" % w, init=init), 'blit: language server: no language server for this file is installed on tester@box ;; blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on tester@box (lsp.servers in Settings)')
-        # (The drop once they are being looked for there: "starting".)
-        check(t, 'the connection lost while one is looked for there: said, once', slow(there, ["remotewait;frame;lspdumpwait:starting", there.drop(), "lspsettle;settle;lspsettle"], r + "/src/a.cpp", init=init), 'blit: language server: the connection to box was lost')
+        # (The drop while they are looked for there again, "starting": no answer
+        # can come, blit's agent held still first. On a host that is only slow
+        # the answer could come before the drop.)
+        steps = ["remotewait;frame;lspsettle;settle;frame;lspsettle", there.stall(), "command:Restart the language server;lspdumpwait:starting", there.drop(), "lspsettle;settle;lspsettle"]
+        got = run(there, steps, r + "/src/a.cpp", init=init)
+        check(t, 'the connection lost while one is looked for there: said, once', got.split(" ;; blit: Language servers started again ;; ")[-1], 'blit: language server: the connection to box was lost')
     finally:
         there.end()
 
@@ -840,12 +844,12 @@ def test_streams_held_there_and_here(t):
 
 NARROW = """#!/bin/sh
 # tests/fake-ssh.sh, with what blit sends coming to it at $BLIT_NARROW bytes a second.
-perl -e '$| = 1; my $rate = $ENV{BLIT_NARROW}; while ((my $n = sysread(STDIN, my $b, 16384)) > 0) { syswrite(STDOUT, $b) or exit 0; select(undef, undef, undef, $n / $rate) }' |
+perl "HERE/fake-narrow.pl" |
     exec "HERE/fake-ssh.sh" "$@"
 """
 SLOWBACK = """#!/bin/sh
 # tests/fake-ssh.sh, with what comes back from the host coming at $BLIT_NARROW bytes a second.
-"HERE/fake-ssh.sh" "$@" | exec perl -e '$| = 1; my $rate = $ENV{BLIT_NARROW}; while ((my $n = sysread(STDIN, my $b, 16384)) > 0) { syswrite(STDOUT, $b) or exit 0; select(undef, undef, undef, $n / $rate) }'
+"HERE/fake-ssh.sh" "$@" | exec perl "HERE/fake-narrow.pl"
 """
 
 
@@ -1465,6 +1469,19 @@ print(got.decode() or "(nothing)")
 """
 
 
+def ask(tcp, port, said):
+    """A step: TCP's client sends a word to a port while blit runs, what it
+    prints written to `said`. (From here, not a script's os.execute: that
+    stops what takes over 3 s, script.timeout_ms, as a Python can to start on
+    a Mac with 14 suites at once.)"""
+
+    def step(_):
+        with open(said, "w") as f:
+            subprocess.run([sys.executable, tcp, "client", port, "hello"], stdout=f, stderr=subprocess.STDOUT)
+
+    return step
+
+
 def test_a_tcp_port_there(t):
     # A TCP port there reached as one here (blit-agent --connect, src/editor/forward.cpp):
     # a server there that gives back what it is sent in capitals; a client here
@@ -1489,14 +1506,13 @@ def test_a_tcp_port_there(t):
 
     try:
         drive.wait_for(listening)
-        client = "lua:os.execute('%s %s client %s hello > %s')"
-        got = run(there, "remotewait;forward:%s:localhost:%s;%s;forwarddump" % (here_port, there_port, client % ("python3", tcp, here_port, d + "/tcp1")), r)
+        got = run(there, ["remotewait;forward:%s:localhost:%s" % (here_port, there_port), ask(tcp, here_port, d + "/tcp1"), "forwarddump"], r)
         check(t, 'a port there reached at a port here: what is sent there comes back', "%s | %s" % (ports(got), read(d + "/tcp1").rstrip("\n")), 'blit: localhost:HERE here reaches localhost:THERE on box ;; localhost:HERE localhost:THERE on box 0 | HELLO')
         check(t, 'the same number here when it is free; another when not (said)', ports(run(there, "remotewait;forward:%s;forwarddump" % there_port, r)), 'blit: localhost:ANY here reaches localhost:THERE on box (port THERE is in use here) ;; localhost:ANY localhost:THERE on box 0')
         # (Why it ended, said once the agent's word of it has been taken in: settle.)
-        got = run(there, "remotewait;forward:%s:localhost:%s;%s;settle;forwarddump" % (here_port, none_port, client % ("python3", tcp, here_port, d + "/tcp2")), r)
+        got = run(there, ["remotewait;forward:%s:localhost:%s" % (here_port, none_port), ask(tcp, here_port, d + "/tcp2"), "settle;forwarddump"], r)
         check(t, 'nothing listening there: the connection ends, and why is said', "%s | %s" % (ports(got), read(d + "/tcp2").rstrip("\n")), 'blit: localhost:HERE here reaches localhost:NONE on box ;; blit: box: Cannot connect to localhost:NONE: Connection refused ;; localhost:HERE localhost:NONE on box 0 | (nothing)')
-        got = run(there, "remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump;lua:os.execute('python3 %s client %s hello > %s 2>&1')" % (here_port, there_port, tcp, here_port, d + "/tcp3"), r)
+        got = run(there, ["remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump" % (here_port, there_port), ask(tcp, here_port, d + "/tcp3")], r)
         last = (read(d + "/tcp3").splitlines() or [""])[-1].split(":")[0]
         check(t, 'stopped: no longer reached', "%s | %s" % (ports(got), last), 'blit: localhost:HERE here reaches localhost:THERE on box ;; pick [] 1 : >localhost:HERE  localhost:THERE on box ;; blit: localhost:HERE no longer reaches localhost:THERE on box ;; no ports reached | ConnectionRefusedError')
         # (A server here on ::1 alone, as many a web tool's: "localhost" is it too.)
@@ -1513,7 +1529,7 @@ def test_a_tcp_port_there(t):
             v6.close()
         check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)')
         check(t, 'a project here: nothing to reach', run(there, "command:Reach a port on the project's machine…", d + "/m.txt"), 'blit: The project is on this machine: its ports are reached here as they are')
-        got = " ;; ".join(ports(l) for l in lines_of(there, "remotewait;forward:%s:localhost:%s;lua:os.execute('python3 %s client %s hello > /dev/null 2>&1');forwarddump" % (here_port, there_port, tcp, here_port), r, env={"BLIT_AGENT_LEVEL": "5"}))
+        got = " ;; ".join(ports(l) for l in lines_of(there, ["remotewait;forward:%s:localhost:%s" % (here_port, there_port), ask(tcp, here_port, os.devnull), "forwarddump"], r, env={"BLIT_AGENT_LEVEL": "5"}))
         check(t, 'an agent from before the pumps: said', got, "blit: localhost:HERE here reaches localhost:THERE on box ;; blit: blit's agent on box is too old to reach a port there ;; localhost:HERE localhost:THERE on box 0")
     finally:
         server.kill()
@@ -1559,8 +1575,7 @@ def test_a_port_here_reached_from_there(t):
 
     try:
         drive.wait_for(lambda: subprocess.run([sys.executable, tcp, "client", here_port, "x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)
-        client = "lua:os.execute('python3 %s client %s hello > %s')" % (tcp, there_port, d + "/rtcp1")
-        got = run(there, "remotewait;forward:-R %s:localhost:%s;forwardwait;%s;forwarddump" % (there_port, here_port, client), r)
+        got = run(there, ["remotewait;forward:-R %s:localhost:%s;forwardwait" % (there_port, here_port), ask(tcp, there_port, d + "/rtcp1"), "forwarddump"], r)
         check(t, 'a port there reaching one here: what is sent to it there comes back from here', "%s | %s" % (ports(got), read(d + "/rtcp1").rstrip("\n")),
               'blit: localhost:THERE on box reaches localhost:HERE here ;; localhost:THERE on box -> localhost:HERE listening | HELLO')
         got = run(there, "remotewait;forward:-R %s:%s;forwardwait;forward:-R %s:%s;forwardwait;forwarddump" % (there_port, here_port, there_port, free()), r)
@@ -2196,7 +2211,7 @@ def test_a_stalled_link(t):
         got = run(there, "remotewait;lua:local n = {} for i, e in ipairs(blit.fs.list('%s')) do n[i] = e.name end local s = {table.unpack(n)} table.sort(s) print(#n > 1, table.concat(n, ' ') == table.concat(s, ' '));"
                          "lua:print(blit.fs.list('%s/nope')) print(blit.fs.list('%s/b.txt')) print(blit.fs.exists('%s/nope')) print(blit.fs.read('%s/b.txt', 1), blit.fs.read('%s/nope'))" % ((r,) * 6), r + "/b.txt")
         check(t, "a folder there a script lists: by name, and why not", got, "blit: true\ttrue ;; blit: nil\tcannot read ssh://box~/work/nope: there is no such folder ;; blit: nil\tcannot read ssh://box~/work/b.txt: it is not a folder ;; blit: nil ;; blit: b\tnil\tcannot read ssh://box~/work/nope: there is no such file")
-        got = run(there, ["remotewait", there.stall(), "lua:blit.opt.script.timeout_ms = 300;clock;lua:print(blit.fs.exists('%s/b.txt'));lua:print(blit.fs.list('%s'));lua:print(blit.fs.read('%s/b.txt'));lua:print(blit.fs.write('%s/c.txt', 'x'));within:5000" % ((r,) * 4), there.stall(False)], r + "/b.txt")
+        got = run(there, ["remotewait", there.stall(), "lua:blit.opt.script.timeout_ms = 300;clock;lua:print(blit.fs.exists('%s/b.txt'));lua:print(blit.fs.list('%s'));lua:print(blit.fs.read('%s/b.txt'));lua:print(blit.fs.write('%s/c.txt', 'x'));within:5000;lua:blit.opt.script.timeout_ms = 3000" % ((r,) * 4), there.stall(False)], r + "/b.txt")
         check(t, "a script's own call there: no longer than the script may run", got, "blit: nil\tno answer from box ;; blit: nil\tcannot read ssh://box~/work: no answer from box ;; blit: nil\tcannot read ssh://box~/work/b.txt: no answer from box ;; blit: nil\tcannot write ssh://box~/work/c.txt: no answer from the other machine in time (it may be done yet) ;; within 5000 ms")
     finally:
         there.end()

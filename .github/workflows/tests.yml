@@ -408,6 +408,8 @@ jobs:
         run: python3 .github/ci/pick.py --test
       - name: What a job leaves running
         run: python3 .github/ci/leftovers.py --test
+      - name: Whose a file outside a test's folder is
+        run: python3 tests/testhome.py --test
 
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC

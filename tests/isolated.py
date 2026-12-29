@@ -437,6 +437,10 @@ def main(argv):
     args = argv[1:]
     if args[:1] == ["--inside"]:
         return inside(args[1:])
+    if args[:1] == ["--by-hand"]:
+        import testhome
+
+        return testhome.run_by_hand(args[1:])
     host, verbose = None, False
     while args and args[0].startswith("-"):
         if args[0] == "--on" and len(args) > 1:
@@ -477,7 +481,7 @@ def main(argv):
     top, n = sync(far)
     print("%d files sent to %s:%s (%.1f s)" % (n, host or "this machine", top, time.time() - began), file=sys.stderr, flush=True)
     if what == "run":
-        return far.run(rest, cwd=top)
+        return far.run(["python3", "tests/isolated.py", "--by-hand"] + rest, cwd=top)  # (said to CI's tests there: testhome.py, by_hand)
     if what == "affected":
         base = None
         if "--base" in rest:

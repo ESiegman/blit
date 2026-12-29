@@ -116,6 +116,12 @@ def test_a_leak(t):
 def test_a_fragmented_heap(t):
     b = desktop(t)
     start(b, t, "holes", "Fragmented")
+    # (The first read can come before the program has freed all it does.)
+    for _ in range(100):
+        lines = page(b)
+        if re.search(r", 1,0\d\d frees", lines[1]):
+            break
+        b("wait:50")
     lines = page(b)
     m = re.match(r"Fragmented: ([\d.]+) [KM]B free (?:in .+ )?is in ([\d,]+) holes, the largest ([\d.]+) KB \((\d+)% of it elsewhere\)$", lines[2])
     # (glibc has them all in one arena; a Mac has a region for each megabyte.)

@@ -55,7 +55,7 @@ typedef struct {
 } Table;
 static Table g_by_addr, g_by_stack, g_by_place;
 static atomic_ullong g_scanned;  // (when the regions were last looked at, ms)
-static atomic_uint g_scan_wait = 1;  // (and how long until they may be again)
+static atomic_uint g_scan_wait = 1;  // (and how long until they may be again: BLIT_HEAPMAP_WAIT, always that, for tests/alloc_regions.c)
 static atomic_ullong g_unplaced;  // (a block seen since in none of them)
 static atomic_flag g_scanning = ATOMIC_FLAG_INIT;
 static __thread int t_inside;  // (what the map allocates itself is not kept)
@@ -270,22 +270,25 @@ static uint32_t regions_read(void) {
 // block (`p`) in none of what is known (a heap that grew, a new arena), but
 // for at most a fiftieth of the time: one found too soon after the last look
 // is kept for the next call. The main heap's end is asked for by itself, and
-// so is a block's region on a Mac.
+// so is a block's region on a Mac: also where the whole is due but may not be
+// looked at yet (after a look that took long, on a busy machine: a program
+// that did all its allocating then had its blocks in no arena).
 static void regions_look(uint64_t now, uint64_t p) {
     static __thread uint64_t t_lo, t_hi;  // (the region this thread's last block was in)
     const uint64_t since = now + 1 - atomic_load(&g_scanned);
-    if (p && since < kScanMs && p >= t_lo && p < t_hi) {
+    const int due = !p || (since >= kScanMs && since >= atomic_load(&g_scan_wait));
+    if (!due && p >= t_lo && p < t_hi) {
         if (!(p = atomic_load(&g_unplaced))) return;
     }
     if (atomic_flag_test_and_set(&g_scanning)) return;
     int known = 0;
-    for (uint32_t i = 0; p && since < kScanMs && i < g_head->regions && !known; ++i)
+    for (uint32_t i = 0; !due && i < g_head->regions && !known; ++i)
         if (p >= g_regions[i].lo && p < g_regions[i].hi) known = 1, t_lo = g_regions[i].lo, t_hi = g_regions[i].hi;
 #if defined(__APPLE__)
-    if (p && since < kScanMs && !known) region_find(p), known = 1;
+    if (!due && !known) region_find(p), known = 1;
 #else
     HeapShareRegion* heap = NULL;
-    for (uint32_t i = 0; p && since < kScanMs && i < g_head->regions && !known; ++i)
+    for (uint32_t i = 0; !due && i < g_head->regions && !known; ++i)
         if (!strcmp(g_regions[i].name, "[heap]")) heap = &g_regions[i];
     if (heap && p >= heap->hi) {
         const uint64_t end = (uint64_t)(uintptr_t)sbrk(0);
@@ -306,7 +309,12 @@ static void regions_look(uint64_t now, uint64_t p) {
         __atomic_store_n(&g_head->regions_turn, turn + 2, __ATOMIC_SEQ_CST);
         clock_gettime(CLOCK_MONOTONIC, &b);
         const int64_t us = (int64_t)(b.tv_sec - a.tv_sec) * 1000000 + (b.tv_nsec - a.tv_nsec) / 1000;
+#if defined(BLIT_HEAPMAP_WAIT)
+        (void)us;
+        atomic_store(&g_scan_wait, BLIT_HEAPMAP_WAIT);
+#else
         atomic_store(&g_scan_wait, us < 50 ? 2u : us > 5000 ? 250u : (unsigned)(us / 20));  // (us * 50 / 1000)
+#endif
         atomic_store(&g_unplaced, 0);
     }
     atomic_flag_clear(&g_scanning);
