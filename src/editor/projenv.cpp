@@ -37,10 +37,11 @@ struct Entry {
     std::chrono::steady_clock::time_point ended;
 };
 
-std::mutex g_mu;
-std::map<std::string, Entry> g_envs;
+// (Never destroyed: a thread nobody waits for may still be at it as blit ends.)
+std::mutex& g_mu = *new std::mutex;
+std::map<std::string, Entry>& g_envs = *new std::map<std::string, Entry>;
 unsigned g_gen = 0;
-std::function<void()> g_notify;
+std::function<void()>& g_notify = *new std::function<void()>;
 
 bool there(const std::string& path) {
     struct stat st;
@@ -236,15 +237,15 @@ std::string stamp(const std::string& root) {
 
 // (Function-local: set by another file's static start.)
 std::mutex& overlay_mu() {
-    static std::mutex m;
+    static std::mutex& m = *new std::mutex;
     return m;
 }
 std::function<std::vector<std::string>(const std::string&)>& overlay_fn() {
-    static std::function<std::vector<std::string>(const std::string&)> f;
+    static auto& f = *new std::function<std::vector<std::string>(const std::string&)>;
     return f;
 }
 std::function<std::string(const std::string&, bool*)>& setup_fn() {
-    static std::function<std::string(const std::string&, bool*)> f;
+    static auto& f = *new std::function<std::string(const std::string&, bool*)>;
     return f;
 }
 constexpr unsigned kSlowMs = 30'000;  // (what a slow setup is waited for)

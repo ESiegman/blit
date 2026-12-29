@@ -792,6 +792,12 @@ if(BLIT_DEV)
   add_executable(blit_pump_test tests/pump_test.cpp)
   target_link_libraries(blit_pump_test PRIVATE blit_agentcore)
   add_test(NAME pump COMMAND blit_pump_test)
+  # Files mapped by several threads at once, past their ends (tests/mapguard_test.cpp).
+  if(NOT WIN32)
+    add_executable(blit_mapguard_test tests/mapguard_test.cpp)
+    target_link_libraries(blit_mapguard_test PRIVATE blit_agentcore)
+    add_test(NAME mapguard COMMAND blit_mapguard_test)
+  endif()
   # A serial port whose new speed is refused keeps the one it had (tests/serialspeed_test.cpp).
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(blit_serialspeed_test tests/serialspeed_test.cpp)
@@ -902,6 +908,11 @@ if(BLIT_DEV)
     target_include_directories(blit_trust_test PRIVATE src/editor)
     target_link_libraries(blit_trust_test PRIVATE blit_core blit_monocypher)
     add_test(NAME trust COMMAND blit_trust_test)
+    # What threads nobody waits for use, once the globals are destroyed as the
+    # program ends (tests/exitglobals_test.cpp).
+    add_executable(blit_exitglobals_test tests/exitglobals_test.cpp src/editor/projenv.cpp src/editor/trust.cpp src/editor/notify.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)
+    target_link_libraries(blit_exitglobals_test PRIVATE blit_core)
+    add_test(NAME exitglobals COMMAND blit_exitglobals_test)
     # blit's state in SQLite: WAL, migrations, caps, a damaged file moved
     # aside (tests/statedb_test.cpp); changes to many files as one
     # transaction, undone and redone (tests/filetx_test.cpp).

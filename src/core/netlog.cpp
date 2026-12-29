@@ -12,9 +12,10 @@ namespace blit {
 
 namespace {
 
-std::mutex g_mu;
-std::deque<NetRequest> g_log;
-std::string g_file;
+// (Never destroyed: a thread nobody waits for may still be at it as blit ends.)
+std::mutex& g_mu = *new std::mutex;
+std::deque<NetRequest>& g_log = *new std::deque<NetRequest>;
+std::string& g_file = *new std::string;
 
 }  // namespace
 

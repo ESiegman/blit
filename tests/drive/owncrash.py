@@ -101,3 +101,31 @@ def test_off_nothing_written(t):
     dir = setup(t, OFF)
     t.check("crash.reports off: the crash as ever", crash(t, "segv"), signal.SIGSEGV)
     t.check("and nothing written", glob.glob(dir + "/*"), [])
+
+
+def test_a_blit_that_dies_says_where(t):
+    # (In any driven test, with the settings as they are: its failure has the
+    # crash's frames, named. tests/drive/drive.py's crash_report.)
+    setup(t, OFF)
+    if t.sanitized:
+        t.skip("a sanitizer's build: the sanitizer says it")
+    said = ""
+    try:
+        t.once("frame;crashnow:segv", t.path("notes.txt"))
+    except drive.Failed as e:
+        said = str(e)
+    t.check("how it ended, what ended it, and where", ("blit ended (exit -%d)" % signal.SIGSEGV in said, "crashed: SIGSEGV" in said, "blit::crash_now" in said), (True, True, True))
+
+
+def test_a_blit_that_dies_as_it_quits(t):
+    # (Its answers were all given by then: closing it says so.)
+    setup(t, OFF)
+    if t.sanitized:
+        t.skip("a sanitizer's build: the sanitizer says it")
+    b, said = t.blit(t.path("notes.txt")), ""
+    b("frame;crashnow:quit")
+    try:
+        b.close()
+    except drive.Failed as e:
+        said = str(e)
+    t.check("said, and where", ("blit crashed as it quit (exit -%d)" % signal.SIGSEGV in said, "blit::crash_now" in said), (True, True))

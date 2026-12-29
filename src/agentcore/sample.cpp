@@ -41,8 +41,9 @@ struct Before {
     std::map<i32, u64> procs;                // CPU time (ns)
     u64 at_ns = 0;
 };
-std::mutex before_mu;
-Before before;
+// (Never destroyed: a thread nobody waits for may still be at it as the program ends.)
+std::mutex& before_mu = *new std::mutex;
+Before& before = *new Before;
 
 u64 mono_ns() {
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());

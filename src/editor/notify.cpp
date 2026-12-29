@@ -29,16 +29,13 @@ namespace blit {
 namespace {
 
 std::atomic<int> g_handing{0};  // (notifications on their way)
-std::mutex g_click_mu;
-std::function<void(u64)> g_click;  // (who hears a click)
+// (Never destroyed: a thread nobody waits for may still be at it as blit ends.)
+std::mutex& g_click_mu = *new std::mutex;
+std::function<void(u64)>& g_click = *new std::function<void(u64)>;  // (who hears a click)
 
 void clicked(u64 focus) {
-    std::function<void(u64)> fn;
-    {
-        std::lock_guard l(g_click_mu);
-        fn = g_click;
-    }
-    if (fn) fn(focus);
+    std::lock_guard l(g_click_mu);  // (held while it is told: once system_notify_on_click(nullptr) is back, it hears no more)
+    if (g_click) g_click(focus);
 }
 
 #if !defined(__APPLE__)

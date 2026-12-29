@@ -19,8 +19,9 @@ namespace blit {
 
 namespace {
 
-std::mutex g_mu;
-std::set<std::string> g_later;  // "not now", until blit quits
+// (Never destroyed: a thread nobody waits for may still be at it as blit ends.)
+std::mutex& g_mu = *new std::mutex;
+std::set<std::string>& g_later = *new std::set<std::string>;  // "not now", until blit quits
 std::atomic<bool> g_on{true};   // trust.projects
 
 // (The tests' blits: every folder trusted, as trust.projects = false has it,

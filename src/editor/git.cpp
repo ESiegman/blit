@@ -1459,8 +1459,9 @@ std::string stage_lines(std::string_view head, std::string_view index, std::stri
 
 namespace {
 
-std::mutex g_trust_mu;
-std::function<bool(const std::string&)> g_held_back;  // (g_trust_mu)
+// (Never destroyed: a thread nobody waits for may still be at it as blit ends.)
+std::mutex& g_trust_mu = *new std::mutex;
+std::function<bool(const std::string&)>& g_held_back = *new std::function<bool(const std::string&)>;  // (g_trust_mu)
 
 // A setting the folder's own configuration may set that runs a program
 // (git-config(1)), and what it is set back to with no value of the user's:

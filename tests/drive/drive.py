@@ -64,6 +64,25 @@ def sanitizer_report(pid):
     return out
 
 
+CRASHES = (signal.SIGSEGV, signal.SIGBUS, signal.SIGABRT, signal.SIGILL, signal.SIGFPE)
+
+
+def crash_report(binary, env, pid):
+    """What blit's own handler wrote of the blit with this pid as it crashed
+    (BLIT_CRASH_DIR), its frames named by another blit: its lines."""
+    out = []
+    for f in glob.glob(os.path.join(env.get("BLIT_CRASH_DIR") or os.devnull, "blit-*-%d.crash" % pid)):
+        try:
+            said = subprocess.run([binary, "--clean", "--offscreen", "400x300", "--shot", f + ".bmp", "--script", "crashread:" + f], capture_output=True, text=True, errors="replace", timeout=60, env=dict(env, BLIT_CRASH_DIR="")).stderr
+        except (OSError, subprocess.TimeoutExpired) as e:
+            said = str(e)
+        if "What was running" not in said:  # (it could not say: as it was written)
+            with open(f, errors="replace") as h:
+                said += h.read()
+        out += [l for l in said.splitlines() if l.strip()][:60]
+    return out
+
+
 _GRAMMARS = None
 
 
@@ -128,6 +147,7 @@ class Blit:
 
     def __init__(self, test, binary, args, env, cwd, size, timeout=None):
         self.test = test
+        self.binary, self.env = binary, env
         # (how long one answer may take: a blit that gives none is killed)
         self.timeout = STEP_TIMEOUT if timeout is None else timeout * SLOWDOWN
         self.hung = False
@@ -168,7 +188,7 @@ class Blit:
             except subprocess.TimeoutExpired:
                 code = None  # (its output closed, and yet it goes on)
             self.errors.seek(0)
-            report = sanitizer_report(self.proc.pid) or self.errors.read().decode(errors="replace").splitlines()[-40 if SANITIZED else -12:]
+            report = sanitizer_report(self.proc.pid) or crash_report(self.binary, self.env, self.proc.pid) or self.errors.read().decode(errors="replace").splitlines()[-40 if SANITIZED else -12:]
             raise Failed("blit ended (exit %s)" % code + "".join("\n      " + l for l in report))
         return _plain_signs(json.loads(line))
 
@@ -226,6 +246,7 @@ class Blit:
         has taken more than the 20 s once waited, and a blit killed then
         had kept nothing; one that hangs is still killed, at the step's
         limit, and said in the transcript.)"""
+        crashed = False
         if self.proc.poll() is None:
             try:
                 self.proc.stdin.write(json.dumps({"quit": True}) + "\n")
@@ -235,6 +256,11 @@ class Blit:
                 self.transcript.append(({"quit": True}, {"error": "did not end once told to quit: killed"}))
                 self.proc.kill()
                 self.proc.wait()
+            else:
+                crashed = -self.proc.returncode in CRASHES
+            if crashed:  # (as it quit: its answers were all given, and nothing else would say so)
+                report = "blit crashed as it quit (exit %d)" % self.proc.returncode + "".join("\n      " + l for l in crash_report(self.binary, self.env, self.proc.pid))
+                self.transcript.append(({"quit": True}, {"error": report}))
         # (Its pipes too: a test that starts many blits keeps them all, and
         # an account may have only 256 files open.)
         for pipe in (self.proc.stdin, self.proc.stdout):
@@ -242,6 +268,8 @@ class Blit:
                 pipe.close()
             except OSError:  # (what it was never told, as it had ended)
                 pass
+        if crashed:
+            raise Failed(report)
 
     def told(self):
         """The transcript, for a failure's report."""
@@ -294,6 +322,7 @@ class Test:
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_VIVADO_HOMES": self.path("no-xilinx"),  # (never the machine's own Vivado and Vitis: the tests that want one make it)
                 "BLIT_DEVDOCS_URL": "file://" + self.path("devdocs"),  # (never devdocs.io: a command the tests run (keys' every_command) fetches nothing)
+                "BLIT_CRASH_DIR": "" if SANITIZED else os.path.join(self.home, "blit-crashes"),  # (a blit that dies says where, in the test's failure; a sanitizer says it itself)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_SUDO": "/usr/bin/false",  # (Save with sudo asks no one: never the system's administrator prompt, which outlived the run; desktop.py gives its own)
                 "BLIT_NO_OPEN": "1",  # (Reveal in Finder and links said on stderr, never opened: no Finder or browser windows while the suites run)
@@ -458,7 +487,10 @@ class Test:
 
     def end(self):
         for b in self.blits:
-            b.close()
+            try:
+                b.close()
+            except Failed as e:
+                self.failures.append(("blit ends as it is told to", "no crash", str(e)))
         if self.turn is not None:
             os.close(self.turn)
             self.turn = None
