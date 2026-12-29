@@ -1048,7 +1048,10 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   each (`packaging/linux/build.sh`), packaged (`package.sh`: deb, rpm, the
   AUR's PKGBUILD; `flatpak.sh`), and each file installed, started and
   removed on the systems it is for (`tests/packages/test.sh`). A tag
-  such as `v1.3.0-rc.1` makes a pre-release, for the preview channel.
+  such as `v1.3.0-rc.1` makes a pre-release, for the preview channel. What a
+  release changes is written by hand in `packaging/notes/TAG.md`
+  (`packaging/notes/v1.0.0.md`), which goes above the install instructions on
+  its page; its links to the docs name the tag, so that they stay as they were.
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.

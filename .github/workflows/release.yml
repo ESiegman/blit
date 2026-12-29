@@ -343,7 +343,12 @@ jobs:
           *) preview=false; sh=sh ;;
           esac
           sums=$(cat files/*/*.sha256 | sed 's/^/    /')
-          cat > notes.md <<EOF
+          # (What changed, written by hand for this tag, goes first.)
+          : > notes.md
+          if [ -f "packaging/notes/$TAG.md" ]; then
+            { cat "packaging/notes/$TAG.md"; printf '\n## Install\n\n'; } > notes.md
+          fi
+          cat >> notes.md <<EOF
           blit $version for macOS (Apple silicon) and Linux (x86-64 and ARM64).
 
           **Install** (or update to this one), on either:

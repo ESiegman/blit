@@ -123,6 +123,10 @@ may differ from it in a way the stand-in does not show.
 | FPGA builds without Vivado | Digilent Basys 3 (Artix-7 XC7A35T) on Linux: yosys 0.72, openXC7's nextpnr-xilinx of 26 December 2026, GHDL 7.0-dev, openFPGALoader 1.2 | Dec 2026 | A serial echo with block RAM and DSPs, in SystemVerilog, and one in VHDL: built, loaded into SRAM and flash from blit, and answering on the board; the build's timing and use, its floorplan, congestion, timing paths, pins and netlist; errors in each language and in the constraints, each opened at its place. LiteScope in a LiteX SoC on the board: triggers on a value, an edge, a count and a sequence, and the SoC's registers read. A SymbiYosys proof that fails and an eqy check that finds a difference, their waves opened. The packaged yosys's GHDL plugin crashed in the OSS CAD Suite of 26 December and ran in that of 15 December. LiteX's own openXC7 build does not run with the packaged tools (they leave out its chip database generator), so the SoC was built from its Verilog. Gowin parts were not tried |
 | New FPGA projects for other boards (iCE40, ECP5, Gowin, Intel, and AMD boards other than the Basys 3) | No board: Icarus Verilog, Verilator and yosys, in the test suite | Each change | For each board: its project's testbench passes, its lint is clean and it synthesises for its part; each loader's command. Built to bitstreams once, in SystemVerilog and in Verilog, for each iCE40, ECP5 and Gowin board and each Artix-7 one that openXC7 has (yosys and nextpnr of the OSS CAD Suite of 27 December 2026, openXC7 of 26 December). The OSS CAD Suite of 26 December has a nextpnr that crashes on Gowin designs. Not tried on the boards themselves, and Quartus was not run |
 | ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
+| ESP32-S3 | An ESP32-S3 (16 MB flash, 8 MB PSRAM) on its own USB-Serial/JTAG, ESP-IDF 6.1.1, Arduino's ESP32 core 3.3.11, on macOS | Dec 2026 | Building, flashing by esptool and OpenOCD, debugging, registers and tasks at a stop, the flash read back, filesystem partitions, heap traces, crash dumps, eFuses shown, I2C timing. Not tried: Wi-Fi, BLE, SystemView, secure boot and flash encryption, other ESP32 chips |
+| Raspberry Pi Pico | An RP2040 over USB with picotool 2.3.1, pico-sdk 2.3.1 and PlatformIO's Arduino core, on macOS | Dec 2026 | Flashing from running firmware and from BOOTSEL, the serial monitor, a crash decoded to its line, the flash read back, flash wear, a LittleFS image, clocks and bus timing against the chip's registers. Not tried: anything that needs an SWD probe, and an RP2350 |
+| STM32H743 | The FK743M5 over an ST-LINK V2 clone, with OpenOCD, probe-rs, pyOCD, dfu-util and gdb, on macOS | Dec 2026 | Flashing by each, debugging, RTT, semihosting, FreeRTOS tasks and heap live, fault reports, crash dumps kept in flash, instruction trace (ETM), snapshots, QEMU compared with the board, hardware tests from Lua. Not tried: SWO's data (this probe has no SWO pin), connecting under reset, the serial console |
+| Vivado and Vitis on a Basys 3 | Vivado and Vitis 2026.2, AMD's `xsdb` and `hw_server`, openFPGALoader, on Linux | Dec 2026 | Building, reports, pins, timing, floorplan, schematic, the Tcl console, ILA with trigger sequences, VIO, registers over JTAG-to-AXI, SRAM and flash written, a program put in block RAM, a MicroBlaze V debugged, a project imported, HLS and its schedule |
 | TypeScript 7.1, Vitest 5.1, Jest 30.5, js-debug 1.151, Node 24 | The real programs, in CI on Linux | Each change | A sample project: its type error and completion, its tests run and debugged, a program's breakpoint and variables, a compiled one by its source map, a worker |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
 | Vendors' netlists | 50 files Vivado (2015 to 2018) and Synplify wrote, from an open-source collection; yosys 0.66's for Xilinx and Lattice | Dec 2026 | They are read, and some cells' connections are as in the file. No Vivado, Radiant or Diamond was run: the netlists of `tests/vendornet` are yosys's logic in those tools' form |
@@ -174,20 +178,18 @@ may differ from it in a way the stand-in does not show.
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
 Not yet tried with the real tool: Questa and its WLF
-files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
-Probe, ITM and RTT on a board, `west flash` and `west debugserver` with a
+files, Quartus, Slurm, J-Link, STM32CubeProgrammer, Black Magic
+Probe, the data of SWO (ITM) on a board, `west flash` and `west debugserver` with a
 probe, Lauterbach, Keil and IAR.
 
-Newer features met only stand-ins so far: rr recordings, the RP2040 and
-RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
-counterexamples explained, Bambu, VIO, Triton's Proton profiles, rocprofv3 across ranks,
-nvc and vhdl_ls, probes on a real board, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
+Newer features met only stand-ins so far: rr recordings, an RP2350, the PIO tab on a real
+board, mpremote, SymbiYosys
+counterexamples explained, Bambu, Triton's Proton profiles, rocprofv3 across ranks,
+nvc and vhdl_ls, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
 sbt and mill (SpinalHDL itself was run without them), metals and veryl-ls, texlab and tinymist, git calling blit as its difftool and mergetool,
-esptool's `read_flash`, CAN tools, predictive echo over a real connection,
-imgtool and MCUboot slots, device updates over SMP, flash wear and crash dumps read off a board's flash, SCPI instruments (oscilloscope captures and
-supply rails among them), BLE devices, the filesystem
-image tools, power recordings of any meter but a PPK2, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
+CAN tools, predictive echo over a real connection,
+imgtool and MCUboot slots, device updates over SMP, SCPI instruments (oscilloscope captures and
+supply rails among them), BLE devices, power recordings of any meter but a PPK2, espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
 gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
-and Kubernetes, the HDL made from a system of blocks in Vivado (it ran in Icarus
-Verilog and Verilator, and Yosys built it), and the hardware handoffs with AMD's
-`xsdb` and `hw_server` (the programs made from them ran in QEMU).
+and Kubernetes, and the HDL made from a system of blocks in Vivado (it ran in Icarus
+Verilog and Verilator, and Yosys built it).
