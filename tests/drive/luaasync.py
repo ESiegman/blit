@@ -20,7 +20,7 @@ OFF = "blit.opt.lsp.enabled = false blit.opt.git.enabled = false "
 
 class Web(http.server.BaseHTTPRequestHandler):
     """/page, /echo (what was asked, as JSON), /moved, /big, /slow (answers
-    in a minute), anything else 404."""
+    in a minute, or more in a slow build), anything else 404."""
 
     protocol_version = "HTTP/1.1"
     asked = []
@@ -38,7 +38,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         elif path == "/big":
             out = b"x" * 5000
         elif path == "/slow":
-            threading.Event().wait(60)
+            threading.Event().wait(60 * drive.SLOWDOWN)
         elif path != "/page":
             code, out = 404, b"nothing here\n"
         try:
@@ -149,7 +149,7 @@ def test_build_from_init(t):
 def test_unloading_cancels_all_three(t):
     plugin = (
         BUILDS
-        + """blit.async(function() blit.http.get(WEB .. "/slow") print("fetched?") end)
+        + """blit.async(function() blit.http.get(WEB .. "/slow", {timeout = 3600000}) print("fetched?") end)
 blit.async(function() blit.async.file("never.txt") print("filed?") end)
 blit.async(function() blit.async.build("Long") print("built?") end)
 blit.async(function()

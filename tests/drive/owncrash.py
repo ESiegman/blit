@@ -7,6 +7,7 @@ nothing is written.
 
 import glob
 import os
+import re
 import signal
 
 import drive
@@ -45,6 +46,7 @@ def test_a_crash_kept_and_offered(t):
     with open(raw[0]) as f:
         text = f.read()
     t.check("what ended it, and its frames", ("signal SIGSEGV" in text, "\na 0x" in text), (True, True))
+    t.check("the first is where it stopped", re.findall(r"^pc (0x\w+)$", text, re.M), re.findall(r"^a (0x\w+)", text, re.M)[:1])
     out = t.once("frame;toastdump", t.path("notes.txt"))
     said = [l for l in out if "crashed the last time" in l]
     t.check("the next start says so, with Open", said[-1].split(":")[0] if said else " ;; ".join(out), "blit crashed the last time it ran (SIGSEGV)")
