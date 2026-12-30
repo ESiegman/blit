@@ -91,6 +91,11 @@ std::string sim_configs_text(const SimConfigs& c);
 // The configuration of that name; "" the active one, else the first. Null: none.
 const SimConfig* sim_config_find(const SimConfigs& c, std::string_view name = {});
 
+// What of the project's own a run of it runs, for the box that asks to trust
+// the folder: a line each for what comes before it, its command, else its
+// simulator with the options it is given, and the farm's (`submit`).
+std::string sim_config_runs(const SimConfig& c, std::string_view submit = {});
+
 // A configuration's file lists read and put together, with its own sources,
 // macros and include folders after theirs (paths from `root`).
 FileList sim_config_list(const SimConfig& c, const std::string& root, const FileListIo& io);

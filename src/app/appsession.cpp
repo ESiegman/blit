@@ -1585,6 +1585,8 @@ std::vector<std::string> held_files(const std::string& dir) {
     auto is_file = [&](const std::string& rel) { return fs_kind(dir + "/" + rel) == 1; };
     for (const char* f : {".blit/init.lua", ".blit/local.lua", ".blit/env", ".blit/run.json", ".blit/tasks.json"})
         if ((here || (std::string_view(f) != ".blit/init.lua" && std::string_view(f) != ".blit/local.lua")) && is_file(f)) out.emplace_back(f);
+    for (const char* f : {".blit/sim.json", ".blit/cosim.json", ".blit/hostlogic.json"})  // (run on this machine alone)
+        if (here && is_file(f)) out.emplace_back(f);
     if (fs_kind(dir + "/.blit/translators") == 2) out.emplace_back(".blit/translators");
     if (fs_kind(dir + "/.blit/instruments") == 2) out.emplace_back(".blit/instruments");
     if (is_file(".vscode/tasks.json") || is_file(".vscode/launch.json")) out.emplace_back(".vscode's tasks");

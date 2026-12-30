@@ -75,6 +75,10 @@ public:
     // the Run button's configuration runs in (0: none here).
     virtual void build_changed() = 0;
     virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
+    // Whether what a file of the folder's own .blit says (`name`, in
+    // sim.json, cosim.json or hostlogic.json) may run: in a folder held back
+    // (trust.hpp), asked, `what` it runs shown.
+    virtual bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what) = 0;
     // Whether the run configuration chosen may run (none chosen: yes). Asked
     // before anything runs its program, its arguments or its environment:
     // debug_target gives another tool's too.

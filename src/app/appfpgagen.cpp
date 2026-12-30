@@ -532,6 +532,13 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
     if (std::ranges::find(files, tb) == files.end()) files.push_back(tb);
     std::vector<std::string> sim_options;
     const std::string sim = testbench_simulator(root, &sim_options);
+    if (!sim_options.empty()) {  // (.blit/sim.json's)
+        SimConfig given;
+        given.name = given.top = top, given.tool = sim, given.options = sim_options;
+        if (!build_.trusted_to_run(root, top + "'s simulator, with its options,", sim_config_runs(given))) return;
+        d = docs_.front_doc();
+        if (!d) return;
+    }
     const bool sv = std::ranges::any_of(files, [](const std::string& f) { return f.ends_with(".sv"); });
     std::string srcs;
     for (const std::string& f : files) srcs += " " + sh_word(from_dir(f, root));

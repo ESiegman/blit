@@ -142,3 +142,16 @@ def test_what_is_missing(t):
     t.write("odd/rtl/timer.sv", "module plain (input logic clk, input logic a, output logic b);\nassign b = a;\nendmodule\n")
     out = run(t, "workdir:%s;command:Set up a co-simulation for a module…;settle" % p, p + "/rtl/timer.sv")
     t.check("no bus", said(out), ["No Verilog module here has a bus the firmware could be given (AXI, Wishbone, APB, as a slave, by its ports' names)"])
+
+
+def test_a_folder_not_trusted(t):
+    # What .blit/cosim.json runs waits for the folder's trust, run or debugged.
+    p = project(t, simulator="icarus")
+    ran = p + "/ran.txt"
+    t.write("bin/iverilog", "#!/bin/sh\nexit 1\n", 0o755)
+    config = {"name": "timer", "design": {"simulator": "icarus", "top": "tb", "files": ["rtl/timer.sv"], "bin": t.path("bin")},
+              "firmware": {"build": "echo build >> %s" % ran, "program": "fw/fw"}, "registers": [{"base": "0x40000000", "size": "0x1000"}]}
+    t.write("soc/.blit/cosim.json", json.dumps({"configs": [config]}))
+    for title in ("Co-simulate the firmware and the design", "Debug the firmware against the simulated design"):
+        out = "\n".join(run(t, "workdir:%s;answer:no;command:%s;cosimwait;settle;asked" % (p, title), p + "/rtl/timer.sv", env={"BLIT_TRUST_PROJECTS": None}))
+        t.check(title + ": asked, nothing run", ("Trust @/soc?" in out, "echo build" in out, os.path.exists(ran), os.path.exists(p + "/.blit/cosim")), (True, True, False, False))

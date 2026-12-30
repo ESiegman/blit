@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "buildaccess.hpp"
 #include "hdlaccess.hpp"
 #include "lspaccess.hpp"
 #include "panelhost.hpp"
@@ -30,9 +31,9 @@ struct FrameDesc;
 
 class SvFeature {
 public:
-    SvFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LspAccess& code,
+    SvFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, LspAccess& code,
               ScriptAccess& scripts, TermAccess& terms, ViewAccess& views, TestAccess& tests)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), code_(code), scripts_(scripts),
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), code_(code), scripts_(scripts),
           terms_(terms), views_(views), tests_(tests) {}
     std::shared_ptr<const struct FileList> project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
     void config_pick();
@@ -127,6 +128,7 @@ private:
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
+    BuildAccess& build_;
     HdlAccess& hdl_tools_;
     LspAccess& code_;
     ScriptAccess& scripts_;

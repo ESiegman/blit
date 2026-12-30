@@ -765,6 +765,7 @@ struct App::Lent final : AppCore {
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
+    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what) override { return app.trusted_to_run(root, name, what); }
     bool run_config_trusted() override {
         const BuildTask* c = app.run_config();
         return !c || app.trusted_for(app.build_root(), *c);
@@ -2573,9 +2574,9 @@ struct App::Features {
     PipelineFeature pipelines{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
-    CheckpointFeature checkpoints{core, core, core, core, core};
+    CheckpointFeature checkpoints{core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
-    SimDebugFeature sim_debug{core, core, core, core, core, core, core};
+    SimDebugFeature sim_debug{core, core, core, core, core, core, core, core};
     ScriptDebugFeature script_debug{core, core, core, core, core, core};
     CellDebugFeature cell_debug{core, core, core};
     GitHubServer github{core, core, core, core};
@@ -2708,7 +2709,7 @@ struct App::Features {
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
     TclFeature tcl{core, core, core, core, core, core, core, core};
-    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};

@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 
+#include "buildaccess.hpp"
 #include "common.hpp"
 #include "hdlaccess.hpp"
 #include "panelhost.hpp"
@@ -18,7 +19,7 @@ namespace blit {
 
 class CheckpointFeature {
 public:
-    CheckpointFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools);
+    CheckpointFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools);
     ~CheckpointFeature();
     void run();      // "Run the simulation with checkpoints…"
     void restart();  // "Restart the simulation from the checkpoint before the cursor"
@@ -43,6 +44,7 @@ private:
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
+    BuildAccess& build_;
     HdlAccess& hdl_tools_;
     std::unique_ptr<CheckpointUi> ui_;
 };

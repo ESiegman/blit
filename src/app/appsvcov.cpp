@@ -24,6 +24,7 @@
 #include "testaccess.hpp"
 #include "tests.hpp"
 #include "textbox.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -241,7 +242,8 @@ void SvFeature::cov_load(const std::string& title, const std::string& root, std:
     SvUi& u = ui();
     auto load = std::make_shared<CovLoad>();
     load->title = title, load->root = root, load->from = std::move(from);
-    if (const SimConfigs* cs = configs(root, nullptr))
+    // (In a folder not trusted, the PATH's tools read it, not those the folder names: trust.hpp.)
+    if (const SimConfigs* cs = folder_held_back(root) ? nullptr : configs(root, nullptr))
         if (const SimConfig* c = sim_config_find(*cs)) load->bin = c->bin;
     load->scratch = project_state(root, "coverage") + "/read-" + std::to_string(::getpid());
     u.cov_load = load;

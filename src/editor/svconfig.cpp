@@ -347,6 +347,22 @@ std::string sim_prepare_command(const SimConfig& c, const std::string& blit) {
     return out;
 }
 
+std::string sim_config_runs(const SimConfig& c, std::string_view submit) {
+    std::string out;
+    const auto line = [&](const std::string& s) { out += (out.empty() ? "" : "\n") + s; };
+    if (!c.prepare.empty()) line(c.prepare);
+    for (const SimConfig::Image& m : c.images) line(m.elf + ", made into " + m.to);
+    if (!c.command.empty()) {
+        line(c.command);
+    } else {
+        const std::string program(sim_tool_program(c.tool));
+        line((c.bin.empty() ? program : sim_word(c.bin + "/" + program)) + words(c.options) + ", on " + (c.top.empty() ? std::string("the design") : c.top));
+        if (const std::string given = words(c.run_options) + words(c.plusargs); !given.empty()) line("its run given" + given);
+    }
+    if (!submit.empty()) line("each job handed to: " + std::string(submit));
+    return out;
+}
+
 std::string sim_prepared(const std::string& prepare, const std::string& then) {
     if (prepare.empty() || then.empty()) return prepare + then;
     return prepare + " && { " + then + "; }";

@@ -66,6 +66,7 @@ struct HostLogics {
 };
 bool hostlogics_read(std::string_view json, HostLogics* out, std::string* why);
 std::string hostlogics_text(const HostLogics& c);
+std::string hostlogic_runs(const HostLogic& c);  // what of the project's own a run of it runs, for the box that asks to trust the folder
 const HostLogic* hostlogic_find(const HostLogics& c, std::string_view name = {});  // ("": the active one, else the first; null: none)
 
 // ---------------------------------------------------------------- a build

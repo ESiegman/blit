@@ -241,6 +241,17 @@ std::string hostlogics_text(const HostLogics& all) {
     return s + (first ? "]\n}\n" : "\n  ]\n}\n");
 }
 
+std::string hostlogic_runs(const HostLogic& c) {
+    const auto words = [](const std::vector<std::string>& v) {
+        std::string out;
+        for (const std::string& w : v) out += " " + sh_word(w);
+        return out;
+    };
+    std::string out = !c.build.empty() ? c.build : c.compiler + (c.cxx == "c++" ? std::string() : ", " + c.cxx) + words(c.cflags) + words(c.ldflags) + ", on" + words(c.sources);
+    if (!c.program.empty()) out += "\n" + c.program + words(c.args);
+    return out;
+}
+
 const HostLogic* hostlogic_find(const HostLogics& all, std::string_view name) {
     const std::string_view want = name.empty() ? std::string_view(all.active) : name;
     for (const HostLogic& c : all.configs)

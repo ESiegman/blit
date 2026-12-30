@@ -1229,3 +1229,67 @@ def test_counterexample_explained(t):
             flat.split(" | | ")[1], "● req was 1 at cycle 1 (15 ns) | ● gnt was 0 at cycle 2 (25 ns)")
     got = run(t, "wavewait;explain:req |=> ##1 gnt;frame;svdump", t.path("p/cex.vcd"))
     t.check("a property typed: the dump's clock", "● gnt was 0 at cycle 3 (35 ns)" in got[-1], True)
+
+
+def test_a_folder_not_trusted(t):
+    # What a project's simulation configurations run waits for the folder's
+    # trust, however it is started: asked, what would run shown; not
+    # trusted, nothing is run.
+    real = {"BLIT_TRUST_PROJECTS": None}  # (not every folder trusted, as the other tests have it)
+    setup(t)
+    design(t)
+    p, ran = t.path("p"), t.path("p/ran.txt")
+    t.write("p/tb/cls.sv", "class pkt;\n  rand bit [3:0] a;\n  constraint c { a < 5; }\nendclass\n")
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [1]\n")
+    own = {"name": "own", "simulator": "verilator", "filelists": ["rtl.f", "tb/tb.f"], "top": "tb", "bin": t.path("bin")}
+    for name in ("verilator", "vcover"):
+        t.write("bin/" + name, "#!/bin/sh\necho %s >> %s\nexit 1\n" % (name, ran), 0o755)
+    ask = {
+        "a run": ({"command": "echo command >> ran.txt"}, "command:Run the simulation…;frame;key:return;settle;buildwait;settle", "p/rtl/dut.sv"),
+        "what comes before one": ({"prepare": "echo prepare >> ran.txt"}, "command:Run the simulation…;frame;key:return;settle;buildwait;settle", "p/rtl/dut.sv"),
+        "a profile": ({"prepare": "echo prepare >> ran.txt"}, "command:Profile the simulation (Verilator);settle;buildwait;settle", "p/rtl/dut.sv"),
+        "a regression": ({"command": "echo command >> ran.txt"}, "command:Run a regression…;frame;key:return;svwait;settle", "p/rtl/dut.sv"),
+        "a preview of constraints": ({}, "vim:2G;command:Show the constraints of the class at the cursor;settle;frame;key:p;svwait;settle", "p/tb/cls.sv"),
+        "a simulation with checkpoints": ({"prepare": "echo prepare >> ran.txt"}, "command:Run the simulation with checkpoints…;settle;frame;key:return;settle;buildwait;settle", "p/rtl/dut.sv"),
+        "one debugged": ({"prepare": "echo prepare >> ran.txt"}, "command:Debug the simulation line by line…;frame;key:return;settle;wait:1500;settle", "p/rtl/dut.sv"),
+        "one debugged by F5": ({"prepare": "echo prepare >> ran.txt"}, "key:F5;settle;wait:1500;settle", "p/rtl/dut.sv"),
+    }
+    for what, (more, script, f) in ask.items():
+        shutil.rmtree(p + "/.blit", ignore_errors=True)
+        t.write("p/.blit/sim.json", json.dumps({"configs": [{**own, **more}]}))
+        if os.path.exists(ran):
+            os.remove(ran)
+        out = "\n".join(t.once("workdir:%s;frame;settle;answer:no;%s;asked" % (p, script), t.path(f), size="1600x900", cwd=p, env=real))
+        t.check(what + ": nothing run", open(ran).read() if os.path.exists(ran) else "", "")
+        t.check(what + ": asked first", "Trust %s?" % p in out, True)
+    # A kept regression's job, run again from its row: that file came with the folder too.
+    shutil.rmtree(p + "/.blit")
+    t.write("p/.blit/sim.json", json.dumps({"submit": "echo farm >> ran.txt; {cmd}", "configs": [{**own, "command": "echo command >> ran.txt"}]}))
+    regress = "command:Run a regression…;frame;key:return;svwait;settle"
+    go = lambda script, answer="no": "\n".join(t.once("workdir:%s;frame;settle;answer:%s;%s;asked" % (p, answer, script), t.path("p/rtl/dut.sv"), size="1600x900", cwd=p, env=real))
+    out = go(regress, "yes")
+    t.check("what it runs is shown", [w in out for w in ("Regression ", "echo command >> ran.txt", "each job handed to: echo farm >> ran.txt; {cmd}")], [True] * 3)
+    t.check("Trust and run: run", sorted(set(open(ran).read().split())), ["command", "farm"])
+    os.remove(ran)
+    t.check("trusted: not asked again", ("Trust " in go("command:Run the simulation…;frame;key:return;settle;buildwait;settle"), open(ran).read()), (False, "command\n"))
+    os.remove(ran)
+    out = go("command:Stop trusting this folder;settle;command:Show a kept regression run…;frame;key:return;frame;vim:7G;key:r;settle;buildwait;settle")
+    t.check("a kept run's job again: asked, nothing run", ("Trust %s?" % p in out, os.path.exists(ran)), (True, False))
+    out = go("command:Show a kept regression run…;frame;key:return;frame;key:shift+r;svwait;settle;vim:7G;key:r;settle")
+    t.check("the failed ones again: nothing run", os.path.exists(ran), False)
+    # More than a box can show is not trusted from it.
+    t.write("p/.blit/sim.json", json.dumps({"configs": [{**own, "command": "true\n" * 60 + "echo command >> ran.txt"}]}))
+    out = go("command:Run the simulation…;frame;key:return;settle;buildwait;settle", "yes")
+    t.check("too long for a box: not run", ("more than a box can show" in out, "Trust %s?" % p in out, os.path.exists(ran)), (True, False, False))
+    # A testbench run by itself is given the configuration's options.
+    t.write("p/.blit/sim.json", json.dumps({"configs": [{**own, "options": ["-CFLAGS", "-DX"]}]}))
+    t.write("p/tb/bench.sv", "module bench;\n  initial $finish;\nendmodule\n")
+    out = "\n".join(t.once("workdir:%s;frame;settle;answer:no;command:Run this testbench;settle;buildwait;settle;asked" % p, t.path("p/tb/bench.sv"), size="1600x900", cwd=p, env=real))
+    t.check("a testbench given its options: asked first", ("Trust %s?" % p in out, "-CFLAGS -DX" in out, os.path.exists(p + "/build")), (True, True, False))
+    # A coverage database is read by a tool: the PATH's, not the one in the folder the configuration names.
+    t.write("p/.blit/sim.json", json.dumps({"configs": [own]}))
+    t.write("p/alu.ucdb", "a database")
+    go("command:Load functional coverage…;frame;key:return;svwait;frame")
+    t.check("coverage: the configuration's tools not run", os.path.exists(ran), False)
+    go("command:Trust this folder;settle;command:Load functional coverage…;frame;key:return;svwait;frame", "yes")
+    t.check("trusted: run", open(ran).read().split()[:1] if os.path.exists(ran) else [], ["vcover"])

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "bufferaccess.hpp"
+#include "buildaccess.hpp"
 #include "debugaccess.hpp"
 #include "hdlaccess.hpp"
 #include "layoutaccess.hpp"
@@ -20,7 +21,7 @@ class WaveFollow;
 
 class SimDebugFeature {
 public:
-    SimDebugFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DebugAccess& debug);
+    SimDebugFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, DebugAccess& debug);
     ~SimDebugFeature();
     void ask();         // "Debug the simulation line by line…"
     bool start_here();  // (F5 on an HDL file with nothing else chosen; false: the project says no simulation)
@@ -36,6 +37,7 @@ private:
     BufferAccess& docs_;
     Status& status_;
     Workspace& workspace_;
+    BuildAccess& build_;
     std::unique_ptr<WaveFollow> follow_;
     std::string typed_;  // the last test and seed
     bool making_ = false;  // the waves as far as the last stop are still being made (GHDL's)

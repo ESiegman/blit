@@ -1599,7 +1599,8 @@ simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
 or for VHDL `ghdl` or `nvc`;
 `modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
 which of them is active. A name may hold no `/` (it names the folder its
-build goes in). They run on this machine: in a project on another machine
+build goes in). In a folder you have not [trusted](plugins.md#trusting-a-folder),
+blit shows what a configuration runs and asks first. They run on this machine: in a project on another machine
 the commands here say so. "Edit the simulation configurations" (`\huC`)
 opens it, made first with one to fill in from the project's file list;
 "Choose the simulation configuration…" (`\huc`) picks the active one.
