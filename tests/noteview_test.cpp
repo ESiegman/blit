@@ -77,6 +77,7 @@ static void test_filter() {
     check("a day", test("printed", "<= today + 7d"), "printed <= today + 7d");
     check("not one", test("status", "!= done"), "status != done");
     check("a link", test("after", "[[Groups, rings]]"), "after = [[Groups, rings]]");
+    check("two links, not one", test("after", "!= [[A]] or [[B]]"), "after != \"[[A]] or [[B]]\"");
     check("in quotes where it must", test("title", "this and that") + ";" + test("is it", "a (b)"), "title = \"this and that\";\"is it\" = \"a (b)\"");
     check("a curly quote in it", test("title", "5\xE2\x80\x9D (wide)"), "title = \"5\xE2\x80\x9D (wide)\"");
     check("nothing", test("rating", ">"), "(What it is held against is missing)");
@@ -129,6 +130,8 @@ static void test_outline() {
     check("at the text's end", put(5, "pages", {"2"}).substr(text.size()), "\n- pages: 2\n");
     check("a list", differs(put(2, "tags", {"a"})), "-[a, b]+a");
     check("one with text right under it", edited("# A\nText\n", note_outline_put("# A\nText\n", note_outline("# A\nText\n")[0], "x", {"1"})), "# A\n- x: 1\n\nText\n");
+    const std::string marked = "\xEF\xBB\xBF# A\n> B\n- c:";
+    check("after a byte order mark", edited(marked, note_outline_put(marked, note_outline(marked)[0], "x", {"1"})), "\xEF\xBB\xBF# A\n- x: 1\n\n> B\n- c:");
     check("not those in a list or a quote", outline_said("- # A\n> # B\n1. # C\n2026\n===\n- x: 1\n"), "1 2026: x=1+[1]\n");
     check("one underlined with a -", edited("--\n-", note_outline_put("--\n-", note_outline("--\n-")[0], "x", {"1"})), "--\n-\n- x: 1\n");
     check("one of seven #s, underlined", edited("#######\n===", note_outline_put("#######\n===", note_outline("#######\n===")[0], "x", {"1"})), "#######\n===\n- x: 1\n");

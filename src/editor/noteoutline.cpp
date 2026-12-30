@@ -20,7 +20,11 @@ struct Lines {
     }
     u32 count() const { return static_cast<u32>(starts.size()); }
     u32 start(size_t k) const { return k < starts.size() ? starts[k] : static_cast<u32>(text.size()); }
-    std::string_view line(size_t k) const { return str_trim_right(text.substr(start(k), start(k + 1) - start(k)), "\r\n"); }
+    // (The first without a byte order mark before it, which would hide a heading's #.)
+    std::string_view line(size_t k) const {
+        const std::string_view l = str_trim_right(text.substr(start(k), start(k + 1) - start(k)), "\r\n");
+        return !k && l.starts_with("\xEF\xBB\xBF") ? l.substr(3) : l;
+    }
     std::string_view text;
     std::vector<u32> starts{0};
 };
