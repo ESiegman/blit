@@ -147,6 +147,9 @@ machine (which runs as your account there). What waits:
   `.blit/env`;
 - the tasks and run configurations of `.blit/tasks.json` and
   `.blit/run.json` (as with VS Code's);
+- the simulations of `.blit/sim.json` and `.blit/cosim.json`, and the logic
+  `.blit/hostlogic.json` says runs here, however one is started: a run, a
+  regression, a profile, the debugger;
 - the scripts and models its [wave tabs](hdl.md#scripts-models-and-timing-violations)
   run, in Python and MATLAB;
 - its Python: its `.venv`'s, or the one its pixi, Poetry, Hatch or uv files

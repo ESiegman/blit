@@ -169,6 +169,7 @@ void CosimFeature::prepare(std::function<void(const Ready&)> then) {
     if (!read(&all, &r->root)) return;
     r->config = *cosim_find(all);
     const Cosim& c = r->config;
+    if (!build_.trusted_to_run(r->root, c.name, cosim_runs(c))) return;
     const std::string program(sim_tool_program(c.design.tool));
     if (c.design.bin.empty() ? Lsp::find_program(program).empty() : fs_kind(c.design.bin + "/" + program) != 1)
         return status_.notify_act(c.name + " is simulated by " + std::string(sim_tool_name(c.design.tool)) + ", and " + program + " is not " + (c.design.bin.empty() ? "on the PATH" : "in " + c.design.bin), 1, "Install",

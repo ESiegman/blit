@@ -239,6 +239,7 @@ void HostLogicFeature::replay() {
 }
 
 void HostLogicFeature::begin(const HostLogic& c, const std::string& root, const std::string& replayed) {
+    if (!build_.trusted_to_run(root, c.name, hostlogic_runs(c))) return;
     // (A replay of the run before must outlive this one's recording: read before anything is started.)
     end();
     ui_ = std::make_shared<Ui>();

@@ -239,3 +239,14 @@ def test_set_up(t):
         {"name": "app", "logic": {"sources": ["app/main.c", "app/control.c"], "incdirs": ["app"]},
          "hardware": {"headers": ["hal/hal.h"], "board_files": "board_calls", "slow_ms": 5, "calls": {"hal_delay_ms": "here"}}, "link": "serial:/dev/ttyACM9 9600"}]})
     t.check("the board's side", sorted(os.listdir(p + "/board_calls")), ["blit_board.c", "blit_board.h", "blit_board_calls.c", "blit_wire.h"])
+
+
+def test_a_folder_not_trusted(t):
+    # What .blit/hostlogic.json builds and runs waits for the folder's trust.
+    t.init(INIT)
+    ran = t.path("p/ran.txt")
+    t.write("p/a.c", "int main(void) { return 0; }\n")
+    t.write("p/.blit/hostlogic.json", json.dumps({"configs": [{"name": "own", "logic": {"build": "echo build >> %s" % ran, "program": "logic"}, "hardware": {"headers": ["hal.h"]}, "link": "gdb:127.0.0.1:1"}]}))
+    t.write("p/hal.h", "void led(int on);\n")
+    out = "\n".join(t.once("workdir:%s;frame;settle;answer:no;%s;settle;asked" % (t.path("p"), RUN), t.path("p/a.c"), env={"BLIT_TRUST_PROJECTS": None}))
+    t.check("asked, nothing run", ("Trust %s?" % t.path("p") in out, "echo build" in out, os.path.exists(ran), os.path.exists(t.path("p/.blit/hostlogic"))), (True, True, False, False))

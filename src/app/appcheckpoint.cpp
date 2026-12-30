@@ -27,6 +27,7 @@
 #include "shell.hpp"
 #include "simcheckpoint.hpp"
 #include "svconfig.hpp"
+#include "trust.hpp"
 #include "vcdsplice.hpp"
 #include "wavetabs.hpp"
 
@@ -87,6 +88,7 @@ struct CheckpointFeature::CheckpointUi {
 // A run, from what is to be simulated to what came of it.
 struct CheckpointFeature::Ready {
     SimConfig config;
+    bool own = false;  // (it is .blit/sim.json's, or has options from there)
     FileList list;
     std::string root, dir, from, times;  // (from: a checkpoint's file; times: as they were typed)
     CheckpointSources sources;
@@ -98,8 +100,8 @@ struct CheckpointFeature::Ready {
     std::string waves, problem;
 };
 
-CheckpointFeature::CheckpointFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), ui_(std::make_unique<CheckpointUi>()) {}
+CheckpointFeature::CheckpointFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), ui_(std::make_unique<CheckpointUi>()) {}
 CheckpointFeature::~CheckpointFeature() = default;
 
 bool CheckpointFeature::busy() const { return ui_->working != 0; }
@@ -115,10 +117,11 @@ bool CheckpointFeature::find(Ready* r, bool said) {
     if (const std::string* root = workspace_.open_folder()) {
         r->root = *root;
         if (const SimConfigs* all = is_remote(*root) ? nullptr : hdl_tools_.sim_configs(*root))
-            if (const SimConfig* c = sim_config_find(*all); c && !(c->files.empty() && c->filelists.empty())) r->config = *c;
+            if (const SimConfig* c = sim_config_find(*all); c && !(c->files.empty() && c->filelists.empty())) r->config = *c, r->own = true;
     }
     if (r->config.tool.empty() && !hdl_tools_.testbench_in_front(&r->config, &r->root))
         return no("Open a testbench (a Verilog module with no ports), or a project with a simulation configuration (.blit/sim.json)");
+    r->own = !r->config.options.empty() || r->own;
     if (is_remote(r->root)) return no("A simulation with checkpoints runs on this machine, for now: the project is on another");
     const SimConfig& c = r->config;
     if (!checkpoint_simulator(c.tool)) return no("Checkpoints are saved in " + checkpoint_simulators() + ", and " + c.name + " is simulated by " + std::string(sim_tool_name(c.tool)));
@@ -180,6 +183,7 @@ void CheckpointFeature::restart() { before_cursor(false); }
 // From the last checkpoint before the waves' cursor. A save's: with none, a run from the start.
 void CheckpointFeature::before_cursor(bool saved) {
     prepare(!saved, [this, saved](const ReadyPtr& r) {
+        if (saved && r->own && folder_held_back(r->root)) return;  // (a save does not ask to trust the folder)
         if (r->times.empty()) return status_.notify("No checkpoints of " + r->config.name + " yet: \"Run the simulation with checkpoints\xE2\x80\xA6\" saves them", 1);
         u64 fs = 0;
         for (const WaveView* v : hdl_tools_.wave_views(false))
@@ -259,6 +263,7 @@ void CheckpointFeature::launch(const ReadyPtr& r) {
     CheckpointTimes times;
     std::string why;
     if (r->from.empty() && !checkpoint_times_read(r->times, &times, &why)) return status_.notify(why, 1);
+    if (r->own && !build_.trusted_to_run(r->root, r->config.name, sim_config_runs(r->config))) return;
     if (!checkpoint_run(r->config, r->list, r->design, r->root, r->dir, times, r->from, &r->run, &why)) return status_.notify(r->config.name + ": " + why, 1);
     if (r->from.empty() && r->design.cuts.empty()) status_.notify(r->config.name + " runs with no checkpoints: nothing in it can be saved (" + r->design.why + ")", 1);
     bool ok = put(r->root + "/.blit/checkpoints/.gitignore", "*\n", &why);

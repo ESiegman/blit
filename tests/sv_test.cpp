@@ -55,6 +55,12 @@ static void configs() {
     check("and written back", sim_configs_text(c).find("\"waves\": false") != std::string::npos, true);
     check("a bad simulator", sim_configs_read(R"({"configs": [{"name": "x", "simulator": "spice"}]})", &c, &why), false);
     check("why", why.substr(0, 3), "x: ");
+    // What of the project's own a run runs, as the box that asks to trust the folder shows it.
+    check("what a run runs", sim_configs_read(R"({"submit": "bsub -I {cmd}", "configs": [
+        {"name": "a", "simulator": "verilator", "top": "tb", "bin": "/opt/v", "options": ["-CFLAGS", "-O3 -g"], "run_options": ["+x"], "plusargs": ["+V=1"], "prepare": "make -C fw", "images": [{"elf": "fw.elf", "to": "fw.hex"}]},
+        {"name": "b", "command": "make sim"}]})", &c, &why), true);
+    check("its simulator", sim_config_runs(c.configs[0]), "make -C fw\nfw.elf, made into fw.hex\n/opt/v/verilator -CFLAGS '-O3 -g', on tb\nits run given +x +V=1");
+    check("its own command, and the farm's", sim_config_runs(c.configs[1], c.submit), "make sim\neach job handed to: bsub -I {cmd}");
     // A name names the folder its build goes in: no path, nor the folder's own or its parent's.
     for (const char* name : {"a/b", "/a", "..", "."})
         check((std::string("a configuration named ") + name + ": refused").c_str(), sim_configs_read("{\"configs\": [{\"name\": \"" + std::string(name) + "\", \"simulator\": \"icarus\"}]}", &c, &why), false);

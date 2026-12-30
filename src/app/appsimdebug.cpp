@@ -22,8 +22,8 @@ namespace {
 constexpr double kBeforeNs = 400;  // of the waves shown before the first stop: forty clocks of 10 ns
 }
 
-SimDebugFeature::SimDebugFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DebugAccess& debug)
-    : debug_(debug), docs_(docs), status_(status), workspace_(workspace), follow_(std::make_unique<WaveFollow>(docs, layout, panels, hdl_tools, kBeforeNs)) {}
+SimDebugFeature::SimDebugFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, DebugAccess& debug)
+    : debug_(debug), docs_(docs), status_(status), workspace_(workspace), build_(build), follow_(std::make_unique<WaveFollow>(docs, layout, panels, hdl_tools, kBeforeNs)) {}
 SimDebugFeature::~SimDebugFeature() = default;
 
 void SimDebugFeature::ask() {
@@ -52,6 +52,11 @@ bool SimDebugFeature::start_here() {
 }
 
 void SimDebugFeature::start(const std::string& root, const std::string& test, const std::string& seed) {
+    // (One that cannot be read is not run: the adapter says why.)
+    std::string text, why;
+    SimConfigs all;
+    if (fs_read(root + "/.blit/sim.json", &text) && sim_configs_read(text, &all, &why))
+        if (const SimConfig* c = sim_config_find(all); c && !build_.trusted_to_run(root, c->name, sim_config_runs(*c))) return;
     follow_->fresh({});
     making_ = false;
     debug_.debug_sim(root, "{\"root\":" + json::quoted(root) + ",\"test\":" + json::quoted(test) + ",\"seed\":" + json::quoted(seed) + "}",

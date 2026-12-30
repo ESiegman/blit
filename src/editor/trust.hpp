@@ -14,6 +14,8 @@
 //     .blit/env (shell, read for its language servers, debugger, kernels);
 //   - .blit/run.json and .blit/tasks.json, and another editor's (.vscode's):
 //     asked, what they run shown, as one is run (App::trusted_for);
+//   - .blit/sim.json, .blit/cosim.json and .blit/hostlogic.json: asked the
+//     same way, however what they say is started (App::trusted_to_run);
 //   - the scripts and models its wave tabs run (.blit/translators, and
 //     those a view's lines name: appwavescript.cpp);
 //   - the Python of its own .venv (venv's, pixi's, Poetry's, Hatch's,

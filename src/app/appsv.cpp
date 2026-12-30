@@ -350,8 +350,9 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     SvUi& u = ui();
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
-    const SimConfig* c = cs ? sim_config_find(*cs, j.config) : nullptr;
-    if (!c) return status_.notify(!cs ? why : j.config.empty() ? std::string("No simulation configuration") : "No configuration " + j.config, 1);
+    const SimConfig* found = cs ? sim_config_find(*cs, j.config) : nullptr;
+    if (!found) return status_.notify(!cs ? why : j.config.empty() ? std::string("No simulation configuration") : "No configuration " + j.config, 1);
+    const SimConfig conf = *found, *const c = &conf;  // (as it is shown where it is asked about)
     if (u.again_waits) return status_.notify("A run is being made ready");
     // (While the regression goes on, its build is the one to run: made again it would go from under the jobs.)
     bool built = false;
@@ -360,6 +361,7 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
             if (it->second != 0) return status_.notify(c->name + (it->second < 0 ? " is being compiled for the regression: run it again after that" : u.reg->unprepared.contains(c->name) ? ": what comes before its compile failed" : " did not compile"), 1);
             built = true;
         }
+    if (!build_.trusted_to_run(*root, c->name, sim_config_runs(*c))) return;
     const std::string dir = build_dir(*root, c->name);
     const FileList fl = sim_config_list(*c, *root, here_io());
     const std::string flat = write_flat(*root, *c, fl);
@@ -369,7 +371,7 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     std::weak_ptr<SvUi::Checks> grid;
     if (cell >= 0) grid = u.checks;
     const std::string prepare = built ? std::string() : sim_prepare_command(*c, program_path());
-    auto go = [this, r = *root, conf = *c, prepare, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
+    auto go = [this, r = *root, conf, prepare, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
         SvUi& u2 = ui();
         u2.again_waits = false;
         u2.again = nullptr;
@@ -390,11 +392,13 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     SvUi& u = ui();
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
-    const SimConfig* c = cs ? sim_config_find(*cs) : nullptr;
-    if (!c) return status_.notify(why.empty() ? std::string("No simulation configuration") : why, 1);
+    const SimConfig* found = cs ? sim_config_find(*cs) : nullptr;
+    if (!found) return status_.notify(why.empty() ? std::string("No simulation configuration") : why, 1);
+    const SimConfig conf = *found, *const c = &conf;  // (as it is shown where it is asked about)
     // (Its build is the regression's jobs' too: made again it would go from under them.)
     if (u.reg && !u.reg->done && u.reg->root == *root && u.reg->compile.contains(c->name))
         return status_.notify("A regression is running with " + c->name + "'s build: run the simulation once it has ended, or stop it first (\"Stop the regression\")", 1);
+    if (!build_.trusted_to_run(*root, c->name, sim_config_runs(*c))) return;
     const FileList fl = sim_config_list(*c, *root, here_io());
     for (const FileListProblem& p : fl.problems)
         if (!p.warning) status_.notify(leaf(p.list) + ":" + std::to_string(p.line) + ": " + p.message, 1);
@@ -436,6 +440,7 @@ void SvFeature::profile() {
     if (found->tool != "verilator") return status_.notify("Profiling a simulation: a Verilator configuration (" + found->name + " is " + std::string(sim_tool_name(found->tool)) + "'s)", 1);
     if (!found->command.empty()) return status_.notify(found->name + " runs a command of its own: profiling needs blit's Verilator build", 1);
     SimConfig c = *found;
+    if (!build_.trusted_to_run(*root, c.name, sim_config_runs(c))) return;
     const FileList fl = sim_config_list(c, *root, here_io());
     const std::string flat = write_flat(*root, c, fl);
     const std::string dir = build_dir(*root, c.name) + "-profile";
@@ -566,6 +571,12 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     for (const RegressJob& j : jobs)
         if (!sim_config_find(r->cfgs, j.config)) return status_.notify("No simulation configuration " + (j.config.empty() ? std::string("is active") : "\"" + j.config + "\"") + " (in .blit/sim.json), which " + j.id + " runs in", 1);
     r->root = *root;
+    r->submit = !submit.empty() ? submit : r->cfgs.submit;
+    std::set<std::string> used;
+    for (const RegressJob& j : jobs) used.insert(j.config);
+    std::string runs;
+    for (const std::string& c : used) runs += (runs.empty() ? "" : "\n") + sim_config_runs(*sim_config_find(r->cfgs, c), c == *used.rbegin() ? r->submit : std::string());
+    if (!build_.trusted_to_run(r->root, "Regression " + name, runs)) return;
     // (Two runs in one second, a short regression's: the second's name has
     // _2 after it, and so on, which sorts after the first's, so that each is kept.)
     const std::string stamp = clock_text(true);
@@ -580,13 +591,10 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     for (RegressJob& j : r->run.jobs) j.state = JobState::kWaiting, j.log = r->dir + "/" + j.id + ".log", j.error.clear(), j.cause.clear(), j.seconds = 0, j.status = 0;
     r->workers = std::max<u32>(1, workers ? workers : std::max(1u, std::min(8u, SDL_GetNumLogicalCPUCores() > 1 ? static_cast<u32>(SDL_GetNumLogicalCPUCores()) / 2 : 1u)));
     r->timeout = timeout;
-    r->submit = !submit.empty() ? submit : cs->submit;
     r->started_ns = SDL_GetTicksNS();
     u.reg = r;
     u.checks_last = false;
     // Each configuration's list written, and compiled once, before the jobs.
-    std::set<std::string> used;
-    for (const RegressJob& j : r->run.jobs) used.insert(j.config);
     for (const std::string& name2 : used) {
         const SimConfig& c = *sim_config_find(r->cfgs, name2);
         r->flats[c.name] = write_flat(*root, c, sim_config_list(c, *root, here_io()));
@@ -1474,12 +1482,17 @@ void SvFeature::rand_preview(u64 doc) {
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
     SimConfig c;
-    if (const SimConfig* a = cs ? sim_config_find(*cs) : nullptr) c = *a;
+    const SimConfig* const a = cs ? sim_config_find(*cs) : nullptr;
+    if (a) c = *a;
     else c.name = "verilator", c.tool = "verilator";
     if (!c.command.empty() || c.tool == "icarus") {  // (Icarus has no constraint solver; a command of the project's own cannot be given the test)
         c.command.clear();
         c.tool = "verilator";
     }
+    c.prepare.clear(), c.images.clear();  // (not run for it)
+    if (a && !build_.trusted_to_run(*root, c.name, sim_config_runs(c))) return;
+    d = docs_.find_doc(doc);
+    if (!d || !d->sv) return;
     const SvTab& t = *d->sv;
     FileList fl = sim_config_list(c, *root, here_io());
     const bool listed = std::ranges::find(fl.files, t.path) != fl.files.end();

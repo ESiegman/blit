@@ -69,6 +69,9 @@ bool cosims_read(std::string_view json, Cosims* out, std::string* why);
 std::string cosims_text(const Cosims& c);
 const Cosim* cosim_find(const Cosims& c, std::string_view name = {});  // ("": the active one, else the first; null: none)
 
+// What of the project's own a run of it runs (as sim_config_runs has it).
+std::string cosim_runs(const Cosim& c);
+
 // ---------------------------------------------------------------- a module's ports
 
 // A bus's signal, as blit's master names it, and the names a design has for

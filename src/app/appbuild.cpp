@@ -537,6 +537,18 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     return true;
 }
 
+// What a box cannot show whole is not trusted from it.
+bool App::trusted_to_run(const std::string& root, const std::string& name, const std::string& what) {
+    if (!folder_held_back(root)) return true;
+    if (!trust_box_shows(what)) {
+        notify(name + " is from this folder's .blit, and what it runs is more than a box can show: read it there, then \"Trust this folder\" lets it run", 1);
+        return false;
+    }
+    BuildTask t;
+    t.name = name, t.cmd = what, t.foreign = true;
+    return trusted_for(root, t);
+}
+
 BLIT_COMMANDS(Build, 1200) {
     cmds.own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { builds().build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
 #if BLIT_DEV  // (appbenchres.cpp: Debug builds only)

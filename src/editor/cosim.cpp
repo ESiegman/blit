@@ -239,6 +239,14 @@ std::string cosims_text(const Cosims& c) {
     return out + (c.configs.empty() ? "]\n}\n" : "\n  ]\n}\n");
 }
 
+std::string cosim_runs(const Cosim& c) {
+    std::string out = sim_config_runs(c.design);
+    if (!c.build.empty()) out += "\n" + c.build;
+    else out += "\n" + c.compiler + (c.cxx == "c++" ? std::string() : ", " + c.cxx) + words(c.cflags) + words(c.ldflags) + ", on" + words(c.sources);
+    if (!c.program.empty()) out += "\n" + c.program;
+    return out;
+}
+
 const Cosim* cosim_find(const Cosims& c, std::string_view name) {
     for (const Cosim& s : c.configs)
         if (s.name == (name.empty() ? std::string_view(c.active) : name)) return &s;
