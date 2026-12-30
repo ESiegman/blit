@@ -21,6 +21,11 @@
 
 enum { kGrown = 1 << 20 };
 
+// The map asks the allocator how large a block is, and the ones here are not
+// from it: AddressSanitizer would end the program for that.
+const char* __asan_default_options(void);
+const char* __asan_default_options(void) { return "check_malloc_usable_size=0"; }
+
 // Memory as the allocator would ask for more.
 static char* grown(void) {
 #if defined(__APPLE__)

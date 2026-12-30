@@ -70,10 +70,12 @@ std::string slurp(const char* path, size_t most = 1 << 20) {
 // The users' names (from /etc/passwd: a static agent's C library may not look them up).
 // (Read once, by whichever thread asks first: the Machine tab's, or the
 // main thread's through blit.machine; a static's own initialisation is the
-// one the others wait for, and nothing changes it after.)
+// one the others wait for, and nothing changes it after. Never destroyed,
+// as `before` is not.)
 std::string user_of(u32 uid) {
-    static const std::map<u32, std::string> names = [] {
-        std::map<u32, std::string> all;
+    static const std::map<u32, std::string>& names = *[] {
+        auto* const made = new std::map<u32, std::string>;
+        std::map<u32, std::string>& all = *made;
         const std::string p = slurp("/etc/passwd");
         for (size_t at = 0; at < p.size();) {
             size_t nl = p.find('\n', at);
@@ -84,7 +86,7 @@ std::string user_of(u32 uid) {
             if (c == std::string::npos) continue;
             all.emplace(static_cast<u32>(std::strtoul(line.c_str() + b + 1, nullptr, 10)), line.substr(0, a));
         }
-        return all;
+        return made;
     }();
     const auto it = names.find(uid);
     return it != names.end() ? it->second : std::to_string(uid);
