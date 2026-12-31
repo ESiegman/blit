@@ -648,24 +648,48 @@ ctest --test-dir build-debug -j8 2>&1 | tail -30                # everything, on
 
 ## CI checks you will hit
 
-Run these locally before pushing when your change touches what they check:
+Run these locally before pushing when your change touches what they check.
+Those marked fast need no build and take seconds, so run them as you work.
+The rest need the build, and belong at the end, once, with the full suite:
 
 | Script | Checks | Run when |
 |---|---|---|
 | `.github/ci/layers.py build-debug` | includes respect the library layers; files in the right folder | you add an include or move a file |
-| `.github/ci/domains.py` | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
-| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit, no test folder made in /tmp itself | always cheap, just run it |
+| `.github/ci/change.py` (fast) | against main: no command, key, setting or its default, Lua function, command-line option or test is gone that no commit says is meant; no link to a chat session, credential or home folder in a line or a commit message; no space at a line's end | before you push |
+| `.github/ci/domains.py` (fast) | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
+| `.github/ci/greps.py` (fast) | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit, no test folder made in /tmp itself, no `TODO:` comment or `#if 0` left in src/ | always cheap, just run it |
 | `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
-| `tests/docs_check.py` | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
+| `tests/docs_check.py` (fast) | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
 | ctest `manualpages` (`docs/generate.py BLIT --check`) | every command, setting and Lua function has a description; docs/lua.md, init.example.lua and docs/commands.md's list are current | you add, rename or describe one (drop `--check` to write the pages) |
-| `.github/ci/suites.py` | every driven suite is registered in ctest | you add a suite |
+| `.github/ci/suites.py` (fast) | every driven suite and tests/NAME_test file is registered in ctest, none is disabled, and no driven test skips before it does anything | you add or change a test |
 | `.github/ci/clang.py build-debug` | clang warnings on all of src/ | before a PR with sizeable C++ changes |
 | `shaders/build.sh --check` | shaders/gen matches the sources | you touch shaders/ |
 
 The tests workflow (`.github/workflows/tests.yml`) builds and tests on
 macOS (4 parts: GitHub runs at most five Macs at once) and Linux (the container, 8 parts). A failing test is retried
 once, and a pass on retry is a "flaky" warning, not red. A case skipped
-for a tool the Linux image has is red (`BLIT_CI_EXPECT`).
+for a tool the Linux image has is red (`BLIT_CI_EXPECT`), and so is a test
+that never started. The `macos` and `linux` checks add up what the machines
+ran: a test that no machine ran, or two did, is red
+(`.github/ci/whole.py`), and the run's summary names those skipped.
+
+### When something is taken away on purpose
+
+`change.py` cannot tell a mistake from a decision, so say it in a commit of
+the branch, a line for each name as the script prints it (`*` stands for
+anything):
+
+```
+On-purpose: command Show the old thing: Show the new thing does it all
+On-purpose: test find:*: the suite is now two, findfile and findtext
+```
+
+### What no script can tell
+
+A reviewer decides these, and a green run says nothing about them: whether a
+bug's fix comes with a test that fails without it (try it: put the old source
+back, and run the test), whether the tests cover what the change can break,
+whether a screenshot looks right, and whether a name taken away should be.
 
 ## Code conventions
 

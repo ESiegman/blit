@@ -26,6 +26,8 @@ The rules that most often break a PR:
 - Never run a test or the blit binary in the owner's account, on any machine:
   `tests/isolated.py` runs them as the runner's account (below). Tests write
   only in their own `$HOME` and `$TMPDIR`.
+- A Lua name, command, key, setting, option or test that goes or changes needs an
+  `On-purpose: NAME: WHY` line in a commit (`.github/ci/change.py`, which also finds leaks).
 - Tests never use a real host, the real clipboard, or open GUI windows (Finder).
 - Never link a Claude thread or session (any claude.ai/code/... link, `Claude-Session:`
   lines included) in a PR, issue, comment, review, commit or squash message.

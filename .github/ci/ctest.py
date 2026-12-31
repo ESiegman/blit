@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A CI machine's tests, each failure tried once more, and what happened said:
-.github/ci/ctest.py BUILD_DIR REGEX LABEL [-j N] [--timeout S] [CTEST_ARG...]
+.github/ci/ctest.py BUILD_DIR REGEX LABEL [-j N] [--timeout S] [CTEST_ARG...] (or --test: itself)
 
 Runs ctest -R REGEX in BUILD_DIR. A test that fails is run once more, alone
 in a run of its own (a driven suite only its cases that failed, named in
@@ -18,8 +18,11 @@ step, so a tool gone from the image turns red rather than quietly skipping.
 Writes BUILD_DIR/ci-results.json (each test's result: pass, fail, flaky,
 skip; its seconds; the cases it skipped), which the run keeps
 (results-LABEL) and .github/ci/passrate.py adds up over runs, and appends
-the summary to $GITHUB_STEP_SUMMARY when there is one. Exit 1 when a test
-failed both times.
+the summary to $GITHUB_STEP_SUMMARY when there is one. A test that never
+started (its program is not there), is disabled, or has no result at all
+has failed. The results also name every test the build has and those asked
+for here, for .github/ci/whole.py to add up the machines. Exit 1 when a
+test failed both times.
 """
 
 import json
@@ -27,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 SKIP_LINE = re.compile(r"^SKIP: (.+)$", re.M)
@@ -59,11 +63,15 @@ def read_junit(path):
         return out
     for case in root.iter("testcase"):
         name = case.get("name")
-        status = case.get("status", "run")
+        status, why = case.get("status", "run"), ""
         if case.find("failure") is not None or status == "fail":
             result = "fail"
-        elif case.find("skipped") is not None or status in ("notrun", "disabled"):
-            result = "skip"
+        elif status == "disabled":
+            result, why = "fail", "It is disabled."
+        elif case.find("skipped") is not None or status == "notrun":
+            # (a test that says it skips, by its exit status, and one ctest could not start: both "notrun")
+            note = case.find("skipped").get("message", "") if case.find("skipped") is not None else ""
+            result, why = ("skip", "") if note.startswith("SKIP_") else ("fail", "It did not run: " + note)
         else:
             result = "pass"
         text = "".join((e.text or "") for e in case.iter("system-out"))
@@ -71,12 +79,22 @@ def read_junit(path):
             seconds = float(case.get("time", "0"))
         except ValueError:
             seconds = 0.0
-        out[name] = (result, seconds, text)
+        if why:
+            print("%s: %s" % (name, why), flush=True)
+        out[name] = (result, seconds, text or why)
     return out
+
+
+def names(build, args=()):
+    """The tests ctest has in the build, or those these arguments choose."""
+    shown = json.loads(subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"] + list(args)))
+    return sorted(t["name"] for t in shown["tests"])
 
 
 def main(argv):
     args = argv[1:]
+    if args == ["--test"]:
+        return test()
     jobs, timeout = 4, 900
     if "-j" in args:
         i = args.index("-j")
@@ -92,12 +110,17 @@ def main(argv):
     build, regex, label = args[:3]
     extra = args[3:]  # (more for ctest: -LE drive)
     build = os.path.abspath(build)
+    known, asked = names(build), names(build, ["-R", regex] + extra)
 
     rc, first = run(build, regex, jobs, timeout, os.path.join(build, "ci-first.xml"), extra)
     failed = sorted(n for n, (r, _, _) in first.items() if r == "fail")
     if rc != 0 and not first:
         print("ctest failed before any test ran", file=sys.stderr)
         return 1
+    for n in asked:
+        if n not in first:
+            print("%s: ctest gave no result" % n, flush=True)
+            first[n] = ("fail", 0.0, "ctest gave no result")
     second = {}
     if failed:
         print("\n%d failed: %s. Each run once more, alone." % (len(failed), " ".join(failed)), flush=True)
@@ -125,6 +148,8 @@ def main(argv):
         "sha": os.environ.get("GITHUB_SHA", ""),
         "ref": os.environ.get("GITHUB_REF", ""),
         "run": os.environ.get("GITHUB_RUN_ID", ""),
+        "known": known,
+        "asked": asked,
         "tests": results,
     }
     with open(os.path.join(build, "ci-results.json"), "w") as f:
@@ -162,6 +187,48 @@ def main(argv):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(summary + "\n")
     return 1 if bad or unexpected or (rc != 0 and not failed) else 0
+
+
+def test():
+    """Itself, on a small build of made-up tests."""
+    cmake = """cmake_minimum_required(VERSION 3.20)
+project(x NONE)
+enable_testing()
+add_test(NAME good COMMAND true)
+add_test(NAME bad COMMAND false)
+add_test(NAME gone COMMAND /no/such/program)
+add_test(NAME skips COMMAND sh -c "echo 'SKIP: one: no tool'; exit 77")
+add_test(NAME flaky COMMAND sh -c "test -e again || { touch again; exit 1; }")
+add_test(NAME off COMMAND true)
+set_tests_properties(skips PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(off PROPERTIES DISABLED TRUE)
+"""
+    failed = 0
+    with tempfile.TemporaryDirectory(prefix="ctest-test-") as top:
+        with open(os.path.join(top, "CMakeLists.txt"), "w") as f:
+            f.write(cmake)
+        build = os.path.join(top, "b")
+        subprocess.run(["cmake", "-S", top, "-B", build], check=True, stdout=subprocess.DEVNULL)
+        env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_STEP_SUMMARY", "BLIT_CI_EXPECT")}
+        for regex, expect, code, want in (
+            (".", "", 1, {"good": "pass", "bad": "fail", "gone": "fail", "skips": "skip", "flaky": "flaky", "off": "fail"}),
+            ("^(good|skips|flaky)$", "", 0, {"good": "pass", "skips": "skip", "flaky": "flaky"}),
+            ("^(flaky|gone)$", "", 1, {"flaky": "flaky", "gone": "fail"}),
+            ("^skips$", "no tool", 1, {"skips": "skip"}),
+        ):
+            for d, _, fs in os.walk(top):
+                if "again" in fs:
+                    os.remove(os.path.join(d, "again"))
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), build, regex, "made up"], env=dict(env, BLIT_CI_EXPECT=expect), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            with open(os.path.join(build, "ci-results.json")) as f:
+                doc = json.load(f)
+            got = {n: r["result"] for n, r in doc["tests"].items()}
+            if p.returncode != code or got != want or doc["asked"] != sorted(want) or len(doc["known"]) != 6:
+                print("ctest.py: %s: expected %d %r, got %d %r\n%s" % (regex, code, want, p.returncode, got, p.stdout.decode()), file=sys.stderr)
+                failed = 1
+    if not failed:
+        print("ctest.py: as it should")
+    return failed
 
 
 if __name__ == "__main__":
