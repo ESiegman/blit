@@ -1080,10 +1080,11 @@ std::vector<RunningJob> App::progress_jobs() {
     return out;
 }
 
-// (The same in words, each with its time.)
+// (The same in words, each with its time: first, as a narrow panel cuts a long one's end.)
 std::vector<std::string> App::progress_items() {
     std::vector<std::string> out;
-    for (const RunningJob& j : progress_jobs()) out.push_back(running_line(j, now_ns()));
+    for (const RunningJob& j : progress_jobs())
+        out.push_back(running_time(now_ns() - j.since_ns) + "  " + j.name + (j.machine.empty() ? "" : " on " + j.machine) + (j.progress.empty() ? "" : ": " + j.progress));
     return out;
 }
 
