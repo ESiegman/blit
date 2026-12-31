@@ -1009,7 +1009,12 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   its warnings (`.github/ci/clang.py`; any is red). The installer is
   tried on both. A pull request's new push cancels its last run. A test
   that fails is run again, a driven suite only its cases that failed, and
-  one that passes then is flaky: a warning, not red.
+  one that passes then is flaky: a warning, not red. The `macos` and `linux`
+  checks are red too when a test was run by no machine, or never started
+  (`.github/ci/whole.py`), and the `suites` check holds a pull request
+  against main (`.github/ci/change.py`: what is gone and no commit says is
+  meant, and what must not be public).
+  [Which to run yourself, and when](architecture.md#ci-checks-you-will-hit).
 - **nightly** (on main): every test under AddressSanitizer and
   UndefinedBehaviorSanitizer (at -O1, with asserts; `BLIT_SANITIZED` tells
   the suites, which give their timed checks more time, and a test program
@@ -1018,8 +1023,9 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   minutes (an input that crashed one before is kept in `fuzz/corpus`, and
   every build's ctest replays those too: `fuzzreplay-NAME`), the
   release's own Linux build (Release with LTO, in AlmaLinux 9) and packages,
-  for x86-64 and ARM64, started on the systems it names, an LTO build driven through the pixel suites, a speed
-  comparison with the night before, a [soak test](#soak-tests) of four and
+  for x86-64 and ARM64, started on the systems it names, an LTO build driven through the pixel suites, a
+  comparison of speed, a session's memory and the program's size with the
+  last green night, a [soak test](#soak-tests) of four and
   a half hours, and on Sundays a coverage report.
   Nothing here gates a merge, but a red night opens an issue (labelled
   `nightly`) or adds to the open one.
