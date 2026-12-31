@@ -14,8 +14,6 @@
 
 namespace blit {
 
-class VimRegex;
-
 enum class ColType : u8 {
     kText,
     kInt,    // every cell a whole number (or empty)
@@ -130,20 +128,26 @@ struct CellNumber {
     int compare(const CellNumber& o) const { return v != o.v ? (v < o.v ? -1 : 1) : rest != o.rest ? (rest < o.rest ? -1 : 1) : 0; }
 };
 
-// A filter on one column, from what was typed after `f`: "> 3", "<= 1e-3",
-// "~ regex", "== x" (or "== \"x y\""), "!= x", "null", "!null"; bare text
-// is "== text" on a text column, a number on a number column.
+// Whether a cell is empty: nothing in it, null, or NaN however it is written.
+bool cell_null(std::string_view s);
+
+class FieldFilter;
+
+// A filter (fieldfilter.hpp's language). On one column, from what was typed
+// after `f`: "> 3", "<= 1e-3", "~ regex", "== x" (or "== \"x y\""), "!= x",
+// "null", "!null", bare text being "== text"; all that is typed is then the
+// value. Or on whole rows (kRows), the columns by their names: "n > 3 and
+// not city = Rome", a word alone being looked for in every column.
 struct TableFilter {
-    enum Op : u8 { kGt, kGe, kLt, kLe, kEq, kNe, kMatch, kNull, kNotNull };
-    u32 col = 0;
-    Op op = kEq;
+    static constexpr u32 kRows = ~0u;
+    u32 col = 0;       // (kRows: of whole rows)
     std::string text;  // (as typed: shown on the bottom row)
-    std::string value;
-    CellNumber num;
-    bool numeric = false;  // value is a number: compared as one
-    std::shared_ptr<const VimRegex> re;
+    std::shared_ptr<const FieldFilter> tree;  // (its tests' field: a column)
     static bool parse(u32 col, std::string_view typed, TableFilter* out, std::string* why);
-    bool pass(std::string_view cell) const;
+    // One of whole rows. False, and why: no filter, or no such column.
+    static bool parse_rows(const std::vector<TableColumn>& columns, std::string_view typed, TableFilter* out, std::string* why);
+    bool pass(std::string_view cell) const;                   // (one column's)
+    bool pass_row(const std::vector<std::string>& cells) const;  // (either kind)
 };
 
 // What a column holds, for `i`: counts, and of a number column its range,

@@ -637,7 +637,7 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
             const uint32_t col = r.u32();
             const std::string typed = r.str();
             blit::TableFilter f;
-            if (!blit::TableFilter::parse(col, typed, &f, &why)) return void(out.u8(0).str(why).u64(0).i64(-1));
+            if (!(col == blit::TableFilter::kRows ? blit::TableFilter::parse_rows(src.columns(), typed, &f, &why) : blit::TableFilter::parse(col, typed, &f, &why))) return void(out.u8(0).str(why).u64(0).i64(-1));
             filters.push_back(std::move(f));
         }
         const int64_t col = r.i64();

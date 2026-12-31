@@ -180,7 +180,7 @@ src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's ma
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua patterns, for query predicates and a build's output
-src/core/commonregex.*      regular expressions as most tools write them, run by Vim's engine (src/agentcore/regex.*)
+src/agentcore/commonregex.* regular expressions as most tools write them, run by Vim's engine (src/agentcore/regex.*)
 src/view/grid.*             visible text -> cell grid
 src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws

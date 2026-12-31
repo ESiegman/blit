@@ -182,7 +182,7 @@ def test_filtering(t):
             [["cursor 1,2 | filter city == Rome | filter note ~ two", "Filter on score removed"], ["cursor 1,3 | filter note ~ two", "Filter on city removed"],
              ["cursor 1,3 | filter note ~ two", "Filter: nothing to filter by"]])
     t.check("a filter nothing passes", run(t, "tablewait;key:l;key:f;text:> 100;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1], "No row passes the filter")
-    t.check("a filter that is not one", run(t, "tablewait;key:l;key:f;text:~ \\(;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1].split(":")[0], "Filter")
+    t.check("a filter that is not one", run(t, "tablewait;key:l;key:f;text:~ (;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1].split(":")[0], "Filter")
 
 
 def test_finding(t):

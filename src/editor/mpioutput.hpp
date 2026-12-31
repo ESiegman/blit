@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "fieldfilter.hpp"
 
 namespace blit {
 
@@ -43,15 +44,19 @@ private:
 // Which labels are in a text: whether it is a launcher's labelled output at all.
 bool mpi_labelled(std::string_view text);
 
-// "0,3-5": the lines of those ranks; "error": those with it (either case);
-// "3 error": both. Nothing: every line.
+// "0,3-5": the lines of those ranks; then, or alone, a filter in the
+// language of every one (fieldfilter.hpp): "error" the lines with it,
+// "3 loss > 0.5 or nan". Its fields: "rank", "text" (the line), and what a
+// line prints as fields itself ("loss=0.7"). Nothing: every line.
 struct MpiFilter {
     std::vector<std::pair<int, int>> ranks;  // from, to
-    std::string text;
+    std::string text;                        // the rest, as it was typed
+    FieldFilter rest;
     bool any() const { return !ranks.empty() || !text.empty(); }
     bool takes(const MpiLine& l) const;
 };
-MpiFilter mpi_filter(std::string_view typed);
+// False, and why, when it is none (`out` is then as it was).
+bool mpi_filter(std::string_view typed, MpiFilter* out, std::string* why);
 std::string mpi_filter_words(const MpiFilter& f);  // "ranks 0, 3-5, lines with \"error\""
 std::string mpi_filter_typed(const MpiFilter& f);  // as it is typed
 

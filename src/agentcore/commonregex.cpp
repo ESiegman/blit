@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "fuzzy.hpp"
 #include "regex.hpp"
 #include "utf8.hpp"
 
@@ -77,7 +78,7 @@ struct CharSet {
 // Reads a pattern and writes the same one as Vim has it, "very magic".
 class Writer {
 public:
-    explicit Writer(std::string_view pattern) : pat_(pattern) {}
+    Writer(std::string_view pattern, bool filter) : pat_(pattern), filter_(filter) {}
 
     // False: it is no pattern, or asks what Regex has not got.
     bool write(std::string* out) {
@@ -87,6 +88,7 @@ public:
 
 private:
     std::string_view pat_;
+    bool filter_;
     size_t at_ = 0;
     int depth_ = 0;
     bool bad_ = false;
@@ -232,6 +234,8 @@ private:
                 if (!more()) return literal('\\');
                 const char e = pat_[at_++];
                 if (e == 'c') return "\\c";                    // (Vim's: the whole pattern ignores case)
+                if (filter_ && e == 'C') return "\\C";
+                if (filter_ && (e == '<' || e == '>')) return std::string(1, e);
                 if (e == 'v' || e == 'm') return {};           // (Vim's "magic" markers)
                 if (e == 'b') return "%(<|>)";
                 if (e == 'B') return "%(<|>)@!";
@@ -244,6 +248,20 @@ private:
     }
 };
 
+// Whether a filter's pattern takes either case: \c or \C says, else a
+// capital in it (not an escape's letter, \S) makes case count.
+bool either_case(std::string_view pattern) {
+    std::string rest;
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] != '\\') {
+            rest += pattern[i];
+            continue;
+        }
+        if (++i < pattern.size() && (pattern[i] == 'c' || pattern[i] == 'C')) return pattern[i] == 'c';
+    }
+    return !has_capital(rest);
+}
+
 }  // namespace
 
 struct Regex::Impl {
@@ -255,9 +273,11 @@ struct Regex::Impl {
     ~Impl() { delete idle.load(); }
 };
 
-Regex::Regex(std::string_view pattern) : impl_(std::make_unique<Impl>()) {
+Regex::Regex(std::string_view pattern, For what) : impl_(std::make_unique<Impl>()) {
     std::string vim, error;
-    if (Writer(pattern).write(&vim)) impl_->re = VimRegex::compile(vim, {}, &error);
+    VimRegex::Options o;
+    o.ignore_case = what == kFilter && either_case(pattern);
+    if (Writer(pattern, what == kFilter).write(&vim)) impl_->re = VimRegex::compile(vim, o, &error);
 }
 Regex::Regex(Regex&&) noexcept = default;
 Regex::~Regex() = default;
@@ -273,6 +293,20 @@ bool Regex::search(std::string_view text) const {
     const bool found = with->next(text, 0, text.size() + 1, &m);  // (one that takes nothing may be at the very end)
     with.reset(impl_->idle.exchange(with.release()));
     return found;
+}
+
+std::string regex_filter_elsewhere(std::string_view pattern) {
+    std::string out = either_case(pattern) ? "(?is)" : "(?s)";
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] != '\\' || i + 1 == pattern.size()) {
+            out += pattern[i];
+            continue;
+        }
+        const char e = pattern[++i];
+        if (e == '<' || e == '>') out += "\\b";
+        else if (std::string_view("cCvm").find(e) == std::string_view::npos) out += '\\', out += e;
+    }
+    return out;
 }
 
 bool regex_match(std::string_view text, std::string_view pattern) { return Regex(pattern).search(text); }

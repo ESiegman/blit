@@ -2288,9 +2288,10 @@ in.
   output of more than 200 lines by itself as its command ends (not one that
   failed), and is then what `\tZ` goes by.
 - **Filter the command's output…** (`\t/`) asks for a text, and shows only
-  the lines with it, with `▸ 4 of 1,234 lines with error` at the prompt's
-  right: either case, unless it has a capital, or a Vim pattern between
-  slashes (`/\v(error|warning):/`). It goes on filtering while the command
+  the lines with it, in either case, with `▸ 4 of 1,234 lines with error` at
+  the prompt's right. Anything of the [filter language](files.md#filters)
+  does (`error and not size=0`), and so does a regular expression between
+  slashes (`/(error|warning):/`). It goes on filtering while the command
   runs. Nothing typed, or a click there, shows every line again.
 - A fold or a filter changes only what is on show. What is selected and
   copied across it has every line (so has Select the command's output), and

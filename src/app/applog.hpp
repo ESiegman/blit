@@ -33,6 +33,7 @@ private:
     void fill_table(Doc& d, std::string head);
     bool table_key(Doc& d, SDL_Keycode key);
     const LogEntry* entry_here(const Doc& d) const;
+    void filter_ask(u64 id, const std::string& typed, const std::string& wrong);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

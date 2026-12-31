@@ -69,11 +69,12 @@ struct PcapFeature::Tabs final : PcapTabs::Host {
     void copy(const std::string& text) override {
         feature.input_.clip_set(text);
     }
-    void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(PcapView&, const std::string&)> answer) override {
+    void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(PcapView&, const std::string&)> answer, const std::string& wrong = {}) override {
         feature.status_.ask(title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* const d = feature.docs_.find_doc(doc);
             if (d && d->pcap) answer(*d->pcap, s);
         });
+        if (!wrong.empty()) feature.status_.find_ask_footer(wrong, true);
     }
 
     void stream(u64 doc, std::shared_ptr<const PcapStream> s, i64 start, bool hex) override {

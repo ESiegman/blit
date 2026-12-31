@@ -1,7 +1,6 @@
 #include "termblocks.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 
 #include "amount.hpp"
@@ -150,23 +149,18 @@ std::shared_ptr<const TermFilter> TermFilter::make(const std::string& typed, std
     auto f = std::make_shared<TermFilter>();
     f->typed_ = typed;
     if (typed.size() > 2 && typed.front() == '/' && typed.back() == '/') {
-        VimRegex::Options o;
-        o.ignore_case = o.smart_case = true;
-        f->re_ = VimRegex::compile(std::string_view(typed).substr(1, typed.size() - 2), o, why);
-        if (!f->re_) return nullptr;
+        FilterTest t;
+        t.op = FilterTest::kMatch, t.name = "text", t.value = typed.substr(1, typed.size() - 2);
+        if (!filter_value(&t, why)) return nullptr;
+        f->filter_ = FieldFilter::of(std::move(t), false);
         return f;
     }
-    for (const char c : typed) f->exact_ |= std::isupper(static_cast<unsigned char>(c)) != 0;
-    f->text_ = f->exact_ ? typed : str_lower(typed);
-    return f;
+    FilterNames any;
+    return FieldFilter::read(typed, any, &f->filter_, why) ? f : nullptr;
 }
 
 bool TermFilter::matches(std::string_view line) const {
-    if (re_) {
-        RegexMatch m;
-        return re_->search(line, 0, line.size() + 1, &m);
-    }
-    return (exact_ ? line.find(text_) : str_lower(line).find(text_)) != std::string_view::npos;
+    return filter_.pass([&](const FilterTest& t) { return filter_line_holds(t, line); });
 }
 
 // ---------------------------------------------------------------- the rows shown

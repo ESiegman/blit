@@ -1621,6 +1621,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_numbuf_test PRIVATE blit_core)
   target_include_directories(blit_numbuf_test PRIVATE src/editor)
   add_test(NAME numbuf COMMAND blit_numbuf_test)
+  # The one filter language, the same filters over the same rows in every view that has it (tests/fieldfilter_test.cpp).
+  add_executable(blit_fieldfilter_test tests/fieldfilter_test.cpp src/editor/logtable.cpp src/editor/logread.cpp src/editor/mpioutput.cpp
+    src/editor/pcapfile.cpp src/editor/pcapfields.cpp src/editor/pcapfilter.cpp src/editor/pcapstream.cpp src/editor/termblocks.cpp
+    src/editor/specrun.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp src/editor/specview.cpp src/editor/specpath.cpp
+    src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp
+    src/editor/timebus.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/sysview.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_fieldfilter_test PRIVATE blit_core)
+  add_test(NAME fieldfilter COMMAND blit_fieldfilter_test)
   # A table's filters, order and figures (tests/table_test.cpp), and a chart's ticks (tests/chart_test.cpp).
   add_executable(blit_table_test tests/table_test.cpp)
   target_link_libraries(blit_table_test PRIVATE blit_core)

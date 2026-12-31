@@ -721,7 +721,9 @@ def test_a_structured_log(t):
     t.check("f: by a field, and text it has not", dump(), "6 kept | 4 error 2026-12-03T12:00:02.250Z failed app=web status=503 req.path=/api/v2")
     b("key:f;key:cmd+A;text:path~^/api;key:Return")
     t.check("f: a field by the end of its name, by a pattern", dump().count(" | "), 1)
-    t.check("f: a pattern that is not one, said", "The filter: not a regular expression: (" in " ".join(b("key:f;key:cmd+A;text:path~(;key:Return")), True)
+    t.check("f: a pattern that is not one, said under the line", b("key:f;key:cmd+A;text:path~(;key:Return;frame;findfoot")[-1], "not a regular expression: (")
+    b("key:End;text:api);key:Return")
+    t.check("and the line stays, to be put right", dump().count(" | "), 1)
     b("key:shift+F;key:v;key:v")
     t.check("v: warnings and errors", [r.split()[0] for r in dump().split(" | ")[1:]], ["2", "3", "4", "5", "6"])
     b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
@@ -732,6 +734,13 @@ def test_a_structured_log(t):
             ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
     b("command:Close the tab")
     t.check("Enter: the line in the file", '> |{"time":"2026-12-03T12:00:00.250Z"' in b.one("settle;key:Return;settle;docdump:0"), True)
+    # Rows that come while a filter hides others: Enter is still the entry's own line.
+    b("command:Close the tab;settle;key:shift+F;key:f;text:level>=error and status!=null;key:Return;settle;key:Up")
+    with open(log, "a") as f:
+        f.write('{"time":1796299206000,"level":30,"app":"web","msg":"hidden"}\n{"time":1796299207000,"level":50,"app":"web","msg":"later","status":502}\n')
+    b("logwait:8;settle")
+    t.check("a row that comes and passes", dump().split(" | ")[-1].split()[0], "8")
+    t.check("Enter after it: the same entry", '"msg":"failed"' in b.one("key:Return;settle;docdump:0"), True)
 
 
 def TIME_OF(s):

@@ -368,6 +368,7 @@ def answer(con, msg):  # (the last statement's)
 # ------------------------------------------------------------ the table view
 
 NULLS = ["", "NULL", "null", "NaN", "nan"]
+LEVEL_MORE = r"^([^+-]+)[+-].*$"  # (slog's "INFO+2")
 
 
 def plain(column):  # (a column's values as Python's: a time finer than Python's as text)
@@ -437,42 +438,60 @@ class Grid:
         cells = [[self.text(v) for v in col] for col in cols]
         return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], [int(p) for p in pos]
 
-    def order(self, filters, sort, keep):
+    def passes(self, f):  # (a filter's tree, kerneltable.cpp's: the rows it takes)
         np, pd = self.np, self.pd
+        if "of" in f:
+            m = [self.passes(x) for x in f["of"]]
+            return ~m[0] if f["op"] == "not" else m[0] & m[1] if f["op"] == "and" else m[0] | m[1]
+        if f["op"] == "text":
+            m = np.zeros(len(self.df), dtype=bool)
+            for c in range(len(self.names)):
+                m |= self.texts(self.column(c)).str.lower().str.contains(f["value"].lower(), regex=False, na=False).to_numpy()
+            return m
+        s = self.column(f["col"])
+        op, null, plain = f["op"], s.isna().to_numpy(), self.kind(f["col"]) != "text"
+        if not plain:
+            null = null | self.texts(s).str.strip().isin(NULLS).to_numpy()
+        if op == "null":
+            m = null
+        elif op == "notnull":
+            m = ~null
+        elif op == "has":
+            m = self.texts(s).str.lower().str.contains(f["value"].lower(), regex=False, na=False).to_numpy() & ~null
+        elif op == "in":
+            m = self.texts(s).str.strip().str.lower().str.replace(LEVEL_MORE, r"\1", regex=True).isin(f["values"]).to_numpy()
+        elif op == "match":
+            m = self.texts(s).str.contains(f["value"], regex=True, na=False).to_numpy() & ~null
+        else:
+            v = f["value"].strip().lower()
+            if f["numeric"]:
+                x = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
+                num = ~np.isnan(x)
+                y = np.where(num, x, 0.0)
+                cmp = np.sign(y - f["num"])
+                if s.dtype.kind in "iu" and re.fullmatch(r"[+-]?\d+", f["value"]):  # (to the last digit: as floats, 64-bit IDs one apart are equal)
+                    whole, n = s.fillna(0).to_numpy(dtype=np.uint64 if s.dtype.kind == "u" else np.int64), int(f["value"])
+                    if np.iinfo(whole.dtype).min <= n <= np.iinfo(whole.dtype).max:
+                        cmp = (whole > n).astype(float) - (whole < n)
+                valid = num
+                if op in ("eq", "ne") and not plain:
+                    t = self.texts(s).str.strip().str.lower().to_numpy(dtype=object)
+                    cmp = np.where(num, cmp, np.array([(a > v) - (a < v) for a in t], dtype=float))
+                    valid = np.ones(len(t), dtype=bool)
+            else:
+                t = self.texts(s).str.strip().str.lower().to_numpy(dtype=object)
+                cmp = np.array([(a > v) - (a < v) for a in t], dtype=float)
+                valid = np.ones(len(t), dtype=bool)
+            m = valid & {"gt": cmp > 0, "ge": cmp >= 0, "lt": cmp < 0, "le": cmp <= 0, "eq": cmp == 0, "ne": cmp != 0}[op]
+            if not f.get("literal"):
+                m = np.where(null, op == "ne", m)
+        return np.asarray(m, dtype=bool)
+
+    def order(self, filters, sort, keep):
+        np = self.np
         mask = None
         for f in filters:
-            s = self.column(f["col"])
-            op, null, plain = f["op"], s.isna().to_numpy(), self.kind(f["col"]) != "text"
-            if not plain:
-                null = null | self.texts(s).str.strip().isin(NULLS).to_numpy()
-            if op == "null":
-                m = null
-            elif op == "notnull":
-                m = ~null
-            elif op == "match":
-                m = self.texts(s).str.contains(f["value"], regex=True, na=False).to_numpy() & ~null
-            else:
-                if f["numeric"]:
-                    x = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
-                    num = ~np.isnan(x)
-                    y = np.where(num, x, 0.0)
-                    cmp = np.sign(y - f["num"])
-                    if s.dtype.kind in "iu" and re.fullmatch(r"[+-]?\d+", f["value"]):  # (to the last digit: as floats, 64-bit IDs one apart are equal)
-                        whole, n = s.fillna(0).to_numpy(dtype=np.uint64 if s.dtype.kind == "u" else np.int64), int(f["value"])
-                        if np.iinfo(whole.dtype).min <= n <= np.iinfo(whole.dtype).max:
-                            cmp = (whole > n).astype(float) - (whole < n)
-                    valid = num
-                    if op in ("eq", "ne") and not plain:
-                        t = self.texts(s).str.strip().to_numpy(dtype=object)
-                        cmp = np.where(num, cmp, np.array([(a > f["value"]) - (a < f["value"]) for a in t], dtype=float))
-                        valid = np.ones(len(t), dtype=bool)
-                else:
-                    t = self.texts(s).str.strip().to_numpy(dtype=object)
-                    v = f["value"]
-                    cmp = np.array([(a > v) - (a < v) for a in t], dtype=float)
-                    valid = np.ones(len(t), dtype=bool)
-                m = valid & {"gt": cmp > 0, "ge": cmp >= 0, "lt": cmp < 0, "le": cmp <= 0, "eq": cmp == 0, "ne": cmp != 0}[op]
-                m = np.where(null, op == "ne", m)
+            m = self.passes(f)
             mask = m if mask is None else mask & m
         pos = None if mask is None else np.flatnonzero(mask)
         for col, asc in reversed(sort):  # (each stable: the first one last)
@@ -677,28 +696,48 @@ class ArrowGrid:
         cells = [[self.text(v) for v in c] for c in columns]
         return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], list(pos)
 
+    def passes(self, f):  # (as Grid's)
+        pa, pc = self.pa, self.pc
+        if "of" in f:
+            m = [self.passes(x) for x in f["of"]]
+            return pc.invert(m[0]) if f["op"] == "not" else (pc.and_ if f["op"] == "and" else pc.or_)(*m)
+        if f["op"] == "text":
+            m = None
+            for c in self.table.columns:
+                has = pc.match_substring(self.texts(c), f["value"], ignore_case=True)
+                m = has if m is None else pc.or_(m, has)
+            return m
+        column, op, plain = self.table.column(f["col"]), f["op"], self.kind(f["col"]) != "text"
+        t = None if plain else pc.utf8_trim_whitespace(self.texts(column))
+        null = pc.is_null(column, nan_is_null=True) if plain else self.nulls(column, t)
+        if op == "null":
+            m = null
+        elif op == "notnull":
+            m = pc.invert(null)
+        elif op == "has":
+            m = pc.and_(pc.match_substring(self.texts(column), f["value"], ignore_case=True), pc.invert(null))
+        elif op == "in":
+            level = pc.replace_substring_regex(pc.utf8_lower(pc.utf8_trim_whitespace(self.texts(column))), LEVEL_MORE, r"\1")
+            m = pc.is_in(level, value_set=pa.array(f["values"], pa.large_string()))
+        elif op == "match":
+            m = pc.and_(pc.match_substring_regex(self.texts(column), f["value"]), pc.invert(null))
+        else:
+            how = {"gt": pc.greater, "ge": pc.greater_equal, "lt": pc.less, "le": pc.less_equal, "eq": pc.equal, "ne": pc.not_equal}[op]
+            if plain and f["numeric"]:
+                m = pc.fill_null(how(self.numbers(column, t), pa.scalar(float(f["num"]), pa.float64())), False)
+            else:
+                m = how(pc.utf8_lower(pc.utf8_trim_whitespace(self.texts(column)) if plain else t), pa.scalar(f["value"].strip().lower(), pa.large_string()))
+            if f["numeric"] and not plain:
+                of_number = how(self.numbers(column, t), pa.scalar(float(f["num"]), pa.float64()))
+                m = pc.coalesce(of_number, m if op in ("eq", "ne") else pa.scalar(False))
+            if not f.get("literal"):
+                m = pc.if_else(null, pa.scalar(op == "ne"), m)
+        return m
+
     def order(self, filters, sort, keep):
         pa, pc, mask = self.pa, self.pc, None
         for f in filters:
-            column, op, plain = self.table.column(f["col"]), f["op"], self.kind(f["col"]) != "text"
-            t = None if plain else pc.utf8_trim_whitespace(self.texts(column))
-            null = pc.is_null(column, nan_is_null=True) if plain else self.nulls(column, t)
-            if op == "null":
-                m = null
-            elif op == "notnull":
-                m = pc.invert(null)
-            elif op == "match":
-                m = pc.and_(pc.match_substring_regex(self.texts(column), f["value"]), pc.invert(null))
-            else:
-                how = {"gt": pc.greater, "ge": pc.greater_equal, "lt": pc.less, "le": pc.less_equal, "eq": pc.equal, "ne": pc.not_equal}[op]
-                if plain and f["numeric"]:
-                    m = pc.fill_null(how(self.numbers(column, t), pa.scalar(float(f["num"]), pa.float64())), False)
-                else:
-                    m = how(pc.utf8_trim_whitespace(self.texts(column)) if plain else t, pa.scalar(f["value"], pa.large_string()))
-                if f["numeric"] and not plain:
-                    of_number = how(self.numbers(column, t), pa.scalar(float(f["num"]), pa.float64()))
-                    m = pc.coalesce(of_number, m if op in ("eq", "ne") else pa.scalar(False))
-                m = pc.if_else(null, pa.scalar(op == "ne"), m)
+            m = self.passes(f)
             mask = m if mask is None else pc.and_(mask, m)
         pos = None if mask is None else pc.indices_nonzero(mask).cast(pa.int64())
         for col, asc in reversed(sort):  # (each stable: the first one last)

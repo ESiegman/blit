@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "common.hpp"
-#include "regex.hpp"
+#include "fieldfilter.hpp"
 #include "term.hpp"
 
 namespace blit {
@@ -41,19 +41,19 @@ std::string term_command_line(const Term& t, const TermCommand& c);
 // printed nothing, or nothing of it is kept. `cut`: its start has gone.
 bool term_output_rows(const Term& t, size_t command, u64* from, u64* to, bool* cut = nullptr);
 
-// What a filter keeps: text as copy mode's search finds it (either case,
-// unless it has a capital), or, written /.../, a pattern of Vim's.
+// What a filter keeps: the lines it takes, in the language of every filter
+// (fieldfilter.hpp; the fields are "text", the line, and what a line prints
+// as fields itself, "size=3"), or, written /.../, those a pattern matches.
 class TermFilter {
 public:
-    // Null, and why, for a pattern that is not one.
+    // Null, and why, for what is no filter.
     static std::shared_ptr<const TermFilter> make(const std::string& typed, std::string* why);
     const std::string& typed() const { return typed_; }
     bool matches(std::string_view line) const;
 
 private:
-    std::string typed_, text_;
-    bool exact_ = false;
-    std::shared_ptr<const VimRegex> re_;
+    std::string typed_;
+    FieldFilter filter_;
 };
 
 // Which of a terminal's rows its view shows: all but those a folded or

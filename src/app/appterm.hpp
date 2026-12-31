@@ -154,6 +154,7 @@ public:
     bool click_text(const std::string& text);
 
 private:
+    void filter_ask(u64 doc_id, u64 command, const std::string& typed, const std::string& wrong);
     struct Host;
     std::vector<TermView*> on_show();
     // An output pinned: its tab, whose text it is, the command that printed
