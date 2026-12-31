@@ -66,7 +66,7 @@ public:
     // tab; what it returns is done here at its end (nothing, where it was
     // stopped or its why was said).
     using Doing = std::function<void(const std::string&)>;
-    void work(const std::string& started, std::function<std::function<void()>(std::stop_token, const Doing&)> job);
+    void work(const std::string& started, const std::string& host, std::function<std::function<void()>(std::stop_token, const Doing&)> job);
     void take(const Shown& of, SpecReport report, const std::string& why);
 
 private:

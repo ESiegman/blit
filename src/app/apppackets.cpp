@@ -287,6 +287,11 @@ void PacketsFeature::run(PacketSequence s, bool one) {
     if (!panels_.tab_open(u.tab) || !one) panels_.view_open(&u.tab, "Packets");
     u.run = std::make_unique<PacketRun>(u.book, std::move(s));
     if (!one) say('=', u.run->sequence().name);
+    running_jobs().begin({.name = "Packets: " + u.run->sequence().name, .kind = "sequence", .key = "packets", .progress = [this] {
+        const PacketRun* const r = ui_ ? ui_->run.get() : nullptr;
+        if (!r || r->sequence().steps.size() < 2) return std::string();
+        return "step " + std::to_string(std::min(r->step() + 1, r->sequence().steps.size())) + " of " + std::to_string(r->sequence().steps.size()) + (r->sequence().times > 1 ? ", round " + std::to_string(r->round()) : "");
+    }, .live = [this] { return busy(); }, .stop = [this] { stop(); }, .waits = {"packets"}, .quiet = one});
     for (const std::string& l : u.run->links())
         if (!open_link(l)) {
             u.run.reset();

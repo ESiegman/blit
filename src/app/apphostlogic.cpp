@@ -280,6 +280,8 @@ void HostLogicFeature::build() {
         return;
     }
     u.building = true, u.again = false;
+    if (!running_jobs().has("host logic"))  // (one row for as long as it goes on, built again at each save)
+        running_jobs().begin({.name = "Logic run here: " + u.config.name, .kind = "run", .key = "host logic", .live = [this, w = std::weak_ptr<Ui>(ui_)] { return w.lock() == ui_ && running(); }, .stop = [this] { stop(); }});
     u.stop = {};
     fill();
     tasks_.job([this, w = std::weak_ptr<Ui>(ui_), root = u.root, c = u.config, stop = u.stop.get_token()](std::stop_token closing) -> std::function<void()> {

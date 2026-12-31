@@ -28,6 +28,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `paths.cpp, paths.hpp`: Where things are on this machine
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
+- `runningjobs.cpp, runningjobs.hpp`: Everything blit runs in the background, in one list
 - `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `sockets.cpp, sockets.hpp`: Sockets as every one of blit's is made

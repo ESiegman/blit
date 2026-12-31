@@ -120,6 +120,8 @@ private:
     void replacing_over();
     void files_replaced(const std::shared_ptr<Replacing>& w);
     bool replacing_ = false, quit_held_ = false;
+    std::string replacing_at_;  // how far it is
+    void replacing_begun();
 };
 
 }  // namespace blit

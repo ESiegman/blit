@@ -149,7 +149,7 @@ void InstallFeature::planned(const InstallPlan& p, const InstallHost& h) {
         const std::string k = install_key(plan->key, plan->host);
         installing(k, installing_text(plan->title, plan->host));
         ++ui.pending;
-        std::stop_source stopper = tasks_.job([this, plan, host](std::stop_token stop) -> std::function<void()> {
+        std::stop_source stopper = tasks_.job(JobFacts{.name = "Installing " + plan->title, .kind = "install", .machine = plan->host, .note = installing_text(plan->title, plan->host)}, [this, plan, host](std::stop_token stop) -> std::function<void()> {
             std::mutex log_mu;
             std::vector<std::string> lines;
             const std::string asked = "sudo's password on " + machine_name(plan->host) + ", to install " + plan->title;

@@ -52,6 +52,7 @@ private:
     void preset_save(const std::string& host, const std::string& spec);  // a name asked for, and written into overrides.conf
     void ports_fill();
     void ports_unwatch();
+    void listed(const std::string& name, const std::string& host, const void* port);
     void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
     void forward_rows();          // the picker's rows for what is typed
     BufferAccess& docs_;

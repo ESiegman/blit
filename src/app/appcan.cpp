@@ -527,6 +527,10 @@ void CanFeature::start(const std::string& iface, CanNetwork network) {
     u.running = u.starting = true;
     panels_.show_waves(frames->vcd_path, false, false);
     fill(true);  // (in front of the wave)
+    running_jobs().begin({.name = "Watching the CAN bus " + iface, .kind = "recording", .note = "Watching " + iface + (frames->dbc_name.empty() ? std::string() : " through " + frames->dbc_name) + "\xE2\x80\xA6", .key = "can watch", .live = [w] {
+        const std::shared_ptr<CanUi> ui = w.lock();
+        return ui && ui->running;
+    }, .stop = [this] { stop(); }});
     status_.notify("Watching " + iface + (frames->dbc_name.empty() ? std::string() : " through " + frames->dbc_name) + "\xE2\x80\xA6");
 }
 

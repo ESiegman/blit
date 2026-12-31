@@ -153,6 +153,7 @@ public:
     u64 prof_line_gen(const Doc& d);  // (changes with them)
 
 private:
+    void job_listed();
     void prof_python_report(const std::string& said, const std::string& program, const std::string& profile, const std::string& folder);
     struct ProfUi;
     struct ProfNotes;  // (a file's labels and its lines' times)

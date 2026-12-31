@@ -49,6 +49,9 @@ def test_recording(t):
         began = time.time_ns()
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:Return")
         time.sleep(1.5)  # (deliberate: a second and a half of recording, the stand-in's samples made as time goes)
+        bar = r"Recording the PPK2's.*"
+        t.check("in the status bar", re.search(bar, b.last("frame;statusdump")) is not None, True)
+        t.check("and still, whatever else is said meanwhile", re.search(bar, b.last("lua:blit.notify('something else');frame;statusdump")) is not None, True)
         b("frame;wavewait;frame;wavewait")
         bus = b.last("timebusdump")
         origin = re.search(r"ppk2-[^:;]*\.vcd: linked, known, offset ([0-9]+)", bus)
@@ -63,6 +66,7 @@ def test_recording(t):
         )
         t.check("the tab follows it", re.sub(r"[0-9.]+ m?s$", "T", dump[0].split(", view ")[-1] if dump else ""), "0 us to T")
         b("command:Stop recording the PPK2;settle")  # (settle: until the helper has ended)
+        t.check("and gone once it has ended", re.search(bar, b.last("frame;statusdump")), None)
         t.check("the PPK2 asked: an ampere meter at 3.3 V, measured, then stopped", asked(t), ["open /dev/fakeppk2", "modifiers", "ampere meter", "voltage 3300", "start", "stop"])
     finally:
         b.close()

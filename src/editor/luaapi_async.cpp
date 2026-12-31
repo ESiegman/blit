@@ -334,6 +334,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
         const u64 id = programs(L).start(std::move(spec));
         s.job_calls[id] = std::move(calls);
+        a.script_program(id, "curl " + fit_text(http_shown(ask.url), 60), {});
         lua_pushinteger(L, static_cast<lua_Integer>(id));
         return 1;
     }
