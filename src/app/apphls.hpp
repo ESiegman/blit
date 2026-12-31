@@ -26,6 +26,7 @@ private:
     bool begin(std::function<void()> again);
     void over();
     void show_in(const std::string& in, bool find);
+    void go_to_source(const std::string& name, const std::string& in, bool loop);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;

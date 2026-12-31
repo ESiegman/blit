@@ -5,6 +5,7 @@
 // One of the interfaces AppCore is made of (appcore.hpp): a feature that
 // needs no more than these takes them, not the whole of AppCore. App lends
 // it (App::Lent, appcore.cpp); calls are from the main thread.
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,7 +16,12 @@
 namespace blit {
 
 struct Doc;
+struct TableRows;
 struct ThemeColors;
+
+// The rows of each table in a page of the Docs tab, in the page's order:
+// Enter on a table there opens it in the table tab (rowtable.hpp).
+using PageTables = std::shared_ptr<const std::vector<TableRows>>;
 
 // Markdown made easy to read as text (appdocs.cpp).
 std::string docs_markdown(std::string_view md);
@@ -29,7 +35,7 @@ public:
 
     // A page of Markdown open in a tab made again (unfocused; not opened if it
     // is not open).
-    virtual void docs_replace(const std::string& title, std::string markdown) = 0;
+    virtual void docs_replace(const std::string& title, std::string markdown, PageTables tables = {}) = 0;
 
     // The Markdown file in front shown rendered.
     virtual void markdown_view() = 0;

@@ -961,9 +961,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
+- `reportrows.cpp, reportrows.hpp`: A report's table (report.hpp) as rows for the table tab (rowtable.hpp)
 - `reqtrace.cpp, reqtrace.hpp`: Requirements traced: each a block of a note named with capitals and a number ("... ^REQ-7", notemd.hpp), and the comments and strings of the project's code a...
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
 - `rgpfile.cpp, rgpfile.hpp`: AMD's Radeon GPU Profiler files (.rgp, rgpfile.cpp), as its drivers, Mesa's and RenderDoc write them
+- `rowtable.cpp, rowtable.hpp`: Rows a feature hands to the table tab
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtleval.cpp, rtleval.hpp`: A module's logic worked out, bit by bit, from its source as rtlmodel.hpp reads it, whichever language wrote it
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator

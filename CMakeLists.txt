@@ -564,6 +564,10 @@ if(BLIT_DEV)
   add_executable(blit_report_test tests/report_test.cpp src/editor/report.cpp)
   target_link_libraries(blit_report_test PRIVATE blit_core)
   add_test(NAME report COMMAND blit_report_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/reports)
+  # Rows handed to the table tab: a report's typed, sorted, added to (tests/rowtable_test.cpp).
+  add_executable(blit_rowtable_test tests/rowtable_test.cpp src/editor/reportrows.cpp src/editor/rowtable.cpp src/editor/fpgaresults.cpp)
+  target_link_libraries(blit_rowtable_test PRIVATE blit_core)
+  add_test(NAME rowtable COMMAND blit_rowtable_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/reports)
   # A note's code blocks written out to source files, what was edited there brought back, and where in one a line of the other is (tests/literate_test.cpp).
   add_executable(blit_literate_test tests/literate_test.cpp src/editor/literate.cpp src/editor/noteblocks.cpp src/editor/notemd.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)
   target_link_libraries(blit_literate_test PRIVATE blit_core blit_lsp)

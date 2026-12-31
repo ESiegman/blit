@@ -39,9 +39,10 @@ public:
     Doc* tab(bool make);  // the Docs tab (null: none), made to the right of the split in front if `make`
     // A page opened there, after the one shown (the keyboard there); a page
     // open there made again, unfocused.
-    void open(const std::string& title, std::string markdown, const std::string& url = {});
-    void replace(const std::string& title, std::string markdown);
-    bool key(const SDL_KeyboardEvent& k);  // Enter on a link, Ctrl-O and Ctrl-I: its pages back and forth
+    // (`tables`: the rows of each table in it, which Enter on it opens in the table tab.)
+    void open(const std::string& title, std::string markdown, const std::string& url = {}, PageTables tables = {});
+    void replace(const std::string& title, std::string markdown, PageTables tables = {});
+    bool key(const SDL_KeyboardEvent& k);  // Enter on a link or a table, Ctrl-O and Ctrl-I: its pages back and forth
     void from_hover(const std::string& word, const std::string& markdown);  // the hover shown there
     bool k();  // K in the Docs tab: the man page named under the cursor
     void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
@@ -58,6 +59,7 @@ public:
 private:
     struct ManJob;
     void show(Doc& d);
+    bool open_table(const Doc& d, u64 line);  // the page's table on that line in the table tab (false: none)
     void run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a worker)
     void fetch(const std::shared_ptr<ManJob>& job, std::function<void(ManJob& j, const std::stop_token& stop)> get);
     void man_done(ManJob& j);

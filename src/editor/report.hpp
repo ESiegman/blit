@@ -24,6 +24,7 @@ struct ReportTable {
     u32 first = 0, last = 0;                    // its lines in the text (from 0, last included)
     std::vector<std::string> header;
     std::vector<std::vector<std::string>> rows;
+    std::vector<u32> lines;  // each row's, in the text (none, for a table that was not read from one)
 };
 
 struct ReportSection {

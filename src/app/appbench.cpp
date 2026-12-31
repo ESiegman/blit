@@ -238,6 +238,7 @@
 #include "wake.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
+#include "rowtable.hpp"
 
 namespace blit {
 
@@ -2862,6 +2863,17 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             settle_until([&] { return !sql().busy() && !pipe_plotting_; }, 20'000);  // (a query buffer's statement, a selection's numbers first)
             tables().wait();
+        } else if (verb == "tablerows") {  // tablerows:NAME VALUE,NAME VALUE..., rows handed to a table tab as a feature hands them, sorted by value, each its own ID (from 100); with "+" first, added to that tab
+            static u64 tab = 0, next = 0;
+            const bool more = arg.starts_with('+');
+            std::vector<TableRow> rows;
+            if (!more) next = 100;
+            for (const std::string_view one : str_split(std::string_view(arg).substr(more ? 1 : 0), ',')) {
+                const size_t sp = std::min(one.find(' '), one.size());
+                rows.push_back({next++, {std::string(one.substr(0, sp)), std::string(one.substr(std::min(sp + 1, one.size())))}});
+            }
+            if (more) std::fprintf(stderr, "rows added: %s\n", tables().add_rows(tab, std::move(rows)) ? "yes" : "no");
+            else tab = tables().show_rows({"Rows", {{"name", ColType::kText, 0}, {"value", ColType::kInt, 0}}, std::move(rows), {{1, false}}, [](u64 id, u32, const std::vector<std::string>& cells) { std::fprintf(stderr, "entered: %llu %s\n", static_cast<unsigned long long>(id), cells[0].c_str()); }});
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened|:widths], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made

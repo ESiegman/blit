@@ -882,7 +882,24 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
     return out;
 }
 
-std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title) {
+std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title, std::vector<ReportTable>* tables) {
+    // A table of the page, and its rows for the table tab (`as`: those, where they are written otherwise there).
+    const auto put = [&](std::string name, const std::vector<std::vector<std::string>>& rows, std::vector<std::vector<std::string>> as = {}) {
+        if (tables) {
+            if (as.empty()) as = rows;
+            ReportTable t;
+            t.name = std::move(name);
+            t.header = std::move(as.front());
+            if (t.header.front().empty()) t.header.front() = "Of";
+            as.erase(as.begin());
+            for (std::vector<std::string>& row : as)
+                for (std::string& c : row)
+                    if (c.ends_with('%')) c.pop_back();
+            t.rows = std::move(as);
+            tables->push_back(std::move(t));
+        }
+        return table(rows);
+    };
     std::string md = "# " + std::string(title) + "\n\n";
     std::string about = now.tool;
     if (!now.device.empty()) about += (about.empty() ? "" : " \xC2\xB7 ") + now.device;
@@ -898,7 +915,7 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
             if (before && before->timing)
                 rows.push_back({"Change", change(now.wns, before->wns, "%.3f"), change(now.tns, before->tns, "%.3f"), change(now.whs, before->whs, "%.3f"), change(now.ths, before->ths, "%.3f"),
                                 change(now.failing, before->failing, "%.0f")});
-            md += table(rows) + "\n";
+            md += put("Timing", rows) + "\n";
         } else if (now.failing) {
             md += std::to_string(now.failing) + (now.failing == 1 ? " timing error\n\n" : " timing errors\n\n");
         }
@@ -922,7 +939,7 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
                     rows.push_back({c.name, c.mhz > 0 ? fmt("%.2f", c.mhz) : std::string(), asked, c.mhz > 0 && c.wanted > 0 ? fmt("%+.2f", 1000.0 / c.wanted - 1000.0 / c.mhz) : std::string(), d});
                 }
             }
-            md += table(rows) + "\n";
+            md += put("Clocks", rows) + "\n";
         }
     }
     // What it used: every resource with any used, or one the run before used, or a main kind.
@@ -946,7 +963,7 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
                     if (avail) rows.push_back({w.name, "0", w.available > 0 ? count(w.available) : std::string(), "0%", count(w.used), change(0, w.used, "%.0f")});
                     else rows.push_back({w.name, "0", count(w.used), change(0, w.used, "%.0f")});
                 }
-        md += table(rows) + "\n";
+        md += put("Resources", rows) + "\n";
     }
     if (now.power) {
         md += "## Power\n\n";
@@ -977,17 +994,18 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
                 const std::string d = change(now.*v * times, before->*v * times, "%.3f");
                 return own && !d.empty() ? d + " " + unit : d;
             }));
-        md += table(rows) + "\n";
+        md += put("Power", rows) + "\n";
         auto parts = [&](const char* what, const std::vector<FpgaPower>& of, const std::vector<FpgaPower>* was) {
-            std::vector<std::vector<std::string>> t{{what, "Power", "%", "Change"}};
+            std::vector<std::vector<std::string>> t{{what, "Power", "%", "Change"}}, as{{what, "Power (W)", "%", std::string("Change (") + unit + ")"}};
             for (const FpgaPower& p : of) {
                 if (p.watts == 0) continue;
                 std::string d;
                 if (was)
                     if (const auto it = std::ranges::find(*was, p.name, &FpgaPower::name); it != was->end() && !p.less && !it->less) d = change(p.watts * times, it->watts * times, "%.3f");
                 t.push_back({std::string_view(what) == "Instance" ? "`" + p.name + "`" : p.name, (p.less ? "<" : "") + power_text(p.watts), p.less || now.watts <= 0 ? std::string() : pct(100 * p.watts / now.watts), d});
+                as.push_back({p.name, (p.less ? "<" : "") + fmt("%.6g", p.watts), t.back()[2], d});
             }
-            if (t.size() > 1) md += table(t) + "\n";
+            if (t.size() > 1) md += put(std::string("Power by ") + (std::string_view(what) == "Instance" ? "instance" : "part"), t, std::move(as)) + "\n";
         };
         parts("Part", now.power_kinds, before && before->power ? &before->power_kinds : nullptr);
         parts("Instance", now.power_instances, before && before->power ? &before->power_instances : nullptr);
@@ -1010,7 +1028,7 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
             }
             rows.push_back({c.id, c.severity, c.what, std::to_string(c.count), d});
         }
-        md += table(rows) + "\n";
+        md += put(heading, rows) + "\n";
     };
     checks("Clock domain crossings", now.cdc, now.has_cdc, before && before->has_cdc ? &before->cdc : nullptr, "No crossings that need looking at.");
     checks("Methodology", now.methodology, now.has_methodology, before && before->has_methodology ? &before->methodology : nullptr, "No methodology rules broken.");
@@ -1027,6 +1045,48 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
         for (const std::string& f : now.from) md += "- " + f + "\n";
     }
     return md;
+}
+
+namespace {
+
+// Whether what is at [at, at + n) of the text is a cell or a word of its own there, not a part of another's.
+bool said_there(std::string_view text, size_t at, size_t n) {
+    size_t a = at, b = at + n;
+    while (a > 0 && (text[a - 1] == ' ' || text[a - 1] == '\t')) --a;
+    const bool first = a == 0 || std::string_view("\n|\"':;").find(text[a - 1]) != std::string_view::npos;
+    if (b < text.size() && text[b] == '*') ++b;  // (Vivado's "Slice LUTs*": a footnote's)
+    const bool apart = b >= text.size() || std::string_view(" \t|\"':;$\r\n").find(text[b]) != std::string_view::npos;
+    while (b < text.size() && (text[b] == ' ' || text[b] == '\t')) ++b;
+    // (a word that more words follow is the start of another name: "Clocks" of "Clocks used")
+    const bool last = b >= text.size() || b > at + n + 1 || !std::isalpha(static_cast<unsigned char>(text[b]));
+    return first && apart && last;
+}
+
+}  // namespace
+
+void fpga_results_places(std::string_view name, std::string_view text, const FpgaResults& r, std::map<std::string, FpgaPlace>* places) {
+    FpgaResults own;
+    if (!fpga_results_take(name, text, &own)) return;
+    const auto place = [&](const std::string& key, std::string_view word) {
+        if (word.empty()) return;
+        for (size_t at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1))
+            if (said_there(text, at, word.size())) {
+                (*places)[key] = {std::string(name), static_cast<u32>(std::ranges::count(text.substr(0, at), '\n')) + 1};
+                return;
+            }
+    };
+    // (An earlier stage's figures, which a later one's stand in place of, are not those on the page.)
+    if (own.timing_rank >= r.timing_rank) {
+        if (own.timing) place("Design", "Design Timing Summary");
+        for (const FpgaClock& c : own.clocks) place(c.name, c.name);  // (nextpnr's name of it goes on: "clk$SB_IO_IN_$glb_clk")
+    }
+    if (own.use_rank >= r.use_rank)
+        for (const FpgaUse& u : own.use) place(u.name, u.name);
+    if (own.power) place("Now", "Total On-Chip Power (W)");
+    for (const std::vector<FpgaPower>* v : {&own.power_kinds, &own.power_instances})
+        for (const FpgaPower& p : *v) place(p.name, p.name);
+    for (const std::vector<FpgaCheck>* v : {&own.cdc, &own.methodology, &own.drc})
+        for (const FpgaCheck& c : *v) place(c.id, c.id);
 }
 
 std::string fpga_results_json(const FpgaResults& r) {

@@ -218,6 +218,26 @@ std::string hls_markdown(const HlsReport& r) {
     return md;
 }
 
+std::vector<ReportTable> hls_tables(const HlsReport& r) {
+    const auto used = [](const std::string& s) { return s.substr(0, s.find(" (")); };  // ("1021 (~0%)")
+    std::vector<ReportTable> out(1);
+    out[0].name = "Modules and loops";
+    out[0].header = {"Module or loop", "Kind", "In", "Latency (cycles)", "Latency (ns)", "Iteration latency", "II", "Trip count", "Pipelined", "Issue", "Slack", "BRAM", "DSP", "FF", "LUT", "URAM"};
+    std::vector<const HlsRow*> in;  // (those a row is in, from the top)
+    for (const HlsRow& row : r.rows) {
+        while (!in.empty() && in.back()->depth >= row.depth) in.pop_back();
+        out[0].rows.push_back({row.name, row.loop ? "loop" : "module", in.empty() ? std::string() : in.back()->name, row.latency, row.latency_ns, row.iteration, row.interval, row.trip, row.pipelined, row.issue, row.slack,
+                               used(row.bram), used(row.dsp), used(row.ff), used(row.lut), used(row.uram)});
+        in.push_back(&row);
+    }
+    if (r.cosim.empty()) return out;
+    ReportTable& c = out.emplace_back();
+    c.name = "C/RTL co-simulation";
+    c.header = {"RTL", "Status", "Latency min", "Latency avg", "Latency max", "Interval min", "Interval avg", "Interval max", "Total cycles"};
+    for (const HlsCosim& k : r.cosim) c.rows.push_back({k.rtl, k.status, k.latency_min, k.latency_avg, k.latency_max, k.interval_min, k.interval_avg, k.interval_max, k.total});
+    return out;
+}
+
 namespace {
 
 std::string parent(const std::string& p) { return std::string(path_dir(p)); }
