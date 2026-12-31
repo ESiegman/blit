@@ -185,7 +185,7 @@ std::string note_view_where_drop(std::string_view block, size_t which) {
 std::string note_view_name(std::string_view name) { return odd(name, {"and", "or", "is", "in", "contains", "has", "down", "up", "not"}) ? in_quotes(std::string(name)) : std::string(name); }
 
 std::string note_view_value(std::string_view value) {
-    if (value.starts_with("[[") && value.ends_with("]]")) return std::string(value);
+    if (value.starts_with("[[") && value.find("]]") == value.size() - 2) return std::string(value);  // (one link, and nothing after it)
     return odd(value, {"and", "or"}) ? in_quotes(std::string(value)) : std::string(value);
 }
 
