@@ -199,8 +199,8 @@ std::string running_time(u64 ns) {
 std::string running_line(const RunningJob& job, u64 now) {
     std::string out = job.name;
     if (!job.machine.empty()) out += " on " + job.machine;
-    if (!job.progress.empty()) out += ": " + job.progress;
-    return out + " (" + running_time(now > job.since_ns ? now - job.since_ns : 0) + ")";
+    out += " (" + running_time(now > job.since_ns ? now - job.since_ns : 0) + ")";  // (before how far it is, which may be long, and cut)
+    return job.progress.empty() ? out : out + ": " + job.progress;
 }
 
 }  // namespace blit

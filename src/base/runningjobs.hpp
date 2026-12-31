@@ -119,7 +119,7 @@ RunningJobs& running_jobs();
 
 // How long, as a clock says it: "0:07", "12:03", "1:02:03".
 std::string running_time(u64 ns);
-// A row in words: "Precision check of app on box: run 3 (0:12)".
+// A row in words: "Precision check of app on box (0:12): run 3".
 std::string running_line(const RunningJob& job, u64 now);
 
 }  // namespace blit

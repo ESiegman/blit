@@ -234,7 +234,7 @@ def test_everything_running(t):
         """The jobs among those on the list: each one's time in seconds, and whether it can be stopped."""
         out = {}
         for l in b("command:Show blit's own state;frame;docdump:400"):
-            m = re.match(r">? *(.*?)(?:: .*)? \((\d+):(\d\d)\)(  \(can be stopped\))?$", l.replace("\u2026", ""))
+            m = re.match(r">? *(.*?) \((\d+):(\d\d)\)(?:: .*?)?(  \(can be stopped\))?$", l)
             for k, name in names.items():
                 if m and l.lstrip("> ").startswith(name):
                     out[k] = (int(m.group(2)) * 60 + int(m.group(3)), bool(m.group(4)))

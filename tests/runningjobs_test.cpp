@@ -45,10 +45,10 @@ static void named() {
     f.stop = [&] { stopped += "b"; };
     const u64 b = jobs.begin(f);
     pass(60);
-    check("each with its time, its machine and how far it is", rows(jobs), "Check of app on box: run 3 (1:00)* | Check of app (1:05)*");
+    check("each with its time, its machine and how far it is", rows(jobs), "Check of app on box (1:00): run 3* | Check of app (1:05)*");
     check("the second stopped", jobs.stop(b));
     check("alone", stopped, "b");
-    check("on the list until it has ended", rows(jobs), "Check of app on box: run 3 (1:00)* | Check of app (1:05)*");
+    check("on the list until it has ended", rows(jobs), "Check of app on box (1:00): run 3* | Check of app (1:05)*");
     jobs.end(b);
     check("the other goes on", rows(jobs), "Check of app (1:05)*");
     check("the number of one that has ended stops nothing", !jobs.stop(b) && stopped == "b");
