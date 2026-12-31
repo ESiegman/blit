@@ -4,8 +4,9 @@
 Each rule names a pattern that may appear only in the files that are the
 one place for it (so that a fix there reaches every use), and fails for
 any other file of src/ that has it, with the place to use instead. Also: no
-two flags of one enum with the same bit, and no test that makes its folder in
-/tmp itself.
+two flags of one enum with the same bit, no test that makes its folder in
+/tmp itself, and nothing left unfinished in src/ (a comment that begins
+"TODO:", FIXME, XXX or HACK, code behind #if 0).
 """
 
 import os
@@ -136,6 +137,22 @@ def scratch_in_tmp(top):
                 yield f"tests/{f}:{text.count(chr(10), 0, m.start()) + 1}: a test's folder in /tmp itself: use scratch_name (tests/scratch.hpp)"
 
 
+# What a change leaves for later, or turned off. (blit's own words about TODO
+# comments, which it finds in projects, do not begin with one and a colon.)
+LATER = re.compile(r"(?:^|\n)[/*\s]*((?:TODO|FIXME|XXX|HACK)\b\s*[:(][^\n]*)")
+OFF = re.compile(r"^[ \t]*#[ \t]*if[ \t]+0\b", re.M)
+
+
+def unfinished(text, code):
+    """The places a source file says that it is not done, or has code turned off."""
+    for c in STRIP.finditer(text):
+        if c.group(0).startswith(("//", "/*")):
+            for m in LATER.finditer(c.group(0)):
+                yield c.start() + m.start(1), "left unfinished (%s): do it, or say it in an issue" % m.group(1)[:60].strip()
+    for m in OFF.finditer(code):
+        yield m.start(), "code turned off with #if 0: take it out"
+
+
 def main():
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     bad = 0
@@ -154,7 +171,7 @@ def main():
                     line = text.count("\n", 0, m.start()) + 1
                     print(f"{rel}:{line}: {why}")
                     bad += 1
-            for at, why in same_bits(code):
+            for at, why in list(same_bits(code)) + list(unfinished(text, code)):
                 print(f"{rel}:{code.count(chr(10), 0, at) + 1}: {why}")
                 bad += 1
     for said in scratch_in_tmp(top):

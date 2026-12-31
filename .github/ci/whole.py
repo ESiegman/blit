@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Every test of one system run exactly once: .github/ci/whole.py FOLDER LABEL (or --test: itself)
+
+FOLDER has a folder for each machine that ran a part of the tests, with its
+ci-results.json (.github/ci/ctest.py): every test its build has, the ones
+it was asked to run, and what came of each. Red when a test was asked of no
+machine or of two (parts split by different times), when one that was asked
+for has no result, when one failed, and when there are no results to look at.
+A skip is not a pass: the tests that ran nowhere here are named in the
+summary, with how many cases inside suites skipped themselves.
+"""
+
+import collections
+import glob
+import json
+import os
+import sys
+
+
+def judge(docs):
+    """(what is wrong, the summary's lines) of the machines' results."""
+    if not docs:
+        return ["no results of any machine: nothing shows that a test ran"], []
+    bad = []
+    asked, known, came = collections.defaultdict(list), set(), {}
+    for d in docs:
+        label = d.get("label", "?")
+        if not d.get("known") or "asked" not in d:
+            bad.append("%s: its results do not say which tests there are" % label)
+            continue
+        known |= set(d["known"])
+        for n in d["asked"]:
+            asked[n].append(label)
+            r = d["tests"].get(n, {}).get("result")
+            if r is None:
+                bad.append("%s: %s was to run, and has no result" % (label, n))
+            else:
+                came[n] = r
+                if r not in ("pass", "flaky", "skip"):
+                    bad.append("%s: %s: %s" % (label, n, r))
+    bad += ["%s: run by no machine" % n for n in sorted(known - set(asked))]
+    bad += ["%s: run %d times (%s)" % (n, len(at), ", ".join(at)) for n, at in sorted(asked.items()) if len(at) > 1]
+    n = collections.Counter(came.values())
+    skipped = sorted(t for t, r in came.items() if r == "skip")
+    cases = sum(len(r.get("skipped", [])) for d in docs for r in d.get("tests", {}).values())
+    said = ["%d tests on %d machines: %d passed, %d only when run again, %d failed, %d skipped whole, and %d cases skipped inside suites." % (
+        len(known), len(docs), n["pass"], n["flaky"], n["fail"], n["skip"], cases)]
+    if skipped:
+        said.append("Not tested here (skipped whole): " + ", ".join("`%s`" % t for t in skipped))
+    return bad, said
+
+
+def main(argv):
+    if argv[1:] == ["--test"]:
+        return test()
+    if len(argv) != 3:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    docs = []
+    for f in sorted(glob.glob(os.path.join(argv[1], "*", "ci-results.json"))):
+        with open(f) as o:
+            docs.append(json.load(o))
+    bad, said = judge(docs)
+    lines = ["### Every test once: %s" % argv[2], ""] + said + ([""] + ["- " + b for b in bad] if bad else [])
+    print("\n".join(lines))
+    for b in bad[:20]:
+        print("::error title=Tests (%s)::%s" % (argv[2], b))
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write("\n".join(lines) + "\n")
+    return 1 if bad else 0
+
+
+def test():
+    def d(label, asked, known="abcd", **results):
+        return {"label": label, "known": list(known), "asked": list(asked), "tests": {n: {"result": results.get(n, "pass"), "skipped": []} for n in asked if results.get(n) != "none"}}
+
+    old = {"label": "1", "tests": {"a": {"result": "pass"}}}
+    failed = 0
+    for what, docs, want in (
+        ("all, once", [d("1", "ab"), d("2", "cd", c="flaky", d="skip")], []),
+        ("one nowhere", [d("1", "ab"), d("2", "c")], ["d: run by no machine"]),
+        ("one twice", [d("1", "abc"), d("2", "cd")], ["c: run 2 times (1, 2)"]),
+        ("a machine's results lost", [d("1", "ab")], ["c: run by no machine", "d: run by no machine"]),
+        ("no results", [], ["no results"]),
+        ("one without a result", [d("1", "ab", b="none"), d("2", "cd")], ["1: b was to run, and has no result"]),
+        ("one that failed", [d("1", "ab", b="fail"), d("2", "cd")], ["1: b: fail"]),
+        ("only the second build has it", [d("1", "ab", "ab"), d("2", "cd", "abcde")], ["e: run by no machine"]),
+        ("results that say too little", [old], ["1: its results do not say"]),
+    ):
+        got = judge(docs)[0]
+        if len(got) != len(want) or any(not g.startswith(w) for g, w in zip(got, want)):
+            print("whole.py: %s: expected %r, got %r" % (what, want, got), file=sys.stderr)
+            failed = 1
+    said = " ".join(judge([d("1", "abcd", d="skip")])[1])
+    if "3 passed" not in said or "`d`" not in said:
+        print("whole.py: a skip is not said: " + said, file=sys.stderr)
+        failed = 1
+    if not failed:
+        print("whole.py: as it should")
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -18,7 +18,8 @@ In a scenario's arguments, {data} is the folder of test files, {build} the
 build folder, {tmp} a scratch folder for the run, {root} the folder it is
 run in (the source tree) and {size} the offscreen size. Its program is "blit", "launch" (blit_bench launch blit: a timed
 process start), "null" (the same for blit_null, an SDL program that draws
-nothing) or "core" (blit_bench run, the text core with no window).
+nothing), "core" (blit_bench run, the text core with no window) or "size"
+(nothing is run: the program itself is measured).
 
 A measure is a dotted path into the program's JSON line ("frame_cpu_us.p50"),
 "value:NAME" for the value of a core line named NAME, or "stderr:REGEX" for
@@ -255,6 +256,10 @@ add("session_memory", 1, "A working session's memory: 30 tabs, a language server
      Measure(r"stderr:memory: own [\d.]+ MB, resident [\d.]+ MB, peak ([\d.]+) MB", "resident at most", "MB")],
     init="everything", suite=False, needs=("real", "wave"))
 
+# The program as it would be installed, its symbols stripped: the same number
+# each time, so any change is one past the noise, and only its size counts.
+add("size", 1, "blit's own size, stripped", [], [Measure("bytes", "the program", "bytes")], program="size", init=None, suite=False)
+
 # A real window, for a few seconds each (bench/run.sh's --no-window leaves
 # them out; bench/compare runs them only when named; never over ssh).
 add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],
@@ -306,8 +311,9 @@ GROUPS = {
     "nightly": [s.name for s in SCENARIOS.values() if s.nightly],
     "window": [s.name for s in SCENARIOS.values() if s.window],
     # CI's gate (.github/workflows/nightly.yml): a key, a frame of scrolling,
-    # a jump and a selection, offscreen, short enough for a few rounds there.
-    "ci": ["type", "keys", "scroll", "jump", "select"],
+    # a jump and a selection, offscreen, short enough for a few rounds there,
+    # a working session's memory and the program's size.
+    "ci": ["type", "keys", "scroll", "jump", "select", "session_memory", "size"],
 }
 
 
@@ -429,6 +435,13 @@ def command(s, build, data, tmp):
 
 def run_once(s, build, data, tmp, cwd, timeout=900):
     """Runs a scenario once: (its JSON lines, as text, relabelled; its stderr)."""
+    if s.program == "size":
+        os.makedirs(tmp, exist_ok=True)
+        bare = os.path.join(tmp, "blit-stripped")
+        p = subprocess.run(["strip", "-o", bare, os.path.join(build, "blit")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if p.returncode != 0:
+            raise RuntimeError("strip exited with %d: %s" % (p.returncode, p.stderr.decode("utf-8", "replace").strip()[-600:]))
+        return ['{"bench":"size","bytes":%d}' % os.path.getsize(bare)], ""
     argv, env = command(s, build, data, tmp)
     os.makedirs(tmp, exist_ok=True)
     if s.prepare:

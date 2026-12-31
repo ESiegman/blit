@@ -21,8 +21,10 @@ name: nightly
 #   build with the same optimization and the tests' hooks (BLIT_LTO with
 #   BLIT_OPTIMIZE_DEBUG), the pixel suites run against it, where GCC's LTO
 #   miscompiles have shown before.
-# - speed: bench/compare's "ci" scenarios, tonight's main against the last
-#   night's, turn about; red past the noise and 5% (--fail-worse).
+# - speed: bench/compare's "ci" scenarios (typing, scrolling, a session's
+#   memory, the program's size), tonight's main against the last green
+#   night's, turn about; red past the noise and 5% (--fail-worse), and when
+#   one could not be measured.
 # - soak: one blit at work for four and a half hours (tests/drive/soaking.py),
 #   red if its memory, open files, threads or a frame's time grew steadily;
 #   every round's figures are kept with the run. On one of GitHub's

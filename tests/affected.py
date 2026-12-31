@@ -17,7 +17,7 @@ track yet. A test is touched when:
 A driven suite runs blit, and nearly every change to the editor changes
 blit, so for those the touched suites are the ones named after a changed
 file: src/app/appfind.cpp and appfindfile.cpp touch find, applsp.cpp the
-lsp suite, appterms.cpp term (the "app" before the name and a "feature" or
+lsp suite, appterms.cpp term, appleader.cpp and appcommands_*.cpp keys (the "app" before the name and a "feature" or
 "view" after it left off). --all-drive runs every suite blit runs in instead.
 
 Then it builds only the programs those tests need (cmake --build BUILD
@@ -126,6 +126,8 @@ def named_after(suite, changed):
         if stem.startswith("app") and len(stem) > 3:
             stem = stem[3:]
         stem = re.sub(r"(feature|view|box)$", "", stem) or stem
+        if stem == "leader" or stem.startswith("commands"):  # (where commands are made: two with one key)
+            stem = "keys"
         if ALIASES.get(stem) == suite:
             return True
         if len(stem) >= 3 and len(suite) >= 3 and (stem.startswith(suite) or suite.startswith(stem)):

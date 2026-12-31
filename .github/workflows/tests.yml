@@ -192,6 +192,21 @@ jobs:
           build-debug/blit --install-grammar all || { sleep 60; build-debug/blit --install-grammar all; }
           build-debug/blit --grammars
 
+      # (The tests' seconds on this kind of machine from the pass rates
+      # workflow's latest run, which part.py splits the parts by; the ones
+      # kept in the sources when there are none. Taken once, here, and sent
+      # with the build: parts that each took their own could split by
+      # different ones, and leave a test out.)
+      - name: The latest test times
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          # (Not straight into the build: a newer gh replaces no file that is there.)
+          into=$(mktemp -d)
+          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt build-debug/ && echo "the times of run $id"
+
       # (A tar keeps what the artifact would lose: programs' execute bits,
       # the app's links. Not the object files: nothing runs them.)
       # (On the Mac's own runner the jobs after run on the same machine: the
@@ -271,19 +286,6 @@ jobs:
             printf '%-20s %s\n' "$t" "$(command -v "$t" || echo missing)"
           done
 
-      # (The tests' seconds on this kind of machine from the pass rates
-      # workflow's latest run, which part.py splits the parts by; the ones
-      # kept in the sources when there are none.)
-      - name: The latest test times
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
-          # (Not straight into .github/ci: a newer gh replaces no file that is there.)
-          into=$(mktemp -d)
-          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt .github/ci/ && echo "the times of run $id"
-
       - if: runner.environment == 'github-hosted'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -348,9 +350,11 @@ jobs:
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' "$RUNNER_TEMP/cpu.log"
           exit $rc
 
-      # (Each test's result, for .github/ci/passrate.py's pass rates: a run
-      # whose tests passed does not fail for GitHub not taking them.)
+      # (Each test's result: for .github/ci/whole.py, which wants every part's
+      # and is red without them, and for the pass rates. Sent once more where
+      # GitHub does not take them.)
       - name: Keep the results
+        id: keep
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -358,6 +362,15 @@ jobs:
           name: results-macos-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
           path: build-debug/ci-results.json
           if-no-files-found: ignore
+          overwrite: true
+          retention-days: 90
+      - name: Keep the results, once more
+        if: ${{ !cancelled() && steps.keep.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-macos-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
+          path: build-debug/ci-results.json
+          overwrite: true
           retention-days: 90
 
       - name: Keep what the tests left
@@ -392,18 +405,28 @@ jobs:
     timeout-minutes: 45
     steps: *mac-test-steps
 
-  # Every suite in tests/drive/ is one ctest runs (.github/ci/suites.py).
+  # Every test there is is one ctest runs, and none is turned off (.github/ci/suites.py).
   suites:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Each suite registered
         run: python3 .github/ci/suites.py
       # What blit does in one place only (shell quoting, starting programs)
       # is not done again by hand elsewhere (.github/ci/greps.py).
       - name: One place for each
         run: python3 .github/ci/greps.py
+      # A test, command, key, setting or function gone that no commit says is
+      # meant, and what must not be public (.github/ci/change.py). (HEAD is the
+      # merge GitHub made: its first parent is main.)
+      - name: What the change does unsaid
+        if: ${{ github.event_name == 'pull_request' }}
+        run: python3 .github/ci/change.py HEAD^1 --event "$GITHUB_EVENT_PATH"
+      - name: The checks themselves
+        run: for s in change ctest whole; do python3 .github/ci/$s.py --test || exit 1; done
       - name: Which machine a run goes to
         run: python3 .github/ci/pick.py --test
       - name: What a job leaves running
@@ -481,6 +504,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/ci/ccache-prune.sh "ccache-linux-debugopt-$CCACHE_SCOPE" "${{ github.sha }}"
 
+      # (As on the Mac: taken once, for every part.)
+      - name: The latest test times
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          into=$(mktemp -d)
+          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt build-debug/ && echo "the times of run $id"
+
       # (As on the Mac: on the Arch box's own runner, handed over on its disk.)
       - name: Pack
         run: |
@@ -516,19 +549,6 @@ jobs:
 
       - name: The image
         uses: ./.github/actions/linux-image
-
-      # (The tests' seconds on this kind of machine from the pass rates
-      # workflow's latest run, which part.py splits the parts by; the ones
-      # kept in the sources when there are none.)
-      - name: The latest test times
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
-          # (Not straight into .github/ci: a newer gh replaces no file that is there.)
-          into=$(mktemp -d)
-          [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt .github/ci/ && echo "the times of run $id"
 
       - if: runner.environment == 'github-hosted'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -574,6 +594,7 @@ jobs:
         run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
       - name: Keep the results
+        id: keep
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -581,6 +602,15 @@ jobs:
           name: results-linux-${{ matrix.part }}
           path: build-debug/ci-results.json
           if-no-files-found: ignore
+          overwrite: true
+          retention-days: 90
+      - name: Keep the results, once more
+        if: ${{ !cancelled() && steps.keep.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-linux-${{ matrix.part }}
+          path: build-debug/ci-results.json
+          overwrite: true
           retention-days: 90
 
       - name: Keep what the tests left
@@ -598,7 +628,16 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-linux-*
+          path: results
+      # (No test left out by the parts, or run by two: .github/ci/whole.py.)
+      - name: Every test once
+        run: python3 .github/ci/whole.py results Linux
       - name: Every part passed
+        if: ${{ !cancelled() }}
         run: |
           echo "build: ${{ needs.linux-build.result }}, tests: ${{ needs.linux-test.result }}, clang: ${{ needs.clang.result }}"
           [ "${{ needs.linux-build.result }}" = success ] && [ "${{ needs.linux-test.result }}" = success ] && [ "${{ needs.clang.result }}" = success ]
@@ -668,7 +707,16 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-macos-*
+          path: results
+      # (No test left out by the parts, or run by two: .github/ci/whole.py.)
+      - name: Every test once
+        run: python3 .github/ci/whole.py results macOS
       - name: Every part passed
+        if: ${{ !cancelled() }}
         run: |
           echo "build: ${{ needs.build.result }}, tests: ${{ needs.test.result }}; the debugger's apart: ${{ needs.build-debugger.result }}, ${{ needs.test-debugger.result }}"
           [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test.result }}" = success ] || exit 1
