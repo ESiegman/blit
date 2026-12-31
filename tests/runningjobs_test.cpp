@@ -158,8 +158,10 @@ static void on_show() {
     (void)jobs.changed();
     jobs.begin({.name = "quiet", .quiet = true});
     check("a quiet one: neither", jobs.tick_ms() == -1);
-    check("but the list changed, said once", jobs.changed() && !jobs.changed());
+    jobs.end(jobs.work("a file read", {}));
+    check("nor is anything to be drawn for one", !jobs.changed());
     jobs.begin({.name = "loud"});
+    check("for this there is, once", jobs.changed() && !jobs.changed());
     pass(0.4);
     const int ms = jobs.tick_ms();
     check("until its next second", ms > 590 && ms <= 601);

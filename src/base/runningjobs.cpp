@@ -21,24 +21,32 @@ RunningJobs::Row* RunningJobs::find(u64 id) {
 
 u64 RunningJobs::add(Row row) {
     row.id = ++last_, row.since = clock_();
-    changed_ = true;
+    changed_ = changed_ || !row.facts.quiet;
     rows_.push_back(std::move(row));
     return last_;
 }
 
-u64 RunningJobs::begin(JobFacts facts) {
+void RunningJobs::drop(const std::function<bool(const Row&)>& which) {
     std::erase_if(rows_, [&](const Row& r) {
+        if (!which(r)) return false;
+        changed_ = changed_ || !r.facts.quiet;
+        return true;
+    });
+}
+
+u64 RunningJobs::begin(JobFacts facts) {
+    drop([&](const Row& r) {
         return (!facts.key.empty() && r.facts.key == facts.key) || (r.sort == Row::kNote && !facts.note.empty() && r.facts.note == facts.note);
     });
     return add({.facts = std::move(facts)});
 }
 
 void RunningJobs::end(u64 id) {
-    if (std::erase_if(rows_, [&](const Row& r) { return r.id == id; })) changed_ = true;
+    drop([&](const Row& r) { return r.id == id; });
 }
 
 void RunningJobs::set_stop(u64 id, std::function<void()> stop) {
-    if (Row* const r = find(id)) r->facts.stop = std::move(stop), changed_ = true;
+    if (Row* const r = find(id)) r->facts.stop = std::move(stop);
 }
 
 bool RunningJobs::stop(u64 id) {
@@ -106,17 +114,17 @@ void RunningJobs::note(const std::string& text) {
 }
 
 void RunningJobs::note_off(const std::function<bool(const std::string&)>& which) {
-    if (std::erase_if(rows_, [&](const Row& r) { return r.sort == Row::kNote && which(r.facts.note); })) changed_ = true;
+    drop([&](const Row& r) { return r.sort == Row::kNote && which(r.facts.note); });
 }
 
 void RunningJobs::said_other() {
-    if (std::erase_if(rows_, [&](const Row& r) { return r.sort == Row::kNote && !held(r); })) changed_ = true;
+    drop([&](const Row& r) { return r.sort == Row::kNote && !held(r); });
 }
 
 // ---------------------------------------------------------------- work that is asked after
 
 void RunningJobs::follow(const std::vector<std::string>& words) {
-    if (std::erase_if(rows_, [&](const Row& r) { return r.sort == Row::kWord && std::ranges::find(words, r.facts.name) == words.end(); })) changed_ = true;
+    drop([&](const Row& r) { return r.sort == Row::kWord && std::ranges::find(words, r.facts.name) == words.end(); });
     for (const std::string& w : words) {
         if (std::ranges::any_of(rows_, [&](const Row& r) { return r.sort == Row::kWord && r.facts.name == w; })) continue;
         Row r;
@@ -135,11 +143,10 @@ bool RunningJobs::has(const std::string& key) {
 
 void RunningJobs::sweep() {
     const u64 now = clock_();
-    const size_t gone = std::erase_if(rows_, [&](const Row& r) {
+    drop([&](const Row& r) {
         if (r.sort == Row::kNote) return now - r.since >= kNoteNs && !held(r);
         return r.facts.live && !r.facts.live();
     });
-    if (gone) changed_ = true;
 }
 
 std::vector<RunningJob> RunningJobs::list() {

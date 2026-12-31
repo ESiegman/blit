@@ -89,8 +89,9 @@ public:
     // What runs now: the newest first. (Not const: what has ended leaves it.)
     std::vector<RunningJob> list();
     std::vector<std::string> waits();  // the words of what the tests' waits wait for, each once
-    // Whether it changed since this was last asked, and how long until a
-    // time on show does (-1: none is).
+    // Whether what is on show of it changed since this was last asked (not
+    // the quiet ones: they come and go with each file read), and how long
+    // until a time on show does (-1: none is).
     bool changed();
     int tick_ms();
 
@@ -106,6 +107,7 @@ private:
     bool held(const Row& note) const;  // (work goes on under it)
     void sweep();
     u64 add(Row row);
+    void drop(const std::function<bool(const Row&)>& which);
 
     std::function<u64()> clock_;
     std::vector<Row> rows_;  // the oldest first
