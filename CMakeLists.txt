@@ -1770,6 +1770,10 @@ if(BLIT_DEV)
   add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
   target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
   add_test(NAME giteaapi COMMAND blit_giteaapi_test)
+  # The list of what blit runs in the background: its rows, their stops, the notes said of them (tests/runningjobs_test.cpp).
+  add_executable(blit_runningjobs_test tests/runningjobs_test.cpp)
+  target_link_libraries(blit_runningjobs_test PRIVATE blit_base)
+  add_test(NAME runningjobs COMMAND blit_runningjobs_test)
   # A forward's ports read: ss's and lsof's, a terminal's, -L and -R as typed (tests/forwardspec_test.cpp).
   add_executable(blit_forwardspec_test tests/forwardspec_test.cpp src/editor/forwardspec.cpp)
   target_link_libraries(blit_forwardspec_test PRIVATE blit_core)
