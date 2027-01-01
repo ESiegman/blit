@@ -115,14 +115,14 @@ def test_nothing_runs_twice(t):
 def test_what_a_had_under_way_stops(t):
     dirs(t)
     t.write("A/.blit/init.lua", """
-blit.system({ "sh", "-c", "sleep 0.4; echo late" }, { text = true }, function(r) print("A heard " .. r.stdout) end)
-blit.async(function() blit.async.sleep(200) print("A's task went on") end)
-blit.defer(200, function() print("A's timer went on") end)
+blit.system({ "sh", "-c", "sleep 1.5; echo late" }, { text = true }, function(r) print("A heard " .. r.stdout) end)
+blit.async(function() blit.async.sleep(1500) print("A's task went on") end)
+blit.defer(1500, function() print("A's timer went on") end)
 blit.defer(1, function() blit.map("n", "gl", function() end, { desc = "made later" }) end)
 """)
-    got = lua.run(t, to(t, "A") + "wait:60;" + DUMP + ";" + to(t, "B") + DUMP + ";wait:900;lua:print('end')")
+    got = lua.run(t, to(t, "A") + "wait:60;" + DUMP + ";" + to(t, "B") + "lua:print('in B');" + DUMP + ";wait:1900;lua:print('end')")
     t.check("a mapping a timer of A's made is A's too", [("made later" in l) for l in cut(got, 0) if l.startswith("maps")], [True, False])
-    t.check("programs, tasks and timers stop with it", [w for w in ("heard", "went on") if w in got], [])
+    t.check("programs, tasks and timers stop with it", [w for w in ("heard", "went on") if w in got.partition("in B")[2]], [])  # (a slow machine may end one before it is in B)
     t.check("and blit goes on", got.endswith("end"), True)
 
 
