@@ -1235,6 +1235,10 @@ if(BLIT_DEV)
   add_executable(blit_custominsn_test tests/custominsn_test.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnheader.cpp src/editor/insnuse.cpp)
   target_link_libraries(blit_custominsn_test PRIVATE blit_core)
   add_test(NAME custominsn COMMAND blit_custominsn_test ${CMAKE_SOURCE_DIR}/tests/custominsn)
+  # The teaching core: its assembler, its steps, its pipeline, its page (tests/rvcore_test.cpp).
+  add_executable(blit_rvcore_test tests/rvcore_test.cpp src/editor/rvinsn.cpp src/editor/rvasm.cpp src/editor/rvcore.cpp src/editor/rvtiming.cpp src/editor/rvpage.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/bitfields.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_rvcore_test PRIVATE blit_core)
+  add_test(NAME rvcore COMMAND blit_rvcore_test ${CMAKE_SOURCE_DIR}/tests/rvcore)
   # A core's instructions and its interrupts' latency in a simulation's dump (tests/coretrace_test.cpp).
   add_executable(blit_coretrace_test tests/coretrace_test.cpp src/editor/coretrace.cpp src/editor/irqlatency.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnuse.cpp src/editor/wavedump.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp)
   target_link_libraries(blit_coretrace_test PRIVATE blit_core)
@@ -2716,6 +2720,7 @@ if(BLIT_DEV)
   blit_drive_test(agree)
   blit_drive_test(triggers)
   blit_drive_test(custominsns)
+  blit_drive_test(rvplay)
   blit_drive_test(designgraph)
   # RTL debugged line by line in blit: the Debug tab, the steps, the waves' cursor.
   blit_drive_test(simdebug)

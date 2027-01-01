@@ -198,6 +198,7 @@
 #include "appcolour.hpp"
 #include "appnumber.hpp"
 #include "appfloats.hpp"
+#include "apprvplay.hpp"
 #include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
@@ -2618,6 +2619,7 @@ struct App::Features {
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
     FloatsFeature floats{core, core, core};
+    RvPlayFeature rv_play{core, core, core, core, core, core};
     ColourFeature colours{core, core, core, core, core};
     SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
@@ -2927,6 +2929,7 @@ FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 FloatsFeature& App::floats() { return features().floats; }
+RvPlayFeature& App::rv_play() { return features().rv_play; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
 FilterFeature& App::filters() { return features().filters; }

@@ -1733,6 +1733,7 @@ are show.
 | Show the valid/ready throughput of the handshakes in the waves | `\huy` |  |  | Measures how often each valid/ready handshake in the waves moved data, waited or stood idle. |
 | Show the pipeline diagram from the waves | `\hui` |  |  | Shows which instruction was in which pipeline stage in each cycle. |
 | Show the custom instructions | `\huI` |  |  | Shows the project's custom RISC-V instructions and where each is used. |
+| Step through RISC-V assembly on a model core | `\huE` |  |  | Runs the assembly in front an instruction at a time on a small simulated processor, with its registers, stack, memory and pipeline. |
 | Show the interrupt latency | `\huq` |  |  | Shows how many cycles pass from an interrupt to its handler, in the waves. |
 | Explain the failed assertion in the waves | `\hue` |  |  | Marks the signal values that made the assertion fail. |
 | Rerun the simulation on each save (on or off) | `\hus` |  |  | Runs the simulation again each time one of its sources is saved. |

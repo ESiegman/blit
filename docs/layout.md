@@ -1000,6 +1000,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
 - `rulewaive.cpp, rulewaive.hpp`: A finding of the rule checks (rulecheck.hpp) accepted where it is
 - `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
+- `rvasm.cpp, rvasm.hpp`: An assembler for the teaching core (rvcore.hpp)
+- `rvcore.cpp, rvcore.hpp`: A small RISC-V processor to step through
+- `rvinsn.cpp, rvinsn.hpp`: RV32I's instructions, for the teaching core (rvcore.hpp)
+- `rvpage.cpp, rvpage.hpp`: The teaching core (rvcore.hpp) as a tab's text
+- `rvtiming.cpp, rvtiming.hpp`: What the teaching core's steps (rvcore.hpp) cost in a pipeline of five stages
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
@@ -1544,6 +1549,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprulecheck.cpp, apprulecheck.hpp`: The code checked against sets of rules (apprulecheck.cpp)
 - `apprunbook.cpp, apprunbook.hpp`: Runbooks (apprunbook.cpp, over runbook.hpp)
 - `appruns.cpp, appruns.hpp`: The Recent Runs feed (appruns.cpp)
+- `apprvplay.cpp, apprvplay.hpp`: "Step through RISC-V assembly on a model core" (apprvplay.cpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)

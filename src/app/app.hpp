@@ -187,6 +187,7 @@ class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
 class FloatsFeature;
+class RvPlayFeature;
 class ColourFeature;
 class SymbolsFeature;
 class ColumnsFeature;
@@ -2490,6 +2491,7 @@ private:
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
     FloatsFeature& floats();
+    RvPlayFeature& rv_play();
     ColourFeature& colours();
     SymbolsFeature& symbols();
     ColumnsFeature& column_tools();
