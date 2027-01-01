@@ -75,12 +75,11 @@ void FuzzFeature::hdl_fuzz() {
 }
 
 void FuzzFeature::hdl_fuzz_ask(const std::string& top, const std::string& start) {
-    status_.ask("Fuzz " + top + " for how many seconds", start, [this, top](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Fuzz " + top + " for how many seconds", start, [this, top](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         double secs = 0;
-        if (fuzz_seconds(typed, &secs) && secs > 0) return hdl_fuzz_run(top, secs);
-        status_.notify("Not a time to fuzz for: " + typed + " (seconds, or with a unit: 90, 10 min, 2 h)", 1);
-        hdl_fuzz_ask(top, typed);
+        if (fuzz_seconds(typed, &secs) && secs > 0) return hdl_fuzz_run(top, secs), std::string();
+        return "Not a time to fuzz for: " + typed + " (seconds, or with a unit: 90, 10 min, 2 h)";
     });
 }
 

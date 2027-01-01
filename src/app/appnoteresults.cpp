@@ -256,14 +256,15 @@ void NoteResultsFeature::embed() {
                 const size_t k = static_cast<size_t>(i);
                 if (k < files) return put(found[k].ask, note, doc);
                 const bool waves = k > files;
-                status_.ask_file(waves ? "Which dump" : "Which CSV, TSV or picture", {}, [this, note, doc, waves](const std::string& picked) {
-                    if (picked.empty()) return;
+                status_.ask_file(waves ? "Which dump" : "Which CSV, TSV or picture", {}, [this, note, doc, waves](const std::string& picked) -> std::string {
+                    if (picked.empty()) return {};
                     NoteResultAsk a;
                     a.kind = waves ? NoteResultAsk::kWaves : NoteResultAsk::kPlot, a.target = tilde_path(full_path(picked));
                     const bool can = waves ? WaveTabs::is_wave_path(picked) : TableTabs::is_table_path(picked) || note_result_picture(picked);
-                    if (is_remote(a.target)) return status_.notify("That file is on another machine: a note shows only what is on this one", 1);
-                    if (!can) return status_.notify(std::string(path_base(picked)) + (waves ? " is no waveform dump" : " is no CSV, TSV or picture"), 1);
+                    if (is_remote(a.target)) return "That file is on another machine: a note shows only what is on this one";
+                    if (!can) return std::string(path_base(picked)) + (waves ? " is no waveform dump" : " is no CSV, TSV or picture");
                     put(a, note, doc);
+                    return {};
                 });
             });
             status_.find_ask_footer(note ? "It shows the newest run, and runs nothing" : "Copied, to paste into a note");

@@ -188,13 +188,13 @@ bool DiagramRunFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_BACKSPACE: back(g->run.taken.empty() ? 0 : g->run.taken.size() - 1); return true;
         case SDLK_R: back(0); return true;
         case SDLK_E:
-            status_.ask("Events to send (start, tick*3)", "", [this, tab = g->tab](const std::string& typed) {
+            status_.ask("Events to send (start, tick*3)", "", [this, tab = g->tab](const std::string& typed) -> std::string {
                 Going* to = of_tab(tab);
-                if (!to) return;
+                if (!to) return {};
                 std::string err;
                 const bool sent = statemachine_send(to->machine, &to->run, typed, &err);
                 show(*to);
-                if (!sent) status_.notify(err, 1);
+                return sent ? std::string() : err;
             });
             return true;
         default: return false;

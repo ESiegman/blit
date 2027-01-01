@@ -183,14 +183,14 @@ void MatlabToolsFeature::codegen() {
 // else said what to add to its build.
 void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::string& fn) {
     const std::string typed = home_dir().empty() ? std::string() : home_dir() + "/";
-    status_.ask_folder("Copy " + fn + "'s C into the firmware project", typed, [this, folder, fn](const std::string& to) {
-        if (to.empty()) return;
+    status_.ask_folder("Copy " + fn + "'s C into the firmware project", typed, [this, folder, fn](const std::string& to) -> std::string {
+        if (to.empty()) return {};
         std::string target = to;
         while (target.size() > 1 && target.back() == '/') target.pop_back();
         const std::string sub = fn + "_coder";
         const std::string dest = target + "/" + sub;
         std::string err;
-        if (!fs_mkdirs(dest, &err)) return status_.notify("Not copied: " + err, 1);
+        if (!fs_mkdirs(dest, &err)) return "Not copied: " + err;
         size_t copied = 0;
         bool tmw = false;
         for (const FsEntry& e : fs_list(folder)) {
@@ -200,7 +200,7 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
             tmw = tmw || bytes.find("tmwtypes.h") != std::string::npos;
             if (fs_write(dest + "/" + e.name, bytes, &err)) ++copied;
         }
-        if (copied == 0) return status_.notify("Nothing copied from " + folder + ": no C there", 1);
+        if (copied == 0) return status_.notify("Nothing copied from " + folder + ": no C there", 1), std::string();
         if (tmw && fs_kind(dest + "/tmwtypes.h") == 0) {
             std::string bytes;
             if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) (void)fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
@@ -208,10 +208,10 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
         const std::string did = "Copied " + std::to_string(copied) + " files into ", by_hand = "add " + sub + "/*.c to its build and " + sub + " to its include folders";
         const std::string call = ": call " + fn + "() from the firmware (#include \"" + fn + ".h\")";
         std::string cmake;
-        if (!fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) return status_.notify(did + dest + ": " + by_hand, 1);
-        if (cmake.find(sub + "/") != std::string::npos) return status_.notify(did + sub + "/, which its CMakeLists.txt names already" + call);
+        if (!fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) return status_.notify(did + dest + ": " + by_hand, 1), std::string();
+        if (cmake.find(sub + "/") != std::string::npos) return status_.notify(did + sub + "/, which its CMakeLists.txt names already" + call), std::string();
         const std::vector<std::string> names = cmake_targets(cmake);
-        if (names.empty()) return status_.notify(did + dest + ", but its CMakeLists.txt makes no target to add them to (in an ESP-IDF project, main's does): " + by_hand, 1);
+        if (names.empty()) return status_.notify(did + dest + ", but its CMakeLists.txt makes no target to add them to (in an ESP-IDF project, main's does): " + by_hand, 1), std::string();
         const auto add = [this, file = target + "/CMakeLists.txt", sub, did, call](const std::string& name) {
             std::string text, why;  // (as it is now: it may have been a while)
             if (!fs_read(file, &text, 4u << 20)) return status_.notify(did + sub + "/, but " + file + " cannot be read", 1);
@@ -219,10 +219,11 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
             if (!fs_write(file, text + codegen_cmake_block(sub, name), &why)) return status_.notify("Copied, but CMakeLists.txt not written: " + why, 1);
             status_.notify(did + sub + "/ and added them to " + name + " in its CMakeLists.txt" + call);
         };
-        if (names.size() == 1) return add(names[0]);
+        if (names.size() == 1) return add(names[0]), std::string();
         status_.choose("Add " + sub + " to the target", names, [names, add](int i) {
             if (i >= 0 && static_cast<size_t>(i) < names.size()) add(names[static_cast<size_t>(i)]);
         });
+        return {};
     });
 }
 

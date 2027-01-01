@@ -285,6 +285,9 @@ On a Mac, all of these are in the menu bar's Help menu too.
   (`token=`, a URL with a password). In the boxes that find things
   Option+Up and Option+Down bring back earlier searches
   ([Find](code.md#finding-files-and-text)).
+- **An answer that will not do** keeps its question open: what you typed is
+  there to be put right, with the reason under it. Only the answer that is
+  taken is kept for Up.
 - **Show the commands you use most** (`\ sx`) lists how often you run each
   command, the ones you run from the search although they have a key (with
   the key), and the ones you never run with a key.

@@ -225,22 +225,24 @@ struct PcapTabs::Impl {
         (void)sh.more.wait(lock, stop, [&] { return f.indexed() || !sh.reading; });
     }
 
-    // What the packets shown are to have, asked; `wrong`: why the one typed is no filter.
-    void filter_ask(PcapView& v, const std::string& typed, const std::string& wrong) {
+    // What the packets shown are to have, asked.
+    void filter_ask(PcapView& v, const std::string& typed) {
         host.ask_text(v.doc, "Filter the packets (tcp.port == 443, ip.addr == 10.0.0.0/8 && udp, stream == 12; nothing: all of them)", typed,
                       [this](PcapView& t, const std::string& s) {
-                          filter(t, s);
+                          std::string why = filter(t, s);
                           host.redraw();
-                      }, wrong);
+                          return why;
+                      });
     }
 
-    void filter(PcapView& v, const std::string& typed) {
+    // (Why it is no filter, and nothing done; "": done.)
+    std::string filter(PcapView& v, const std::string& typed) {
         const std::string t(str_trim(typed));
         std::string why;
         std::shared_ptr<PcapFilter> f;
         if (!t.empty()) {
             f = PcapFilter::read(t, &why);
-            if (!f) return filter_ask(v, typed, why);
+            if (!f) return why;
         }
         const i64 was = v.chosen();
         stop(v.filterer);
@@ -264,6 +266,7 @@ struct PcapTabs::Impl {
             if (v.file) run_filter(v, std::move(f));
         }
         ++v.gen;
+        return {};
     }
 
     void run_filter(PcapView& v, std::shared_ptr<PcapFilter> f) {
@@ -853,7 +856,7 @@ bool PcapTabs::hit(const PcapView& v, int px, int py) { return px >= v.x && px <
 
 void PcapTabs::filter_ask(PcapView& v) {
     const bool field = v.part != PcapView::kRows && v.tree_row < v.tree.size() && !v.tree[v.tree_row].filter.empty();
-    impl_->filter_ask(v, field ? v.tree[v.tree_row].filter : v.filter, {});
+    impl_->filter_ask(v, field ? v.tree[v.tree_row].filter : v.filter);
 }
 
 void PcapTabs::filter(PcapView& v, const std::string& typed) {

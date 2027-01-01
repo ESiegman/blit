@@ -170,11 +170,12 @@ bool GraphicsFeature::opens(const std::string& path) { return gfx_opens(path); }
 
 void GraphicsFeature::choose() {
     const std::string here = docs_.front_path(), root = workspace_.build_root();
-    status_.ask_file("Open a graphics capture (.rdc, or RenderDoc's .zip.xml)", here.empty() ? root + "/" : here, [this, root](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask_file("Open a graphics capture (.rdc, or RenderDoc's .zip.xml)", here.empty() ? root + "/" : here, [this, root](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = typed[0] == '/' || is_remote(typed) ? typed : root + "/" + typed;
-        if (!is_remote(path) && fs_kind(path) != 1) return status_.notify("No file " + path, 1);
+        if (!is_remote(path) && fs_kind(path) != 1) return "No file " + path;
         open(path);
+        return {};
     });
 }
 
@@ -261,18 +262,19 @@ void GraphicsFeature::graph() {
     auto dot = [](const std::string& path) { return path.ends_with(".dot") || path.ends_with(".gv"); };
     const std::string here = docs_.front_path(), root = workspace_.build_root();
     if (front && dot(front->ed.path)) return panels_.diagram_beside();
-    status_.ask_file("A graph CUDA, HIP or SYCL printed (.dot), or a graphics capture (.rdc, .zip.xml)", here.empty() ? root + "/" : here, [this, root, dot](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask_file("A graph CUDA, HIP or SYCL printed (.dot), or a graphics capture (.rdc, .zip.xml)", here.empty() ? root + "/" : here, [this, root, dot](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = typed[0] == '/' || is_remote(typed) ? typed : root + "/" + typed;
-        if (!is_remote(path) && fs_kind(path) != 1) return status_.notify("No file " + path, 1);
+        if (!is_remote(path) && fs_kind(path) != 1) return "No file " + path;
         if (dot(path)) {
             if (docs_.open_file(path, true) && docs_.front_path() == path) panels_.diagram_beside();
-            return;
+            return {};
         }
-        if (!opens(path)) return status_.notify(base_name(path) + " is not a graph (.dot) or a graphics capture (.rdc, .zip.xml)", 1);
+        if (!opens(path)) return base_name(path) + " is not a graph (.dot) or a graphics capture (.rdc, .zip.xml)";
         open(path);
         for (const Shared& v : open_)
-            if (v->path == path) return v->frame ? commands(v) : void(v->commands = true);
+            if (v->path == path) return v->frame ? commands(v) : void(v->commands = true), std::string();
+        return {};
     });
 }
 

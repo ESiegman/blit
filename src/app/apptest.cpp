@@ -4670,12 +4670,12 @@ void TestsFeature::reduce() {
     const std::string root = u.root.empty() ? path.substr(0, path.rfind('/')) : u.root;
     status_.ask("The command that fails (run in " + leaf_of(root) + ")", cmd, [this, path, root, text](const std::string& command) {
         if (command.empty()) return;
-        status_.ask("Text its output has when it fails the same way (none: any failure)", text, [this, path, root, command](const std::string& keep) {
+        status_.ask("Text its output has when it fails the same way (none: any failure)", text, [this, path, root, command](const std::string& keep) -> std::string {
             // (One of its own, not blit's for this run: the file as it was is
             // in it, for the script to put back, also once blit has quit.)
             std::string err;
             const std::string dir = private_tmp_new("reduce", &err);
-            if (dir.empty()) return status_.notify("Could not make a folder for the reduction: " + err, 1);
+            if (dir.empty()) return status_.notify("Could not make a folder for the reduction: " + err, 1), std::string();
             // Interesting: the command fails, and says the text.
             std::string check = "#!/bin/sh\ncd " + sh_word(root) + " || exit 1\nout=$( (" + command + ") 2>&1 ) && exit 1\n";
             check += keep.empty() ? "exit 0\n" : "case $out in *" + sh_word(keep) + "*) exit 0 ;; esac\nexit 1\n";
@@ -4685,7 +4685,7 @@ void TestsFeature::reduce() {
             // (Each put in a new file moved into the file's place, never written where it is.)
             const std::string tmp = sh_word(path + ".blit-try");
             const std::string cand = "#!/bin/sh\ncp -p \"${1:-$PWD/" + leaf_of(path) + "}\" " + tmp + " && mv -f " + tmp + " " + sh_word(path) + " && exec $(command -v timeout >/dev/null 2>&1 && echo timeout 300) sh " + sh_word(interesting) + "\n";  // (one that never ends: C-Vise's own limit, which sv-bugpoint has not)
-            if (!fs_write(interesting, check, &err) || !fs_write(ddmin, kDdmin, &err) || !fs_write(copied, cand, &err)) return status_.notify("Could not write the reduction's scripts: " + err, 1);
+            if (!fs_write(interesting, check, &err) || !fs_write(ddmin, kDdmin, &err) || !fs_write(copied, cand, &err)) return status_.notify("Could not write the reduction's scripts: " + err, 1), std::string();
             ::chmod(interesting.c_str(), 0755);
             ::chmod(copied.c_str(), 0755);
             const std::string ext = path.substr(path.rfind('.') + 1);
@@ -4724,6 +4724,7 @@ void TestsFeature::reduce() {
                 status_.notify("Reduced from " + std::to_string(count(was)) + " lines to " + std::to_string(count(now)) + ": " + leaf_of(path) + ".reduced (the file itself is as it was)");
                 status_.redraw();
             });
+            return {};
         });
     });
 }

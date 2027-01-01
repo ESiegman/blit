@@ -497,15 +497,15 @@ def test_settings_and_lines(t):
             run(t, dev, o + ";command:Change the port's speed and framing…;text:74880 8E1;key:Return;settle;tabsdump"),
             "ttyACM9 115200" if sys.platform == "darwin" else "ttyACM9 74880 8E1",
         )
-        t.check("not a speed: said", run(t, dev, o + ";command:Change the port's speed and framing…;text:fast;key:Return"), "blit: Not a speed or a framing: fast")
+        t.check("not a speed: said", run(t, dev, o + ";command:Change the port's speed and framing…;text:fast;key:Return;finddump"), "pick [fast] (Not a speed or a framing: fast) 0 :")
         t.check(
             "ESP32's reset: both off, RTS on with DTR off, then RTS off (a pseudo-terminal has no such lines: said)",
             run(t, dev, o + ";command:Reset the board through DTR/RTS (ESP32);settle;serialdump"),
             "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr off rts off serial FAKE0001 kept 0 gaps 0 | dtr off rts off (failed) | rts on (failed) | rts off (failed)",
         )
         t.check("no part of a file too big to be sent is",
-                (truncated("proj/big.bin", (64 << 20) + 1), run(t, dev, o + ";command:Send a file to the serial port…;text:big.bin;key:Return"), dev.heard())[1:],
-                ("blit: Cannot send @/proj/big.bin: the file is too big (over 64 MB)", ""))
+                (truncated("proj/big.bin", (64 << 20) + 1), "big.bin: the file is too big (over 64 MB)" in run(t, dev, o + ";command:Send a file to the serial port…;text:big.bin;key:Return;finddump"), dev.heard())[1:],
+                (True, ""))
         t.check(
             "Arduino's: both off, then on",
             run(t, dev, o + ";command:Reset the board through DTR (Arduino);settle;serialdump"),
@@ -552,9 +552,9 @@ def test_a_pattern_watched_for(t):
     o = opened(dev)
     try:
         watch, stop = "command:Watch the serial port for a pattern…;text:%s;key:Return;", "command:Stop watching the serial port for a pattern;frame;serialdump"
-        got = run(t, dev, o + ";" + watch % "tick [24]" + "fake:ticks 3;termwait:tick 3;frame;serialdump;" + watch % "a\\(" + stop, lines=5).split(" ~ ")
+        got = run(t, dev, o + ";" + watch % "tick [24]" + "fake:ticks 3;termwait:tick 3;frame;serialdump;" + watch % "a\\(" + "finddump;" + stop, lines=5).split(" ~ ")
         t.check("said, and counted; one that is no pattern; stopped", (got[0], " watches tick [24](1) " in got[1], got[2:4], "watches" in got[4]),
-                ("blit: ttyACM9 115200: tick 2", True, ["blit: E54: Unmatched \\(", "blit: No longer watching for tick [24]"], False))
+                ("blit: ttyACM9 115200: tick 2", True, ["input [a\\(] (E54: Unmatched \\() 0 :", "blit: No longer watching for tick [24]"], False))
     finally:
         dev.stop()
 

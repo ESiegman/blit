@@ -260,7 +260,7 @@ void ScpiFeature::connect_to(const std::string& typed) {
     if (typed.empty()) return;
     std::string why;
     const ScpiAddress a = scpi_address(typed, &why);
-    if (a.kind == ScpiAddress::kNone) return status_.notify("Not an instrument's address: " + why, 1);
+    if (a.kind == ScpiAddress::kNone) return status_.refuse("Not an instrument's address: " + why);
     last_ = typed;
     auto u = std::make_shared<ScpiUi>();
     u->name = typed, u->addr = a, u->device = scpi_device(a);
@@ -378,23 +378,23 @@ void ScpiFeature::ask(ScpiUi& u) {
 }
 
 void ScpiFeature::log(ScpiUi& from) {
-    status_.ask("Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) {
+    status_.ask("Log (QUERY every SECONDS)", from.logging.empty() ? std::string("MEAS:VOLT? every 1") : from.logging, [this, tab = from.tab](const std::string& typed) -> std::string {
         const size_t e = typed.rfind(" every ");
         const std::string q = e == std::string::npos ? typed : typed.substr(0, e);
         const double every = e == std::string::npos ? 1.0 : std::atof(typed.c_str() + e + 7);
-        if (q.empty() || !scpi_is_query(q) || every < 0.01) return status_.notify("Log what: a query and how often, as MEAS:VOLT? every 0.5", 1);
+        if (q.empty() || !scpi_is_query(q) || every < 0.01) return "Log what: a query and how often, as MEAS:VOLT? every 0.5";
         for (auto& [id, x] : tabs_) {
             if (x->tab != tab) continue;
             ScpiUi& u = *x;
-            if (std::lock_guard l(u.mu); u.ended || u.over) return status_.notify("The instrument's link has ended: connect to it again", 1);
+            if (std::lock_guard l(u.mu); u.ended || u.over) return status_.notify("The instrument's link has ended: connect to it again", 1), std::string();
             const std::string dir = cache_dir() + "/numbers";
             std::string why;
-            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);
+            if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1), std::string();
             static u32 made = 0;
             const std::string path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
             u.origin = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());  // (for the shared time cursor)
             u.plot = std::make_shared<StreamPlot>(path, u.name, u.origin);
-            if (!u.plot->error().empty()) return status_.notify(u.plot->error(), 1);
+            if (!u.plot->error().empty()) return status_.notify(u.plot->error(), 1), std::string();
             u.quantity = vcd_name(q);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
@@ -417,8 +417,9 @@ void ScpiFeature::log(ScpiUi& from) {
             panels_.show_waves(path, false, false);
             panels_.view_open(&u.tab, ("Instrument: " + u.name).c_str());
             fill(u);
-            return;
+            return {};
         }
+        return {};
     });
 }
 

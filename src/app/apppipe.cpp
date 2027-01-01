@@ -187,8 +187,8 @@ void App::pipe_struct(const std::string& bytes, const std::string& spec, u64 doc
     pipe_struct_last_ = spec;
     const Doc* const d = find_doc(doc);
     const std::string file = !d ? std::string() : d->hex ? hex_file(doc) : d->ed.path;
-    struct_layout(spec, file.empty() ? std::string() : parent_of(file), d && d->hex ? hex_abi(*d) : struct_abi(bytes), [this, bytes, doc, from](const StructLayout* s, const std::string& why) {
-        if (!s) return notify(why, 1);
+    struct_layout(spec, file.empty() ? std::string() : parent_of(file), d && d->hex ? hex_abi(*d) : struct_abi(bytes), [this, refuse = find_ask_again(), bytes, doc, from](const StructLayout* s, const std::string& why) {
+        if (!s) return refuse(why);
         if (hex_struct_over(doc, from, bytes, *s)) return;
         Doc* tab = pipe_view("Struct over the selection");
         tab->fields = std::make_shared<StructTab>(StructTab{0, *s, bytes});

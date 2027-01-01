@@ -166,7 +166,7 @@ struct App::BuildUi final : Builds::Host {
     void board_run_ended(u64 doc, bool well) override { app.firmware().ended(doc, well); }
     void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
-    void ask_text(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+    void ask_text(const std::string& prompt, const std::string& typed, AskTake answer) override {
         app.find_choose(kFindInput, prompt, typed, std::move(answer));
     }
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) override { app.cpp_depth().run_crashed(cmd, dir, how, started_at); }

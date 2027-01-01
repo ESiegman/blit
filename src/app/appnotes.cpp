@@ -232,11 +232,12 @@ void NotesFeature::open_new(const std::string& place, const std::string& from) {
 }
 
 void NotesFeature::make(const std::string& from) {
-    status_.ask(from.empty() ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) {
+    status_.ask(from.empty() ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) -> std::string {
         std::string why;
         const std::string place = note_new_place(typed, {}, folders(), &why);
-        if (!why.empty()) return status_.notify(why, 1);
+        if (!why.empty()) return why;
         if (!place.empty()) open_new(place, from);
+        return {};
     });
     status_.find_ask_footer(folders().size() > 1 ? "Its name, folder/name, or " + folders().all()[1].name + ":name" : "Its name, or folder/name");
 }
@@ -309,15 +310,16 @@ void NotesFeature::link() {
 }
 
 void NotesFeature::choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& place, const std::string& link)> then, const std::string& in) {
-    const auto typed = [this, then, in](const std::string& name) {
+    const auto typed = [this, then, in](const std::string& name) -> std::string {
         std::string why;
         const NoteFolders& all = folders();
         const std::string place = note_new_place(name, in, all, &why);
-        if (!why.empty()) return status_.notify(why, 1);
-        if (place.empty()) return;
-        if (const size_t own = all.of(in), to = all.of(place); !in.empty() && !all.sees(own, to)) return status_.notify(all.all()[own].name + " may not link to " + all.all()[to].name + " (Notes folders\xE2\x80\xA6 lets it)", 1);
+        if (!why.empty()) return why;
+        if (place.empty()) return {};
+        if (const size_t own = all.of(in), to = all.of(place); !in.empty() && !all.sees(own, to)) return all.all()[own].name + " may not link to " + all.all()[to].name + " (Notes folders\xE2\x80\xA6 lets it)";
         const std::string link = all.from(place, in);
         then(place, link.substr(0, link.size() - 3));
+        return {};
     };
     if (fs_kind(folder()) != 2) {  // (no notes yet: the first one's name)
         std::string why;

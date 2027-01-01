@@ -513,12 +513,13 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
             panels_.key_taken();
             const IlaCompare c = ila_compare_parse(p.compare, p.width);
             status_.ask(p.name + (c.op <= IlaOp::kGtEq ? " " + ila_compare_shown(c).substr(0, ila_compare_shown(c).find(' ')) : std::string(" ==")), {},
-                        [this, name = p.name, compare = p.compare, width = p.width, set, of](const std::string& v) {
-                            if (!ui_) return;
+                        [this, name = p.name, compare = p.compare, width = p.width, set, of](const std::string& v) -> std::string {
+                            if (!ui_) return {};
                             IlaCompare typed = ila_compare_parse(compare, width);
                             std::string why;
-                            if (!ila_value_typed(v, &typed, &why)) return status_.notify(why, 1);
+                            if (!ila_value_typed(v, &typed, &why)) return why;
                             send_set(set + ila_compare_text(typed) + of);
+                            return {};
                         });
             return true;
         }
@@ -527,17 +528,18 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
         panels_.key_taken();
         const size_t i = line - u.first_setting;
         const u32 now[] = {s.depth, s.windows, s.position, u.wait_minutes};
-        status_.ask(kSettings[i] + std::string(" (") + std::to_string(now[i]) + ")", {}, [this, i](const std::string& v) {
-            if (!ui_) return;
+        status_.ask(kSettings[i] + std::string(" (") + std::to_string(now[i]) + ")", {}, [this, i](const std::string& v) -> std::string {
+            if (!ui_) return {};
             char* end = nullptr;
             const unsigned long n = std::strtoul(v.c_str(), &end, 10);
-            if (v.empty() || (end && *end)) return status_.notify("Not a number: " + v, 1);
+            if (v.empty() || (end && *end)) return "Not a number: " + v;
             if (i == 3) {
                 ui_->wait_minutes = static_cast<u32>(std::max(1ul, n));
-                return fill(-1);
+                return fill(-1), std::string();
             }
             static constexpr const char* kProps[] = {"CONTROL.DATA_DEPTH", "CONTROL.WINDOW_COUNT", "CONTROL.TRIGGER_POSITION"};
             send_set("set_property " + std::string(kProps[i]) + " " + std::to_string(n) + " $::blit_i");
+            return {};
         });
         return true;
     }
@@ -564,12 +566,13 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
                 send_set(tcl);
                 return true;
             }
-            status_.ask(p.name + " = (now " + vio_shown(p) + ")", {}, [this, p](const std::string& v) {
-                if (!ui_) return;
+            status_.ask(p.name + " = (now " + vio_shown(p) + ")", {}, [this, p](const std::string& v) -> std::string {
+                if (!ui_) return {};
                 std::string bad;
                 const std::string tcl = vio_set_tcl(p, v, &bad);
-                if (tcl.empty()) return status_.notify(bad, 1);
+                if (tcl.empty()) return bad;
                 send_set(tcl);
+                return {};
             });
             return true;
         }

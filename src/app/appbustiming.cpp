@@ -79,17 +79,18 @@ void BusTimingFeature::ask(const std::shared_ptr<const TimingUnit>& unit) {
         typed = clock + " " + usual_rate(unit->bus);
     }
     const char* const more = unit->bus == TimedBus::kCan ? ", then CAN FD's data rate, sample=80, or pre= seg1= seg2= to check" : unit->bus == TimedBus::kI2c ? ", rise= and fall= in ns, or the counts to check" : ", or n= to check";
-    status_.ask(std::string(bus_name(unit->bus)) + (timing_ceiling(unit->bus) ? ": clock and highest rate" : ": clock and rate") + more, typed, [this, unit](const std::string& text) {
-        if (text.empty()) return;
+    status_.ask(std::string(bus_name(unit->bus)) + (timing_ceiling(unit->bus) ? ": clock and highest rate" : ": clock and rate") + more, typed, [this, unit](const std::string& text) -> std::string {
+        if (text.empty()) return {};
         TimingAsk a;
         std::string why;
-        if (!timing_ask_read(text, &a, &why)) return status_.notify(why, 1);
+        if (!timing_ask_read(text, &a, &why)) return why;
         typed_[unit->name] = text;
         if (!ui_) ui_ = std::make_shared<Ui>();
         ui_->unit = unit, ui_->ask = a;
         ui_->answer = timing_solve(*unit, a);
         ui_->chosen = ui_->chosen_data = 0;
         fill(true);
+        return {};
     });
 }
 

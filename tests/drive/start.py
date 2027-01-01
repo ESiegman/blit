@@ -426,8 +426,8 @@ def test_packages_with_versions(t):
     t.check("other versions: in its place", deps(ask("pandas>=2") + "key:Escape;" + ask("pandas>=3") + "key:Escape;"), "pandas>=3")
     got = lines(t, go + "key:Down;" * at + ask("pandas>=2") + "finddump", env=env)[-1]
     t.check("ticked in the list by its name", ("\u2713 pandas" in got, "\u2713 rich" in got), (True, False))
-    got = lines(t, go + "key:Down;" * at + ask("pandas>") + "projectdump", env=env)[-1]
-    t.check("not a package: said", "error: \"pandas>\" is not a package's name" in got, True)
+    got = lines(t, go + "key:Down;" * at + ask("pandas>") + "finddump", env=env)[-1]
+    t.check("not a package: said under the line, which stays open", "[pandas>]" in got and "(\"pandas>\" is not a package's name" in got, True)
 
 
 def test_a_machine_not_reached(t):

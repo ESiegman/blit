@@ -170,7 +170,7 @@ def test_fields(t):
     # Its type, for every note; then what is typed is held to it.
     b(FIELDS + pick("rating") + pick("Its type") + pick("A number") + "key:Escape;frame")
     t.check("its type kept", read(os.path.join(d, "Properties.md")), NOTES["Properties.md"] + "- rating: number\n")
-    out = "\n".join(b(FIELDS + pick("rating") + pick("lots") + "toastdump"))
+    out = "\n".join(b(FIELDS + pick("rating") + pick("lots") + "finddump"))
     t.check("what is no number: said", "\u201clots\u201d is no number" in out, True)
     b("key:Escape;save;settle")
     t.check("and not put in", "rating: 4.5\n" in front(), True)

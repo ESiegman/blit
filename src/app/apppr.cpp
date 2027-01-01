@@ -102,10 +102,10 @@ void PrFeature::list(bool closed) {
 void PrFeature::open_number() {
     if (forge_.gitlab_origin()) return status_.notify("A merge request is not opened by its number in blit: \"Git: Pull requests\xE2\x80\xA6\" lists GitLab's open ones", 1);
     if (!forge_.forge_served("Pull requests")) return;
-    status_.ask("The pull request's number", {}, [this](const std::string& typed) {
-        if (typed.empty()) return;
-        if (const i64 n = issue_number(typed)) return tab(n);
-        status_.notify("Not a pull request's number: " + typed, 1);
+    status_.ask("The pull request's number", {}, [this](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
+        if (const i64 n = issue_number(typed)) return tab(n), std::string();
+        return "Not a pull request's number: " + typed;
     });
 }
 
@@ -617,11 +617,11 @@ void PrFeature::pending_send(i64 n) {
     const std::pair<std::string, i64> key{workspace_.git_root(), n};
     status_.choose("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag, key](int k) {
         if (k < 0 || k > 2) return;
-        status_.ask("The review's own words", {}, [this, n, tag, key, k](const std::string& body) {
+        status_.ask("The review's own words", {}, [this, n, tag, key, k](const std::string& body) -> std::string {
             const auto it = pr_->pending.find(key);
-            if (it == pr_->pending.end() || workspace_.git_root() != key.first) return status_.notify("No pending review of " + tag, 1);
+            if (it == pr_->pending.end() || workspace_.git_root() != key.first) return status_.notify("No pending review of " + tag, 1), std::string();
             const size_t count = it->second.size();
-            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(count) + (count == 1 ? " line comment" : " line comments") + " on " + server().name() + "?", "Send")) return;
+            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(count) + (count == 1 ? " line comment" : " line comments") + " on " + server().name() + "?", "Send")) return {};
             // (Taken out while it is sent, so that it is not sent twice, and back if it was not.)
             std::vector<PrComment> sent = std::move(it->second);
             pr_->pending.erase(it);
@@ -634,6 +634,7 @@ void PrFeature::pending_send(i64 n) {
                 status_.notify("Review sent");
                 if (workspace_.git_root() == key.first) tab(n);
             });
+            return {};
         });
     });
 }

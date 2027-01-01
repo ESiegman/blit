@@ -21,11 +21,12 @@
 namespace blit {
 
 void accepted_ask(Status& status, const std::string& question, std::function<void(const std::string&, const std::string&)> then) {
-    status.ask(question, "", [&status, then = std::move(then)](const std::string& said) {
+    status.ask(question, "", [then = std::move(then)](const std::string& said) -> std::string {
         std::string until, why;
         const std::string reason = accepted_reason(said, &until, &why);
-        if (reason.empty()) return status.notify("Not waived: " + why, 1);
+        if (reason.empty()) return "Not waived: " + why;
         then(reason, until);
+        return {};
     });
     status.find_ask_footer("The reason is kept with it. \"... until 2027-06-30\" ends it after that day");
 }

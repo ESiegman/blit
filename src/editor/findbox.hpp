@@ -16,6 +16,7 @@
 #include <SDL3/SDL_rect.h>
 
 #include "actionrank.hpp"
+#include "askanswer.hpp"
 #include "buffer.hpp"
 #include "finder.hpp"
 #include "fuzzy.hpp"
@@ -111,7 +112,7 @@ struct FindBox {
     bool ask_program = false, ask_keep = false, ask_keeping = false;
     // Asked for by blit itself (the Profile tab): what is chosen or typed
     // goes here instead of being opened (a path) or to a script (a line).
-    std::function<void(const std::string&)> chose;
+    AskTake chose;
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
     std::function<void(std::vector<int>)> chose_marked;  // (one several of whose rows can be taken: find_on_mark)
     // The rows marked (Tab, or Option+M where Tab means something else, or
@@ -169,7 +170,7 @@ struct FindBox {
     bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
     std::string waiting;    // (a list whose rows are on their way: what its empty box says meanwhile, find_wait)
     std::function<void(const std::string&)> on_tab;  // (a line to type whose Tab completes it: find_on_tab)
-    std::function<void(const std::string&)> chose_typed;  // (a list of blit's own that takes what is typed when no row has it: find_take_typed)
+    AskTake chose_typed;  // (a list of blit's own that takes what is typed when no row has it: find_take_typed)
     std::string typed_asked;
     // A list of blit's own whose rows are tried out as the choice moves
     // (find_preview_item): the row last tried, and what Esc puts back.
@@ -205,7 +206,8 @@ struct FindBox {
         std::vector<bool> item_heads;
         std::vector<u8> swatch;
         std::vector<Mark> marks;
-        std::function<void(const std::string&)> chose, typed_changed, on_tab, chose_typed;
+        AskTake chose, chose_typed;
+        std::function<void(const std::string&)> typed_changed, on_tab;
         std::function<void(int)> chose_item, moved;
         std::function<void(std::vector<int>)> chose_marked;
         std::function<void()> cancelled;
@@ -216,6 +218,20 @@ struct FindBox {
         bool script() const { return (mode == kFindPick || mode == kFindInput) && !chose && !chose_item; }
     };
     std::optional<Held> held;
+    Held now() const;  // (the box as it is)
+    // An answer being given: the box it was typed in, whole, for the same
+    // question again if it will not do (App::find_give), and what takes the
+    // answer back out of those kept.
+    struct Given {
+        Held box;
+        u64 typed_times = 0;  // (App::typed_times_ then: the user types elsewhere since)
+        std::function<void()> take_back;
+        Given() = default;
+        Given(const Given&) = delete;
+        Given& operator=(const Given&) = delete;
+        ~Given();  // (a secret typed in it: not left behind)
+    };
+    std::shared_ptr<Given> giving;
     bool path() const { return mode == kFindOpen || mode == kFindSave || mode == kFindFolder; }
 
     // Go to file with nothing typed: the files open (the one in front

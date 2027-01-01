@@ -609,13 +609,13 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_SLASH: {
             const u64 id = docs_.front_doc()->id;
-            status_.ask("Find spans by name, field or source", v.find, [this, id](const std::string& s) {
+            status_.ask("Find spans by name, field or source", v.find, [this, id](const std::string& s) -> std::string {
                 Doc* d = docs_.find_doc(id);
-                if (!d || !d->trace || !d->trace->v.ix) return;
+                if (!d || !d->trace || !d->trace->v.ix) return {};
                 d->trace->v.set_find(s);
-                if (!s.empty() && !d->trace->v.hits) status_.notify("No span has \"" + s + "\" in its name, fields or source");
                 ++d->trace->gen;
                 status_.redraw();
+                return s.empty() || d->trace->v.hits ? std::string() : "No span has \"" + s + "\" in its name, fields or source";
             });
             return true;
         }

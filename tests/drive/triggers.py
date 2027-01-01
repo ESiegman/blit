@@ -78,7 +78,7 @@ def test_rows(t):
     # None yet: a name, then its first state; a row typed wrong is asked for again.
     row = lambda text: "text:%s;key:Return;trigwait;settle;frame;" % text
     got = run(t, SHOW + "text:wraps;key:Return;settle;trigwait;frame;key:Return;frame;key:End;"
-              + "text:wrap risin then stay;key:Return;settle;frame;toastdump;key:cmd+A;" + row("if wrap rising && $n == 2 then goto after")
+              + "text:wrap risin then stay;key:Return;settle;frame;finddump;key:cmd+A;" + row("if wrap rising && $n == 2 then goto after")
               + "key:o;frame;key:cmd+A;" + row("if wrap rising then count $n") + "trigdump")
     has(t, "a row typed wrong: said", got, r"Not a row: ")
     has(t, "the rows", got, r"\| start  wrap rising && \$n == 2 +→ after \|", r"\| +wrap rising +count \$n, stay \|", r"\| after  otherwise +stay \|")

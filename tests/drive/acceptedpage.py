@@ -200,7 +200,7 @@ def test_a_verilator_waiver_needs_its_reason(t):
     b("workdir:%s;settle;problemswait:Lint (verilator);key:cmd+Up;%sframe" % (p, "key:Down;" * 4))
     ask = "command:Waive the Verilator warning\u2026;frame;"
     for where, keys in (("the source", ""), ("the waiver file", "key:Down;")):
-        said = " / ".join(b(ask + keys + "key:Return;frame;text: ;key:Return;frame"))
+        said = " / ".join(b(ask + keys + "key:Return;frame;text: ;key:Return;frame;finddump;key:Escape;frame"))
         t.check("none without a reason, in " + where, ("Not waived: a waiver needs its reason" in said, [f for f in os.listdir(p) if f.endswith(".vlt")], b.one("lua:print(blit.lines(0, 5, 5)[1])")),
                 (True, [], "blit:   assign y = a;"))
     b(ask + "key:Down;key:Return;frame;text:a is never above 7 until 2099-12-31;key:Return;settle;frame")

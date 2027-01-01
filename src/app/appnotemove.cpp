@@ -164,11 +164,12 @@ void NoteMoveFeature::choose(const std::shared_ptr<Ask>& ask) {
                 // (Once this box has shut: the next opens in its place.)
                 tasks_.main_queue().post([this, ask] { choose_under(ask); });
             });
-            status_.choose_typed([this, ask](const std::string& typed) {
+            status_.choose_typed([this, ask](const std::string& typed) -> std::string {
                 std::string why;
                 ask->to = note_new_place(typed, ask->from, ask->folders, &why);
-                if (!why.empty()) return status_.notify(why, 1);
+                if (!why.empty()) return why;
                 if (!ask->to.empty()) go(ask);
+                return {};
             });
             status_.find_notes(std::move(also));
             status_.find_ask_footer("A name none has: a new note");
