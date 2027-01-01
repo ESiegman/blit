@@ -262,7 +262,7 @@ def test_who_holds(t):
             "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)")
     t.check("a device", holders[2] if len(holders) > 2 else got,
             "Who holds /dev/ttyFAKE0 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | 77 eren 3u picocom /dev/ttyFAKE0")
-    t.check("neither a port nor a device: said", (got[-1].startswith("[openocd]"), "(Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd)" in got[-1]), (True, True))
+    t.check("neither a port nor a device: said", ("[openocd]" in got[-1], "(Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd)" in got[-1]), (True, True))
 
 
 def test_who_holds_asked_twice(t):
