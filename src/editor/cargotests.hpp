@@ -33,5 +33,7 @@ std::vector<TestOutcome> parse_cargo_test_output(std::string_view text);
 // #[test] attribute (tokio's #[tokio::test], rstest's and the like too),
 // its name with the modules in the file it is in ("tests::adds").
 std::vector<std::pair<u32, std::string>> find_rust_tests(std::string_view text);
+// The module around a line, the innermost that has tests ("tests").
+TestClass rust_class_around(std::string_view text, u32 line);
 
 }  // namespace blit

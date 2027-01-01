@@ -381,12 +381,13 @@ static void filter_words() {
     no("tcp.port ==", "");
     no("tcp.port == eighty", "eighty");
     no("(tcp", ")");
-    no("tcp udp", "udp");
+    no("tcp)", ")");
     no("ip.addr == 10.0.0", "10.0.0");
     no("ip.addr == 10.0.0.0/64", "64");
     no("&& tcp", "&&");
     no("stream == x", "");
-    no("dns", "dns");
+    no("dns == 1", "dns");
+    no("tcp.prot", "tcp.port");
     std::string deep(5000, '(');
     no(deep.c_str(), "");
 
@@ -402,9 +403,9 @@ static void filter_words() {
     };
     for (const char* yes_ : {"udp", "UDP", "udp && ip", "udp and ip", "tcp or udp", "not tcp", "!tcp", "!(tcp || arp)", "udp.port == 5001", "port == 5000", "udp.port != 80", "udp.srcport == 0x1388", "ip.addr == 192.0.2.10",
                              "192.0.2.10", "ip.dst == 198.51.100.0/24", "ip.src == 192.0.2.0/24 && !(udp.port == 53)", "data contains \"ping\"", "data contains 70:69", "\"ping\"", "frame.len == 46", "frame.len >= 46 && frame.len <= 46",
-                             "frame.number == 7", "frame.time_relative > 1.4 && frame.time_relative < 1.6", "eth.src == 02:00:00:00:00:0a", "!checksum.wrong", "ip.ttl == 64", "udp   &&(ip)", "tcp || udp && ip", "frame.interface_id == 0"})
+                             "frame.number == 7", "frame.time_relative > 1.4 && frame.time_relative < 1.6", "eth.src == 02:00:00:00:00:0a", "!checksum.wrong", "ip.ttl == 64", "udp   &&(ip)", "tcp || udp && ip", "frame.interface_id == 0", "udp ip.ttl == 64", "PING", "tcp.port != 80", "tcp.port = null", "udp.port != null", "udp.port ~ ^50", "ip.src ~ ^192", "stream != 1 or udp"})
         yes(std::string("passes: ") + yes_, pass(yes_));
-    for (const char* no_ : {"tcp", "udp && tcp", "udp.port == 80", "udp.port != 5001", "ip.addr != 192.0.2.10", "ip.addr == 192.0.2.11", "data contains \"pong\"", "frame.number == 6", "checksum.wrong", "ipv6", "!udp", "frame.time_relative > 2"})
+    for (const char* no_ : {"tcp", "udp && tcp", "udp.port == 80", "udp.port != 5001", "ip.addr != 192.0.2.10", "ip.addr == 192.0.2.11", "data contains \"pong\"", "frame.number == 6", "checksum.wrong", "ipv6", "!udp", "frame.time_relative > 2", "udp tcp", "dns", "udp.port = null", "udp.port !~ ^50"})
         yes(std::string("does not: ") + no_, !pass(no_));
 }
 

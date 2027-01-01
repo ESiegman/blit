@@ -141,13 +141,17 @@ void MpiOutput::add(std::string_view line, bool error) {
 
 bool MpiFilter::takes(const MpiLine& l) const {
     if (!ranks.empty() && std::ranges::none_of(ranks, [&](const auto& r) { return l.rank >= r.first && l.rank <= r.second; })) return false;
-    return text.empty() || str_lower(l.text).find(str_lower(text)) != std::string::npos;
+    return rest.pass([&](const FilterTest& t) {
+        if (t.op == FilterTest::kText || t.name != "rank") return filter_line_holds(t, l.text);
+        return l.rank < 0 ? t.holds_without() : t.holds(std::to_string(l.rank));
+    });
 }
 
-MpiFilter mpi_filter(std::string_view typed) {
+bool mpi_filter(std::string_view typed, MpiFilter* out, std::string* why) {
     MpiFilter f;
     std::string_view s = str_trim(typed);
-    if (s.starts_with("rank ") || s.starts_with("ranks ")) s = str_trim(s.substr(s.find(' ')));
+    if (s.starts_with("rank ") || s.starts_with("ranks "))  // ("rank = 3" is the rest's)
+        if (const std::string_view n = str_trim(s.substr(s.find(' '))); !n.empty() && n[0] >= '0' && n[0] <= '9') s = n;
     // (The ranks: digits, commas, dashes, and blanks after a comma.)
     size_t i = 0;
     std::vector<std::pair<int, int>> got;
@@ -169,7 +173,9 @@ MpiFilter mpi_filter(std::string_view typed) {
     if (i == s.size() || (i && (s[i] == ' ' || s[i] == ','))) f.ranks = std::move(got);
     else i = 0;
     f.text = str_trim(s.substr(i));
-    return f;
+    FilterNames any;
+    if (!FieldFilter::read(f.text, any, &f.rest, why)) return false;
+    return *out = std::move(f), true;
 }
 
 std::string mpi_filter_words(const MpiFilter& f) {

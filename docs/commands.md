@@ -1035,6 +1035,8 @@ are show.
 | Run with arguments… | `\ra` |  |  | Runs the program once with other arguments. |
 | Run the tests | `\rt` |  |  | Runs all of the project's tests. |
 | Run the test at the cursor | `\rT` |  |  | Runs the test the cursor is in. |
+| Run the tests in this file | `\rI` |  |  | Runs every test of the file in front. |
+| Run the tests in this class | `\rQ` |  |  | Runs the tests of the class the cursor is in: a Python class, a C++ suite or fixture, a Rust module, a testify suite, a describe. |
 | Run the failed tests again | `\rf` |  |  | Runs only the tests that failed in the last run. |
 | Run the tests the change touches | `\rg` |  |  | Runs the tests that the changes since the last commit can affect. |
 | Run mutation testing (mutmut, mull) | `\rm` |  |  | Changes the code in small ways and shows which changes no test notices. |

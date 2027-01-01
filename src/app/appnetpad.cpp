@@ -243,6 +243,12 @@ void NetPadFeature::start(u64 doc, const std::string& head, NetAsk ask) {
         r->tab = it->second->tab;
     }
     r->doc = doc, r->head = head, r->going = true, r->said = "sending\xE2\x80\xA6";
+    running_jobs().begin({.name = "Request " + head, .kind = "request", .key = "request " + std::to_string(doc), .live = [w = std::weak_ptr<Run>(r)] {
+        const std::shared_ptr<Run> run = w.lock();
+        return run && run->going;
+    }, .stop = [this, w = std::weak_ptr<Run>(r)] {
+        if (const std::shared_ptr<Run> run = w.lock()) end(*run, "stopped"), status_.redraw();
+    }});
     r->ask = std::move(ask);
     runs_[doc] = r;
     tab_open(*r);

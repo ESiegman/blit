@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 
 #include "buildscan.hpp"
 #include "escapes.hpp"
@@ -308,9 +309,9 @@ bool rust_defined(const TestCase& t, const std::string& path, std::string_view d
     return path.starts_with(dir) && is(modules_of(std::string_view(path).substr(dir.size())) + std::string(def));
 }
 
-}  // namespace
-
-std::vector<std::pair<u32, std::string>> find_rust_tests(std::string_view text) {
+// Where a file's tests are; *module: those around a line, each with its "::"
+// (the most it is in: the line a module begins or ends on is its own).
+std::vector<std::pair<u32, std::string>> rust_tests(std::string_view text, u32 around, std::string* module) {
     std::vector<std::pair<u32, std::string>> out;
     struct Module {
         std::string name;
@@ -321,8 +322,16 @@ std::vector<std::pair<u32, std::string>> find_rust_tests(std::string_view text) 
     bool attribute = false;  // (a #[test] seen: the next function's)
     std::string opens;       // (`mod name` seen, its { to come)
     u32 line = 0;
+    std::optional<size_t> seen;  // (how many modules *module has)
+    const auto see = [&] {
+        if (!module || (seen && (line > around || in.size() <= *seen))) return;
+        seen = in.size();
+        module->clear();
+        for (const Module& m : in) *module += m.name + "::";
+    };
     for (size_t i = 0; i < text.size(); ++i) {
         const char c = text[i];
+        if (line >= around) see();
         if (c == '\n') {
             ++line;
             continue;
@@ -406,6 +415,28 @@ std::vector<std::pair<u32, std::string>> find_rust_tests(std::string_view text) 
         }
         i = end - 1;
     }
+    see();
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::pair<u32, std::string>> find_rust_tests(std::string_view text) { return rust_tests(text, 0, nullptr); }
+
+TestClass rust_class_around(std::string_view text, u32 line) {
+    TestClass out;
+    std::string in;
+    const std::vector<std::pair<u32, std::string>> defs = rust_tests(text, line, &in);
+    while (!in.empty()) {
+        for (const auto& [at, name] : defs)
+            if (name.starts_with(in)) out.lines.push_back(at);
+        in.resize(in.size() - 2);
+        if (!out.lines.empty()) {
+            out.name = in;
+            break;
+        }
+        in.resize(in.rfind("::") == std::string::npos ? 0 : in.rfind("::") + 2);
+    }
     return out;
 }
 
@@ -457,8 +488,15 @@ const char* cargo_test_list() {
            "cargo test $ws --no-run --message-format=json-render-diagnostics && cargo test $ws --no-fail-fast -- --list --format terse";
 }
 
+namespace {
+TestAdapter with_modules(TestAdapter a) {
+    a.around = rust_class_around;
+    return a;
+}
+}  // namespace
+
 const TestAdapter& cargo_test_adapter() {
-    static const TestAdapter a = {".rs", {"cargo"}, cargo_list, cargo_run, parse_cargo_test_output, cargo_program, cargo_build, cargo_built, find_rust_tests, rust_defined};
+    static const TestAdapter a = with_modules({".rs", {"cargo"}, cargo_list, cargo_run, parse_cargo_test_output, cargo_program, cargo_build, cargo_built, find_rust_tests, rust_defined});
     return a;
 }
 
@@ -466,7 +504,7 @@ const char* nextest_test_list() { return "export CARGO_TERM_COLOR=never; cargo n
 
 const TestAdapter& nextest_adapter() {
     // (Its tests are debugged as cargo test's: the program is the same.)
-    static const TestAdapter a = {".rs", {"cargo", "cargo-nextest"}, nextest_list, nextest_run, parse_junit, cargo_program, cargo_build, cargo_built, find_rust_tests, rust_defined};
+    static const TestAdapter a = with_modules({".rs", {"cargo", "cargo-nextest"}, nextest_list, nextest_run, parse_junit, cargo_program, cargo_build, cargo_built, find_rust_tests, rust_defined});
     return a;
 }
 

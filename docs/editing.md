@@ -1236,13 +1236,14 @@ What is under way is one part on the right: the task running (with how
 far its steps have got, Ninja's `[412/1290]` or CMake's `[ 42%]` read
 from its output, or a flash's stage), the file's language server at work
 (`clangd: indexing 31/72`), and what blit is doing (reading a report,
-asking MATLAB...). It shows the newest, and how many more: `⟳ Build (debug)
-412/1290 +2`. A click on it, or **Show the work under way** (`\ xw`),
-opens the Messages tool window, with what is under way at its top over
-everything said, each at its time (in the plain frame, a box of the same).
+asking MATLAB...). It shows the newest, how long it has run, and how many
+more: `⟳ Build (debug) 412/1290 0:48 +2`. A click on it, or **Show the work under way** (`\ xw`),
+opens the Messages tool window, with what is under way at its top, each
+with how long it has run, over everything said, each at its time (in the plain frame, a box of the same).
 Notes of what is under way ("Reading the stack usage…") are said there,
-not in a box: each goes when it is done, when blit next says something
-else (what it came to), or 20 s after. Warnings, errors and messages
+not in a box, for as long as the work goes on. (One a plugin says, of
+work blit does not know of, goes when blit next says something else, or
+20 s after.) Warnings, errors and messages
 with a button are boxes as before. `blit.opt.editor.quiet_progress =
 false` puts back a box for every message and the server's work beside its
 name.
@@ -2288,9 +2289,10 @@ in.
   output of more than 200 lines by itself as its command ends (not one that
   failed), and is then what `\tZ` goes by.
 - **Filter the command's output…** (`\t/`) asks for a text, and shows only
-  the lines with it, with `▸ 4 of 1,234 lines with error` at the prompt's
-  right: either case, unless it has a capital, or a Vim pattern between
-  slashes (`/\v(error|warning):/`). It goes on filtering while the command
+  the lines with it, in either case, with `▸ 4 of 1,234 lines with error` at
+  the prompt's right. Anything of the [filter language](files.md#filters)
+  does (`error and not size=0`), and so does a regular expression between
+  slashes (`/(error|warning):/`). It goes on filtering while the command
   runs. Nothing typed, or a click there, shows every line again.
 - A fold or a filter changes only what is on show. What is selected and
   copied across it has every line (so has Select the command's output), and

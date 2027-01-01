@@ -28,6 +28,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `paths.cpp, paths.hpp`: Where things are on this machine
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
 - `rpc.cpp, rpc.hpp`: The messages of language servers and debug adapters
+- `runningjobs.cpp, runningjobs.hpp`: Everything blit runs in the background, in one list
 - `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `sockets.cpp, sockets.hpp`: Sockets as every one of blit's is made
@@ -48,7 +49,9 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
 
 - `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
+- `commonregex.cpp, commonregex.hpp`: Regular expressions as most tools write them, (a|b)+, for a highlight query's #match?, a filter (fieldfilter.hpp) and a task's settings.
 - `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
+- `fieldfilter.cpp, fieldfilter.hpp`: The filter language of every view of rows
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
@@ -108,7 +111,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
-- `commonregex.cpp, commonregex.hpp`: Regular expressions as most tools write them, (a|b)+, for a highlight query's #match?, a log's filter and a task's settings.
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
 - `compiletimes.cpp, compiletimes.hpp`: How long each file took to compile at each commit, kept in the project's state.db (blitstate.hpp's compile_times table) as builds end, and which files take l...
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).
@@ -872,7 +874,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
 - `pcapfields.cpp, pcapfields.hpp`: What is inside a captured packet (pcapfile.hpp)
 - `pcapfile.cpp, pcapfile.hpp`: Network capture files (pcaptabs.hpp shows them)
-- `pcapfilter.cpp, pcapfilter.hpp`: The filter typed in a capture's tab (pcaptabs.hpp)
+- `pcapfilter.cpp, pcapfilter.hpp`: The filter typed in a capture's tab (pcaptabs.hpp), in the language of every filter (fieldfilter.hpp)
 - `pcapstream.cpp, pcapstream.hpp`: A conversation in a capture (pcapfile.hpp) followed
 - `pcaptabs.cpp, pcaptabs.hpp`: The packet capture tabs
 - `pdfpassage.cpp, pdfpassage.hpp`: A passage of a PDF, as a link names it
@@ -1101,6 +1103,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `testmatch.cpp, testmatch.hpp`: Which of the Tests tab's tests a name from elsewhere is
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `testresults.cpp, testresults.hpp`: How each test went, kept between runs of blit (state.db's test_results, blitstate.cpp)
+- `testrows.hpp`: What the Tests tab lists
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported
 - `testtally.cpp, testtally.hpp`: How many tests a run's output says passed, and which failed
 - `tex.cpp, tex.hpp`: LaTeX and Typst documents (apptex.cpp)

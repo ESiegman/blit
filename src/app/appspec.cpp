@@ -120,12 +120,19 @@ void SpecFeature::tools(const std::string& host, std::function<void(const std::m
     });
 }
 
-void SpecFeature::work(const std::string& started, std::function<std::function<void()>(std::stop_token, const Doing&)> job) {
+void SpecFeature::work(const std::string& started, const std::string& host, std::function<std::function<void()>(std::stop_token, const Doing&)> job) {
     Data& d = *d_;
     d.busy = true, d.doing.clear(), d.started = started;
     status_.notify(d.started);
     if (d.tab && panels_.tab_open(d.tab)) fill();
-    d.check = tasks_.telling_job([this, job = std::move(job)](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    // ("Checking a.tla with TLC…": "Specification check: a.tla with TLC")
+    constexpr std::string_view kChecking = "Checking ", kDots = "\xE2\x80\xA6";
+    std::string_view of = started;
+    if (of.starts_with(kChecking)) of.remove_prefix(kChecking.size());
+    if (of.ends_with(kDots)) of.remove_suffix(kDots.size());
+    JobFacts facts{.name = "Specification check: " + std::string(of), .kind = "check", .machine = host, .note = started};
+    facts.progress = [this] { return d_->doing; };
+    d.check = tasks_.telling_job(std::move(facts), [this, job = std::move(job)](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         i64 told = 0;
         std::function<void()> then = job(stop, [&](const std::string& doing) {
             if (doing.empty() || process_now_ms() < told + 200) return;
@@ -360,7 +367,7 @@ void SpecFeature::begin(const Asked& asked) {
     d.chosen[a.file] = {a.checker->id, a.ask.way, a.ask.names};
     const auto way = std::ranges::find(a.checker->ways, a.ask.way, &SpecWay::id);
     const std::string way_name = way == a.checker->ways.end() ? "" : way->name;
-    work("Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6", [this, a, way_name](std::stop_token stop, const Doing& doing) -> std::function<void()> {
+    work("Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6", a.host, [this, a, way_name](std::stop_token stop, const Doing& doing) -> std::function<void()> {
         std::string out, why;
         if (!run_script(a.host, {}, a.checker->check(a.ask), stop, [&](std::string_view line) { doing(a.checker->doing(line)); }, &out, &why))
             return [this, why, name = std::string(a.checker->name)] { status_.notify(name + " could not be run: " + why, 1); };

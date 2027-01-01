@@ -408,6 +408,7 @@ struct ScriptUi {
     struct NativeJob {
         std::function<void(int code, const std::string& out, const std::string& err)> done;
         bool plugins = false;  // (the plugins' git: ended as the scripts start again; the rest goes on)
+        u64 row = 0;           // its row on the list of running jobs
     };
     std::unordered_map<u64, NativeJob> native_jobs;
     // blit.opt's tables, one for each section, by its name ("" for blit.opt itself).
@@ -458,17 +459,8 @@ struct ScriptUi {
         int ui_scale = 0;
     };
     std::vector<Toast> toasts;
-    // Notes of what is under way ("Reading the stack usage…": information
-    // ending in an ellipsis, said alone): not boxes, but the status bar's
-    // one progress (appstatus.cpp), newest last. Each goes when it is taken
-    // down (unnotify), when blit next says something that is not such a
-    // note (what it was doing has come to that), or 20 s after it was
-    // said.
-    struct Doing {
-        std::string text;
-        u64 since = 0;  // (now_ns() when said)
-    };
-    std::vector<Doing> doing;
+    // (Notes of what is under way, "Reading the stack usage…", are no boxes:
+    // rows of the list of running jobs, runningjobs.hpp.)
     std::vector<std::string> messages;
     u64 messages_said = 0;  // how many ever were: the list keeps the last 200
     std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)

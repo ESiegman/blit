@@ -225,7 +225,7 @@ bool spec_steps_read(std::string_view toml, SpecSteps* out, std::vector<BuildPro
                 bad(v.line, k == "at" ? "at is \"start\" or \"end\", of a trace's span" : k == "does" ? "a [[start]] is where the first state is: `then` says what holds in it" : head + " has no `" + k + "`: it has text, when, " + (start ? "" : "does, ") + "then and at");
             }
         }
-        if (r.text.parts.empty() && r.when.terms.empty()) bad(t.line, head + " does not say what it is recorded as: `text`, `when`, or both");
+        if (r.text.parts.empty() && r.when.empty()) bad(t.line, head + " does not say what it is recorded as: `text`, `when`, or both");
         else if (!start && r.does.text.empty() && r.then.empty()) bad(t.line, "this [[step]] says neither what is done (`does`) nor what holds (`then`)");
         if (r.does.line) r.line = r.does.line;
         out->rules.push_back(std::move(r));
@@ -685,8 +685,8 @@ bool spec_run_wave(const SpecSteps& s, std::string_view language, const Wave& w,
     std::map<std::string, u32> names;
     for (const SpecRule& r : s.rules) {
         if (!r.text.parts.empty()) bad(r.line, "a waveform dump has no texts to look for: say `when`, with its signals");
-        for (const LogTerm& t : r.when.terms)
-            if (!t.key.empty()) names.try_emplace(t.key, r.line);
+        for (const FilterTest& t : r.when.tests())
+            if (!t.name.empty()) names.try_emplace(t.name, r.line);
             else bad(r.line, "`when` is of signals here: req=1 ack=1");
         names_in(r.does.text, r.does.line, &names);
         for (const SpecSaid& t : r.then) names_in(t.text, t.line, &names);
@@ -751,8 +751,12 @@ bool spec_run_wave(const SpecSteps& s, std::string_view language, const Wave& w,
             if (!is || (was && clock < 0 && !w.samples)) continue;
             if (out->events.size() >= kMostEvents) return out->more = true;
             e.message.clear();
-            for (const LogTerm& term : r.when.terms)
-                if (const LogField* f = log_field(e, term.key)) e.message += (e.message.empty() ? "" : " ") + term.key + "=" + f->value;
+            std::vector<std::string_view> said;
+            for (const FilterTest& test : r.when.tests())
+                if (const LogField* f = log_field(e, test.name); f && !std::ranges::contains(said, test.name)) {
+                    e.message += (e.message.empty() ? "" : " ") + test.name + "=" + f->value;
+                    said.push_back(test.name);
+                }
             e.time = w.time_text(t);
             e.clock = w.samples ? kLogNoClock : kLogSince, e.at = w.samples ? 0 : static_cast<i64>(std::llround(static_cast<double>(t) * unit_ns));
             // (A rule with no step says what is seen at the edge, not after it.)

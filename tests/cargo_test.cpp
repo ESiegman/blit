@@ -282,8 +282,8 @@ static void test_problems() {
        "/p/bor/src/main.rs:5:9 2 unused variable: `unused`\n"
        "  :0 note: `#[warn(unused_variables)]` on by default\n");
     is("a failed test's place", problems(kRun, "/p"),
-       "/p/src/geo/mod.rs:2:13 1 geo::area: assertion failed: 1 > 2\n"
-       "/p/src/lib.rs:16:9 1 tests::adds: assertion `left == right` failed: sum; left: 3; right: 4\n");
+       "/p/src/geo/mod.rs:2:13 1 assertion failed: 1 > 2 (geo::area)\n"
+       "/p/src/lib.rs:16:9 1 assertion `left == right` failed: sum; left: 3; right: 4 (tests::adds)\n");
     is("a panic before Rust 1.73", problems("thread 'main' panicked at 'oh, no', src/main.rs:3:5\n", "/p"), "/p/src/main.rs:3:5 1 oh, no\n");
     is("a panic at the end of the output", problems("thread 'main' (7) panicked at src/main.rs:3:5:\noh no\n", "/p"), "/p/src/main.rs:3:5 1 oh no\n");
     is("a program's line that is not a test's", problems("test one ... two\nRunning (late)\nD\n", "/p"), "");
@@ -307,7 +307,24 @@ static void test_formatters() {
     has("the probe asks each language's tool", formatter_probe(), "rustc");
 }
 
+static void test_modules() {
+    const std::string text = "fn add() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    mod helpers {\n        pub fn one() -> i32 { 1 }\n    }\n\n    #[test]\n    fn adds() {\n        let s = \"a\n}\n\";\n    }\n\n"
+                             "    mod totals {\n        #[test]\n        fn sums() {}\n    }\n}\n\n#[test]\nfn outside() {}\n";
+    const auto at = [&](u32 line) {
+        const TestClass c = rust_class_around(text, line);
+        std::string out = c.name + ":";
+        for (const u32 l : c.lines) out += " " + std::to_string(l);
+        return out;
+    };
+    is("outside a module", at(0) + " " + at(23), ": :");
+    is("on the line it begins on, in it, and on the one it ends on", at(3) + ", " + at(11) + ", " + at(21), "tests: 11 19, tests: 11 19, tests: 11 19");
+    is("in a string over several lines", at(13), "tests: 11 19");
+    is("one with no tests: the one around it", at(7), "tests: 11 19");
+    is("one in it", at(19), "tests::totals: 19");
+}
+
 int main() {
+    test_modules();
     test_manifest();
     test_list();
     test_report();

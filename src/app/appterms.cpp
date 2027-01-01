@@ -383,12 +383,19 @@ void TermsFeature::filter() {
     std::string why;
     if (!TermTabs::block(*v, &b, &why)) return status_.notify(why);
     if (b.text.empty()) return status_.notify("That command printed nothing");
-    status_.ask("Lines with (or /pattern/)", b.filter, [this, doc_id = TermTabs::doc(*v), id = b.id](const std::string& typed) {
+    filter_ask(TermTabs::doc(*v), b.id, b.filter, {});
+}
+
+// What the lines shown of a command are to have, asked; `wrong`: why the one typed is no filter.
+void TermsFeature::filter_ask(u64 doc_id, u64 command, const std::string& typed, const std::string& wrong) {
+    status_.ask("Lines with (a text, /pattern/, error and not size=0)", typed, [this, doc_id, command](const std::string& s) {
         Doc* const d = doc(doc_id);
-        std::string why_not;
-        if (d && !TermTabs::filter(*d->term, id, typed, &why_not)) status_.notify(why_not, 1);
+        std::string why;
+        if (!s.empty() && !TermFilter::make(s, &why)) return filter_ask(doc_id, command, s, why);
+        if (d && !TermTabs::filter(*d->term, command, s, &why)) status_.notify(why, 1);
         status_.redraw();
     });
+    if (!wrong.empty()) status_.find_ask_footer(wrong, true);
 }
 
 // A read-only tab titled `title`, shown in a split with text (one made

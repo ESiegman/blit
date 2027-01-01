@@ -341,12 +341,13 @@ void MpiFeature::tick() {
     status_.redraw();
 }
 
-void MpiFeature::filter_ask() {
-    status_.ask("Only these ranks (0,3-5), lines with a text, or both", mpi_filter_typed(d_->shown.filter), [this](const std::string& typed) {
-        d_->shown.filter = mpi_filter(typed);
+void MpiFeature::filter_ask(const std::string& typed, const std::string& wrong) {
+    status_.ask("Only these ranks (0,3-5), lines with (a text, or loss>0.5 or nan), or both", typed, [this](const std::string& s) {
+        if (std::string why; !mpi_filter(s, &d_->shown.filter, &why)) return filter_ask(s, why);
         fill();
         status_.redraw();
     });
+    if (!wrong.empty()) status_.find_ask_footer(wrong, true);
 }
 
 void MpiFeature::rank_tab(int rank) {
@@ -364,7 +365,7 @@ bool MpiFeature::key(const SDL_KeyboardEvent& k) {
     std::function<void()> go;
     const auto refill = [&] { return [this] { fill(); }; };
     switch (k.key) {
-        case SDLK_F: go = [this] { filter_ask(); }; break;
+        case SDLK_F: go = [this] { filter_ask(mpi_filter_typed(d_->shown.filter), {}); }; break;
         case SDLK_A: go = refill(), d.shown.filter = {}; break;
         case SDLK_S: go = refill(), d.shown.by_rank = !d.shown.by_rank; break;
         case SDLK_RETURN:

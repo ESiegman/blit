@@ -211,7 +211,12 @@ void ProfileFeature::trace_open(const std::string& path) {
     docs_.show_doc(d->id);
     const u64 id = d->id;
     status_.redraw();
-    tasks_.telling_job([this, id, path](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    JobFacts facts{.name = "Reading the trace " + leaf(path), .kind = "read"};
+    facts.progress = [this, id] {
+        const Doc* const tab = docs_.find_doc(id);
+        return tab && tab->trace && tab->trace->percent ? std::to_string(tab->trace->percent) + "%" : std::string();
+    };
+    tasks_.telling_job(std::move(facts), [this, id, path](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         auto ix = std::make_shared<TraceIndex>();
         TraceAbout about;
         std::string why;

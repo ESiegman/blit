@@ -2,7 +2,8 @@
 // answer, as while a long cell runs there: drawing is never held up, what
 // waits gives up once it is stopped, and letting go of the table waits for
 // nothing (the window did, for up to two minutes). A kernel's stand-in
-// answers, or holds an answer up until it is let go of or stopped.
+// answers, or holds an answer up until it is let go of or stopped. And the
+// filters a kernel is sent, tried there.
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "json.hpp"
 #include "kerneldata.hpp"
 #include "kerneltable.hpp"
 #include "process.hpp"
@@ -97,6 +99,64 @@ print(said)
     check("rows and groups are those of the order named", out + err, "[[0, 1, 2, 3], [0, 1, 2, 3], [3, 2, 1, 0], [3, 2, 1, 0], [3, 2, 1, 0], [2, 0, 3, 1]]\n");
 }
 
+// Filters as a kernel is sent them, over the same rows as a file here: a
+// pandas frame and an Arrow table give the rows the file's table does.
+static void filters_alike() {
+    static const char kCsv[] = "name,score,level\nAda,3.5,info\nbob,12,WARN\nCy,,error+2\nada two,7,\nDee (x),0,fatal\n";
+    static const char* const kFilters[] = {
+        "ada", "score > 3 and not name ~ ^ada", "score != 7", "score = null", "score != null or level = null", "name = ADA", "name ~ Ada", "name ~ ada", "name ~ \\<two\\>",
+        "name contains (X", "level >= warning", "level != warning", "!(score < 5 || name contains b)", "name > b", "name = \"null\" or \"12\"",
+    };
+    Stand kernel;
+    std::string why;
+    const auto here = CsvSource::from_bytes(kCsv, "t.csv", {}, {}, &why);
+    const std::vector<TableColumn>& cols = here->columns();
+    KernelTable there(kernel.ask(), 7, cols, 5, [] {}, std::stop_token());
+    std::string asked, want;
+    for (const char* typed : kFilters) {
+        TableFilter f;
+        if (!TableFilter::parse_rows(cols, typed, &f, &why)) return check(typed, why, "");
+        i64 kept = -1;
+        (void)there.reorder({f}, {}, -1, &kept, &why, {});
+        const size_t at = kernel.last.find("\"filters\":[");
+        check(typed, at != std::string::npos);
+        if (at == std::string::npos) return;
+        asked += kernel.last.substr(at + 10, kernel.last.rfind(']') + 1 - at - 10) + "\n";
+        std::string rows;
+        for (const u32 r : table_filter(*here, {f}, {})) rows += (rows.empty() ? "" : " ") + std::to_string(r);
+        want += rows + "\n";
+    }
+    static const char kRun[] = R"PY(
+import importlib.util, json, sys
+data = {"name": ["Ada", "bob", "Cy", "ada two", "Dee (x)"], "score": [3.5, 12, None, 7, 0], "level": ["info", "WARN", "error+2", None, "fatal"]}
+made = []
+if importlib.util.find_spec("pandas"):
+    import pandas
+    made.append(("pandas", lambda: Grid(pandas.DataFrame(data))))
+if importlib.util.find_spec("pyarrow"):
+    import pyarrow
+    made.append(("pyarrow", lambda: ArrowGrid(pyarrow.table(data))))
+print(" ".join(n for n, _ in made))
+for name, make in made:
+    for line in ASKED.splitlines():
+        g = make()
+        g.order(json.loads(line), [], -1)
+        print(" ".join(str(int(i)) for i in (range(5) if g.view is None else g.view)))
+)PY";
+    ProcessSpec spec;
+    spec.argv = {"python3", "-I", "-"};
+    spec.in = spec.out = spec.err = Stdio::kPipe;
+    std::string out, err;
+    process_run(spec, &out, 60000, {}, std::string(kernel_data_python()) + "\nASKED = " + json::quoted(asked) + "\n" + kRun, &err);
+    const size_t line = out.find('\n');
+    const std::string made = out.substr(0, line);
+    std::string all;
+    for (size_t i = 0; i < made.size(); ++i)
+        if (!i || made[i] == ' ') all += want;
+    std::printf("filters in a kernel: tried with %s\n", made.empty() ? "neither pandas nor pyarrow, which are not here" : made.c_str());
+    check("the same rows as a file's", (line == std::string::npos ? out : out.substr(line + 1)) + err, all);
+}
+
 static i64 ms_of(const std::function<void()>& what) {
     const auto from = std::chrono::steady_clock::now();
     what();
@@ -118,6 +178,7 @@ int main() {
         check("its rows asked for as of it", t->row_waited(600, row, {}) && kernel.last.find("\"order\":1,") != std::string::npos);
     }
     orders_given_up_on();
+    filters_alike();
 
     kernel.set(true);
     check("a cell running: a row not here is empty, at once", ms_of([&] { check("empty", t->cell(300, 0), ""); }) < 1000);

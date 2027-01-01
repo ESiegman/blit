@@ -593,6 +593,15 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     r->timeout = timeout;
     r->started_ns = SDL_GetTicksNS();
     u.reg = r;
+    running_jobs().begin({.name = "Regression " + name, .kind = "regression", .key = "regression", .progress = [w = std::weak_ptr(r)] {
+        const auto run = w.lock();
+        if (!run) return std::string();
+        const auto over = std::ranges::count_if(run->run.jobs, [](const RegressJob& j) { return j.state != JobState::kWaiting && j.state != JobState::kRunning; });
+        return std::to_string(over) + "/" + std::to_string(run->run.jobs.size());
+    }, .live = [w = std::weak_ptr(r)] {
+        const auto run = w.lock();
+        return run && !run->done;
+    }, .stop = [this] { regress_stop(); }});
     u.checks_last = false;
     // Each configuration's list written, and compiled once, before the jobs.
     for (const std::string& name2 : used) {

@@ -141,7 +141,19 @@ static std::string problems(const char* text, std::string* counts) {
     return out;
 }
 
+static std::string suite_around(u32 line) {
+    const TestClass c = go_class_around("package shop\n\ntype CartSuite struct {\n\tsuite.Suite\n}\n\nfunc (s *CartSuite) TestAdds() {\n\ts.Equal(3, 1+2)\n}\n\nfunc TestCartSuite(t *testing.T) {\n\tsuite.Run(t, new(CartSuite))\n}\n\n"
+                                        "func TestAlone(t *testing.T) {\n}\n\nfunc (c Cart) Total() int { return 0 }\n",
+                                        line);
+    std::string out = c.name + ":";
+    for (const u32 l : c.lines) out += " " + std::to_string(l);
+    return out;
+}
+
 int main() {
+    is("a testify suite's method: the test that runs it", suite_around(7), "CartSuite: 10");
+    is("its type", suite_around(3), "CartSuite: 10");
+    is("a test in no suite, a type that is none", suite_around(15) + " " + suite_around(17), ": :");
     std::vector<TestCase> t = go_test_adapter().list(kList);
     std::string listed;
     for (const TestCase& c : t) listed += c.id + " in " + c.home + "\n";
@@ -180,15 +192,15 @@ int main() {
     is("  no place to list it at", problems(nowhere.c_str(), &counts), "");
     is("its problems, each at its line, a file by its package's folder", problems(kRun, &counts),
        "/p/broken/b_test.go:3 undefined: undefinedThing (2)\n"
-       "/p/bad/bad_test.go:7 TestBoom: panic: runtime error: invalid memory address or nil pointer dereference (5)\n"
-       "/p/geo/geo_test.go:11 TestFails: got 2, want 3 (23)\n"
-       "/p/geo/geo_test.go:12 TestFails: again (25)\n"
-       "/p/geo/geo_test.go:18 TestSub/one_two: inner (32)\n");
+       "/p/bad/bad_test.go:7 panic: runtime error: invalid memory address or nil pointer dereference (TestBoom) (5)\n"
+       "/p/geo/geo_test.go:11 got 2, want 3 (TestFails) (23)\n"
+       "/p/geo/geo_test.go:12 again (TestFails) (25)\n"
+       "/p/geo/geo_test.go:18 inner (TestSub/one_two) (32)\n");
     is("and its count, the tests' own", counts, "2 passed, 4 failed, 1 skipped");
-    is("without -v", problems(kQuiet, &counts), "/p/geo/geo_test.go:11 TestFails: got 2, want 3 (2)\n/p/geo/geo_test.go:18 TestSub/one_two: inner (6)\n");
+    is("without -v", problems(kQuiet, &counts), "/p/geo/geo_test.go:11 got 2, want 3 (TestFails) (2)\n/p/geo/geo_test.go:18 inner (TestSub/one_two) (6)\n");
     is("the failed ones' count", counts, "0 passed, 2 failed, 0 skipped");
     is("one that ran out of time", results(kSlow), "example.com/shapes/geo TestQuick passed\nexample.com/shapes/geo TestSlow FAILED: panic: test timed out after 1s\n");
-    is("where it was", problems(kSlow, &counts), "/p/geo/geo_test.go:30 TestSlow: panic: test timed out after 1s (4)\n");
+    is("where it was", problems(kSlow, &counts), "/p/geo/geo_test.go:30 panic: test timed out after 1s (TestSlow) (4)\n");
     is("a program that ended in a test", results("=== RUN   TestExits\nFAIL\tx/y\t0.01s\n"), "x/y TestExits FAILED: failed, and did not say why\n");
     is("a run that was stopped", results("=== RUN   TestExits\n"), "");
     is("another tool's lines", results("--- FAIL: something else\n=== RUN things\nok  then\n"), "");

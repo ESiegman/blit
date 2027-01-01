@@ -28,7 +28,6 @@ add_library(blit_core STATIC
   codetext.cpp
   commandcheck.cpp
   commanduse.cpp
-  commonregex.cpp
   compiletimes.cpp
   config.cpp
   settingdocs.cpp

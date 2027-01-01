@@ -1980,6 +1980,15 @@ void App::copy_threads_end() {
     copy_threads_.clear();  // (each joined: a copy stops between its parts, a folder's listing as it ends)
 }
 
+// A program as the list of running jobs names it: its name and what it is
+// asked to do ("git fetch"), none of its options, which may hold a secret.
+std::string App::program_words(const std::vector<std::string>& argv) {
+    if (argv.empty()) return {};
+    std::string out(path_base(argv[0]));
+    if (argv.size() > 1 && !argv[1].starts_with('-') && argv[1].find("://") == std::string::npos) out += " " + fit_text(std::string(path_base(argv[1])), 40);
+    return out;
+}
+
 void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole) {
     if (host.empty() && !whole) return script_run(std::move(argv), std::move(cwd), std::move(done));
     if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {  // (in a folder not trusted: git.hpp)
@@ -1992,16 +2001,19 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
     spec.cwd = std::move(cwd);
     auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
     auto self = std::make_shared<std::shared_ptr<Engine>>();
+    const u64 job = running_jobs().work(program_words(spec.argv) + (host.empty() ? "" : " on " + host), {"programs", "remote"}, [run = std::weak_ptr(self)] {
+        if (const auto r = run.lock(); r && *r) (*r)->cancel();
+    });
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
         // (Through the handle: it holds itself, and may end once the App has gone.)
-        [this, handle = main_.handle(), out, err, done = carry_asked(std::move(done)), self](const EngineExit& x) {
+        [this, handle = main_.handle(), out, err, done = carry_asked(std::move(done)), self, job](const EngineExit& x) {
             const int code = x.started ? x.code : -1;
             if (code < 0 && !x.error.empty()) err->append(x.error);
-            handle.post([this, code, out, err, done, self] {
+            handle.post([this, code, out, err, done, self, job] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
-                done(code, *out, *err);
+                running_jobs().work_over(job, [&] { done(code, *out, *err); });
             });
         });
     host_runs_.push_back(*self);
@@ -3260,6 +3272,7 @@ void App::handle(const SDL_Event& e) {
 
 void App::handle_event(const SDL_Event& e) {
     const AskedScope asked(user_asked_, event_asked(e));
+    running_jobs().turn();  // (what this starts is no part of what the last event did)
     switch (e.type) {
         case SDL_EVENT_QUIT:
             request_quit();
@@ -4384,7 +4397,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), landing_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms(), system_log().wait_ms()})
+        for (const int ms : {device_wait_ms(), landing_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms(), system_log().wait_ms(), jobs_wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4425,6 +4438,7 @@ bool App::loop_once(int block_ms) {
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
+        if (const u64 s = now_ns() / 1'000'000'000ull; jobs_wait_ms() >= 0 && std::exchange(jobs_drawn_s_, s) != s) dirty_ = true;  // (a running job's)
         triggers().tick();  // (a place in the waves gone to, once they are read)
         custom_insns().tick();  // (the same)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
@@ -4481,6 +4495,7 @@ bool App::loop_once(int block_ms) {
     device_list().tick();   // (the Devices tab on show: its machines looked at again)
     keys_tick();      // (presenting: the keys on show fade)
     hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
+    if (running_jobs().changed()) dirty_ = true;  // (a job begun or ended: the status bar's progress)
     if (script_) {
         const u64 t0 = now_ns(), held = script_held_ns_;
         const perf::Scope lua_time(perf::kLua);
@@ -4584,16 +4599,18 @@ bool App::settle(u64 limit_ms) {
     return true;
 }
 
-namespace {
-constexpr const char* kDiskJob = "disk use";  // (busy_now's word for it: jobs_list has it as one that can be stopped)
-}
-
 // What is working off the main thread now, a word each, for what will
 // come back to it: what settle waits for, and says at its limit. (Not what
 // runs as long as it is let: terminals, serial and RTT tabs, a task the
 // user started, language servers indexing; but what a serial tab was asked
-// to do to its port's lines, which ends.)
+// to do to its port's lines, which ends.) The list of running jobs has them
+// (runningjobs.hpp), beside those that said what they are where they started.
 std::vector<std::string> App::busy_now() const {
+    jobs_follow();
+    return running_jobs().waits();
+}
+
+void App::jobs_follow() const {
     std::vector<std::string> out;
     auto add = [&](bool busy, const char* what) {
         if (busy) out.emplace_back(what);
@@ -4622,7 +4639,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("documentation"), "documentation");
     add(feature_busy("devdocs"), "devdocs");
     add(feature_busy("dialogs"), "system dialogs");
-    add(feature_busy("diskuse"), kDiskJob);
+    add(feature_busy("diskuse"), "disk use");
     add(feature_busy("crash report"), "crash report");
     add(feature_busy("probes"), "probes");
     add(feature_busy("flash"), "flash");
@@ -4669,8 +4686,39 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("hdl nets"), "the design's nets");
     add(programs_busy(), "programs");  // (a scan, a tool asked a question: host_run's, which end)
     for (const char* f : features_busy()) add(true, f);
-    return out;
+    RunningJobs& jobs = running_jobs();
+    jobs.follow(out);
+    // (A debug session and an MPI run are asked after: each begins and ends in many places.)
+    if (App* const a = const_cast<App*>(this); features_ && a->debug().made() && a->dbg().debug_running() && !jobs.has("debug"))
+        jobs.begin({.name = "Debug session", .kind = "debug", .key = "debug", .live = [a] { return a->debug().made() && a->dbg().debug_running(); }, .stop = [a] { a->dbg().debug_command("stop"); }, .quiet = true});
+    if (App* const a = const_cast<App*>(this); features_ && a->mpi().busy() && !jobs.has("mpi")) {
+        const std::string head = a->mpi().dump();  // ("mpirun -np 4 ./app · running|Ranks 0-3|...", its tab's text)
+        const size_t dot = head.find(" \xC2\xB7 ");
+        jobs.begin({.name = "MPI run" + (dot == std::string::npos || dot > head.find('|') ? std::string() : " of " + head.substr(0, dot)),
+                    .kind = "run",
+                    .key = "mpi",
+                    .live = [a] { return a->mpi().busy(); },
+                    .stop = [a] { a->mpi().stop(); },
+                    .waits = {TaskRunner::kThreads}});
+    }
 }
+
+void App::listed_job(JobFacts facts, std::function<std::function<void(App&)>(std::stop_token)> job) {
+    facts.waits.emplace_back(TaskRunner::kThreads);
+    const std::string name = facts.name;
+    const u64 id = running_jobs().begin(std::move(facts));
+    std::stop_source source = cpp_job([id, name, job = std::move(job)](std::stop_token stop) -> std::function<void(App&)> {
+        std::function<void(App&)> then = job(stop);
+        return [id, name, then = std::move(then), stopped = stop.stop_requested()](App& a) {
+            running_jobs().end(id);
+            if (stopped) a.notify(name + ": stopped");
+            else if (then) then(a);
+        };
+    });
+    running_jobs().set_stop(id, [source]() mutable { source.request_stop(); });
+}
+
+int App::jobs_wait_ms() const { return cfg_.quiet_progress ? running_jobs().tick_ms() : -1; }
 
 // What this blit is (appupdate.cpp, where the version is known).
 std::string App::version() { return UpdateFeature::version(); }
@@ -4854,21 +4902,18 @@ void App::job_notify(const std::string& title, const std::string& body, u64 doc,
     if (notify_missing().empty()) system_say(title, body, doc);
 }
 
-// What is working in the background that can be stopped from here, and
-// the rest of what is working (busy_now's words), which cannot.
+// Everything that runs in the background, the newest first: the list of
+// running jobs (runningjobs.hpp), each in words, with its stop if it has one.
 std::vector<App::JobItem> App::jobs_list() {
+    jobs_follow();
     std::vector<JobItem> out;
-    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { builds().build_stop(); }});
-    if (debug().made() && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
-    if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
-    if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
-    if (disk_use().busy()) out.push_back({"The disk use's walk of the folder", [this] { disk_use().stop(); }});
-    if (script_ && script_->jobs && script_->jobs->running() > 0)
-        out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
-                           if (script_ && script_->jobs) script_->jobs->stop_all();
-                       }});
-    for (const std::string& b : busy_now())
-        if (b != "build" && b != "profile" && b != kDiskJob) out.push_back({"Working: " + b, nullptr});
+    for (const RunningJob& j : running_jobs().list()) {
+        std::function<void()> cancel;
+        if (j.can_stop) cancel = [this, id = j.id, name = j.name] {
+            if (!running_jobs().stop(id)) notify(name + " has ended already");
+        };
+        out.push_back({running_line(j, now_ns()), std::move(cancel)});
+    }
     return out;
 }
 
