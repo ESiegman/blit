@@ -5,6 +5,7 @@
 About blit -- Shows blit's version, its build and where its manual is, to copy for a bug report.
 Accept every expected change -- Writes every changed expected file with what the tests gave.
 Accept every recovered change -- Keeps every recovered change left in the files' tabs.
+Accept the secret or the advisory… -- Accepts what looks like a secret, or a package's known vulnerability, with the reason written in the project.
 Accept this expected change -- Writes this expected file with what the test gave.
 Accept this recovered change -- Keeps the change at the cursor in the file's tab.
 Add a calculation (divider, filter, trace, power)… -- Puts a ready-made calculation at the scratchpad page's end, to fill in.

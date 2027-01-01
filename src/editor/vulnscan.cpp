@@ -7,6 +7,7 @@
 #include <map>
 
 #include "json.hpp"
+#include "mdtext.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -38,11 +39,47 @@ std::string first_line(std::string_view s, size_t most = 140) {
     return t;
 }
 
+std::string joined(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& s : v) out += (out.empty() ? "" : ", ") + s;
+    return out;
+}
+
+std::string counted(size_t n, const char* one, const char* more) { return std::to_string(n) + " " + (n == 1 ? one : more); }
+
 void add_unique(std::vector<std::string>* v, std::string s) {
     if (!s.empty() && std::ranges::find(*v, s) == v->end()) v->push_back(std::move(s));
 }
 
 }  // namespace
+
+double vuln_score(const VulnHit& h) {
+    const std::string s = str_lower(h.severity);
+    if (s == "critical") return 9;
+    if (s == "high") return 7;
+    if (s == "moderate" || s == "medium") return 4;
+    if (s == "low") return 0.1;
+    return std::atof(s.c_str());
+}
+
+bool vuln_high(const VulnHit& h) { return vuln_score(h) >= 7; }
+
+std::string vuln_message(const VulnHit& h) {
+    // (Its CVE named, where it has one: what the rest of the world calls it.)
+    const auto cve = std::ranges::find_if(h.aliases, [](const std::string& a) { return a.starts_with("CVE-"); });
+    const std::string aka = cve != h.aliases.end() ? *cve : h.aliases.empty() ? std::string() : h.aliases.front();
+    return h.name + " " + h.version + ": " + h.id + (aka.empty() ? "" : " (" + aka + ")") + (h.severity.empty() ? "" : ", severity " + h.severity) + (h.summary.empty() ? "" : ", " + h.summary) +
+           (h.fixed.empty() ? std::string("; no fixed version known") : "; fixed in " + joined(h.fixed));
+}
+
+std::vector<std::string> vuln_pip_packages(std::string_view text) {
+    std::vector<std::string> out;
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return out;
+    for (const json::Value d : doc.root().is_array() ? doc.root() : doc.root()["dependencies"])
+        if (d["skip_reason"].str().empty()) add_unique(&out, std::string(d["name"].str()));
+    return out;
+}
 
 std::vector<VulnHit> vuln_osv(std::string_view text) {
     std::vector<VulnHit> out;
@@ -79,6 +116,7 @@ std::vector<VulnHit> vuln_osv(std::string_view text) {
                     const json::Value v = it->second;
                     for (const json::Value a : v["aliases"]) add_unique(&h.aliases, std::string(a.str()));
                     if (h.summary.empty()) h.summary = first_line(v["summary"].str().empty() ? v["details"].str() : v["summary"].str());
+                    if (h.severity.empty()) h.severity = str_lower(v["database_specific"]["severity"].str());
                     for (const json::Value af : v["affected"]) {
                         if (normal(af["package"]["name"].str()) != normal(name)) continue;
                         for (const json::Value range : af["ranges"])
@@ -202,12 +240,28 @@ u32 VulnLines::line(std::string_view name, std::string_view version) const {
     return best->line;
 }
 
-std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources) {
+namespace {
+
+// An advisory in the page's words, linked to its own page (`of`: its package, where no heading says it).
+std::string advisory(const VulnHit& h, const std::string& of = {}) {
+    return of + "[" + h.id + "](https://osv.dev/vulnerability/" + h.id + ")" + (h.aliases.empty() ? "" : " (" + joined(h.aliases) + ")") + (h.severity.empty() ? "" : ", severity " + h.severity) + ": " +
+           (h.summary.empty() ? std::string("no summary") : h.summary) + (h.summary.ends_with('.') || h.summary.ends_with("\xE2\x80\xA6") ? " " : ". ") +
+           (h.fixed.empty() ? std::string("No fixed version known.") : "Fixed in " + joined(h.fixed) + ".");
+}
+
+}  // namespace
+
+std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources, const std::vector<VulnAccepted>& accepted) {
     std::string md = "# Known-vulnerable packages\n\n";
-    std::string from;
-    for (size_t i = 0; i < sources.size(); ++i) from += (i ? ", " : "") + sources[i];
+    const std::string from = joined(sources);
     md += "Checked by " + tool + (from.empty() ? std::string() : " (" + from + ")") + ".\n\n";
-    if (hits.empty()) return md + "No known vulnerability in these packages.\n";
+    std::string apart;  // (the accepted ones)
+    if (!accepted.empty()) {
+        apart = "\n## Accepted\n\n" + counted(accepted.size(), "advisory is accepted, and not in Problems.", "advisories are accepted, and not in Problems.") + "\n\n";
+        for (const VulnAccepted& a : accepted)
+            apart += "- " + advisory(a.hit, a.hit.name + " " + a.hit.version + ", ") + " Accepted until " + a.until + ": " + md_escape(a.reason) + "\n";
+    }
+    if (hits.empty()) return md + (accepted.empty() ? "No known vulnerability in these packages.\n" : "No known vulnerability in these packages but the accepted ones.\n") + apart;
     // (Each package once, its advisories under it; the packages with the most first.)
     std::vector<std::string> order;
     std::map<std::string, std::vector<const VulnHit*>> by;
@@ -217,22 +271,15 @@ std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& t
         by[key].push_back(&h);
     }
     std::stable_sort(order.begin(), order.end(), [&](const std::string& a, const std::string& b) { return by[a].size() > by[b].size(); });
-    md += std::to_string(hits.size()) + (hits.size() == 1 ? " advisory" : " advisories") + " in " + std::to_string(order.size()) + (order.size() == 1 ? " package" : " packages") + ".\n";
+    md += counted(hits.size(), "advisory", "advisories") + " in " + counted(order.size(), "package", "packages") + ".\n";
     for (const std::string& key : order) {
         std::vector<const VulnHit*>& v = by[key];
-        std::stable_sort(v.begin(), v.end(), [](const VulnHit* a, const VulnHit* b) { return std::atof(a->severity.c_str()) > std::atof(b->severity.c_str()); });
+        std::stable_sort(v.begin(), v.end(), [](const VulnHit* a, const VulnHit* b) { return vuln_score(*a) > vuln_score(*b); });
         // (What fixes them all: the highest of the fixes each needs, as given.)
         md += "\n## " + v.front()->name + " " + v.front()->version + (v.front()->ecosystem.empty() ? "" : " (" + v.front()->ecosystem + ")") + "\n\n";
-        for (const VulnHit* h : v) {
-            std::string aka;
-            for (const std::string& a : h->aliases) aka += (aka.empty() ? "" : ", ") + a;
-            std::string fix;
-            for (const std::string& f : h->fixed) fix += (fix.empty() ? "" : ", ") + f;
-            md += "- [" + h->id + "](https://osv.dev/vulnerability/" + h->id + ")" + (aka.empty() ? "" : " (" + aka + ")") + (h->severity.empty() ? "" : ", severity " + h->severity) + ": " +
-                  (h->summary.empty() ? std::string("no summary") : h->summary) + (h->summary.ends_with('.') || h->summary.ends_with("\xE2\x80\xA6") ? " " : ". ") + (fix.empty() ? "No fixed version known." : "Fixed in " + fix + ".") + "\n";
-        }
+        for (const VulnHit* h : v) md += "- " + advisory(*h) + "\n";
     }
-    return md;
+    return md + apart;
 }
 
 }  // namespace blit

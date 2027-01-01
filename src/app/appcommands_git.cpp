@@ -21,6 +21,7 @@
 #include "applfs.hpp"
 #include "apppr.hpp"
 #include "apppytools.hpp"
+#include "appdocs.hpp"
 #include "appgitclone.hpp"
 #include "appgitmail.hpp"
 #include "appgitremotes.hpp"
@@ -30,6 +31,7 @@
 #include "appsyntaxdiff.hpp"
 #include "appvulns.hpp"
 #include "appworkset.hpp"
+#include "builds.hpp"
 
 namespace blit {
 
@@ -298,6 +300,18 @@ BLIT_COMMANDS(Ci, 3100) {
     cmds.own("CI: Check the workflows (actionlint)", {}, [this] { gh_actions().check(); });
     cmds.own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_actions().run_job(); });
     cmds.own("Check the packages for known vulnerabilities", {}, [this] { vulns().scan(); });
+    cmds.own("Accept the secret or the advisory\xE2\x80\xA6", {}, [this] {
+        const i64 i = problem_at_hand();
+        const std::vector<BuildProblem>& all = builds().build_problems();
+        if (i < 0 || static_cast<size_t>(i) >= all.size() || (!secrets().has(all[static_cast<size_t>(i)]) && !vulns().has(all[static_cast<size_t>(i)])))
+            return notify("No possible secret or known vulnerability here: pick one in Problems, or put the cursor on its line", 1);
+        const BuildProblem p = all[static_cast<size_t>(i)];
+        if (secrets().has(p)) return secrets().accept(p, [this] { reload_changed(); });
+        vulns().accept(p, [this] {
+            reload_changed();
+            docs().replace(VulnsFeature::kPage, vulns().page());
+        });
+    });
     cmds.own("Show the merge requests (GitLab)", {}, [this] { gitlab().mrs(); });
     cmds.own("Show the pipelines (GitLab)", {}, [this] { gitlab().pipelines(); });
 }

@@ -7,6 +7,8 @@
 
 #include "finder.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
+#include "remote.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -23,6 +25,8 @@ constexpr const char* kHead =
     "#   crossing FROM -> TO: reason\n"
     "#   reset NAME in CLOCK: reason\n"
     "#   message ID \"WORDS\": reason\n"
+    "#   secret RULE PATH HASH: reason (the secret's hash, never the secret)\n"
+    "#   advisory ID PACKAGE until 2027-06-30: reason\n"
     "# In a path, * is any run of characters in a name, ** any number of folders.\n"
     "# \"until 2027-06-30\" before the colon ends one after that day.\n";
 // (The comments blit began the older files with, which say nothing of their lines.)
@@ -53,8 +57,9 @@ std::string one_line(std::string_view s) {
     return out;
 }
 
-// "2027-06-30", a day there is.
-bool a_day(std::string_view s) {
+}  // namespace
+
+bool accepted_day(std::string_view s) {
     if (s.size() != 10 || s[4] != '-' || s[7] != '-') return false;
     const auto num = [&](size_t at, size_t n) {
         int v = 0;
@@ -69,6 +74,8 @@ bool a_day(std::string_view s) {
            std::chrono::year_month_day(std::chrono::year(y), std::chrono::month(static_cast<unsigned>(m)), std::chrono::day(static_cast<unsigned>(d))).ok();
 }
 
+namespace {
+
 // "... until 2027-06-30" at a text's end taken off it. False: what follows
 // "until" is written as a day and is none.
 bool take_until(std::string_view* s, std::string* until) {
@@ -76,7 +83,7 @@ bool take_until(std::string_view* s, std::string* until) {
     const size_t at = s->rfind(kWord);
     if (at == std::string_view::npos || (at > 0 && kSpaces.find((*s)[at - 1]) == std::string_view::npos)) return true;
     const std::string_view day = trimmed(s->substr(at + kWord.size()));
-    if (!a_day(day)) return day.size() != 10 || day.find_first_not_of("0123456789-") != std::string_view::npos;
+    if (!accepted_day(day)) return day.size() != 10 || day.find_first_not_of("0123456789-") != std::string_view::npos;
     *until = day;
     *s = trimmed(s->substr(0, at));
     return true;
@@ -135,6 +142,36 @@ std::string read_message(std::string_view rest, Accepted* a) {
     return a->what.empty() ? kForm : "";
 }
 
+// secret RULE PATH HASH until DAY: reason
+std::string read_secret(std::string_view rest, Accepted* a) {
+    constexpr const char* kForm = "A secret's entry is \"secret RULE PATH HASH: reason\", its hash as blit writes it, never the secret itself";
+    std::string why = read_rule(rest, false, a);
+    const size_t gap = a->where.find_last_of(" \t");
+    if (!why.empty()) return why == kNoDay ? why : kForm;
+    if (gap == std::string::npos) return kForm;
+    a->words = a->where.substr(gap + 1);
+    a->where = trimmed(std::string_view(a->where).substr(0, gap));
+    return a->words.size() == 32 && a->words.find_first_not_of("0123456789abcdef") == std::string::npos ? "" : kForm;
+}
+
+// advisory ID PACKAGE until DAY: reason. (A package's name may have a colon
+// in it, Maven's "group:artifact": the reason's has a space after it.)
+std::string read_advisory(std::string_view rest, Accepted* a) {
+    constexpr const char* kForm = "An advisory's entry is \"advisory ID PACKAGE until 2027-06-30: reason\"";
+    const size_t gap = rest.find_first_of(" \t");
+    if (gap == std::string_view::npos || rest.find(':') < gap) return kForm;
+    a->what = rest.substr(0, gap), rest = trimmed(rest.substr(gap));
+    size_t colon = 0;
+    while ((colon = rest.find(':', colon)) != std::string_view::npos && colon + 1 < rest.size() && kSpaces.find(rest[colon + 1]) == std::string_view::npos) ++colon;
+    if (colon == std::string_view::npos) colon = rest.find(':');
+    std::string_view package = trimmed(rest.substr(0, colon));
+    if (!take_until(&package, &a->until)) return kNoDay;
+    if (colon != std::string_view::npos) a->reason = trimmed(rest.substr(colon + 1));
+    a->where = package;
+    if (package.empty() || package.find_first_of(" \t") != std::string_view::npos) return kForm;
+    return a->until.empty() ? "An advisory is accepted until a day, so this accepts nothing: write \"until 2027-06-30\" before the colon" : "";
+}
+
 // .blit/messages.txt's: `Synth 8-7080`, `Synth 8-3331: u_debug`, or as
 // Vivado writes it, `[Synth 8-3331] u_debug`; what follows a # is why.
 bool read_older_message(std::string_view line, Accepted* a) {
@@ -169,7 +206,9 @@ std::string read_entry(std::string_view line, AcceptedForm form, Accepted* a) {
         else if (word == "reset" && gap < line.size()) a->kind = Accepted::kReset, why = read_domain(rest, a);
         else if (all && word == "rule") a->kind = Accepted::kRule, why = read_rule(rest, false, a);
         else if (all && word == "message") a->kind = Accepted::kMessage, why = read_message(rest, a);
-        else if (all) why = "Not an entry: it begins with rule, crossing, reset or message, as the file's first lines show";
+        else if (all && word == "secret") a->kind = Accepted::kSecret, why = read_secret(rest, a);
+        else if (all && word == "advisory") a->kind = Accepted::kAdvisory, why = read_advisory(rest, a);
+        else if (all) why = "Not an entry: it begins with rule, crossing, reset, message, secret or advisory, as the file's first lines show";
         else why = "Not a waiver: \"crossing FROM -> TO: reason\" or \"reset NAME in CLOCK: reason\"";
     }
     if (why.empty() && a->reason.empty()) why = kNoReason;
@@ -180,6 +219,13 @@ std::string quoted(std::string_view s) {
     std::string out = "\"";
     for (const char c : s) out += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
     return out + "\"";
+}
+
+// Whether two names are one package's: case and -_. alike, as PyPI has them
+// (osv-scanner and pip-audit write one's name differently).
+bool same_package(std::string_view a, std::string_view b) {
+    const auto plain = [](char c) { return c == '_' || c == '.' ? '-' : c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::ranges::equal(a, b, {}, plain, plain);
 }
 
 }  // namespace
@@ -214,6 +260,8 @@ bool accepted_matches(const Accepted& a, const AcceptedFinding& f) {
         case Accepted::kCrossing:
         case Accepted::kReset: return accepted_name(a.what, f.what) && accepted_name(a.where, f.where);
         case Accepted::kMessage: return !f.what.empty() && a.what == f.what && f.words.find(a.words) != std::string::npos;
+        case Accepted::kSecret: return !f.words.empty() && a.words == f.words && a.what == f.what && Finder::glob(a.where, f.where);
+        case Accepted::kAdvisory: return (a.what == f.what || std::ranges::find(f.aka, a.what) != f.aka.end()) && same_package(a.where, f.where);
         default: break;
     }
     // A tool's own mark, as the tool has it.
@@ -249,6 +297,8 @@ std::string accepted_line(const Accepted& a) {
         case Accepted::kCrossing: s = "crossing " + a.what + " -> " + a.where; break;
         case Accepted::kReset: s = "reset " + a.what + " in " + a.where; break;
         case Accepted::kMessage: s = "message " + a.what + (a.words.empty() ? "" : " " + quoted(a.words)); break;
+        case Accepted::kSecret: s = "secret " + a.what + " " + a.where + " " + a.words; break;
+        case Accepted::kAdvisory: s = "advisory " + a.what + " " + a.where; break;
         default: s = "rule " + a.what + " " + a.where; break;
     }
     return one_line(s + (a.until.empty() ? "" : " until " + a.until) + ": " + a.reason);
@@ -264,6 +314,7 @@ std::string accepted_added(std::string_view text, const Accepted& a, std::string
     const std::string line = accepted_line(a);
     // (Read again as it would be: a path with a colon, say, is another entry there.)
     const AcceptedText back = accepted_read(line, AcceptedForm::kAll);
+    if (a.kind == Accepted::kAdvisory && a.until.empty()) return no("an advisory is accepted until a day");
     if (back.list.size() != 1 || back.list[0].kind != a.kind || back.list[0].what != a.what || back.list[0].where != a.where || back.list[0].words != a.words)
         return no("its names cannot be written in .blit/accepted.txt");
     std::string out(text);
@@ -332,14 +383,18 @@ bool accepted_file(std::string_view path) {
 }
 
 std::string accepted_mine(const std::string& root) {
-    const std::string dir = project_state_here(root, "accepted");
+    const std::string dir = project_state_here(is_remote(root) ? root : real_path(root), "accepted");  // (one file, whichever name the folder is opened by)
     return dir.empty() ? dir : dir + "/mine.txt";
 }
 
-std::string accepted_today() {
+std::string accepted_today() { return accepted_in_days(0); }
+
+std::string accepted_in_days(int days) {
     const std::time_t now = std::time(nullptr);
     std::tm tm{};
     ::localtime_r(&now, &tm);
+    tm.tm_mday += days, tm.tm_hour = 12, tm.tm_isdst = -1;
+    if (std::mktime(&tm) == -1) return {};
     char s[32] = "";
     return std::strftime(s, sizeof s, "%Y-%m-%d", &tm) ? s : "";
 }
@@ -373,10 +428,12 @@ const Accepted* AcceptedStore::find(const AcceptedFinding& f) const {
 
 // ---------------------------------------------------------------- whether each still matches
 
+bool accepted_same_root(const std::string& a, const std::string& b) { return a == b || (!is_remote(a) && !is_remote(b) && real_path(a) == real_path(b)); }
+
 AcceptedUse AcceptedLooks::use(const std::string& root, const Accepted& a) const {
     AcceptedUse best;
     for (const auto& [who, look] : looks_) {
-        if (look.root != root || !look.use) continue;
+        if (!look.use || !accepted_same_root(look.root, root)) continue;
         if (AcceptedUse u = look.use(a); u.count > best.count) best = std::move(u);
     }
     return best;
@@ -395,22 +452,26 @@ void AcceptedLooks::every_mark(const std::string& root, std::vector<Accepted> li
 
 std::vector<Accepted> AcceptedLooks::marks(const std::string& root) const {
     std::vector<Accepted> out;
-    if (const auto by = marks_.find(root); by != marks_.end())
-        for (const auto& [file, list] : by->second) out.insert(out.end(), list.begin(), list.end());
+    for (const auto& [of, by] : marks_)
+        if (of == root || (!marks_.contains(root) && accepted_same_root(of, root)))
+            for (const auto& [file, list] : by) out.insert(out.end(), list.begin(), list.end());
     return out;
 }
 
 std::vector<std::string> AcceptedLooks::roots() const {
-    std::set<std::string> out;
-    for (const auto& [who, look] : looks_) out.insert(look.root);
-    for (const auto& [root, by] : marks_) out.insert(root);
-    return {out.begin(), out.end()};
+    std::set<std::string> all;
+    for (const auto& [root, by] : marks_) all.insert(root);
+    for (const auto& [who, look] : looks_) all.insert(look.root);
+    std::vector<std::string> out;
+    for (const std::string& root : all)
+        if (std::ranges::none_of(out, [&](const std::string& o) { return accepted_same_root(o, root); })) out.push_back(root);
+    return out;
 }
 
 void AcceptedLooks::changed(const std::string& root) const {
     std::vector<std::function<void()>> again;  // (each may put its look anew)
     for (const auto& [who, look] : looks_)
-        if (look.root == root && look.again) again.push_back(look.again);
+        if (look.again && accepted_same_root(look.root, root)) again.push_back(look.again);
     for (const std::function<void()>& f : again) f();
 }
 
@@ -452,6 +513,8 @@ const char* accepted_checker(const Accepted& a) {
         case Accepted::kCrossing:
         case Accepted::kReset: return "Clock domain";
         case Accepted::kMessage: return "Vivado";
+        case Accepted::kSecret: return "Secrets";
+        case Accepted::kAdvisory: return "Packages";
         case Accepted::kVerilator: return "Verilator";
         case Accepted::kCppcheck: return "cppcheck";
         case Accepted::kTidy: return "clang-tidy";
