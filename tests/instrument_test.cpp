@@ -105,10 +105,14 @@ int main() {
     const std::string visa = "USB0::0x1AB1::0x0E11::DP8C1::INSTR";
     const std::string made = rails_example(visa);
     check("a new table, on that supply", std::to_string(made.find("192.168.1.50") == std::string::npos) + (made.find("# 3V3," + visa + ",1,3.3,0.5,\n") != std::string::npos ? " yes" : " no"), "1 yes");
-    u64 line_at = 0;
-    check("a row in its columns", rails_with("rail,volts,supply\nA,5,10.0.0.1", visa, &line_at) + std::to_string(line_at), "rail,volts,supply\nA,5,10.0.0.1\n# NAME,3.3," + visa + "\n2");
-    check("after comments and a mark", rails_with("\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n", "a,b", &line_at) + std::to_string(line_at), "\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n# NAME,\"a,b\",3.3\n2");
-    check("an empty one", rails_with("", visa, &line_at) + std::to_string(line_at), "rail,instrument,channel,volts,amps,wait ms\n# NAME," + visa + ",1,3.3,0.5,\n1");
+    auto with = [&](const std::string& text, const std::string& address) {  // (the text, then the row's line)
+        u64 line_at = 0;
+        const std::string got = rails_with(text, address, &line_at);
+        return got + std::to_string(line_at);
+    };
+    check("a row in its columns", with("rail,volts,supply\nA,5,10.0.0.1", visa), "rail,volts,supply\nA,5,10.0.0.1\n# NAME,3.3," + visa + "\n2");
+    check("after comments and a mark", with("\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n", "a,b"), "\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n# NAME,\"a,b\",3.3\n2");
+    check("an empty one", with("", visa), "rail,instrument,channel,volts,amps,wait ms\n# NAME," + visa + ",1,3.3,0.5,\n1");
     check("its comment taken away, it is a table", read(("rail,instrument,channel,volts,amps,wait ms\nNAME," + visa + ",1,3.3,0.5,\n").c_str()), "NAME=" + visa + "/1 | NAME 3.3,0.5 +0");
 
     // A project's own.
