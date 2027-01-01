@@ -20,6 +20,10 @@ namespace blit {
 
 enum class TimedBus : u8 { kUart, kSpi, kI2c, kCan };
 const char* bus_name(TimedBus b);  // "UART"
+// Whether the rate asked for is the most there may be (SPI: what the device
+// takes), and not one to come near to from either side: a way that is faster
+// is never an answer, and where nothing is slow enough there is none.
+bool timing_ceiling(TimedBus b);
 
 // What a divider can be: from..to by step (1/16 for one with a fraction), or these.
 struct TimingRange {
@@ -98,7 +102,7 @@ struct TimingWay {
 };
 struct TimingAnswer {
     std::vector<TimingWay> ways, data;  // the best first (one, where the dividers were said)
-    std::string why;                    // (none: why)
+    std::string why;                    // (none: why, and for a ceiling, on a second line, the closest there is)
 };
 // (The unit is to outlive the answer.)
 TimingAnswer timing_solve(const TimingUnit& unit, const TimingAsk& ask);

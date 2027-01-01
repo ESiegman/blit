@@ -1254,7 +1254,7 @@ def test_pull_requests(t):
     def gh(prefix):
         return [l for l in read(log).split("\n") if l.startswith(prefix)]
 
-    check(t, "the open pull requests", run(t, poem, prs + ";finddump"), "pick [] 2 : >#12  Louder poem  · bo, loud #9  Draft idea  · cy, idea  · draft")
+    check(t, "the open pull requests", run(t, poem, prs + ";finddump"), "pick [] 3 : >#12  Louder poem  · bo, loud #9  Draft idea  · cy, idea  · draft Closed and merged pull requests…")
     check(t, "the comments on its lines, as threads (one on a line taken out, so said)", run(t, poem, prs + ";key:Return;frame;key:Down;key:Down;key:Return;luawait;frame;finddump"), "pick [] 4 : >poem.txt:2  ada: Why shout?     poem.txt:2  bo: For effect. poem.txt:4  ada: Nice. poem.txt (taken out)  cy: Keep it.")
     check(t, "checked out: its comments after their lines (not one on a line taken out)", run(t, poem, prs + ";key:Return;frame;key:Return;luawait;luawait;frame;prdump"), "#12: poem.txt:2 ada poem.txt:2 bo(answer) poem.txt:4 ada poem.txt:3 cy(taken out) | notes 2")
     check(t, "(gh checked it out)", str(len([l for l in gh("pr checkout") if l == "pr checkout 12"])), "1")
@@ -1277,6 +1277,88 @@ def test_pull_requests(t):
     # gh not installed: said, naming it and this machine (and not as gh's own words).
     out = [l for l in t.once(prs, poem, env={"PATH": path_without(t, "gh"), "BLIT_GH": None, "GH_LOG": None}) if l.startswith("blit: ")]
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
+
+
+MAKE = "frame;gitwait;command:Git: Make a pull request of this branch\u2026;gitwait"
+
+
+def new_branch_to_merged(t, poem, server, wait):
+    """A branch made and committed to here, pushed and its pull request made
+    and then merged from the list, all from blit (`wait`: for the server);
+    what it said, and what it is to have said."""
+    branch = "frame;gitwait;key:cmd+alt+B;git:branch:soft;key:End;text: softly;key:cmd+S;git:commit:Softly;gitwait;"
+    made = lines(t, branch + MAKE + wait + ";key:Return;frame;text:Why;key:Return;gitwait" + wait + wait + ";asked;tabsdump", poem)
+    listed = "frame;gitwait;command:Git: Pull requests" + wait + ";key:Return;frame"
+    out = lines(t, listed + ";finddump;text:Merge;findwait;finddump;key:Return;frame;key:Down;key:Return" + wait + wait + ";asked;tabsdump;lsptext", poem)
+    got = (made[-2:], "blit: Made #13" in made, out[0].split(" :")[0], ">Merge #13\u2026" in out[1], out[-3:-1], " \u00b7 merged" in out[-1].split(" / ")[2])
+    return got, (["Push soft (1 commit) to origin, then make a pull request on %s of it: \u201cSoftly\u201d?" % server, "poem.txt | PR #13"], True,
+                 "pick [] 9", True, ["Merge #13 on %s (squashed)?" % server, "poem.txt | PR #13"], True)
+
+
+def merged(t, poem, wait, rows):
+    """Merged on the server too; listed with the closed ones (from the open
+    ones' last row), with nothing more to say of it; opened by its number."""
+    t.check("the server's main has it", git(t, None, "--git-dir", t.path("server.git"), "log", "-1", "--format=%s", "main"), "Softly\n")
+    closed = "frame;gitwait;command:Git: Pull requests" + wait + ";key:Up;key:Return" + wait
+    t.check("the closed and merged ones", run(t, poem, closed + ";finddump"), "pick [] 3 : >" + rows if rows.count("#") == 3 else "pick [] 1 : >" + rows)
+    t.check("what one offers: no verdict, no merge", run(t, poem, closed + ";key:Return;frame;finddump"),
+            "pick [] 6 : >Check out #13 Show the changes of #13 The comments on its lines Comment on #13\u2026 Open #13 in a tab Open #13 in the browser")
+    number = "frame;gitwait;command:Git: Open a pull request by number\u2026;frame;text:%s;key:Return" + wait + wait
+    got = lines(t, number % "#13" + ";tabsdump;lsptext", poem)
+    t.check("by its number", (got[-2], got[-1].split(" / ")[0], "merged" in got[-1]), ("poem.txt | PR #13", "# #13 Softly", True))
+    t.check("not a number: said", lines(t, number % "soft", poem)[-1:], ["blit: Not a pull request's number: soft"])
+
+
+def push_refused(t, poem, wait, posts):
+    """A push turned down, by a hook of the server's and for commits it has:
+    why is said, nothing asked of the server's API, what was typed offered again."""
+    git(t, "ada", "checkout", "-q", "-b", "soft")
+    t.write("ada/poem.txt", POEM + "six\n")
+    git(t, "ada", "commit", "-q", "-a", "-m", "Softly")
+    hook = t.write("server.git/hooks/pre-receive", "#!/bin/sh\necho 'No soft poems.' >&2\nexit 1\n", 0o755)
+    typed = ";key:Return;frame;text:Why;key:Return;gitwait" + wait
+    kept = " (its title and description are kept)"
+    out = lines(t, MAKE + wait + ";key:End;text: now" + typed + ";command:Git: Make a pull request of this branch\u2026;gitwait" + wait + ";finddump;key:Return;frame;finddump", poem)
+    t.check("by a hook: its word", [l for l in out if l.startswith("blit: ")], ["blit: No pull request made: soft could not be pushed to origin: No soft poems. (pre-receive hook declined)" + kept])
+    t.check("what was typed, offered again", [l for l in out if l.startswith("input")], ["input [Softly now] 0 :", "input [Why] 0 :"])
+    t.check("no request", posts(), [])
+    os.remove(hook)
+    git(t, "bo", "fetch", "-q")
+    git(t, "bo", "checkout", "-q", "-B", "soft", "origin/main")
+    t.write("bo/other.txt", "his\n")
+    git(t, "bo", "commit", "-q", "-a", "-m", "His")
+    git(t, "bo", "push", "-q", "origin", "soft")
+    out = lines(t, MAKE + wait + typed, poem)
+    t.check("for commits it has", [l for l in out if l.startswith("blit: ")], ["blit: No pull request made: soft could not be pushed to origin: the branch there has commits this one does not" + kept])
+    t.check("no request then either", posts(), [])
+    # Two things more that end before anything is asked or pushed.
+    git(t, "ada", "checkout", "-q", "main")
+    t.check("the branch it would go into", lines(t, MAKE + wait, poem)[-1:], ["blit: main is the branch it would go into: make one for the change"])
+    git(t, "ada", "checkout", "-q", "--detach")
+    t.check("no branch", lines(t, MAKE + wait, poem)[-1:], ["blit: No branch checked out: make one for the change"])
+
+
+def test_from_a_new_branch_to_merged(t):
+    # A branch only here: pushed and its pull request made (one question);
+    # merged from the list; then in the list of those closed and merged.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log, "GH_SERVER": t.path("server.git")})
+    poem = t.path("ada/poem.txt")
+    t.check("made, merged from the list", *new_branch_to_merged(t, poem, "GitHub", ";luawait;frame"))
+    told = [l for l in read(log).split("\n") if l.startswith(("pr create", "pr merge"))]
+    t.check("(gh told)", told, ["pr create --title Softly --body Why", "pr merge 13 --squash"])
+    merged(t, poem, ";luawait;frame", "#13  Softly  \u00b7 ada, soft  \u00b7 merged")
+
+
+def test_a_push_refused(t):
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log, "GH_SERVER": t.path("server.git")})
+    t.write("gh.log", "")
+    push_refused(t, t.path("ada/poem.txt"), ";luawait;frame", lambda: [l for l in read(log).split("\n") if l.startswith("pr create")])
 
 
 def test_an_answer_goes_to_its_own_comment(t):
@@ -1389,7 +1471,9 @@ def test_pull_request_tab(t):
     check(t, "a pending review's line comment, sent as one review, asked first", got, "Send a review of #12 with 1 line comment on GitHub?")
     check(t, "(gh told: one review, its line comment in it)", "\n".join(gh("api -X POST")), "api -X POST repos/{owner}/{repo}/pulls/12/reviews -f event=REQUEST_CHANGES -f body=Please -f comments[][path]=poem.txt -F comments[][line]=2 -f comments[][body]=Too loud")
     t.write("gh.log", "")
-    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;luawait;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
+    git(t, "ada", "checkout", "-q", "-b", "soft")
+    git(t, "ada", "push", "-q", "origin", "soft")
+    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;gitwait;luawait;frame;finddump;key:Return;frame;key:Return;gitwait;luawait;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
 
 
 def test_ci_runs(t):

@@ -13,12 +13,14 @@
 
 namespace blit {
 
-// An open pull request as gh lists it.
+// A pull request as gh lists it.
 struct PrInfo {
     i64 number = 0;
     std::string title, author, branch, base, decision;
     bool draft = false;
     std::string url;  // its page ("": not said)
+    std::string state;  // "open", "closed", "merged" ("": not said, so open)
+    bool over() const { return state == "closed" || state == "merged"; }
 };
 
 // A comment on a line of a pull request, as GitHub's API gives it.
@@ -63,8 +65,17 @@ struct PrView {
 // False where the answer is not JSON.
 bool pr_view_read(std::string_view json, PrView* out);
 
-// `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url`.
+// `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url,state`.
 std::vector<PrInfo> pr_list_read(std::string_view json);
+
+// A repository as GitHub's API and Gitea's both say it: its default branch,
+// which a pull request goes into, and its name ("owner/name"). False where
+// the answer has no such branch.
+bool pr_base_read(std::string_view json, std::string* branch, std::string* repo);
+
+// Why git could not push, from all it said, in a line: the server's own word
+// (a hook's, a protected branch's) where it has one, else git's.
+std::string push_refusal(std::string_view said);
 
 // Checks counted, as the Git tab's branch line and the status bar say them:
 // " ✓3 ✗1 ●1", passed, failed and not over yet. One skipped, cancelled or

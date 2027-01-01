@@ -663,7 +663,10 @@ in the repository it takes this one to be; those on a Gitea or a Forgejo
 go through [its own API](#gitea-and-forgejo), with the same commands and
 tabs. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
-or a review's verdict); the one chosen offers:
+or a review's verdict), and at the end **Closed and merged pull requests…**,
+which lists those, the most lately changed first; "Git: Open a pull request
+by number…" opens the tab of one that is in neither list. The one chosen
+offers:
 
 - **Check out**: its branch, made or brought up to date by `gh`, and its
   comments asked for: each comment on a line then shows after that line in
@@ -677,6 +680,9 @@ or a review's verdict); the one chosen offers:
   there) or answered (the answer goes to its thread).
 - **Approve**, **Ask for changes…** (what should change asked for) and
   **Comment…**.
+- **Merge…**: a merge commit, squashed, or rebased, then asked about; its tab
+  then says that it is merged. (One closed or merged offers no merge, no
+  approval and no asking for changes.)
 - **Open it in a tab**: the pull request's tab, as Markdown: its title, who
   wants what merged into what, its state, the review's verdict, how much
   it changes and whether it merges cleanly; its description; its checks,
@@ -704,7 +710,15 @@ approval, changes asked for) and its own words. Each pull request has a
 pending review of its own, kept until it is sent or blit quits. **Git: Open
 the pull request in the browser** (`\ g G b`) opens its page, or with no tab
 open that of the branch's own. **Git: Make a pull request of this branch…** asks for its title (the
-last commit's, to change) and its description, and makes it. The Git tab's
+last commit's, to change) and its description, and makes it, into the
+repository's default branch. Where the server does not have the branch as it
+is here, the question that is asked first says so, with how many commits it
+is, and a yes pushes it (under its own name, which it then follows) before
+the pull request is made. A push that is refused says why, in the server's own
+words where it has some, and no pull request is asked for; the title and the
+description are kept for the next time, until blit quits. The default branch
+itself is not pushed: make a branch for the change. (In a Jujutsu repository,
+push the bookmark from the Git tab first.) The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`: passed, failed and not over yet, skipped and cancelled ones left out),
 asked of `gh` in the background (again a minute later, or when the
@@ -845,6 +859,8 @@ What differs from GitHub:
 - A pull request is checked out by git: its head fetched
   (`refs/pull/N/head`) as the branch `pr-N`, which is brought up to date
   the next time, unless it has commits of its own.
+- A pull request is made of a branch of `origin`'s own, which is where it is
+  pushed; on GitHub it may be a fork's, pushed where the Git tab pushes.
 - An answer to a line's comment is a new comment on the same line, which
   is how these servers thread them.
 - Runs need Gitea 1.25 or Forgejo 16. To run them again needs Gitea 1.26

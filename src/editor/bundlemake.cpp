@@ -123,6 +123,49 @@ void var_text(const StopVar& v, int depth, std::string* out) {
     for (const StopVar& m : v.in) var_text(m, depth + 1, out);
 }
 
+// What a bundle about to be packed still seems to have, by file and line, or
+// by the manifest's field.
+std::vector<BundleLook> looks(const Bundle& b, const std::vector<std::pair<std::string, std::string>>& files, const BundleCleaner& clean) {
+    constexpr size_t kMost = 40;
+    std::vector<BundleLook> out;
+    const auto field = [&](const std::string& name, const std::string& v) {
+        std::set<std::string_view> said;
+        for (const CleanLeft& l : clean.left(v))
+            if (said.insert(l.what).second) out.push_back({kBundleManifest, 0, name + ": " + l.what});
+    };
+    field("its name", b.name), field("where it stopped", b.stopped);
+    for (size_t i = 0; i < b.steps.size(); ++i) field("step " + std::to_string(i + 1), b.steps[i]);
+    for (const auto& [what, v] : b.versions) field("the version of the " + what, v);
+    for (size_t i = 0; i < b.files.size(); ++i) field("the name of file " + std::to_string(i + 1), b.files[i].path), field("what file " + std::to_string(i + 1) + " is", b.files[i].what);
+    for (const std::string& n : b.not_in) field("what is not in it", n);
+    bool stop_said = false;
+    const auto file = [&](const std::string& path, const std::string& text) {
+        const bool binary = text.find('\0') != std::string::npos;
+        std::set<std::pair<u32, std::string_view>> said;
+        u32 line = 1;
+        size_t from = 0;
+        for (const CleanLeft& l : clean.left(text)) {
+            line += static_cast<u32>(std::count(text.begin() + static_cast<std::ptrdiff_t>(from), text.begin() + static_cast<std::ptrdiff_t>(l.at), '\n'));
+            from = l.at;
+            if (!said.emplace(binary ? 0 : line, l.what).second) continue;
+            out.push_back({path, binary ? 0 : line, l.what + (binary ? ", first at byte " + std::to_string(l.at) : std::string())});
+        }
+        return !said.empty();
+    };
+    for (const auto& [path, text] : files)
+        if (path != kBundleStop && file(path, text) && (path == "stop.txt" || path == "registers.txt")) stop_said = true;
+    // (The stop as JSON is one line: said where the same is not in the text of it.)
+    if (!stop_said)
+        for (const auto& [path, text] : files)
+            if (path == kBundleStop) (void)file(path, text);
+    if (out.size() > kMost) {
+        const size_t more = out.size() - kMost;
+        out.resize(kMost);
+        out.push_back({{}, 0, "and " + std::to_string(more) + " more"});
+    }
+    return out;
+}
+
 }  // namespace
 
 bool bundle_secrets(const std::string& root, BundleCleaner* clean) {
@@ -242,7 +285,7 @@ std::string stop_text(const StopRecord& r) {
     return out;
 }
 
-std::string bundle_make(BundleSource s, std::string* why) {
+std::string bundle_make(BundleSource s, std::string* why, std::vector<BundleLook>* look) {
     Bundle& b = s.about;
     BundleCleaner& clean = s.clean;
     clean.root = s.root;
@@ -320,7 +363,14 @@ std::string bundle_make(BundleSource s, std::string* why) {
         if (const std::string regs = stop_registers(*s.stop); !regs.empty()) add("registers.txt", "the processor's registers", regs);
         if (s.stop->cut) b.not_in.push_back("All of the stop: it was more than a bundle keeps, or took too long to read");
     }
-    for (const BundleSource::Text& t : s.texts) add(t.path, clean.text(t.what, CleanAs::kLog), t.path == "peripherals.txt" ? bundle_clean_registers(t.text, &clean) : clean.text(t.text, t.as));
+    for (const BundleSource::Text& t : s.texts) {
+        // (A log is called as its tab was: "ssh casey@bench-7". Two may be one once cleaned.)
+        std::string path = clean.text(t.path, CleanAs::kLog);
+        const size_t dot = std::min(path.rfind('.'), path.size());
+        const std::string stem = path.substr(0, dot), end = path.substr(dot);
+        for (int n = 2; std::ranges::contains(b.files, path, &BundleFile::path); ++n) path = stem + "-" + std::to_string(n) + end;
+        add(path, clean.text(t.what, CleanAs::kLog), t.path == "peripherals.txt" ? bundle_clean_registers(t.text, &clean) : clean.text(t.text, t.as));
+    }
     for (const char* f : {".blit/run.json", "CMakePresets.json", "CMakeUserPresets.json", ".vscode/launch.json"}) {
         std::string text, out;
         if (s.root.empty() || !fs_read(s.root + "/" + f, &text)) continue;
@@ -333,6 +383,7 @@ std::string bundle_make(BundleSource s, std::string* why) {
     for (auto& [what, v] : b.versions) v = clean.text(v, CleanAs::kLog);
     for (std::string& n : b.not_in) n = clean.text(n, CleanAs::kLog);
     for (const auto& [what, n] : clean.left_out()) b.left_out.emplace_back(what, n);
+    if (look) *look = looks(b, files, clean);
     files.insert(files.begin(), {{kBundleManifest, bundle_json(b)}, {"README.txt", bundle_readme(b)}});
     return archive_pack(files, why);
 }

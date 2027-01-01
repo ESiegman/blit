@@ -1,11 +1,14 @@
 // Pull requests, asked of the server origin is on (forgeserver.hpp: GitHub
-// through gh, a Gitea or a Forgejo over its API): the open ones listed; one checked out, its
-// changes shown, the comments on its lines listed (each gone to, and
-// answered) and shown after those lines in the files; and one approved,
-// sent back for changes, or commented on. Each runs in the background;
+// through gh, a Gitea or a Forgejo over its API): the open ones listed, and
+// those closed and merged; one checked out, its changes shown, the comments on its lines listed (each gone to, and
+// answered) and shown after those lines in the files; one approved, sent
+// back for changes, commented on or merged; and one made of the branch
+// checked out, which is pushed first where it has to be. Each runs in the background;
 // what posts to the server asks first.
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <functional>
 
 #include <SDL3/SDL.h>
 #include <map>
@@ -21,14 +24,17 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
+#include "gitrun.hpp"
 #include "look.hpp"
+#include "netlog.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "vcs.hpp"
 
 namespace blit {
 
 struct PrUi {
-    std::vector<PrInfo> open;
+    std::vector<PrInfo> last;        // the last ones listed
     std::string listed;              // (their repository)
     i64 number = 0;                  // the one the comments are of
     std::string root;                // (and its repository)
@@ -36,6 +42,12 @@ struct PrUi {
     // repository and the pull request.
     std::map<std::pair<std::string, i64>, std::vector<PrComment>> pending;
     std::string unsaid;  // (what was typed for a line that turned out not to be the pull request's: offered at the next)
+    // What was typed for a pull request not made yet, by the repository and
+    // the branch: offered again until it is made.
+    struct Draft {
+        std::string title, body;
+    };
+    std::map<std::pair<std::string, std::string>, Draft> drafts;
     std::vector<PrComment> comments;
     // The notes after the commented lines on show, for each view.
     struct Notes {
@@ -59,46 +71,64 @@ bool PrFeature::failed(const ForgeFault& f) {
     return !f.ok();
 }
 
-// "Git: Pull requests…": the open ones, then what to do with the one chosen.
-void PrFeature::list() {
+// "Git: Pull requests…": the open ones, then a row for the closed and merged
+// ones, which lists those; then what to do with the one chosen.
+void PrFeature::list(bool closed) {
     if (forge_.gitlab_origin()) return forge_.gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
     if (!forge_.forge_served("Pull requests")) return;
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    server().pr_list([this](const ForgeFault& f, const std::vector<PrInfo>& open) {
-               if (failed(f)) return;
-               PrUi& u = *pr_;
-               u.open = open;
-               u.listed = workspace_.git_root();
-               if (u.open.empty()) return status_.notify("No open pull requests");
-               std::vector<std::string> rows;
-               for (const PrInfo& i : u.open) {
-                   std::string state = i.draft ? "draft" : i.decision == "APPROVED" ? "approved" : i.decision == "CHANGES_REQUESTED" ? "changes asked for" : "";
-                   rows.push_back("#" + std::to_string(i.number) + "  " + i.title + "  \xC2\xB7 " + i.author + ", " + i.branch + (state.empty() ? "" : "  \xC2\xB7 " + state));
-               }
-               status_.choose("Pull requests", std::move(rows), [this](int k) {
-                   if (k >= 0 && static_cast<size_t>(k) < pr_->open.size()) menu(pr_->open[static_cast<size_t>(k)].number);
-               });
-           });
+    server().pr_list(closed, [this, closed, root = workspace_.git_root()](const ForgeFault& f, const std::vector<PrInfo>& all) {
+        if (failed(f) || workspace_.git_root() != root) return;
+        pr_->last = all;
+        pr_->listed = root;
+        static constexpr const char* kClosed = "Closed and merged pull requests";
+        if (all.empty() && closed) return status_.notify("No closed or merged pull requests");
+        if (all.empty()) return status_.notify_act("No open pull requests", 0, std::string(kClosed) + "\xE2\x80\xA6", [this] { list(true); });
+        std::vector<std::string> rows;
+        for (const PrInfo& i : all) {
+            const std::string state = i.over() ? i.state : i.draft ? "draft" : i.decision == "APPROVED" ? "approved" : i.decision == "CHANGES_REQUESTED" ? "changes asked for" : "";
+            rows.push_back("#" + std::to_string(i.number) + "  " + i.title + "  \xC2\xB7 " + i.author + ", " + i.branch + (state.empty() ? "" : "  \xC2\xB7 " + state));
+        }
+        if (!closed) rows.push_back(std::string(kClosed) + "\xE2\x80\xA6");
+        status_.choose(closed ? kClosed : "Pull requests", std::move(rows), [this, all](int k) {
+            if (k < 0) return;
+            if (static_cast<size_t>(k) < all.size()) menu(all[static_cast<size_t>(k)]);
+            else list(true);
+        });
+    });
 }
 
-void PrFeature::menu(i64 n) {
-    const std::string tag = "#" + std::to_string(n);
-    std::vector<std::string> rows = {"Check out " + tag, "Show the changes of " + tag, "The comments on its lines", "Approve " + tag, "Ask for changes to " + tag + "\xE2\x80\xA6",
-                                     "Comment on " + tag + "\xE2\x80\xA6", "Open " + tag + " in a tab"};
-    const std::string url = url_of(n);
-    if (!url.empty()) rows.push_back("Open " + tag + " in the browser");
-    status_.choose("Pull request " + tag, std::move(rows), [this, n, url](int k) {
-        switch (k) {
-            case 0: checkout(n); break;
-            case 1: changes(n); break;
-            case 2: comments(n, true); break;
-            case 3: review(n, "approve"); break;
-            case 4: review(n, "request-changes"); break;
-            case 5: review(n, "comment"); break;
-            case 6: tab(n); break;
-            case 7: panels_.open_link_outside(url); break;
-            default: break;
-        }
+// "Git: Open a pull request by number…": its tab, whether it is open or not.
+void PrFeature::open_number() {
+    if (forge_.gitlab_origin()) return status_.notify("A merge request is not opened by its number in blit: \"Git: Pull requests\xE2\x80\xA6\" lists GitLab's open ones", 1);
+    if (!forge_.forge_served("Pull requests")) return;
+    status_.ask("The pull request's number", {}, [this](const std::string& typed) {
+        if (typed.empty()) return;
+        if (const i64 n = issue_number(typed)) return tab(n);
+        status_.notify("Not a pull request's number: " + typed, 1);
+    });
+}
+
+// What can be done with one: no verdict on one that is closed or merged, and no merge.
+void PrFeature::menu(const PrInfo& pr) {
+    const i64 n = pr.number;
+    const std::string tag = "#" + std::to_string(n), url = pr.url;
+    std::vector<std::string> rows;
+    std::vector<std::function<void()>> acts;
+    const auto add = [&](std::string row, std::function<void()> act) { rows.push_back(std::move(row)), acts.push_back(std::move(act)); };
+    add("Check out " + tag, [this, n] { checkout(n); });
+    add("Show the changes of " + tag, [this, n] { changes(n); });
+    add("The comments on its lines", [this, n] { comments(n, true); });
+    if (!pr.over()) {
+        add("Approve " + tag, [this, n] { review(n, "approve"); });
+        add("Ask for changes to " + tag + "\xE2\x80\xA6", [this, n] { review(n, "request-changes"); });
+    }
+    add("Comment on " + tag + "\xE2\x80\xA6", [this, n] { review(n, "comment"); });
+    if (!pr.over()) add("Merge " + tag + "\xE2\x80\xA6", [this, n] { merge(n); });
+    add("Open " + tag + " in a tab", [this, n] { tab(n); });
+    if (!url.empty()) add("Open " + tag + " in the browser", [this, url] { panels_.open_link_outside(url); });
+    status_.choose("Pull request " + tag, std::move(rows), [acts = std::move(acts)](int k) {
+        if (k >= 0 && static_cast<size_t>(k) < acts.size()) acts[static_cast<size_t>(k)]();
     });
 }
 
@@ -215,6 +245,18 @@ void PrFeature::review(i64 n, const std::string& kind) {
     });
 }
 
+// Merged, the way chosen; asked first. Its tab then says so.
+void PrFeature::merge(i64 n) {
+    const std::string tag = "#" + std::to_string(n);
+    status_.choose("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag](int k) {
+        if (k < 0 || k > 2) return;
+        if (!status_.confirm("Merge " + tag + " on " + server().name() + " (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
+        server().pr_merge(n, k == 0 ? PrMerge::kMerge : k == 1 ? PrMerge::kSquash : PrMerge::kRebase, [this, n](const ForgeFault& f) {
+            if (!failed(f)) tab(n);
+        });
+    });
+}
+
 // The comments of the pull request whose comments were asked for, after
 // their lines in the files on show (those of the repository). One on a
 // line the pull request takes out is not: its line is the base's, and
@@ -318,8 +360,8 @@ std::string PrFeature::url_of(i64 n) {
     const std::string root = workspace_.git_root();
     if (std::string url = tabs_->url(root, n); !url.empty()) return url;
     if (!pr_ || pr_->listed != root) return {};
-    const auto it = std::ranges::find(pr_->open, n, &PrInfo::number);
-    return it == pr_->open.end() ? std::string() : it->url;
+    const auto it = std::ranges::find(pr_->last, n, &PrInfo::number);
+    return it == pr_->last.end() ? std::string() : it->url;
 }
 
 // "Git: Open the pull request in the browser": the one whose tab is in
@@ -482,11 +524,7 @@ void PrFeature::tell(const std::string& what) {
     if (what == "comment") {
         forge_comment(status_, tag, server().name(), [this, n, again](const std::string& text) { server().pr_comment(n, text, again); });
     } else if (what == "merge") {
-        status_.choose("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
-            if (k < 0 || k > 2) return;
-            if (!status_.confirm("Merge " + tag + " on " + server().name() + " (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
-            server().pr_merge(n, k == 0 ? PrMerge::kMerge : k == 1 ? PrMerge::kSquash : PrMerge::kRebase, again);
-        });
+        merge(n);
     } else if (what == "approve" || what == "request-changes") {
         review(n, what);
     }
@@ -600,24 +638,126 @@ void PrFeature::pending_send(i64 n) {
     });
 }
 
-// A pull request made of the branch checked out: its title (the last
-// commit's, to change) and its description asked for, then made (asked first).
+// The branch a pull request is made of, and what was found of it.
+struct PrFeature::Branch {
+    std::string root, name, subject;  // (the repository; the branch; its last commit's title)
+    std::string remote, url;          // where it is pushed to
+    std::string base;                 // the branch the pull request goes into
+    bool push = false;                // the server does not have it as it is here
+    i64 commits = 0;                  // (and so many of its commits are not there)
+    bool pushed = false;              // it has been since
+};
+
+// "Git: Make a pull request of this branch…": whether the server has the
+// branch, and which one it would go into, looked up; its title (the last
+// commit's, to change) and its description asked for; then the branch pushed,
+// where it has to be, and the pull request made (both asked first, as one).
 void PrFeature::create() {
-    const std::string root = workspace_.git_root();
-    if (root.empty()) return status_.notify("Not in a git repository");
-    scripts_.script_run({"git", "log", "-1", "--format=%s"}, root, [this](int, const std::string& subject, const std::string&) {
-        std::string first = subject.substr(0, subject.find('\n'));
-        status_.ask("Title", first, [this](const std::string& title) {
-            if (title.empty()) return;
-            status_.ask("Description", {}, [this, title](const std::string& body) {
-                if (!status_.confirm("Make a pull request on " + server().name() + " of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
-                server().pr_create(title, body, [this](const ForgeFault& f, const i64& made) {
-                    if (failed(f)) return;
-                    status_.notify("Made " + (made ? "#" + std::to_string(made) : std::string("a pull request")));
-                    if (made) tab(made);
-                });
-            });
+    auto b = std::make_shared<Branch>();
+    b->root = workspace_.git_root();
+    if (b->root.empty()) return status_.notify("Not in a git repository");
+    if (forge_.gitlab_origin()) return status_.notify("Merge requests are not made in blit: origin is on a GitLab", 1);
+    if (!forge_.forge_served("Pull requests")) return;
+    const GitStatus* st = repo_.git_status_known();
+    if (!st) return status_.notify("Git has not read the repository yet", 1);
+    const bool jj = st->kind == VcsKind::kJj;  // (its bookmark is the Git tab's to push: git has no branch checked out there)
+    b->remote = server().pr_remote(*st);
+    if (b->remote.empty() && !jj) return status_.notify(st->remotes.empty() ? "No remote to push to: \"Git: Add a remote\xE2\x80\xA6\" adds one" : "Which remote to push to is not known: git config remote.pushDefault NAME says", 1);
+    if (jj) b->name = st->branch;
+    GitSteps look = [b, jj](const GitCaller& git, std::string* why) {
+        const auto line = [&git](std::vector<std::string> args, std::string* out) {
+            const GitRan r = git(args, {}, {});
+            *out = gitui::first_line(r.out);
+            return r.code == 0 && !out->empty();
+        };
+        if (!jj && !line({"symbolic-ref", "--quiet", "--short", "HEAD"}, &b->name)) b->name.clear();
+        if (b->name.empty()) return *why = "No branch checked out: make one for the change", false;
+        std::string head, known;
+        if (!line({"rev-parse", "--verify", "--quiet", "HEAD"}, &head)) return *why = "No commit on " + b->name + " yet", false;
+        (void)line({"log", "-1", "--format=%s"}, &b->subject);
+        (void)line({"remote", "get-url", "--push", b->remote}, &b->url);
+        if (jj) return true;
+        // (Asked of the server: what was last fetched of it may be of a branch deleted there since.)
+        const std::string ref = "refs/heads/" + b->name;
+        const GitRan there = git({"ls-remote", b->remote, ref}, {}, {});
+        if (there.code != 0) return *why = b->remote + " could not be asked for " + b->name + ": " + push_refusal(there.err), false;
+        // (gh goes by what is known of it here as well.)
+        (void)line({"rev-parse", "--verify", "--quiet", "refs/remotes/" + b->remote + "/" + b->name}, &known);
+        b->push = known != head || ("\n" + there.out).find("\n" + head + "\t" + ref + "\n") == std::string::npos;
+        std::string count;
+        if (b->push && line({"rev-list", "--count", "HEAD", "--not", "--remotes=" + b->remote}, &count)) b->commits = std::atoll(count.c_str());
+        return true;
+    };
+    if (!jj) net_log("git ls-remote", b->root);
+    // (Among git's actions, not its readings, which would wait for the server.)
+    repo_.git_steps(std::move(look), "Look for the branch on " + b->remote, true, [this, b](bool ok, const std::string& why) {
+        if (!ok) return status_.notify(why, 1);
+        if (workspace_.git_root() != b->root) return;
+        server().pr_base([this, b](const ForgeFault& f, const PrBase& base) {
+            if (failed(f) || workspace_.git_root() != b->root) return;
+            // (A fork's main may go into the main it is a fork of.)
+            const std::string own = github_repo(b->url);
+            const bool fork = !base.repo.empty() && !own.empty() && !std::ranges::equal(own, base.repo, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+            if (base.branch == b->name && !fork) return status_.notify(b->name + " is the branch it would go into: make one for the change", 1);
+            b->base = base.branch;
+            create_ask(b);
         });
+    });
+}
+
+void PrFeature::create_ask(std::shared_ptr<Branch> b) {
+    if (!pr_) pr_ = std::make_shared<PrUi>();
+    const std::pair<std::string, std::string> key{b->root, b->name};
+    const auto kept = pr_->drafts.find(key);
+    status_.ask("Title", kept == pr_->drafts.end() ? b->subject : kept->second.title, [this, b, key](const std::string& title) {
+        if (title.empty()) return;
+        PrUi::Draft& draft = pr_->drafts[key];
+        draft.title = title;
+        status_.ask("Description", draft.body, [this, b, key, title](const std::string& body) {
+            pr_->drafts[key] = {title, body};
+            const std::string on = " a pull request on " + server().name() + " of ", said = ": \xE2\x80\x9C" + title + "\xE2\x80\x9D?";
+            const std::string commits = b->commits ? " (" + std::to_string(b->commits) + (b->commits == 1 ? " commit)" : " commits)") : std::string();
+            if (b->push ? !status_.confirm("Push " + b->name + commits + " to " + b->remote + ", then make" + on + "it" + said, "Push and make it")
+                        : !status_.confirm("Make" + on + "this branch" + said, "Make it"))
+                return;
+            create_send(b, {b->name, b->base, title, body});
+        });
+    });
+}
+
+// The branch pushed, if it has to be, under its own name; and the request
+// made only once it is there, and is still the one checked out (which gh takes).
+void PrFeature::create_send(std::shared_ptr<Branch> b, const PrNew& pr) {
+    // (What was typed stays, for the next time it is asked for.)
+    const auto not_made = [this, b](const std::string& why, const std::string& detail) {
+        const std::string said = (b->pushed ? b->name + " was pushed to " + b->remote + ", but no pull request made: " : "No pull request made: ") + why + " (its title and description are kept)";
+        status_.notify(said, 1, detail.empty() ? std::string() : said + "\n" + detail);
+    };
+    const auto make = [this, b, pr, not_made] {
+        if (workspace_.git_root() != b->root) return not_made("another repository was opened", {});
+        server().pr_create(pr, [this, b, not_made](const ForgeFault& f, const i64& made) {
+            if (!f.ok()) return not_made(f.why, {});
+            pr_->drafts.erase({b->root, b->name});
+            status_.notify("Made " + (made ? "#" + std::to_string(made) : std::string("a pull request")));
+            if (made && workspace_.git_root() == b->root) tab(made);
+        });
+    };
+    if (repo_.git_vcs().kind() == VcsKind::kJj) return make();
+    auto detail = std::make_shared<std::string>();
+    GitSteps push = [b, detail](const GitCaller& git, std::string* why) {
+        if (b->push) {
+            const std::string ref = "refs/heads/" + b->name;
+            const GitRan r = git({"push", "-u", b->remote, ref + ":" + ref}, {}, {});
+            if (r.code != 0) return *detail = r.err, *why = b->name + " could not be pushed to " + b->remote + ": " + push_refusal(r.err), false;
+            b->pushed = true;
+        }
+        if (gitui::first_line(git({"symbolic-ref", "--quiet", "--short", "HEAD"}, {}, {}).out) != b->name) return *why = b->name + " is no longer the branch checked out", false;
+        return true;
+    };
+    if (b->push) net_log("git push", b->root);
+    repo_.git_steps(std::move(push), b->push ? "Push" : "Make a pull request", true, [not_made, make, detail](bool ok, const std::string& why) {
+        if (!ok) return not_made(why, *detail);
+        make();
     });
 }
 

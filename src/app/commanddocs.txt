@@ -389,7 +389,7 @@ Git: Go to the next change -- Goes to the change after the cursor.
 Git: History of all branches -- Shows the commits of every branch in the history, or only this branch's.
 Git: Is blit's configuration committed and pushed? -- Says whether the folder of blit's configuration has changes not committed or not pushed.
 Git: Issues… -- Lists the repository's open issues and opens one.
-Git: Make a pull request of this branch… -- Opens a pull request for the current branch, with a title and description you write.
+Git: Make a pull request of this branch… -- Opens a pull request for the current branch, with a title and description you write, pushing the branch first if the server does not have it.
 Git: Mark a function of the review as reviewed (on or off)… -- Marks a changed function as reviewed, or takes the mark away.
 Git: Merge another branch… -- Merges another branch into the current one.
 Git: Merge the file's conflicts -- Opens the merge view on the file's conflicts.
@@ -399,6 +399,7 @@ Git: New branch… -- Makes a branch and switches to it.
 Git: New issue… -- Opens a new issue with a title and description you write.
 Git: New tag… -- Makes a tag at the current commit.
 Git: New worktree… -- Checks another branch out in a folder of its own.
+Git: Open a pull request by number… -- Asks for a pull request's number and opens it in a tab, open, closed or merged.
 Git: Open an issue by number… -- Asks for a GitHub issue's number and opens the issue in a tab, open or closed.
 Git: Open the issue again -- Opens a closed issue again.
 Git: Open the issue in the browser -- Opens the page of the issue in front in the browser.
@@ -406,7 +407,7 @@ Git: Open the pull request in the browser -- Opens the page of the pull request 
 Git: Pop a stash… -- Makes a stash's changes again and deletes the stash.
 Git: Pop the latest stash -- Makes the newest stash's changes again and deletes the stash.
 Git: Pull -- Fetches the branch's new commits from the server and takes them in.
-Git: Pull requests… -- Lists the repository's open pull requests, to check out, read or review.
+Git: Pull requests… -- Lists the repository's open pull requests, to check out, read, review or merge, with a row for the closed and merged ones.
 Git: Push -- Sends the branch's commits to the server.
 Git: Re-stage the hook's fixes and commit again -- Stages what the commit hook changed and commits again with the same message.
 Git: Read the failed CI jobs' logs into Problems -- Reads the errors in the logs of the branch's failed CI jobs into the Problems tab.

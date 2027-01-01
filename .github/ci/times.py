@@ -11,12 +11,12 @@ and part.py counts it as the median; so is one the newest of those runs
 did not have (a suite since run in parts, or gone). Reads the jobs' logs
 with `gh api`, so it needs gh signed in to an account that can read the
 repository's Actions. The pass rates workflow runs it each morning and
-keeps the files (its "test-seconds" artifact), which the test jobs fetch
-before they split the tests (part.py); the files kept in the sources are
-what they go by when there is none, and the test timings workflow
-(.github/workflows/times.yml) writes those again each week and pushes
-them to the branch test-timings when they changed, for a pull request, so
-they do not go stale.
+keeps the files (its "test-seconds" artifact), which the build jobs of the
+tests workflow fetch and split the tests by (part.py); the files kept in the
+sources are what they go by when there is none, and the test timings
+workflow (.github/workflows/times.yml) writes those again each week and
+pushes them to the branch test-timings when they changed, for a pull
+request, so they do not go stale.
 """
 
 import json

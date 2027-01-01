@@ -10,6 +10,7 @@
 
 #include "fsio.hpp"
 #include "git.hpp"
+#include "gitpanel.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 
@@ -64,8 +65,11 @@ void GitHubServer::tell(std::vector<std::string> args, Done done) {
     run(std::move(args), [done = std::move(done)](int code, const std::string& out, const std::string& err) { done(fault(code, out, err)); });
 }
 
-void GitHubServer::pr_list(Got<std::vector<PrInfo>> got) {
-    run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url"},
+// (gh's "closed" has the merged ones too.)
+void GitHubServer::pr_list(bool closed, Got<std::vector<PrInfo>> got) {
+    std::vector<std::string> args = {"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision,url,state"};
+    if (closed) args.insert(args.begin() + 2, {"--state", "closed", "--search", "sort:updated-desc"});
+    run(std::move(args),
         [got = std::move(got)](int code, const std::string& out, const std::string& err) { got(fault(code, out, err), pr_list_read(out)); });
 }
 
@@ -119,13 +123,34 @@ void GitHubServer::pr_merge(i64 n, PrMerge how, Done done) {
     tell({"pr", "merge", std::to_string(n), how == PrMerge::kMerge ? "--merge" : how == PrMerge::kSquash ? "--squash" : "--rebase"}, std::move(done));
 }
 
-void GitHubServer::pr_create(const std::string& title, const std::string& body, Got<i64> got) {
-    run({"pr", "create", "--title", title, "--body", body}, [got = std::move(got)](int code, const std::string& out, const std::string& err) {
+// (gh takes the branch checked out, and finds which repository it was pushed
+// to, a fork's or this one; for a repository on another machine it has to be
+// told. The base is its own choice too: the one pr_base() says.)
+void GitHubServer::pr_create(const PrNew& pr, Got<i64> got) {
+    std::vector<std::string> args = {"pr", "create", "--title", pr.title, "--body", pr.body};
+    if (is_remote(workspace_.git_root())) args.insert(args.end(), {"--head", pr.branch});
+    run(std::move(args), [got = std::move(got)](int code, const std::string& out, const std::string& err) {
         // (its address: .../pull/12)
         const std::string url = out.substr(0, out.find_first_of("\r\n"));
         const size_t slash = url.rfind('/');
         got(fault(code, out, err), slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1));
     });
+}
+
+void GitHubServer::pr_base(Got<PrBase> got) {
+    run({"api", "repos/{owner}/{repo}"}, [got = std::move(got)](int code, const std::string& out, const std::string& err) {
+        PrBase base;
+        ForgeFault f = fault(code, out, err);
+        if (f.ok() && !pr_base_read(out, &base.branch, &base.repo)) f = kUnread;
+        got(f, base);
+    });
+}
+
+// (A fork's may be another than origin: the one the branch of that name is on
+// already, else where the Git tab would push it.)
+std::string GitHubServer::pr_remote(const GitStatus& st) {
+    if (const std::string same = "/" + st.branch; !st.branch.empty() && st.upstream.ends_with(same)) return st.upstream.substr(0, st.upstream.size() - same.size());
+    return gitui::push_remote(st);
 }
 
 void GitHubServer::pr_of_branch(const std::string& root, const std::string& branch, std::function<void(i64, const std::vector<PrCheck>&)> got) {
