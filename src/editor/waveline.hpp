@@ -28,6 +28,9 @@ struct Wave;
 // `done`, and posts Wake::kWave; `stop` says nobody waits for it now.
 struct WaveLineJob {
     WaveScriptAsk ask;
+    // (A comparison with the run kept: the two runs, and what the kept one is called. Nothing is run: wave_run_compare, on a worker.)
+    std::shared_ptr<Wave> wave, kept;
+    std::string kept_name;
     WaveLinePlace place;
     bool by_hand = false;  // just typed: what it needs may be asked for (a folder trusted)
     std::stop_source stop;
@@ -62,9 +65,9 @@ public:
     i64 beside(const Wave& w) const;     // the variable its rows are put under (-1: none, above all)
     const std::string& said() const { return said_; }        // what came of it, in words ("" nothing to say)
     const std::string& warning() const { return warning_; }  // (some values failed)
-    // A model's: the signal it is of, how its bits are read, and the model's lowest and highest.
-    const WaveModelTaken* taken() const { return line_.kind == WaveLine::kModel && !taken_.out.empty() ? &taken_ : nullptr; }
-    const WaveModelGot* got() const { return line_.kind == WaveLine::kModel && got_.compared ? &got_ : nullptr; }
+    // A model's, or the run's kept: the signal it is of, how its bits are read, and the model's lowest and highest.
+    const WaveModelTaken* taken() const { return !taken_.out.empty() || (line_.kind == WaveLine::kRun && got_.compared) ? &taken_ : nullptr; }
+    const WaveModelGot* got() const { return got_.compared ? &got_ : nullptr; }
     // A log's: its violations, and by lane where each is marked (`bit`: -1, all of it).
     struct Band {
         u64 from = 0, to = 0;
@@ -81,7 +84,7 @@ private:
     std::unordered_map<std::string, WaveSaid> known_;
     WaveValues values_;
     std::vector<std::string> asked_;
-    // A model's.
+    // A model's, or the run's kept (which has no samples_: the answer is the two rows).
     WaveModelTaken taken_;
     WaveModelGot got_;
     std::vector<double> samples_;

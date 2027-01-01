@@ -19,6 +19,7 @@ namespace {
 constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
 constexpr u64 kMostSamples = 1u << 22;
 constexpr u64 kMostDelay = 4096;
+constexpr u64 kStopEvery = 4096;  // (samples between two looks at whether to stop)
 
 std::string number(double x, int digits = 4) {
     char b[48];
@@ -45,6 +46,39 @@ bool one(const Wave& w, const WaveLine& l, std::string_view key, i64* var, std::
     if (vars.size() > 1) return *why = std::string(key) + "= is one signal", false;
     if (!vars.empty()) *var = vars[0];
     return true;
+}
+
+// How many samples `lag` is behind `lead`, 0 or more: the delay the two
+// differ least at, and the mean of the squares there (infinite: none fits).
+struct Fit {
+    u64 delay = 0;
+    double mean = std::numeric_limits<double>::infinity();
+};
+Fit fit(const std::vector<double>& lead, const std::vector<double>& lag, const std::stop_token& stopping) {
+    const u64 n = lag.size(), m = lead.size();
+    Fit best;
+    // (Over a stretch of the first's from its first sample that is not what
+    // it began as: the quiet before says nothing.)
+    u64 a = 0;
+    while (a < m && (lead[a] == lead[0] || std::isnan(lead[a]))) ++a;
+    if (a >= m) a = 0;
+    a -= std::min<u64>(a, 1);
+    const u64 many = std::min<u64>(4096, m - a);
+    for (u64 d = 0; d <= kMostDelay && a + d < n && !stopping.stop_requested(); ++d) {
+        double sum = 0;
+        u64 c = 0;
+        const u64 stop = std::min(many, n - a - d);
+        if (d && stop < std::min<u64>(many, n) / 2) break;
+        for (u64 i = 0; i < stop; ++i) {
+            const double e = lag[a + i + d] - lead[a + i];
+            if (!std::isnan(e)) sum += e * e, ++c;
+        }
+        // (Samples not known count against a delay, each as the model's own size: fewer compared is no better a fit.)
+        if (c * 2 < stop || c == 0) continue;
+        const double mean = sum / static_cast<double>(c);
+        if (mean < best.mean * (1 - 1e-9)) best = {d, mean};
+    }
+    return best;
 }
 
 }  // namespace
@@ -89,7 +123,7 @@ bool wave_same_numbers(const WaveFormat& a, const WaveFormat& b) {
     return kind(a) == kind(b);
 }
 
-bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std::string* why) {
+bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std::string* why, const std::stop_token& stop, const WaveFormat* as) {
     *out = {};
     i64 ov = -1, cv = -1, iv = -1, qv = -1;
     std::vector<u32> ins;
@@ -103,7 +137,14 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     };
     const std::string format = l.get("format"), in_format = l.get("in_format").empty() ? format : l.get("in_format");
     Taker of;
-    if (!taker(ov, format, &of)) return false;
+    if (as) {
+        of.f = *as, of.lane = &lane_of(ov);
+        if (!wave_plottable(*of.lane)) return *why = w.path(static_cast<u32>(ov)) + " has no numbers (a real or a bus is wanted)", false;
+        const u32 width = of.lane->width();
+        if (of.lane->kind() == LaneKind::kBits && as->radix == WaveRadix::kFloat && width != 16 && width != 32 && width != 64) return *why = w.path(static_cast<u32>(ov)) + " is no float: it is " + std::to_string(width) + " bits", false;
+    } else if (!taker(ov, format, &of)) {
+        return false;
+    }
     std::vector<Taker> in(ins.size());
     for (size_t k = 0; k < ins.size(); ++k)
         if (!taker(ins[k], in_format, &in[k])) return false;
@@ -116,11 +157,16 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     if (cv >= 0) {
         const Lane& c = lane_of(cv);
         if (c.kind() != LaneKind::kBits || c.width() != 1) return *why = l.get("clk") + " is no clock: it is not one bit", false;
-        for (u64 i = 1; i < c.size() && edges.size() < kMostSamples; ++i)
-            if (c.bit(i, 0) == Bit::k1 && c.bit(i - 1, 0) == Bit::k0) edges.push_back(c.time(i));
+        for (u64 i = 1; i < c.size() && !out->cut; ++i) {
+            if (i % kStopEvery == 0 && stop.stop_requested()) return *why = "stopped", false;
+            if (c.bit(i, 0) != Bit::k1 || c.bit(i - 1, 0) != Bit::k0) continue;
+            if (edges.size() < kMostSamples) edges.push_back(c.time(i));
+            else out->cut = true;
+        }
         if (edges.size() < 2) return *why = l.get("clk") + " never rises twice", false;
     } else if (w.samples) {
         for (u64 t = w.start + 1; t <= w.end + 1 && edges.size() < kMostSamples; ++t) edges.push_back(t);  // (the value of each sample: just before the next)
+        out->cut = w.end >= w.start && w.end - w.start >= kMostSamples;
     } else {
         return *why = "clk= is missing: the clock the samples are taken at", false;
     }
@@ -135,6 +181,7 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     bool begun = in.empty();
     std::vector<double> now(in.size());
     for (size_t e = 0; e < edges.size(); ++e) {
+        if (e % kStopEvery == 0 && stop.stop_requested()) return *why = "stopped", false;
         const u64 t = edges[e];
         const bool takes = valid(iv, t);
         if (!in.empty() && (takes || !begun)) {
@@ -155,37 +202,25 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     return true;
 }
 
-bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vector<double>& model, const WaveLine& l, WaveModelGot* out, std::string* why) {
+bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vector<double>& model, const WaveLine& l, WaveModelGot* out, std::string* why, const std::stop_token& stop) {
     if (model.empty()) return *why = t.script + " gave no samples", false;
     const u64 n = t.out.size(), m = model.size();
     // How many samples the design is behind: given, or the delay the two differ least at.
     if (const std::string said = l.get("delay"); !said.empty() && said != "auto") {
         char* end = nullptr;
-        out->delay = std::strtoull(said.c_str(), &end, 10);
-        if (*end || said[0] == '-') return *why = "delay=" + said + " is no number of samples", false;
-        if (out->delay >= n) return *why = "delay=" + said + ": there are only " + std::to_string(n) + " samples of " + t.out_path, false;
+        out->delay = std::strtoll(said.c_str(), &end, 10);
+        if (*end || (said[0] == '-' && !t.run)) return *why = "delay=" + said + " is no number of samples", false;
+        if (out->delay >= static_cast<i64>(n)) return *why = "delay=" + said + ": there are only " + std::to_string(n) + " samples of " + t.out_path, false;
+        if (out->delay <= -static_cast<i64>(m)) return *why = "delay=" + said + ": there are only " + std::to_string(m) + " samples in " + t.script, false;
     } else {
-        // (Over a stretch of the model's from its first sample that is not
-        // what it began as: the quiet before says nothing.)
-        u64 a = 0;
-        while (a < m && (model[a] == model[0] || std::isnan(model[a]))) ++a;
-        if (a >= m) a = 0;
-        a -= std::min<u64>(a, 1);
-        const u64 many = std::min<u64>(4096, m - a);
-        double best = std::numeric_limits<double>::infinity();
-        for (u64 d = 0; d <= kMostDelay && a + d < n; ++d) {
-            double sum = 0;
-            u64 c = 0;
-            const u64 stop = std::min(many, n - a - d);
-            if (d && stop < std::min<u64>(many, n) / 2) break;
-            for (u64 i = 0; i < stop; ++i) {
-                const double e = t.out[a + i + d] - model[a + i];
-                if (!std::isnan(e)) sum += e * e, ++c;
-            }
-            // (Samples not known count against a delay, each as the model's own size: fewer compared is no better a fit.)
-            if (c * 2 < stop || c == 0) continue;
-            const double mean = sum / static_cast<double>(c);
-            if (mean < best * (1 - 1e-9)) best = mean, out->delay = d;
+        const Fit behind = fit(model, t.out, stop);
+        out->delay = static_cast<i64>(behind.delay);
+        // (Two runs: the other may be the one behind. Of two that fit about
+        // as well, as in a signal that repeats itself, the shorter delay.)
+        if (t.run) {
+            const Fit ahead = fit(t.out, model, stop);
+            const bool alike = ahead.mean <= 2 * behind.mean && behind.mean <= 2 * ahead.mean;
+            if (alike ? ahead.delay < behind.delay : ahead.mean < behind.mean) out->delay = -static_cast<i64>(ahead.delay);
         }
     }
     double tol = -1;
@@ -198,8 +233,12 @@ bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vecto
     double sum = 0, power = 0;
     bool drawn = false;  // (nothing before the model's first)
     for (u64 i = 0; i < n; ++i) {
-        const double x = i >= out->delay && i - out->delay < m ? model[i - out->delay] : kUnknown;
+        if (i % kStopEvery == 0 && stop.stop_requested()) return *why = "stopped", false;
+        const i64 at = static_cast<i64>(i) - out->delay;
+        const bool both = at >= 0 && at < static_cast<i64>(m);  // (either has a sample here)
+        const double x = both ? model[static_cast<size_t>(at)] : kUnknown;
         const double e = t.out[i] - x;
+        if (t.run && both && std::isnan(x) != std::isnan(t.out[i]) && out->unknown++ == 0) out->unknown_at = t.from[i];
         if (std::isnan(x) && !drawn) continue;
         out->model.add_real(t.from[i], x);
         out->error.add_real(t.from[i], e);
@@ -217,13 +256,16 @@ bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vecto
     out->snr = sum > 0 && power > 0 ? 10 * std::log10(power / sum) : 0;
     const auto size = [&](double e) { return number(e) + (t.step > 0 && t.step != 1 ? " (" + number(e / t.step, 3) + " LSB)" : ""); };
     std::string& s = out->said;
-    s = t.out_path + " against " + t.script + ": " + std::to_string(out->compared) + (out->compared == 1 ? " sample, " : " samples, ") + std::to_string(out->delay) + (out->delay == 1 ? " sample" : " samples") + " behind it";
+    s = t.out_path + " against " + t.script + ": " + std::to_string(out->compared) + (out->compared == 1 ? " sample, " : " samples, ") + std::to_string(std::llabs(out->delay)) + (std::llabs(out->delay) == 1 ? " sample" : " samples") + (out->delay < 0 ? " ahead of it" : " behind it");
     if (out->worst == 0) s += ", no difference";
     else {
         s += "; largest error " + size(out->worst) + " at " + w.time_text(out->worst_at) + ", rms " + number(out->rms);
         if (out->snr > 0) s += ", signal to error " + number(std::round(out->snr * 10) / 10) + " dB";
     }
     if (tol >= 0) s += out->over ? "; " + std::to_string(out->over) + " beyond " + size(tol) + ", the first at " + w.time_text(out->over_at) : "; none beyond " + size(tol);
+    if (out->unknown) s += "; " + std::to_string(out->unknown) + " known in one of the two only, the first at " + w.time_text(out->unknown_at);
+    if (const i64 last = static_cast<i64>(m) + out->delay; t.run && last < static_cast<i64>(n)) s += "; compared up to " + w.time_text(t.from[static_cast<size_t>(last)]) + ", where " + t.script + " ends";
+    if (t.cut) s += "; only the first " + std::to_string(kMostSamples) + " edges were looked at";
     return true;
 }
 
