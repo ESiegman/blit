@@ -460,6 +460,7 @@ target_sources(blit PRIVATE
   luaapi_plugin.cpp
   luaapi_share.cpp
   luaapi_store.cpp
+  luaapi_setup.cpp
   luaapi_waves.cpp
   luadebug.cpp
   luapack.cpp

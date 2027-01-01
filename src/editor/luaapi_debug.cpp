@@ -21,13 +21,7 @@ struct ScriptApi::Area<DebugLua> : ScriptApi {
         const std::string type(str_at(L, 1));
         lua_pushvalue(L, 2);
         const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
-        for (ScriptUi::DebugView& d : s.debug_views)
-            if (d.type == type) {
-                s.unref(d.fn);
-                d.fn = fn, d.owner = owner(L);
-                return 0;
-            }
-        s.debug_views.push_back({type, fn, owner(L)});
+        setups::put(s.debug_views, who(L), ScriptUi::DebugView{type, fn, {}});
         return 0;
     }
 

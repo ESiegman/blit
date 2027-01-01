@@ -22,7 +22,7 @@ struct ScriptApi::Area<StoreLua> : ScriptApi {
     // The caller's own, opened when first asked for; null once fail() has said why.
     static ScriptStore* store(lua_State* L, const char* what) {
         App& a = app(L);
-        const std::string who = owner(L), project = who.empty() ? project_of(L) : std::string();
+        const std::string who = plugin_of(L), project = who.empty() ? project_of(L) : std::string();
         const std::string name = script_store_name(who);
         const u64 cap = static_cast<u64>(a.cfg_.script_storage_mb) << 20;
         std::shared_ptr<ScriptStore>& s = ui(L).stores[project.empty() ? name : "project:" + project];
@@ -37,7 +37,7 @@ struct ScriptApi::Area<StoreLua> : ScriptApi {
     }
 
     static std::string whose(lua_State* L) {
-        const std::string who = owner(L);
+        const std::string who = plugin_of(L);
         return !who.empty() ? "the plugin " + who + "'s" : !project_of(L).empty() ? "this project's" : "init.lua's";
     }
 

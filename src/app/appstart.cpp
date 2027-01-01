@@ -1204,7 +1204,7 @@ void App::start_studio(FrameDesc& fd) {
     if (script_) {
         for (const ScriptUi::ProjectHook& k : script_->project_hooks) mix(k.name), mix(k.description);
         mix("\n");
-        for (const std::string& hidden : script_->project_hidden) mix(hidden);
+        for (const ScriptUi::Hidden& h : script_->project_hidden) mix(h.name);
     }
     if (s.templates.empty() || of != s.templates_of) {
         s.templates_of = of;

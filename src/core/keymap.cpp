@@ -157,25 +157,65 @@ u8 Keymaps::modes_of(std::string_view letters) {
     return m;
 }
 
-std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf, std::string_view context) {
-    std::vector<int> gone;
-    for (size_t i = 0; i < maps_.size();) {
-        Map& m = maps_[i];
-        if ((m.modes & modes) && m.buf == buf && m.context == context && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end())) {
-            m.modes = static_cast<u8>(m.modes & ~modes);
-            if (!m.modes) {
-                if (m.fn >= 0) gone.push_back(m.fn);
-                maps_.erase(maps_.begin() + static_cast<std::ptrdiff_t>(i));
-                continue;
-            }
-        }
-        ++i;
-    }
-    index();
-    return gone;
+std::vector<int> Keymaps::unused(std::vector<int> fns) const {
+    std::ranges::sort(fns);
+    const auto twice = std::ranges::unique(fns);
+    fns.erase(twice.begin(), twice.end());
+    std::erase_if(fns, [&](int fn) { return fn < 0 || std::ranges::any_of(maps_, [&](const Map& m) { return m.fn == fn; }) || std::ranges::any_of(under_, [&](const Under& u) { return u.map.fn == fn; }); });
+    return fns;
 }
 
-std::vector<int> Keymaps::set(Map m) {
+u8 Keymaps::take_out(u8 modes, std::span<const MapKey> lhs, u64 buf, std::string_view context, const Who* who, bool removing, std::vector<int>* fns, std::string* over) {
+    const auto these = [&](const Map& m) { return (m.modes & modes) && m.buf == buf && m.context == context && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end()); };
+    const auto rank = [&](const std::string& owner) { return who && who->rank_of ? who->rank_of(owner) : 0; };
+    const auto own = [&](const Map& m) { return !who || m.owner == who->owner || (!who->via.empty() && m.owner == who->via); };
+    // What it has under a higher owner's goes (made again, or taken out).
+    u8 under = 0;
+    if (who)
+        std::erase_if(under_, [&](Under& u) {
+            if (!these(u.map) || u.by == who->owner || (!own(u.map) && (who->rank > 0 || rank(u.map.owner) > 0))) return false;
+            under |= u.map.modes & modes;
+            u.map.modes = static_cast<u8>(u.map.modes & ~modes);
+            if (u.map.modes) return false;
+            fns->push_back(u.map.fn);
+            return true;
+        });
+    u8 left = 0;
+    for (size_t i = 0; i < maps_.size();) {
+        Map& m = maps_[i];
+        if (!these(m)) {
+            ++i;
+            continue;
+        }
+        u8 mine = m.modes & modes;
+        if (who && !own(m) && !who->typed && rank(m.owner) > who->rank) {  // (not its to take, but where it had none of its own)
+            const u8 keep = removing ? mine & under : mine;
+            left |= keep;
+            if (keep && over) *over = m.owner;
+            mine = static_cast<u8>(mine & ~keep);
+        } else if (who && !own(m) && who->rank > 0) {
+            under_.push_back({m, who->owner, i});
+            under_.back().map.modes = mine;
+        }
+        m.modes = static_cast<u8>(m.modes & ~mine);
+        if (m.modes) {
+            ++i;
+            continue;
+        }
+        fns->push_back(m.fn);
+        maps_.erase(maps_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    return left;
+}
+
+std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf, std::string_view context, const Who* who) {
+    std::vector<int> fns;
+    take_out(modes, lhs, buf, context, who, true, &fns, nullptr);
+    index();
+    return unused(std::move(fns));
+}
+
+std::vector<int> Keymaps::set(Map m, const Who* who) {
     // (Someone else's mapping of the same keys, or the user's own of another
     // line: noted, for the conflict report.)
     for (const Map& old : maps_)
@@ -184,42 +224,92 @@ std::vector<int> Keymaps::set(Map m) {
             if (replaced_.size() >= 100) replaced_.erase(replaced_.begin());
             replaced_.push_back({m.lhs, static_cast<u8>(old.modes & m.modes), m.context, old.owner, m.owner, old.desc.empty() ? old.keys : old.desc, old.where, m.where});
         }
-    std::vector<int> gone = remove(m.modes, m.lhs, m.buf, m.context);
+    std::vector<int> fns;
+    std::string over;
+    const u8 left = take_out(m.modes, m.lhs, m.buf, m.context, who, false, &fns, &over);
+    if (left && !m.lhs.empty()) {  // (under the higher owner's, in those modes)
+        under_.push_back({m, over, maps_.size()});
+        under_.back().map.modes = left;
+        m.modes = static_cast<u8>(m.modes & ~left);
+    }
     if (!m.lhs.empty() && m.modes) maps_.push_back(std::move(m));
     index();
-    return gone;
+    return unused(std::move(fns));
 }
 
 std::vector<int> Keymaps::clear() {
-    std::vector<int> gone;
-    for (const Map& m : maps_)
-        if (m.fn >= 0) gone.push_back(m.fn);
+    std::vector<int> fns;
+    for (const Map& m : maps_) fns.push_back(m.fn);
+    for (const Under& u : under_) fns.push_back(u.map.fn);
     maps_.clear();
+    under_.clear();
     replaced_.clear();
     index();
-    return gone;
+    return unused(std::move(fns));
 }
 
 std::vector<int> Keymaps::clear_buf(u64 buf) {
-    std::vector<int> gone;
-    std::erase_if(maps_, [&](const Map& m) {
-        if (m.buf != buf) return false;
-        if (m.fn >= 0) gone.push_back(m.fn);
-        return true;
-    });
+    std::vector<int> fns;
+    std::erase_if(maps_, [&](const Map& m) { return m.buf == buf && (fns.push_back(m.fn), true); });
+    std::erase_if(under_, [&](const Under& u) { return u.map.buf == buf && (fns.push_back(u.map.fn), true); });
     index();
-    return gone;
+    return unused(std::move(fns));
 }
 
-std::vector<int> Keymaps::clear_owned(std::string_view owner) {
-    std::vector<int> gone;
-    std::erase_if(maps_, [&](const Map& m) {
-        if (m.owner != owner) return false;
-        if (m.fn >= 0) gone.push_back(m.fn);
+std::vector<int> Keymaps::clear_owned(std::string_view owner, const std::function<int(std::string_view)>& rank_of) {
+    const auto rank = [&](const std::string& who) { return rank_of ? rank_of(who) : 0; };
+    std::vector<int> fns;
+    std::erase_if(maps_, [&](const Map& m) { return m.owner == owner && (fns.push_back(m.fn), true); });
+    std::vector<Under> back;
+    std::erase_if(under_, [&](Under& u) {
+        if (u.map.owner == owner) return fns.push_back(u.map.fn), true;
+        if (u.by != owner) return false;
+        back.push_back(std::move(u));
         return true;
     });
+    std::ranges::stable_sort(back, {}, [&](const Under& u) { return rank(u.map.owner); });
+    for (Under& u : back) {
+        // (Where another's is there by now: under it if that ranks higher,
+        // over it if lower; one's own made since is what there is.)
+        for (size_t i = 0; i < maps_.size() && u.map.modes;) {
+            Map& m = maps_[i];
+            const u8 both = m.modes & u.map.modes;
+            if (!both || m.buf != u.map.buf || m.context != u.map.context || m.lhs != u.map.lhs) {
+                ++i;
+                continue;
+            }
+            const int has = rank(m.owner), was = rank(u.map.owner);
+            if (has < was) {
+                under_.push_back({m, u.map.owner, i});
+                under_.back().map.modes = both;
+                m.modes = static_cast<u8>(m.modes & ~both);
+                if (!m.modes) {
+                    maps_.erase(maps_.begin() + static_cast<std::ptrdiff_t>(i));
+                    continue;
+                }
+            } else {
+                if (has > was) {
+                    under_.push_back({u.map, m.owner, u.at});
+                    under_.back().map.modes = both;
+                }
+                u.map.modes = static_cast<u8>(u.map.modes & ~both);
+            }
+            ++i;
+        }
+        if (!u.map.modes) {
+            fns.push_back(u.map.fn);
+            continue;
+        }
+        // (The rest of the same mapping, if only some of its modes were covered: one again.)
+        const auto rest = std::ranges::find_if(maps_, [&](const Map& m) {
+            return m.owner == u.map.owner && m.fn == u.map.fn && m.keys == u.map.keys && m.where == u.map.where && m.buf == u.map.buf && m.context == u.map.context && m.lhs == u.map.lhs;
+        });
+        if (rest != maps_.end()) rest->modes |= u.map.modes;
+        else maps_.insert(maps_.begin() + static_cast<std::ptrdiff_t>(std::min(u.at, maps_.size())), std::move(u.map));
+    }
+    std::erase_if(replaced_, [&](const Replaced& r) { return r.now == owner || r.was == owner; });
     index();
-    return gone;
+    return unused(std::move(fns));
 }
 
 void Keymaps::index() {

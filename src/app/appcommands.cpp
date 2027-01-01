@@ -1090,6 +1090,10 @@ void App::menu_create() {
         {"Save a copy on this machine\xE2\x80\xA6", "Save a copy"},
         {"Save a copy on another machine\xE2\x80\xA6", "Save a copy"},
         {"Open init.lua", "Setup"},
+        {"Open this machine's own settings (machines/NAME.lua)", "Setup"},
+        {"Start a temporary session", "Setup"},
+        {"End the temporary session", "Setup"},
+        {"Show what each file set up", "Setup"},
         {"Choose a theme\xE2\x80\xA6", "Setup"},
         {"Install the grammar for this file's language", "Setup"},
         {"Install a missing program\xE2\x80\xA6", "Setup"},
@@ -1296,7 +1300,7 @@ std::string modes_text(u8 modes) {
     return out;
 }
 
-std::string who(const std::string& owner) { return owner.empty() ? std::string("init.lua") : "plugin " + owner; }
+std::string who(const std::string& owner) { return ScriptUi::is_setup(owner) ? ScriptUi::owner_said(owner) : owner.empty() ? std::string("init.lua") : "plugin " + owner; }
 
 std::string where(const Keymaps::Map& m) {
     std::string w = m.context.empty() ? modes_text(m.modes) : "in " + m.context;

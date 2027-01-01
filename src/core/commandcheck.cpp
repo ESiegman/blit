@@ -55,7 +55,7 @@ std::set<std::string> words(const std::string& plain_name) {
 }
 
 std::string at_place(const CommandAsk& a) {
-    const std::string who = a.owner.empty() ? std::string() : "plugin " + a.owner;
+    const std::string who = a.owner.empty() ? std::string() : (a.owner.contains('/') || a.owner == "temporary session") ? a.owner : "plugin " + a.owner;  // (a setup's is its file's: scriptsetup.hpp)
     const std::string place = a.where.empty() ? (who.empty() ? std::string("init.lua") : who) : who.empty() ? a.where : a.where + " (" + who + ")";
     return place + ": ";
 }

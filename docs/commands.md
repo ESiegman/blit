@@ -552,6 +552,10 @@ are show.
 | Choose a theme… | `\ft` |  |  | Lists the colour themes and shows each as you move through them. |
 | Open the settings screen's overrides (overrides.conf) | `\fYo` |  |  | Opens the file where the settings screen keeps what you change. |
 | Show active profiles | `\fYp` |  |  | Lists the setting profiles and whether each applies now. |
+| Open this machine's own settings (machines/NAME.lua) | `\fYm` |  |  | Opens your settings for the machine the working folder is on, made if there are none. |
+| Start a temporary session | `\fYt` |  |  | Makes what you map, set and make with : from now on temporary, over everything else. |
+| End the temporary session | `\fYe` |  |  | Takes out all that was mapped, set and made since the temporary session started. |
+| Show what each file set up | `\fYw` |  |  | Lists what the project's files, this machine's own and a temporary session set up, and what each is over or under. |
 | Compare the bytes with another file… | `\fx` |  |  | Compares the file with another one byte by byte. |
 | Compare two folders… | `\fF` |  |  | Lists the files that two folders do not share, or that differ between them. |
 | Reveal in the file manager | `\fr` |  |  | Shows the file in the system's file manager. |

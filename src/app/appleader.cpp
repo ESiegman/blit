@@ -28,6 +28,7 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "render.hpp"
+#include "scripthooks.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -185,6 +186,10 @@ std::vector<Leaf> leader_tree() {
     group("fY", "settings' overrides / profiles");
     cmd("fYo", "overrides.conf", "Open the settings screen's overrides (overrides.conf)");
     cmd("fYp", "active profiles", "Show active profiles");
+    cmd("fYm", "this machine's settings", "Open this machine's own settings (machines/NAME.lua)");
+    cmd("fYt", "start temporary session", "Start a temporary session");
+    cmd("fYe", "end temporary session", "End the temporary session");
+    cmd("fYw", "what each file set up", "Show what each file set up");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
     cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
@@ -2094,7 +2099,7 @@ std::string LeaderFeature::conflicts() {
     // (A mapping that starts with the menu's key never runs: the menu opens first.)
     if (!key.empty() && workspace_.config().key_leader != key)
         for (const auto& [lhs, owner] : input_.maps_led_by(key))
-                out += "  " + lhs + " (" + (owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
+                out += "  " + lhs + " (" + (ScriptUi::is_setup(owner) ? ScriptUi::owner_said(owner) : owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
                        " first, so this mapping never runs (editor.leader sets the menu's key)\n";
     return out;
 }

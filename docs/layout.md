@@ -743,6 +743,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
 - `luaapi_pipe.cpp`: blit.pipe: text or data through a chain of steps, each a function or a program.
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
+- `luaapi_setup.cpp`: blit.setup: the setups (scriptsetup.hpp) as scripts see them, and whose a function is
 - `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
 - `luaapi_store.cpp`: blit.store and blit.db
 - `luaapi_test.cpp`: `ui` in the tests of `blit --lua-test` (appheadless.cpp)
@@ -986,6 +987,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `scriptdoc.cpp, scriptdoc.hpp`: The address of a document a script provides (blit.doc.provide)
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
+- `scriptsetup.hpp`: Setups: what a file of the user's or of a project's sets up in Lua, kept as one thing that can go again.
 - `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
 - `scripttrace.cpp, scripttrace.hpp`: What the scripts were called for, and what each call cost
 - `sdkfind.hpp`: What the finders of firmware's build systems share (buildsdk.cpp: ESP-IDF, PlatformIO, Arduino, MicroPython; buildzephyr.cpp: Zephyr)
@@ -1528,6 +1530,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings settingdocs.cpp groups them by, each with its value, where it was set (init.lua's line, overr...
+- `appsetups.cpp`: The Lua files in effect for a time (setups, scriptsetup.hpp), each run, run again and taken out as one
 - `appshader.cpp, appshader.hpp`: A shader run live in a tab of its own (appshader.cpp)
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)

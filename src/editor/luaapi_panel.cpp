@@ -23,12 +23,12 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         return p;
     }
 
-    static void panel_refs_gone(App::ScriptUi& s, ScriptUi::Panel& p) {
-        for (int* r : {&p.render, &p.open, &p.select, &p.menu, &p.on_show, &p.on_hide, &p.rows_ref}) s.unref(*r);
-        for (ScriptUi::Panel::Key& k : p.keys) s.unref(k.fn);
-        for (ScriptUi::Panel::Action& a : p.actions) s.unref(a.fn);
-        p.keys.clear();
-        p.actions.clear();
+    // The one to change: the caller's own, also where a setup's covers it; a
+    // setup's own copy of another's (scriptsetup.hpp).
+    static ScriptUi::Panel* panel_to_change(lua_State* L, int i, const char* what) {
+        if (!panel_at(L, i, what)) return nullptr;
+        const std::string_view id = str_at(L, i);
+        return setups::edit(ui(L).panels, who(L), [&](const ScriptUi::Panel& p) { return p.id == id; });
     }
 
     // The fields of a panel's table that are there, put into it (add and set).
@@ -156,18 +156,14 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         ScriptUi::Panel* p = s.panel(id);
         if (p) {  // (made again: what it had goes, where it was chosen stays)
             if (p->right != (side == "right") && app(L).plugins().script_panel_shown(id)) app(L).plugins().script_panel_hide(id);
-            panel_refs_gone(s, *p);
-            fresh.sel = p->sel, fresh.top = p->top, fresh.shown = p->shown;
-            *p = std::move(fresh);
-        } else {
-            s.panels.push_back(std::move(fresh));
-            p = &s.panels.back();
+            p = s.panel(id);
+            if (p) fresh.sel = p->sel, fresh.top = p->top, fresh.shown = p->shown;
         }
-        p->id = id;
-        p->title = id;
-        p->right = side == "right";
-        p->owner = owner(L);
-        p->empty = "Nothing here";
+        fresh.id = id;
+        fresh.title = id;
+        fresh.right = side == "right";
+        fresh.empty = "Nothing here";
+        p = setups::put(s.panels, who(L), std::move(fresh));
         if (panel_fields(L, 2, *p, "blit.panel.add") < 0) return -1;
         p = s.panel(id);
         if (p && p->shown) p->rendered = false, app(L).plugins().script_panel_render(id, true);
@@ -177,7 +173,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
 
     // blit.panel.set(id, {fields}): what is given changed (rows, title, subtitle, badge, keys, ...)
     static int panel_set(lua_State* L) {
-        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.set");
+        ScriptUi::Panel* p = panel_to_change(L, 1, "blit.panel.set");
         if (!p) return -1;
         return panel_fields(L, 2, *p, "blit.panel.set");
     }
@@ -260,7 +256,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
 
     // blit.panel.badge(id, text, ink): on its button ("" or nil: none)
     static int panel_badge(lua_State* L) {
-        ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.badge");
+        ScriptUi::Panel* p = panel_to_change(L, 1, "blit.panel.badge");
         if (!p) return -1;
         p->badge = is_str(L, 2) || lua_type(L, 2) == LUA_TNUMBER ? std::string(str_at(L, 2)) : std::string();
         p->badge_ink = is_str(L, 3) ? ink_named(str_at(L, 3)) : kInkAccent;
@@ -280,11 +276,10 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
             return 1;
         }
         if (a.plugins().script_panel_shown(id)) a.plugins().script_panel_hide(id);
-        if (ScriptUi::Panel* p = s.panel(id)) {
+        if (s.panel(id)) {
             if (a.panel_script_id_ == id) a.panel_close_script(id, false);
             if (a.right_script_id_ == id) a.right_close(), a.right_script_id_.clear();
-            panel_refs_gone(s, *p);
-            std::erase_if(s.panels, [&](const ScriptUi::Panel& q) { return q.id == id; });
+            setups::take_out(s.panels, who(L), [&](const ScriptUi::Panel& q) { return q.id == id; }, true);
             ++s.panels_gen;
         }
         a.dirty_ = true;
@@ -309,7 +304,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
             lua_pushboolean(L, a.plugins().script_panel_shown(p.id));
             lua_setfield(L, -2, "shown");
             lua_pushlstring(L, p.owner.data(), p.owner.size());
-            lua_setfield(L, -2, "plugin");
+            lua_setfield(L, -2, ScriptUi::is_setup(p.owner) ? "setup" : "plugin");
             lua_rawseti(L, -2, ++i);
         }
         return 1;
@@ -333,41 +328,29 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.add: an id and the button's options are wanted");
         App::ScriptUi& s = ui(L);
         const std::string id(str_at(L, 1));
-        ScriptUi::ToolButton* b = nullptr;
-        for (ScriptUi::ToolButton& have : s.toolbar)
-            if (have.id == id) b = &have;
-        if (!b) {
-            s.toolbar.emplace_back();
-            b = &s.toolbar.back();
-            b->id = id;
-        }
-        b->owner = owner(L);
         if (field(L, 2, "run") != LUA_TFUNCTION) {
             lua_pop(L, 1);
             return fail("blit.toolbar.add: run, a function, is wanted");
         }
         lua_pop(L, 1);
-        return toolbar_fields(L, 2, *b);
+        ScriptUi::ToolButton fresh;
+        fresh.id = id;
+        return toolbar_fields(L, 2, *setups::add(s.toolbar, who(L), [&](const ScriptUi::ToolButton& b) { return b.id == id; }, std::move(fresh)));
     }
 
     static int toolbar_set(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.set: an id and fields are wanted");
-        for (ScriptUi::ToolButton& b : ui(L).toolbar)
-            if (b.id == str_at(L, 1)) return toolbar_fields(L, 2, b);
+        const std::string_view id = str_at(L, 1);
+        if (ScriptUi::ToolButton* b = setups::edit(ui(L).toolbar, who(L), [&](const ScriptUi::ToolButton& x) { return x.id == id; })) return toolbar_fields(L, 2, *b);
         return fail("blit.toolbar.set: no button \"%s\"", lua_tostring(L, 1));
     }
 
     static int toolbar_remove(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.toolbar.remove: an id is wanted");
         App::ScriptUi& s = ui(L);
-        const size_t had = s.toolbar.size();
-        std::erase_if(s.toolbar, [&](ScriptUi::ToolButton& b) {
-            if (b.id != str_at(L, 1)) return false;
-            s.unref(b.fn);
-            return true;
-        });
+        const std::string_view id = str_at(L, 1);
         app(L).dirty_ = true;
-        lua_pushboolean(L, s.toolbar.size() != had);
+        lua_pushboolean(L, setups::take_out(s.toolbar, who(L), [&](const ScriptUi::ToolButton& b) { return b.id == id; }, true));
         return 1;
     }
 
@@ -396,37 +379,25 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.status.add: an id is wanted");
         App::ScriptUi& s = ui(L);
         const std::string id(str_at(L, 1));
-        ScriptUi::StatusItem* it = nullptr;
-        for (ScriptUi::StatusItem& have : s.status_items)
-            if (have.id == id) it = &have;
-        if (!it) {
-            s.status_items.emplace_back();
-            it = &s.status_items.back();
-            it->id = id;
-        }
-        it->owner = owner(L);
-        return status_fields(L, 2, *it);
+        ScriptUi::StatusItem fresh;
+        fresh.id = id;
+        return status_fields(L, 2, *setups::add(s.status_items, who(L), [&](const ScriptUi::StatusItem& x) { return x.id == id; }, std::move(fresh)));
     }
 
     static int status_set(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.status.set: an id is wanted");
-        for (ScriptUi::StatusItem& it : ui(L).status_items)
-            if (it.id == str_at(L, 1)) return status_fields(L, 2, it);
+        const std::string_view id = str_at(L, 1);
+        if (ScriptUi::StatusItem* it = setups::edit(ui(L).status_items, who(L), [&](const ScriptUi::StatusItem& x) { return x.id == id; })) return status_fields(L, 2, *it);
         return fail("blit.status.set: no item \"%s\" (blit.status.add makes one)", lua_tostring(L, 1));
     }
 
     static int status_remove(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.status.remove: an id is wanted");
         App::ScriptUi& s = ui(L);
-        const size_t had = s.status_items.size();
-        std::erase_if(s.status_items, [&](ScriptUi::StatusItem& it) {
-            if (it.id != str_at(L, 1)) return false;
-            s.unref(it.fn);
-            return true;
-        });
+        const std::string_view id = str_at(L, 1);
         ++s.status_gen;
         app(L).dirty_ = true;
-        lua_pushboolean(L, s.status_items.size() != had);
+        lua_pushboolean(L, setups::take_out(s.status_items, who(L), [&](const ScriptUi::StatusItem& it) { return it.id == id; }, true));
         return 1;
     }
 
@@ -469,14 +440,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         if (m.fn == LUA_NOREF && m.command.empty() && m.vim.empty()) return fail("blit.menu.add: what the key does is a function, a command's title, or {vim = keys}");
         if (m.label.empty()) m.label = !m.command.empty() ? m.command : m.vim;
         if (!m.command.empty()) s.command_asked({"blit.menu.add", m.command, {}, {}, m.owner, place(L)});
-        for (ScriptUi::MenuKey& have : s.menu_keys)
-            if (have.keys == m.keys) {
-                s.unref(have.fn);
-                have = std::move(m);
-                ++s.menu_gen;
-                return 0;
-            }
-        s.menu_keys.push_back(std::move(m));
+        setups::put(s.menu_keys, who(L), std::move(m));
         ++s.menu_gen;
         return 0;
     }
@@ -490,12 +454,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         m.label = std::string(str_at(L, 2));
         m.group = true;
         m.owner = owner(L);
-        std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& have) {
-            if (have.keys != m.keys) return false;
-            s.unref(have.fn);
-            return true;
-        });
-        s.menu_keys.push_back(std::move(m));
+        setups::put(s.menu_keys, who(L), std::move(m), true);
         ++s.menu_gen;
         return 0;
     }
@@ -504,14 +463,8 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.menu.remove: keys are wanted");
         App::ScriptUi& s = ui(L);
         const std::string keys = menu_keys_of(str_at(L, 1));
-        const size_t had = s.menu_keys.size();
-        std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& m) {
-            if (m.keys != keys) return false;
-            s.unref(m.fn);
-            return true;
-        });
         ++s.menu_gen;
-        lua_pushboolean(L, s.menu_keys.size() != had);
+        lua_pushboolean(L, setups::take_out(s.menu_keys, who(L), [&](const ScriptUi::MenuKey& m) { return m.keys == keys; }, true));
         return 1;
     }
 
@@ -537,13 +490,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         if (c.fn == LUA_NOREF && c.command.empty()) return fail("blit.menu.context: what it does is run = a function, or command = a command's title");
         take_fn(L, 3, "when", s, &c.when);
         if (!c.command.empty()) s.command_asked({"blit.menu.context", c.command, {}, {}, c.owner, place(L)});
-        for (ScriptUi::ContextItem& have : s.context_items)
-            if (have.where == c.where && have.id == c.id) {
-                s.unref(have.fn), s.unref(have.when);
-                have = std::move(c);
-                return 0;
-            }
-        s.context_items.push_back(std::move(c));
+        setups::put(s.context_items, who(L), std::move(c));
         return 0;
     }
 
@@ -551,13 +498,8 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
     static int menu_context_remove(lua_State* L) {
         if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.menu.context_remove: which menu and an id are wanted");
         App::ScriptUi& s = ui(L);
-        const size_t had = s.context_items.size();
-        std::erase_if(s.context_items, [&](ScriptUi::ContextItem& c) {
-            if (c.where != str_at(L, 1) || c.id != str_at(L, 2)) return false;
-            s.unref(c.fn), s.unref(c.when);
-            return true;
-        });
-        lua_pushboolean(L, s.context_items.size() != had);
+        const std::string_view where = str_at(L, 1), id = str_at(L, 2);
+        lua_pushboolean(L, setups::take_out(s.context_items, who(L), [&](const ScriptUi::ContextItem& c) { return c.where == where && c.id == id; }, true));
         return 1;
     }
 };
@@ -600,8 +542,8 @@ const LuaDocs kPanelDocs{
          R"lua(Shows a few characters on the panel's button; `""` or nil takes them away.)lua"},
         {"remove", "fun(id: string): boolean",
          "Takes a panel away. False when it was not there."},
-        {"list", "fun(): { id: string, title: string, side: string, shown: boolean, plugin: string }[]",
-         "Every panel of the plugins'."},
+        {"list", "fun(): { id: string, title: string, side: string, shown: boolean, plugin?: string, setup?: string }[]",
+         "Every panel scripts made, and the plugin or the [setup](plugins.md#setups) it is of."},
     }};
 const LuaDocs kToolbarDocs{
     "Buttons on the toolbar.",
