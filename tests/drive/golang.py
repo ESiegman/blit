@@ -93,10 +93,26 @@ def tab(t, P, placed=True):
     got = last(lines(t, "command:Run the tests;testdump;buildproblemsdump", P))
     said = last(lines(t, "command:Run the tests;testdump:said", P))
     t.check("what the failed ones said", [w for w in ("xTestFails (got 2, want 3)", "xTestSub (one_two: inner)") if w not in said], [])
-    for what in ("geo/geo_test.go:10 TestFails: got 2, want 3", "geo/geo_test.go:16 TestSub/one_two: inner")[: 2 if placed else 0] + ("bad/bad_test.go:7 TestBoom: panic: runtime error: invalid memory address or nil pointer dereference",):
+    for what in ("geo/geo_test.go:10 got 2, want 3 (TestFails)", "geo/geo_test.go:16 inner (TestSub/one_two)")[: 2 if placed else 0] + ("bad/bad_test.go:7 panic: runtime error: invalid memory address or nil pointer dereference (TestBoom)",):
         t.check("a problem at its line: " + what, what in got, True)
     got = last(lines(t, "testdump;vim:7G;command:Run the test at the cursor;testdump", P))
     t.check("the one at the cursor", got, "example.com/shapes/bad: .TestBoom | example.com/shapes/geo: +TestAdds .TestFails .TestSkips .TestSub | here: 7+ 9. 13. 15.")
+
+
+def test_a_files_tests_and_a_suites(t):
+    P = module(t)
+    t.write("bin/go", GO, 0o755)
+    t.env.update({"PATH": t.path("bin") + ":" + os.environ["PATH"], "FAKE_LOG": t.path("go.txt")})
+    def asked():
+        with open(t.path("go.txt")) as f:
+            return f.read().splitlines()[-1]
+    lines(t, "testdump;command:Run the tests in this file;testdump", P)
+    t.check("the file's", asked(), "test -v -count=1 -run ^(TestAdds|TestFails|TestSkips|TestSub)$ example.com/shapes/geo")
+    got = lines(t, "testdump;vim:7G;command:Run the tests in this class", P)
+    t.check("Go has no classes", [l for l in got if l.startswith("blit: ")][-1:], ["blit: No test class around the cursor"])
+    t.write("go/geo/geo_test.go", "package geo\n\ntype ShapeSuite struct{ suite.Suite }\n\nfunc (s *ShapeSuite) TestArea() {\n\ts.Equal(4, 2*2)\n}\n\nfunc TestSub(t *testing.T) {\n\tsuite.Run(t, new(ShapeSuite))\n}\n")
+    lines(t, "testdump;vim:6G;command:Run the tests in this class;testdump", P)
+    t.check("a testify suite: the test that runs it", asked(), "test -v -count=1 -run ^(TestSub)$ example.com/shapes/geo")
 
 
 def test_the_tests_tab(t):

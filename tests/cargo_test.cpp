@@ -307,7 +307,24 @@ static void test_formatters() {
     has("the probe asks each language's tool", formatter_probe(), "rustc");
 }
 
+static void test_modules() {
+    const std::string text = "fn add() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    mod helpers {\n        pub fn one() -> i32 { 1 }\n    }\n\n    #[test]\n    fn adds() {\n        let s = \"a\n}\n\";\n    }\n\n"
+                             "    mod totals {\n        #[test]\n        fn sums() {}\n    }\n}\n\n#[test]\nfn outside() {}\n";
+    const auto at = [&](u32 line) {
+        const TestClass c = rust_class_around(text, line);
+        std::string out = c.name + ":";
+        for (const u32 l : c.lines) out += " " + std::to_string(l);
+        return out;
+    };
+    is("outside a module", at(0) + " " + at(23), ": :");
+    is("on the line it begins on, in it, and on the one it ends on", at(3) + ", " + at(11) + ", " + at(21), "tests: 11 19, tests: 11 19, tests: 11 19");
+    is("in a string over several lines", at(13), "tests: 11 19");
+    is("one with no tests: the one around it", at(7), "tests: 11 19");
+    is("one in it", at(19), "tests::totals: 19");
+}
+
 int main() {
+    test_modules();
     test_manifest();
     test_list();
     test_report();

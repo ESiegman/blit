@@ -151,6 +151,12 @@ def test_the_tests_tab(t):
     got = last(lines(t, "testdump;vim:11G;command:Run the test at the cursor;testdump", f))
     t.check("the one at the cursor", got, "sample (lib): +tests::adds .tests::fails .tests::later | sample (tests/it.rs): .outside | here: 10+ 15. 22.")
     t.check("asked for alone", commands(t)[-1], "test --no-fail-fast -p sample --lib -- --exact tests::adds")
+    alike = "test --no-fail-fast -p sample --lib -- --exact tests::adds tests::fails tests::later"
+    last(lines(t, "testdump;command:Run the tests in this file;testdump", f))
+    t.check("the file's", commands(t)[-1], alike)
+    last(lines(t, "testdump;vim:7G;command:Run the tests in this class;testdump", f))
+    t.check("its module's", commands(t)[-1], alike)
+    t.check("in no module: said", last(lines(t, "testdump;vim:2G;command:Run the tests in this class", f), True), "blit: No test class around the cursor")
 
 
 def test_nextest(t):

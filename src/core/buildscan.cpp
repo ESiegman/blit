@@ -172,7 +172,7 @@ void BuildScan::osc(std::string_view text) {
     if (r.result == 2 && !part[2].empty() && r.line) {
         const std::string_view name = part[1].substr(part[1].rfind("::") == std::string_view::npos ? 0 : part[1].rfind("::") + 2);
         telling_ = true;
-        add(part[2], r.line, 0, 1, std::string(name) + " failed" + (r.message.empty() ? "" : ": " + r.message));
+        add(part[2], r.line, 0, 1, test_problem(r.message, name));
         telling_ = false;
         tested_.insert(r.path + ":" + std::to_string(r.line));
     }

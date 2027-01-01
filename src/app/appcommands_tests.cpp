@@ -56,6 +56,8 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Reduce this failure\xE2\x80\xA6", {}, [this] { testing().reduce(); });
     cmds.own("Load coverage from a file\xE2\x80\xA6", {}, [this] { cpp_depth().coverage_pick(); });
     cmds.own("Run the test at the cursor", {}, [this] { testing().run_here(); });
+    cmds.own("Run the tests in this file", {}, [this] { testing().run_around(false); });
+    cmds.own("Run the tests in this class", {}, [this] { testing().run_around(true); });
     cmds.own("Run the test until it fails", {}, [this] { testing().until_fails(); });
     cmds.own("Stress the test\xE2\x80\xA6", {}, [this] { testing().stress(); });
     cmds.own("Go to the line where the test failed", {}, [this] { testing().failure_line(); });

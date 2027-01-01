@@ -3029,7 +3029,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", testing().located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", testing().coverage_dump().c_str());
-        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on; testdump:twice:N, after a double click on row N of the tab (from 0)
+        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:drawn:COLS, what a row of each test says in a tab that wide; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on; testdump:twice:N, after a double click on row N of the tab (from 0)
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
         } else if (verb == "pipelinedump") {  // the pipeline's page, once its steps have run

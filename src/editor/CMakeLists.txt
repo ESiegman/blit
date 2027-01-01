@@ -798,6 +798,7 @@ target_sources(blit PRIVATE
   testpick.cpp
   testtally.cpp
   testresults.cpp
+  testrows.cpp
   tests.cpp
   tex.cpp
   texdata.cpp

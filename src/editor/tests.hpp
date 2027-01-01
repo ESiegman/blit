@@ -66,6 +66,13 @@ struct TestCase {
 };
 
 struct TestOutcome;
+// The class around a place in a test file, in the words of its language:
+// GoogleTest's suite, a fixture of Catch2's or doctest's, a Rust module, a
+// testify suite, a describe.
+struct TestClass {
+    std::string name;        // ("": none there)
+    std::vector<u32> lines;  // where its tests are defined (from 0), as `defs` has them
+};
 // A runner whose tests are more than names: the program each is in (names
 // are a program's own), the file it is written in, a program that can be
 // debugged. A language's runner is one of these (cargotests.hpp has
@@ -108,6 +115,8 @@ struct TestAdapter {
     // unless the one around it has this file (Go's go.work: a workspace's
     // modules are listed with it); "": it is always in the other's list.
     const char* apart_unless = "";
+    // The class around a line of such a file (null: its tests are in none).
+    TestClass (*around)(std::string_view text, u32 line) = nullptr;
 };
 // The adapter whose tests a source file has, by its name (null: none).
 const TestAdapter* test_adapter_for(std::string_view path);
@@ -291,6 +300,9 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::strin
 // TEST_CASE_METHOD(F, "x") ("x"), SCENARIO("x") ("Scenario: x"). Python:
 // def test_x (in a class Test...: "Class::test_x").
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python);
+// The Python class a line is in, with those around it, as pytest's ids have
+// them ("TestCart::TestTotals"; "": none).
+std::string python_class_around(std::string_view text, u32 line);
 
 // A test of GoogleTest's, Catch2's or doctest's where a C++ file defines it,
 // however its macro is broken over lines (not in a comment, nor a string).
@@ -303,8 +315,12 @@ struct CppTestDef {
     u32 line = 0;  // (from 0: its macro's)
     std::string name;
     Kind kind = kName;
+    std::string in = {};  // the class it is in: its suite, or its fixture ("": none)
 };
 std::vector<CppTestDef> find_cpp_tests(std::string_view text);
+// The class around a line: of the test at or above it, or the one whose
+// fixture is written there.
+TestClass cpp_class_around(std::string_view text, u32 line);
 // Whether a test (CTest's, a test program's own) is that definition's: one
 // of its parameters' or types', under a prefix CMake was told to give it too.
 bool cpp_test_is(const CppTestDef& d, const TestCase& t);

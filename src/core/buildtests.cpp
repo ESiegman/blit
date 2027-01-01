@@ -265,6 +265,11 @@ void BuildScan::test_failure(std::string_view path, u32 line, u8 kind, std::stri
     join(fail_message_, first);
 }
 
+std::string test_problem(std::string_view message, std::string_view name) {
+    if (message.empty()) return name.empty() ? std::string("failed") : std::string(name) + " failed";
+    return std::string(message) + (name.empty() ? std::string() : " (" + std::string(name) + ")");
+}
+
 void BuildScan::test_failure_end() {
     if (!fail_) return;
     fail_ = false;
@@ -277,9 +282,7 @@ void BuildScan::test_failure_end() {
         if (case_result_ != 2) case_message_ = fail_message_;
         case_result_ = 2;
     }
-    std::string m = test_name_.empty() ? std::string() : test_name_ + ": ";
-    m += fail_message_.empty() ? std::string("failed") : fail_message_;
-    add(fail_path_, fail_line_, 0, warning ? 2 : 1, m);
+    add(fail_path_, fail_line_, 0, warning ? 2 : 1, test_problem(fail_message_, test_name_));
 }
 
 // The test the lines were about has ended: how it went, where its
@@ -535,7 +538,7 @@ bool BuildScan::test_line(std::string_view text) {
             test_result("Unity", name, 1);
         } else if (status == "FAIL" || status.starts_with("FAIL: ")) {
             test_result("Unity", name, 2, said);
-            add(path, line, 0, 1, std::string(name) + ": " + (said.empty() ? std::string("failed") : std::string(said)));
+            add(path, line, 0, 1, test_problem(said, name));
         } else if (status == "IGNORE" || status.starts_with("IGNORE: ")) {
             test_result("Unity", name, 3, said);
         } else {

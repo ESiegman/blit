@@ -392,6 +392,21 @@ std::vector<JsTestDef> find_js_tests(std::string_view text) {
     return out;
 }
 
+TestClass js_class_around(std::string_view text, u32 line) {
+    const std::vector<JsTestDef> defs = find_js_tests(text);
+    const JsTestDef* at = nullptr;
+    for (const JsTestDef& d : defs)
+        if (d.line <= line) at = &d;
+    if (at && !at->suite) {  // (a test: the describe it is in, the last of those names above it)
+        const std::vector<std::string> in(at->names.begin(), at->names.empty() ? at->names.end() : at->names.end() - 1);
+        const JsTestDef* suite = nullptr;
+        for (const JsTestDef& d : defs)
+            if (d.suite && d.line <= at->line && d.names == in) suite = &d;
+        at = suite;
+    }
+    return at ? TestClass{js_shown(at->names), {at->line}} : TestClass{};
+}
+
 std::string js_shown(const std::vector<std::string>& names) {
     std::string out;
     for (const std::string& n : names) {

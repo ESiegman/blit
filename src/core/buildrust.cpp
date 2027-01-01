@@ -92,7 +92,7 @@ void BuildScan::rust_panic_end() {
         col = 0;
     }
     const std::string message = rust_message_.empty() ? std::string("panicked") : rust_message_;
-    add(path, line, col, 1, (rust_test_.empty() ? std::string() : rust_test_ + ": ") + message);
+    add(path, line, col, 1, test_problem(message, rust_test_));
     if (!rust_test_.empty()) rust_result(rust_test_, 2, message, path, line, 0);
 }
 

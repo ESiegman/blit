@@ -54,6 +54,9 @@ struct JsTestDef {
     bool suite = false;  // a describe
 };
 std::vector<JsTestDef> find_js_tests(std::string_view text);
+// The describe around a line, by the definitions above it (its line is where
+// its tests are: each of them is that definition's too).
+TestClass js_class_around(std::string_view text, u32 line);
 // Names as one line, outermost first: "math > adds"; a part known only as
 // it runs, "…".
 std::string js_shown(const std::vector<std::string>& names);

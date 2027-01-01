@@ -152,6 +152,56 @@ static void matlab(const std::string& dir) {
     check("a script", of("test_b", "test_b"), "test_b ");
 }
 
+// The class around each place of a file, and pytest's tests of one.
+static void classes() {
+    const std::string py = "import unittest\n\n\ndef test_alone():\n    pass\n\n\nclass TestCart(Base):\n    def setup_method(self):\n        self.text = \"\"\"\nclass Not:\n\"\"\"\n\n    class TestTotals:\n"
+                           "        def test_sum(self):\n            pass\n\n    class Helper:\n        x = 1\n\n    def test_adds(self):\n        pass\n\n\ndef test_after():\n    pass\n";
+    std::string got;
+    for (const u32 l : {3u, 7u, 9u, 10u, 12u, 14u, 18u, 21u, 24u}) got += (got.empty() ? "" : " ") + std::to_string(l) + ":" + python_class_around(py, l);
+    check("the Python class around a line", got, "3: 7:TestCart 9:TestCart 10:TestCart 12:TestCart 14:TestCart::TestTotals 18:TestCart::Helper 21:TestCart 24:");
+    got.clear();
+    for (const auto& [l, n] : find_test_defs(py, true)) got += std::to_string(l) + ":" + n + " ";
+    check("a string over several lines ends no class", got, "3:test_alone 14:TestCart::TestTotals::test_sum 20:TestCart::test_adds 24:test_after ");
+
+    std::vector<TestCase> tests;
+    for (const char* id : {"tests/test_a.py::test_alone", "tests/test_a.py::TestCart::test_from_base", "tests/test_a.py::TestCart::test_adds[1-2]", "tests/test_a.py::TestCart::TestTotals::test_sum",
+                           "tests/test_a.py::TestCarts::test_x", "tests/test_b.py::TestCart::test_adds"}) {
+        TestCase t;
+        t.runner = TestCase::kPytest;
+        t.id = id;
+        t.group = t.id.substr(0, t.id.find("::"));
+        tests.push_back(t);
+    }
+    const auto in = [&](std::string cls, bool file = false) {
+        std::string out;
+        for (const size_t i : pytest_tests_in(tests, "/p", "/p/tests/test_a.py", file ? nullptr : &cls)) out += std::to_string(i) + " ";
+        return out + cls;
+    };
+    check("pytest's tests of a file", in("", true), "0 1 2 3 4 ");
+    check("of a class: a base's and a nested one's too", in("TestCart"), "1 2 3 TestCart");
+    check("of the one nested", in("TestCart::TestTotals"), "3 TestCart::TestTotals");
+    check("a helper's in it: the one around it", in("TestCart::Helper"), "1 2 3 TestCart");
+    check("one with no tests", in("Other"), "");
+
+    const auto around = [](const std::string& text, u32 line) {
+        const TestClass c = cpp_class_around(text, line);
+        std::string out = c.name + ":";
+        for (const u32 l : c.lines) out += " " + std::to_string(l);
+        return out;
+    };
+    const std::string gt = "#include <gtest/gtest.h>\nclass Cart : public testing::Test {\n  int n = 0;\n};\nTEST_F(Cart, Adds) {\n}\nTEST(Text, Joins) {\n  int x;\n}\nstruct Tax : testing::Test {\n  int n;\n};\n"
+                           "TEST_F(Tax, Rounds) {}\nTEST_F(Cart, Empties) {}\n";
+    check("GoogleTest: in the fixture", around(gt, 2), "Cart: 4 13");
+    check("in a test", around(gt, 5), "Cart: 4 13");
+    check("in another suite's", around(gt, 7), "Text: 6");
+    check("in a fixture after a test", around(gt, 10), "Tax: 12");
+    check("above them all", around(gt, 0), ":");
+    const std::string c2 = "TEST_CASE(\"alone\") {\n}\nTEST_CASE_METHOD(Cart, \"adds\") {\n}\nMETHOD_AS_TEST_CASE(Cart::empties, \"empties\")\nTEST_CASE_FIXTURE(shop::Tax, \"rounds\") {}\n";
+    check("Catch2: a fixture's", around(c2, 3), "Cart: 2 4");
+    check("a test in none", around(c2, 1), ":");
+    check("doctest's, in a namespace", around(c2, 5), "shop::Tax: 5");
+}
+
 int main() {
     // Two build folders with the same tests, a program of the same test's name in one.
     const std::vector<TestCase> two = {ctest("/w/build", "math"), ctest("/w/build", "math_slow"), ctest("/w/build-asan", "math"), gtest("/w/build", "unit", "Add.Small"),
@@ -197,6 +247,8 @@ int main() {
     check("half a folder's name", pytest_file_is("/w", "test_a.py", "/w/my_test_a.py") ? "yes" : "no", "no");
     check("definitions: each its own, its cases", defs_of(py, "/w/tests/test_a.py", {{1, "test_x"}, {5, "TestK::test_x"}, {9, "test_p"}, {12, "test_new"}}), "1:0 5:1 9:3 9:4 12:-1");
     check("definitions of the file further in", defs_of(py, "/w/tests/sub/test_a.py", {{1, "test_x"}, {5, "TestK::test_x"}}), "1:2 5:-1");
+
+    classes();
 
     FileCoverage a{{1, 2, 5}, {3, 4}, 60, {}}, b{{2, 3}, {1, 4, 7}, 40, {}};
     merge_coverage(&a, std::move(b));

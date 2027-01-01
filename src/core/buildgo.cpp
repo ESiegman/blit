@@ -240,7 +240,7 @@ void BuildScan::go_end(std::string_view package, bool failed) {
             if (log.file.empty()) continue;
             const std::string path = go_file(package, log.file);
             r.path = resolve(path), r.line = log.line;
-            if (BuildProblem* p = add(path, log.line, 0, 1, t.name + ": " + log.text)) p->out_line = log.out_line;
+            if (BuildProblem* p = add(path, log.line, 0, 1, test_problem(log.text, t.name))) p->out_line = log.out_line;
         }
     }
     for (TestResult& r : out) {
