@@ -52,6 +52,7 @@ private:
     void info();
     bool is_tab(const Doc& d) const;
     void assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
+    void assign_at(const std::string& pin);
     const PinCell* cell_at(u64 off);
     void fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
     BufferAccess& docs_;

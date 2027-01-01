@@ -192,13 +192,22 @@ std::vector<std::string> clock_tree_ioc(const std::map<std::string, std::string,
 std::vector<std::string> clock_tree_h7_regs(const std::map<std::string, u32, std::less<>>& regs, double hse);
 std::string hz_text(double hz);
 
-// A GPIO port's pins from its registers (STM32's layout: MODER, OTYPER,
-// OSPEEDR, PUPDR, IDR, ODR, AFRL, AFRH), a line each: "PA5  output push-pull
-// low speed  in 1 out 1".
+// A GPIO port's registers (STM32's layout: MODER, OTYPER, OSPEEDR, PUPDR,
+// IDR, ODR, AFRL, AFRH), from the kGpioBytes read at its base, and what
+// they make each of its 16 pins: "output push-pull, low speed  in 1  out 1".
 struct GpioRegs {
     u32 moder = 0, otyper = 0, ospeedr = 0, pupdr = 0, idr = 0, odr = 0, afrl = 0, afrh = 0;
 };
-std::vector<std::string> gpio_lines(char port, const GpioRegs& r);
+constexpr u64 kGpioBytes = 0x28;
+GpioRegs gpio_regs(std::string_view bytes);
+struct GpioPin {
+    enum Mode : u8 { kInput, kOutput, kAlternate, kAnalog } mode = kInput;  // (as MODER numbers them)
+    u8 function = 0;  // kAlternate's: AF0 to AF15
+    u8 speed = 0, pull = 0;
+    bool open_drain = false, in = false, out = false;
+};
+GpioPin gpio_pin(const GpioRegs& r, u32 pin);
+std::string gpio_words(const GpioPin& p);
 // Whether these are no port's registers: OTYPER, IDR and ODR have 16 bits, so
 // ones above them are the bus's leftovers, which is how a port whose clock is
 // off reads (an STM32H743's: 0xabffffff in every register, 2026-12-27).

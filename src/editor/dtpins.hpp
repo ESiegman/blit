@@ -44,6 +44,8 @@ struct DtPinRule {
         ChipExpr pin;    // its number, of c0, c1...
         ChipExpr none;   // when it is no pin
         ChipExpr gpio;   // when it is the pin's plain GPIO function
+        ChipExpr analog;    // when it is the pin's analog one
+        ChipExpr function;  // else which of its alternate functions it is ("af")
         bool refs = false;  // each cell names a node, whose property of the same name has the cells
     };
     std::vector<Read> reads;
@@ -70,6 +72,8 @@ struct DtPinUse {
     std::string signal;  // what it is for: "UART_TX", "reset"
     bool mux = false;   // set by the pin controller (else taken as a GPIO or an interrupt)
     bool gpio = false;  // as a GPIO
+    bool analog = false;  // as an analog pin
+    int function = -1;    // by this alternate function of the pin's (-1: not said)
     DtPlace pin, taken, on;  // where the pin is written, where the device takes it, where it was turned on
 };
 struct DtClash {
@@ -86,6 +90,18 @@ struct DtPins {
 // `rules`: looked at in their order. `lines`: a file's lines, for what the
 // sources call a pin and its signal (null: not to be had).
 DtPins dt_pins(const DtTree& t, const std::vector<const DtPinRule*>& rules, const std::function<const std::vector<std::string>*(int file)>& lines);
+
+// Every pin of the GPIO controllers that have a label: what it is called,
+// and how a device's `gpios` names it, <&gpiob 6>.
+struct DtGpioPin {
+    std::string key, name;
+    int controller = 0;
+    u32 number = 0;
+};
+std::vector<DtGpioPin> dt_gpio_pins(const DtTree& t, const std::vector<const DtPinRule*>& rules);
+// The pin a pinctrl state's label names, and the signal it puts there
+// ("usart1_tx_pb6": PB6, USART1_TX); false for one that names none.
+bool dt_label_pin(std::string_view label, std::string* pin, std::string* signal);
 
 // A pin's name with its spellings made one ("PTA05" and "PA5", "P0_06" and "P0.6").
 std::string dt_pin_key(std::string_view name);

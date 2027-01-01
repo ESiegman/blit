@@ -1481,7 +1481,7 @@ are show.
 | Measure cycles to this line (DWT) | `\hE` |  |  | Sets the line where the cycle count ends. |
 | Check the DMA buffers, caches and MPU (STM32H7) | `\hC` |  |  | Finds the mistakes that make an STM32H7's DMA transfers read old or wrong bytes. |
 | Show the clock tree | `\hc` |  |  | Shows the chip's clocks from the oscillators to each bus, as set and as read from the board. |
-| Show the GPIO pins | `\hg` |  |  | Shows each pin's mode, level and function while the board is stopped. |
+| Show the GPIO pins | `\hg` |  |  | Lists what each pin is for: the project's name for it and the line that sets it, with its real mode and level while the board is stopped. |
 | Show the PIO state machines | `\hI` |  |  | Shows the RP2040's or RP2350's PIO state machines, their programs and registers. |
 | Check the probe and serial port permissions | `\hn` |  |  | Says whether you may use the probes and serial ports plugged in, and what to change if not. |
 | Preview CubeMX's generation | `\hG` |  |  | Shows what CubeMX would change in the project before it writes anything. |

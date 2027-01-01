@@ -1659,15 +1659,46 @@ lines one at a time, from the cursor, for lines too far apart to select.
 If the session is already stopped on the first line, counting starts at
 once. Ending the session takes the breakpoints away too.
 
-**Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
-port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
-AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
-alternate function by number), output type, speed and pull, and its
-input and output levels (`PA5   output push-pull, low speed  in 1  out
-1`). The ports and their addresses are those of the board's SVD, for any
-chip with this layout of registers (GigaDevice's and Artery's too), else
-those of the board's `chip` (STM32's families but the F1). `r` reads them
-again. A port whose clock is off has no registers to read (an STM32H7
+**Show the GPIO pins** (`\hg`) opens a **GPIO** tab: one list of what each
+pin of the project is for, by port. A pin has the project's name for it,
+its signal, and the line that sets it, and while a board is stopped, the
+mode it is really in and its level:
+
+```
+PA0   BUTTON  GPIO_Input   input  in 1                                              blinky.ioc:12
+PA2           USART2_TX    AF7 push-pull, low speed  in 1                           blinky.ioc:13
+PA5   HEATER  GPIO_Output  input  in 0                     ✗ set to be an output    blinky.ioc:16
+```
+
+A pin in another mode than the one it is set to is marked, with what it is
+set to be, and the top of the list says how many are. A GPIO that the
+project does not give a direction may be an input or an output, and
+nothing is marked where the project does not say a mode (a pin only the
+sources name, an oscillator's).
+
+The names come from whichever of these the folder has, read as they are on
+disk, and again as one of them is saved:
+
+- its CubeMX project (the `.ioc` in front, else the folder's own, else the first below it);
+- its devicetree: the one [Show the devicetree](#devicetree) was last used on, else the newest Zephyr build's, else the folder's only board;
+- the pins its C, C++ and Rust sources name (`LED_Pin` and `LED_GPIO_Port`, `#define LED PA5`);
+- its FPGA constraint files, under a heading of their own.
+
+What cannot be read is said at the top, and the rest is still listed.
+
+| Key | |
+|---|---|
+| `Enter` | Go to the line that sets the pin, else to the one that names it |
+| `a` | Assign it, in the `.ioc` as [Pins](#stm32cubemx-projects-ioc) does, or in the devicetree as [its pins](#devicetree) do |
+| `r` | Read the project and the registers again |
+
+The modes are read at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
+AFRL, AFRH): the mode (input, output, analog, an alternate function by
+number), output type, speed and pull, and the input and output levels. The
+ports and their addresses are those of the board's SVD, for any chip with
+this layout of registers (GigaDevice's and Artery's too), else those of the
+board's `chip` (STM32's families but the F1). Another chip's list has the
+names alone. A port whose clock is off has no registers to read (an STM32H7
 answers with whatever was last on the bus), and is said to be off.
 
 **Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
@@ -3763,12 +3794,17 @@ file itself.
 
 | Key (in Pins) | What it does |
 |---|---|
-| Enter | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
+| Enter | goes to the line of the `.ioc` that sets the pin, in its text |
+| `a` | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
 | `l` | sets the pin's label (its `GPIO_Label`) |
 | `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab. It asks first, as CubeMX rewrites `Core/`, `Drivers/` and the Makefile outside the USER CODE blocks, and says how many files git has uncommitted under the project; with a tab of the project's not saved it refuses until it is |
 | `f` | fetches the MCU's pin data, when it is not here (it asks first) |
 
-Each change is written to the `.ioc` at once. Only the pin's own keys
+Both tabs count the pins the same way: those assigned, of the package's
+I/O pins (`8 of 37 I/O pins assigned`).
+
+Each change is written to the `.ioc` at once, but not while its text is
+open with changes that are not saved; once saved, Pins shows them. Only the pin's own keys
 and the pin list change; every other line is kept as it was, so CubeMX
 opens the file as before (freeing a pin also takes a shared signal's
 `SH.` keys with it). A peripheral signal assigned this way still needs its
@@ -3906,7 +3942,7 @@ line of the file you came from.
 | `b` | Go to the line that had set it before |
 | `o` | Only what the overlays set, or all of it |
 | `e` | Only the devices that are on, or all of them |
-| `a` | Lay another overlay over it, or take one off |
+| `l` | Lay another overlay over it, or take one off (`a` does too, here) |
 | `p` | The pins of the device at the cursor |
 
 **Show the devicetree's pins** (`\hhT`) lists the pins of each device that
@@ -3924,10 +3960,21 @@ device's GPIO; neither counts.
 | Key | |
 |---|---|
 | `Enter` | Go to where the pin is written |
+| `a` | Put the device's signal on another pin |
 | `b` | Go to where the device takes it |
 | `t` | The device in the tree |
-| `a` | Lay another overlay over it, or take one off |
+| `l` | Lay another overlay over it, or take one off |
 | `s` | Hold the pins against the schematic, or leave it out |
+
+`a` lists the pins the signal can be on, and who has each already. A GPIO
+can go to any pin of the chip's GPIO controllers; a peripheral's signal to
+those the chip's files have a `pinctrl` state for (`&usart1_tx_pb6` to
+`&usart1_tx_pa9`). The line is changed in the file's tab, unsaved: one undo.
+Where the line is in a file that isn't yours, as in Zephyr's own boards, the
+property is set again at the end of the application's overlay
+(`app.overlay` is made if there is none). Pins written as a group in one
+state (nRF's `psels`, most of Linux's) cannot be moved this way: `a` goes to
+their line.
 
 **Check the devicetree against the schematic (KiCad)** (`\hhv`) adds the
 net each pin is on in the project's [KiCad schematic](#kicad-schematics),
@@ -3968,7 +4015,7 @@ before blit's:
 ```
 
 - **`controller`**: the pin controller's `compatible`; `*` stands for anything.
-- **`read`**: the `property` that lists pins, how many `cells` each takes (1), and from these (`c0`, `c1`...) the `pin`'s number, when it is `none`, and when it is set as a plain `gpio`. With `refs`, each cell names a node that has the cells.
+- **`read`**: the `property` that lists pins, how many `cells` each takes (1), and from these (`c0`, `c1`...) the `pin`'s number, when it is `none`, when it is set as a plain `gpio` or as `analog`, and the number of the alternate function it is given (`af`). With `refs`, each cell names a node that has the cells.
 - **`named`**: the pin's name from its number `n`; `letter` makes 0 an A. Without it, the name is what follows one of `said` in the sources' macros (`_IOMUXC_`).
 - **`gpio`**: for a GPIO controller, the pin's number from a GPIO's cells. `bank` is what the controller's label ends in (`gpio2`: 2, `gpiob`: 1). `through` names a property that lists the pins' nodes instead.
 - **`with`**: names for properties of the pins' node or of the controller, for use in the expressions.
