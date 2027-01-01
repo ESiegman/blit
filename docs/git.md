@@ -234,17 +234,31 @@ changes", "Git: Unstage all", "Git: Apply a stash…", "Git: Pop a stash…",
 "Git: Drop a stash…", "Git: Show a stash…", "Git: Stash including new
 files", "Git: Stash, keeping what is staged" and "Git: Force push (with
 lease)" (in the menu under `\g$`, the stashes, and `\g-`, force /
-undo). "Git: Rebase interactively onto…" lists the branch it follows, the
-other branches and the last few commits (`HEAD~5`); anything else can be
-typed.
+undo).
+
+### Choosing a commit, a branch or a tag
+
+Every action that needs one asks with the same list: comparing, browsing,
+fixing up, reverting, rebasing, merging, switching, cherry-picking,
+bisecting, saving patches, reviewing in call order and searching at a
+revision. It has the branches (the one yours follows first), the tags, then
+History's commits, and above them the few you chose last, for as long as
+blit runs. Each action lists only what it can take: a fixup, say, only
+commits. Beside the list, or under it in a narrower window, are
+the message (its first lines) and the files of the one the choice is on.
+
+Anything else git takes can be typed: `HEAD~3`, `main^`, a hash, or an older
+commit than History has read. In place of the
+rows the list then says that Enter takes it as it is typed, and the preview
+shows which commit that is. In a
+[Jujutsu](#jujutsu) repository the list has its bookmarks and changes, and
+takes its revisions (`@-`).
 
 ### Comparing with any revision
 
-"Git: Compare the file with…" lists the
-branches (but the one checked out), the tags, History's commits and
-HEAD; the one chosen opens a diff tab of the file as it is now against it.
-A revision typed that no row has (`HEAD~3`, a commit's hash) is compared
-with as it is, on Enter.
+"Git: Compare the file with…" opens a diff
+tab of the file as it is now against the [commit, branch or tag
+chosen](#choosing-a-commit-a-branch-or-a-tag), or HEAD.
 
 ### The whole project's diff
 
@@ -264,8 +278,8 @@ not in them.
 
 Which commit broke something, found by halves. On a commit
 in History, `b` starts a bisect with it as the bad one, and `g` with it as
-good and the commit checked out as bad ("Git: Bisect: start" starts one
-with neither). While it runs, History is the bad commit's, each commit
+good and the commit checked out as bad ("Git: Bisect: start" asks which
+commit is bad, the last one to begin with, and then which was good). While it runs, History is the bad commit's, each commit
 marked: ✗ bad, ✓ good, `~` skipped, and `?` the one git has checked out
 to try; its heading says which that is and how many commits may still be
 the first bad one. The Git tab's rows mark the commit checked out
@@ -345,8 +359,9 @@ one opens it in [three columns](#merging), and saving is all it takes.
 
 The marks beside the lines, their old text and **Revert this change**
 compare with the change's parent. Blame, diffs, a file's history and the
-comparisons work as in a Git repository. Where one asks for a commit, type a
-change's id, a bookmark, or anything else `jj` takes as a revision, such as
+comparisons work as in a Git repository. Where one asks for a commit, its
+list has the bookmarks and the changes, with each one's message and files
+beside it; or type a change's id, a bookmark, or anything else `jj` takes as a revision, such as
 `description(substring:"parser")`.
 
 The command search has "Jujutsu: Describe the change", "Jujutsu: New
@@ -489,7 +504,7 @@ column says so.
 ## Rebasing interactively
 
 "Git: Rebase interactively onto…" (the branch
-followed, to start with) or `i` on a commit in History opens the to-do as
+followed is its list's first) or `i` on a commit in History opens the to-do as
 text, as git's own editor would: a line a commit, oldest first, each an
 action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
 It is edited as any text is: the action changed by its word or its letter
@@ -910,7 +925,7 @@ others say that blit has no pull requests or CI runs for them.
 
 "Git: Compare the file by its syntax
 with a commit…" (`\gq`) compares the file in front, as it is, with a
-commit's version of it (HEAD, or the commit, branch or tag typed),
+commit's version of it (HEAD, or the commit, branch or tag chosen),
 definition by definition as its grammar finds them (functions, classes,
 modules: C, C++, SystemVerilog, MATLAB, Python and the rest). Each is
 compared by its tokens, so the report (in the project's state folder,

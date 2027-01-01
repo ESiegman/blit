@@ -680,6 +680,7 @@ target_sources(blit PRIVATE
   reportrows.cpp
   rowtable.cpp
   reqtrace.cpp
+  revisions.cpp
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp

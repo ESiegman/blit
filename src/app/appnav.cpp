@@ -17,6 +17,7 @@
 #include "appvim.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
+#include "apprevision.hpp"
 #include "builds.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
@@ -419,9 +420,11 @@ void App::git_pickaxe(bool regex) {
 void App::git_grep_rev() {
     const std::string dir = git().folder();
     if (!cfg_.git || dir.empty()) return notify(cfg_.git ? "Not in a git repository" : "git is off (git.enabled)", 1);
-    find_choose(kFindInput, "Search the files at the revision", "HEAD~1", [this, dir](const std::string& rev) {
-        if (rev.empty()) return;
-        find_choose(kFindInput, "Search " + rev + " for", find_typed(), [this, dir, rev](const std::string& what) {
+    RevisionAsk ask;
+    ask.prompt = "Search the files at the revision";
+    ask.wants.base = ask.wants.current = ask.wants.for_git = true;
+    ask.chose = [this, dir](const std::string& rev) {
+        find_choose(kFindInput, "Search " + vcs_short(rev) + " for", find_typed(), [this, dir, rev](const std::string& what) {
             if (what.empty()) return;
             const bool any_case = std::none_of(what.begin(), what.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
             cpp_job([dir, rev, what, any_case](std::stop_token stop) -> std::function<void(App&)> {
@@ -467,8 +470,8 @@ void App::git_grep_rev() {
                         hits.push_back({std::string(name), ln ? ln - 1 : 0, col ? col - 1 : 0});
                         rows.push_back(std::string(name) + ":" + std::to_string(ln) + "  " + std::string(text.substr(0, 300)));
                     }
-                    if (rows.empty()) return a.notify("Nothing at " + rev + " has " + what);
-                    a.find_choose_item(rev + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " line has " : " lines have ") + what, std::move(rows), [&a, hits, rev](int i) {
+                    if (rows.empty()) return a.notify("Nothing at " + vcs_short(rev) + " has " + what);
+                    a.find_choose_item(vcs_short(rev) + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " line has " : " lines have ") + what, std::move(rows), [&a, hits, rev](int i) {
                         if (i < 0 || static_cast<size_t>(i) >= hits.size()) return;
                         const Hit& h = hits[static_cast<size_t>(i)];
                         a.git().blame_open(rev, h.rel, h.line, false);
@@ -476,7 +479,8 @@ void App::git_grep_rev() {
                 };
             });
         });
-    });
+    };
+    git().choose_revision(std::move(ask));
 }
 
 // ---------------------------------------------------------------- structural search

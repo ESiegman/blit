@@ -353,12 +353,12 @@ Git: Ask for changes to the pull request… -- Sends a review that asks for chan
 Git: Bisect: end -- Ends the search and goes back to the branch it started from.
 Git: Bisect: run a task or a command… -- Finds the commit that broke something by running a task or command at each step.
 Git: Bisect: skip the commit checked out -- Leaves out a commit that cannot be tried.
-Git: Bisect: start -- Starts a search for the commit that brought a bug in, between a good and a bad one.
+Git: Bisect: start -- Starts a search for the commit that brought a bug in: asks for a bad commit, then a good one.
 Git: Bisect: the commit checked out is bad -- Marks the commit checked out as having the bug, and goes on to the next one to try.
 Git: Bisect: the commit checked out is good -- Marks the commit checked out as free of the bug, and goes on to the next one to try.
 Git: Blame the line's commit's parent -- Shows who wrote the line before the commit that last changed it.
 Git: Browse the files of a commit… -- Opens a commit, branch or tag as a folder beside the project, with nothing checked out.
-Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one.
+Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one: one chosen from a list, or typed.
 Git: Clone a repository… -- Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it.
 Git: Close the issue… -- Closes the issue, as completed or as not planned.
 Git: Closed issues… -- Lists the repository's closed GitHub issues, the most lately changed first; choosing one opens it in a tab.
@@ -369,7 +369,7 @@ Git: Commits that added or removed text… -- Lists the commits that added or re
 Git: Commits whose changes match a regular expression… -- Lists the commits with a changed line that matches a regular expression.
 Git: Compare the branch with… -- Shows what this branch committed since it left another one.
 Git: Compare the file by its syntax with a commit… -- Compares the file with a commit's version, definition by definition.
-Git: Compare the file with… -- Shows the file against the index, the last commit or one you choose.
+Git: Compare the file with… -- Shows the file against the last commit, or a branch, tag or commit you choose.
 Git: Compare the project with… -- Shows the project's files against a branch, a tag or a commit.
 Git: Compare two versions of the branch, commit by commit… -- Shows what a rebase or amend changed, commit against commit.
 Git: Continue the rebase or cherry-pick -- Goes on with the rebase or cherry-pick once its conflicts are resolved.

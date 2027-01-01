@@ -2051,6 +2051,10 @@ if(BLIT_DEV)
   add_executable(blit_jjread_test tests/jjread_test.cpp src/editor/jj.cpp src/editor/vcs.cpp src/editor/git.cpp src/editor/conflictread.cpp)
   target_link_libraries(blit_jjread_test PRIVATE blit_core)
   add_test(NAME jjread COMMAND blit_jjread_test)
+  # The list every Git question for a commit, a branch or a tag asks with (tests/revisions_test.cpp).
+  add_executable(blit_revisions_test tests/revisions_test.cpp src/editor/revisions.cpp src/editor/vcs.cpp src/editor/jj.cpp src/editor/git.cpp src/editor/conflictread.cpp)
+  target_link_libraries(blit_revisions_test PRIVATE blit_core)
+  add_test(NAME revisions COMMAND blit_revisions_test)
   # Binary messages as trees: CBOR, MessagePack, Protocol Buffers, Kaitai's descriptions (tests/msgtree_test.cpp), YAML (tests/yaml_test.cpp).
   add_executable(blit_msgtree_test tests/msgtree_test.cpp src/editor/msgtree.cpp src/editor/msgcbor.cpp src/editor/msgpack.cpp src/editor/msgproto.cpp src/editor/protofile.cpp
     src/editor/ksyexpr.cpp src/editor/ksyfile.cpp src/editor/ksyread.cpp)
