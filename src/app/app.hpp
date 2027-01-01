@@ -316,6 +316,7 @@ class GitCloneFeature;
 class GitRemotesFeature;
 class GitMailFeature;
 class RangeDiffFeature;
+class CompareRunFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
@@ -2611,6 +2612,7 @@ private:
     GitRemotesFeature& git_remotes();
     GitMailFeature& git_mail();
     RangeDiffFeature& range_diff();
+    CompareRunFeature& comparison();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();

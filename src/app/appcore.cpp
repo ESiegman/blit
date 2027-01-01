@@ -43,6 +43,7 @@
 #include "appgitclone.hpp"
 #include "appgitmail.hpp"
 #include "appgitremotes.hpp"
+#include "appcomparerun.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appmpi.hpp"
@@ -2742,6 +2743,7 @@ struct App::Features {
     GitRemotesFeature git_remotes{core, core, core};
     GitMailFeature git_mail{core, core, core};
     RangeDiffFeature range_diff{core, core, core, core};
+    CompareRunFeature comparison{core, core, core, core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core, core};
@@ -3063,6 +3065,7 @@ GitCloneFeature& App::git_clone() { return features().git_clone; }
 GitRemotesFeature& App::git_remotes() { return features().git_remotes; }
 GitMailFeature& App::git_mail() { return features().git_mail; }
 RangeDiffFeature& App::range_diff() { return features().range_diff; }
+CompareRunFeature& App::comparison() { return features().comparison; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }

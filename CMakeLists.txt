@@ -841,6 +841,15 @@ if(BLIT_DEV)
   target_link_libraries(blit_rangediff_test PRIVATE blit_core)
   add_test(NAME rangediff COMMAND blit_rangediff_test)
 
+  # Trees to throw away, and two versions built and tested in them (tests/disposable_test.cpp, tests/comparerun_test.cpp).
+  add_executable(blit_disposable_test tests/disposable_test.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_disposable_test PRIVATE blit_core)
+  add_test(NAME disposable COMMAND blit_disposable_test)
+  add_executable(blit_comparerun_test tests/comparerun_test.cpp src/editor/comparerun.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/engine.cpp
+    src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_comparerun_test PRIVATE blit_core)
+  add_test(NAME comparesides COMMAND blit_comparerun_test)
+
   # Terminals that outlive blit: what one wrote, kept, and its keeper (tests/termkeep_test.cpp).
   add_executable(blit_termkeep_test tests/termkeep_test.cpp)
   target_link_libraries(blit_termkeep_test PRIVATE blit_core)
@@ -2480,6 +2489,8 @@ if(BLIT_DEV)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     blit_drive_test(git)
+    # Two versions built and tested in copies (appcomparerun.cpp).
+    blit_drive_test(comparerun)
     # Jujutsu repositories in the same tab, with a stand-in jj (tests/fake-jj.py).
     blit_drive_test(jj PARTS 2)
     # Pull requests and Actions runs of a Gitea and of a Forgejo, their API's

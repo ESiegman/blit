@@ -155,6 +155,7 @@ add_executable(blit
   appgitmail.cpp
   appgitmore.cpp
   apprangediff.cpp
+  appcomparerun.cpp
   appgpu.cpp
   appgpukit.cpp
   apphdl.cpp

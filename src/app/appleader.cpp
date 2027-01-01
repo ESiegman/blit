@@ -379,6 +379,9 @@ std::vector<Leaf> leader_tree() {
     cmd("ga", "autosquash", "Git: Squash the fixups into their commits (autosquash)");
     cmd("g+", "absorb staged into commits\xE2\x80\xA6", "Git: Absorb staged fixes into their commits\xE2\x80\xA6");
     cmd("g=", "compare branch versions\xE2\x80\xA6", "Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6");
+    group("g2", "two versions, built");
+    cmd("g2b", "build and test\xE2\x80\xA6", "Git: Build and test two versions in copies\xE2\x80\xA6");
+    cmd("g2s", "show kept\xE2\x80\xA6", "Git: Show the versions built in copies\xE2\x80\xA6");
     cmd("gO", "patches out\xE2\x80\xA6", "Git: Save commits as patches\xE2\x80\xA6");
     cmd("gI", "apply patch\xE2\x80\xA6", "Git: Apply a patch or a mailbox\xE2\x80\xA6");
     cmd("gd", "diff project", "Git: Show all the changes");

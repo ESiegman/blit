@@ -164,6 +164,7 @@
 #include "appstreamhealth.hpp"
 #include "appgitabsorb.hpp"
 #include "appnotehealth.hpp"
+#include "appcomparerun.hpp"
 #include "apprangediff.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
@@ -3932,6 +3933,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (testing().stress_key(k)) return;  // a test stressed: its failures' seeds (appteststress.cpp)
         if (git_absorb().key(k)) return;     // staged changes and the commits they go into (appgitabsorb.cpp)
         if (range_diff().key(k)) return;     // two versions of a branch compared (apprangediff.cpp)
+        if (comparison().key(k)) return;     // two versions built and tested in copies (appcomparerun.cpp)
         if (stream_health().key(k)) return;  // what the board's streams lost (appstreamhealth.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)

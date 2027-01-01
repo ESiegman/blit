@@ -749,6 +749,8 @@ are show.
 | Git: Squash the fixups into their commits (autosquash) | `\ga` |  |  | Folds every fixup commit into the commit it fixes. |
 | Git: Absorb staged fixes into their commits… | `\g+` |  |  | Puts each staged change into the earlier commit it belongs to. |
 | Git: Compare two versions of the branch, commit by commit… | `\g=` |  |  | Shows what a rebase or amend changed, commit against commit. |
+| Git: Build and test two versions in copies… | `\g2b` |  |  | Builds and tests a commit and the files as they are, or two commits, each in a copy of its own, and says how each went. |
+| Git: Show the versions built in copies… | `\g2s` |  |  | Shows an earlier build of two versions, which its tab can run again or take away. |
 | Git: Save commits as patches… | `\gO` |  |  | Writes commits as patch files that can be mailed. |
 | Git: Apply a patch or a mailbox… | `\gI` |  |  | Applies a patch file, or commits the patches of a mailbox. |
 | Git: Show all the changes | `\gd` |  |  | Shows every change not committed in one diff. |

@@ -424,6 +424,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `codenotes.cpp, codenotes.hpp`: A comment in code put into a note
 - `codetokens.cpp, codetokens.hpp`: The words of a stretch of C or C++ code to walk through, with no compiler
 - `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
+- `comparerun.cpp, comparerun.hpp`: Two versions (or more) of a project built and tested, each in a tree of its own that is thrown away (disposable.hpp)
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
 - `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
@@ -486,6 +487,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
+- `disposable.cpp, disposable.hpp`: Trees to throw away: a repository's sources as they are at a commit, or as the checkout has them now, in copies of their own, to be changed, built and run wi...
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `dochtml.cpp, dochtml.hpp`: A Markdown document as one HTML file (dochtml.cpp)
 - `docink.hpp`: The preview's inks as a document made of a text has them (docpdf.cpp, dochtml.cpp)
@@ -1284,6 +1286,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_remote.cpp`: The commands of other machines
 - `appcommands_tests.cpp`: The tests' and the profiler's commands, and their side panel tabs.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
+- `appcomparerun.cpp, appcomparerun.hpp`: "Git: Build and test two versions in copies…" (appcomparerun.cpp, over comparerun.hpp and disposable.hpp)
 - `appcompdefs.cpp, appcompdefs.hpp`: Compiler definition files (compdefsask.hpp)
 - `appconcept.cpp, appconcept.hpp`: "Show why a concept or requires failed" (appconcept.cpp)
 - `appconfigsync.cpp, appconfigsync.hpp`: Whether blit's configuration is committed and pushed, in the status bar (appconfigsync.cpp; git.config_status)

@@ -211,6 +211,8 @@ target_sources(blit PRIVATE
   hwtests.cpp
   signalchain.cpp
   stressrun.cpp
+  disposable.cpp
+  comparerun.cpp
   propcase.cpp
   fixturegraph.cpp
   luaapi_hardware.cpp

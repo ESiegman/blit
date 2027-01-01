@@ -2,13 +2,18 @@
 #include "sourcestate.hpp"
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
+#include <filesystem>
 #include <map>
 #include <set>
+#include <system_error>
 #include <unordered_map>
 
+#include "fsio.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
@@ -17,6 +22,7 @@ namespace blit {
 namespace {
 
 constexpr size_t kMostChanged = 2000;              // files: more, and nothing is said
+constexpr size_t kMostCopied = 50000;              // (the same, for a copy)
 constexpr i64 kLargest = 64 << 20;                 // a file git does not track, larger than this: not a source
 constexpr size_t kNearest = 40;                    // commits looked at after the base
 constexpr std::string_view kField = "\x1f", kRecord = "\x1e";
@@ -48,7 +54,8 @@ bool SourceState::clean() const {
     return known && std::ranges::none_of(changed, [](const File& f) { return f.tracked && !beside(f.path); });
 }
 
-SourceState source_state_read(const std::string& top, const GitRunner& git) {
+SourceState source_state_read(const std::string& top, const GitRunner& git, SourceRead which) {
+    const bool every = which == SourceRead::kEvery;
     SourceState s;
     std::string out;
     if (git({"rev-parse", "--verify", "HEAD"}, {}, &out) != 0) return s;
@@ -61,11 +68,16 @@ SourceState source_state_read(const std::string& top, const GitRunner& git) {
         SourceState::File f{std::string(e.substr(3)), "?", e[0] != '?'};
         struct stat st{};
         const bool there = ::lstat((top + "/" + f.path).c_str(), &st) == 0;
-        if (!f.tracked && (!there || !S_ISREG(st.st_mode) || st.st_size > kLargest || beside(f.path))) continue;
+        if (!f.tracked && !there) continue;
+        if (!f.tracked && every && ((!S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode)) || st.st_size > kLargest)) {
+            s.left.push_back(f.path);
+            continue;
+        }
+        if (!f.tracked && !every && (!S_ISREG(st.st_mode) || st.st_size > kLargest || beside(f.path))) continue;
         if (!there) f.blob.clear();
         else if (S_ISREG(st.st_mode) && f.path.find('\n') == std::string::npos) asked.push_back(s.changed.size()), ask += f.path + "\n";
         s.changed.push_back(std::move(f));
-        if (s.changed.size() > kMostChanged) return s.changed.clear(), s;
+        if (s.changed.size() > (every ? kMostCopied : kMostChanged)) return s.changed.clear(), s;
     }
     if (!asked.empty()) {
         if (git({"hash-object", "--stdin-paths"}, ask, &out) != 0) return s;
@@ -76,6 +88,51 @@ SourceState source_state_read(const std::string& top, const GitRunner& git) {
     }
     s.known = true;
     return s;
+}
+
+namespace {
+
+// The folders above `path` in `to` made, each a folder of its own: a link or
+// a file there, which would lead out of it or be in the way, taken away.
+bool folders_for(const std::string& to, const std::string& path, std::string* why) {
+    for (size_t at = path.find('/'); at != std::string::npos; at = path.find('/', at + 1)) {
+        const std::string dir = to + "/" + path.substr(0, at);
+        struct stat st{};
+        const bool there = ::lstat(dir.c_str(), &st) == 0;
+        if (there && S_ISDIR(st.st_mode)) continue;
+        if ((there && ::unlink(dir.c_str()) != 0) || ::mkdir(dir.c_str(), 0777) != 0) return *why = dir + ": " + errno_text(errno), false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool source_state_copy(const std::string& top, const SourceState& s, const std::string& to, const std::stop_token& stop, std::string* why) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    // What is gone first: a folder may be where a file was.
+    for (const bool gone : {true, false})
+        for (const SourceState::File& f : s.changed) {
+            if (stop.stop_requested()) return why->clear(), false;
+            const std::string from = top + "/" + f.path, at = to + "/" + f.path;
+            // (Where a folder above it is now a link or a file, it is gone too.)
+            struct stat st{}, was{};
+            const bool there = ::lstat(from.c_str(), &st) == 0 && !f.blob.empty();
+            if (gone != (!there || (S_ISDIR(st.st_mode) && !fs::exists(from + "/.git", ec)))) continue;
+            if (!folders_for(to, f.path, why)) return false;
+            const bool had = ::lstat(at.c_str(), &was) == 0;
+            if (gone) {
+                if (had && !S_ISDIR(was.st_mode) && ::unlink(at.c_str()) != 0) return *why = at + ": " + errno_text(errno), false;
+                continue;
+            }
+            if (S_ISDIR(st.st_mode)) continue;  // (a submodule)
+            if (had) fs::remove_all(at, ec);
+            if (S_ISLNK(st.st_mode)) fs::copy_symlink(from, at, ec);
+            else if (S_ISREG(st.st_mode)) fs::copy_file(from, at, ec);
+            else continue;
+            if (ec) return *why = f.path + ": " + ec.message(), false;
+        }
+    return true;
 }
 
 i64 source_state_written(const std::string& top, const SourceState& s) {
