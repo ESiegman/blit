@@ -80,6 +80,11 @@ message Synth 8-7080 until 2099-12-31: a small design
 """
 
 
+def line(n):
+    """The cursor to line n (a key for a file's top is another on each system)."""
+    return "command:Go to line\u2026;findwait;text:%d;key:Return;frame;" % n
+
+
 def project(t, init=""):
     """A project that accepts a finding of each of six checkers."""
     t.init(INIT + init)
@@ -201,7 +206,7 @@ def test_a_verilator_waiver_needs_its_reason(t):
     p = project(t)
     os.remove(p + "/waive.vlt")
     b = t.blit(p + "/top.sv", size="1900x1000", cwd=p)
-    b("workdir:%s;settle;problemswait:Lint (verilator);key:ctrl+Home;%sframe" % (p, "key:Down;" * 4))
+    b("workdir:%s;settle;problemswait:Lint (verilator);%sframe" % (p, line(5)))
     ask = "command:Waive the Verilator warning\u2026;frame;"
     for where, keys in (("the source", ""), ("the waiver file", "key:Down;")):
         said = " / ".join(b(ask + keys + "key:Return;frame;text: ;key:Return;frame;finddump;key:Escape;frame"))
@@ -219,7 +224,7 @@ def test_for_one_person(t):
     t.write("p/.blit/accepted.txt", "# blit accepted findings, version 1\n")
     b = t.blit(p + "/src/a.c", size="1900x1000", cwd=p)
     rules = "command:Check the code against its rules (semgrep, ast-grep);settle;buildwait;settle;frame;"
-    b("workdir:%s;settle;%sopen:%s/src/a.c;key:ctrl+Home;%sframe" % (p, rules, p, "key:Down;" * 4))
+    b("workdir:%s;settle;%sopen:%s/src/a.c;%sframe" % (p, rules, p, line(5)))
     b("command:Waive the rule's finding\u2026;frame;key:Down;key:Return;frame;text:not my part;key:Return;frame;key:Down;key:Return;settle;frame")
     with open(p + "/.blit/accepted.txt") as f:
         t.check("the project's file is as it was", f.read(), "# blit accepted findings, version 1\n")
@@ -315,7 +320,7 @@ def test_a_secret_accepted_once(t):
     t.check("found", problems(b, "Secrets"), ["file tests/keys.py", row])
     t.check("a commit asks", "what looks like a secret: aws-access-key-id in tests/keys.py:2" in "\n".join(b("answer:no;gitwait;key:cmd+alt+B;git:commit:Keys;gitwait;settle;gitwait;frame;asked")), True)
     t.check("and is not made", git(t, "log", "--format=%s").split(), ["Start"])
-    here = "open:%s;key:ctrl+Home;key:Down;frame;" % keys
+    here = "open:%s;" % keys + line(2)
     said = "\n".join(b(here + ACCEPT + "text:%s is made up;key:Return;settle;frame;finddump;key:Escape;frame" % KEY))
     t.check("not with the key itself as its reason", ("the reason has a secret in it" in said, os.path.exists(t.path("r/.blit/accepted.txt"))), (True, False))
     b(here + ACCEPT + "text:made up for the tests;key:Return;frame;key:Return;settle;frame")
@@ -362,7 +367,7 @@ def test_a_folder_opened_by_another_name(t):
     # A link to the repository, whose own name git gives: one folder, its entries once.
     keys = repository(t)
     os.symlink(t.path("r"), t.path("link"))
-    here = "open:%s;key:ctrl+Home;key:Down;frame;" % t.path("r/tests/keys.py")
+    here = "open:%s;" % t.path("r/tests/keys.py") + line(2)
     b = t.blit(keys.replace(t.path("r"), t.path("link")), size="1900x1000", cwd=t.path("link"))
     b("workdir:%s;frame;gitwait;%s;%s%stext:made up;key:Return;frame;key:Return;settle;frame" % (t.path("link"), SCAN, here, ACCEPT))
     got = rows(b)
@@ -385,7 +390,7 @@ def test_a_secret_on_another_machine(t):
     b = t.blit("ssh://box" + keys, size="1900x1000")
     b("remotewait;frame;gitwait;" + SCAN)
     t.check("found there", "aws-access-key-id" in b.one("problemsdump"), True)
-    said = "\n".join(b("key:ctrl+Home;key:Down;frame;" + ACCEPT + "settle;frame"))
+    said = "\n".join(b(line(2) + ACCEPT + "settle;frame"))
     t.check("accepted only here", "Findings are accepted in a project on this machine" in said, True)
     t.write("r/.blit/accepted.txt", "secret aws-access-key-id tests/keys.py %s: made up\n" % hashlib.sha256((KEY + "\n").encode()).hexdigest()[:32])
     said = "\n".join(b(SCAN))
@@ -420,7 +425,7 @@ def test_an_advisory_accepted_until_a_day(t):
     found = problems(b, "Vulnerable packages")
     t.check("the high ones are errors, with their scores", sorted(l[:2] + re.sub(r".*(GHSA-\w+).*(severity [\d.]+).*", r"\1 \2", l) for l in found if not l.startswith("file ")),
             ["E GHSA-462w severity 8.6", "E GHSA-p6mc severity 7.4", "W GHSA-h5c8 severity 5.4"])
-    lodash = "open:%s/package-lock.json;key:ctrl+Home;key:Down;key:Down;frame;" % p
+    lodash = "open:%s/package-lock.json;" % p + line(3)
     said = "\n".join(b(lodash + ACCEPT + "text:only its tests use it;key:Return;frame;key:cmd+a;text:2020-01-01;key:Return;settle;frame;finddump;key:Escape;frame"))
     t.check("not until a day that is past: said under the line", ("(Not accepted: 2020-01-01 is past)" in said, os.path.exists(p + "/.blit/accepted.txt")), (True, False))
     b(lodash + ACCEPT + "text:only its tests use it;key:Return;frame;key:cmd+a;text:2099-12-31;key:Return;frame;key:Return;settle;frame")
@@ -448,6 +453,6 @@ def test_an_advisory_of_pip_audits(t):
     t.check("the rest told, and how many are accepted", "3 advisories in 3 packages (pip-audit): see Problems; 1 accepted" in said, True)
     t.check("it is not in Problems", "PYSEC-2021-66" in " / ".join(problems(b, "Vulnerable packages")), False)
     t.check("nothing said of a package pip-audit does not look at", problems(b, "Accepted findings"), [])
-    b("open:%s/requirements.txt;key:ctrl+Home;key:Down;key:Down;frame;%stext:no proxy is used until 2099-12-31;key:Return;frame;key:Return;settle;frame" % (p, ACCEPT))
+    b("open:%s/requirements.txt;%s%stext:no proxy is used until 2099-12-31;key:Return;frame;key:Return;settle;frame" % (p, line(3), ACCEPT))
     with open(p + "/.blit/accepted.txt") as f:
         t.check("one accepted from its row, the day given with the reason", re.sub(r"PYSEC-[\d-]+", "ID", f.read().split("\n")[-2]), "advisory ID requests until 2099-12-31: no proxy is used")
