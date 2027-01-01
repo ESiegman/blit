@@ -636,15 +636,16 @@ void PacketsFeature::change() {
     const auto it = mine.find(at.field);
     std::string names;
     for (const auto& [n, v] : f->names) names += (names.empty() ? ": " : ", ") + n;
-    status_.ask(at.field + " (" + packet_type(f->frame) + names + ")", it != mine.end() ? it->second : f->value, [this, at](const std::string& typed) {
+    status_.ask(at.field + " (" + packet_type(f->frame) + names + ")", it != mine.end() ? it->second : f->value, [this, at](const std::string& typed) -> std::string {
         const PacketSpec* const spec = ui_ ? ui_->book.packet(at.name) : nullptr;
-        if (!spec || !spec->field(at.field)) return;
+        if (!spec || !spec->field(at.field)) return {};
         PacketValues with = ui_->values[at.name];
         with[at.field] = typed;
         std::string bytes, why;
-        if (!packet_build(*spec, with, {}, &bytes, &why)) return status_.notify(why, 1);
+        if (!packet_build(*spec, with, {}, &bytes, &why)) return why;
         ui_->values[at.name] = std::move(with);
         fill();
+        return {};
     });
 }
 

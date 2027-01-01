@@ -286,12 +286,13 @@ void ShareFeature::pick() {
         if (i == 0) {
             start(how);
         } else if (i == 1) {
-            status_.ask("Port to listen on (127.0.0.1)", {}, [this](const std::string& typed) {
+            status_.ask("Port to listen on (127.0.0.1)", {}, [this](const std::string& typed) -> std::string {
                 const int p = std::atoi(typed.c_str());
-                if (p <= 0 || p > 65535) return status_.notify("Not a port: " + typed, 1);
+                if (p <= 0 || p > 65535) return "Not a port: " + typed;
                 ShareHow h;
                 h.port = static_cast<u16>(p);
                 start(h);
+                return {};
             });
         } else if (i == 2) {
             how.unix_socket = true;
@@ -414,12 +415,12 @@ bool ShareFeature::join(const std::string& join) {
     if (share_ && share_->role != Ui::kNone) return status_.notify("Already in a shared session", 1), false;
     ShareAddr a;
     std::string ssh, why;
-    if (!join_parse(join, &ssh, &a, &why)) return status_.notify("Not a join string: " + why, 1), false;
+    if (!join_parse(join, &ssh, &a, &why)) return status_.refuse("Not a join string: " + why), false;
     std::shared_ptr<Forward> fwd;
     if (!ssh.empty()) {
-        if (!a.path.empty()) return status_.notify("A Unix socket cannot be reached through ssh here", 1), false;
+        if (!a.path.empty()) return status_.refuse("A Unix socket cannot be reached through ssh here"), false;
         fwd = Forward::open(ssh, a.host + ":" + std::to_string(a.port), 0, &why);
-        if (!fwd) return status_.notify("Cannot reach " + ssh + ": " + why, 1), false;
+        if (!fwd) return status_.refuse("Cannot reach " + ssh + ": " + why), false;
         a.host = "127.0.0.1";
         a.port = fwd->port();
     }

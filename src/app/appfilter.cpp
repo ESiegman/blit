@@ -99,7 +99,7 @@ void FilterFeature::python(const std::string& how, const std::string& text, cons
     if (top.empty()) top = dir;
     const std::string doing = script ? "Running " + where + " for its filters\xE2\x80\xA6" : "Asking SciPy for the filter\xE2\x80\xA6";
     status_.notify(doing);
-    tasks_.job([this, how, text, path, script, where, out, dir, top, doing, find = python_.python_waiter()](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, how, text, path, script, where, out, dir, top, doing, refuse = status_.ask_again(), find = python_.python_waiter()](std::stop_token stop) -> std::function<void()> {
         std::string py = find(dir, top), err, json, why;
         if (py.empty()) py = "python3";
         ProcessSpec p;
@@ -115,11 +115,11 @@ void FilterFeature::python(const std::string& how, const std::string& text, cons
         const bool list = read && filters_read(std::move(json), found.get());
         if (status == kProcessKilled) why = "still running after 2 minutes: stopped";
         else if (status != 0) why = err.empty() ? "it ended with status " + std::to_string(status) : last_line(err);
-        return [this, found, script, where, why, list, doing] {
+        return [this, found, script, where, why, list, doing, refuse] {
             status_.unnotify(doing);
             if (!list || found->empty()) {
-                if (!why.empty()) return status_.notify((script ? where : std::string("SciPy")) + ": " + why, 1);
-                return status_.notify(script ? "No filter among " + where + "'s variables (b and a, sections as output='sos' gives them, z, p and k, a dlti, or an FIR filter's taps)" : "That is no filter: b and a, sections, z, p and k, a dlti, or taps", 1);
+                if (!why.empty()) return refuse((script ? where : std::string("SciPy")) + ": " + why);
+                return refuse(script ? "No filter among " + where + "'s variables (b and a, sections as output='sos' gives them, z, p and k, a dlti, or an FIR filter's taps)" : "That is no filter: b and a, sections, z, p and k, a dlti, or taps");
             }
             if (!why.empty()) status_.notify(where + " stopped early, its filters until then are listed: " + why, 1);
             choose(std::move(*found), where);
@@ -137,26 +137,22 @@ void FilterFeature::choose(std::vector<FilterFound> found, const std::string& wh
     status_.find_notes(std::move(notes));
 }
 
-void FilterFeature::ask(const FilterFound& f, const std::string& where, const std::string& typed, const std::string& wrong) {
-    std::string line = typed;
-    if (wrong.empty()) {  // (the options as they were last time, this filter's name)
-        FilterAsk start;
-        std::string why;
-        (void)filter_ask_parse(typed, &start, &why);
-        start.name = filter_name(f.filter.name);
-        line = start.text();
-    }
-    status_.ask("Quantize " + f.of + " (" + f.what + ")", line, [this, f, where](const std::string& answer) {
+void FilterFeature::ask(const FilterFound& f, const std::string& where, const std::string& typed) {
+    FilterAsk start;  // (the options as they were last time, this filter's name)
+    std::string why;
+    (void)filter_ask_parse(typed, &start, &why);
+    start.name = filter_name(f.filter.name);
+    status_.ask("Quantize " + f.of + " (" + f.what + ")", start.text(), [this, f, where](const std::string& answer) {
         if (!answer.empty()) make(f, where, answer);
     });
-    status_.find_ask_footer(wrong.empty() ? "format=Q1.15, i18, f32 ...; as=c, verilog or vhdl; form=auto, sections or direct; scale=peak or none" : wrong, !wrong.empty());
+    status_.find_ask_footer("format=Q1.15, i18, f32 ...; as=c, verilog or vhdl; form=auto, sections or direct; scale=peak or none");
 }
 
 void FilterFeature::make(const FilterFound& f, const std::string& where, const std::string& typed) {
-    tasks_.job([this, f, where, typed](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, f, where, typed, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
         auto m = std::make_shared<Made>(filter_made(f, where, typed));
-        return [this, f, where, typed, m] {
-            if (!m->why.empty()) return ask(f, where, typed, m->why);
+        return [this, refuse, m] {
+            if (!m->why.empty()) return refuse(m->why);
             options_ = m->ask.text();
             // The source in a tab to save, the response in front of it.
             Doc* const d = docs_.new_tab();

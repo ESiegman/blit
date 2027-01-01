@@ -108,7 +108,7 @@ void Ppk2Feature::record() {
                     break;
                 }
         }
-        if (mv < 800 || mv > 5000) return status_.notify("The PPK2's voltage is 0.8 V to 5 V (in millivolts: source 3300, ampere 1800)", 1);
+        if (mv < 800 || mv > 5000) return status_.refuse("The PPK2's voltage is 0.8 V to 5 V (in millivolts: source 3300, ampere 1800)");
         start(source, mv);
     };
     status_.choose("PPK2", items, [items, go](int i) {

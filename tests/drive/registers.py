@@ -178,7 +178,7 @@ def test_memory_compared(t):
     got = words(run(t, f, TAKE + ";" + COMPARE + ";settle",
                     # Two of rx_buf (its size the debugger's), a pass of the loop apart; one with a register that reading changes; one of nothing.
                     "key:F5;debugwait:stopped;break:25;key:F5;debugwait:stopped;" + TAKE + typed % "rx_buf" + "key:F5;debugwait:stopped;" + TAKE + typed % "rx_buf",
-                    TAKE + typed % "0x40004000, 16" + TAKE + typed % "nothing" + TAKE + typed % "&rx_buf[2], 1Q",
+                    TAKE + typed % "0x40004000, 16" + "finddump;" + TAKE + typed % "nothing" + "finddump;" + TAKE + typed % "&rx_buf[2], 1Q" + "finddump;key:Escape",
                     # The older (the second in the list) with the newer (after "The memory now").
                     COMPARE + ";settle;key:Down;key:Return;settle;key:Down;key:Return;settle;embdump:snap",
                     # The older with the memory now, which the next stop reads again; every row, then only those that differ.
@@ -188,7 +188,7 @@ def test_memory_compared(t):
                                                "blit: No memory snapshot is kept for this project: \"Take a memory snapshot\u2026\" makes one"])
     t.check("two taken", got[2:4], ["blit: Kept: WHEN  rx_buf  0x20000000, 64 bytes (\"Compare two memory snapshots\u2026\")"] * 2)
     t.check("none of what reading changes, of nothing, of no length", got[4:7],
-            ["blit: No snapshot: reading UART0.DATA changes it, and it is in there", "blit: No snapshot: No symbol \"nothing\" in current context.", "blit: No snapshot: \"1Q\" is no length: 256, 0x100 or 4K"])
+            ["input [0x40004000, 16] (No snapshot: reading UART0.DATA changes it, and it is in there) 0 :", "input [nothing] (No snapshot: No symbol \"nothing\" in current context.) 0 :", "input [&rx_buf[2], 1Q] (No snapshot: \"1Q\" is no length: 256, 0x100 or 4K) 0 :"])
     names = "|left   WHEN  rx_buf  0x20000000, 64 bytes|right  WHEN  rx_buf  0x20000000, 64 bytes||"
     one, two = "emb: 1 byte differs of 64, in 1 place" + names, "emb: 2 bytes differ of 64, in 1 place" + names
     beside = lambda a, b: a + "  \u2502 " + b[len("20000000  "):]  # noqa: E731

@@ -561,7 +561,8 @@ void GitPanel::secrets_then(bool staged, const std::string& not_done, std::funct
             return;
         }
         if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
-            h.note = not_done + ": " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
+            h.note = not_done + ": " + secret + (vcs().staging() ? " (unstage it, or move it out of the code" : " (move it out of the code") +
+                     "; one that is no secret: scan the changes, then accept it in Problems)";
             h.note_bad = true;
             return;
         }

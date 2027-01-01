@@ -291,10 +291,11 @@ void FarmFeature::write(const FarmKind& kind, const FarmBoard& b) {
 }
 
 void FarmFeature::write_file(const FarmKind& kind, const FarmBoard& b, const std::string& part) {
-    status_.ask_file("Firmware for " + b.name, dir() + "/", [this, &kind, b, part](const std::string& file) {
-        if (file.empty() || !status_.hardware_armed("write firmware to " + b.name)) return;
-        if (is_remote(file)) return status_.notify("The firmware must be a file on this machine", 1);
+    status_.ask_file("Firmware for " + b.name, dir() + "/", [this, &kind, b, part](const std::string& file) -> std::string {
+        if (file.empty() || !status_.hardware_armed("write firmware to " + b.name)) return {};
+        if (is_remote(file)) return "The firmware must be a file on this machine";
         device_run(devices_, tasks_, status_, claim_of(kind, b, "writing " + file.substr(file.rfind('/') + 1)), dir(), kind.command(b, FarmDo::kWrite, settings(), part, file), "Write " + b.name, DeviceAfter::kNewProgram);
+        return {};
     });
 }
 

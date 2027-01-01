@@ -1560,7 +1560,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
     cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
-    cmd("xI", "MISRA C, this file", "Check this file against MISRA C (cppcheck)");
+    cmd("xX", "MISRA C, this file", "Check this file against MISRA C (cppcheck)");
     cmd("xP", "the rules, this file", "Check this file against the project's rules (semgrep, ast-grep)");
     cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
     cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
@@ -1568,6 +1568,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xi", "contracts, this file", "Show this file's contracts and thread rules");
     cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
     cmd("xA", "accepted findings", "Show the accepted findings");
+    cmd("xa", "accept secret, advisory\xE2\x80\xA6", "Accept the secret or the advisory\xE2\x80\xA6");
     cmd("xO", "older waivers into one", "Move the older waiver files into one");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");

@@ -582,12 +582,12 @@ bool CanFeature::busy() const { return replay_->busy() || (ui_ && ui_->reading) 
 void CanFeature::send() {
     if (!status_.hardware_armed("send on the CAN bus")) return;
     std::string iface = ui_ && !ui_->iface.empty() ? ui_->iface : std::string("can0");
-    status_.ask("Send on " + iface + " (ID#DATA, e.g. 123#DEADBEEF; IFACE ID#DATA for another bus)", {}, [this, iface](const std::string& typed) {
+    status_.ask("Send on " + iface + " (ID#DATA, e.g. 123#DEADBEEF; IFACE ID#DATA for another bus)", {}, [this, iface](const std::string& typed) -> std::string {
         std::string bus = iface, frame = typed;
         if (const size_t sp = typed.rfind(' '); sp != std::string::npos) bus = typed.substr(0, sp), frame = typed.substr(sp + 1);
-        if (!status_.hardware_armed("send on the CAN bus")) return;  // (typed by a script's keys)
+        if (!status_.hardware_armed("send on the CAN bus")) return {};  // (typed by a script's keys)
         const std::vector<std::string> argv = can_send_argv(bus, frame);
-        if (argv.empty()) return status_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
+        if (argv.empty()) return "Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)";
         const std::string* root = workspace_.open_folder();
         tasks_.host_run({}, argv, root ? *root : std::string(), [this, bus, frame](int code, const std::string& out, const std::string& err) {
             if (code == 0) return status_.notify("Sent " + frame + " on " + bus);
@@ -596,6 +596,7 @@ void CanFeature::send() {
             if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
             status_.notify("Could not send " + frame + " on " + bus + (why.empty() ? " (status " + std::to_string(code) + ")" : ": " + why), 1);
         });
+        return {};
     });
 }
 

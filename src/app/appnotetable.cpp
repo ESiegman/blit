@@ -466,7 +466,7 @@ void NoteTableFeature::filter(Table& t) {
         std::string why;
         const std::string says = note_view_test(name, typed, &why);
         if (!now) return;
-        if (says.empty()) return status_.notify(why, 1);
+        if (says.empty()) return status_.refuse(why);
         put(*now, note_view_where_add(now->block, says));
     };
     const char* const how = "Or type it: > 3, not equal: != 3, ~ a part of it, two with a comma, any, none";
@@ -559,7 +559,7 @@ void NoteTableFeature::add_column(Table& t) {
                 const std::string name(str_trim(said));
                 if (!to || name.empty()) return;
                 const Name n = named(to->block, name);
-                if (const std::string why = n.field == NoteQuery::kProp ? note_prop_name_wrong(n.note ? name.substr(std::min<size_t>(name.size(), 5)) : name) : std::string(); !why.empty()) return status_.notify(why, 1);
+                if (const std::string why = n.field == NoteQuery::kProp ? note_prop_name_wrong(n.note ? name.substr(std::min<size_t>(name.size(), 5)) : name) : std::string(); !why.empty()) return status_.refuse(why);
                 std::vector<Name> show = to->answer.columns;
                 if (const auto at = std::ranges::find_if(show, [&](const Name& c) { return note_view_same(c, n); }); at != show.end()) return go(*to, static_cast<i64>(to->line), at - show.begin() + 1);
                 show.insert(show.begin() + static_cast<std::ptrdiff_t>(std::min(to->col, show.size())), n);

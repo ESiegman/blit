@@ -23,6 +23,7 @@ struct DtSource {
     std::string preprocessor{};         // the project's own ("": the machine's cc)
     std::string made{};                 // the build's own preprocessed tree, for where that cannot be done here
     std::string system{};               // the folder of the system's own files (Zephyr's), which are not the user's
+    std::string app_overlay{};          // where the application's own overlay is, or would be (a Zephyr build's; "": not known)
     std::vector<std::string> notes{};   // what is to be said of it
     bool overlay = false;             // its file is an overlay, with no board yet
     bool blob = false;

@@ -6,7 +6,7 @@
 // list), each a cell: a port's initial where one is assigned, a dot where
 // a user I/O is free, + and - for power and ground, coloured by bank.
 // Enter on a port goes to the line that set its pin; `a` on a port chooses
-// it to assign, and Enter on a ball then puts it there (the constraint
+// it to assign (and on a ball asks for the port), and Enter on a ball then puts it there (the constraint
 // line changed, or added, in the editor's buffer: one undo, in the diff).
 // h j k l (and the arrows) move over the balls; the line under the grid
 // says what the ball at the cursor is. The package is the part's
@@ -608,6 +608,18 @@ void PinsFeature::assign_here(std::string pin, std::string port, bool asked) {
     status_.notify(port + " on " + pin + " in " + file.substr(file.rfind('/') + 1));
 }
 
+// A pin of the package, or a board's element, given a port: the one chosen, else one asked for.
+void PinsFeature::assign_at(const std::string& pin) {
+    PinsUi& u = *pinsui_;
+    if (!u.chosen.empty()) return assign_here(pin);
+    std::vector<std::string> names, items;
+    for (const PinRow& r : u.rows) names.push_back(r.port.name), items.push_back(r.port.name + (r.pin.empty() ? std::string("  (no pin yet)") : "  (on " + r.pin + ")"));
+    if (items.empty()) return status_.notify("No port to put on " + pin, 1);
+    status_.choose("The port to put on " + pin, std::move(items), [this, pin, names](int i) {
+        if (pinsui_ && i >= 0 && static_cast<size_t>(i) < names.size()) assign_here(pin, names[static_cast<size_t>(i)]);
+    });
+}
+
 // A drag in the tab from a port's row onto a ball or a board's element
 // (the mouse let go there): the port put on that pin, as `a` then Enter
 // puts it. False if the drag was not one.
@@ -668,6 +680,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
         status_.notify(cell->label + " (" + cell->pin + ") has no port on it", 1);
         return true;
     }
+    if (const PinCell* cell = cell_at(ed.cursor()); cell && k.key == SDLK_A) return panels_.key_taken(), assign_at(cell->pin), true;
     if (on_ball) {
         int dr = 0, dc = 0;
         if (k.key == SDLK_H || k.key == SDLK_LEFT) dc = -1;
@@ -679,6 +692,15 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
             if (r >= static_cast<i64>(u.grid_rows)) return false;
             to_ball(static_cast<u32>(r), static_cast<u32>(c));
             panels_.key_taken();
+            return true;
+        }
+        if (k.key == SDLK_A) {
+            panels_.key_taken();
+            const auto it = u.balls.find({br, bc});
+            if (it == u.balls.end()) return true;
+            const PackagePin& p = u.package[it->second];
+            if (p.user()) assign_at(p.pin);
+            else status_.notify(p.pin + " is " + p.function + ", not a user I/O", 1);
             return true;
         }
         if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {

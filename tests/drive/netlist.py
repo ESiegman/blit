@@ -92,7 +92,7 @@ def test_checkpoint(t):
     t.check("Backspace: what was before", (f[2], f[4]), ("module u_limit", "back 1"))
     f, _ = lines(b, FIND % "TOTAL_reg[11]")
     t.check("/: a cell by its name, in its module", (f[2], f[5]), ("module u_acc", "chosen total_reg[11]"))
-    t.check("a name none has: said", "No cell of the netlist has" in b.one(FIND % "nothing_like" + "frame;toastdump"), True)
+    t.check("a name none has: said", "No cell of the netlist has" in b.one(FIND % "nothing_like" + "frame;finddump;key:Escape"), True)
     t.check("gd, with no line in the netlist: the register's declaration", " Ln 20," in b.last("key:g;key:d;frame;statusdump"), True)
 
 

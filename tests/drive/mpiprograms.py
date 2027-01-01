@@ -176,7 +176,8 @@ def test_missing(t):
 
     def said(command, what):
         return " ".join(b(typed(RECORD, command) + "messagewait:" + what + ";settle;frame"))
-    t.check("no launcher named", "The command starts no MPI launcher (mpirun, mpiexec or srun): ./solver" in said("./solver", "no MPI launcher"), True)
+    under = b(typed(RECORD, "./solver") + "settle;frame;finddump;key:Escape")[0]
+    t.check("no launcher named", "The command starts no MPI launcher (mpirun, mpiexec or srun): ./solver)" in under, True)
     t.check("one not installed", "not run: " + t.path("none/mpirun") + " is not installed" in said(t.path("none/mpirun") + " -np 2 ./solver", "is not installed"), True)
     t.write("p/plain", "#!/bin/sh\necho hello\n", 0o755)
     t.check("a program without MPI", "no rank wrote a record" in said(bin_ + "/mpirun -np 2 ./plain", "wrote a record"), True)

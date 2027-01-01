@@ -176,5 +176,5 @@ def test_lower(t):
     text = "\n".join(b(ask + KEYS % "e4m3=low.npy" + "settle;frame;vim:gg;docdump:80"))
     t.check("three of four as near as they can be", re.search(r"e4m3.{0,4} \(low\.npy\): 75% of its values are the nearest e4m3 numbers", text) is not None, True)
     t.check("one beyond the format", re.search(r"e4m3 .{0,12}448 .{0,12}1 \(25%\)", text) is not None, True)
-    out = b(ask + KEYS % "bf16=low.npy" + "settle;frame")
+    out = b(ask + KEYS % "bf16=low.npy" + "settle;frame;finddump;key:Escape")
     t.check("another type than its size", any("holds values of 8 bits, not bf16" in l for l in out), True)

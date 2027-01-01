@@ -385,7 +385,7 @@ void RefactorStepsFeature::start() {
         walk.ignore = c.search_ignore, walk.gitignore = c.search_gitignore, walk.hidden = c.search_hidden;
         const std::string doing = "Looking for " + name + "\xE2\x80\xA6";
         status_.notify(doing);
-        tasks_.job([this, root, name, walk, vendor = c.vendor_globs, doing](std::stop_token) -> std::function<void()> {
+        tasks_.job([this, root, name, walk, vendor = c.vendor_globs, doing, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
             // (Counted as its plan will be.)
             RefactorLongPlan p;
             const bool read = refactor_read(refactor_start(name, {}, {}, {}), &p);
@@ -408,9 +408,9 @@ void RefactorStepsFeature::start() {
                 for (int n = 2; fs_kind(path); ++n) path = base + "-" + std::to_string(n) + ".toml";
                 if (fs_mkdirs(parent_of(path), &err)) (void)fs_write(path, text, &err);
             }
-            return [this, root, name, path, err, doing, n = files.size()] {
+            return [this, root, name, path, err, doing, refuse, n = files.size()] {
                 status_.unnotify(doing);
-                if (path.empty()) return status_.notify("Nothing in the project says " + name, 1);
+                if (path.empty()) return refuse("Nothing in the project says " + name);
                 if (!err.empty()) return status_.notify("Could not write " + path + ": " + err, 1);
                 docs_.open_file(path);
                 saved(path);

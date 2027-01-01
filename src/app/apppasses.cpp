@@ -472,13 +472,13 @@ void PassesFeature::find() {
     Stepper* const s = front_said();
     if (!s) return;
     const std::string line = panels_.tab_in_front(s->ir) ? std::string(str_trim(panels_.tab_cursor_text(s->ir))) : std::string();
-    status_.ask("Which pass added or removed a line with", line, [this, id = s->list](const std::string& text) {
+    status_.ask("Which pass added or removed a line with", line, [this, id = s->list](const std::string& text) -> std::string {
         Stepper* const x = of(id);
-        if (!x || !x->record || str_trim(text).empty()) return;
+        if (!x || !x->record || str_trim(text).empty()) return {};
         std::vector<PassHit> hits = pass_find(*x->record, text, x->unit);
         const bool all = hits.empty() && x->unit != ~0u;  // (not in this function: in any)
         if (all) hits = pass_find(*x->record, text);
-        if (hits.empty()) return status_.notify("No pass added or removed a line with " + text + ", and there was none before them");
+        if (hits.empty()) return "No pass added or removed a line with " + text + ", and there was none before them";
         auto to = [this, id, all](const PassHit& h) {
             Stepper* const y = of(id);
             if (!y || !y->record || h.step >= y->record->steps.size()) return;
@@ -488,13 +488,14 @@ void PassesFeature::find() {
             list_fill(*y);
             go(*y, h.step, &h);
         };
-        if (hits.size() == 1) return to(hits[0]);
+        if (hits.size() == 1) return to(hits[0]), std::string();
         std::vector<std::string> items;
         for (const PassHit& h : hits)
             items.push_back((h.step ? (h.added ? "+ " : "- ") + std::to_string(h.step) + " " + x->record->steps[h.step].name : "there before the passes") + (x->unit == ~0u || all ? " (" + unit_name(*x, h.unit) + ")" : "") + ": " + h.line);
         status_.choose(counted(hits.size(), "change", "changes") + " of a line with " + text, std::move(items), [hits, to](int i) {
             if (i >= 0 && static_cast<size_t>(i) < hits.size()) to(hits[static_cast<size_t>(i)]);
         });
+        return {};
     });
 }
 

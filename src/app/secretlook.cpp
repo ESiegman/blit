@@ -41,10 +41,12 @@ void ask_gitleaks(const std::string& host, const std::string& root, const std::s
     if (engine_capture(host, {"sh", "-c", script}, "", kMostMs, stop, &report, &err, &code, &why) && code == 127) return;
     look->gitleaks = code == 0 && report.find_first_not_of(" \n") != std::string::npos ? SecretLook::kUsed : SecretLook::kFailed;
     for (SecretHit& h : secret_gitleaks(report))
-        if (std::ranges::none_of(look->hits, [&](const SecretHit& o) { return o.path == h.path && o.line == h.line; })) look->hits.push_back(std::move(h));
+        secret_add(&look->hits, std::move(h));
 }
 
 }  // namespace
+
+AcceptedFinding secret_finding(const SecretHit& h) { return {Accepted::kSecret, h.rule, h.path, h.hash, h.line}; }
 
 SecretLook secret_look(const std::string& host, const std::string& root, const std::string& dir, const Vcs& vcs, std::optional<bool> staged, std::stop_token stop) {
     SecretLook look;
@@ -57,6 +59,11 @@ SecretLook secret_look(const std::string& host, const std::string& root, const s
     }
     look.hits = secret_scan_diff(diff);
     if (vcs.staging()) ask_gitleaks(host, root, dir, index, stop, &look);  // (it reads Git's changes alone)
+    if (look.hits.empty()) return look;
+    const AcceptedStore accepted = accepted_load(root);
+    std::vector<SecretHit> left;
+    for (SecretHit& h : look.hits) (accepted.find(secret_finding(h)) ? look.accepted : left).push_back(std::move(h));
+    look.hits = std::move(left);
     return look;
 }
 

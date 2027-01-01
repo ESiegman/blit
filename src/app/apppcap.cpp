@@ -69,12 +69,11 @@ struct PcapFeature::Tabs final : PcapTabs::Host {
     void copy(const std::string& text) override {
         feature.input_.clip_set(text);
     }
-    void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(PcapView&, const std::string&)> answer, const std::string& wrong = {}) override {
+    void ask_text(u64 doc, const std::string& title, const std::string& typed, AskTakeOf<PcapView&> answer) override {
         feature.status_.ask(title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* const d = feature.docs_.find_doc(doc);
-            if (d && d->pcap) answer(*d->pcap, s);
+            return d && d->pcap ? answer(*d->pcap, s) : std::string();
         });
-        if (!wrong.empty()) feature.status_.find_ask_footer(wrong, true);
     }
 
     void stream(u64 doc, std::shared_ptr<const PcapStream> s, i64 start, bool hex) override {
@@ -199,13 +198,13 @@ bool PcapFeature::open(const std::string& full) {
 
 void PcapFeature::open_ask() {
     const std::string root = workspace_.work_root();
-    status_.ask_file("Open which packet capture (.pcap, .pcapng)", root.empty() ? std::string() : root + "/", [this](const std::string& p) {
-        if (p.empty()) return;
+    status_.ask_file("Open which packet capture (.pcap, .pcapng)", root.empty() ? std::string() : root + "/", [this](const std::string& p) -> std::string {
+        if (p.empty()) return {};
         const std::string full = full_path(p);
-        if (opens(full)) return void(docs_.open_file(full, true));
+        if (opens(full)) return void(docs_.open_file(full, true)), std::string();
         // (Named otherwise: by its bytes.)
-        if (!is_remote(full) && is_capture_here(full)) return void(open(full));
-        status_.notify(full + " is not a packet capture (pcap or pcapng)", 1);
+        if (!is_remote(full) && is_capture_here(full)) return void(open(full)), std::string();
+        return full + " is not a packet capture (pcap or pcapng)";
     });
 }
 
@@ -243,13 +242,14 @@ void PcapFeature::again() {
 }
 void PcapFeature::go_ask() {
     if (!front()) return;
-    tabs_->ask_text(docs_.front_id(), "Go to packet number", "", [this](PcapView& v, const std::string& typed) {
+    tabs_->ask_text(docs_.front_id(), "Go to packet number", "", [this](PcapView& v, const std::string& typed) -> std::string {
         u64 n = 0;
         const std::string_view t = str_trim(typed);
-        if (t.empty()) return;
+        if (t.empty()) return {};
         const auto [end, bad] = std::from_chars(t.data(), t.data() + t.size(), n);
-        if (bad != std::errc() || end != t.data() + t.size() || !n) return status_.notify("Not a packet's number: " + typed, 1);
+        if (bad != std::errc() || end != t.data() + t.size() || !n) return "Not a packet's number: " + typed;
         tabs_->tabs.go(v, n - 1);
+        return {};
     });
 }
 

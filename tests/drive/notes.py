@@ -216,7 +216,7 @@ def test_new_note(t):
     t.check("(typed there)", read(d, "classes/COP 4020.md"), "# COP 4020\n\nfirst line\n")
     b("command:New note…;text:compilers;key:Return;settle:5000;frame" if t.mac else "command:New note…;text:Compilers;key:Return;settle:5000;frame")
     t.check("one there already: left as it is", read(d, "Compilers.md"), NOTES["Compilers.md"])
-    t.check("a name out of the folder: said", any("cannot start with a dot" in l for l in b("command:New note…;text:../out;key:Return;settle;frame;toastdump")), True)
+    t.check("a name out of the folder: said", any("cannot start with a dot" in l for l in b("command:New note…;text:../out;key:Return;settle;frame;finddump;key:Escape")), True)
     t.check("and not made", os.path.exists(t.path("out.md")), False)
 
 

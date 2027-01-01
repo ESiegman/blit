@@ -244,8 +244,13 @@ int main() {
     g.afrh = 7u << 4;
     g.idr = (1u << 5) | (1u << 9);
     g.odr = 1u << 5;
-    const std::vector<std::string> pins = gpio_lines('A', g);
-    check("GPIO pins", pins[0] + " | " + pins[2] + " | " + pins[5] + " | " + pins[9], "PA0   analog | PA2   input pull-up  in 0 | PA5   output push-pull, low speed  in 1  out 1 | PA9   AF7 push-pull, very high speed  in 1");
+    const auto pin = [&](u32 n) { return gpio_words(gpio_pin(g, n)); };
+    check("GPIO pins", pin(0) + " | " + pin(2) + " | " + pin(5) + " | " + pin(9), "analog | input pull-up  in 0 | output push-pull, low speed  in 1  out 1 | AF7 push-pull, very high speed  in 1");
+    // (As they are read from the board: MODER at 0, IDR at 0x10, AFRH at 0x24.)
+    std::string read(kGpioBytes, '\0');
+    read[1] = 0x04, read[0x10] = 0x20, read[0x14] = 0x20, read[0x24] = 0x70;
+    const GpioRegs from = gpio_regs(read);
+    check("the registers' bytes", hex_u64(from.moder) + " " + hex_u64(from.afrh) + " " + gpio_words(gpio_pin(from, 5)), "0x400 0x70 output push-pull, low speed  in 1  out 1");
     // (A port whose clock is off, on an STM32H743: the same leftover in each register.)
     GpioRegs dark;
     dark.moder = dark.otyper = dark.ospeedr = dark.pupdr = dark.idr = dark.odr = dark.afrl = dark.afrh = 0xabffffff;

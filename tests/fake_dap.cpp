@@ -91,7 +91,8 @@
 // With $BLIT_FAKE_DAP_MEMORY set it reads memory (each byte its address's
 // low one; none from 0x90000000 on), writes it, and disassembles
 // (instructions of 4 bytes, "insn ADDRESS"), its frames at 0x1000 and on, 256
-// apart.
+// apart. A file's name there, of lines "0x40020000 00a8...": those bytes at
+// those addresses, in place of the low ones (read again each time).
 // $BLIT_FAKE_DAP_CPP: the C++ exceptions' filters too (cpp_throw, cpp_catch).
 // $BLIT_FAKE_DAP_SLOWGPU: a wave's $exec, that many milliseconds after.
 // $BLIT_FAKE_DAP_CORTEX: a Cortex-M's registers beside the Locals.
@@ -412,6 +413,20 @@ int mpi_rank(i64 pid) {
     return -1;
 }
 
+// The bytes a file says are in memory, over those of `bytes` (from `addr`) they are at.
+static void memory_of_file(const char* path, u64 addr, std::string* bytes) {
+    std::FILE* const f = path && *path == '/' ? std::fopen(path, "r") : nullptr;
+    if (!f) return;
+    unsigned long long at = 0;
+    char hex[512];
+    while (std::fscanf(f, "%llx %511s", &at, hex) == 2)
+        for (size_t i = 0; hex[2 * i] && hex[2 * i + 1]; ++i) {
+            const char two[3] = {hex[2 * i], hex[2 * i + 1], 0};
+            if (at + i >= addr && at + i - addr < bytes->size()) (*bytes)[static_cast<size_t>(at + i - addr)] = static_cast<char>(std::strtoul(two, nullptr, 16));
+        }
+    std::fclose(f);
+}
+
 int main(int argc, char** argv) {
     // (What it was started as, its name and its arguments, where BLIT_FAKE_DAP_RAN says.)
     if (const char* ran = std::getenv("BLIT_FAKE_DAP_RAN"); ran && *ran)
@@ -650,6 +665,7 @@ int main(int argc, char** argv) {
             }
             std::string bytes;
             for (i64 i = 0; i < a["count"].integer(); ++i) bytes += static_cast<char>((addr + static_cast<u64>(i)) & 0xff);
+            memory_of_file(std::getenv("BLIT_FAKE_DAP_MEMORY"), addr, &bytes);
             char at[32];
             std::snprintf(at, sizeof at, "0x%llx", static_cast<unsigned long long>(addr));
             respond(v, true, std::string("{\"address\":\"") + at + "\",\"data\":\"" + to_base64(bytes) + "\"}");

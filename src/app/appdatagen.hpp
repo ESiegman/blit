@@ -22,8 +22,8 @@ public:
     void again();  // every recipe in the file made again
 
 private:
-    void ask(const std::string& recipe, const std::string& wrong = {});
-    void make(const std::string& recipe);
+    void ask(const std::string& recipe);
+    std::string make(const std::string& recipe);  // (why it cannot be)
     GenAs form(const Doc& d);  // the form that goes in a file
     Doc* writable();           // the document in front if data can go in it (else null)
     BufferAccess& docs_;

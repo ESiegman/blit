@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <tuple>
 
+#include "buildscan.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 #include "runfeed.hpp"
@@ -23,10 +24,14 @@ bool number(std::string_view s, double* out) {
     if (s.starts_with('+')) s.remove_prefix(1);
     if (s.empty()) return false;
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), *out);
-    return ec == std::errc() && p == s.data() + s.size();
+    return ec == std::errc() && p == s.data() + s.size() && std::isfinite(*out);
 }
 
+const double kUnknown = std::nan("");
+
+// (A figure that may not be known: then nothing.)
 std::string fmt(const char* f, double v) {
+    if (std::isnan(v)) return {};
     char buf[64];
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"  // (f is one of this file's own, each with one double)
@@ -136,6 +141,9 @@ FpgaClock& clock_named(FpgaResults* r, std::string_view name) {
     return r->clocks.back();
 }
 
+// A clock by its net as nextpnr has it: "clk$SB_IO_IN_$glb_clk" (made global) is clk; one yosys named ("$abc$125147$aiger$o100") is itself.
+std::string_view net_clock(std::string_view net) { return net.substr(0, net.starts_with('$') ? net.size() : std::min(net.find('$'), net.size())); }
+
 // ---------------------------------------------------------------- Vivado
 
 bool vivado_utilization(std::string_view name, const std::vector<std::string_view>& lines, FpgaResults* r) {
@@ -200,9 +208,13 @@ bool vivado_timing(std::string_view name, const std::vector<std::string_view>& l
         if (!dashes(lines[i + 1])) continue;
         if (t.starts_with("WNS(ns)") && t.find("WHS(ns)") != std::string_view::npos) {
             const std::vector<std::string_view> w = str_words(lines[i + 2]);
-            bool ok = w.size() >= 6;
-            for (size_t k = 0; ok && k < 6; ++k) ok = number(w[k], &f[k]);
-            design = design || ok;
+            if (w.size() < 6) continue;
+            double v[6];
+            for (size_t k = 0; k < 6; ++k)
+                if (!number(w[k], &v[k])) v[k] = kUnknown;  // ("NA": it has no such path)
+            if (std::isnan(v[0]) && std::isnan(v[4])) continue;
+            std::ranges::copy(v, f);
+            design = true;
         } else if (t.starts_with("Clock ") && t.find("WNS(ns)") != std::string_view::npos && t.find("WHS(ns)") != std::string_view::npos) {
             // The Intra Clock Table: each clock's own (a clock with no paths has blanks).
             const std::vector<size_t> cols = dash_columns(lines[i + 1]);
@@ -212,8 +224,8 @@ bool vivado_timing(std::string_view name, const std::vector<std::string_view>& l
                 FpgaClock k;
                 k.name = std::string(c[0]);
                 k.slack = number(c[1], &k.wns) && number(c[2], &k.tns);
-                number(c[5], &k.whs);
-                number(c[6], &k.ths);
+                if (!number(c[5], &k.whs)) k.whs = kUnknown;
+                if (!number(c[6], &k.ths)) k.ths = kUnknown;
                 if (k.slack) clocks.push_back(std::move(k));
             }
         } else if (t.starts_with("Clock ") && t.find("Frequency(MHz)") != std::string_view::npos) {
@@ -236,7 +248,7 @@ bool vivado_timing(std::string_view name, const std::vector<std::string_view>& l
     if (!state.empty() && r->state.empty()) r->state = state;
     if (design) {
         r->timing = true;
-        r->wns = f[0], r->tns = f[1], r->failing = static_cast<u32>(f[2]), r->whs = f[4], r->ths = f[5];
+        r->wns = f[0], r->tns = f[1], r->failing = std::isnan(f[2]) ? 0 : static_cast<u32>(f[2]), r->whs = f[4], r->ths = f[5];
     }
     if (!clocks.empty()) r->clocks = std::move(clocks);
     for (const auto& [n, mhz] : freqs)
@@ -462,7 +474,12 @@ bool nextpnr_json(const json::Doc& d, FpgaResults* r) {
         r->clocks.clear();
         for (const json::Value c : f) {
             const std::string_view full = c.key();
-            FpgaClock& k = clock_named(r, full.substr(0, std::min(full.find('$'), full.size())));  // (its net made global: "clk$SB_IO_IN_$glb_clk" is clk)
+            FpgaClock& k = clock_named(r, net_clock(full));
+            const std::string rise = "posedge " + std::string(full), fall = "negedge " + std::string(full);
+            for (const json::Value p : d.root()["critical_paths"]) {
+                const std::string_view from = p["from"].str(), to = p["to"].str();
+                k.opposite = k.opposite || (from == rise && to == fall) || (from == fall && to == rise);
+            }
             k.mhz = c["achieved"].number();
             k.wanted = c["constraint"].number();
         }
@@ -475,6 +492,7 @@ bool nextpnr_json(const json::Doc& d, FpgaResults* r) {
 bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
     bool took = false;
     std::vector<FpgaUse> use;
+    std::vector<std::string_view> opposite;  // (the clocks whose worst path, just reported, is between opposite edges)
     bool in_use = false;
     for (const std::string_view raw : lines) {
         std::string_view l = raw;
@@ -510,10 +528,15 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
             }
             in_use = false;
         }
-        // "Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 48.31 MHz (PASS at 12.00 MHz)" (the last of each is the routed one)
-        static constexpr std::string_view kMax = "Max frequency for clock '";
-        if (t.starts_with(kMax)) {
-            std::string_view rest = t.substr(kMax.size());
+        // "Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 48.31 MHz (PASS at 12.00 MHz)" (the last of each is the routed one),
+        // after the report of its worst path.
+        if (bool other = false; t.starts_with("Critical path report for clock '")) {
+            const std::string_view clock = nextpnr_path_clock(t, &other);
+            std::erase(opposite, clock);
+            if (other) opposite.push_back(clock);
+            continue;
+        }
+        if (const std::string_view rest = nextpnr_fmax(t); !rest.empty()) {
             const size_t q = rest.find("': ");
             if (q == std::string_view::npos) continue;
             const std::string_view full = rest.substr(0, q);
@@ -522,8 +545,8 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
             if (w.size() < 2 || !number(w[0], &mhz) || w[1] != "MHz") continue;
             if (w.size() >= 5) number(w[4], &wanted);
             if (r->timing_rank > 4) continue;
-            FpgaClock& k = clock_named(r, full.substr(0, std::min(full.find('$'), full.size())));
-            k.mhz = mhz, k.wanted = wanted;
+            FpgaClock& k = clock_named(r, net_clock(full));
+            k.mhz = mhz, k.wanted = wanted, k.opposite = std::erase(opposite, full) > 0;
             r->timing_rank = 4;
             r->tool = "nextpnr";
             took = true;
@@ -696,6 +719,7 @@ std::string pct_of(const FpgaUse& u) {
 
 // A change, as "+2" or "-0.512" ("" when there is none).
 std::string change(double now, double was, const char* f) {
+    if (std::isnan(now) || std::isnan(was)) return {};
     const std::string a = fmt(f, now), b = fmt(f, was);
     if (a == b) return {};
     const std::string d = fmt(f, now - was);
@@ -816,12 +840,18 @@ bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults
     return took;
 }
 
+std::optional<double> fpga_clock_slack(const FpgaClock& c) {
+    if (c.opposite || !(c.mhz > 0) || !(c.wanted > 0)) return {};
+    return 1000.0 / c.wanted - 1000.0 / c.mhz;
+}
+
 std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before) {
     std::vector<std::string> parts;
     std::string timing;
     if (now.timing) {
         const bool b = before && before->timing;
         auto put = [&](const char* what, double v, double was) {
+            if (std::isnan(v)) return;
             std::string s = std::string(what) + " " + fmt("%+.3f", v) + " ns";
             if (b)
                 if (const std::string d = change(v, was, "%.3f"); !d.empty()) s += " (" + d + ")";
@@ -836,7 +866,8 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
             std::string s = c.name + " " + fmt("%.1f", c.mhz) + " MHz";
             if (const FpgaClock* was = clock_in(before, c.name); was && was->mhz > 0)
                 if (const std::string d = change(c.mhz, was->mhz, "%.1f"); !d.empty()) s += " (" + d + ")";
-            if (c.wanted > 0) s += ", slack " + fmt("%+.2f", 1000.0 / c.wanted - 1000.0 / c.mhz) + " ns";
+            if (const std::optional<double> slack = fpga_clock_slack(c)) s += ", slack " + fmt("%+.2f", *slack) + " ns";
+            else if (c.wanted > 0) s += ", " + fmt("%.1f", c.wanted) + " asked, slack unknown";
             timing += (timing.empty() ? "" : "; ") + s;
         }
     }
@@ -936,7 +967,7 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
                     std::string d;
                     if (was && was->mhz > 0 && c.mhz > 0)
                         if (const std::string w = change(c.mhz, was->mhz, "%.2f"); !w.empty()) d = w + " MHz";
-                    rows.push_back({c.name, c.mhz > 0 ? fmt("%.2f", c.mhz) : std::string(), asked, c.mhz > 0 && c.wanted > 0 ? fmt("%+.2f", 1000.0 / c.wanted - 1000.0 / c.mhz) : std::string(), d});
+                    rows.push_back({c.name, c.mhz > 0 ? fmt("%.2f", c.mhz) : std::string(), asked, fmt("%+.2f", fpga_clock_slack(c).value_or(kUnknown)), d});
                 }
             }
             md += put("Clocks", rows) + "\n";
@@ -1094,12 +1125,18 @@ std::string fpga_results_json(const FpgaResults& r) {
     w.begin_object();
     w.key("tool").value(r.tool).key("device").value(r.device).key("state").value(r.state);
     w.key("timing").value(r.timing);
-    if (r.timing) w.key("wns").value(r.wns).key("tns").value(r.tns).key("whs").value(r.whs).key("ths").value(r.ths);
+    // (A slack that is not known is left out.)
+    const auto slacks = [&](const auto& of) {
+        for (const auto& [key, v] : {std::pair{"wns", of.wns}, std::pair{"tns", of.tns}, std::pair{"whs", of.whs}, std::pair{"ths", of.ths}})
+            if (!std::isnan(v)) w.key(key).value(v);
+    };
+    if (r.timing) slacks(r);
     w.key("failing").value(r.failing).key("errors").value(r.errors).key("warnings").value(r.warnings).key("when").value(r.when);
     w.key("clocks").begin_array();
     for (const FpgaClock& c : r.clocks) {
         w.begin_object().key("name").value(c.name).key("mhz").value(c.mhz).key("wanted").value(c.wanted);
-        if (c.slack) w.key("wns").value(c.wns).key("tns").value(c.tns).key("whs").value(c.whs).key("ths").value(c.ths);
+        if (c.opposite) w.key("opposite").value(true);
+        if (c.slack) slacks(c);
         w.end_object();
     }
     w.end_array();
@@ -1138,7 +1175,8 @@ bool fpga_results_parse(std::string_view text, FpgaResults* r) {
     r->device = std::string(v["device"].str());
     r->state = std::string(v["state"].str());
     r->timing = v["timing"].boolean();
-    r->wns = v["wns"].number(), r->tns = v["tns"].number(), r->whs = v["whs"].number(), r->ths = v["ths"].number();
+    const auto slacks = [](const json::Value& from, auto* to) { to->wns = from["wns"].number(kUnknown), to->tns = from["tns"].number(kUnknown), to->whs = from["whs"].number(kUnknown), to->ths = from["ths"].number(kUnknown); };
+    if (r->timing) slacks(v, r);
     r->failing = static_cast<u32>(v["failing"].integer());
     r->errors = static_cast<u32>(v["errors"].integer());
     r->warnings = static_cast<u32>(v["warnings"].integer());
@@ -1148,7 +1186,8 @@ bool fpga_results_parse(std::string_view text, FpgaResults* r) {
         k.name = std::string(c["name"].str());
         k.mhz = c["mhz"].number(), k.wanted = c["wanted"].number();
         k.slack = c["wns"].exists();
-        k.wns = c["wns"].number(), k.tns = c["tns"].number(), k.whs = c["whs"].number(), k.ths = c["ths"].number();
+        k.opposite = c["opposite"].boolean();
+        if (k.slack) slacks(c, &k);
         r->clocks.push_back(std::move(k));
     }
     for (const json::Value u : v["use"]) r->use.push_back({std::string(u["name"].str()), std::string(u["kind"].str()), u["used"].number(), u["available"].number()});
@@ -1174,8 +1213,8 @@ std::vector<FeedMetric> fpga_results_metrics(const FpgaResults& r, std::string_v
     const std::string pre = std::string(task.empty() ? std::string_view("fpga") : task) + ": ";
     for (const FpgaUse& u : r.use) m.push_back({pre + u.name, u.used, ""});
     if (r.timing) {
-        m.push_back({pre + "WNS", r.wns, "ns"});
-        m.push_back({pre + "WHS", r.whs, "ns"});
+        if (!std::isnan(r.wns)) m.push_back({pre + "WNS", r.wns, "ns"});
+        if (!std::isnan(r.whs)) m.push_back({pre + "WHS", r.whs, "ns"});
     }
     for (const FpgaClock& c : r.clocks)
         if (c.mhz > 0) m.push_back({pre + "Fmax " + c.name, c.mhz, "MHz"});

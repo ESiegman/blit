@@ -86,7 +86,8 @@ std::vector<FeedMetric> fpga_run_numbers(const FpgaResults& r, const ModuleUse& 
         if (!said && !modules.empty() && modules.has[k]) sum = modules.nodes[0].all[k], said = true;
         if (said) out.push_back({name, sum, ""});
     }
-    if (r.timing) out.push_back({"WNS", r.wns, "ns"}), out.push_back({"WHS", r.whs, "ns"});
+    if (r.timing && !std::isnan(r.wns)) out.push_back({"WNS", r.wns, "ns"});  // (one not known is no number of the run's: the trend has a gap there)
+    if (r.timing && !std::isnan(r.whs)) out.push_back({"WHS", r.whs, "ns"});
     for (const FpgaClock& c : r.clocks)
         if (c.mhz > 0 && !r.timing) out.push_back({"Fmax " + c.name, c.mhz, "MHz"});  // (Vivado's are what was asked for)
     if (r.power) out.push_back({"power", r.watts, "W"});

@@ -26,6 +26,56 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
+// What a secret is known by again once it was accepted: a hash of its text.
+// (The keys here are made up, and put together from parts.)
+static void accepted() {
+    const std::string id = std::string("AK") + "IA" + "QWERTYUIOP234567", two = std::string("AK") + "IA" + "ZXCVBNMASD765432";
+    const auto added = [](const std::string& lines, unsigned at = 1) { return secret_scan_diff("+++ b/k.py\n@@ -0,0 +" + std::to_string(at) + ",99 @@\n" + lines); };
+    const auto hash = [](const std::vector<SecretHit>& v, size_t i = 0) { return i < v.size() ? v[i].hash : std::string("no such hit"); };
+    const auto said = [](const std::vector<SecretHit>& v) {
+        std::string out;
+        for (const SecretHit& h : v) out += std::to_string(h.line) + " " + h.rule + "; ";
+        return out;
+    };
+    const auto first = added("+a = '" + id + "'\n");
+    check("a hash: 32 digits, and nothing of the secret", std::to_string(hash(first).size()) + (hash(first).find_first_not_of("0123456789abcdef") == std::string::npos ? " hex" : " other"), "32 hex");
+    check("ten lines down, in another line: the same", hash(added("+    other(\"" + id + "\")  # moved\n", 11)), hash(first));
+    check("another key: another", hash(added("+a = '" + two + "'\n")) == hash(first) ? "the same" : "another", "another");
+    const auto both = added("+a = ['" + id + "', '" + two + "']\n");
+    check("two on a line are two", said(both) + (hash(both, 0) == hash(first) && hash(both, 1) != hash(first) ? "each its own" : "not told apart"), "1 aws-access-key-id; 1 aws-access-key-id; each its own");
+    const std::string ant = std::string("sk-") + "ant-" + "q8Zr2Lx9TfW3kPm7vB1nYc4H";
+    check("one that two rules match is one", said(added("+api_key = \"" + ant + "\"\n")), "1 anthropic-api-key; ");
+
+    // A private key's first line is every key's: the whole of it counts.
+    const std::string begin = std::string("-----BEGIN ") + "PRIVATE KEY-----", end = std::string("-----END ") + "PRIVATE KEY-----";
+    const auto key = [&](const std::string& body, const std::string& in = "") { return "+" + in + begin + "\n+" + in + body + "\n+" + in + "AAAA\n+" + in + end + "\n"; };
+    check("one key, moved and set in", hash(added(key("MIIabc", "    "), 11)), hash(added(key("MIIabc"))));
+    check("another key under the same first line", hash(added(key("MIIabd"))) == hash(added(key("MIIabc"))) ? "the same" : "another", "another");
+    check("on one line, as in a string", hash(added("+k = \"" + begin + "\\nMIIabc\\n" + end + "\"\n")) == hash(added("+k = \"" + begin + "\\nMIIabd\\n" + end + "\"\n")) ? "the same" : "another", "another");
+    check("cut off before its end: by what is there", hash(added("+" + begin + "\n+MIIabc\n")) == hash(added("+" + begin + "\n+MIIabd\n")) ? "the same" : "another", "another");
+    check("a program that names the header: by its line alone", hash(added("+if text.startswith('" + begin + "'):\n+    one()\n")), hash(added("+  if text.startswith('" + begin + "'):\n+    two()\n")));
+    check("a file's lines, as a diff's", hash(secret_scan_text("x\n" + begin + "\nMIIabc\nAAAA\n" + end + "\n")), hash(added(key("MIIabc"))));
+
+    // gitleaks' findings beside blit's: one of the same secret is left out,
+    // one of another on the same line is not (else accepting the first would hide it).
+    const auto leak = [](const std::string& secret, int from, int to) {
+        const auto v = secret_gitleaks("[{\"File\":\"k.py\",\"StartLine\":1,\"EndLine\":1,\"StartColumn\":" + std::to_string(from) + ",\"EndColumn\":" + std::to_string(to) + ",\"RuleID\":\"leak\",\"Secret\":\"" + secret + "\"}]");
+        return v.empty() ? SecretHit{} : v[0];
+    };
+    const auto with = [&](const SecretHit& h) {
+        auto v = first;
+        secret_add(&v, h);
+        return said(v);
+    };
+    check("gitleaks: the same text", with(leak(id, 0, 0)), "1 aws-access-key-id; ");
+    check("gitleaks: the same place, a little more of it", with(leak("'" + id, 6, 26)), "1 aws-access-key-id; ");
+    check("gitleaks: another beside it", with(leak("hunter2hunter2", 30, 44)), "1 aws-access-key-id; 1 leak; ");
+
+    const std::string word = std::string("correct") + "horse";
+    check("a reason with the secret in it", std::string(secret_said("it is only '" + word + "', see", secret_hash(word)) ? "y" : "n") + (secret_said("as " + id + " is", "") ? "y" : "n") + (secret_said("made up for the test", secret_hash(word)) ? "y" : "n"), "yyn");
+    check("blit's own rules", std::string(secret_rule("private-key") ? "y" : "n") + (secret_rule("leak") ? "y" : "n"), "yn");
+}
+
 int main() {
     const char* diff =
         "diff --git a/cfg.py b/cfg.py\nindex 1..2 100644\n--- a/cfg.py\n+++ b/cfg.py\n@@ -3,0 +4,6 @@ x\n"
@@ -52,6 +102,7 @@ int main() {
     const auto g = secret_gitleaks(R"([{"File":"src/k.py","StartLine":3,"RuleID":"generic-api-key","Secret":"abcd1234efgh","Match":"key=abcd1234efgh"}])");
     check("gitleaks", g.size() == 1 ? g[0].path + ":" + std::to_string(g[0].line) + " " + g[0].rule + " " + g[0].shown : "none", "src/k.py:3 generic-api-key abcd\xE2\x80\xA6");
     check("gitleaks, nothing", std::to_string(secret_gitleaks("[]").size() + secret_gitleaks("").size()), "0");
+    accepted();
     std::string kept;
     for (const char* f : {"/p/.env", "/p/.env.local", "/p/.env.example", "/p/prod.env", "/p/certs/server.PEM", "/p/tls.key", "/h/.ssh/id_ed25519", "/h/.ssh/id_ed25519.pub",
                           "/h/.netrc", "/p/credentials.json", "/p/main.c", "/p/keyboard.c", "/p/environment.py"})

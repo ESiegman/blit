@@ -94,7 +94,7 @@ def test_raw_samples(t):
     b = t.blit(t.write("a.txt", "text\n"), size="1400x900")
     b("open:" + p + ";settle")
     t.check("it is asked what they are", page(b)[0], "mic.pcm \u00b7 Raw samples: the file does not say what they are")
-    said = " ".join(b("text:x;key:Return;settle"))
+    said = " ".join(b("text:x;key:Return;settle;finddump"))
     t.check("no format: said, and asked again", ("is no rate, number of channels or kind of sample" in said, page(b)[0].endswith("what they are")), (True, True))
     b("key:Escape;settle;key:f;settle;key:Return;settle")
     t.check("the format offered taken", "|".join(page(b)[:2]), "mic.pcm \u00b7 raw PCM \u00b7 48000 Hz \u00b7 1 channel \u00b7 16-bit integer|1.000 s \u00b7 48000 samples \u00b7 loudest -6.0 dB")

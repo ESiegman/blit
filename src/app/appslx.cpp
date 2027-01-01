@@ -243,9 +243,9 @@ void SlxFeature::compare() {
 // How far apart they may be asked, then shown on the model (or, with none
 // whose blocks they name, on a page of their own).
 void SlxFeature::compared(const std::string& model, std::shared_ptr<SlxCompared> c) {
-    status_.ask("How far apart they may be (2 steps of the type, 0.1%, 0.01)", tolerance_, [this, model, c](const std::string& typed) {
+    status_.ask("How far apart they may be (2 steps of the type, 0.1%, 0.01)", tolerance_, [this, model, c](const std::string& typed) -> std::string {
         FixTolerance tol;
-        if (!fix_tolerance_read(typed, &tol)) return status_.notify("Not a distance: \"2 steps\", \"0.1%\" or \"0.01\"", 1);
+        if (!fix_tolerance_read(typed, &tol)) return "Not a distance: \"2 steps\", \"0.1%\" or \"0.01\"";
         tolerance_ = typed;
         work([this, model, c, tol, root = code_root(model)]() -> std::function<void()> {
             const auto all = std::make_shared<SlxCompared>(slx_compare(std::move(c->signals), tol, c->what));
@@ -265,6 +265,7 @@ void SlxFeature::compared(const std::string& model, std::shared_ptr<SlxCompared>
                 status_.notify(said);
             };
         });
+        return {};
     });
 }
 
@@ -301,24 +302,28 @@ void SlxFeature::tables() {
     const std::string root = workspace_.build_root();
     if (model.empty() && !root.empty() && !is_remote(root))
         if (const std::vector<std::string> all = files_under(root, {".slx", ".SLX"}, 6, 2); all.size() == 1) model = all[0];
-    status_.ask_file("The fixed-point run (a row of names, then a row of numbers a time)", root.empty() ? std::string() : root + "/", [this, model](const std::string& a) {
-        if (a.empty()) return;
+    status_.ask_file("The fixed-point run (a row of names, then a row of numbers a time)", root.empty() ? std::string() : root + "/", [this, model](const std::string& a) -> std::string {
+        if (a.empty()) return {};
         const std::string fixed = full_path(a);
-        status_.ask_file("The floating-point run", parent_of(fixed) + "/", [this, model, fixed](const std::string& b) {
-            if (b.empty()) return;
+        const auto read = [](const std::string& file, FixTable* table) -> std::string {  // (why it cannot be)
+            std::string text, why = "it could not be read";
+            return fs_read(file, &text, 1u << 30) && fix_table_read(text, table, &why) ? std::string() : std::string(path_base(file)) + ": " + why;
+        };
+        auto first = std::make_shared<FixTable>();
+        if (std::string why = read(fixed, first.get()); !why.empty()) return why;
+        status_.ask_file("The floating-point run", parent_of(fixed) + "/", [this, model, fixed, read, first](const std::string& b) -> std::string {
+            if (b.empty()) return {};
             const std::string floating = full_path(b);
-            FixTable tables[2];
-            for (int k = 0; k < 2; ++k) {
-                const std::string& file = k ? floating : fixed;
-                std::string text, why = "it could not be read";
-                if (!fs_read(file, &text, 1u << 30) || !fix_table_read(text, &tables[k], &why)) return status_.notify(std::string(path_base(file)) + ": " + why, 1);
-            }
+            FixTable second;
+            if (std::string why = read(floating, &second); !why.empty()) return why;
             auto c = std::make_shared<SlxCompared>();
-            c->signals = fix_tables(tables[0], tables[1]);
+            c->signals = fix_tables(*first, second);
             c->what = std::string(path_base(fixed)) + " and " + std::string(path_base(floating));
-            if (c->signals.empty()) return status_.notify("No column of " + std::string(path_base(fixed)) + " has a name that is in " + std::string(path_base(floating)), 1);
+            if (c->signals.empty()) return "No column of " + std::string(path_base(fixed)) + " has a name that is in " + std::string(path_base(floating));
             compared(model, c);
+            return {};
         });
+        return {};
     });
 }
 

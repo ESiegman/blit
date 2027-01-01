@@ -285,6 +285,9 @@ On a Mac, all of these are in the menu bar's Help menu too.
   (`token=`, a URL with a password). In the boxes that find things
   Option+Up and Option+Down bring back earlier searches
   ([Find](code.md#finding-files-and-text)).
+- **An answer that will not do** keeps its question open: what you typed is
+  there to be put right, with the reason under it. Only the answer that is
+  taken is kept for Up.
 - **Show the commands you use most** (`\ sx`) lists how often you run each
   command, the ones you run from the search although they have a key (with
   the key), and the ones you never run with a key.
@@ -1478,7 +1481,7 @@ are show.
 | Measure cycles to this line (DWT) | `\hE` |  |  | Sets the line where the cycle count ends. |
 | Check the DMA buffers, caches and MPU (STM32H7) | `\hC` |  |  | Finds the mistakes that make an STM32H7's DMA transfers read old or wrong bytes. |
 | Show the clock tree | `\hc` |  |  | Shows the chip's clocks from the oscillators to each bus, as set and as read from the board. |
-| Show the GPIO pins | `\hg` |  |  | Shows each pin's mode, level and function while the board is stopped. |
+| Show the GPIO pins | `\hg` |  |  | Lists what each pin is for: the project's name for it and the line that sets it, with its real mode and level while the board is stopped. |
 | Show the PIO state machines | `\hI` |  |  | Shows the RP2040's or RP2350's PIO state machines, their programs and registers. |
 | Check the probe and serial port permissions | `\hn` |  |  | Says whether you may use the probes and serial ports plugged in, and what to change if not. |
 | Preview CubeMX's generation | `\hG` |  |  | Shows what CubeMX would change in the project before it writes anything. |
@@ -1895,7 +1898,7 @@ are show.
 | Read the problems from this file… | `\xr` |  |  | Reads a tool's report from a file into the Problems tab. |
 | Check the code against MISRA C (cppcheck) | `\xC` |  |  | Checks the project against the MISRA C rules with `cppcheck`. |
 | Check the code against its rules (semgrep, ast-grep) | `\xR` |  |  | Checks the project with the rules it keeps for `semgrep` or `ast-grep`. |
-| Check this file against MISRA C (cppcheck) | `\xI` |  |  | Checks the file in front against the MISRA C rules with `cppcheck`. |
+| Check this file against MISRA C (cppcheck) | `\xX` |  |  | Checks the file in front against the MISRA C rules with `cppcheck`. |
 | Check this file against the project's rules (semgrep, ast-grep) | `\xP` |  |  | Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`. |
 | Check the code against CERT C and C++ | `\xE` |  |  | Checks the project against the CERT C and C++ rules. |
 | Check this file against CERT C and C++ | `\xe` |  |  | Checks the file in front against the CERT C and C++ rules. |
@@ -1903,6 +1906,7 @@ are show.
 | Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
 | Show the accepted findings | `\xA` |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
+| Accept the secret or the advisory… | `\xa` |  |  | Accepts what looks like a secret, or a package's known vulnerability, with the reason written in the project. |
 | Move the older waiver files into one | `\xO` |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |

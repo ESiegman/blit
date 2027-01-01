@@ -66,6 +66,7 @@ struct DtNode {
     std::vector<DtPlace> also;  // and again
     bool gone = false;         // deleted: `at` says where
     bool if_used = false;      // (/omit-if-no-ref/)
+    bool left_out = false;  // gone for that: nothing uses it, though something might
     const DtProp* prop(std::string_view name) const;  // null: it has none (or no more)
 };
 struct DtProblem {

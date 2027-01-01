@@ -243,19 +243,20 @@ void ForwardFeature::reach_again(const std::string& folder, const std::vector<st
 
 // A port reached given a name, which "Reach a port…" then offers.
 void ForwardFeature::preset_save(const std::string& host, const std::string& spec) {
-    status_.ask("Name to keep " + spec + " on " + hop_label(host) + " under", {}, [this, host, spec](const std::string& typed) {
+    status_.ask("Name to keep " + spec + " on " + hop_label(host) + " under", {}, [this, host, spec](const std::string& typed) -> std::string {
         const std::string name = trimmed(typed);
-        if (name.empty()) return;
+        if (name.empty()) return {};
         // (A key of overrides.conf's, and of init.lua's blit.opt.remote.ports.)
-        if (!std::ranges::all_of(name, [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; })) return status_.notify("A port's name is of letters, digits, - and _", 1);
+        if (!std::ranges::all_of(name, [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; })) return "A port's name is of letters, digits, - and _";
         const std::map<std::string, PortPreset>& named = workspace_.config().remote_ports;
         if (const auto it = named.find(name); it != named.end() && !(it->second == PortPreset{host, spec}) &&
                                               !status_.confirm(name + " is " + it->second.forward + (it->second.host.empty() ? "" : " on " + hop_label(it->second.host)) + " now. Put " + spec + " on " + hop_label(host) + " in its place?", "Replace"))
-            return;
+            return {};
         session_.setting_write("remote.ports." + name + ".host", setting_text(host));
         session_.setting_write("remote.ports." + name + ".forward", setting_text(spec));
         const auto now = workspace_.config().remote_ports.find(name);
         if (now != workspace_.config().remote_ports.end() && now->second == PortPreset{host, spec}) status_.notify("Saved as " + name + " in overrides.conf: \"Reach a port on the project's machine\xE2\x80\xA6\" offers it");
+        return {};
     });
 }
 

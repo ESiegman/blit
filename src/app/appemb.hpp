@@ -31,11 +31,13 @@ namespace blit {
 struct DmaProblem;   // (embcheck.hpp)
 struct SerialMacro;  // (.blit/serial.json's: its name, what it sends, its key, how often)
 
+class PinListFeature;
+
 class EmbFeature {
 public:
-    EmbFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
+    EmbFeature(PinListFeature& pins, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
                BoardAccess& board, LspAccess& code, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
+        : pins_(pins), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
           code_(code), terms_(terms), frame_(frame), layout_(layout), input_(input) {}
     void frames_pick();  // "Decode the port's frames..."
     void frames_show();  // "Show the port's frames" (a table)
@@ -50,7 +52,8 @@ public:
     void clock_tree_show();  // "Show the clock tree"
     void gpio_show();        // "Show the GPIO pins"
     void stopped(bool stopped);  // (a board's session stopped, or ended: the GPIO and clock tabs read again)
-    bool key(const SDL_KeyboardEvent& k);  // (r in the GPIO and clock tree tabs: read again)
+    void saved(const std::string& path);   // (a file saved: the GPIO tab's names may be from it)
+    bool key(const SDL_KeyboardEvent& k);  // (the GPIO tab's keys, and r in the clock tree's: read again)
     void perms_check();     // "Check the probe and serial port permissions"
     void doc_closed(u64 doc);  // (its CubeMX blocks let go)
     u32 cubemx_gutter(const Doc& d, u64 line);  // a line in a USER CODE block of a generated file: its mark
@@ -74,6 +77,7 @@ private:
     void cycles_measure_end();
     void cycles_measure_stop();
     void cubemx_edited(Doc& d, u64 start);  // (an edit: outside the blocks, warned of once)
+    PinListFeature& pins_;
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

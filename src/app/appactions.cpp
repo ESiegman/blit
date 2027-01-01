@@ -440,14 +440,14 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
         } else if (!r.writable) {
             return status_.notify(r.name + " is read only here"), true;
         }
-        status_.ask((ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) {
-            if (!ui_ || typed.empty()) return;
+        status_.ask((ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) -> std::string {
+            if (!ui_ || typed.empty()) return {};
             ActionUi& u = *ui_;
             const Board& bb = u.config.board;
             std::string word = typed;
             while (!word.empty() && word.back() == ' ') word.pop_back();
-            if (word.empty()) return status_.notify("Nothing written: no value for " + r.name, 1);
-            if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return status_.notify("A value is one word: " + typed, 1);
+            if (word.empty()) return "Nothing written: no value for " + r.name;
+            if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return "A value is one word: " + typed;
             std::string effect, cmd, shown;
             const std::string pre = board_prelude(bb);
             if (u.kind == "efuses") {
@@ -455,19 +455,19 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
                 cmd = pre + esp_efuse_command(bb, "burn_efuse " + sh_word(r.name) + " " + sh_word(word), "--do-not-confirm ");
             } else if (r.mask) {  // (read from the registers, with no STM32CubeProgrammer: written through OpenOCD)
                 effect = option_byte_effect(bb.chip, r.name, word);
-                if (!effect.empty()) return status_.notify("Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)", 1);
+                if (!effect.empty()) return "Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)";
                 char* end = nullptr;
                 const unsigned long v = std::strtoul(word.c_str(), &end, 0);
-                if (!end || *end) return status_.notify(word + " is not a number (0x1F, 31)", 1);
+                if (!end || *end) return word + " is not a number (0x1F, 31)";
                 const Stm32Options o = stm32_options(bb.chip);
                 const std::string ocd = stm32_openocd(bb);
-                if (o.family.empty() || ocd.empty()) return status_.notify("blit does not know how to write " + r.name + " on " + bb.chip, 1);
+                if (o.family.empty() || ocd.empty()) return status_.notify("blit does not know how to write " + r.name + " on " + bb.chip, 1), std::string();
                 if (r.reg < 0) {  // (RDP: OpenOCD's lock and unlock)
                     const int level = r.name == "RDPRT" ? (v ? 1 : 0) : v == 0xAA ? 0 : 1;
                     cmd = pre + stm32_rdp_set(bb, level);
                 } else {
                     const u32 value = static_cast<u32>(v << r.shift) & r.mask;
-                    if ((static_cast<u64>(v) << r.shift & ~static_cast<u64>(r.mask)) != 0) return status_.notify(word + " does not fit in " + r.name, 1);
+                    if ((static_cast<u64>(v) << r.shift & ~static_cast<u64>(r.mask)) != 0) return word + " does not fit in " + r.name;
                     char line[160];
                     std::snprintf(line, sizeof line, " -c 'reset halt' -c '%s option_write 0 0x%02X 0x%08X 0x%08X'%s -c exit", o.family.c_str(), r.reg, value, r.mask,
                                   o.family == "stm32l4x" ? " -c 'stm32l4x option_load 0'" : "");
@@ -487,13 +487,14 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
                     if (i == 1 && ui_) table_read(cmd);
                 });
                 if (!shown.empty()) status_.find_ask_footer("Runs: " + shown, true);
-                return;
+                return {};
             }
-            if (effect.empty()) return table_read(cmd);
-            if (!bb.irreversible) return status_.notify(r.name + "=" + word + " is refused: " + effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + u.config.name + "'s board in .blit/run.json", 1);
+            if (effect.empty()) return table_read(cmd), std::string();
+            if (!bb.irreversible) return r.name + "=" + word + " is refused: " + effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + u.config.name + "'s board in .blit/run.json";
             status_.choose(r.name + " = " + word, {"Don't", effect + ". Do it."}, [this, cmd](int i) {
                 if (i == 1 && ui_) table_read(cmd);
             });
+            return {};
         }, AskKeep::kNever);  // (an eFuse block may be a key)
         return true;
     }

@@ -38,21 +38,22 @@ void GitMailFeature::pick() {
     // (Where the last ones were, else where they are saved to start with, if that is there.)
     std::string start = root == root_ && !dir_.empty() ? dir_ : is_remote(root) || fs_kind(root + "/patches") != 2 ? root : root + "/patches";
     if (!start.ends_with('/')) start += '/';
-    status_.ask_folder("Send the patches in the folder", start, [this, root](std::string dir) {
+    status_.ask_folder("Send the patches in the folder", start, [this, root](std::string dir) -> std::string {
         while (dir.size() > 1 && dir.ends_with('/')) dir.pop_back();
-        if (dir.empty()) return;
+        if (dir.empty()) return {};
         const std::string there = path_for_repo(root, dir);
-        if (there.empty()) return status_.notify("The folder must be on the repository's machine", 1);
-        tasks_.job([this, root, dir, there](std::stop_token) -> std::function<void()> {
+        if (there.empty()) return "The folder must be on the repository's machine";
+        tasks_.job([this, root, dir, there, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
             std::vector<std::string> files;
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && e.name.ends_with(".patch")) files.push_back(path_join(there, e.name));
             std::ranges::sort(files);  // (0001-…, 0002-…: the order format-patch gave them)
-            return [this, root, dir, files = std::move(files)] {
-                if (files.empty()) return status_.notify("No patches (*.patch) in " + dir + ": \"Git: Save commits as patches\xE2\x80\xA6\" makes them", 1);
+            return [this, root, dir, refuse, files = std::move(files)] {
+                if (files.empty()) return refuse("No patches (*.patch) in " + dir + ": \"Git: Save commits as patches\xE2\x80\xA6\" makes them");
                 send(root, dir, files);
             };
         });
+        return {};
     });
 }
 
@@ -71,13 +72,14 @@ void GitMailFeature::send(const std::string& root, const std::string& dir, std::
 
 void GitMailFeature::ask_to(std::vector<std::string> files, const std::string& typed) {
     const std::string title = "Send " + patches(files.size()) + " to";  // (before the files move on)
-    status_.ask(title, typed, [this, files = std::move(files)](const std::string& to) {
-        if (str_trim(to).empty()) return status_.notify("No one to send to: nothing sent");
+    status_.ask(title, typed, [this, files = std::move(files)](const std::string& to) -> std::string {
+        if (str_trim(to).empty()) return "No one to send to: nothing sent";
         status_.ask("Copies to (Cc)", cc_, [this, files, to](const std::string& cc) {
             to_ = to, cc_ = cc;
             look(files, to, std::string(str_trim(cc)));
         });
         status_.find_ask_footer("A comma between two; may be empty");
+        return {};
     });
     status_.find_ask_footer("A comma between two");
 }

@@ -562,15 +562,16 @@ void ShaderFeature::change(const TabPtr& t, size_t i) {
             if (const ShaderInput* const it = still(&tab); it && !file.empty()) picture(tab, it->name, file);
         });
     }
-    status_.ask("Value of " + in.name, shader_input_text(in), [this, still](const std::string& typed) {
+    status_.ask("Value of " + in.name, shader_input_text(in), [this, still](const std::string& typed) -> std::string {
         TabPtr tab;
         ShaderInput* const it = still(&tab);
-        if (!it) return;
+        if (!it) return {};
         if (!shader_input_parse(typed, *it))
-            return status_.notify(typed + (it->on_off ? " is neither on nor off" : it->count == 1 ? " is not a number" : " is not " + std::to_string(it->count) + " numbers" + (it->colour ? " or a colour like #ff8000" : "")), 1);
+            return typed + (it->on_off ? " is neither on nor off" : it->count == 1 ? " is not a number" : " is not " + std::to_string(it->count) + " numbers" + (it->colour ? " or a colour like #ff8000" : ""));
         tab->due = true;
         fill(*tab);
         status_.redraw();
+        return {};
     });
 }
 

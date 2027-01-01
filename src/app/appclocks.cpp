@@ -128,20 +128,21 @@ std::string ClockFeature::usual(const ClockUnit& u) const {
 void ClockFeature::ask(const Asked& a) {
     std::string typed = typed_[a.unit->name];
     if (typed.empty()) typed = usual(*a.unit);
-    status_.ask("Clock in -> clocks out, in MHz (100 -> 25, 148.5)" + std::string(a.make ? "" : ", or d= m= and dividers to check"), typed, [this, a](const std::string& text) {
-        if (text.empty()) return;
+    status_.ask("Clock in -> clocks out, in MHz (100 -> 25, 148.5)" + std::string(a.make ? "" : ", or d= m= and dividers to check"), typed, [this, a](const std::string& text) -> std::string {
+        if (text.empty()) return {};
         ClockAsk asked;
         std::string why;
-        if (!clock_ask_read(text, *a.unit, &asked, &why)) return status_.notify(why, 1);
+        if (!clock_ask_read(text, *a.unit, &asked, &why)) return why;
         typed_[a.unit->name] = text;
         const ClockAnswer answer = clock_solve(*a.unit, asked);
         if (a.make) {
-            if (answer.ways.empty()) return status_.notify("No setting of the " + a.unit->name + " for that: " + answer.why, 1);
-            return write(answer.ways.front(), a.doc);
+            if (answer.ways.empty()) return "No setting of the " + a.unit->name + " for that: " + answer.why;
+            return write(answer.ways.front(), a.doc), std::string();
         }
         if (!ui_) ui_ = std::make_shared<Ui>();
         ui_->asked = a, ui_->answer = answer, ui_->chosen = 0;
         fill(true);
+        return {};
     });
 }
 

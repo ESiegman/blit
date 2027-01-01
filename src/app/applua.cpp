@@ -2147,6 +2147,7 @@ bool App::script_feed(std::string_view notation, bool remap, std::string* err) {
 
 // Typed text, wherever it goes: the finder box, the side panel, the mappings, the text.
 void App::typed_text(const char* text) {
+    ++typed_times_;
     if (script_drop_text_) {
         script_drop_text_ = false;
         return script_dropped(text);

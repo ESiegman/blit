@@ -27,10 +27,11 @@ struct ImagesFeature::Pictures final : ImageTabs::Host {
 
     TabLooks looks() override { return f.panels_.tab_looks(); }
     float scroll_lines() override { return f.workspace_.config().scroll_lines; }
-    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+    void ask(const std::string& prompt, const std::string& typed, AskTake answer) override {
         f.status_.ask(prompt, typed, [this, answer = std::move(answer)](const std::string& t) {
-            answer(t);
+            std::string why = answer(t);
             f.status_.redraw();
+            return why;
         });
     }
     void copy(std::function<bool(std::stop_token, PictureCopy*)> make) override {
