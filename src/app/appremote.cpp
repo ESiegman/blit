@@ -122,7 +122,10 @@ void RemoteFeature::start() {
 
 bool RemoteFeature::errand(RemoteErrand work) {
     if (!remote_) return false;
-    remote_->files.errand(std::move(work));
+    const u64 id = running_jobs().work("work on another machine", {"remote"});
+    remote_->files.errand([id, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+        return [id, then = work(std::move(stop))] { running_jobs().work_over(id, then); };
+    });
     return true;
 }
 

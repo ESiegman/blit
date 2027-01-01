@@ -199,7 +199,8 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
     // (Its output read as it grows: each line timed as it comes. bpftrace
     // writes the file again from its start as root, after blit made it.)
     u.reading = true;
-    tasks_.telling_job([this, json, plot = u.plot, ended = u.ended](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    // (Its program is the terminal's, which Ctrl+C there ends; the row's stop only ends the plot.)
+    tasks_.telling_job(JobFacts{.name = "Plotting bpftrace's numbers", .kind = "recording"}, [this, json, plot = u.plot, ended = u.ended](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         const int fd = ::open(json.c_str(), O_RDONLY | O_CLOEXEC);
         std::string part;
         off_t at = 0;

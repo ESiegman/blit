@@ -61,6 +61,7 @@
 #include "remote.hpp"
 #include "windowshost.hpp"
 #include "render.hpp"
+#include "runningjobs.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
 #include "servicewait.hpp"
@@ -1442,6 +1443,15 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         }
         const std::string kind = r.kind;
         const i64 started_at = r.started_at;
+        std::string on;
+        if (std::string there; !split_remote(dir, &on, &there)) on.clear();
+        running_jobs().begin({.name = r.name.empty() ? std::string("build") : r.name,
+                              .kind = "task",
+                              .machine = on,
+                              .key = "run " + std::to_string(doc),
+                              .progress = [this, doc] { return build_run_words(doc); },
+                              .live = [this, doc] { const State::Run* const now = s_->run_of(doc); return now && now->running; },
+                              .stop = [this, doc] { build_stop_run(doc); }});
         const std::string key = r.key;
         // (In the Problems tab, in the place of the run it replaced, if that
         // has gone: a long task's last run, or the terminal's; else last.)
@@ -2835,21 +2845,13 @@ void Builds::build_steps(u64 doc, const BuildSteps& st) {
     host_.redraw();
 }
 
-// The run going now, in a few words for the status bar's progress: its
-// task, and how far it has got where it counts its steps ("Build 412/1290");
-// "" while none runs.
-std::string Builds::build_now_words() const {
+// How far a run has got, where it counts its steps ("412/1290") or says its
+// stage: known of the last one alone, whose output is read.
+std::string Builds::build_run_words(u64 doc) const {
     const State& u = *s_;
-    const State::Run* r = u.running ? u.run_of(u.doc) : nullptr;
-    if (!r) {
-        for (const State::Run& o : u.runs)
-            if (o.running) return fit_text(o.name, 24);
-        return {};
-    }
-    std::string words = fit_text(r->name.empty() ? std::string("build") : r->name, 24);
-    if (!u.progress.stage.empty()) return words + " " + BuildScan::progress_words(u.progress, false);
-    if (u.steps.any()) words += " " + build_steps_words(u.steps);
-    return words;
+    if (!u.running || doc != u.doc) return {};
+    if (!u.progress.stage.empty()) return BuildScan::progress_words(u.progress, false);
+    return u.steps.any() ? build_steps_words(u.steps) : std::string();
 }
 
 const std::vector<BuildProblem>& Builds::build_problems() const { return s_->problems; }

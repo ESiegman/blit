@@ -103,7 +103,7 @@ void DiskFeature::scan() {
     ui.why.clear();
     fill(0);
     std::shared_ptr<DiskUi> keep = ui_;
-    tasks_.job([this, keep, root = ui.root, own = ui.stop.get_token()](std::stop_token closing) -> std::function<void()> {
+    tasks_.job(JobFacts{.name = "Disk use of " + std::string(path_base(ui.root)), .kind = "scan", .key = "disk use", .stop = [this] { stop(); }, .waits = {"disk use"}}, [this, keep, root = ui.root, own = ui.stop.get_token()](std::stop_token closing) -> std::function<void()> {
         std::stop_source both;
         std::stop_callback a(own, [&] { both.request_stop(); });
         std::stop_callback b(closing, [&] { both.request_stop(); });

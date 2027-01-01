@@ -1236,7 +1236,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         spec.cwd = std::move(job.cwd);
         spec.env = std::move(job.env);
         spec.input = std::move(job.input);
-        const std::string program = spec.argv.front();
+        const std::string program = spec.argv.front(), words = App::program_words(spec.argv);
         if (!lua_isfunction(L, 3)) {  // waited for, here and now
             s.unref(calls.out);
             s.unref(calls.err);
@@ -1264,6 +1264,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         const u64 id = s.next_there++;
         calls.asked = app(L).user_asked_;
         s.job_calls[id] = calls;
+        a.script_program(id, words, host);
         if (timeout_ms > 0) spec.timeout_ms = static_cast<u32>(timeout_ms);
         const bool stream_out = calls.out != LUA_NOREF, stream_err = calls.err != LUA_NOREF;
         auto held = std::make_shared<JobEvent>();  // (what is not streamed, for the end)
@@ -1439,10 +1440,12 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (lua_isfunction(L, 3)) {
             lua_pushvalue(L, 3);
             calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
+            const std::string words = App::program_words(spec.argv);
             const u64 id = s.jobs->start(std::move(spec));
             calls.asked = app(L).user_asked_;
             if (timeout_ms > 0) calls.until = now_ns() + static_cast<u64>(timeout_ms) * 1'000'000;
             s.job_calls[id] = calls;
+            a.script_program(id, words, {});
             lua_pushinteger(L, static_cast<lua_Integer>(id));
             return 1;
         }
@@ -1493,14 +1496,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     static int kill(lua_State* L) {
         i64 id = 0;
         if (!int_at(L, 1, &id)) return fail("blit.kill: a job's number is wanted");
-        App::ScriptUi& s = ui(L);
-        // (Another machine's: called off there; its end is told as one here is.)
-        if (const auto there = s.there_runs.find(static_cast<u64>(id)); there != s.there_runs.end()) {
-            there->second->cancel();
-            lua_pushboolean(L, true);
-            return 1;
-        }
-        lua_pushboolean(L, s.jobs && s.jobs->stop(static_cast<u64>(id)));
+        lua_pushboolean(L, app(L).script_program_stop(static_cast<u64>(id)));
         return 1;
     }
 

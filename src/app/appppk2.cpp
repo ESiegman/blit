@@ -175,7 +175,12 @@ void Ppk2Feature::start(bool source, int mv) {
     u.job = u.jobs->start(std::move(spec));
     u.running = true;
     panels_.show_waves(path, false, false);
-    status_.notify(std::string("Recording the PPK2's current (") + (source ? "source meter, " : "ampere meter, ") + std::to_string(mv) + " mV)\xE2\x80\xA6");
+    const std::string name = std::string("Recording the PPK2's current (") + (source ? "source meter, " : "ampere meter, ") + std::to_string(mv) + " mV)";
+    running_jobs().begin({.name = name, .kind = "recording", .note = name + "\xE2\x80\xA6", .key = "ppk2", .live = [w] {
+        const std::shared_ptr<Ppk2Ui> ui = w.lock();
+        return ui && ui->running;
+    }, .stop = [this] { stop(); }});
+    status_.notify(name + "\xE2\x80\xA6");
 }
 
 void Ppk2Feature::stop() {

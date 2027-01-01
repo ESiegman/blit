@@ -461,9 +461,17 @@ bool FindFeature::replacing_free() {
     return !replacing_;
 }
 
+// (No stop: files half replaced are worse than a wait.)
+void FindFeature::replacing_begun() {
+    replacing_ = true, replacing_at_.clear();
+    running_jobs().begin({.name = "Replace in files", .kind = "edit", .key = "replace in files", .progress = [this] { return replacing_at_; }, .live = [this] { return replacing_; }});
+}
+
 void FindFeature::replacing_said(size_t done, size_t of, const char* what) {
+    replacing_at_ = std::to_string(done) + " of " + std::to_string(of) + (of == 1 ? " file " : " files ") + what;
+    if (workspace_.config().quiet_progress) return status_.redraw();  // (its row says it)
     session_.unnotify_starting(kReplacingSaid);
-    status_.notify(kReplacingSaid + std::to_string(done) + " of " + std::to_string(of) + (of == 1 ? " file " : " files ") + what + "\xE2\x80\xA6");
+    status_.notify(kReplacingSaid + replacing_at_ + "\xE2\x80\xA6");
 }
 
 void FindFeature::replacing_over() {
@@ -511,7 +519,7 @@ void FindFeature::files_replace() {
         }
     }
     input_.find_close(true);
-    replacing_ = true;
+    replacing_begun();
     if (w->files.empty() || !w->failed.empty()) return files_replaced(w);
     tasks_.telling_job([this, w](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         Pace pace;
@@ -593,7 +601,7 @@ void FindFeature::files_preview() {
     ask.what = "the replace in files";
     ask.done = "Replaced";
     ask.edit = edit;
-    replacing_ = true;
+    replacing_begun();
     tasks_.telling_job([this, w, edit, ask, texts = std::move(open_texts)](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         Pace pace;
         for (size_t i = 0; i < w->files.size(); ++i) {

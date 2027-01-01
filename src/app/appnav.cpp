@@ -381,7 +381,7 @@ void App::git_pickaxe(bool regex) {
     find_choose(kFindInput, regex ? "Commits that changed a line matching" : "Commits that added or removed", start, [this, dir, regex](const std::string& what) {
         if (what.empty()) return;
         notify("Searching the history for " + what + "\xE2\x80\xA6");
-        cpp_job([dir, regex, what](std::stop_token stop) -> std::function<void(App&)> {
+        listed_job({.name = "Searching the history for " + what, .kind = "search", .note = "Searching the history for " + what + "\xE2\x80\xA6"}, [dir, regex, what](std::stop_token stop) -> std::function<void(App&)> {
             std::string out, err, why;
             int code = 0;
             const bool ran = run_in(dir, {"git", "log", (regex ? "-G" : "-S") + what, "--date=short", "--format=%H%x09%h%x09%ad%x09%an%x09%s"}, stop, &out, &err, &code, &why);
@@ -424,7 +424,7 @@ void App::git_grep_rev() {
         find_choose(kFindInput, "Search " + rev + " for", find_typed(), [this, dir, rev](const std::string& what) {
             if (what.empty()) return;
             const bool any_case = std::none_of(what.begin(), what.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
-            cpp_job([dir, rev, what, any_case](std::stop_token stop) -> std::function<void(App&)> {
+            listed_job({.name = "Searching " + rev + " for " + what, .kind = "search"}, [dir, rev, what, any_case](std::stop_token stop) -> std::function<void(App&)> {
                 std::string out, err, why;
                 int code = 0;
                 std::vector<std::string> argv = {"git", "grep", "-n", "-I", "--column", "--full-name", "-F"};
@@ -531,7 +531,7 @@ std::vector<ResultHit> structural_read(const std::string& out, const std::string
 // first), or with apply its rewrite put in the files.
 void App::structural_run(const std::string& dir, const std::string& pat, const std::string& rewrite, bool apply) {
     notify(apply ? "Rewriting with ast-grep\xE2\x80\xA6" : "Searching with ast-grep\xE2\x80\xA6");
-    cpp_job([dir, pat, rewrite, apply](std::stop_token stop) -> std::function<void(App&)> {
+    std::function<std::function<void(App&)>(std::stop_token)> job = [dir, pat, rewrite, apply](std::stop_token stop) -> std::function<void(App&)> {
         std::string host, there;
         if (!split_remote(dir, &host, &there)) host.clear();
         std::string prog = Engine::which(host, "ast-grep");
@@ -598,7 +598,9 @@ void App::structural_run(const std::string& dir, const std::string& pat, const s
             a.qf_set("Structural: " + pat, hits);
             a.results_show("Structural: " + pat, std::move(hits), nullptr);
         };
-    });
+    };
+    if (apply) cpp_job(std::move(job));  // (one that writes is not stopped half way)
+    else listed_job({.name = "Searching with ast-grep", .kind = "search", .note = "Searching with ast-grep\xE2\x80\xA6"}, std::move(job));
 }
 
 // ---------------------------------------------------------------- pybind11 and nanobind

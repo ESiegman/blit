@@ -45,6 +45,7 @@
 #include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "runningjobs.hpp"
 #include "share.hpp"
 #include "syntax.hpp"
 #include "termtabs.hpp"
@@ -338,6 +339,7 @@ bool ShareFeature::start(const ShareHow& how) {
         return false;
     }
     s.role = Ui::kHost;
+    running_jobs().begin({.name = "Sharing this session", .kind = "share", .key = "share", .live = [this] { return share_ && share_->role == Ui::kHost; }, .stop = [this] { stop(); }, .quiet = true});
     ShareAddr a;
     a.token = s.token;
     if (how.unix_socket) {
@@ -426,6 +428,7 @@ bool ShareFeature::join(const std::string& join) {
     share_ = std::make_shared<Ui>();
     Ui& s = *share_;
     s.role = Ui::kGuest;
+    running_jobs().begin({.name = "In a shared session", .kind = "share", .key = "share", .live = [this] { return share_ && share_->role == Ui::kGuest; }, .stop = [this] { stop(); }, .quiet = true});
     s.me = my_name(workspace_.config().share_name);
     s.forward = std::move(fwd);
     s.link = std::make_unique<ShareLink>(fd, a.token, [] { wake(); });

@@ -242,7 +242,7 @@ void ArrayCmpFeature::formats_run(const std::string& command, const std::string&
     r.busy = true;
     r.said = "Running the command in " + std::to_string(ask.formats.size()) + " number formats\xE2\x80\xA6";
     status_.notify(r.said);
-    r.run = tasks_.job([this, ask, host, there](std::stop_token stop) -> std::function<void()> {
+    r.run = tasks_.job(JobFacts{.name = "Runs in " + std::to_string(ask.formats.size()) + " number formats", .kind = "check", .machine = host, .note = r.said, .waits = {"runs in each number format"}}, [this, ask, host, there](std::stop_token stop) -> std::function<void()> {
         FormatRunSaid said;
         std::string why_not, md, full;
         const bool ran = engine_script(host, there, format_run_script(ask), {}, stop, [&](std::string_view l) { said.line(l, ask); }, &why_not);

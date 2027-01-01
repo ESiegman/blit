@@ -280,7 +280,31 @@ void App::native_run(std::vector<std::string> argv, std::string cwd, std::functi
         spec.late_env = [program = argv[0]](std::stop_token stop) { return token_env(program, nullptr, &stop); };
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
-    s.native_jobs[s.jobs->start(std::move(spec))] = {carry_asked(std::move(done)), plugins};
+    const std::string words = program_words(spec.argv);
+    const u64 id = s.jobs->start(std::move(spec));
+    const u64 row = running_jobs().work(words, {"programs"}, [this, id] {
+        if (script_ && script_->jobs) script_->jobs->stop(id);
+    });
+    s.native_jobs[id] = {carry_asked(std::move(done)), plugins, row};
+}
+
+// A program a plugin or init.lua began (blit.system, blit.http): a row of
+// its own on the list of running jobs, until it is heard of no more.
+void App::script_program(u64 id, const std::string& words, const std::string& host) {
+    const std::string& owner = script_->job_calls[id].owner;
+    running_jobs().begin({.name = words + (owner.empty() ? "" : " (" + owner + ")"),
+                          .kind = "program",
+                          .machine = host,
+                          .live = [this, id] { return script_ && script_->job_calls.contains(id); },
+                          .stop = [this, id] { script_program_stop(id); },
+                          .quiet = true});
+}
+
+bool App::script_program_stop(u64 id) {
+    if (!script_) return false;
+    // (Another machine's: called off there; its end is told as one here is.)
+    if (const auto there = script_->there_runs.find(id); there != script_->there_runs.end()) return there->second->cancel(), true;
+    return script_->jobs && script_->jobs->stop(id);
 }
 
 bool App::script_has_command(std::string_view name) const {
@@ -312,8 +336,6 @@ void App::script_plugins() {
 }
 
 namespace {
-
-constexpr u64 kDoingNs = 20'000'000'000ull;  // (a note of what is under way never taken down goes 20 s after it was said)
 
 // What a program that failed said, or else how it ended.
 std::string said_of(const std::string& out, const std::string& err, int code) {
@@ -1394,6 +1416,8 @@ void App::script_shutdown(bool again) {
     s.mark_sources.clear();
     s.doc_sources.clear();
     hw_scripts().scripts_gone();
+    for (const auto& [id, j] : s.native_jobs)
+        if (!again || j.plugins) running_jobs().end(j.row);
     if (again) std::erase_if(s.native_jobs, [&](const auto& j) { return j.second.plugins && (s.jobs->stop(j.first), true); });
     else s.native_jobs.clear();
     if (s.native_jobs.empty()) {
@@ -1561,15 +1585,15 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     if (!note && message_hold(level)) return;  // (presenting, and nobody asked: in the history only)
     a11y_say(text, level == kError);  // (a screen reader reads it out)
     // A note of what is under way: the status bar's progress says it, not a
-    // box (and what is said after one that is not such a note takes the
-    // notes down: it is what they came to).
+    // box, for as long as the work goes on (what is said after one that is
+    // no such note takes down those whose work is over, or not known of: it
+    // is what they came to).
     if (note) {
-        std::erase_if(s.doing, [&](const ScriptUi::Doing& o) { return o.text == text; });
-        s.doing.push_back({text, now_ns()});
+        running_jobs().note(text);
         dirty_ = true;
         return;
     }
-    if (!s.doing.empty()) s.doing.clear();
+    running_jobs().said_other();
     {
         ScriptUi::Toast t;
         t.text = text;
@@ -1633,13 +1657,13 @@ void App::notify_act(const std::string& text, int level, const std::string& acti
 void App::unnotify_starting(const std::string& start) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text.starts_with(start); })) dirty_ = true;
-    if (std::erase_if(script_->doing, [&](const ScriptUi::Doing& t) { return t.text.starts_with(start); })) dirty_ = true;
+    running_jobs().note_off([&](const std::string& t) { return t.starts_with(start); });
 }
 
 void App::unnotify(const std::string& text) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text == text; })) dirty_ = true;
-    if (std::erase_if(script_->doing, [&](const ScriptUi::Doing& t) { return t.text == text; })) dirty_ = true;
+    running_jobs().note_off([&](const std::string& t) { return t == text; });
 }
 
 // Whether a message is a note of what is under way: information, one line
@@ -3143,7 +3167,6 @@ void App::script_watch() {
 
 void App::script_expire() {
     ScriptUi& s = *script_;
-    if (!s.doing.empty() && std::erase_if(s.doing, [now = now_ns()](const ScriptUi::Doing& d) { return now - d.since >= kDoingNs; })) dirty_ = true;
     // (A program past its timeout, blit.system's: its end is told as any is.
     // Also while a script is stopped by the debugger.)
     for (auto& [id, calls] : s.job_calls)
@@ -3171,7 +3194,6 @@ int App::script_wait_ms() const {
         for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
     for (const ScriptUi::Toast& t : s.toasts)
         if (t.until && !t.held) next = std::min(next, t.until);
-    for (const ScriptUi::Doing& d : s.doing) next = std::min(next, d.since + kDoingNs);
     for (const auto& [id, calls] : s.job_calls)
         if (calls.until) next = std::min(next, calls.until);
     for (const ScriptUi::Float& f : s.floats)
@@ -3209,8 +3231,9 @@ void App::script_jobs() {
         if (auto mine = s.native_jobs.find(e.id); mine != s.native_jobs.end()) {  // (blit's own: only how it ended)
             if (e.kind != JobEvent::kExit) continue;
             auto done = std::move(mine->second.done);
+            const u64 row = mine->second.row;
             s.native_jobs.erase(mine);
-            done(e.code, e.out, e.err);
+            running_jobs().work_over(row, [&] { done(e.code, e.out, e.err); });
             continue;
         }
         auto it = s.job_calls.find(e.id);

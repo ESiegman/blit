@@ -79,7 +79,7 @@ void OscilloscopeFeature::start(const std::string& typed) {
         status_.notify_act(j->note, 0, "Stop", [this, w = std::weak_ptr<Job>(j)] {
             if (const auto x = w.lock(); x && x == job_) stop();
         });
-        tasks_.job([this, j](std::stop_token closing) -> std::function<void()> {
+        tasks_.job(JobFacts{.name = j->ask.single ? "Oscilloscope capture, at its trigger" : "Oscilloscope capture", .kind = "capture", .note = j->note, .key = "oscilloscope", .stop = [this] { stop(); }, .waits = {"instruments"}}, [this, j](std::stop_token closing) -> std::function<void()> {
             const std::stop_callback leave(closing, [&] { j->stop = j->quit = true; });
             const auto run = [&] {
                 std::string idn, bad;

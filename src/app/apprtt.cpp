@@ -889,6 +889,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
         }
     });
     u.servers.push_back(std::move(srv));
+    running_jobs().begin({.name = "RTT on " + c.name + "'s board through " + preset, .kind = "server", .key = "rtt", .live = [this] { return rttui_ && !rttui_->servers.empty(); }, .stop = [this] { stop(); }, .quiet = true});
     serve(rc, elf, s);
     status_.notify("RTT on " + c.name + "'s board through " + preset);
 }

@@ -266,7 +266,7 @@ public:
     void build_results(u64 doc, const std::string& words);
     void build_progress(u64 doc, const BuildScan::Progress& p);
     void build_steps(u64 doc, const BuildSteps& steps);  // (how far the run has got by its own count: Ninja's [n/m])
-    std::string build_now_words() const;                   // (the run going now, for the status bar's progress: "Build 412/1290"; "" for none)
+    std::string build_run_words(u64 doc) const;            // (how far a run has got, for the list of running jobs: "412/1290"; "" where it does not say)
     const std::vector<BuildProblem>& build_problems() const;
     u64 build_problem_doc(size_t i) const;  // the tab of the run that said problem i (0: a file's read, a serial tab's, or none)
     const std::vector<BuildGroup>& build_groups();

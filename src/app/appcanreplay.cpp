@@ -160,6 +160,13 @@ void CanReplay::start(double speed, bool stepped) {
     u.at = {};
     u.at.speed = speed;
     u.player = std::make_unique<CanPlayer>(std::move(spec));
+    running_jobs().begin({.name = "CAN replay of " + u.name + " onto " + u.bus, .kind = "replay", .key = "can replay", .progress = [w = std::weak_ptr<Ui>(ui_)] {
+        const std::shared_ptr<Ui> r = w.lock();
+        return r && r->frames ? std::to_string(r->at.next) + " of " + frames_text(r->frames->size()) + (r->at.state == CanPlayer::kPaused ? ", paused" : "") : std::string();
+    }, .live = [w = std::weak_ptr<Ui>(ui_)] {
+        const std::shared_ptr<Ui> r = w.lock();
+        return r && r->going();
+    }, .stop = [this] { stop(); }});
     fill(true);
 }
 

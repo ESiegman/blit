@@ -312,7 +312,7 @@ void SpecRunFeature::begin(const Steps& steps, const std::string& run) {
 void SpecRunFeature::follow(const Asked& asked) {
     if (!specs_.free()) return;
     const std::string checker = asked.checker->name;
-    specs_.work("Checking " + leaf(asked.run) + " against " + leaf(asked.steps.spec) + " with " + checker + "\xE2\x80\xA6", [this, a = asked, checker](std::stop_token stop, const SpecFeature::Doing& doing) -> std::function<void()> {
+    specs_.work("Checking " + leaf(asked.run) + " against " + leaf(asked.steps.spec) + " with " + checker + "\xE2\x80\xA6", asked.host, [this, a = asked, checker](std::stop_token stop, const SpecFeature::Doing& doing) -> std::function<void()> {
         doing("reading " + leaf(a.run));
         const auto report = std::make_shared<SpecReport>();
         SpecRecorded got;

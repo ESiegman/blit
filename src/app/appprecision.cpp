@@ -123,7 +123,9 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
     d.started = "Checking the precision of " + std::string(path_base(a.program)) + " with " + name + " (it runs many times slower than usual)\xE2\x80\xA6";
     status_.notify(d.started);
     std::shared_ptr<PrecisionRun> run = checker.start({valgrind, a.program, a.args});
-    d.check = tasks_.telling_job([this, a, run, name, prefix](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    JobFacts facts{.name = "Precision check of " + std::string(path_base(a.program)) + " with " + name, .kind = "check", .machine = a.host, .note = d.started};
+    facts.progress = [this] { return d_->doing; };
+    d.check = tasks_.telling_job(std::move(facts), [this, a, run, name, prefix](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         std::string why;
         int runs = 0;
         while (!stop.stop_requested()) {

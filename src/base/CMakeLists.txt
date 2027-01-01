@@ -1,7 +1,7 @@
 # blit_base: what every other library may use, and which uses none of them:
 # JSON, TOML, the patterns of tree-sitter's predicates, shell words, string,
 # path and CSV helpers, the home folder and PATH, addresses, amounts in words,
-# starting programs, the main thread's queue. The libraries above it form
+# starting programs, the main thread's queue, the list of what runs. The libraries above it form
 # layers, each using only those below it (their links; each library's folder
 # is an include directory of it and of those above it, so a header of a
 # library above cannot be included at all, and .github/ci/layers.py checks the
@@ -19,6 +19,7 @@ add_library(blit_base STATIC
   paths.cpp
   process.cpp
   rpc.cpp
+  runningjobs.cpp
   sha256.cpp
   shell.cpp
   sockets.cpp
