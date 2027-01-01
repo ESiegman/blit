@@ -1179,7 +1179,7 @@ if(BLIT_DEV)
   add_test(NAME axicompose COMMAND blit_axicompose_test)
   add_test(NAME axiruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/axi_runs.py $<TARGET_FILE:blit_axicompose_test>)
   # Whether the register maps, the RTL and the firmware agree: an error planted in each at a time (tests/regagree_test.cpp).
-  add_executable(blit_regagree_test tests/regagree_test.cpp src/editor/regagree.cpp src/editor/regagreertl.cpp src/editor/regagreefw.cpp src/editor/rtleval.cpp src/editor/bitlogic.cpp src/editor/regrtl.cpp src/editor/regspace.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_regagree_test tests/regagree_test.cpp src/editor/regagree.cpp src/editor/regagreertl.cpp src/editor/regagreefw.cpp src/editor/rtleval.cpp src/editor/bitlogic.cpp src/editor/regrtl.cpp src/editor/regspace.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/cdcsource.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_regagree_test PRIVATE blit_core)
   add_test(NAME regagree COMMAND blit_regagree_test ${CMAKE_SOURCE_DIR}/tests/regagree)
   add_executable(blit_busbridge_test tests/busbridge_test.cpp src/editor/busbridge.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp)
@@ -1190,7 +1190,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_srcgraph_test PRIVATE blit_core)
   add_test(NAME srcgraph COMMAND blit_srcgraph_test)
   # Constraints linked to the clocks and ports they name (tests/constraints_test.cpp).
-  add_executable(blit_constraints_test tests/constraints_test.cpp src/editor/constraints.cpp src/editor/conread.cpp src/editor/pins.cpp src/editor/tclread.cpp src/editor/flowpage.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_constraints_test tests/constraints_test.cpp src/editor/constraints.cpp src/editor/conread.cpp src/editor/pins.cpp src/editor/tclread.cpp src/editor/flowpage.cpp src/editor/cdcsource.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_constraints_test PRIVATE blit_core)
   add_test(NAME constraints COMMAND blit_constraints_test)
   # Trigger sequences, run on captures and written out for analysers (tests/trigseq_test.cpp).
@@ -1329,8 +1329,12 @@ if(BLIT_DEV)
   add_executable(blit_misra_test tests/misra_test.cpp src/editor/misra.cpp)
   target_link_libraries(blit_misra_test PRIVATE blit_core)
   add_test(NAME misra COMMAND blit_misra_test)
+  # The findings a project accepts: every file they are in read, what matches, what moves (tests/accepted_test.cpp).
+  add_executable(blit_accepted_test tests/accepted_test.cpp src/editor/accepted.cpp src/editor/acceptedmarks.cpp src/editor/misra.cpp)
+  target_link_libraries(blit_accepted_test PRIVATE blit_core)
+  add_test(NAME accepted COMMAND blit_accepted_test)
   # Rule checks: semgrep's, ast-grep's, clang-tidy's and cppcheck's own reports read, CERT's rules, waivers (tests/rulecheck_test.cpp).
-  add_executable(blit_rulecheck_test tests/rulecheck_test.cpp src/editor/rulecheck.cpp src/editor/rulewaive.cpp src/editor/certrules.cpp)
+  add_executable(blit_rulecheck_test tests/rulecheck_test.cpp src/editor/rulecheck.cpp src/editor/rulewaive.cpp src/editor/certrules.cpp src/editor/accepted.cpp src/editor/acceptedmarks.cpp src/editor/misra.cpp)
   target_link_libraries(blit_rulecheck_test PRIVATE blit_core)
   add_test(NAME rulecheck_read COMMAND blit_rulecheck_test ${CMAKE_SOURCE_DIR}/tests/rulecheck)
   # What functions ask of their callers, and the calls that break it, planted ones and others (tests/contracts_test.cpp).
@@ -1524,7 +1528,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_problemfilter_test PRIVATE blit_core)
   add_test(NAME problemfilter COMMAND blit_problemfilter_test)
   # A Verilator warning waived in the source or a .vlt (tests/lintwaive_test.cpp).
-  add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
+  add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp src/editor/accepted.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)
   add_test(NAME lintwaive COMMAND blit_lintwaive_test)
   # An HDL's lint read: slang's, GHDL's, svlint's, Verilator's, verible's lines (tests/hdllint_test.cpp).
@@ -1548,11 +1552,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_rtlcheck_test PRIVATE blit_core)
   add_test(NAME rtlcheck COMMAND blit_rtlcheck_test)
   # Clock and reset crossings from the sources, their waivers, each signal's width and domain (tests/cdcsource_test.cpp).
-  add_executable(blit_cdcsource_test tests/cdcsource_test.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_cdcsource_test tests/cdcsource_test.cpp src/editor/cdcsource.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdcsource_test PRIVATE blit_core)
   add_test(NAME cdcsource COMMAND blit_cdcsource_test)
   # What a slice or a concatenation in an HDL source stands for: its bits, fields and constants (tests/bitslice_test.cpp).
-  add_executable(blit_bitslice_test tests/bitslice_test.cpp src/editor/bitslice.cpp src/editor/bitsliceverilog.cpp src/editor/bitslicevhdl.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_bitslice_test tests/bitslice_test.cpp src/editor/bitslice.cpp src/editor/bitsliceverilog.cpp src/editor/bitslicevhdl.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/cdcsource.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_bitslice_test PRIVATE blit_core)
   add_test(NAME bitslice COMMAND blit_bitslice_test)
   # Instruction traces: each format's decoder, and what is shown of them (tests/itrace_test.cpp).
@@ -2711,6 +2715,8 @@ if(BLIT_DEV)
     blit_drive_test(bench)
     # Code checked against the project's own rules and CERT's, through stand-ins for semgrep, ast-grep, clang-tidy and cppcheck; findings waived.
     blit_drive_test(rulecheck)
+    # Every checker's accepted findings on one page with their reasons, those that match nothing told, through stand-ins for Verilator, cppcheck, clang-tidy and semgrep.
+    blit_drive_test(acceptedpage)
     blit_drive_test(contracts)
     # Oscilloscopes' traces as waves, and supply rails set, run and logged, on simulated instruments.
     blit_drive_test(instruments)

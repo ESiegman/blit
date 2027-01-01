@@ -3,6 +3,8 @@
 # painters, the tabs' views): compiled into the editor. Added to the target
 # src/app makes; both folders are its include directories.
 target_sources(blit PRIVATE
+  accepted.cpp
+  acceptedmarks.cpp
   aligntext.cpp
   archcycles.cpp
   archlive.cpp
@@ -132,7 +134,6 @@ target_sources(blit PRIVATE
   chipexpr.cpp
   chiprules.cpp
   chipviews.cpp
-  cdcwaive.cpp
   chart.cpp
   checkfail.cpp
   checkpointdesign.cpp

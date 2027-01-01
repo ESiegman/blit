@@ -1555,6 +1555,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xK", "contracts, thread rules", "Show the contracts and thread rules");
     cmd("xi", "contracts, this file", "Show this file's contracts and thread rules");
     cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
+    cmd("xA", "accepted findings", "Show the accepted findings");
+    cmd("xO", "older waivers into one", "Move the older waiver files into one");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");

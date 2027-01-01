@@ -1935,11 +1935,12 @@ def test_vivado_messages(t):
         got = run(t, "workdir:%s;buildsettle;buildrun:Lic;buildwait;command:Explain the Vivado message;frame;docdump:12" % p, cwd=p)
         t.check("explained: " + id, "[%s] %s" % (id, words[:20]) in got and why in got, True)
     t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Synth", "command": "cat out.txt", "kind": "synthesis"}]}))
-    run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Hide the picked Vivado message in the project;frame" % p, cwd=p)
-    t.check("its ID added to the rules", open(p + "/.blit/messages.txt").read().endswith("[Synth 8-3331] u_debug\nSynth 8-327\n"), True)
+    run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Hide the picked Vivado message in the project;frame;text:held on purpose;key:Return;frame;key:Return;settle;frame" % p, cwd=p)
+    t.check("its ID added to the accepted findings, with why", open(p + "/.blit/accepted.txt").read().split("\n")[-2], "message Synth 8-327: held on purpose")
+    t.check("the older file as it was", open(p + "/.blit/messages.txt").read(), "# hidden\nSynth 8-7080\n[Synth 8-3331] u_debug\n")
     run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
     t.check("the rules as Vivado's", open(p + "/.blit/msg_config.tcl").read().split("\n")[1:],
-            ["set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", "set_msg_config -id {Synth 8-327} -suppress", ""])
+            ["set_msg_config -id {Synth 8-327} -suppress", "set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", ""])
     # init.lua's own: blit.vivado.explain, in the list with the rest.
     t.init(INIT + 'blit.vivado.explain("Synth 8-9999", "a message of ours", "What our own words say.")\n')
     got = run(t, "workdir:%s;command:Show Vivado's messages explained;frame;vim:G;frame;docdump:2" % p, cwd=p)
@@ -1957,7 +1958,7 @@ def test_another_tools_problem(t):
     t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Build", "command": "cat out.txt"}]}))
     t.init(INIT)
     got = run(t, "workdir:%s;buildsettle;buildrun:Build;buildwait;command:Hide the picked Vivado message in the project;frame;toastdump;command:Explain the Vivado message;frame;tabsdump" % p, p + "/top.v", cwd=p)
-    t.check("nothing to hide", ("No Vivado message picked" in got, os.path.exists(p + "/.blit/messages.txt")), (True, False))
+    t.check("nothing to hide", ("No Vivado message picked" in got, os.path.exists(p + "/.blit/accepted.txt")), (True, False))
     t.check("nor to explain: no tab opened for it", got.split(" ;; ")[-1], "top.v")
     got = run(t, "workdir:%s;buildsettle;buildrun:Build;buildwait;command:Waive the Verilator warning…;frame;finddump" % p, p + "/top.v", cwd=p)
     t.check("it is still Verilator's to waive", "In the source: lint_off and lint_on around the line" in got, True)
@@ -2390,11 +2391,11 @@ def test_clock_domains_from_the_sources(t):
     for what in ("1: clk: 1 bit, clock clk_b; d: 1 bit, clk_a; q: 1 bit, clk_b", "2: 1 bit, clk_b", "11: 1 bit, clk_a", "12: 8 bits, clk_a", "21: 1 bit, clk_b"):
         t.check("a signal's width and domain, line " + what, what in notes, True)
 
-    waive = "workdir:%s;problemswait:Clock domains;vim:34G;command:Waive the clock-domain problem\u2026;frame;text:%s;key:Return;messagewait:aived;settle;frame;problemsdump"
+    waive = "workdir:%s;problemswait:Clock domains;vim:34G;command:Waive the clock-domain problem\u2026;frame;text:%s;key:Return;frame;key:Return;messagewait:aived;settle;frame;problemsdump"
     got = run(t, waive % (p, " "), p + "/top.sv", cwd=p, env=env)
-    t.check("no reason, no waiver", ("cnt_raw_a" in got.split(" ;; ")[-1] or "cnt_raw_a" in got, os.path.exists(p + "/.blit/cdc-waivers.txt")), (True, False))
+    t.check("no reason, no waiver", ("cnt_raw_a" in got.split(" ;; ")[-1] or "cnt_raw_a" in got, os.path.exists(p + "/.blit/accepted.txt")), (True, False))
     got = run(t, waive % (p, "read once it has stopped"), p + "/top.sv", cwd=p, env=env)
-    kept = open(p + "/.blit/cdc-waivers.txt").read().split("\n")
+    kept = open(p + "/.blit/accepted.txt").read().split("\n")
     t.check("the waiver, with its reason", kept[-2], "crossing top.cnt_raw_a -> top.cnt_b: read once it has stopped")
     t.check("its problem gone", ("cnt_raw_a" in got.split("button: ")[-1], "Clock domains" in got), (False, False))
 
@@ -2410,9 +2411,10 @@ def test_clock_domains_from_the_sources(t):
         "- \u2713 top.cnt\\_gray\\_a (clk\\_a) \u2192 top.g1 (clk\\_b): 2 flip-flops in a row, Gray-coded."])
     t.check("what is waived, listed", "## Waived" in md and "Waived: read once it has stopped." in md.split("## Waived")[-1], True)
 
-    # The waivers' own problems: one with no reason, one that waives nothing.
+    # The waivers' own problems, in an older blit's file: one with no reason, one that waives nothing.
+    os.remove(p + "/.blit/accepted.txt")
     t.write("c/.blit/cdc-waivers.txt", "crossing top.cnt_raw_a -> top.cnt_b\ncrossing top.flag_a -> top.*: gone\ncrossing other.a -> other.b: another design's\n")
-    got = run(t, "workdir:%s;problemswait:Clock-domain waivers;problemsdump" % p, p + "/top.sv", cwd=p, env=env)
+    got = run(t, "workdir:%s;problemswait:Accepted findings;problemsdump" % p, p + "/top.sv", cwd=p, env=env)
     t.check("no reason: said, and nothing waived", (".blit/cdc-waivers.txt | W 1:1 This waiver has no reason" in got, "W 34:30 top.cnt_raw_a" in got), (True, True))
     t.check("one that waives nothing: said; another design's: not", ("W 2:1 This waives nothing" in got, "W 3:1" in got), (True, False))
 
@@ -2479,12 +2481,12 @@ def test_clock_domains_vhdl(t):
     # the list; with the list's own keys, the one picked there.
     t.write("w/top.vhd", CDC_VHDL)
     p = t.path("w")
-    waive = "workdir:%s;problemswait:Clock domains;frame;%s;frame;command:Waive the clock-domain problem\u2026;frame;text:known;key:Return;messagewait:aived"
+    waive = "workdir:%s;problemswait:Clock domains;frame;%s;frame;command:Waive the clock-domain problem\u2026;frame;text:known;key:Return;frame;key:Return;messagewait:aived"
     t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
     run(t, waive % (p, "vim:29G"), p + "/top.vhd", cwd=p)
-    t.check("the cursor's line's problem waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2], "crossing top.data -> top.dout: known")
+    t.check("the cursor's line's problem waived", open(p + "/.blit/accepted.txt").read().split("\n")[-2], "crossing top.data -> top.dout: known")
     run(t, waive % (p, "vim:29G;command:Show Problems"), p + "/top.vhd", cwd=p)
-    t.check("the one picked in Problems waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2][:6], "reset ")
+    t.check("the one picked in Problems waived", open(p + "/.blit/accepted.txt").read().split("\n")[-2][:6], "reset ")
 
 
 BITS = """typedef struct packed {
@@ -2636,22 +2638,24 @@ def test_hls(t):
 def test_waive_a_verilator_warning(t):
     # "Waive the Verilator warning…": a lint task's warning (Verilator's own)
     # waived in the source (lint_off and lint_on around its line), and in a
-    # waiver file; linted again with it, the warning is gone.
+    # waiver file, each with the reason asked for, and neither without one; linted again with it, the warning is gone.
     vl = t.tool("verilator")
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
     t.write("w/top.sv", "module top(input logic [3:0] a, output logic [7:0] y);\n  assign y = a;\nendmodule\n")
     t.write("w/.blit/tasks.json", '{ "tasks": [ { "label": "Lint", "command": "%s --lint-only -Wall top.sv $(ls *.vlt 2>/dev/null)" } ] }\n' % vl)
     P = t.path("w")
-    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;statusdump" % P, P + "/top.sv")
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;text: ;key:Return;frame;messagewait:aived;statusdump" % P, P + "/top.sv")
+    t.check("no reason: nothing is written, and it says so", ("Not waived: a waiver needs its reason" in got, os.path.exists(t.path("w/verilator_waivers.vlt"))), (True, False))
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;text:a is small;key:Return;frame;statusdump" % P, P + "/top.sv")
     t.check("the warning, in Problems", "Operator ASSIGNW" in got, True)
     t.check("the choices", "In the source: lint_off and lint_on around the line" in got and "In the waiver file (.vlt)" in got, True)
     vlt = open(t.path("w/verilator_waivers.vlt")).read() if os.path.exists(t.path("w/verilator_waivers.vlt")) else ""
-    t.check("the waiver file", vlt, '`verilator_config\nlint_off -rule WIDTHEXPAND -file "*top.sv" -lines 2\n')
+    t.check("the waiver file", vlt, '`verilator_config\n// Waived: a is small\nlint_off -rule WIDTHEXPAND -file "*top.sv" -lines 2\n')
     got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump" % P, P + "/top.sv")
     t.check("linted with it: gone", "Operator ASSIGNW" in got, False)
     os.remove(t.path("w/verilator_waivers.vlt"))
-    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;vim:2G;command:Waive the Verilator warning…;frame;key:Return;frame;key:cmd+S;frame;lua:print(table.concat(blit.lines(0, 1, 5), ' / '))" % P, P + "/top.sv")
-    t.check("in the source", got.split(" ;; ")[-1], "blit: module top(input logic [3:0] a, output logic [7:0] y); /   // verilator lint_off WIDTHEXPAND /   assign y = a; /   // verilator lint_on WIDTHEXPAND / endmodule")
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;vim:2G;command:Waive the Verilator warning…;frame;key:Return;frame;text:a is small;key:Return;frame;key:cmd+S;frame;lua:print(table.concat(blit.lines(0, 1, 6), ' / '))" % P, P + "/top.sv")
+    t.check("in the source", got.split(" ;; ")[-1], "blit: module top(input logic [3:0] a, output logic [7:0] y); /   // Waived: a is small /   // verilator lint_off WIDTHEXPAND /   assign y = a; /   // verilator lint_on WIDTHEXPAND / endmodule")
 
 
 PROFILED = """module alu(input logic clk, input logic [31:0] a, b, output logic [31:0] y);

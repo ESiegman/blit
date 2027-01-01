@@ -35,11 +35,15 @@ int main() {
     in.skip = {"Drivers", "build"};
     in.out = "/c/misra/findings.txt";
     in.jobs = 8;
+    // (What cppcheck says besides its findings goes to a file of its own; its findings are warnings.)
+    const std::string sorted =
+        "BLIT_INFO=/c/misra/findings.txt.info awk 'index($0, \": information: \") { print > (ENVIRON[\"BLIT_INFO\"]); next } "
+        "{ if (match($0, /:[0-9]+: (error|style|performance|portability|debug): /)) { i = index(substr($0, RSTART), \": \"); $0 = substr($0, 1, RSTART + i) \"warning: \" substr($0, RSTART + RLENGTH) } print; fflush() }'";
     check("the command, rule numbers only",
           misra_command(in),
-          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=misra --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' -i /p/fw/Drivers "
+          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=misra --enable=information --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: {severity}: {message} [{id}]' -i /p/fw/Drivers "
           "--suppress='*:/p/fw/Drivers/*' -i /p/fw/build --suppress='*:/p/fw/build/*' --suppress=missingIncludeSystem --project=/p/fw/build/compile_commands.json "
-          "2>&1; echo $? > /c/misra/findings.txt.status; } | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
+          "2>&1; echo $? > /c/misra/findings.txt.status; } | " + sorted + " | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
     in.rule_texts = "/p/fw/misra.txt";
     in.addon_json = "/c/misra/misra.json";
     in.suppressions = "/p/fw/cppcheck-suppressions.txt";
@@ -47,8 +51,8 @@ int main() {
     in.skip.clear();
     check("the command, with rule texts and suppressions, no database",
           misra_command(in),
-          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=/c/misra/misra.json --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' "
-          "--suppressions-list=/p/fw/cppcheck-suppressions.txt --suppress=missingIncludeSystem /p/fw 2>&1; echo $? > /c/misra/findings.txt.status; } | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
+          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=/c/misra/misra.json --enable=information --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: {severity}: {message} [{id}]' "
+          "--suppressions-list=/p/fw/cppcheck-suppressions.txt --suppress=missingIncludeSystem /p/fw 2>&1; echo $? > /c/misra/findings.txt.status; } | " + sorted + " | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
     check("the addon's JSON", misra_addon_json("/p/fw/misra \"rules\".txt"), "{\"script\": \"misra.py\", \"args\": [\"--rule-texts=/p/fw/misra \\\"rules\\\".txt\"]}\n");
     check("the addon's JSON, no texts", misra_addon_json(""), "{\"script\": \"misra.py\"}\n");
 

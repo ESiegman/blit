@@ -917,18 +917,66 @@ accepted. There are two ways:
   ```
 
   This works for MISRA findings too.
-- *In the whole file*: a line in `.blit/rule-waivers.txt`, which is kept
-  with the code. Edit it to cover more files; `*` is any run of characters
-  in a name and `**` any number of folders:
-
-  ```text
-  no-atoi src/tools/*.c: these read only our own files
-  ERR33-C tests/**: a test that cannot print has nothing to tell
-  ```
+- *In the whole file*: an entry of the project's [accepted
+  findings](#accepted-findings). Before it is written, blit shows the line
+  and how many findings it is for now, and asks whether it is for the
+  project or for you alone.
 
 What is waived leaves the Problems tab at once, and the page counts it with
-its reason. A line of that file with no reason waives nothing and is a
-problem itself, and so is one whose rule no longer finds anything there.
+its reason.
+
+## Accepted findings
+
+What a project accepts of its checkers' findings is kept in
+`.blit/accepted.txt`, with the code: a line each, with the reason.
+
+```text
+# blit accepted findings, version 1
+rule no-atoi src/tools/*.c: these read only our own files
+rule ERR33-C tests/** until 2027-06-30: the new logger says it
+crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
+reset top.rst_n in clk_b: the board's supervisor lets it go in step
+message Synth 8-3331 "u_debug": the debug port is left open on purpose
+```
+
+- `rule RULE PATH`: a [rule check's](#rules-of-the-projects-own)
+  finding. In a path, `*` is any run of characters in a name and `**` any
+  number of folders.
+- `crossing FROM -> TO` and `reset NAME in CLOCK`: a [clock-domain
+  problem](hdl.md#clock-domains).
+- `message ID` or `message ID "WORDS"`: a [Vivado
+  message](fpga.md#vivados-messages).
+
+`until 2027-06-30` before the colon ends an entry after that day; typed at
+the end of a reason, it does the same. A line with no reason accepts
+nothing. An entry you keep for yourself is in the same form, in blit's own
+folder on your machine and not in the project.
+
+**Show the accepted findings** lists them all in a table, to sort and
+filter as any other: the checker, the rule, where, the reason, the end
+date, whether it still matches and where it is kept; Enter goes there. It
+also has the marks that other tools read for themselves, which stay where
+those tools read them: Verilator's `.vlt` files and `lint_off` comments,
+cppcheck's `cppcheck-suppressions.txt` and `cppcheck-suppress` comments,
+clang-tidy's `NOLINT`, semgrep's `nosemgrep` and ast-grep's
+`ast-grep-ignore`. Their reason is what the comment says after the mark, or
+the comment right before it.
+
+An entry that matches nothing any more is a problem itself, in the Problems
+tab under *Accepted findings*, and so is one that has ended or has no
+reason. blit says so only after a check that looked for it: a rule check of
+the whole project, the design's clock domains, a run of Vivado that ended
+well and wrote messages of that kind, a lint by Verilator (run a second
+time without the `.vlt` files), or cppcheck's own word on its suppressions.
+clang-tidy, semgrep and ast-grep do not say which of their comments are
+still needed, nor does Verilator of its comments: the page has
+"Unknown" for those.
+
+Three older files are read as they were: `.blit/rule-waivers.txt`
+(`RULE PATH: reason`), `.blit/cdc-waivers.txt` and `.blit/messages.txt`.
+**Move the older waiver files into one** takes their entries over, with
+their comments, asking first. A line with no reason stays where it is. A
+blit before this one does not read `.blit/accepted.txt`.
 
 ## Contracts and thread rules
 

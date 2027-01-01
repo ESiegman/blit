@@ -2139,6 +2139,8 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
+| Show the accepted findings |  |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
+| Move the older waiver files into one |  |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Open the command menu |  | `Cmd+;` | `Ctrl+;` | Opens the menu of keys that leads to every command, and shuts it again. |
 
 <!-- The end of what docs/generate.py writes. -->

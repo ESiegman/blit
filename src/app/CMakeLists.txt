@@ -8,6 +8,7 @@
 add_executable(blit
   app.cpp
   appactions.cpp
+  appaccepted.cpp
   apparch.cpp
   apparchrules.cpp
   apparchive.cpp
