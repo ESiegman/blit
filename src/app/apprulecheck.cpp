@@ -460,9 +460,9 @@ void RuleCheckFeature::waive() {
                     status_.notify("Waived: " + a.what + " in " + a.where + " (" + file + ")");
                 });
             }
-            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return {};
+            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return;
             Editor& ed = docs_.front_doc()->ed;
-            if (h.line == 0 || h.line > ed.buf.line_count()) return {};
+            if (h.line == 0 || h.line > ed.buf.line_count()) return;
             const std::string text = ed.buf.text(0, ed.buf.size());
             std::string why;
             const std::string comment = rule_waive_comment(text, h, docs_.front_language(), reason, &why, until);
@@ -477,7 +477,6 @@ void RuleCheckFeature::waive() {
                 tell(*c);
             }
             status_.notify("Waived: " + h.rule + " at line " + std::to_string(h.line) + " (save the file)");
-            return {};
         });
     });
 }
