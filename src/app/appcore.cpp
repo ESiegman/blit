@@ -839,6 +839,9 @@ struct App::Lent final : AppCore {
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.tables().show_source(title, std::move(src)); }
     u64 table_show_rows(TableRows rows) override { return app.tables().show_rows(std::move(rows)); }
     bool table_add_rows(u64 tab, std::vector<TableRow> more) override { return app.tables().add_rows(tab, std::move(more)); }
+    void table_feed(u64 tab, TableFeed feed) override { app.tables().feed(tab, std::move(feed)); }
+    TableCursor table_cursor(u64 tab) override { return app.tables().cursor(tab); }
+    std::vector<u64> table_shown(u64 tab) override { return app.tables().shown_ids(tab); }
     Doc* asm_tab_of(Doc* d) override { return app.assembly().asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
     void matlab_console() override { app.matlab().console(); }

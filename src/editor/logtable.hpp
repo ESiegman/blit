@@ -1,10 +1,9 @@
 #pragma once
 // Structured logs: a line that is a JSON object read as an entry (its time,
 // level and message whatever the logger calls them, and its other fields),
-// the filter that chooses rows by their fields, and the entries laid out as
-// a table with the time between its rows (applog.cpp shows it). A line that
-// is not JSON is an entry too, with its text as its message. No window here.
-#include <deque>
+// the time between two, and the filter that chooses rows by their fields
+// (logrows.hpp has them as a table, applog.cpp shows it). A line that is not
+// JSON is an entry too, with its text as its message. No window here.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,9 +27,10 @@ const char* log_level_name(u8 level);  // "fault" to "debug"
 // 12:34:56,789", "2026-12-03T12:34:56.789Z", "12:34:56.7". kLogNoClock:
 // it is none.
 LogClock log_time_read(std::string_view s, i64* at);
-// The time between two entries, "+1.5 s", "-20 ms", "+2 h 05 m" ("": one
-// has no time, or theirs count from different things).
-std::string log_gap(const LogEntry& from, const LogEntry& to);
+// The time between two of them, by their clocks. False: they count from
+// different things, or one is no time.
+bool log_between(i64 from, LogClock clock, i64 to, LogClock to_clock, i64* ns);
+std::string log_gap_text(i64 ns);  // "+1.5 s", "-20 ms", "+2 h 5 min"
 
 // The field a name means: by its whole path, else the one whose path ends
 // with it ("status" is "res.status"). Null: the entry has none.
@@ -45,27 +45,6 @@ using LogFilter = FieldFilter;
 // False with why.
 bool log_filter_read(std::string_view s, LogFilter* f, std::string* why);
 bool log_filter_takes(const LogFilter& f, const LogEntry& e);
-
-// Which fields are columns: the most common first seen first, none whose
-// value is the same in every entry (those are `same`, said once above the
-// table) or too long for a column.
-struct LogColumns {
-    std::vector<std::string> names;
-    std::vector<LogField> same;
-};
-LogColumns log_columns(const std::deque<LogEntry>& entries);
-
-// The table: a row of names, then a row for each entry shown. Text and its
-// coloured runs as a view tab takes them (0 plain, 3 the accent, 4 quieter,
-// 5 an error).
-struct LogTableText {
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-};
-// `shown`: the entries, in order; `zero`: the entry whose time the others'
-// are counted from (null: each from the row before it).
-LogTableText log_table(const std::vector<const LogEntry*>& shown, const LogColumns& columns, const LogEntry* zero);
 
 // One entry whole, to read: its line, time, level and message, then each field.
 std::string log_entry_text(const LogEntry& e);

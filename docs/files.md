@@ -1818,35 +1818,53 @@ are made again only while the tab is on show.
 
 **Read the file as a log** (`\` x L) shows the file in front, here or on
 another machine, as the system log's tab shows that log: its last 20,000
-lines, then each line that is added to it. A line's level is read from its
-words (`ERROR`, `[W]`, `UVM_WARNING`, `error:`) and the time it starts with
-is a column. `v`, `f`, `F` and Space work as in the system log, and Enter
-goes to the line in the file. A file that is cut short and written again, or
-replaced by another (as logrotate does), is read from its start: its lines
-follow, numbered from 1.
+lines (many more of [a structured one](#structured-logs)), then each line
+that is added to it. A line's level is read from its words (`ERROR`, `[W]`,
+`UVM_WARNING`, `error:`) and the time it starts with is a column. `v`, `f`,
+`F` and Space work as in the system log, and Enter goes to the line in the
+file. A file that is cut short and written again, or replaced by another (as
+logrotate does), is read from its start: its lines follow, numbered from 1.
 
-A file with lines that are JSON objects (JSON Lines, NDJSON) is shown as a
-table. The time, level and message are found under the names common loggers
-give them: pino, bunyan, zap, zerolog, logrus, Go's slog, Rust's tracing,
-structlog, python-json-logger, Serilog, Elastic's, Google Cloud's,
-OpenTelemetry's, MongoDB's and journalctl's. The most common other fields
-are columns, one inside another by its path (`req.method`). A field with
-the same value in every row is said once above the table, and the rest
-follow the message. *since* is the time since the row before it, of the
-rows shown. The date is at the top of the time column when all the rows are
-of one day. A line that is not JSON, such as a stack trace's, is kept where
-it is, with its text as its message and, if it says no level, the level of
-the entry before it.
+#### Structured logs
+
+A log with lines that are JSON objects (JSON Lines, NDJSON) opens in the
+table tab, and is followed there while it is written. All that [a
+table](#tables) has works on it: `s` sorts by the column, `gb` groups the
+rows, `p` plots, `i` has the column's figures, `W` saves the rows shown. The
+time, level and message are found under the names common loggers give them:
+pino, bunyan, zap, zerolog, logrus, Go's slog, Rust's tracing, structlog,
+python-json-logger, Serilog, Elastic's, Google Cloud's, OpenTelemetry's,
+MongoDB's and journalctl's, and are the first columns. Every other field is
+a column after them, one inside another by its path (`req.method`): the six
+most common are on show, and `=` shows them all. A field with the same value
+in every row is said once on the bottom row, and so is the date when all the
+rows are of one day. The number in front of a row is its line in the file.
+*since* is the time since the row before it in the log, of the rows that
+pass the filters. It is saved and plotted in seconds. Levels are sorted by
+how serious they are, and times by the clock, whatever zone they are written
+in. A line that is not JSON, such as a stack trace's, is kept where it is,
+with its text as its message and, if it says no level, the level of the
+entry before it.
+
+New lines are put where the sort and the filters have them. While the cursor
+is on the last row and nothing is sorted, it stays on the last row as lines
+come. Moved up, it stays on its row, and `G` follows the end again. The last
+2,000,000 lines are kept, up to 1 GB of them (the oldest go, some thousands
+at a time). Of a file on another machine the last 64 MB are read as it
+opens, then all that is added. Past 200 different fields, more are not
+columns, but filters find them and `o` shows them.
+
+Beside the table's keys:
 
 | | |
 |---|---|
 | `v` | the levels shown: all, info and above, warnings and errors, errors |
-| `f`, `F` | only rows that fit a filter; all again |
+| `f`, `F` | only rows that fit a filter, which is of the whole row here, as `gf` is; all again |
 | `t` | the times counted from the row under the cursor, and following paused; on the same row again, from each row's before it |
 | `c` | the fields shown as columns, by name (none named: blit chooses) |
 | `o` | the entry whole, a field on each line |
 | Enter | the line in the file |
-| Space | following paused, and going on |
+| Space | following paused, and going on at the last row |
 
 The filter is in blit's [filter language](#filters): `status>=500 and not
 path~^/api`, `level>=warning timeout`. A field is named as it is in the

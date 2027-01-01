@@ -1762,8 +1762,8 @@ if(BLIT_DEV)
   add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logread_test PRIVATE blit_core)
   add_test(NAME logread COMMAND blit_logread_test)
-  # JSON lines as a table: loggers' fields, the filter, the time between rows (tests/logtable_test.cpp).
-  add_executable(blit_logtable_test tests/logtable_test.cpp src/editor/logtable.cpp)
+  # JSON lines as a table: loggers' fields, the filter, the time between rows, rows that go on coming (tests/logtable_test.cpp).
+  add_executable(blit_logtable_test tests/logtable_test.cpp src/editor/logtable.cpp src/editor/logrows.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logtable_test PRIVATE blit_core)
   add_test(NAME logtable COMMAND blit_logtable_test)
   # The toolchains on PATH, the versions that disagree, what PATH's and the library paths' folders hide (tests/toolchains_test.cpp).

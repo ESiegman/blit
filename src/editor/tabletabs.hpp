@@ -29,6 +29,8 @@ class TableSource;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
+struct TableCursor;
+struct TableFeed;
 struct TableRow;
 struct TableRows;
 
@@ -105,6 +107,11 @@ public:
     // the new rows take their places once nothing else is being done to it.
     std::shared_ptr<TableView> open_rows(TableRows rows, u64 doc);
     void add_rows(TableView& v, std::vector<TableRow> more);
+    // A view of rows a feature goes on giving (rowtable.hpp), and those there are now.
+    std::shared_ptr<TableView> open_feed(TableFeed feed, u64 doc);
+    void feed(TableView& v, TableFeed feed);
+    TableCursor cursor(const TableView& v) const;
+    static std::vector<u64> shown_ids(const TableView& v);  // (the tests': the rows on show, in their order)
     // Plotted once its columns are read: column x along x (-1: the rows'
     // places), the ys up (a spectrum's levels against its frequencies).
     static void plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers = false);  // (markers: a scatter)

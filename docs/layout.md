@@ -721,7 +721,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logpoints.cpp, logpoints.hpp`: What the program's logpoints said, each line known by the logpoint that said it
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
-- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the filter...
+- `logrows.cpp, logrows.hpp`: A structured log's rows as a table (logtable.hpp reads its lines)
+- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the time b...
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `loopreport.cpp, loopreport.hpp`: What a compiler made of each loop in a file
