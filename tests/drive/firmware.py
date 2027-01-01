@@ -287,7 +287,8 @@ def test_kconfig(t):
         run(t, p, open_it + ";key:/;findwait;text:usb;key:Return;kconfigdump"),
         "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves · \"usb\"|▾ ESP System Settings|  ▾ Channel for console output: USB CDC  ESP_CONSOLE_UART|      (•) USB CDC •  ESP_CONSOLE_USB_CDC ~ confserver with ~/home/esp/esp-idf",
     )
-    t.check("a number out of range: said, nothing sent", run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Return;findwait;key:ctrl+u;text:12;key:Return"), "blit: UART console baud rate is 1200 to 4000000 ~ confserver with ~/home/esp/esp-idf")
+    got = run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Return;findwait;key:ctrl+u;text:12;key:Return;frame;finddump")
+    t.check("a number out of range: said under the line, nothing sent", ("[12]" in got, "(UART console baud rate is 1200 to 4000000)" in got, got.endswith(" ~ confserver with ~/home/esp/esp-idf")), (True, True, True))
     # (A folder that is no ESP-IDF project: said.)
     t.check("not ESP-IDF's", run(t, t.path("home"), "command:Configure the project (Kconfig)"), "blit: The Kconfig view is ESP-IDF's (idf.py confserver): this folder is no ESP-IDF project")
 

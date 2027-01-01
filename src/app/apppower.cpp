@@ -71,10 +71,11 @@ void PowerFeature::show() {
 }
 
 void PowerFeature::open() {
-    status_.ask_file("A current recording (a meter's CSV, or a VCD)", workspace_.default_workdir(), [this](const std::string& path) {
-        if (path.empty()) return;
-        if (is_remote(path)) return status_.notify("A current recording is read on this machine: copy it here first", 1);
+    status_.ask_file("A current recording (a meter's CSV, or a VCD)", workspace_.default_workdir(), [this](const std::string& path) -> std::string {
+        if (path.empty()) return {};
+        if (is_remote(path)) return "A current recording is read on this machine: copy it here first";
         work({.path = path});
+        return {};
     });
 }
 

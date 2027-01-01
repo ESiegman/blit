@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "buildscan.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 
@@ -20,7 +21,7 @@ bool number(std::string_view s, double* out) {
     if (s.starts_with('+')) s.remove_prefix(1);
     if (s.empty()) return false;
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), *out);
-    return ec == std::errc() && p == s.data() + s.size();
+    return ec == std::errc() && p == s.data() + s.size() && std::isfinite(*out);
 }
 
 // "Key:   value" after `key` (the first word of the value, or all of it).
@@ -248,10 +249,49 @@ std::vector<TimingPath> opensta(std::string_view text) {
 
 // ---------------------------------------------------------------- nextpnr
 
-std::string clock_of(std::string_view s) {
-    // "posedge clk$SB_IO_IN_$glb_clk" is clk
-    if (const size_t sp = s.find(' '); sp != std::string_view::npos) s = s.substr(sp + 1);
-    return std::string(s.substr(0, std::min(s.find('$'), s.size())));
+// An end of a path as nextpnr names it: "posedge clk$SB_IO_IN_$glb_clk", or
+// "<async>", which is at no clock (no edge). The clock by its whole net: two
+// may have names that start alike.
+struct ClockEdge {
+    std::string edge, net;
+    bool operator==(const ClockEdge&) const = default;
+};
+
+ClockEdge clock_edge(std::string_view s) {
+    for (const std::string_view edge : {"posedge", "negedge"})
+        if (s.starts_with(edge) && s.size() > edge.size() + 1 && s[edge.size()] == ' ') return {std::string(edge), std::string(s.substr(edge.size() + 1))};
+    return {{}, std::string(s)};
+}
+
+// "clk$SB_IO_IN_$glb_clk" is clk (one yosys named, "$abc$125147$aiger$o100", is itself).
+std::string clock_name(const std::string& net) { return net.starts_with('$') ? net : net.substr(0, net.find('$')); }
+
+// The clock, or the two, a path is of.
+std::string clock_group(const ClockEdge& from, const ClockEdge& to) {
+    static constexpr const char* kTo = " \xE2\x86\x92 ";
+    if (from == to) return clock_name(from.net);
+    if (from.net == to.net) return clock_name(from.net) + " (" + from.edge + kTo + to.edge + ")";
+    const std::string a = clock_name(from.net), b = clock_name(to.net);
+    return a == b ? from.net + kTo + to.net : a + kTo + b;
+}
+
+// The time a path has where nothing says it: the clock's period, from one
+// edge to the next of its kind. Between opposite edges it is some part of
+// the period, between two clocks it may be anything, and at no clock there
+// is none: those stay unknown.
+double period_of(const ClockEdge& from, const ClockEdge& to, double mhz) {
+    if (from.edge.empty() || from != to || !(mhz > 0)) return 0;
+    const double ns = 1000.0 / mhz;
+    return std::isfinite(ns) ? ns : 0;
+}
+
+// (A path that takes all its time has 0 left, whatever its delays' sum is rounded to.)
+void slack_from(TimingPath* p, double requirement) {
+    if (!(requirement > 0)) return;
+    p->requirement = requirement;
+    if (p->has_slack) return;  // (the tool's own)
+    const double left = requirement - p->delay;
+    p->slack = std::abs(left) < 1e-6 ? 0 : left, p->has_slack = true;
 }
 
 // A place in yosys's own cell maps (".../share/yosys/xilinx/lut_map.v:30.21-30.22"), not in the design.
@@ -262,13 +302,15 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
     const json::Value fmax = d.root()["fmax"];
     for (const json::Value cp : d.root()["critical_paths"]) {
         TimingPath p;
-        const std::string from_clock = clock_of(cp["from"].str()), to_clock = clock_of(cp["to"].str());
-        p.group = from_clock == to_clock ? from_clock : from_clock + " \xE2\x86\x92 " + to_clock;
+        const ClockEdge from_clock = clock_edge(cp["from"].str()), to_clock = clock_edge(cp["to"].str());
+        p.group = clock_group(from_clock, to_clock);
         double at = 0;
+        bool whole = true;  // (each segment's delay is given)
         for (const json::Value s : cp["path"]) {
             TimingHop h;
             h.type = std::string(s["type"].str());
             h.incr = s["delay"].number();
+            whole = whole && s["delay"].is_number();
             at += h.incr;
             h.at = at;
             h.net = h.type == "routing";
@@ -288,13 +330,10 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
             p.hops.push_back(std::move(h));
         }
         p.delay = at;
-        // (the slack: the period the clock was asked for, less the path's delay)
-        for (const json::Value f : fmax)
-            if (clock_of(std::string("x ") + std::string(f.key())) == to_clock && f["constraint"].number() > 0) {
-                p.requirement = 1000.0 / f["constraint"].number();
-                p.slack = p.requirement - p.delay;
-                p.has_slack = true;
-            }
+        if (p.hops.empty()) continue;
+        if (const json::Value v = cp["slack"]; v.is_number() && std::isfinite(v.number())) p.slack = v.number(), p.has_slack = true;
+        if (const json::Value budget = cp["budget"]; whole && budget.is_number()) slack_from(&p, budget.number());
+        else if (whole) slack_from(&p, period_of(from_clock, to_clock, fmax[to_clock.net]["constraint"].number()));
         out.push_back(std::move(p));
     }
     return out;
@@ -304,13 +343,18 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
 // (posedge -> posedge):" or "for cross-domain path 'A' -> 'B':", then a line
 // a segment, "clk-to-q  1.39  1.39 Source CELL.PORT" or "routing  1.76  3.15
 // Net NAME (x,y) -> (x,y)", a net's with its sink and where it is defined
-// after it. (Before 0.8 a segment has no type.) A log with several rounds
+// after it. (Before 0.8 a segment has no type, and the last is "Setup CELL.PORT".) A log with several rounds
 // has a pair's report in each: the last is the routed design's.
 std::vector<TimingPath> nextpnr_log(std::string_view text) {
-    std::vector<TimingPath> out;
     std::vector<std::pair<std::string, double>> wanted;  // (each clock's frequency asked for, MHz)
-    std::vector<std::string> ends;                       // (each path's clock at its end)
+    struct Found {
+        TimingPath path;
+        ClockEdge from, to;
+        bool whole = false;  // (read to its end, each segment's delay with it)
+    };
+    std::vector<Found> found;
     TimingPath* p = nullptr;
+    bool unread = false;  // (a segment of `p` whose delay is no number)
     bool defined = false;
     const auto quoted = [](std::string_view s, size_t* at) {
         const size_t a = s.find('\'', *at), b = a == std::string_view::npos ? a : s.find('\'', a + 1);
@@ -330,30 +374,37 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
                 break;
             }
         const std::string_view t = trim(l);
-        if (t.starts_with("Max frequency for clock '")) {
+        if (!nextpnr_fmax(t).empty()) {
             size_t at = 0;
-            const std::string clock = clock_of("x " + std::string(quoted(t, &at)));
+            std::string clock(quoted(t, &at));
             double mhz = 0;
-            if (const size_t a = t.find(" at ", at); a != std::string_view::npos && number(t.substr(a + 4, t.find(' ', a + 4) - a - 4), &mhz)) wanted.emplace_back(clock, mhz);
+            if (const size_t a = t.find(" at ", at); a != std::string_view::npos && number(t.substr(a + 4, t.find(' ', a + 4) - a - 4), &mhz)) wanted.emplace_back(std::move(clock), mhz);
             continue;
         }
         if (t.starts_with("Critical path report for ")) {
             size_t at = 0;
-            const bool one = t.find("for clock '") != std::string_view::npos;
-            const std::string from = std::string(quoted(t, &at)), to = one ? from : std::string(quoted(t, &at));
-            const std::string a = clock_of(one ? "x " + from : from), b = clock_of(one ? "x " + to : to);
-            const std::string group = a == b ? a : a + " \xE2\x86\x92 " + b;
-            auto had = std::ranges::find(out, group, &TimingPath::group);
-            if (had == out.end()) out.emplace_back(), ends.emplace_back(), had = out.end() - 1;
-            *had = {};
-            p = &*had;
-            p->group = group, ends[static_cast<size_t>(had - out.begin())] = b;
+            ClockEdge from, to;
+            if (t.find("for clock '") != std::string_view::npos) {  // "'C' (posedge -> posedge):"
+                from.net = to.net = std::string(quoted(t, &at));
+                const std::vector<std::string_view> w = str_words(t.substr(at));
+                if (w.size() == 3 && w[1] == "->") from.edge = clock_edge(std::string(w[0].substr(1)) + " x").edge, to.edge = clock_edge(std::string(w[2].substr(0, w[2].find(')'))) + " x").edge;
+            } else {
+                from = clock_edge(quoted(t, &at)), to = clock_edge(quoted(t, &at));
+            }
+            auto had = std::ranges::find_if(found, [&](const Found& f) { return f.from.net == from.net && f.to.net == to.net; });
+            if (had == found.end()) found.emplace_back(), had = found.end() - 1;
+            *had = {{}, from, to, false};
+            p = &had->path;
+            p->group = clock_group(from, to);
+            unread = false;
             defined = false;
             continue;
         }
         if (!p) continue;
         const std::vector<std::string_view> w = str_words(t);
         if (w.empty() || t.find(" ns logic, ") != std::string_view::npos) {
+            if (!w.empty() && !unread)
+                for (Found& f : found) f.whole = f.whole || &f.path == p;
             p = nullptr;
             continue;
         }
@@ -361,11 +412,14 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
             p->to = pin(w[1]);
         } else if (t == "Defined in:") {
             defined = true;
-        } else if (const auto kind = std::ranges::find_if(w, [](std::string_view x) { return x == "Source" || x == "Net"; }); kind != w.end() && kind + 1 != w.end() && kind - w.begin() >= 2) {
+        } else if (const auto kind = std::ranges::find_if(w, [](std::string_view x) { return x == "Source" || x == "Net" || x == "Setup"; }); kind != w.end() && kind + 1 != w.end() && kind - w.begin() >= 2) {
             TimingHop h;
             h.net = *kind == "Net";
-            if (!number(*(kind - 2), &h.incr) || !number(*(kind - 1), &h.at)) continue;
-            h.type = kind - w.begin() > 2 ? std::string(w[0]) : h.net ? "routing" : "logic";
+            if (!number(*(kind - 2), &h.incr) || !number(*(kind - 1), &h.at)) {
+                unread = true;
+                continue;
+            }
+            h.type = kind - w.begin() > 2 ? std::string(w[0]) : h.net ? "routing" : *kind == "Setup" ? "setup" : "logic";
             h.name = h.net ? std::string(kind[1]) : pin(kind[1]);
             if (p->hops.empty()) p->from = h.name;
             if (!h.net) p->to = h.name;
@@ -378,10 +432,15 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
             p->hops.back().source = std::string(w[0]);  // (the design's own, not yosys's cell maps)
         }
     }
-    for (size_t i = 0; i < out.size(); ++i)
-        for (const auto& [clock, mhz] : wanted)
-            if (clock == ends[i] && mhz > 0) out[i].requirement = 1000.0 / mhz, out[i].slack = out[i].requirement - out[i].delay, out[i].has_slack = true;
-    std::erase_if(out, [](const TimingPath& q) { return q.hops.empty(); });
+    std::vector<TimingPath> out;
+    for (Found& f : found) {
+        if (f.path.hops.empty()) continue;
+        double mhz = 0;
+        for (const auto& [clock, asked] : wanted)
+            if (clock == f.to.net) mhz = asked;  // (the last said)
+        if (f.whole) slack_from(&f.path, period_of(f.from, f.to, mhz));
+        out.push_back(std::move(f.path));
+    }
     return out;
 }
 
@@ -401,12 +460,7 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
     } else if (t.find("Slack") != std::string_view::npos) {
         out = vivado(text);
     }
-    std::ranges::stable_sort(out, [](const TimingPath& a, const TimingPath& b) {
-        if (a.timed != b.timed) return a.timed;
-        if (a.setup != b.setup) return a.setup;
-        if (!a.timed) return a.delay > b.delay;
-        return a.has_slack && (!b.has_slack || a.slack < b.slack);
-    });
+    std::ranges::stable_sort(out, timing_before);
     return out;
 }
 

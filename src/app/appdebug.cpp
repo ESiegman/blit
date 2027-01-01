@@ -64,12 +64,13 @@ struct DebugFeature::Host final : Debugger::Host {
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }
     bool hardware_armed(const std::string& what) override { return f.status_.hardware_armed(what); }
     DeviceDesk& devices() override { return f.devices_.devices(); }
-    void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+    void ask(Ask what, const std::string& prompt, const std::string& typed, AskTake answer) override {
         if (what == kFolder) return f.status_.ask_folder(prompt, typed, std::move(answer));
         if (what == kText) return f.status_.ask(prompt, typed, std::move(answer));
         f.status_.ask_file(prompt, typed, std::move(answer));
         if (what == kNewFile) f.input_.ask_any_name();
     }
+    AskRefuse ask_again() override { return f.status_.ask_again(); }
     void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) override { f.status_.choose(prompt, std::move(items), std::move(chose)); }
     void find_on_tab(std::function<void(const std::string&)> tab) override { f.input_.find_on_tab(std::move(tab)); }
     std::string find_typed() override { return f.input_.find_typed_text(); }

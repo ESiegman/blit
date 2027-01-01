@@ -221,15 +221,16 @@ BLIT_COMMANDS(TimeBus, 1120) {
         i64 local = 0;
         std::string why;
         if (!front_time(pane_->doc, bus, &id, &local, &why) && !id) return notify(why);
-        find_choose(kFindInput, "Shift this tab's time by (later on the shared cursor: 1.5 ms, -20 us)", "", [this, id](const std::string& typed) {
+        find_choose(kFindInput, "Shift this tab's time by (later on the shared cursor: 1.5 ms, -20 us)", "", [this, id](const std::string& typed) -> std::string {
             TimeBus& b = time_bus();
             i64 by = 0;
-            if (!b.find(id)) return;
-            if (!duration_parse(typed, &by)) return notify("Not a length of time: " + typed + " (1.5 ms, -20 us, 3 s)");
+            if (!b.find(id)) return {};
+            if (!duration_parse(typed, &by)) return "Not a length of time: " + typed + " (1.5 ms, -20 us, 3 s)";
             b.nudge(id, by);
             if (b.find(id)->linked) b.link(id, true);  // (to the shared cursor again, where it is now in its time)
             notify("This tab's time shifted by " + moment_text(by));
             dirty_ = true;
+            return {};
         });
     });
     cmds.own("Clear this tab's time alignment", {}, [this] {

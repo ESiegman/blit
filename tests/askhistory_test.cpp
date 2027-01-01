@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "scratch.hpp"
+#include "askanswer.hpp"
 #include "askhistory.hpp"
 #include "blitstate.hpp"
 #include "statedb.hpp"
@@ -123,10 +124,27 @@ static void test_kept(const std::string& dir) {
     check("none left", none.size() == 0);
 }
 
+// What a question does with its answer (askanswer.hpp).
+static void test_answers_refused() {
+    std::string got;
+    const AskTake any = [&got](const std::string& s) { got = s; };
+    check("one that returns nothing refuses none", any("x"), "");
+    check("and was given it", got, "x");
+    const AskTake number = [](const std::string& s) -> std::string { return s == "1" ? std::string() : "Not a number: " + s; };
+    check("taken", number("1"), "");
+    check("refused, and why", number("one"), "Not a number: one");
+    const AskTakeOf<int&> of_a_tab = [](int& tab, const std::string& s) { return ++tab, s.empty() ? std::string("nothing typed") : std::string(); };
+    int tab = 0;
+    check("one of a tab's", of_a_tab(tab, ""), "nothing typed");
+    check("is given the tab itself", tab == 1);
+    check("none, an empty function and nullptr are all none", !AskTake() && !AskTake(nullptr) && !AskTake(std::function<void(const std::string&)>()) && number);
+}
+
 int main() {
     std::string dir_name = scratch_name("blit-askhistory-XXXXXX");
     char* const dir = dir_name.data();
     if (!mkdtemp(dir)) return 1;
+    test_answers_refused();
     test_keys();
     test_secrets();
     test_list();

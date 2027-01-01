@@ -74,10 +74,10 @@ void IssuesFeature::list(bool closed) {
 
 void IssuesFeature::open_number() {
     if (!served()) return;
-    status_.ask("The issue's number", {}, [this](const std::string& typed) {
-        if (typed.empty()) return;
-        if (const i64 n = issue_number(typed)) return tab(n);
-        status_.notify("Not an issue's number: " + typed, 1);
+    status_.ask("The issue's number", {}, [this](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
+        if (const i64 n = issue_number(typed)) return tab(n), std::string();
+        return "Not an issue's number: " + typed;
     });
 }
 

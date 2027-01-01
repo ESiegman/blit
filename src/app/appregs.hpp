@@ -50,7 +50,7 @@ private:
     void want();
     void reset_plan_make();
     void reset_fill();
-    void snapshot_read(const std::string& name, u64 addr, u64 len, std::function<void(MemSnapshot)> then);
+    void snapshot_read(const std::string& name, u64 addr, u64 len, std::function<void(MemSnapshot)> then, AskRefuse refuse = {});
     void snapshot_keep(const MemSnapshot& s);
     void compare_with(MemSnapshot older);
     void compare_fill(i64 line);

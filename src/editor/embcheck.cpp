@@ -969,25 +969,38 @@ std::vector<std::string> clock_tree_h7_regs(const std::map<std::string, u32, std
     return out;
 }
 
-std::vector<std::string> gpio_lines(char port, const GpioRegs& r) {
-    std::vector<std::string> out;
-    static const char* kSpeed[] = {"low", "medium", "high", "very high"};
-    static const char* kPull[] = {"", " pull-up", " pull-down", " (pull: reserved)"};
-    for (u32 i = 0; i < 16; ++i) {
-        const u32 mode = (r.moder >> (2 * i)) & 3, od = (r.otyper >> i) & 1, sp = (r.ospeedr >> (2 * i)) & 3, pull = (r.pupdr >> (2 * i)) & 3;
-        const u32 in = (r.idr >> i) & 1, o = (r.odr >> i) & 1;
-        const u32 af = i < 8 ? (r.afrl >> (4 * i)) & 0xF : (r.afrh >> (4 * (i - 8))) & 0xF;
-        char name[8];
-        std::snprintf(name, sizeof name, "P%c%u", port, i);
-        std::string l = name;
-        l.resize(6, ' ');
-        if (mode == 0) l += std::string("input") + kPull[pull] + "  in " + std::to_string(in);
-        else if (mode == 1) l += std::string("output ") + (od ? "open-drain" : "push-pull") + kPull[pull] + ", " + kSpeed[sp] + " speed  in " + std::to_string(in) + "  out " + std::to_string(o);
-        else if (mode == 2) l += "AF" + std::to_string(af) + " " + (od ? "open-drain" : "push-pull") + kPull[pull] + ", " + kSpeed[sp] + " speed  in " + std::to_string(in);
-        else l += "analog";
-        out.push_back(l);
+GpioRegs gpio_regs(std::string_view bytes) {
+    const auto word = [&](size_t off) {
+        u32 v = 0;
+        for (size_t i = 4; i-- > 0;) v = (v << 8) | (off + i < bytes.size() ? static_cast<u8>(bytes[off + i]) : 0u);
+        return v;
+    };
+    GpioRegs r;
+    r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
+    return r;
+}
+
+GpioPin gpio_pin(const GpioRegs& r, u32 pin) {
+    GpioPin p;
+    p.mode = static_cast<GpioPin::Mode>((r.moder >> (2 * pin)) & 3);
+    p.function = static_cast<u8>(pin < 8 ? (r.afrl >> (4 * pin)) & 0xF : (r.afrh >> (4 * (pin - 8))) & 0xF);
+    p.speed = static_cast<u8>((r.ospeedr >> (2 * pin)) & 3), p.pull = static_cast<u8>((r.pupdr >> (2 * pin)) & 3);
+    p.open_drain = (r.otyper >> pin) & 1, p.in = (r.idr >> pin) & 1, p.out = (r.odr >> pin) & 1;
+    return p;
+}
+
+std::string gpio_words(const GpioPin& p) {
+    static constexpr const char* kSpeed[] = {"low", "medium", "high", "very high"};
+    static constexpr const char* kPull[] = {"", " pull-up", " pull-down", " (pull: reserved)"};
+    const std::string in = p.in ? "  in 1" : "  in 0";
+    const std::string driven = std::string(p.open_drain ? "open-drain" : "push-pull") + kPull[p.pull] + ", " + kSpeed[p.speed] + " speed" + in;
+    switch (p.mode) {
+        case GpioPin::kInput: return std::string("input") + kPull[p.pull] + in;
+        case GpioPin::kOutput: return "output " + driven + (p.out ? "  out 1" : "  out 0");
+        case GpioPin::kAlternate: return "AF" + std::to_string(p.function) + " " + driven;
+        case GpioPin::kAnalog: break;
     }
-    return out;
+    return "analog";
 }
 
 bool gpio_unclocked(const GpioRegs& r) { return ((r.otyper | r.idr | r.odr) >> 16) != 0; }

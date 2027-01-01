@@ -127,7 +127,7 @@ def test_the_pass_of_a_line(t):
     t.check("one there from the start, and what removed it", b.one("command:Find the pass that added or removed a line…;key:cmd+a;text:%s = alloca;key:Return;finddump"), "pick [] 2 : >there before the passes: %s = alloca i32, align 4 - 10 SROAPass: %s = alloca i32, align 4")
     b("key:Down;key:Return")
     t.check("chosen", on(b), ">SROAPass+8-27<")
-    t.check("no such line", b.one("command:Find the pass that added or removed a line…;key:cmd+a;text:nowhere;key:Return;settle"), "blit: No pass added or removed a line with nowhere, and there was none before them")
+    t.check("no such line", b.one("command:Find the pass that added or removed a line…;key:cmd+a;text:nowhere;key:Return;settle;finddump"), "input [nowhere] (No pass added or removed a line with nowhere, and there was none before them) 0 :")
     t.check("the functions", b.one("command:Choose the function whose passes are shown…;finddump"), "pick [] 5 : The whole file >total(int const*, int) twice(int) clear(int*, int) what is in no function")
     b("text:clear;key:Return")
     t.check("another's passes", b.one("passdump").split(": ")[0], "clear(int*, int) (clang++, build) 100")

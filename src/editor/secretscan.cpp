@@ -7,6 +7,8 @@
 
 #include "json.hpp"
 #include "patchfiles.hpp"
+#include "sha256.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -277,8 +279,133 @@ std::vector<SecretSpan> secret_spans(std::string_view text) {
     return out;
 }
 
+namespace {
+
+// Each secret on a line, in order: the spans of every rule, those that
+// overlap one, under the rule that is first in kRules.
+std::vector<SecretHit> secrets_in_line(std::string_view text) {
+    struct Found {
+        SecretSpan at;
+        size_t rule;
+    };
+    std::vector<Found> all;
+    std::vector<SecretSpan> spans;
+    for (size_t r = 0; r < std::size(kRules); ++r) {
+        Sink k;
+        spans.clear();
+        k.all = &spans;
+        kRules[r].find(text, k);
+        for (const SecretSpan& s : spans) all.push_back({s, r});
+    }
+    std::ranges::stable_sort(all, {}, [](const Found& f) { return f.at.begin; });
+    std::vector<SecretHit> out;
+    size_t rule = 0;
+    for (const Found& f : all) {
+        const bool more = !out.empty() && f.at.begin < out.back().end;
+        if (!more) out.emplace_back().begin = f.at.begin;
+        SecretHit& h = out.back();
+        h.end = std::max(h.end, f.at.end);
+        if (!more || f.rule < rule) rule = f.rule, h.rule = kRules[rule].name, h.shown = secret_cut(text.substr(f.at.begin, f.at.end - f.at.begin));
+    }
+    for (SecretHit& h : out) h.hash = secret_hash(text.substr(h.begin, h.end - h.begin));
+    return out;
+}
+
+// Lines looked at one after another. A private key's match is its first
+// line, which every key of its kind has: it is known by all of its lines, to
+// its last ("-----END"). Where that is not among the lines that follow (a
+// program that names the header, a key cut off), by the header's own line,
+// or, where that has nothing else on it, by what follows.
+class LineScan {
+public:
+    explicit LineScan(std::vector<SecretHit>* out) : out_(out) {}
+    void line(std::string_view text, const std::string& path, u32 number) {
+        if (open_) body(text);
+        for (SecretHit& h : secrets_in_line(text)) {
+            h.path = path, h.line = number;
+            const bool key = h.rule == kRules[kKeyRule].name;
+            const size_t from = h.begin, header = h.end;
+            out_->push_back(std::move(h));
+            if (!key) continue;
+            over();
+            at_ = out_->size() - 1, open_ = true;
+            bare_ = str_trim(text, kSpaces).size() == header - from;
+            alone_ = str_trim(text, kSpaces);
+            body(text.substr(from));
+        }
+    }
+    // The lines looked at end here (or some between were not).
+    void over() {
+        if (open_) (*out_)[at_].hash = secret_hash(bare_ ? body_ : alone_);
+        open_ = false, body_.clear();
+    }
+
+private:
+    static constexpr size_t kKeyRule = 1, kMostBody = 1u << 20;
+    static constexpr std::string_view kSpaces = " \t\r";
+
+    void body(std::string_view text) {
+        const size_t end = text.find("-----END ");
+        body_ += str_trim(text.substr(0, end), kSpaces);
+        body_ += '\n';
+        if (end != std::string_view::npos) (*out_)[at_].hash = secret_hash(body_), open_ = false, body_.clear();
+        else if (body_.size() > kMostBody) over();
+    }
+
+    std::vector<SecretHit>* out_;
+    size_t at_ = 0;
+    bool open_ = false, bare_ = false;
+    std::string body_, alone_;
+};
+
+}  // namespace
+
+std::string secret_hash(std::string_view secret) {
+    std::string plain;
+    for (const std::string_view l : str_lines(secret)) {
+        const std::string_view t = str_trim(l, " \t\r");
+        if (!t.empty()) plain += std::string(t) + "\n";
+    }
+    return sha256_hex(plain).substr(0, 32);
+}
+
+bool secret_rule(std::string_view name) {
+    return std::ranges::any_of(kRules, [&](const Rule& r) { return name == r.name; });
+}
+
+void secret_add(std::vector<SecretHit>* hits, SecretHit hit) {
+    for (const SecretHit& h : *hits) {
+        if (h.path != hit.path || h.line != hit.line) continue;
+        // (By more than an edge: gitleaks counts a column off at times.)
+        if (h.hash == hit.hash || (h.end && hit.end && std::min(h.end, hit.end) > std::max(h.begin, hit.begin) + 1)) return;
+    }
+    hits->push_back(std::move(hit));
+}
+
+bool secret_said(std::string_view text, std::string_view hash) {
+    if (secret_in_line(text)) return true;
+    constexpr std::string_view kAround = "\"'`.,;:()[]<>";
+    while (!text.empty()) {
+        const size_t gap = std::min(text.find_first_of(" \t\r\n"), text.size());
+        const std::string_view word = text.substr(0, gap);
+        if (!word.empty() && (secret_hash(word) == hash || secret_hash(str_trim(word, kAround)) == hash)) return true;
+        text.remove_prefix(std::min(gap + 1, text.size()));
+    }
+    return false;
+}
+
+std::vector<SecretHit> secret_scan_text(std::string_view text) {
+    std::vector<SecretHit> out;
+    LineScan scan(&out);
+    u32 n = 0;
+    for (const std::string_view l : str_lines(text)) scan.line(l, {}, ++n);
+    scan.over();
+    return out;
+}
+
 std::vector<SecretHit> secret_scan_diff(std::string_view diff) {
     std::vector<SecretHit> out;
+    LineScan scan(&out);
     std::string path;
     u32 line = 0;
     // A file's headers are read only outside its hunks, whose lines are
@@ -295,6 +422,7 @@ std::vector<SecretHit> secret_scan_diff(std::string_view diff) {
         at = nl + 1;
         const bool in_hunk = hunk.old_n || hunk.new_n;
         if (!in_hunk) {
+            if (!merged || l.starts_with("diff ")) scan.over();
             if (l.starts_with("diff ")) {
                 merged = false;
                 continue;
@@ -313,16 +441,14 @@ std::vector<SecretHit> secret_scan_diff(std::string_view diff) {
         if (in_hunk && sign != '+' && sign != '\\' && hunk.old_n) --hunk.old_n;
         if (in_hunk && sign != '-' && sign != '\\' && hunk.new_n) --hunk.new_n;
         if (sign != '+') {
+            if (sign != '-' && sign != '\\') scan.over();
             if (sign == ' ' && (in_hunk || !l.empty())) ++line;
             continue;
         }
-        if (const std::optional<SecretHit> hit = secret_in_line(l.substr(1))) {
-            out.push_back(*hit);
-            out.back().path = path;
-            out.back().line = line;
-        }
+        scan.line(l.substr(1), path, line);
         ++line;
     }
+    scan.over();
     return out;
 }
 
@@ -335,7 +461,12 @@ std::vector<SecretHit> secret_gitleaks(std::string_view text) {
         h.path = std::string(f["File"].str());
         h.line = static_cast<u32>(f["StartLine"].integer());
         h.rule = std::string(f["RuleID"].str());
-        h.shown = secret_cut(f["Secret"].str().empty() ? f["Match"].str() : f["Secret"].str());
+        const std::string_view secret = f["Secret"].str().empty() ? f["Match"].str() : f["Secret"].str();
+        h.shown = secret_cut(secret);
+        h.hash = secret_hash(secret);
+        // (Columns from 1, the last one in it; one over several lines goes on to the end of its first.)
+        if (const i64 from = f["StartColumn"].integer(), to = f["EndColumn"].integer(); from > 0)
+            h.begin = static_cast<u32>(from - 1), h.end = f["EndLine"].integer() > f["StartLine"].integer() ? ~0u : static_cast<u32>(std::max(to, from));
         out.push_back(std::move(h));
     }
     return out;

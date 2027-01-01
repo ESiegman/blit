@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "common.hpp"
 #include "look.hpp"
 
@@ -57,7 +58,7 @@ public:
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         // Something typed for tab `doc` (its view given to the answer, if the tab is still there).
         // (wrong: why what was typed there before will not do, said under the line.)
-        virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(PcapView&, const std::string&)> answer, const std::string& wrong = {}) = 0;
+        virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, AskTakeOf<PcapView&> answer) = 0;
         virtual PcapOwn own_packet(const PcapData& data) = 0;  // what the project's descriptions make of a packet's data
         // A conversation followed, to be read in a tab of its own; `start`
         // the capture's first time. (hex: as bytes; else as fits it.)

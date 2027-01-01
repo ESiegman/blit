@@ -483,7 +483,8 @@ task's last run that printed it ("+120 B"): kept in memory for the
 session, so a run's first after blit starts has nothing to set itself
 against. nextpnr's `Max frequency for clock 'clk': 122.73 MHz (PASS at
 12.00 MHz)` (the last of its two, after routing) comes to "clk 122.7 MHz,
-slack +75.19 ns", and Vivado's timing summary (its `WNS(ns) TNS(ns) ...`
+slack +75.19 ns" ("250.0 MHz, 200.0 asked, slack unknown" when its worst
+path is between opposite edges), and Vivado's timing summary (its `WNS(ns) TNS(ns) ...`
 table) to "WNS -0.842 ns, TNS -12.375 ns, WHS +0.124 ns". Timing that is
 not met is a problem: nextpnr's clock that failed ("Timing not met: clock
 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)"), an error

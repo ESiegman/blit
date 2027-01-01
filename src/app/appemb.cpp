@@ -8,8 +8,8 @@
 //   - DWT's cycle counter, zeroed at a stop and read at the next one;
 //   - an STM32H7's DMA buffers checked against its RAMs, its data cache and
 //     its MPU regions, the problems in the Problems tab;
-//   - the clock tree (CubeMX's settings, and RCC's registers at a stop) and
-//     the GPIO pins (their registers, read at each stop);
+//   - the clock tree (CubeMX's settings, and RCC's registers at a stop; the
+//     GPIO pins are apppinlist.cpp's);
 //   - the udev rules and groups a probe and a serial port want on Linux;
 //   - CubeMX's USER CODE blocks marked in the gutter, an edit outside them
 //     in a generated file warned of, and its generation previewed: made
@@ -31,6 +31,7 @@
 
 #include "amount.hpp"
 #include "appemb.hpp"
+#include "apppinlist.hpp"
 #include "appioc.hpp"
 #include "build.hpp"
 #include "config.hpp"
@@ -102,10 +103,9 @@ struct EmbFeature::EmbUi {
     std::string dma_said, dma_doing;
     u64 dma_id = 0;
     // the GPIO and clock tabs
-    u64 gpio_doc = 0, clock_doc = 0;
-    u64 gpio_gen = 0, clock_gen = 0;
-    std::vector<std::string> gpio_lines, clock_lines;
-    std::string gpio_why, clock_why;
+    u64 clock_doc = 0, clock_gen = 0;
+    std::vector<std::string> clock_lines;
+    std::string clock_why;
     // CubeMX's blocks, by file (only those that have them read again, as they change)
     struct Blocks {
         u64 rev = ~0ull;
@@ -656,9 +656,8 @@ void EmbFeature::stopped(bool stopped) {
         return;
     }
     cycles_stopped();
-    if (!embui_) return;
-    if (embui_->gpio_doc && docs_.find_doc(embui_->gpio_doc)) gpio_show();
-    if (embui_->clock_doc && docs_.find_doc(embui_->clock_doc)) clock_tree_show();
+    pins_.stopped();
+    if (embui_ && embui_->clock_doc && docs_.find_doc(embui_->clock_doc)) clock_tree_show();
 }
 
 // ---------------------------------------------------------------- the DMA check
@@ -847,69 +846,17 @@ void EmbFeature::clock_tree_show() {
     });
 }
 
-void EmbFeature::gpio_show() {
-    EmbUi& ui = emb();
-    const BuildTask* c = build_.debug_board_config();
-    if (!c) c = build_.board_config();
-    const std::string chip = c ? c->board.chip : std::string();
-    Doc* d = panels_.view_open(&ui.gpio_doc, "GPIO");
-    if (!d) return;
-    auto show = [this](const std::string& why) {
-        EmbUi& u = emb();
-        Doc* t = u.gpio_doc ? docs_.find_doc(u.gpio_doc) : nullptr;
-        if (!t) return;
-        TabText tt;
-        tt.line(u.gpio_lines.empty() ? "GPIO" : "GPIO at the last stop \xC2\xB7 r reads again", 3);
-        for (const std::string& l : u.gpio_lines) tt.line(l, l.starts_with("P") && l.size() > 2 && l[2] == ' ' ? 0 : l.empty() ? 0 : 3);
-        if (!why.empty()) tt.line(why, 4);
-        if (!tt.text.empty()) tt.text.pop_back();
-        const i64 at = static_cast<i64>(t->ed.buf.line_of(t->ed.cursor()));
-        panels_.view_fill(t->id, std::move(tt.text), std::move(tt.off), std::move(tt.style), at, 0);
-    };
-    if (!debug_.board_stopped()) return show("No board is stopped: the pins are read at each stop (F5 starts a session)");
-    const std::map<char, u64> at = gpio_ports(debug_.svd(), chip);
-    if (at.empty()) return show(chip.empty() ? "The board's chip is not known (its run configuration's chip): its GPIO's addresses are not" : "The GPIO's addresses of " + chip + " are not known");
-    const u64 gen = ++ui.gpio_gen;
-    auto ports = std::make_shared<std::map<char, std::vector<std::string>>>();
-    auto pending = std::make_shared<size_t>(at.size());
-    for (const auto& [p, base] : at)
-        debug_.read_memory(base, 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
-            if (!embui_ || embui_->gpio_gen != gen) return;
-            if (bytes.size() >= 0x28) {
-                auto word = [&](size_t off) {
-                    u32 v = 0;
-                    for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<u8>(bytes[off + static_cast<size_t>(i)]);
-                    return v;
-                };
-                GpioRegs r;
-                r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
-                char all[16];
-                std::snprintf(all, sizeof all, "0x%08x", r.idr);
-                if (gpio_unclocked(r)) (*ports)[p] = {std::string("its clock is off, so its registers cannot be read (they answer ") + all + "): the program turns it on in RCC"};
-                else (*ports)[p] = gpio_lines(p, r);
-            }
-            if (--*pending) return;
-            EmbUi& u = *embui_;
-            u.gpio_lines.clear();
-            for (const auto& [port, lines] : *ports) {
-                u.gpio_lines.push_back(std::string("Port ") + port);
-                for (const std::string& l : lines) u.gpio_lines.push_back("  " + l);
-            }
-            show(u.gpio_lines.empty() ? "No port could be read" : std::string());
-        });
-}
+void EmbFeature::gpio_show() { pins_.show(); }
+void EmbFeature::saved(const std::string& path) { pins_.saved(path); }
 
 bool EmbFeature::key(const SDL_KeyboardEvent& k) {
-    if (!embui_ || !docs_.front_doc()) return false;
-    EmbUi& ui = *embui_;
-    const u64 id = docs_.front_doc()->id;
-    if (id != ui.gpio_doc && id != ui.clock_doc) return false;
+    if (pins_.key(k)) return true;
+    if (!embui_ || !docs_.front_doc() || docs_.front_doc()->id != embui_->clock_doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
     if (!panels_.view_keys()) return false;
     if (k.key != SDLK_R) return false;
     panels_.key_taken();
-    if (id == ui.gpio_doc) gpio_show();
-    else clock_tree_show();
+    clock_tree_show();
     return true;
 }
 
@@ -1316,7 +1263,7 @@ std::string EmbFeature::dump(const std::string& what) {
             if (c == '\n') c = '|';
         return out;
     };
-    if (what == "gpio") return tab(embui_ ? embui_->gpio_doc : 0);
+    if (what == "gpio") return pins_.dump();
     if (what == "clock") return tab(embui_ ? embui_->clock_doc : 0);
     if (what == "perms") return tab(embui_ ? embui_->perms_doc : 0);
     if (what == "frames") {

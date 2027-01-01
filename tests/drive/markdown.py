@@ -760,7 +760,7 @@ def test_state_machine_run(t):
     t.check("one back", ran("key:1;key:1;key:u")[0][1], "about At START")
     t.check("from the start again", ran("key:1;key:1;key:r")[0][1], "about At IDLE")
     t.check("events typed", ran("key:e;text:rx_low, tick [rx == 0], tick [bits < 8]*8, tick [bits == 8];key:Return")[0][1], "about At STOP")
-    got = once(t, "1400x1000", "frame;" + "key:Down;" * 5 + "command:Run the state machine;frame;key:e;text:tick;key:Return;frame;statusdump", f)
+    got = once(t, "1400x1000", "frame;" + "key:Down;" * 5 + "command:Run the state machine;frame;key:e;text:tick;key:Return;frame;finddump", f)
     t.check("one it has no transition on: said", any("IDLE has no transition on tick" in l for l in got), True)
     # Edited: the run goes on where it was; the missing one added is missing no more.
     edit = "key:1;key:1;command:Go to the previous tab;frame;key:End;key:Return;text:IDLE --> IDLE : tick;frame;command:Go to the next tab"

@@ -4,7 +4,9 @@
 // of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "bufferaccess.hpp"
@@ -17,7 +19,8 @@
 namespace blit {
 
 class KicadFeature;
-struct DtSource;  // (dtfind.hpp)
+struct DtSource;      // (dtfind.hpp)
+struct DtPinsLoaded;  // (dtpinload.hpp)
 
 class DevicetreeFeature {
 public:
@@ -29,6 +32,11 @@ public:
     void saved(const std::string& path);  // (a file saved: read again if the tree is made of it)
     bool key(const SDL_KeyboardEvent& k);
     bool busy() const;
+    // The devicetree shown for a folder (none: none was chosen), and one of
+    // a devicetree's pin uses put on another pin: asked which, then written
+    // in the file that sets it, or in the application's overlay.
+    std::optional<DtSource> chosen(const std::string& root) const;
+    void assign(std::shared_ptr<const DtPinsLoaded> read, const DtSource& source, size_t use);
     std::string dump(const std::string& what) const;  // (the tests: "devicetree", "dtpins", "dtcursor")
 
 private:

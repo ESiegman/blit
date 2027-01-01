@@ -185,7 +185,7 @@ def test_functions_by_name(t):
     t.check("Down, and what it calls", run(t, find % "leaf" + "key:Down;key:c;frame;profdump"), 'zoom all, with "leaf" (2 of 6): leaf_b leaf_a, of leaf_a: callers other=20% mid=10% | callees')
     t.check("a caller chosen that it leaves out: all of them", run(t, find % "leaf" + "key:c;frame;key:Return;frame;profdump"), "zoom all, of worker: callers | callees leaf_b=40%")
     t.check("Esc: all of them", run(t, find % "leaf" + "key:Escape;frame;profdump"), "zoom all")
-    t.check("none has it: the list as it was, and said", 'No function has "nope" in its name' in " ".join(t.once(find % "nope" + "toastdump;profdump", size="1600x900")), True)
+    t.check("none has it: the list as it was, and said", 'No function has "nope" in its name' in " ".join(t.once(find % "nope" + "finddump;profdump", size="1600x900")), True)
     t.check("kept in a stretch of the time", run(t, find % "leaf" + "proftime:0.15,0.25;frame;profdump"), 'zoom all, stretch 0.15-0.25: 1 samples, heaviest leaf_a, with "leaf" (2 of 6): leaf_a leaf_b')
     compare = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;" % (a, t.path("b.perf"))
     t.check("of two compared", run(t, compare + "key:/;text:leaf;key:Return;frame;profdump"), "zoom all, compared with 00:00 (100 ns → 100 ns (+0.0%)) by time: leaf_b 70 ns→10 ns leaf_a 30 ns→50 ns, frames: main=1")

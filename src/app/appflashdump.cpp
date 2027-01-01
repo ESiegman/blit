@@ -189,11 +189,12 @@ void FlashDumpFeature::places(const std::shared_ptr<Reading>& r) {
 
 // (Nothing says where: asked, as the firmware's own words have it.)
 void FlashDumpFeature::ask_place(const std::shared_ptr<Reading>& r) {
-    status_.ask("The crash dump's ADDRESS and SIZE in flash (no partition is kept for one)", ui_->typed.empty() ? std::string(r->esp ? "0x110000 64K" : "0x080e0000 64K") : ui_->typed, [this, r](const std::string& text) {
+    status_.ask("The crash dump's ADDRESS and SIZE in flash (no partition is kept for one)", ui_->typed.empty() ? std::string(r->esp ? "0x110000 64K" : "0x080e0000 64K") : ui_->typed, [this, r](const std::string& text) -> std::string {
         char at[32] = "", size[32] = "";
-        if (std::sscanf(text.c_str(), "%31s %31s", at, size) != 2 || !fs_size_of(size)) return status_.notify("Not an address and a size (0x110000 64K): " + text, 1);
+        if (std::sscanf(text.c_str(), "%31s %31s", at, size) != 2 || !fs_size_of(size)) return "Not an address and a size (0x110000 64K): " + text;
         ui_->typed = text;
         start(r, DumpPlace{at, "you", std::strtoull(at, nullptr, 0), fs_size_of(size), {}});
+        return {};
     });
 }
 

@@ -1057,6 +1057,25 @@ first four characters. Both look in the same way, on the machine the
 repository is on: where `gitleaks` is installed there, its rules are used on
 the same changes too.
 
+One that is no secret, as a key made up for a test, is accepted once:
+scan the changes, pick it in the Problems tab (or put the cursor on its line)
+and choose **Accept the secret or the advisory…** (`\ x a`, or *Accept it…* in
+the row's menu). blit asks why, and keeps the answer with the project's
+[accepted findings](c-cpp.md#accepted-findings):
+
+```text
+secret aws-access-key-id tests/keys.py 0123456789abcdef0123456789abcdef: made up for the tests
+```
+
+From then on neither the scan nor a commit tells of it. It is known by the
+rule, the file and a hash of its text, so it stays accepted wherever it
+moves in the file, and another key on the same line is still found. A private
+key's hash is of the whole key, as all of a kind begin with the same line.
+The secret itself is not written there, and a reason with the secret in it is
+refused. A hash does not hide a short password from somebody who guesses at
+it: accept only what may be read by all who have the code. On another machine,
+blit goes by the repository's entries but adds none.
+
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
 when that happens and when the window gets focus, keeping the cursor's

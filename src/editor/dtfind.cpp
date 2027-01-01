@@ -71,6 +71,7 @@ void find_zephyr(const DtAsk& ask, std::stop_token stop, std::vector<DtSource>* 
         ZephyrTree t;
         if (fs_read(b.dir + "/build_info.yml", &text, 1u << 20)) t = zephyr_tree(text);
         s.files = t.files, s.includes = t.includes;
+        if (!b.cache.app.empty()) s.app_overlay = t.own.empty() ? b.cache.app + "/app.overlay" : t.own.back();
         if (s.files.empty() && s.made.empty()) continue;
         if (!s.files.empty() && t.own.empty() && !b.cache.app.empty()) {
             // An overlay written since: the build takes it when it is next configured (Zephyr's rules: the board's, else app.overlay).
@@ -78,7 +79,7 @@ void find_zephyr(const DtAsk& ask, std::stop_token stop, std::vector<DtSource>* 
             std::ranges::replace(board, '/', '_');
             for (const std::string& o : {b.cache.app + "/boards/" + board + ".overlay", b.cache.app + "/" + board + ".overlay", b.cache.app + "/app.overlay"}) {
                 if (fs_kind(o) != 1) continue;
-                keep(&s.files, o);
+                keep(&s.files, o), s.app_overlay = o;
                 s.notes.push_back(std::string(path_base(o)) + " is new: the next build takes it in");
                 break;
             }

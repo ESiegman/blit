@@ -1307,8 +1307,8 @@ def test_regex_tester(t):
     j = " / ".join(got)
     t.check("said", "2 matches" in j, True)
     t.check("the page: lines and groups", "alpha=1" in j and "beta" in j and "22" in j and "key" in j, True)
-    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;settle;frame;statusdump" % t.path("rx"), f)
-    t.check("a pattern that will not compile, said", "does not compile: missing )" in " / ".join(got), True)
+    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;settle;frame;finddump" % t.path("rx"), f)
+    t.check("a pattern that will not compile, said under it", "does not compile: missing )" in " / ".join(got), True)
 
 
 def test_known_vulnerable_packages(t):

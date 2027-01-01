@@ -9,11 +9,15 @@
 //   crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
 //   reset top.rst_n in clk_b: the board's supervisor releases it in step
 //   message Synth 8-3331 "u_debug": the debug port is left open on purpose
+//   secret aws-access-key-id tests/keys.py 5d41402abc4b2a76b9719d911017c592: AWS's own example
+//   advisory GHSA-462w-v97r-4m45 jinja2 until 2027-06-30: no template here is a user's
 //
 // A path is from the project's folder; a * in it is any run of characters in
 // a name, ** any number of folders. A clock-domain entry names MODULE.SIGNAL,
-// not lines, a * any run of characters. One with no reason accepts nothing,
-// nor does one past its end date (that day is still in it).
+// not lines, a * any run of characters. A secret is named by a hash of its
+// text (secretscan.hpp), never by the text; an advisory by any of its names,
+// and always until a day. One with no reason accepts nothing, nor does one
+// past its end date (that day is still in it).
 //
 // Three older files are still read, as they were: .blit/rule-waivers.txt
 // ("RULE PATH: reason"), .blit/cdc-waivers.txt (crossings and resets) and
@@ -42,6 +46,8 @@ struct Accepted {
         kCrossing,  // a clock-domain crossing: from what, to where
         kReset,     // a reset: what, in the clock `where`
         kMessage,   // Vivado's: what, its ID; words it has
+        kSecret,    // a possible secret: what, the rule; where, the files; words, its hash
+        kAdvisory,  // a package's known vulnerability: what, the advisory; where, the package
         // Marks that their tools read themselves (acceptedmarks.hpp).
         kVerilator,
         kCppcheck,
@@ -64,6 +70,7 @@ struct AcceptedFinding {
     Accepted::Kind kind = Accepted::kRule;
     std::string what, where, words;
     u32 line = 0;
+    std::vector<std::string> aka = {};  // (an advisory's other names: CVE-...)
 };
 // A path as a pattern for it alone (its *, ? and [ are only characters).
 std::string accepted_path(std::string_view path);
@@ -89,6 +96,8 @@ std::string accepted_added(std::string_view text, const Accepted& a, std::string
 // A reason as it was typed: on one line, an end date at its end ("... until
 // 2027-06-30") taken off it. "" and why: it gives none.
 std::string accepted_reason(std::string_view typed, std::string* until, std::string* why);
+// Whether a text is a day there is, as an entry's end is written ("2027-06-30").
+bool accepted_day(std::string_view text);
 // What a comment in front of a tool's own mark says ("Waived: reason"), and that read.
 std::string accepted_comment(const std::string& reason, const std::string& until);
 std::string accepted_comment_read(std::string_view comment, std::string* until);
@@ -129,6 +138,7 @@ struct AcceptedStore {
 // Every file of a project here, as they are now.
 AcceptedStore accepted_load(const std::string& root);
 std::string accepted_today();  // "2026-12-31", by this machine's clock
+std::string accepted_in_days(int days);  // the day that many days on
 bool accepted_ended(const Accepted& a, std::string_view today);
 
 // ---------------------------------------------------------------- whether each still matches
@@ -146,6 +156,9 @@ struct AcceptedLook {
     std::function<void()> again;  // its findings told again, an entry having changed (or none)
     std::function<void(bool well)> over;  // (or none) the run it has been hearing of has ended
 };
+// Whether two project folders are one (a link to it opened, git's root its
+// own name).
+bool accepted_same_root(const std::string& a, const std::string& b);
 // The main thread's: what every check of this window said last.
 class AcceptedLooks {
 public:
@@ -155,7 +168,7 @@ public:
     void marks(const std::string& root, const std::string& file, std::vector<Accepted> list);
     void every_mark(const std::string& root, std::vector<Accepted> list);
     std::vector<Accepted> marks(const std::string& root) const;
-    std::vector<std::string> roots() const;  // that something was looked at in
+    std::vector<std::string> roots() const;  // that something was looked at in (each folder once)
     void changed(const std::string& root) const;
     void over(const std::string& who, bool well) const;
     // What is wrong with a project's entries: a line that is none, one that

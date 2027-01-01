@@ -186,11 +186,11 @@ void FpgaGenFeature::hdl_ila_setup() {
                     p != m->second.ports.end() && clock == "clk")
                     clock = p->name;
     const std::string dir = *root;
-    status_.ask("The clock port the ILA samples on", clock, [this, dir](const std::string& typed) {
+    status_.ask("The clock port the ILA samples on", clock, [this, dir](const std::string& typed) -> std::string {
         std::string clk = typed;
         while (!clk.empty() && clk.back() == ' ') clk.pop_back();
         while (!clk.empty() && clk.front() == ' ') clk.erase(0, 1);
-        if (clk.empty() || !std::ranges::all_of(clk, [](char c) { return ident_char(c) || c == '[' || c == ']'; })) return status_.notify("A port's name, such as clk", 1);
+        if (clk.empty() || !std::ranges::all_of(clk, [](char c) { return ident_char(c) || c == '[' || c == ']'; })) return "A port's name, such as clk";
         std::string tcl = R"(# An ILA on the nets marked (* mark_debug = "true" *) in the sources (blit's
 # "Set up an ILA for the signals marked for debug"): source it after
 # synth_design. Each marked signal is a probe, its bits in order; the ILA
@@ -236,10 +236,10 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
         std::string build;
         const bool has_build = fs_read(script, &build, 1 << 20);
         const std::string out = dir + "/ila.tcl";
-        if (!fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
-        if (!has_build || build.find("synth_design") == std::string::npos) return status_.notify("Written: ila.tcl (source it after synth_design, and write_debug_probes after the bitstream)");
-        if (build.find("ila.tcl") != std::string::npos) return status_.notify("Written: ila.tcl (build.tcl sources it already)");
-        if (!docs_.open_file(script.c_str(), true)) return;
+        if (!fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1), std::string();
+        if (!has_build || build.find("synth_design") == std::string::npos) return status_.notify("Written: ila.tcl (source it after synth_design, and write_debug_probes after the bitstream)"), std::string();
+        if (build.find("ila.tcl") != std::string::npos) return status_.notify("Written: ila.tcl (build.tcl sources it already)"), std::string();
+        if (!docs_.open_file(script.c_str(), true)) return {};
         Editor& ed = docs_.front_doc()->ed;
         const std::string text = ed.buf.text(0, ed.buf.size());
         // (after the synth_design line; the probes file after write_bitstream's, named as the bitstream is)
@@ -276,6 +276,7 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
         docs_.cursor_shown();
         status_.redraw();
         status_.notify("Written: ila.tcl, and build.tcl sources it after synth_design (unsaved)");
+        return {};
     });
 }
 

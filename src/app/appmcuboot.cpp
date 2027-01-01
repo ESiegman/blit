@@ -136,10 +136,10 @@ void FwImageFeature::mcuboot_sign() {
     std::string prompt = "Sign with (Enter runs it; imgtool keygen -k root-ec-p256.pem -t ecdsa-p256 makes a key)";
     if (const std::string sample = mcuboot_typed_sample_key(root, typed); !sample.empty())
         prompt = "Sign with: the key is MCUboot's sample " + sample + ", which anyone can sign with (imgtool keygen -k my-key.pem -t ecdsa-p256 makes one of your own)";
-    status_.ask(prompt, typed, [this, root](const std::string& cmd) {
-        if (cmd.empty()) return;
+    status_.ask(prompt, typed, [this, root](const std::string& cmd) -> std::string {
+        if (cmd.empty()) return {};
         if (cmd.find("<slot-size>") != std::string::npos)
-            return status_.notify("Type the slot's size in place of <slot-size>: the build did not say it (zephyr.dts's slot0_partition, or the partition table's)", 1);
+            return "Type the slot's size in place of <slot-size>: the build did not say it (zephyr.dts's slot0_partition, or the partition table's)";
         if (const std::string sample = mcuboot_typed_sample_key(root, cmd); !sample.empty())
             status_.notify("Signing with MCUboot's sample key " + sample + ": its private half is public, so a board that trusts it boots anyone's image", 1);
         mcuboot_sign_cmd_ = cmd;
@@ -151,6 +151,7 @@ void FwImageFeature::mcuboot_sign() {
             if (status != 0) return status_.notify("imgtool could not sign the image: its output is in its tab", 1);
             mcuboot_show_file(out);
         });
+        return {};
     });
 }
 
@@ -186,11 +187,12 @@ void FwImageFeature::mcuboot_show_file(const std::string& path) {
 void FwImageFeature::mcuboot_slots() {
     std::string typed = mcuboot_slots_;
     if (typed.empty()) typed = "0x08020000 0x08080000 0x60000";
-    status_.ask("The slots: primary's address, secondary's, their size", typed, [this](const std::string& s) {
+    status_.ask("The slots: primary's address, secondary's, their size", typed, [this](const std::string& s) -> std::string {
         u64 a = 0, b = 0, size = 0;
-        if (!slots_read(s, &a, &b, &size)) return status_.notify("Not the slots: type the primary slot's address, the secondary's and their size (0x08020000 0x08080000 0x60000)", 1);
+        if (!slots_read(s, &a, &b, &size)) return "Not the slots: type the primary slot's address, the secondary's and their size (0x08020000 0x08080000 0x60000)";
         mcuboot_slots_ = s;
         mcuboot_slots_read(a, b, size);
+        return {};
     });
 }
 

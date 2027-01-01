@@ -206,7 +206,7 @@ def test_litex_server(t):
     lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:Return;busregswait;frame;vim:/irq_en<CR>;key:Return;text:0;key:Return;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p)
     t.check("a field written, the others as they were", timers.log, ["r 40000000", "r 40000000", "w 40000000=11", "r 40000000"])
     t.check("said", [tab(lines)[3], row(lines, "irq_en")], ["Wrote timer0.ctrl.irq_en", "irq_en [1] RW 0"])
-    lines = run(t, OPEN % p + "vim:/load<CR>;key:w;text:0x1_0000_0000;key:Return;busregswait;toastdump", p + "/fw/main.c", cwd=p)
+    lines = run(t, OPEN % p + "vim:/load<CR>;key:w;text:0x1_0000_0000;key:Return;busregswait;finddump", p + "/fw/main.c", cwd=p)
     t.check("a value too large: said, not written", "0x1_0000_0000 does not fit in 32 bits" in J(lines), True)
     lines = run(t, OPEN % p + "vim:/value<CR>;key:w;busregswait;frame;toastdump", p + "/fw/main.c", cwd=p)
     t.check("a read-only one is not", "read only" in J(lines).lower() or lines, True)

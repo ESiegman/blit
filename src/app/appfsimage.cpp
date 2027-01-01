@@ -105,12 +105,13 @@ void EspFeature::fs_build() {
     std::string chip, port;
     const bool esp = board(&chip, &port);
     auto with_folder = [this, root](std::function<void(const std::string&)> fn) {
-        status_.ask_folder("Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [this, root, fn](const std::string& p) {
-            if (p.empty()) return;
+        status_.ask_folder("Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [root, fn](const std::string& p) -> std::string {
+            if (p.empty()) return {};
             const std::string dir = full_path(p);
-            if (fs_kind(dir) != 2) return status_.notify(dir + " is not a folder", 1);
-            if (host_of(dir) != host_of(root)) return status_.notify(dir + " is not on the project's machine, where the image is built", 1);
+            if (fs_kind(dir) != 2) return dir + " is not a folder";
+            if (host_of(dir) != host_of(root)) return dir + " is not on the project's machine, where the image is built";
             fn(dir);
+            return {};
         });
     };
     auto go = [this, root, esp](FsKind kind, u32 size, u32 offset, const std::string& name, const std::string& dir) {
@@ -152,14 +153,15 @@ void EspFeature::fs_build() {
     }
     status_.ask("Image: KIND SIZE ADDRESS (littlefs, spiffs or fat; for an RP2040 or RP2350 the flash address, 0x10...)",
                 fs_typed_.empty() ? std::string("littlefs 1M 0x10100000") : fs_typed_,
-                [this, with_folder, go](const std::string& typed) {
+                [this, with_folder, go](const std::string& typed) -> std::string {
                     char kind[32] = "", size[32] = "", addr[32] = "";
-                    if (std::sscanf(typed.c_str(), "%31s %31s %31s", kind, size, addr) != 3) return status_.notify("Type the kind, size and address: littlefs 1M 0x10100000", 1);
+                    if (std::sscanf(typed.c_str(), "%31s %31s %31s", kind, size, addr) != 3) return "Type the kind, size and address: littlefs 1M 0x10100000";
                     const FsKind k = fs_kind_of(kind);
                     const u32 s = fs_size_of(size), a = static_cast<u32>(std::strtoul(addr, nullptr, 0));
-                    if (k == FsKind::kUnknown || !s) return status_.notify("Not a kind (littlefs, spiffs, fat) and a size: " + typed, 1);
+                    if (k == FsKind::kUnknown || !s) return "Not a kind (littlefs, spiffs, fat) and a size: " + typed;
                     fs_typed_ = typed;
                     with_folder([go, k, s, a](const std::string& dir) { go(k, s, a, "filesystem", dir); });
+                    return {};
                 });
 }
 
@@ -190,22 +192,23 @@ void EspFeature::fs_put(const DeviceClaim& want, const std::string& command) {
 
 void EspFeature::fs_pick() {
     const std::string root = workspace_.work_root();
-    status_.ask_file("Filesystem image", root.empty() ? std::string() : root + "/", [this](const std::string& p) {
-        if (p.empty()) return;
+    status_.ask_file("Filesystem image", root.empty() ? std::string() : root + "/", [this](const std::string& p) -> std::string {
+        if (p.empty()) return {};
         std::string path = full_path(p), head;
         if (is_remote(path)) {  // (unpacked and listed here)
             const std::string here = cache_dir() + "/fsimage/" + leaf(path);
             std::string why;
-            if (!fs_mkdirs(parent_of(here), &why) || !fs_copy(path, here, &why, {})) return status_.notify("Cannot fetch " + path + ": " + why, 1);
+            if (!fs_mkdirs(parent_of(here), &why) || !fs_copy(path, here, &why, {})) return "Cannot fetch " + path + ": " + why;
             path = here;
         }
-        if (!fs_read(path, &head, 64 * 1024)) return status_.notify("Cannot read " + path, 1);
+        if (!fs_read(path, &head, 64 * 1024)) return "Cannot read " + path;
         const FsKind k = fs_image_kind(head);
-        if (k != FsKind::kUnknown) return fs_unpack(path, k);
+        if (k != FsKind::kUnknown) return fs_unpack(path, k), std::string();
         // (no magic: SPIFFS, or one blit cannot tell; asked)
         status_.choose("What is " + leaf(path) + "?", {"SPIFFS", "LittleFS", "FAT"}, [this, path](int i) {
             if (i >= 0) fs_unpack(path, i == 0 ? FsKind::kSpiffs : i == 1 ? FsKind::kLittlefs : FsKind::kFat);
         });
+        return {};
     });
 }
 

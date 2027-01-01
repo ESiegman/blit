@@ -189,7 +189,7 @@ void DeviceUpdateFeature::typed(const std::string& text) {
     SerialConfig cfg;
     cfg.baud = workspace_.config().serial_baud;
     if (const size_t sp = t.find(' '); sp != std::string::npos) {
-        if (!serial_parse(t.substr(sp + 1), &cfg)) return status_.notify("Not a serial port's speed: " + t.substr(sp + 1), 1);
+        if (!serial_parse(t.substr(sp + 1), &cfg)) return status_.refuse("Not a serial port's speed: " + t.substr(sp + 1));
         t.resize(sp);
     }
     SerialPortId id;
@@ -534,9 +534,9 @@ void DeviceUpdateFeature::send_file(bool only_send) {
 void DeviceUpdateFeature::send(const std::string& path, bool only_send) {
     if (!may("update the device")) return;
     std::string bytes, why;
-    if (!fs_read_whole(path, &bytes, &why, kMostFile, {})) return status_.notify("Cannot read " + path + ": " + why, 1);
+    if (!fs_read_whole(path, &bytes, &why, kMostFile, {})) return status_.refuse("Cannot read " + path + ": " + why);
     SmpFile f;
-    if (why = smp_file(leaf(path), std::move(bytes), &f); !why.empty()) return status_.notify(why, 1);
+    if (why = smp_file(leaf(path), std::move(bytes), &f); !why.empty()) return status_.refuse(why);
     did(only_send ? ui_->session->upload(std::move(f), image_here()) : ui_->session->update(std::move(f), image_here()));
 }
 

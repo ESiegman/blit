@@ -96,20 +96,21 @@ void NumberFeature::form_typed(u64 doc, u64 revision, u64 off, int form) {
     ValueAsk how;
     if (!read(&text, &start, &v, &how) || static_cast<size_t>(form) >= v.forms.size()) return status_.notify("The text has changed: nothing was written", 1);
     const ValueForm& f = v.forms[static_cast<size_t>(form)];
-    status_.ask(v.secret() ? "New " + f.name : f.name, f.text, [this, read, form](const std::string& typed) {
+    status_.ask(v.secret() ? "New " + f.name : f.name, f.text, [this, read, form](const std::string& typed) -> std::string {
         std::string line, now, why;
         u64 from = 0;
         DecodedValue was;
         ValueAsk ask;
         Doc* d = read(&line, &from, &was, &ask);
-        if (!d) return status_.notify("The text has changed: nothing was written", 1);
-        if (!value_encode(line, was, static_cast<size_t>(form), typed, ask, &now, &why)) return status_.notify("Not changed: " + why, 1);
-        if (now == std::string_view(line).substr(was.start, was.end - was.start)) return;
+        if (!d) return status_.notify("The text has changed: nothing was written", 1), std::string();
+        if (!value_encode(line, was, static_cast<size_t>(form), typed, ask, &now, &why)) return "Not changed: " + why;
+        if (now == std::string_view(line).substr(was.start, was.end - was.start)) return {};
         d->ed.replace(from + was.start, from + was.end, now);
         d->ed.move_to(from + was.start, false);
         docs_.vim_attach();
         status_.redraw();
         if (was.kind == DecodedValue::kJwt) status_.notify("Changed. The token's signature no longer matches: it has to be signed again");
+        return {};
     }, v.secret() ? AskKeep::kNever : AskKeep::kKeep);
 }
 

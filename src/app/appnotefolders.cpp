@@ -192,34 +192,36 @@ void NotesFeature::folder_add() {
     std::string none;
     const std::string first = made_folder(&none);
     if (first.empty()) return status_.notify(none, 1);
-    status_.ask_folder("Folder of notes to open beside " + folders().all()[0].name, tilde_path(parent_of(first)) + "/", [this](const std::string& chosen) {
-        if (chosen.empty()) return;
+    status_.ask_folder("Folder of notes to open beside " + folders().all()[0].name, tilde_path(parent_of(first)) + "/", [this](const std::string& chosen) -> std::string {
+        if (chosen.empty()) return {};
         std::string path = full_path(chosen);
         while (path.size() > 1 && path.back() == '/') path.pop_back();
-        if (is_remote(path)) return status_.notify(path + " is on another machine: notes are read from this one", 1);
-        if (fs_kind(path) != 2) return status_.notify(tilde_path(path) + " is not a folder", 1);
+        if (is_remote(path)) return path + " is on another machine: notes are read from this one";
+        if (fs_kind(path) != 2) return tilde_path(path) + " is not a folder";
         const std::string real = real_or_none(path);
         for (const NoteFolder& f : folders().all()) {
             const std::string theirs = real_or_none(f.path);
-            if (theirs == real) return status_.notify(tilde_path(path) + " is open already, as " + f.name, 1);
-            if ((real + "/").starts_with(theirs + "/")) return status_.notify(tilde_path(path) + " is in " + f.name + " already: its notes are among those", 1);
-            if (theirs == "/" || real == "/" || (theirs + "/").starts_with(real + "/")) return status_.notify(tilde_path(path) + " has the folder " + f.name + " in it: choose one beside it", 1);
+            if (theirs == real) return tilde_path(path) + " is open already, as " + f.name;
+            if ((real + "/").starts_with(theirs + "/")) return tilde_path(path) + " is in " + f.name + " already: its notes are among those";
+            if (theirs == "/" || real == "/" || (theirs + "/").starts_with(real + "/")) return tilde_path(path) + " has the folder " + f.name + " in it: choose one beside it";
         }
         std::vector<NoteFolder> others = folders().all();
         for (const NoteFolder& f : folders_.kept)
             if (f.path != path) others.push_back(f);
-        status_.ask("Its name, as links to its notes say it", note_folder_name(path, others), [this, path, others](const std::string& typed) {
+        status_.ask("Its name, as links to its notes say it", note_folder_name(path, others), [this, path, others](const std::string& typed) -> std::string {
             const std::string name(str_trim(typed));
-            if (const std::string wrong = note_folder_name_wrong(name, others); !wrong.empty()) return status_.notify(wrong, 1);
+            if (const std::string wrong = note_folder_name_wrong(name, others); !wrong.empty()) return wrong;
             const NoteFolder home = folders().all()[0];
             std::string why = folder_keep(home.path, [&](NoteFolder* k) { k->name = home.name; });  // (its name kept too: links from the others say it)
             if (why.empty()) why = folder_keep(path, [&](NoteFolder* k) { k->name = name, k->beside = true, k->runs = k->links = false; });
-            if (!why.empty()) return status_.notify(why, 2);
+            if (!why.empty()) return status_.notify(why, 2), std::string();
             checked_ = 0;
             folders_check();
             status_.notify(name + " is open beside " + home.name + ". Its notes may not run anything, or link to the other folders, until you let them: Notes folders\xE2\x80\xA6");
+            return {};
         });
         status_.find_ask_footer("[[" + note_folder_name(path, others) + ":Name]] is a link to a note in it");
+        return {};
     });
 }
 

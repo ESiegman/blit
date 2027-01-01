@@ -42,6 +42,7 @@ public:
         const std::string* v = get(key);
         return v ? *v : std::string();
     }
+    u32 line_of(std::string_view key) const;  // where the file as read has it, from 1 (0: nowhere)
     void set(const std::string& key, const std::string& value);
     void erase(const std::string& key);
 
@@ -67,12 +68,17 @@ public:
 private:
     struct Line {
         std::string key, raw;  // (raw: a comment or blank line's text, key empty)
+        u32 at = 0;            // its line in the file, from 1
     };
     std::vector<Line> lines_;
     std::map<std::string, std::string, std::less<>> kv_;
     std::vector<std::string> pin_list() const;
     void set_pin_list(const std::vector<std::string>& pins);
 };
+
+// The port's pin a CubeMX name is of, "PC14" of "PC14-OSC32_IN" ("" for
+// one that is no port's: "VP_SYS_VS_Systick", "NRST").
+std::string ioc_port_pin(std::string_view name);
 
 // "72 MHz", "32.768 kHz", "8 MHz", "0 Hz".
 std::string hz_words(double hz);
@@ -82,6 +88,7 @@ struct McuPin {
     std::string position;  // "10", or a ball's "A1"
     std::string type;      // "I/O", "Power", "Reset", "Boot", "MonoIO"
     std::vector<std::string> signals;
+    bool io() const { return type == "I/O" || type == "MonoIO"; }  // (else it is not to be assigned)
 };
 
 struct McuPins {
@@ -90,6 +97,14 @@ struct McuPins {
     bool read(std::string_view xml, std::string* why);
     const McuPin* find(std::string_view name) const;
 };
+
+// How many pins the project assigns, of how many there are to assign: the
+// package's I/O pins, where its pin data is here (null: not, and `of` is 0).
+struct IocCount {
+    size_t assigned = 0, of = 0;
+};
+IocCount ioc_count(const Ioc& ioc, const McuPins* mcu);
+std::string ioc_count_words(const IocCount& n);  // "7 of 37 I/O pins assigned", "7 pins assigned"
 
 // Where each pin is drawn, in units of one pin's pitch: the body from 0,0
 // to w,h; a pin's box at x,y (w by h), its side (0 left, 1 bottom, 2

@@ -662,7 +662,7 @@ struct WaveTabs::Impl {
     void add_chosen(WaveView& v, u32 vars, const std::vector<std::pair<u32, bool>>& scopes, const std::vector<int>& chosen);
     void mark(WaveView& v, char letter, bool go);
     void difference(WaveView& v, bool back);
-    void format(WaveView& v, bool names, const std::string& text);
+    std::string format(WaveView& v, bool names, const std::string& text);  // (why it will not do)
     void colour(WaveView& v, u8 colour);
     void choose_line(WaveView& v, const WaveLine& like, i64 var, const WaveFormat& f);
     void type_line(WaveView& v, const WaveLine& like, const std::string& what, i64 var, const WaveFormat& f);
@@ -2922,10 +2922,17 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
         }
         case kWaveFindNext: case kWaveFindPrev: {
             const bool forward = act == kWaveFindNext;
-            host.ask_text(v.doc, std::string(forward ? "The next" : "The previous") + " time where (state == IDLE, data > 'h10 && valid)", v.find, [this, forward](WaveView& d, const std::string& s) {
-                if (s.find_first_not_of(" \t") == std::string::npos) return;
+            host.ask_text(v.doc, std::string(forward ? "The next" : "The previous") + " time where (state == IDLE, data > 'h10 && valid)", v.find, [this, forward](WaveView& d, const std::string& s) -> std::string {
+                if (s.find_first_not_of(" \t") == std::string::npos) return {};
+                u64 t = 0;
+                std::string why;
+                {
+                    std::shared_lock lock(d.wave->mu);
+                    if (!find_where(d, s, forward, &t, &why)) return why;
+                }
                 d.find = s;
                 this->act(d, forward ? kWaveFindAgain : kWaveFindBack);
+                return {};
             });
             return;
         }
@@ -2977,13 +2984,12 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                     std::shared_lock lock(d.wave->mu);
                     guess = wave_decode_guess(*d.wave, kWaveProtocols[i].word, var < static_cast<i64>(d.wave->vars.size()) ? var : -1, regs.get());
                 }
-                host.ask_text(d.doc, "Decode (the protocol, then key=value: signals by their paths)", guess, [this](WaveView& e, const std::string& text) {
+                host.ask_text(d.doc, "Decode (the protocol, then key=value: signals by their paths)", guess, [this](WaveView& e, const std::string& text) -> std::string {
                     WaveDecode spec;
                     std::string why;
                     if (!wave_decode_parse(text, &spec, &why)) {
                         e.decoded = why;
-                        host.notify("Not decoded: " + why, 1);
-                        return;
+                        return "Not decoded: " + why;
                     }
                     WaveView::Decoder dec;
                     dec.text = wave_decode_text(spec);
@@ -2992,6 +2998,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                     ++e.gen;
                     wake();  // (run on the main loop's next look at the tabs: sync)
                     host.redraw();
+                    return {};
                 });
             });
             return;
@@ -3003,21 +3010,19 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                 at = w.path(sig->var);
                 at.resize(at.rfind('.') == std::string::npos ? 0 : at.rfind('.'));
             }
-            host.ask_text(v.doc, "A signal from an expression (name = expression, @ posedge clk to sample; prev(sig) a sample before)", {}, [this, at](WaveView& d, const std::string& text) {
+            host.ask_text(v.doc, "A signal from an expression (name = expression, @ posedge clk to sample; prev(sig) a sample before)", {}, [this, at](WaveView& d, const std::string& text) -> std::string {
                 WaveVirtual vs;
                 std::string why;
                 if (!wave_virtual_parse(text, &vs, &why)) {
                     d.decoded = why;
-                    host.notify("Not made: " + why, 1);
-                    return;
+                    return "Not made: " + why;
                 }
                 // (Names written short made whole, so that the line means the same wherever it is read again.)
                 {
                     std::shared_lock lock(d.wave->mu);
                     if (!wave_virtual_run(*d.wave, vs, at, nullptr, &why)) {
                         d.decoded = why;
-                        host.notify("Not made: " + why, 1);
-                        return;
+                        return "Not made: " + why;
                     }
                     wave_virtual_whole(*d.wave, &vs, at);
                 }
@@ -3028,6 +3033,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                 ++d.gen;
                 wake();
                 host.redraw();
+                return {};
             });
             return;
         }
@@ -3146,8 +3152,12 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
         }
         case kWaveMark: case kWaveGoMark: {
             const bool go = act == kWaveGoMark;
-            host.ask_text(v.doc, go ? "Go to the marker (a to z)" : "Set a marker at the cursor (a to z)", {}, [this, go](WaveView& d, const std::string& s) {
-                if (s.size() == 1 && s[0] >= 'a' && s[0] <= 'z') mark(d, s[0], go);
+            host.ask_text(v.doc, go ? "Go to the marker (a to z)" : "Set a marker at the cursor (a to z)", {}, [this, go](WaveView& d, const std::string& s) -> std::string {
+                if (s.empty()) return {};
+                if (s.size() != 1 || s[0] < 'a' || s[0] > 'z') return "A marker is one letter, a to z: " + s;
+                if (go && !(d.marked & (1u << (s[0] - 'a')))) return "No marker " + s;
+                mark(d, s[0], go);
+                return {};
             });
             return;
         }
@@ -3336,7 +3346,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             const std::string typed = names ? (known != v.enums.end() ? known->second->text() : std::string()) : (sig->fmt.frac ? sig->fmt.q_text(width) : std::string());
             const u32 after = std::min(width - width / 2, kWaveMostFrac);
             host.ask_text(v.doc, names ? "Names of its values (IDLE START, or 0=IDLE 4=DATA)" : "Fixed point (Q" + std::to_string(width - after) + "." + std::to_string(after) + ", UQ for unsigned)",
-                          typed, [this, names](WaveView& d, const std::string& s) { format(d, names, s); });
+                          typed, [this, names](WaveView& d, const std::string& s) { return format(d, names, s); });
             return;
         }
         case kWaveRename: {
@@ -3387,10 +3397,11 @@ void WaveTabs::Impl::choose_line(WaveView& v, const WaveLine& like, i64 var, con
         const size_t i = static_cast<size_t>(chosen) - run;
         const bool listed = i < all.size();  // (else its name is typed)
         if (!listed || !all[i].what.empty()) return type_line(d, like, listed ? all[i].what : std::string(), var, f);
-        host.ask_text(d.doc, "Name of the new translator (Python)", {}, [this, like, var, f](WaveView& e, const std::string& name) {
+        host.ask_text(d.doc, "Name of the new translator (Python)", {}, [this, like, var, f](WaveView& e, const std::string& name) -> std::string {
             std::string what, why;
-            if (!host.line_make(name, {e.root, e.path}, &what, &why)) return host.notify("Not made: " + why, 1);
+            if (!host.line_make(name, {e.root, e.path}, &what, &why)) return "Not made: " + why;
             type_line(e, like, what, var, f);
+            return {};
         });
     });
 }
@@ -3411,7 +3422,7 @@ void WaveTabs::Impl::type_line(WaveView& v, const WaveLine& like, const std::str
         else if (l.kind == WaveLine::kRun) l = wave_run_guess(w, var, f);
         else if (l.kind == WaveLine::kTranslate) l.set("sig", var >= 0 ? w.path(static_cast<u32>(var)) : std::string());
     }
-    const auto add = [this, at](WaveView& d, const std::string& text) {
+    const auto add = [this, at](WaveView& d, const std::string& text) -> std::string {
         WaveLine typed;
         std::string why;
         bool ok = wave_line_parse(text, &typed, &why);
@@ -3421,16 +3432,20 @@ void WaveTabs::Impl::type_line(WaveView& v, const WaveLine& like, const std::str
         }
         if (!ok) {
             d.decoded = why;
-            return host.notify("Not added: " + why, 1);
+            return "Not added: " + why;
         }
         line_again(d, wave_line_text(typed), true);
         d.touched = true;
         ++d.gen;
         wake();
         host.redraw();
+        return {};
     };
     // (A log has no signals to name: it is read at once.)
-    if (l.kind == WaveLine::kTiming && !what.empty()) return add(v, wave_line_text(l));
+    if (l.kind == WaveLine::kTiming && !what.empty()) {
+        if (const std::string why = add(v, wave_line_text(l)); !why.empty()) host.notify(why, 1);
+        return;
+    }
     std::string text = wave_line_text(l);
     if (what.empty()) text = text.replace(text.find("\"\""), 2, "");
     host.ask_text(v.doc,
@@ -3579,15 +3594,15 @@ void WaveTabs::Impl::difference(WaveView& v, bool back) {
 }
 
 // Names for the row's values, or its fixed point, as typed.
-void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
+std::string WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
     const WaveRow* row = v.sel < v.rows.size() ? &v.rows[v.sel] : nullptr;
     WaveSignal* sig = row ? wave_row_signal(v.items, *row) : nullptr;
-    if (!sig) return;
+    if (!sig) return {};
     const std::string path = v.wave->path(sig->var);
     const u32 width = v.wave->vars[sig->var].width;
     if (names) {
         auto e = std::make_shared<WaveEnum>();
-        if (!WaveEnum::parse(text, e.get())) return host.notify("Not names of values: " + text, 1);
+        if (!WaveEnum::parse(text, e.get())) return "Not names of values: " + text;
         v.remember();
         v.enums[path] = e;
         v.source_named.erase(path);
@@ -3602,7 +3617,7 @@ void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
         sig->fmt.radix = WaveRadix::kEnum;
     } else {
         WaveFormat f = sig->fmt;
-        if (!WaveFormat::parse_q(text, width, &f)) return host.notify("Not a fixed point for " + std::to_string(width) + " bits: " + text + " (Qm.n, m + n = " + std::to_string(width) + (width > kWaveMostFrac ? ", n at most " + std::to_string(kWaveMostFrac) : "") + ")", 1);
+        if (!WaveFormat::parse_q(text, width, &f)) return "Not a fixed point for " + std::to_string(width) + " bits: " + text + " (Qm.n, m + n = " + std::to_string(width) + (width > kWaveMostFrac ? ", n at most " + std::to_string(kWaveMostFrac) : "") + ")";
         v.remember();
         sig->fmt.frac = f.frac, sig->fmt.sign = f.sign;
         sig->fmt.radix = WaveRadix::kFixed;
@@ -3610,6 +3625,7 @@ void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
     rows_again(v);
     v.touched = true;
     host.redraw();
+    return {};
 }
 
 // The rows chosen (V), or the row, given a colour (0: none): a signal's

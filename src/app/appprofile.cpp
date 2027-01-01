@@ -1494,19 +1494,20 @@ void ProfileFeature::prof_export() {
     const std::string* root = workspace_.open_folder();
     const std::string name(path_base(p->program));
     const std::string start = (root ? *root : home_dir()) + "/" + (name.empty() ? std::string("profile") : name) + ".speedscope.json";
-    status_.ask("Export to (.json or .folded)", start, [this, p](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Export to (.json or .folded)", start, [this, p](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = full_path(typed);
-        if (fs_kind(path) == 2) return status_.notify(std::string(path_base(path)) + " is a folder", 1);
-        if (fs_kind(path) == 1 && !status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return;
-        tasks_.job([this, p, path](std::stop_token) -> std::function<void()> {
+        if (fs_kind(path) == 2) return std::string(path_base(path)) + " is a folder";
+        if (fs_kind(path) == 1 && !status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return {};
+        tasks_.job([this, p, path, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
             std::string why;
             const bool ok = fs_write(path, profile_exported(*p, path), &why);
-            return [this, path, ok, why] {
+            return [this, path, ok, why, refuse] {
                 if (ok) status_.notify("Exported the profile to " + std::string(path_base(path)) + (path.ends_with(".json") ? " (speedscope's JSON)" : " (collapsed stacks)"));
-                else status_.notify("Cannot export the profile: " + why, 1);
+                else refuse("Cannot export the profile: " + why);
             };
         });
+        return {};
     });
 }
 
@@ -2819,17 +2820,17 @@ void ProfileFeature::prof_filter(ProfView& v, const std::string& typed) {
 void ProfileFeature::prof_filter_ask(u64 tab) {
     const Doc* const d = docs_.find_doc(tab);
     if (!d || !d->prof) return;
-    status_.ask("Functions with", d->prof->filter, [this, tab](const std::string& typed) {
+    status_.ask("Functions with", d->prof->filter, [this, tab](const std::string& typed) -> std::string {
         Doc* const now = docs_.find_doc(tab);
-        if (!now || !now->prof) return;
+        if (!now || !now->prof) return {};
         ProfView& v = *now->prof;
         const std::string was = v.filter;
         prof_filter(v, std::string(str_trim(typed)));
         if (v.diff) v.pick_changed();
         else v.relations = false;  // (the list is what is asked for)
-        if (v.diff ? !v.diff->rows.empty() : !v.order.empty()) return;
-        status_.notify("No function has \"" + v.filter + "\" in its name");
+        if (v.diff ? !v.diff->rows.empty() : !v.order.empty()) return {};
         prof_filter(v, was);
+        return "No function has \"" + std::string(str_trim(typed)) + "\" in its name";
     });
     status_.find_ask_footer("Every word, in any case; nothing: all of them");
 }

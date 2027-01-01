@@ -168,7 +168,8 @@ def test_changed_in_the_picture(t):
     b("key:r" + asked("region RAM2 rwx at 0x20003000 size 8K") + SHOWN)
     out = b("diagramtab")
     t.check("a region over another: marked", [x for x in boxes(out) if "overlap" in x], ["overlap: RAM and RAM2 · 0x20003000 to 0x20003FFF · 4K (board.memmap:4)"])
-    t.check("a mistake is not put in", said(b, "key:r" + asked("region Q rwx")), "Not added: Q needs an address: at 0x20000000")
+    t.check("a mistake is not put in", "Not added: Q needs an address: at 0x20000000)" in b.one("key:r" + asked("region Q rwx") + ";finddump"), True)
+    b("key:Escape")
     n = len(boxes(out))
     b("key:Escape" + ";key:j" * n)
     while ".bss" not in ([x for x in boxes(b("diagramtab")) if x.startswith(">")] or [""])[0]:

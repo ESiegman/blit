@@ -133,13 +133,14 @@ void SvFeature::matrix_open(const RegressRun& run, const std::string& from, bool
 // A folder of results that blit did not run: each run's files in it or in folders of their own.
 void SvFeature::matrix_folder() {
     const std::string* root = workspace_.open_folder();
-    status_.ask_folder("The folder of the runs' results (logs, coverage.dat, assertion reports)", root ? *root + "/" : std::string(), [this](const std::string& picked) {
-        if (picked.empty()) return;
+    status_.ask_folder("The folder of the runs' results (logs, coverage.dat, assertion reports)", root ? *root + "/" : std::string(), [this](const std::string& picked) -> std::string {
+        if (picked.empty()) return {};
         std::string dir = full_path(picked);
         while (dir.size() > 1 && dir.ends_with('/')) dir.pop_back();
         if (fs_kind(dir) == 1) dir = folder(dir);
-        if (fs_kind(dir) != 2) return status_.notify("No folder " + picked, 1);
+        if (fs_kind(dir) != 2) return "No folder " + picked;
         matrix_folder_read(dir);
+        return {};
     });
 }
 

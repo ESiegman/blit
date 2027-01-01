@@ -92,6 +92,23 @@ int main(int argc, char** argv) {
           "# Known-vulnerable packages\n\nChecked by osv-scanner (requirements.txt, web/package-lock.json).\n\n3 advisories in 2 packages.\n\n## jinja2 2.10 (PyPI)\n\n"
           "- [GHSA-462w-v97r-4m45](https://osv.dev/vulnerability/GHSA-462w-v97r-4m45) (CVE-2019-10906, PYSEC-2019-217), severity 8.6: Jinja2 sandbox escape via string formatting. Fixed in 2.10.1.\n"
           "- [GHSA-h5c8-rqwp-cp95](https://osv.dev/vulnerability/GHSA-h5c8-rqwp-cp95) (CVE-2024-22195), severity 5.4: Jinja vulnerable to HTML attribute injection. Fixed in 3.1.3.\n");
+    std::string row;
+    for (const VulnHit& h : osv) row += std::string(vuln_high(h) ? "E " : "W ") + vuln_message(h) + "\n";
+    check("the rows: high and critical are errors, the score in each", row,
+          "E jinja2 2.10: GHSA-462w-v97r-4m45 (CVE-2019-10906), severity 8.6, Jinja2 sandbox escape via string formatting; fixed in 2.10.1\n"
+          "W jinja2 2.10: GHSA-h5c8-rqwp-cp95 (CVE-2024-22195), severity 5.4, Jinja vulnerable to HTML attribute injection; fixed in 3.1.3\n"
+          "E lodash 4.17.15: GHSA-p6mc-m468-83gw (CVE-2020-8203), severity 7.4, Prototype Pollution in lodash; fixed in 4.17.19\n");
+    check("no severity given: a warning with none", pa.empty() ? "" : (vuln_high(pa[0]) ? "E " : "W ") + vuln_message(pa[0]).substr(0, 47), "W jinja2 2.10: PYSEC-2021-66 (CVE-2020-28493), Th");
+    const auto worded = vuln_osv(R"({"results":[{"packages":[{"package":{"name":"x","version":"1"},"vulnerabilities":[{"id":"GHSA-1","database_specific":{"severity":"CRITICAL"}}],"groups":[{"ids":["GHSA-1"],"max_severity":""}]}]}]})");
+    check("no score, but the advisory's own word", worded.empty() ? "" : (vuln_high(worded[0]) ? "E " : "W ") + vuln_message(worded[0]), "E x 1: GHSA-1, severity critical; no fixed version known");
+    check("the packages pip-audit looked at", list(vuln_pip_packages(R"({"dependencies":[{"name":"x","version":"1","vulns":[]},{"name":"y","skip_reason":"not on PyPI"}]})")), "x");
+    const std::string some = vuln_markdown({osv.at(1)}, "osv-scanner", {}, {{osv.at(0), "no *template* here", "2027-06-30"}});
+    check("the accepted ones apart", some.substr(some.find("\n1 advisory")),
+          "\n1 advisory in 1 package.\n\n## jinja2 2.10 (PyPI)\n\n"
+          "- [GHSA-h5c8-rqwp-cp95](https://osv.dev/vulnerability/GHSA-h5c8-rqwp-cp95) (CVE-2024-22195), severity 5.4: Jinja vulnerable to HTML attribute injection. Fixed in 3.1.3.\n"
+          "\n## Accepted\n\n1 advisory is accepted, and not in Problems.\n\n"
+          "- jinja2 2.10, [GHSA-462w-v97r-4m45](https://osv.dev/vulnerability/GHSA-462w-v97r-4m45) (CVE-2019-10906, PYSEC-2019-217), severity 8.6: Jinja2 sandbox escape via string formatting. Fixed in 2.10.1. "
+          "Accepted until 2027-06-30: no \\*template\\* here\n");
     const std::string none = vuln_markdown({}, "pip-audit", {"requirements.txt"});
     check("none", none.substr(none.find("Checked")), "Checked by pip-audit (requirements.txt).\n\nNo known vulnerability in these packages.\n");
     if (failed) std::printf("%d failed\n", failed);

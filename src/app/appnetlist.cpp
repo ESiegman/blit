@@ -705,12 +705,13 @@ bool NetlistFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_SLASH:
             take();
-            status_.ask("Find a cell by its name", {}, [this](const std::string& typed) {
-                if (!ui_ || !ui_->net || typed.empty()) return;
+            status_.ask("Find a cell by its name", {}, [this](const std::string& typed) -> std::string {
+                if (!ui_ || !ui_->net || typed.empty()) return {};
                 NetCell now;
                 const std::optional<NetCell> found = ui_->net->search(typed, chosen(&now) ? std::optional(now) : std::nullopt);
-                if (!found) return status_.notify("No cell of the netlist has \"" + typed + "\" in its name", 1);
+                if (!found) return "No cell of the netlist has \"" + typed + "\" in its name";
                 open_module(found->inst, &*found);
+                return {};
             });
             return true;
         case SDLK_R:

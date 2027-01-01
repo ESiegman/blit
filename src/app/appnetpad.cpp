@@ -183,8 +183,8 @@ void NetPadFeature::secrets_then(u64 doc, const NetPlan& plan, std::function<voi
 
 void NetPadFeature::secret_ask(const NetSecret& s, std::function<void()> then) {
     asked_ = s.name + " for " + s.origin;
-    status_.ask_hidden("The secret \"" + s.name + "\"", [this, s, then = std::move(then)](const std::string& typed) {
-        if (typed.empty()) return status_.notify("Nothing given: no secret kept");
+    status_.ask_hidden("The secret \"" + s.name + "\"", [this, s, then = std::move(then)](const std::string& typed) -> std::string {
+        if (typed.empty()) return status_.notify("Nothing given: no secret kept"), std::string();
         tasks_.job([this, s, then, value = typed](std::stop_token stop) mutable -> std::function<void()> {
             std::string why;
             const bool kept = secret_set(s.key(), value, &why, stop);
@@ -195,6 +195,7 @@ void NetPadFeature::secret_ask(const NetSecret& s, std::function<void()> then) {
                 if (then) then();
             };
         });
+        return {};
     });
     status_.find_ask_footer("For " + s.origin + " only, kept in the keychain");  // (the server first: a long line is cut at its end)
 }

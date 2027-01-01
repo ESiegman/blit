@@ -231,8 +231,8 @@ def test_some_values_fail(t):
     t.check("two signals: a list; an x is not asked about", [l.strip("> ") for l in lines if "translated.raw" in l], ["translated.raw:Q = [0, 0] in accent", "translated.raw:Q = x in accent"])
     lines = run(t, P, "fir.vcd", TO_Y + pick("translate with a script", "another", "translate nosuch sig=tb.y") + "wavedump")
     t.check("no such translator", row(lines, r"translated\."), ">translated.nosuch:y = ! no translator nosuch (.blit/translators/nosuch.py, or blit.waves.translator in Lua) in accent")
-    lines = run(t, P, "fir.vcd", TO_Y + pick("translate with a script", "another", "translate tools/odd.py:far sig=tb.gone") + "wavedump")
-    t.check("a signal the dump has not: said, and no row", [n for n in notes(lines) if n.startswith("Not added") and "tb.gone" in n] != [] and not any(":gone" in l for l in lines), True)
+    lines = run(t, P, "fir.vcd", TO_Y + pick("translate with a script", "another", "translate tools/odd.py:far sig=tb.gone") + "wavedump;finddump")
+    t.check("a signal the dump has not: said, and no row", "(Not added" in lines[-1] and "tb.gone" in lines[-1] and not any(":gone" in l for l in lines if not l.startswith("input")), True)
 
 
 def test_a_new_one(t):

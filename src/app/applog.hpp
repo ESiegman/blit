@@ -34,7 +34,7 @@ private:
     bool table_key(Doc& d, SDL_Keycode key);
     void columns_ask(Doc& d);
     const LogEntry* entry_here(const Doc& d) const;
-    void filter_ask(u64 id, const std::string& typed, const std::string& wrong);
+    void filter_ask(u64 id, const std::string& typed);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
