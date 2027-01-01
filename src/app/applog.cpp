@@ -518,19 +518,19 @@ bool LogFeature::table_key(Doc& d, SDL_Keycode key) {
     return true;
 }
 
-// What the entries shown are to have, asked; `wrong`: why the one typed is no filter.
-void LogFeature::filter_ask(u64 id, const std::string& typed, const std::string& wrong) {
+// What the entries shown are to have, asked.
+void LogFeature::filter_ask(u64 id, const std::string& typed) {
     const Doc* d = docs_.find_doc(id);
     if (!d || !d->log) return;
-    status_.ask(d->log->json ? "Only entries with (text, or fields: status>=500 and not path~^/api, level>=warning)" : "Only entries with (text, or level>=warning, process=sshd; and, or, not)", typed, [this, id](const std::string& s) {
+    status_.ask(d->log->json ? "Only entries with (text, or fields: status>=500 and not path~^/api, level>=warning)" : "Only entries with (text, or level>=warning, process=sshd; and, or, not)", typed, [this, id](const std::string& s) -> std::string {
         Doc* dd = docs_.find_doc(id);
-        if (!dd || !dd->log) return;
+        if (!dd || !dd->log) return {};
         LogFilter fields;
-        if (std::string why; !log_filter_read(s, &fields, &why)) return filter_ask(id, s, why);
+        if (std::string why; !log_filter_read(s, &fields, &why)) return why;
         dd->log->filter = s, dd->log->fields = std::move(fields);
         fill(*dd);
+        return {};
     });
-    if (!wrong.empty()) status_.find_ask_footer(wrong, true);
 }
 
 bool LogFeature::key(const SDL_KeyboardEvent& k) {
@@ -561,7 +561,7 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
             fill(*d);
             return took();
         }
-        filter_ask(d->id, t.filter, {});
+        filter_ask(d->id, t.filter);
         return took();
     }
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {

@@ -76,7 +76,7 @@ private:
         std::string dir;  // (plan.dir, as blit names it: another machine's too)
         int again = -1;   // (the failure, by its run)
     };
-    void question(const std::string& typed, const std::string& wrong);
+    void question(const std::string& typed);
     void begin(StressAsk ask, u32 seed, bool same, int again = -1);
     void make(Going g);
     void write(Going g, std::string program, std::vector<std::string> env);

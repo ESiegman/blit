@@ -550,18 +550,19 @@ void MachineFeature::hold_pick() {
 
 void MachineFeature::hold_ask(Doc& d) {
     const u64 doc = d.id;
-    status_.ask("Who holds (a port such as :3333, or a device such as /dev/ttyACM0)", d.machine->hold.said(), [this, doc](const std::string& typed) {
+    status_.ask("Who holds (a port such as :3333, or a device such as /dev/ttyACM0)", d.machine->hold.said(), [this, doc](const std::string& typed) -> std::string {
         Doc* at = docs_.find_doc(doc);
-        if (!at || !at->machine) return;
+        if (!at || !at->machine) return {};
         HoldQuery q;
         std::string why;
-        if (!hold_query(typed, &q, &why)) return status_.notify(why, 1);
+        if (!hold_query(typed, &q, &why)) return why;
         MachineTab& t = *at->machine;
         t.hold = std::move(q);
         t.holders.clear();
         t.hold_from.clear(), t.hold_why.clear();
         look_holders(*at);
         at->ed.move_to(0, false);
+        return {};
     });
 }
 

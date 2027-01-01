@@ -133,24 +133,25 @@ void BramFeature::run(const BuildTask& c, Then then) {
 // again in the placed design.
 void BramFeature::placeholder() {
     const std::string root = workspace_.work_root();
-    status_.ask("A memory file to place a design with: its name, a word's bits, how many words", "bram.mem 32 2048", [this, root](const std::string& typed) {
+    status_.ask("A memory file to place a design with: its name, a word's bits, how many words", "bram.mem 32 2048", [this, root](const std::string& typed) -> std::string {
         std::vector<std::string> w;
         for (const std::string_view s : str_split(typed, ' '))
             if (!s.empty()) w.emplace_back(s);
         CalcValue bits, words;
         std::string why;
         const bool good = w.size() == 3 && calc_eval(w[1], &bits, &why) && calc_eval(w[2], &words, &why) && !bits.is_float && !words.is_float;
-        if (!good) return status_.notify("Not written: a name, a word's bits and how many words (bram.mem 32 2048)", 1);
-        if (bits.i < 1 || bits.i > 1024 || bits.i % 4) return status_.notify("Not written: a word has a multiple of 4 bits, 1024 at most", 1);
-        if (words.i < 512 || words.i % 512 || static_cast<u64>(words.i) > kMemMostWords) return status_.notify("Not written: the tools find a memory by blocks of 512 words, so it has a multiple of 512", 1);
+        if (!good) return "Not written: a name, a word's bits and how many words (bram.mem 32 2048)";
+        if (bits.i < 1 || bits.i > 1024 || bits.i % 4) return "Not written: a word has a multiple of 4 bits, 1024 at most";
+        if (words.i < 512 || words.i % 512 || static_cast<u64>(words.i) > kMemMostWords) return "Not written: the tools find a memory by blocks of 512 words, so it has a multiple of 512";
         const std::string path = w[0].starts_with('/') || root.empty() ? w[0] : root + "/" + w[0];
-        if (fs_kind(path) != 0) return status_.notify(path + " is there already", 1);
+        if (fs_kind(path) != 0) return path + " is there already";
         std::random_device random;
         const std::vector<std::string> all = mem_random(static_cast<u32>(bits.i), static_cast<size_t>(words.i), static_cast<u64>(random()) << 32 | random());
-        if (!fs_write(path, mem_hex(all, static_cast<u32>(bits.i)), &why)) return status_.notify("Not written: " + why, 2);
+        if (!fs_write(path, mem_hex(all, static_cast<u32>(bits.i)), &why)) return "Not written: " + why;
         panels_.panel_refresh();
         docs_.open_file(path, true);
         status_.notify("Wrote " + w[0] + ": read it with $readmemh, place and route once, and leave it as it is. A program then goes in with \"Put the program in the bitstream's block RAM and load it\"");
+        return {};
     });
 }
 
@@ -319,37 +320,39 @@ void BramFeature::edit(View& v, size_t word) {
     if (!docs_.find_doc(v.doc)) return status_.notify(v.name + "'s own tab is closed: open the file, and its rows from there", 1);
     const bool more = word >= v.text.words.size();
     const std::string was = more ? std::string() : mem_digits(v.text, v.text.words[word].value);
-    status_.ask(more ? "Words to add at the end" : std::format("Word {:x}", v.text.words[word].address), was, [this, tab = v.tab, word, was](const std::string& typed) {
+    status_.ask(more ? "Words to add at the end" : std::format("Word {:x}", v.text.words[word].address), was, [this, tab = v.tab, word, was](const std::string& typed) -> std::string {
         View* const now = ui_->view(tab);
         Doc* const d = now ? docs_.find_doc(now->doc) : nullptr;
-        if (!d || typed.empty() || typed == was) return;
-        if (d->read_only) return status_.notify(now->name + " is read-only here", 1);
+        if (!d || typed.empty() || typed == was) return {};
+        if (d->read_only) return status_.notify(now->name + " is read-only here", 1), std::string();
         if (now->rev != d->ed.revision()) fill(*now);
         const std::string text = d->ed.buf.text(0, d->ed.buf.size());
         std::vector<TextChange> changes;
         std::string why;
-        if (now->wrong || !mem_change(now->text, text, word, typed, &changes, &why)) return status_.notify("Not changed: " + why, 1);
+        if (now->wrong || !mem_change(now->text, text, word, typed, &changes, &why)) return "Not changed: " + why;
         d->ed.begin_group();
         for (auto c = changes.rbegin(); c != changes.rend(); ++c) d->ed.replace(c->at, c->to, c->with);
         d->ed.end_group();
         now->go = static_cast<i64>(word);
         fill(*now);
         status_.redraw();
+        return {};
     }, AskKeep::kNever);
     status_.find_ask_footer(std::format("{} bits, in {}{}; several words, one after another, change those after it too", v.text.bits, v.text.radix == 16 ? "hex" : v.text.radix == 2 ? "binary" : "decimal", v.text.radix == 16 ? "" : " (or 0x and hex)"));
 }
 
 void BramFeature::ask_base(View& v) {
-    status_.ask("The address of the memory's first word", "0x" + hex_u64(v.base.value_or(v.base_found)), [this, tab = v.tab](const std::string& typed) {
+    status_.ask("The address of the memory's first word", "0x" + hex_u64(v.base.value_or(v.base_found)), [this, tab = v.tab](const std::string& typed) -> std::string {
         View* const now = ui_->view(tab);
-        if (!now || typed.empty()) return;
+        if (!now || typed.empty()) return {};
         CalcValue n;
         std::string why;
-        if (!calc_eval(typed, &n, &why) || n.is_float || n.i < 0) return status_.notify("Not an address: " + typed, 1);
+        if (!calc_eval(typed, &n, &why) || n.is_float || n.i < 0) return "Not an address: " + typed;
         now->base = static_cast<u64>(n.i);
         now->wants = true;
         fill(*now);
         status_.redraw();
+        return {};
     });
 }
 

@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "common.hpp"
 #include "look.hpp"
 
@@ -43,11 +44,11 @@ public:
         // Something typed for tab `doc` (its view given to the answer, if
         // the tab is still there): what to find, a filter.
         // (typed: what is there to begin with; wrong: why what was typed before will not do, said under the line.)
-        virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer, const std::string& typed = {}, const std::string& wrong = {}) = 0;
+        virtual void ask_text(u64 doc, const std::string& title, AskTakeOf<TableView&> answer, const std::string& typed = {}) = 0;
         // Where to write what tab `doc` shows, offered beside the file it is
         // of as `name`: a .csv or a .tsv, whole, and no other file's unless
         // that is said to be meant.
-        virtual void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, const std::string&)> answer) = 0;
+        virtual void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, AskTakeOf<TableView&> answer) = 0;
         virtual void saved(const std::string& said, const std::string& path) = 0;  // written there (no path: why it was not), where the bottom row has no room to say it
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
         // gd on a cell of tab `doc`: what it names gone to where the tab

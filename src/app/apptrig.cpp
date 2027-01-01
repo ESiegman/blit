@@ -146,7 +146,7 @@ void TrigFeature::show() {
 }
 
 void TrigFeature::make(const std::string& name) {
-    if (!trig_name_ok(name)) return status_.notify("A sequence's name is letters, digits and _: " + name, 1);
+    if (!trig_name_ok(name)) return status_.refuse("A sequence's name is letters, digits and _: " + name);
     const std::string dir = ui_->root + "/.blit/triggers", path = dir + "/" + name + std::string(kEnding);
     std::string why;
     if (fs_kind(path) != 1) {
@@ -246,14 +246,11 @@ bool TrigFeature::step(std::vector<std::string>* from, std::vector<std::string>*
 void TrigFeature::edit_row(size_t state, size_t row, bool add, const std::string& typed) {
     const TrigUi& u = *ui_;
     if (state >= u.seq.states.size()) return;
-    status_.ask(u.seq.states[state].name + ": if \xE2\x80\xA6 then \xE2\x80\xA6, or else \xE2\x80\xA6", typed, [this, state, row, add, path = u.path](const std::string& v) {
-        if (ui_->path != path || state >= ui_->seq.states.size()) return;
+    status_.ask(u.seq.states[state].name + ": if \xE2\x80\xA6 then \xE2\x80\xA6, or else \xE2\x80\xA6", typed, [this, state, row, add, path = u.path](const std::string& v) -> std::string {
+        if (ui_->path != path || state >= ui_->seq.states.size()) return {};
         TrigRow r;
         std::string why;
-        if (!trig_row_read(v, &r, &why)) {
-            status_.notify("Not a row: " + why, 1);
-            return edit_row(state, row, add, v);
-        }
+        if (!trig_row_read(v, &r, &why)) return "Not a row: " + why;
         (void)change(
             [&](TrigSequence& s) {
                 std::vector<TrigRow>& rows = s.states[state].rows;
@@ -267,6 +264,7 @@ void TrigFeature::edit_row(size_t state, size_t row, bool add, const std::string
                 if (r.then == TrigRow::kGoto && s.state(r.to) < 0) s.states.insert(s.states.begin() + static_cast<i64>(state) + 1, TrigState{{}, r.to, {}});
             },
             static_cast<i64>(state), static_cast<i64>(row));
+        return {};
     });
 }
 
@@ -274,12 +272,12 @@ void TrigFeature::ask_state(i64 rename, const std::string& typed) {
     const TrigUi& u = *ui_;
     const u64 line = docs_.front_cursor_line();
     const size_t after = line < u.lines.size() && u.lines[line].kind != TrigUi::Line::kNone && u.lines[line].kind <= TrigUi::Line::kElse ? u.lines[line].state + 1 : u.seq.states.size();
-    status_.ask(rename >= 0 ? "Rename " + u.seq.states[static_cast<size_t>(rename)].name : std::string("The new state's name"), typed, [this, rename, after, path = u.path](const std::string& v) {
+    status_.ask(rename >= 0 ? "Rename " + u.seq.states[static_cast<size_t>(rename)].name : std::string("The new state's name"), typed, [this, rename, after, path = u.path](const std::string& v) -> std::string {
         const TrigUi& now = *ui_;
-        if (now.path != path || rename >= static_cast<i64>(now.seq.states.size()) || after > now.seq.states.size()) return;
+        if (now.path != path || rename >= static_cast<i64>(now.seq.states.size()) || after > now.seq.states.size()) return {};
         const std::string name(str_trim(v));
-        if (!trig_name_ok(name)) return status_.notify("A state's name is letters, digits and _: " + name, 1);
-        if (const int is = now.seq.state(name); is >= 0 && is != rename) return status_.notify("There is a state " + name + " already", 1);
+        if (!trig_name_ok(name)) return "A state's name is letters, digits and _: " + name;
+        if (const int is = now.seq.state(name); is >= 0 && is != rename) return "There is a state " + name + " already";
         (void)change(
             [&](TrigSequence& s) {
                 if (rename < 0) return void(s.states.insert(s.states.begin() + static_cast<i64>(after), TrigState{{}, name, {}}));
@@ -289,6 +287,7 @@ void TrigFeature::ask_state(i64 rename, const std::string& typed) {
                         if (r.then == TrigRow::kGoto && r.to == was) r.to = name;
             },
             rename < 0 ? static_cast<i64>(after) : rename, 0);
+        return {};
     });
 }
 
@@ -677,12 +676,13 @@ bool TrigFeature::key(const SDL_KeyboardEvent& k) {
                 case Line::kClock: break;
                 case Line::kWait:
                     took();
-                    status_.ask("Minutes to wait for the trigger", std::to_string(u.minutes), [this](const std::string& v) {
+                    status_.ask("Minutes to wait for the trigger", std::to_string(u.minutes), [this](const std::string& v) -> std::string {
                         char* end = nullptr;
                         const unsigned long n = std::strtoul(v.c_str(), &end, 10);
-                        if (v.empty() || *end || !n || n > 10'000) return status_.notify("Not a number of minutes: " + v, 1);
+                        if (v.empty() || *end || !n || n > 10'000) return "Not a number of minutes: " + v;
                         ui_->minutes = static_cast<u32>(n);
                         fill(-1);
+                        return {};
                     });
                     return true;
                 case Line::kFires:

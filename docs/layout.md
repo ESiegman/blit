@@ -89,6 +89,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `amdgpus.cpp, amdgpus.hpp`: Every AMD GPU a compiler of ROCm's or LLVM's can build for, a row each (amdgpus.cpp)
 - `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
 - `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
+- `askanswer.hpp`: What a question blit asks does with its answer
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).

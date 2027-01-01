@@ -230,7 +230,7 @@ def test_saving_what_is_on_show(t):
     with open(W + "/out.png", "rb") as f:
         t.check("PNG: drawn", f.read(8), b"\x89PNG\r\n\x1a\n")
     # The dump itself is never written over.
-    got = run(t, "1600x900", "frame;wavewait;" + ask % (W + "/ila_one.csv"), W + "/ila_one.csv")
+    got = run(t, "1600x900", "frame;wavewait;" + ask % (W + "/ila_one.csv") + ";finddump", W + "/ila_one.csv")
     t.check("a capture's own CSV: refused", any("That is the dump itself" in l for l in got), True)
 
 
@@ -1453,7 +1453,7 @@ def test_virtual_signals(t):
     t.check("in a generate block: made", "Not" in J(lines), False)
     lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", W + "/gen.vcd", keep=True)
     t.check("and again when the dump is opened again", re.sub(r" = .*", "", row(lines, r"virtual\.")), " virtual.both")
-    lines = run(t, "1600x900", add % "bad = nosuch + 1", vcd)
+    lines = run(t, "1600x900", add % "bad = nosuch + 1" + ";finddump", vcd)
     t.check("a name the dump has not: said, and no row", ("said" if any("Not made" in l and "nosuch" in l for l in lines) else J(lines)), "said")
 
 
@@ -1465,7 +1465,7 @@ def test_look_for_a_wide_value(t):
     t.write("work/wide.vcd", "$timescale 1ns $end\n$scope module tb $end\n$var wire 100 ! d [99:0] $end\n$var wire 8 \" addr [9:2] $end\n$var wire 1 # rst_n $end\n$upscope $end\n$enddefinitions $end\n"
             '#0\nb0 !\nb0 "\n1#\n#10\nb%s !\n#20\nb1 "\n#30\n0#\n#40\n1#\n' % top)
     def look(text):
-        lines = run(t, "1600x900", "frame;wavewait;key:j;key:f;text:%s;key:Return;settle;wavedump" % text, W + "/wide.vcd")
+        lines = run(t, "1600x900", "frame;wavewait;key:j;key:f;text:%s;key:Return;settle;wavedump;finddump" % text, W + "/wide.vcd")
         return re.search(r"cursor (\d+)", J(l for l in lines if l.startswith("wide.vcd: read"))).group(1), J(lines)
     t.check("bit 99 of 100", look("d[99]")[0], "10")
     t.check("all 100 bits", look("d != 0")[0], "10")

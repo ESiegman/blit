@@ -97,22 +97,26 @@ void App::tokens_keep_pick() {
     find_choose_item("Keep which token in the keychain", token_names(), [this](int i) {
         if (i < 0) return;
         if (static_cast<size_t>(i) >= token_kinds().size()) return server_token_ask("The server the token is for", [this](const std::string& address) {
-            find_ask_hidden("Token of " + address + " (hidden as it is typed)", [this, address](const std::string& typed) {
+            find_ask_hidden("Token of " + address + " (hidden as it is typed)", [this, address](const std::string& typed) -> std::string {
                 std::string value = trimmed(typed), why;
-                if (value.empty()) return notify("No token given: nothing kept");
-                if (!server_token_keep(address, value, &why)) notify("Not kept in the keychain: " + why, 1);
-                else notify("The token of " + address + " kept in the keychain: blit signs in there with it from now on");
+                if (value.empty()) return notify("No token given: nothing kept"), std::string();
+                const bool kept = server_token_keep(address, value, &why);
                 std::fill(value.begin(), value.end(), '\0');
+                if (!kept) return notify("Not kept in the keychain: " + why, 1), std::string();
+                notify("The token of " + address + " kept in the keychain: blit signs in there with it from now on");
+                return {};
             });
         });
         const TokenKind& t = token_kinds()[static_cast<size_t>(i)];
-        find_ask_hidden(std::string(t.env) + " (hidden as it is typed)", [this, &t](const std::string& typed) {
+        find_ask_hidden(std::string(t.env) + " (hidden as it is typed)", [this, &t](const std::string& typed) -> std::string {
             std::string value = trimmed(typed);
-            if (value.empty()) return notify("No token given: nothing kept");
+            if (value.empty()) return notify("No token given: nothing kept"), std::string();
             std::string why;
-            if (!token_keep(t, value, &why)) notify("Not kept in the keychain: " + why, 1);
-            else notify(std::string(t.env) + " kept in the keychain: " + t.program + " is given it from now on");
+            const bool kept = token_keep(t, value, &why);
             std::fill(value.begin(), value.end(), '\0');
+            if (!kept) return notify("Not kept in the keychain: " + why, 1), std::string();
+            notify(std::string(t.env) + " kept in the keychain: " + t.program + " is given it from now on");
+            return {};
         });
     });
 }
@@ -120,10 +124,11 @@ void App::tokens_keep_pick() {
 // Which Gitea or Forgejo: origin's, there to start with, or the one typed.
 void App::server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then) {
     const std::string here = git().forge() == "gitea" ? gitea().address() : std::string();
-    find_choose(kFindInput, prompt, here.empty() ? "https://" : here, [this, then = std::move(then)](const std::string& typed) {
+    find_choose(kFindInput, prompt, here.empty() ? "https://" : here, [this, then = std::move(then)](const std::string& typed) -> std::string {
         const std::string address = gitea_address(typed);
-        if (address.empty()) return notify("Not a server's address: " + typed, 1);
+        if (address.empty()) return "Not a server's address: " + typed;
         then(address);
+        return {};
     });
 }
 

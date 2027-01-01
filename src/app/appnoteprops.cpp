@@ -140,11 +140,12 @@ void NotePropsFeature::add(u64 doc) {
         status_.choose("Add which property", names, [this, doc, names](int i) {
             if (i >= 0 && same(doc) && static_cast<size_t>(i) < names.size()) open(doc, names[static_cast<size_t>(i)]);
         });
-        status_.choose_typed([this, doc](const std::string& text) {
+        status_.choose_typed([this, doc](const std::string& text) -> std::string {
             const std::string name(str_trim(text));
-            if (name.empty() || !same(doc)) return;
-            if (const std::string why = note_prop_name_wrong(name); !why.empty()) return status_.notify(why, 1);
+            if (name.empty() || !same(doc)) return {};
+            if (const std::string why = note_prop_name_wrong(name); !why.empty()) return why;
             open(doc, name);
+            return {};
         });
         status_.find_ask_footer("Those of the other notes; a new one by typing its name");
     });
@@ -269,7 +270,7 @@ void NotePropsFeature::typed(u64 doc, const std::string& name, const std::string
     // (A date's word is one where nothing says that it is a date, if what is there is.)
     if (t.kind == NotePropType::kAny && (p && p->values.size() == 1 ? note_value(p->values[0]).kind == NotePropType::kDate : !p && date_like(str_lower(name))) && !note_day_said(text, note_today()).empty()) t.kind = NotePropType::kDate;
     std::string value, why;
-    if (!note_prop_typed(text, t, note_today(), &value, &why)) return status_.notify(why, 1), open(doc, name);
+    if (!note_prop_typed(text, t, note_today(), &value, &why)) return status_.refuse(why);
     std::vector<std::string> now = t.many && p ? p->values : std::vector<std::string>();
     if (!value.empty() && std::ranges::find(now, value) == now.end()) now.push_back(value);
     put(doc, name, now);
@@ -320,12 +321,13 @@ void NotePropsFeature::type(u64 doc, const std::string& name, const std::vector<
                 if (of.size() < 12 && u.find_first_of(",()") == std::string::npos) of.push_back(u);
         std::string all;
         for (const std::string& c : of) all += (all.empty() ? "" : ", ") + c;
-        status_.ask("What " + quoted(name) + " may be, in order", all, [this, doc, name, t](const std::string& text) mutable {
+        status_.ask("What " + quoted(name) + " may be, in order", all, [this, doc, name, t](const std::string& text) mutable -> std::string {
             for (const std::string_view c : str_split(text, ','))
                 if (const std::string one(str_trim(c)); !one.empty() && std::ranges::find(t.choices, one) == t.choices.end()) t.choices.push_back(one);
-            if (t.choices.empty()) return;
-            if (text.find_first_of("()") != std::string::npos) return status_.notify("A choice has no ( or ) in it", 1);
+            if (t.choices.empty()) return {};
+            if (text.find_first_of("()") != std::string::npos) return "A choice has no ( or ) in it";
             type_put(doc, name, t);
+            return {};
         });
         status_.find_ask_footer("With commas between: to read, reading, done");
     });

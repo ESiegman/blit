@@ -46,7 +46,7 @@ private:
     void work(const Asked& a, const TaskRunner::Tell& tell, const std::stop_token& stop);
     void ended(const std::string& how, bool failed);
     void fill();
-    void filter_ask(const std::string& typed, const std::string& wrong);
+    void filter_ask(const std::string& typed);
     void rank_tab(int rank);
     MpiMapFeature& map_;
     BufferAccess& docs_;

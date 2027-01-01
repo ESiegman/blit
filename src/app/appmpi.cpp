@@ -124,16 +124,17 @@ void MpiFeature::run(bool record) {
         if (split_remote(program, &host, &there)) program = there;
         command = "mpirun -np 4 " + (program.empty() || program.ends_with(".py") || program.starts_with("-m ") ? std::string("./program") : sh_word(program)) + (args.empty() ? "" : " " + args);
     }
-    status_.ask(record ? "Record where the ranks wait, of" : "MPI command to run, its output by rank", command, [this, record, cwd, root](const std::string& typed) {
+    status_.ask(record ? "Record where the ranks wait, of" : "MPI command to run, its output by rank", command, [this, record, cwd, root](const std::string& typed) -> std::string {
         const std::string_view text = str_trim(typed);
-        if (text.empty() || !build_.run_config_trusted()) return;
-        if (!mpi_command(text).found()) return status_.notify("The command starts no MPI launcher (mpirun, mpiexec or srun): " + std::string(text), 1);
+        if (text.empty() || !build_.run_config_trusted()) return {};
+        if (!mpi_command(text).found()) return "The command starts no MPI launcher (mpirun, mpiexec or srun): " + std::string(text);
         Asked a;
         a.command = text, a.record = record, a.dir = cwd, a.state = project_state(root, "mpi");
         std::string there;
         if (split_remote(cwd, &a.host, &there)) a.dir = there;
         if (std::string h; split_remote(a.state, &h, &there)) a.state = there;
         build_.build_first("the MPI program", [this, a] { begin(a); });
+        return {};
     });
 }
 
@@ -341,13 +342,13 @@ void MpiFeature::tick() {
     status_.redraw();
 }
 
-void MpiFeature::filter_ask(const std::string& typed, const std::string& wrong) {
-    status_.ask("Only these ranks (0,3-5), lines with (a text, or loss>0.5 or nan), or both", typed, [this](const std::string& s) {
-        if (std::string why; !mpi_filter(s, &d_->shown.filter, &why)) return filter_ask(s, why);
+void MpiFeature::filter_ask(const std::string& typed) {
+    status_.ask("Only these ranks (0,3-5), lines with (a text, or loss>0.5 or nan), or both", typed, [this](const std::string& s) -> std::string {
+        if (std::string why; !mpi_filter(s, &d_->shown.filter, &why)) return why;
         fill();
         status_.redraw();
+        return {};
     });
-    if (!wrong.empty()) status_.find_ask_footer(wrong, true);
 }
 
 void MpiFeature::rank_tab(int rank) {
@@ -365,7 +366,7 @@ bool MpiFeature::key(const SDL_KeyboardEvent& k) {
     std::function<void()> go;
     const auto refill = [&] { return [this] { fill(); }; };
     switch (k.key) {
-        case SDLK_F: go = [this] { filter_ask(mpi_filter_typed(d_->shown.filter), {}); }; break;
+        case SDLK_F: go = [this] { filter_ask(mpi_filter_typed(d_->shown.filter)); }; break;
         case SDLK_A: go = refill(), d.shown.filter = {}; break;
         case SDLK_S: go = refill(), d.shown.by_rank = !d.shown.by_rank; break;
         case SDLK_RETURN:

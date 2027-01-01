@@ -240,7 +240,7 @@ bool BleFeature::key(const SDL_KeyboardEvent& k) {
             panels_.key_taken();
             if (!has("write") && !has("write-without-response")) return status_.notify(c->uuid.substr(0, 8) + " cannot be written", 1), true;
             const bool nr = !has("write");
-            status_.ask("Write to " + c->uuid.substr(0, 8) + " (bytes in hex: 01ff, or \"text\")", {}, [this, h, nr](const std::string& typed) {
+            status_.ask("Write to " + c->uuid.substr(0, 8) + " (bytes in hex: 01ff, or \"text\")", {}, [this, h, nr](const std::string& typed) -> std::string {
                 std::string hex;
                 if (typed.size() >= 2 && typed.front() == '"' && typed.back() == '"') {
                     char b[4];
@@ -248,10 +248,11 @@ bool BleFeature::key(const SDL_KeyboardEvent& k) {
                 } else {
                     for (const char ch : typed)
                         if (std::isxdigit(static_cast<unsigned char>(ch))) hex += ch;
-                        else if (ch != ' ' && ch != ':') return status_.notify("Not bytes in hex: " + typed, 1);
-                    if (hex.size() % 2) return status_.notify("An odd number of hex digits: " + typed, 1);
+                        else if (ch != ' ' && ch != ':') return "Not bytes in hex: " + typed;
+                    if (hex.size() % 2) return "An odd number of hex digits: " + typed;
                 }
                 command(std::string(nr ? "writenr " : "write ") + std::to_string(h) + " " + hex);
+                return {};
             });
             return true;
         }

@@ -386,7 +386,7 @@ void AsmFeature::gpu_access_show(const std::string& line) {
     std::string why;
     if (!read_access_ask(line, &q, &why)) {
         // (What is missing can be filled in: asked again.)
-        if (!line.empty()) status_.ask(why, line, [this](const std::string& typed) { gpu_access_show(typed); });
+        if (!line.empty()) status_.refuse(why);
         return;
     }
     u.access_line = access_ask_text(q), u.access_gpu = q.gpu;
@@ -457,7 +457,7 @@ void AsmFeature::isa_occupancy_show(const std::string& line) {
     std::string why;
     if (!read_occupancy_ask(line, &q, &why)) {
         // (What is missing can be filled in: asked again.)
-        if (!line.empty()) status_.ask(why, line, [this](const std::string& typed) { isa_occupancy_show(typed); });
+        if (!line.empty()) status_.refuse(why);
         return;
     }
     u.occ_line = occupancy_ask_text(q);
@@ -791,13 +791,14 @@ void AsmFeature::sweep_ask(bool kernels) {
     GpuKitUi& u = kit(gpukit_);
     if (u.sweep && !u.sweep->done) return status_.notify("A sweep is running: \"Stop the sweep\" first", 1);
     sweep_kernels_ = kernels;
-    status_.ask(kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
+    status_.ask(kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) -> std::string {
         Sweep sw;
         std::string why;
-        if (!read_sweep(line, &sw, &why)) return status_.notify(why, 1);
+        if (!read_sweep(line, &sw, &why)) return why;
         kit(gpukit_).sweep_line = line;
         status_.ask("The number to read from each run's output (a Lua pattern; empty: the time alone)", kit(gpukit_).sweep_pattern,
                     [this, sw](const std::string& pattern) { sweep_start(sw, pattern); });
+        return {};
     });
 }
 

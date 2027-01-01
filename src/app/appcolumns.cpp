@@ -86,7 +86,7 @@ void ColumnsFeature::align_on(const std::string& typed, bool every) {
     Vim::Pattern p;
     if (!sign) {
         p = Vim::parse_pattern(typed);
-        if (!p.error.empty()) return status_.notify(p.error, 1);
+        if (!p.error.empty()) return status_.refuse(p.error);
     }
     std::vector<AlignLine> lines;
     std::vector<u64> starts;
@@ -152,7 +152,7 @@ void ColumnsFeature::sequence_put(const std::string& typed) {
     }
     std::vector<std::string> values;
     std::string why;
-    if (!number_sequence(typed, places.size(), &values, &why)) return status_.notify("Sequence: " + why, 1);
+    if (!number_sequence(typed, places.size(), &values, &why)) return status_.refuse("Sequence: " + why);
     std::vector<TextChange> changes;
     std::vector<u64> carets;
     i64 shift = 0;
@@ -204,15 +204,16 @@ void ColumnsFeature::arithmetic(bool multiply) {
     if (!writable()) return;
     const Numbers now = numbers_chosen();
     if (now.all.empty()) return status_.notify("No numbers in what is selected");
-    status_.ask(multiply ? "Multiply by" : "Add", "", [this, multiply](const std::string& typed) {
-        if (typed.empty() || !writable()) return;
+    status_.ask(multiply ? "Multiply by" : "Add", "", [this, multiply](const std::string& typed) -> std::string {
+        if (typed.empty() || !writable()) return {};
         const Numbers n = numbers_chosen();
         std::vector<std::string> made;
         std::string why;
-        if (!numbers_changed(n.all, multiply, typed, &made, &why)) return status_.notify("Nothing changed: " + why, 1);
+        if (!numbers_changed(n.all, multiply, typed, &made, &why)) return "Nothing changed: " + why;
         std::vector<TextChange> changes;
         for (size_t i = 0; i < made.size(); ++i) changes.push_back({n.line_at[i] + n.all[i].start, n.line_at[i] + n.all[i].end, made[i]});
         if (!changes.empty()) docs_.front_changes(changes, {changes[0].at});
+        return {};
     });
     status_.find_ask_footer(std::to_string(now.all.size()) + (now.all.size() == 1 ? " number" : " numbers") + ": 5, -1, 0x10, 1.5, 1 << 4");
 }

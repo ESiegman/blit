@@ -159,11 +159,12 @@ void BundleFeature::save() {
     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
     const std::string where = (is_remote(root) || root.empty() ? home_dir().empty() ? std::string("/tmp") : home_dir() : root) + "/blit-debug-" + stamp + kBundleEnd;
     status_.ask("What leads to it, step by step, ; between them (Enter for none)", {}, [this, where](const std::string& steps) {
-        status_.ask("Save the debug state as", where, [this, steps](const std::string& typed) {
-            if (typed.empty()) return;
+        status_.ask("Save the debug state as", where, [this, steps](const std::string& typed) -> std::string {
+            if (typed.empty()) return {};
             const std::string dest = typed.starts_with("~/") ? home_dir() + typed.substr(1) : full_path(typed);
-            if (is_remote(dest)) return status_.notify("The bundle is written on this machine: name a file here", 1);
+            if (is_remote(dest)) return "The bundle is written on this machine: name a file here";
             write(dest, steps);
+            return {};
         });
     });
 }

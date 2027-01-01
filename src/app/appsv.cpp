@@ -2046,14 +2046,14 @@ void SvFeature::explain(const std::string& given) {
     if (const size_t c = text.rfind(':'); c != std::string::npos && c + 1 < text.size() && std::all_of(text.begin() + static_cast<std::ptrdiff_t>(c) + 1, text.end(), [](char x) { return std::isdigit(static_cast<unsigned char>(x)); })) {
         std::string src;
         const std::string file = text.substr(0, c);
-        if (!hdl_tools_.hdl_text(file, &src) && !fs_read(file, &src)) return status_.notify("Could not read " + file, 1);
+        if (!hdl_tools_.hdl_text(file, &src) && !fs_read(file, &src)) return status_.refuse("Could not read " + file);
         where = file.substr(file.rfind('/') + 1) + ":" + text.substr(c + 1);
         text = wave_property_at(src, static_cast<u32>(std::atoi(text.c_str() + c + 1)), &block_clock, &comb);
-        if (text.empty()) return status_.notify("No assertion at " + where, 1);
+        if (text.empty()) return status_.refuse("No assertion at " + where);
     }
     WaveProperty prop;
     std::string why;
-    if (!wave_property(text, &prop, &why)) return status_.notify(why, 1);
+    if (!wave_property(text, &prop, &why)) return status_.refuse(why);
     if (prop.clock.empty() && !block_clock.empty()) {
         prop.edge = block_clock.starts_with("negedge") ? -1 : 1;
         prop.clock = block_clock.substr(8);

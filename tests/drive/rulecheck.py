@@ -213,7 +213,7 @@ def test_waived_in_the_source(t):
     b("open:" + p + "/src/parse.c;" + at(1) + "frame")
     t.check("no finding on the line", "No finding of a rule check here" in " / ".join(b(WAIVE)), True)
     b(at(8) + "frame")
-    t.check("a waiver needs a reason", "Not waived: a waiver needs its reason" in " / ".join(b(WAIVE + "key:Return;frame;key:Return;frame")), True)
+    t.check("a waiver needs a reason", "Not waived: a waiver needs its reason" in " / ".join(b(WAIVE + "key:Return;frame;key:Return;frame;finddump")), True)
 
 
 def test_waived_in_the_projects_file(t):

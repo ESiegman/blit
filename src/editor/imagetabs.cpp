@@ -456,10 +456,12 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
             return true;
         }
         std::weak_ptr<Inspect> w = v.data;
-        host_.ask("Mark the pixels that differ by more than", "", [w](const std::string& typed) {
+        host_.ask("Mark the pixels that differ by more than", "", [w](const std::string& typed) -> std::string {
             char* end = nullptr;
             const float t = std::strtof(typed.c_str(), &end);
-            if (const std::shared_ptr<Inspect> in = w.lock(); in && end != typed.c_str()) in->set_threshold(t);
+            if (end == typed.c_str()) return typed.empty() ? std::string() : "Not a number: " + typed;
+            if (const std::shared_ptr<Inspect> in = w.lock()) in->set_threshold(t);
+            return {};
         });
         return true;
     }

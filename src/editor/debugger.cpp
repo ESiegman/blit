@@ -1563,17 +1563,17 @@ void Debugger::debug_edit_break(int part) {
         });
     // (Each prompt says what it takes, and which of the three it is.)
     host_.ask(Host::kText, "Condition, 1 of 3: stops only when true, as the language writes it (i == 2); empty for always", was.cond, [this, take, hits = was.hits, log = was.log](const std::string& cond) {
-        host_.ask(Host::kText, "Hit count, 2 of 3: stops from the Nth time on (3, or >= 3, % 2 where the debugger takes it); empty for every time", hits, [this, take, log, cond = trimmed(cond)](const std::string& typed) {
+        host_.ask(Host::kText, "Hit count, 2 of 3: stops from the Nth time on (3, or >= 3, % 2 where the debugger takes it); empty for every time", hits, [this, take, log, cond = trimmed(cond)](const std::string& typed) -> std::string {
             // (A number, the hit it stops from; an expression, debugpy's alone.)
             const State& w = *s_;
             const bool python = !w.python.empty() || w.used == "debugpy" || w.script || (w.state == State::kIdle && (w.program.ends_with(".py") || script_debugger_for(w.program)));
             if (const std::string h = trimmed(typed); !h.empty() && !State::hit_number(h) && !python)
-                return host_.notify(std::ranges::all_of(h, [](char c) { return c >= '0' && c <= '9'; })
+                return std::ranges::all_of(h, [](char c) { return c >= '0' && c <= '9'; })
                                         ? "Not changed: a hit count starts at 1 (it stops from that hit on)"
-                                        : "Not changed: " + (w.used.empty() || w.used == "debugpy" ? std::string("this debugger") : w.used.ends_with("'s") ? w.used.substr(0, w.used.size() - 2) : w.used) + " takes a hit count as a number (it stops from that hit on); debugpy takes \">= 3\" and \"% 2\" too",
-                                    1);
+                                        : "Not changed: " + (w.used.empty() || w.used == "debugpy" ? std::string("this debugger") : w.used.ends_with("'s") ? w.used.substr(0, w.used.size() - 2) : w.used) + " takes a hit count as a number (it stops from that hit on); debugpy takes \">= 3\" and \"% 2\" too";
             // Last, a message to log in place of stopping ({x} for x's value).
             host_.ask(Host::kText, "Log message, 3 of 3: printed in place of stopping, {x} for x's value; empty to stop", log, [take, cond, hits = trimmed(typed)](const std::string& message) { take(cond, hits, trimmed(message)); });
+            return {};
         });
     });
 }
@@ -2928,11 +2928,12 @@ void Debugger::debug_pyspy_dumped(i64 pid, const std::string& dir, bool ran, con
 // taken to be the folder's, unless the run configuration's debug arguments
 // map them ("pathMappings": its "localRoot" here, "remoteRoot" there).
 void Debugger::debug_py_listen_pick() {
-    host_.ask(Host::kText, "Attach to debugpy listening at host:port (nothing: localhost:5678)", "", [this](const std::string& typed) {
+    host_.ask(Host::kText, "Attach to debugpy listening at host:port (nothing: localhost:5678)", "", [this](const std::string& typed) -> std::string {
         std::string host;
         i64 port = 0;
-        if (!listen_address(typed, &host, &port)) return host_.notify("Not a port: " + typed, 1);
+        if (!listen_address(typed, &host, &port)) return "Not a port: " + typed;
         debug_py_listen(host, port);
+        return {};
     });
 }
 
@@ -6107,14 +6108,14 @@ void Debugger::debug_map_frames() {
 void Debugger::debug_ask_source(const std::string& printed) {
     const std::string name = printed.substr(printed.rfind('/') + 1);
     const std::string root = host_.folder();
-    host_.ask(Host::kFile, "Where is " + name + " here? (" + printed + " is not on this machine)", root.empty() ? std::string() : root + "/", [this, printed](const std::string& chosen) {
+    host_.ask(Host::kFile, "Where is " + name + " here? (" + printed + " is not on this machine)", root.empty() ? std::string() : root + "/", [this, printed](const std::string& chosen) -> std::string {
         State& v = *s_;
-        if (chosen.empty()) return;
+        if (chosen.empty()) return {};
         std::string from, to;
-        if (!path_pair(printed, chosen, &from, &to)) return host_.notify("Not the same file's name: " + chosen + " for " + printed, 1);
+        if (!path_pair(printed, chosen, &from, &to)) return "Not the same file's name: " + chosen + " for " + printed;
         host_.source_chosen(from, to);
         host_.notify("Sources from " + from + " are looked for in " + to + " (kept for this project)");
-        if (!v.dap) return;
+        if (!v.dap) return {};
         if (v.compiled()) debug_send_source_map(from, to);
         for (State::Frame& fr : v.frames) {
             std::string& was = fr.path.empty() ? fr.away : fr.path;
@@ -6126,6 +6127,7 @@ void Debugger::debug_ask_source(const std::string& printed) {
         if (v.state == State::kStopped && v.frame < v.frames.size()) debug_frame(v.frame, true);
         ++gen_;
         host_.redraw();
+        return {};
     });
 }
 
@@ -7657,16 +7659,17 @@ void Debugger::debug_set_value(u32 i) {
     // (The debugger's references are a stop's: the program gone on while
     // this was typed, they are another's, or none.)
     const u64 gen = u.vars_gen;
-    host_.ask(Host::kText, "Value of " + v.name, v.value.substr(0, v.value.find("  (")), [this, v, gen](const std::string& typed) {
+    host_.ask(Host::kText, "Value of " + v.name, v.value.substr(0, v.value.find("  (")), [this, v, gen](const std::string& typed) -> std::string {
         State& w = *s_;
-        if (!w.dap || trimmed(typed).empty()) return;
-        if (w.state != State::kStopped || w.vars_gen != gen) return host_.notify("Not set: the program moved on since " + v.name + " was chosen", 1);
+        if (!w.dap || trimmed(typed).empty()) return {};
+        if (w.state != State::kStopped || w.vars_gen != gen) return host_.notify("Not set: the program moved on since " + v.name + " was chosen", 1), std::string();
         ++w.asking;
+        const AskRefuse refuse = host_.ask_again();
         w.dap->request("setVariable", "{\"variablesReference\":" + std::to_string(v.parent) + ",\"name\":" + json::quoted(v.name) + ",\"value\":" + json::quoted(trimmed(typed)) + "}",
-                       [this, v, gen](const Dap::Message& m) {
+                       [this, v, gen, refuse](const Dap::Message& m) {
                            State& x = *s_;
                            if (x.asking) --x.asking;
-                           if (!m.success) return host_.notify("Cannot set " + v.name + ": " + why_not(m.message));
+                           if (!m.success) return refuse("Cannot set " + v.name + ": " + why_not(m.message));
                            if (x.vars_gen != gen || x.state != State::kStopped) return;
                            for (State::Var& y : x.vars)
                                if (y.parent == v.parent && y.name == v.name) y.value = std::string(m.body()["value"].str());
@@ -7680,6 +7683,7 @@ void Debugger::debug_set_value(u32 i) {
                            ++gen_;
                            host_.redraw();
                        });
+        return {};
     });
 }
 
@@ -8009,7 +8013,7 @@ void Debugger::debug_memory_pick() {
     if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
     if (!u.can.read_memory && !u.gpu) return host_.notify("This debugger cannot read memory");
     // (A GPU's: an address space before it, as rocgdb writes one: local#0x10.)
-    host_.ask(Host::kText, u.gpu ? "Memory at (an address or expression, a GPU address space as " + std::string(u.gpu->spaces_hint) + "; a length after a comma)" : "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) {
+    host_.ask(Host::kText, u.gpu ? "Memory at (an address or expression, a GPU address space as " + std::string(u.gpu->spaces_hint) + "; a length after a comma)" : "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) -> std::string {
         State& v = *s_;
         std::string e = trimmed(typed);
         // (A length after the last comma, where it is a number: "buf, 64", "0x20000000, 0x400".)
@@ -8024,17 +8028,18 @@ void Debugger::debug_memory_pick() {
         } else {
             v.mem_len = State::kMemPage;
         }
-        if (e.empty() || !v.dap || v.state != State::kStopped) return;
+        if (e.empty() || !v.dap || v.state != State::kStopped) return {};
         std::string space, rest;
         if (v.gpu && gpu_address_space(*v.gpu, e, &space, &rest)) {
             rest = trimmed(rest);
             const bool number = !rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front())) &&
                                 rest.find_first_not_of("0123456789abcdefABCDEFxX") == std::string::npos;
-            if (number) return debug_memory_open(address_of(rest), e, space);
-            return debug_memory_at(rest, e, space);
+            if (number) return debug_memory_open(address_of(rest), e, space), std::string();
+            return debug_memory_at(rest, e, space), std::string();
         }
-        if (!v.can.read_memory) return host_.notify("This debugger cannot read memory");
+        if (!v.can.read_memory) return host_.notify("This debugger cannot read memory"), std::string();
         debug_memory_at(e, e);
+        return {};
     });
 }
 
@@ -8054,31 +8059,32 @@ static std::string memory_title(const std::string& space, const std::string& nam
 // it, or its value (a pointer's: "(int *) 0x7ffe..." too).
 void Debugger::debug_memory_at(const std::string& expr, const std::string& name, const std::string& space) {
     State& v = *s_;
+    const AskRefuse refuse = host_.ask_again();
     if (v.gpu && v.gpu->own_memory && space.empty())
-        return debug_repl("print " + expr, [this, expr, name](bool ok, const std::string& said) {
+        return debug_repl("print " + expr, [this, expr, name, refuse](bool ok, const std::string& said) {
             State& w = *s_;
             std::string in, rest;
             if (!w.dap || !w.gpu) return;
             if (ok && w.gpu->pointer_space(said, &in, &rest)) return debug_memory_open(address_of(rest), name, in);
-            debug_memory_value(expr, name, {});
+            debug_memory_value(expr, name, {}, refuse);
         });
-    debug_memory_value(expr, name, space);
+    debug_memory_value(expr, name, space, refuse);
 }
 
-void Debugger::debug_memory_value(const std::string& expr, const std::string& name, const std::string& space) {
+void Debugger::debug_memory_value(const std::string& expr, const std::string& name, const std::string& space, const AskRefuse& refuse) {
     State& v = *s_;
     const std::string frame = v.shown_frame_arg();
     ++v.asking;
-    v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space](const Dap::Message& m) {
+    v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space, refuse](const Dap::Message& m) {
         State& w = *s_;
         if (w.asking) --w.asking;
-        if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
+        if (!m.success) return refuse(expr + ": " + why_not(m.message));
         const std::string_view result = m.body()["result"].str();
         // (A pointer the GPU's debugger prints in an address space: that one.)
         std::string in = space;
         if (std::string rest; w.gpu && in.empty() && w.gpu->pointer_space(result, &in, &rest)) return debug_memory_open(address_of(rest), name, in);
         const u64 a = memory_named(result, in.empty() ? m.body()["memoryReference"].str() : std::string_view());
-        if (!a && (in.empty() || result.find("0x") == std::string_view::npos)) return host_.notify(expr + " is no address");
+        if (!a && (in.empty() || result.find("0x") == std::string_view::npos)) return refuse(expr + " is no address");
         debug_memory_open(a, name, in);
     });
 }
@@ -8134,12 +8140,12 @@ void Debugger::debug_memory_as(bool picture) {
         const std::string expr = trimmed(typed);
         if (expr.empty()) return;
         s_->mem_name = expr;
-        host_.ask(Host::kText, picture ? "As a type and width x height x channels (u8 640x480x3)" : "As a type and columns x rows (f32 8x8)", {}, [this, picture, expr](const std::string& spec) {
+        host_.ask(Host::kText, picture ? "As a type and width x height x channels (u8 640x480x3)" : "As a type and columns x rows (f32 8x8)", {}, [this, picture, expr](const std::string& spec) -> std::string {
             MemShape shape;
             std::string why;
-            if (!mem_shape(spec, &shape, &why)) return host_.notify(why);
+            if (!mem_shape(spec, &shape, &why)) return why;
             State& v = *s_;
-            if (!v.dap || v.state != State::kStopped) return;
+            if (!v.dap || v.state != State::kStopped) return {};
             const std::string frame = v.shown_frame_arg();
             ++v.asking;
             v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, picture, expr, shape](const Dap::Message& m) {
@@ -8151,6 +8157,7 @@ void Debugger::debug_memory_as(bool picture) {
                 if (!a) return host_.notify(expr + " is no address");
                 debug_memory_read_whole(a, shape, expr, picture);
             });
+            return {};
         });
     });
 }
@@ -8349,7 +8356,7 @@ void Debugger::debug_memory_write() {
     u64 j = col >= chars ? col - chars : col <= bytes ? 0 : ((col - bytes - (col > half_at ? 1 : 0)) / cell) * unit;
     j = std::min<u64>(j, 16 - unit) & ~u64{unit - 1};
     const u64 at = u.mem_addr + line * 16 + j;
-    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex_u64(at) : "A word of " + std::to_string(unit) + " bytes at " + hex_u64(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) {
+    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex_u64(at) : "A word of " + std::to_string(unit) + " bytes at " + hex_u64(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) -> std::string {
         State& v = *s_;
         std::string raw;
         int half = -1;
@@ -8357,19 +8364,19 @@ void Debugger::debug_memory_write() {
             char* end = nullptr;
             const std::string t = trimmed(typed);
             const u64 n = std::strtoull(t.c_str(), &end, 0);
-            if (t.empty() || !end || *end) return host_.notify("Not a number: " + typed);
-            if (unit < 8 && n >> (8 * unit)) return host_.notify(typed + " does not fit in " + std::to_string(unit) + " bytes");
+            if (t.empty() || !end || *end) return "Not a number: " + typed;
+            if (unit < 8 && n >> (8 * unit)) return typed + " does not fit in " + std::to_string(unit) + " bytes";
             for (u32 i = 0; i < unit; ++i) raw += static_cast<char>((n >> (8 * i)) & 0xff);
         }
         for (const char c : unit > 1 ? std::string() : typed) {
             const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
             if (c == ' ' || c == ',') continue;
-            if (digit < 0) return host_.notify("Not bytes: " + typed);
+            if (digit < 0) return "Not bytes: " + typed;
             if (half < 0) half = digit;
             else raw += static_cast<char>(half << 4 | digit), half = -1;
         }
-        if (half >= 0) return host_.notify("Not whole bytes (each is two hex digits; nothing written): " + typed, 1);
-        if (raw.empty() || !v.dap || v.state != State::kStopped) return;
+        if (half >= 0) return "Not whole bytes (each is two hex digits; nothing written): " + typed;
+        if (raw.empty() || !v.dap || v.state != State::kStopped) return {};
         ++v.asking;
         v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex_u64(at)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, at](const Dap::Message& m) {
             State& w = *s_;
@@ -8377,6 +8384,7 @@ void Debugger::debug_memory_write() {
             if (!m.success) return host_.notify("Cannot write at " + hex_u64(at) + ": " + why_not(m.message));
             debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
         });
+        return {};
     });
 }
 
@@ -8397,9 +8405,9 @@ void Debugger::debug_memory_save() {
     State& u = *s_;
     if (!u.mem_doc || u.mem_last.empty()) return host_.notify("No memory is shown (Show memory at\xE2\x80\xA6)");
     const std::string suggest = host_.default_workdir() + "/memory-" + hex_u64(u.mem_last_addr).substr(2) + ".bin";
-    host_.ask(Host::kNewFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex_u64(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
+    host_.ask(Host::kNewFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex_u64(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) -> std::string {
         State& v = *s_;
-        if (path.empty()) return;
+        if (path.empty()) return {};
         std::string raw;
         u64 unread = 0;
         for (const i32 b : v.mem_last) {
@@ -8407,8 +8415,9 @@ void Debugger::debug_memory_save() {
             unread += b < 0;
         }
         std::string why;
-        if (!fs_write(path, raw, &why)) return host_.notify("Cannot write " + path + ": " + why, 1);
+        if (!fs_write(path, raw, &why)) return "Cannot write " + path + ": " + why;
         host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex_u64(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
+        return {};
     });
 }
 
@@ -8424,13 +8433,13 @@ void Debugger::debug_disasm_at() {
         const std::string frame = v.shown_frame_arg();
         // (A function's name evaluates to its address; "&f" to the same.)
         ++v.asking;
-        v.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
+        v.dap->request("evaluate", "{\"expression\":" + json::quoted(e) + frame + ",\"context\":\"watch\"}", [this, e, refuse = host_.ask_again()](const Dap::Message& m) {
             State& w = *s_;
             if (w.asking) --w.asking;
-            if (!m.success) return host_.notify(e + ": " + why_not(m.message));
+            if (!m.success) return refuse(e + ": " + why_not(m.message));
             const std::string_view result = m.body()["result"].str();
             const u64 a = memory_named(result, m.body()["memoryReference"].str());
-            if (!a) return host_.notify(e + " is no address");
+            if (!a) return refuse(e + " is no address");
             w.disasm_at = a & ~u64{1};  // (a Thumb function's address has its low bit set)
             host_.tab(w.disasm_doc, "Disassembly", false);
             debug_disasm_ask();
@@ -10630,15 +10639,15 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
             debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
         });
     };
-    auto typed_value = [this, field, reg_of, write](const std::string& typed) {
+    auto typed_value = [this, field, reg_of, write](const std::string& typed) -> std::string {
         const SvdRegister* reg = reg_of();
-        if (!reg || typed.empty()) return;
+        if (!reg || typed.empty()) return {};
         const SvdField* fl = field >= 0 && static_cast<size_t>(field) < reg->fields.size() ? &reg->fields[static_cast<size_t>(field)] : nullptr;
         u64 value = 0;
         const u32 bits = fl ? fl->width : reg->size;
-        if (!periph_parse(typed, fl, &value)) return host_.notify("Not a number" + std::string(fl && !fl->values.empty() ? " or a name of " + fl->name + "'s values" : "") + ": " + typed, 1);
-        if (bits < 64 && value >> bits) return host_.notify(typed + " does not fit in " + std::to_string(bits) + (bits == 1 ? " bit" : " bits"), 1);
-        if (!fl) return write((value & ~reg->key_mask) | reg->key);
+        if (!periph_parse(typed, fl, &value)) return "Not a number" + std::string(fl && !fl->values.empty() ? " or a name of " + fl->name + "'s values" : "") + ": " + typed;
+        if (bits < 64 && value >> bits) return typed + " does not fit in " + std::to_string(bits) + (bits == 1 ? " bit" : " bits");
+        if (!fl) return write((value & ~reg->key_mask) | reg->key), std::string();
         // (A field: the register as it is now, read again first, and only that field changed.)
         const SvdRegister one = *reg;
         const size_t fi = static_cast<size_t>(field);
@@ -10647,6 +10656,7 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
             if (now < 0) return host_.notify(one.name + " could not be read, so its field is not written alone (F2 on the register writes it whole)", 1);
             write(svd_field_write(one, one.fields[fi], static_cast<u64>(now), value));
         });
+        return {};
     };
     const auto it = u.periph_values.find(addr);
     const bool have = it != u.periph_values.end() && it->second >= 0;
@@ -10659,7 +10669,7 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
         const std::string fname = f->name;
         host_.choose_item(rname + "." + fname, std::move(rows), [this, names, typed_value, fname, rname](int i) {
             if (i < 0) return;
-            if (static_cast<size_t>(i) < names.size()) return typed_value(names[static_cast<size_t>(i)]);
+            if (static_cast<size_t>(i) < names.size()) return (void)typed_value(names[static_cast<size_t>(i)]);  // (a name of its own: always one)
             host_.ask(Host::kText, rname + "." + fname + " =", "", typed_value);
         });
         return;
@@ -11457,17 +11467,18 @@ void Debugger::debug_live_trigger() {
         typed = u.live_trig.expr + (u.live_trig.edge == LiveTrigger::kRising ? " rises " : u.live_trig.edge == LiveTrigger::kFalling ? " falls " : " crosses ") + level +
                 " pre " + std::to_string(u.live_trig.pre) + " post " + std::to_string(u.live_trig.post) + (u.live_trig.mode == LiveTrigger::kSingle ? " single" : "");
     }
-    host_.ask(Host::kText, "Trigger: EXPR rises|falls|crosses LEVEL [pre N] [post N] [single] (empty: rolling)", typed, [this](const std::string& t) {
+    host_.ask(Host::kText, "Trigger: EXPR rises|falls|crosses LEVEL [pre N] [post N] [single] (empty: rolling)", typed, [this](const std::string& t) -> std::string {
         State& v = *s_;
         LiveTrigger tr;
         std::string why;
-        if (!live_trigger_parse(t, &tr, &why)) return host_.notify("Not a trigger: " + why, 1);
+        if (!live_trigger_parse(t, &tr, &why)) return "Not a trigger: " + why;
         if (tr.mode != LiveTrigger::kRoll && std::ranges::none_of(v.live, [&](const State::LiveVar& l) { return l.expr == tr.expr; }))
-            return host_.notify(tr.expr + " is not watched live: add it first (a)", 1);
+            return tr.expr + " is not watched live: add it first (a)";
         v.live_trig = tr;
         if (v.live_plot) v.live_scope = tr.mode == LiveTrigger::kRoll ? nullptr : std::make_unique<LiveScope>(tr);
         debug_live_refill();
         host_.notify("The live watch's trigger: " + live_trigger_words(tr));
+        return {};
     });
 }
 

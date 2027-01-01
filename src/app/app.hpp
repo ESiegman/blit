@@ -1097,6 +1097,8 @@ private:
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
+    template <class Held>
+    void find_put_back(Held h);  // a box as it was (appfind.cpp)
     void find_hold();       // the box open now put aside for such a question,
     void find_unhold();     // put back as it was,
     void find_held_drop();  // or let go of (another box opened over the question)
@@ -1104,12 +1106,16 @@ private:
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
-    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false, AskKeep keep = AskKeep::kKeep);
+    void find_choose(int mode, const std::string& prompt, const std::string& typed, AskTake chose, bool onto = false, AskKeep keep = AskKeep::kKeep);
     // "Repeat the last command": the box's question given its answer again (how: 0 left as it is, 1 put in the box, 2 and answered).
     enum : int { kReplayOther, kReplayWait, kReplayShown, kReplayDone };
     int find_replay(const CommandAnswer& a, int how);
     // A line asked for that is hidden as it is typed (a token): never shown, dumped or kept once answered.
-    void find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose);
+    void find_ask_hidden(const std::string& prompt, AskTake chose);
+    // The box's answer given to `chose`, the box shut for it; where that says
+    // why it will not do, the box again as it was, the reason under it.
+    void find_give(CommandAnswer a, const AskTake& chose, const std::string& given);
+    AskRefuse find_ask_again();  // (Status::ask_again)
     void tokens_keep_pick();    // "Keep a token in the keychain…" (appcommands_remote.cpp)
     void server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then);  // (which Gitea or Forgejo it is of)
     void tokens_forget_pick();  // "Forget a token kept in the keychain…"
@@ -1667,7 +1673,7 @@ private:
     bool find_waiting(const std::string& prompt) const;
     void find_on_tab(std::function<void(const std::string&)> fn);
     void find_on_drop(std::function<void()> dropped);  // (the list just opened gone with nothing chosen)
-    void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
+    void find_take_typed(AskTake fn);  // (Enter with no row that matches: what is typed, to fn)
     void find_set_typed(const std::string& typed);
     std::string find_typed() const;
     // Search everywhere (kFindAll): files, the project's symbols, commands
@@ -1801,7 +1807,7 @@ private:
     void commands_used_tab();
     void command_uses_forget_all();
     void command_asks(const std::string& prompt, AskKeep keep);  // the box has a question of blit's own
-    void command_answered(CommandAnswer a);
+    std::function<void()> command_answered(CommandAnswer a);  // (what it gives back takes the answer out again: it was refused)
     bool command_answer_step(int by, const std::string& typed, std::string* out);
     void find_kept(const char* field, const std::string& text);  // the find box's own: what was looked for in each of its fields
     bool find_kept_any(const char* field);
@@ -3384,6 +3390,7 @@ private:
     void script_run_map(const Keymaps::Map& m);
     bool script_feed(std::string_view notation, bool remap, std::string* err);
     void typed_text(const char* text);  // typed text, wherever it goes
+    u64 typed_times_ = 0;  // how often (find_ask_again: typing goes on elsewhere)
     void on_text(const char* text);     // typed text into the document
     void script_mask();
     std::string doc_language(const Doc& d) const;

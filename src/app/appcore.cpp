@@ -720,17 +720,18 @@ struct App::Lent final : AppCore {
         });
     }
     void choose_dropped(std::function<void()> dropped) override { app.find_on_drop(std::move(dropped)); }
-    void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
-    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
+    void choose_typed(AskTake typed) override { app.find_take_typed(std::move(typed)); }
+    void ask(const std::string& prompt, const std::string& typed, AskTake answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
     }
-    void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) override { app.find_ask_hidden(prompt, std::move(answered)); }
-    void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
+    void ask_hidden(const std::string& prompt, AskTake answered) override { app.find_ask_hidden(prompt, std::move(answered)); }
+    void ask_file(const std::string& prompt, const std::string& start, AskTake picked) override {
         app.find_choose(App::kFindOpen, prompt, start, std::move(picked));
     }
-    void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
+    void ask_folder(const std::string& prompt, const std::string& start, AskTake picked) override {
         app.find_choose(App::kFindFolder, prompt, start, std::move(picked));
     }
+    AskRefuse ask_again() override { return app.find_ask_again(); }
     void quickfix(std::string title, std::vector<ResultHit> hits) override {
         app.qf_set(std::move(title), std::move(hits));
         app.qf_open();

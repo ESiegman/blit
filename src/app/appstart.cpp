@@ -1834,14 +1834,15 @@ void App::project_libraries(const std::string& typed) {
     };
     auto chose = [this, list, by_name, toggle](const std::vector<int>& some) {
         if (by_name && some.size() == 1 && some[0] == 0) {
-            find_choose(kFindInput, "PyPI package", "", [this, toggle](const std::string& asked) {
+            find_choose(kFindInput, "PyPI package", "", [toggle](const std::string& asked) -> std::string {
                 std::vector<std::string> packages = pypi_requirements(asked);
                 for (std::string& one : packages) {
                     const std::string wanted = pypi_requirement(one);
-                    if (wanted.empty()) return project_wrong("\"" + one + "\" is not a package's name, as numpy, pandas[excel] or pandas>=2,<3 are.");
+                    if (wanted.empty()) return "\"" + one + "\" is not a package's name, as numpy, pandas[excel] or pandas>=2,<3 are";
                     one = wanted;
                 }
                 if (!packages.empty()) toggle(packages);
+                return {};
             });
             return;
         }

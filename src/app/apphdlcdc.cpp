@@ -271,14 +271,15 @@ void HdlFeature::hdl_cdc_waive() {
     if (path.empty()) return status_.notify("Waivers are kept in the project's folder: open one on this machine", 1);
     const std::string what = f->reset ? f->from + " in " + f->to : f->from + " \xE2\x86\x92 " + f->to;
     auto last = [](const std::string& name) { return name.substr(name.rfind('.') + 1); };  // (its name alone: the box is narrow)
-    status_.ask("Why is " + last(f->from) + (f->reset ? " in " + f->to : " \xE2\x86\x92 " + last(f->to)) + " safe?", "", [this, path, what, w = CdcWaiver{f->reset, f->from, f->to, {}, 0}](const std::string& reason) mutable {
-        if (reason.find_first_not_of(" \t") == std::string::npos) return status_.notify("Not waived: a waiver needs its reason", 1);
+    status_.ask("Why is " + last(f->from) + (f->reset ? " in " + f->to : " \xE2\x86\x92 " + last(f->to)) + " safe?", "", [this, path, what, w = CdcWaiver{f->reset, f->from, f->to, {}, 0}](const std::string& reason) mutable -> std::string {
+        if (reason.find_first_not_of(" \t") == std::string::npos) return "Not waived: a waiver needs its reason";
         w.reason = reason.substr(reason.find_first_not_of(" \t"));
         std::string had, err;
         fs_read(path, &had, 1u << 20);
-        if (!fs_mkdirs(path.substr(0, path.rfind('/')), &err) || !fs_write(path, cdc_waiver_added(had, w), &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+        if (!fs_mkdirs(path.substr(0, path.rfind('/')), &err) || !fs_write(path, cdc_waiver_added(had, w), &err)) return status_.notify("Could not write " + path + ": " + err, 1), std::string();
         cdc_look(true, {});
         status_.notify("Waived: " + what + " (.blit/cdc-waivers.txt)");
+        return {};
     });
 }
 

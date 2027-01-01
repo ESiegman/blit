@@ -28,15 +28,16 @@ std::string GitCloneFeature::start_folder() {
 
 void GitCloneFeature::ask() {
     if (!workspace_.config().git) return status_.notify("Git is off (git.enabled in Settings)");
-    status_.ask("Clone (a URL, or a repository's path)", {}, [this](const std::string& typed) {
+    status_.ask("Clone (a URL, or a repository's path)", {}, [this](const std::string& typed) -> std::string {
         const std::string address = clone_address(typed), name = clone_name(address);
-        if (address.empty()) return;
-        if (name.empty()) return status_.notify("Not a repository's address: " + clone_shown(address), 1);
+        if (address.empty()) return {};
+        if (name.empty()) return "Not a repository's address: " + clone_shown(address);
         std::string start = start_folder();
         if (!start.ends_with('/')) start += '/';
         status_.ask_folder("Clone " + name + " into the folder", start, [this, address](const std::string& under) {
             if (!under.empty()) clone(address, under);
         });
+        return {};
     }, AskKeep::kNever);  // (a URL may have a token in it)
 }
 

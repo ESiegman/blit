@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "common.hpp"
 #include "look.hpp"
 
@@ -85,7 +86,7 @@ public:
         // colours drawn beside them, if any), or text typed.
         virtual void ask_choice(u64 doc, const std::string& title, std::vector<std::string> items, std::vector<std::array<float, 4>> swatches,
                                 std::function<void(WaveView&, int)> answer) = 0;
-        virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) = 0;
+        virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, AskTakeOf<WaveView&> answer) = 0;
         // The same, any number of `items` chosen at once (marked with Tab), in their order.
         virtual void ask_choices(u64 doc, const std::string& title, std::vector<std::string> items, std::function<void(WaveView&, std::vector<int>)> answer) {
             ask_choice(doc, title, std::move(items), {}, [answer = std::move(answer)](WaveView& v, int i) { answer(v, {i}); });

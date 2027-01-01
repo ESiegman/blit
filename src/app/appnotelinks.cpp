@@ -435,13 +435,14 @@ void NoteLinksFeature::rename() {
     const NoteFolders folders = notes_.folders();
     const std::string was = folders.whole(in), named(folders.inner(in).substr(0, folders.inner(in).size() - 3));
     if (fs_kind(was) != 1) return status_.notify("Save the note first: it is not on disk yet", 1);
-    status_.ask("Rename or move " + folders.shown(in), named, [this, in, was, folders](const std::string& typed) {
+    status_.ask("Rename or move " + folders.shown(in), named, [this, in, was, folders](const std::string& typed) -> std::string {
         std::string why;
         const std::string to = note_new_place(typed, in, folders, &why);
-        if (!why.empty()) return status_.notify(why, 1);
-        if (to.empty() || to == in) return;
+        if (!why.empty()) return why;
+        if (to.empty() || to == in) return {};
         const std::string path = folders.whole(to);
         refactors_.files_moving({{was, path}}, [this, was, path] { rename_to(was, path); });  // (the language servers asked of it first)
+        return {};
     });
     status_.find_ask_footer(folders.size() > 1 ? "Its name, folder/name, or " + folders.all()[folders.of(in) ? 0 : 1].name + ":name: every link to it follows" : "Its name, or folder/name: every link to it follows");
 }

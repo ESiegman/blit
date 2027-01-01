@@ -167,7 +167,7 @@ def test_occupancy_with_no_gpu_known(t):
             [True, "input [gfx90a vgpr=64 sgpr=32 lds=0 group=256] 0 :", "Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 64 \u00b7 SGPRs 32 \u00b7 LDS 0 B a work-group \u00b7 256 work-items (4 waves of 64)", "  "])
     # A line that cannot be read is asked for again, with what is wrong with it.
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;frame;text:gfx90a;key:Return;frame;text:gfx90a vgprs=x;key:Return;frame;finddump" % t.dir)
-    t.check("a line it cannot read: kept, asked again", got, ["input [gfx90a vgprs=x] 0 :"])
+    t.check("a line it cannot read: kept, asked again", got, ['input [gfx90a vgprs=x] ("vgprs=x": not a number) 0 :'])
     # A machine with one: its card, not the processor's own graphics.
     t.write("bin/rocminfo", "#!/bin/sh\nprintf '*******\\nAgent 1\\n*******\\n  Name:  gfx1036\\n  Device Type:  GPU\\n*******\\nAgent 2\\n*******\\n  Name:  gfx1100\\n  Device Type:  GPU\\n'\n", 0o755)
     got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;luawait;frame;finddump" % t.dir)

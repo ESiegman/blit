@@ -131,7 +131,7 @@ std::vector<std::string> App::workspace_names() {
 // perspectives (copied, where the new one has none of that name), and
 // the root folder from now on worked in as it.
 bool App::workspace_save(const std::string& name) {
-    if (!workspace_name_ok(name)) return notify("A workspace's name is a word or a few, with no slash", 1), false;
+    if (!workspace_name_ok(name)) return find_ask_again()("A workspace's name is a word or a few, with no slash"), false;
     if (workspace_root_.empty()) return notify("Open a folder first: a workspace is the folders worked in", 1), false;
     WorkspaceFile w;
     workspace_read(&w);
@@ -269,11 +269,12 @@ void App::workspace_set_ask() {
             notify(key + " set for the workspace " + workspace_shown());
         };
         if (setting_pick(key, set)) return;
-        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [this, key, set](const std::string& typed) {
+        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [this, key, set](const std::string& typed) -> std::string {
             ConfigValue v;
             std::string why;
-            if (!lua_literal_parse(typed, &v, &why)) return notify(key + ": " + why, kError);
+            if (!lua_literal_parse(typed, &v, &why)) return key + ": " + why;
             set(v);
+            return {};
         }, false, AskKeep::kNever);
     });
 }
@@ -301,7 +302,7 @@ void App::workspace_unset_choose() {
 std::vector<std::string> App::perspective_names() { return names_in(workspace_dir(), kPerspective); }
 
 bool App::perspective_save(const std::string& name) {
-    if (!workspace_name_ok(name)) return notify("A perspective's name is a word or a few, with no slash", 1), false;
+    if (!workspace_name_ok(name)) return find_ask_again()("A perspective's name is a word or a few, with no slash"), false;
     const std::string dir = workspace_dir();
     std::string err;
     if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/" + name + kPerspective, layout_text(), &err)) return notify("The perspective could not be kept: " + err, kError), false;

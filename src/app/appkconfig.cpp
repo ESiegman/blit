@@ -268,12 +268,13 @@ bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
             const std::string now = kc.value_text(n);
             std::string prompt = it.title + (it.name.empty() ? std::string() : " (" + it.name + ")");
             if (it.has_range) prompt += ", " + std::to_string(it.lo) + " to " + std::to_string(it.hi);
-            status_.ask(prompt, now, [this, n](const std::string& typed) {
-                if (!ui_ || !ui_->menus || n >= ui_->kc.items().size()) return;
+            status_.ask(prompt, now, [this, n](const std::string& typed) -> std::string {
+                if (!ui_ || !ui_->menus || n >= ui_->kc.items().size()) return {};
                 KcValue v;
                 std::string why;
-                if (!ui_->kc.parse(n, typed, &v, &why)) return status_.notify(why, 1);
+                if (!ui_->kc.parse(n, typed, &v, &why)) return why;
                 set(n, v);
+                return {};
             }, AskKeep::kNever);  // (a Wi-Fi password may be one)
             return true;
         }

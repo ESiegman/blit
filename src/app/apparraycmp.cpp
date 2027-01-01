@@ -150,7 +150,7 @@ void ArrayCmpFeature::live_ask() {
 
 void ArrayCmpFeature::live_run(const std::string& a, const std::string& b, const std::string& tol_text) {
     ArrayTolerance tol;
-    if (std::string why; !read_tolerance(tol_text, &tol, &why)) return status_.notify(why, 1);
+    if (std::string why; !read_tolerance(tol_text, &tol, &why)) return status_.refuse(why);
     if (!ask_python(py_array_ask_compare(a, b, tol), [this, a, b, tol](const std::string& said) {
             std::string why;
             const std::string md = py_array_compare_markdown(a, b, tol, said, &why);
@@ -177,7 +177,7 @@ void ArrayCmpFeature::compare_run(const std::string& pa, const std::string& pb, 
     }
     ArrayTolerance tol;
     std::string why;
-    if (!read_tolerance(rest, &tol, &why)) return status_.notify(why, 1);
+    if (!read_tolerance(rest, &tol, &why)) return status_.refuse(why);
     // (Read and compared on a worker: arrays may be gigabytes.)
     const std::string comparing = "Comparing " + file_name(pa) + " with " + file_name(pb) + "\xE2\x80\xA6";
     status_.notify(comparing);
@@ -201,21 +201,22 @@ void ArrayCmpFeature::formats_ask() {
     status_.ask_file("The result in full precision (.npy, .csv, .txt, raw .f32/.f64/.bin)", start.empty() ? std::string() : start + "/", [this](const std::string& a) {
         if (a.empty()) return;
         const std::string full = is_remote(a) ? a : full_path(a);
-        status_.ask("Computed in lower ones, in the same folder (f16=a.npy bf16=b.npy e4m3=c.bin; empty: what rounding costs)", runs_->files, [this, full](const std::string& typed) {
+        status_.ask("Computed in lower ones, in the same folder (f16=a.npy bf16=b.npy e4m3=c.bin; empty: what rounding costs)", runs_->files, [this, full](const std::string& typed) -> std::string {
             std::vector<FormatFile> files;
             std::string type, why;
-            if (!format_files_parse(typed, &files, &type, &why)) return status_.notify(why, 1);
+            if (!format_files_parse(typed, &files, &type, &why)) return why;
             runs_->files = typed;
             for (FormatFile& f : files)
                 if (!f.path.starts_with('/') && !is_remote(f.path)) f.path.insert(0, full.substr(0, full.find_last_of('/') + 1));
             formats_page(full, type, files);
+            return {};
         });
     });
 }
 
 void ArrayCmpFeature::formats_page(const std::string& full, const std::string& full_type, const std::vector<FormatFile>& files) {
     std::string md, why;
-    if (!page_of(full, full_type, files, &md, &why)) return status_.notify(why, 1);
+    if (!page_of(full, full_type, files, &md, &why)) return status_.refuse(why);
     panels_.open_page("Precisions: " + file_name(full), md);
 }
 
@@ -235,7 +236,7 @@ void ArrayCmpFeature::formats_run(const std::string& command, const std::string&
     if (r.busy) return;
     FormatRunAsk ask;
     std::string why;
-    if (!format_run_parse(command, result, formats, &ask, &why)) return status_.notify(why, 1);
+    if (!format_run_parse(command, result, formats, &ask, &why)) return status_.refuse(why);
     r.command = command, r.result = result, r.formats = formats;
     std::string host, there = workspace_.build_root();
     if (std::string h, t; split_remote(there, &h, &t)) host = h, there = t;

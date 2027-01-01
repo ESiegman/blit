@@ -450,28 +450,28 @@ void RuleCheckFeature::waive() {
     if (o->check) ways.push_back("In the whole file: a line in .blit/rule-waivers.txt");
     status_.choose("Waive " + o->hit.rule + " at " + name_of(o->hit.path) + ":" + std::to_string(o->hit.line), ways, [this, o](int way) {
         if (way != 0 && way != 1) return;
-        status_.ask("Why is it accepted?", "", [this, o, way](const std::string& said) {
+        status_.ask("Why is it accepted?", "", [this, o, way](const std::string& said) -> std::string {
             const size_t from = said.find_first_not_of(" \t");
-            if (from == std::string::npos) return status_.notify("Not waived: a waiver needs its reason", 1);
+            if (from == std::string::npos) return "Not waived: a waiver needs its reason";
             const std::string reason = said.substr(from);
             const RuleHit& h = o->hit;
             if (way == 1) {
                 const std::string path = o->check->root + kWaivers, rel = relative(o->check->root, h.path);
                 std::string had, err;
                 fs_read(path, &had, 4u << 20);
-                if (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, rule_waiver_added(had, {h.rule, rel, reason, 0}), &err)) return status_.notify("Could not write " + path + ": " + err, 1);
+                if (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, rule_waiver_added(had, {h.rule, rel, reason, 0}), &err)) return status_.notify("Could not write " + path + ": " + err, 1), std::string();
                 session_.reload_changed();
                 tell(*o->check);
                 tell_waivers(o->check->root);
-                return status_.notify("Waived: " + h.rule + " in " + rel + " (.blit/rule-waivers.txt)");
+                return status_.notify("Waived: " + h.rule + " in " + rel + " (.blit/rule-waivers.txt)"), std::string();
             }
-            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return;
+            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return {};
             Editor& ed = docs_.front_doc()->ed;
-            if (h.line == 0 || h.line > ed.buf.line_count()) return;
+            if (h.line == 0 || h.line > ed.buf.line_count()) return {};
             const std::string text = ed.buf.text(0, ed.buf.size());
             std::string why;
             const std::string comment = rule_waive_comment(text, h, docs_.front_language(), reason, &why);
-            if (comment.empty()) return status_.notify("Not waived in the source: " + why, 1);
+            if (comment.empty()) return status_.notify("Not waived in the source: " + why, 1), std::string();
             const u64 at = ed.buf.line_start(h.line - 1);
             ed.replace(at, at, comment);
             if (Check* c = o->check) {  // (gone from the list, and those after it where they are now)
@@ -482,6 +482,7 @@ void RuleCheckFeature::waive() {
                 tell(*c);
             }
             status_.notify("Waived: " + h.rule + " at line " + std::to_string(h.line) + " (save the file)");
+            return {};
         });
     });
 }

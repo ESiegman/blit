@@ -135,11 +135,12 @@ void AudioFeature::choose() {
     const std::string here = docs_.front_path();
     if (Tab* const t = front()) return format_ask(tabs_[t->doc], {});
     if (!here.empty() && opens(here)) return void(open(here));
-    status_.ask_file("Open as audio (a WAV, or raw samples)", here.empty() ? workspace_.build_root() + "/" : here, [this](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask_file("Open as audio (a WAV, or raw samples)", here.empty() ? workspace_.build_root() + "/" : here, [this](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
-        if (!is_remote(path) && fs_kind(path) != 1) return status_.notify("No file " + path, 1);
+        if (!is_remote(path) && fs_kind(path) != 1) return "No file " + path;
         open(path);
+        return {};
     });
 }
 
@@ -232,18 +233,16 @@ void AudioFeature::format_ask(const std::shared_ptr<Tab>& t, const std::string& 
         }
         start = f.text();
     }
-    status_.ask("Rate, channels, samples", start, [this, w = std::weak_ptr<Tab>(t)](const std::string& said) {
+    status_.ask("Rate, channels, samples", start, [this, w = std::weak_ptr<Tab>(t)](const std::string& said) -> std::string {
         const std::shared_ptr<Tab> tab = w.lock();
-        if (!tab) return;
+        if (!tab) return {};
         AudioFormat f = tab->guess;
         std::string why;
-        if (!audio_format_parse(said, &f, &why)) {
-            status_.notify(why, 1);
-            return format_ask(tab, said.empty() ? " " : said);
-        }
+        if (!audio_format_parse(said, &f, &why)) return why;
         last_format_ = f.text();
         tab->raw = true, tab->format = f;
         read(tab);
+        return {};
     });
     status_.find_ask_footer("u8 s8 s16le s24be s32 f32 f64 alaw mulaw");
 }
