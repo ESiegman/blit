@@ -127,7 +127,7 @@ def test_the_daily_commands_keys(t):
     t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Git: The file's history (gL) Show the file's local history")
 
     got = run(t, "frame;key:cmd+shift+p;text:run the tests;finddump")
-    got = re.sub(r" Run the (failed|tests with).*", "", re.sub(r" [0-9]* : >", " : >", got, count=1), count=1)  # (the first: the others after it, as they come)
+    got = re.sub(r" Run the (failed|tests with|tests in this).*", "", re.sub(r" [0-9]* : >", " : >", got, count=1), count=1)  # (the first: the others after it, as they come)
     t.check("gX: run the tests", got, "commands [run the tests] : >Run the tests (gX)")
     t.check("gC: reconnect", run(t, "frame;key:cmd+shift+p;text:reconnect;finddump"), "commands [reconnect] 1 : >Reconnect to the servers that dropped (gC)")
     t.check("with nothing to stage, no history, no tests and no server, nothing moves", run(t, "frame;vim:gSgLgXgC;vimdump"), "NORMAL |  | 1:1 | hello world")
