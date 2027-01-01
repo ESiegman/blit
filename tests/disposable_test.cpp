@@ -77,7 +77,7 @@ static std::string differs(const std::string& a, const std::string& b) {
 }
 
 static std::string git(const std::string& dir, std::vector<std::string> args) {
-    args.insert(args.begin(), {"git", "-C", dir, "-c", "user.name=Ann", "-c", "user.email=ann@example.com", "-c", "protocol.file.allow=always"});
+    args.insert(args.begin(), {"git", "-C", dir, "-c", "user.name=Ann", "-c", "user.email=ann@example.com", "-c", "protocol.file.allow=always", "-c", "maintenance.auto=false", "-c", "gc.auto=0"});  // (no upkeep behind the test's back)
     ProcessSpec spec;
     spec.argv = args;
     std::string out, err;
