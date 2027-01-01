@@ -674,6 +674,8 @@ std::vector<Leaf> leader_tree() {
     cmd("ra", "run with arguments\xE2\x80\xA6", "Run with arguments\xE2\x80\xA6");
     cmd("rt", "tests", "Run the tests");
     cmd("rT", "test at cursor", "Run the test at the cursor");
+    cmd("rI", "tests in this file", "Run the tests in this file");
+    cmd("rQ", "tests in this class", "Run the tests in this class");
     cmd("rf", "failed tests again", "Run the failed tests again");
     cmd("rg", "tests the change touches", "Run the tests the change touches");
     cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");

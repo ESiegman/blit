@@ -75,6 +75,7 @@
 #include "simrun.hpp"
 #include "blitstate.hpp"
 #include "testresults.hpp"
+#include "testrows.hpp"
 #include "cpptests.hpp"
 #include "tests.hpp"
 #include "termtabs.hpp"
@@ -458,16 +459,17 @@ struct TestsFeature::TestUi {
         std::string key = {};     // (a heading's: its own and those it is under, as shut has it)
     };
     std::vector<Row> rows;
+    std::vector<std::string> drawn;  // (the tests' rows on show, as last drawn: for the tests)
     u32 sel = 0, top = 0, body = 0;
     // What the list shows: headings shut (Left; Right opens), by their key;
-    // the tests whose name has `filter` (/), only those that failed
-    // (Shift+F) or have not run (Shift+N). Esc shows them all again.
+    // the tests whose name has what is typed (/), only those that failed
+    // (Shift+F), have not run (Shift+N), passed (Shift+P) or are flaky
+    // (Shift+L); the slowest first (Shift+S). Esc shows them all again.
     std::set<std::string> shut;
     bool shut_many = false;  // (a compiler's suites' were, once, as there are so many)
     std::string reading_checks;  // (the test whose checks are being read, to be shown)
     std::string sought;      // (a test file that was not listed, looked for once more)
-    std::string filter;
-    bool only_failed = false, only_unrun = false;
+    TestShown shown;
     bool stopping = false;  // (s pressed once: again kills it)
     bool moved = false;     // (a row chosen by hand: a heading may stay chosen; till then the first test is)
     u32 list_y = 2;  // (the tab's row the list starts on: below the warning, when there is one)
@@ -486,6 +488,8 @@ struct TestsFeature::TestUi {
     std::vector<std::string> tasks_left;  // (the Build tab's test tasks still to run, by their keys: each once the one before has ended)
     std::string task_now;                 // (and the name of the one that runs)
     bool pending_here = false;  // (or the one at the cursor)
+    u8 pending_around = 0;      // (or its file's: 1; its class's: 2)
+    std::pair<std::string, u64> around_sought;  // (a file and its revision whose tests not listed were looked for once more)
     bool pending_touched = false;  // (or those the change touches)
     bool look_again = false;       // (a build ended while they were looked for: once more, then)
     bool looking_touched = false;  // (which those are, being worked out)
@@ -1124,6 +1128,7 @@ void TestsFeature::taken(Found* f) {
         run_keys(*keys, std::exchange(u.pending_repeat, 0), std::exchange(u.pending_coverage, false), trial, replay);
     }
     if (std::exchange(u.pending_here, false)) run_here();
+    if (const u8 w = std::exchange(u.pending_around, u8{0})) run_around(w == 2);
     if (std::exchange(u.pending_touched, false)) run_touched();
     if (std::exchange(u.pending_debug, false)) debug_here();
     if (const auto p = std::exchange(u.pending_press, std::nullopt)) {
@@ -2342,7 +2347,7 @@ void TestsFeature::take_suites(const std::string& of, const std::vector<JsOutcom
         if (remote && !is_remote(b.path)) b.path = remote_path(host, b.path);
         b.line = o.fail_line;
         b.col = o.fail_col;
-        b.message = (o.names.empty() ? std::string("The test file failed") : js_shown(o.names) + " failed") + (o.message.empty() ? "" : ": " + o.message);
+        b.message = o.names.empty() ? "The test file failed" + (o.message.empty() ? std::string() : ": " + o.message) : test_problem(o.message, js_shown(o.names));
         b.code = of.substr(of.rfind('\n') + 1);
         problems->push_back(std::move(b));
     }
@@ -3280,6 +3285,84 @@ void TestsFeature::run_here() {
     run(which);
 }
 
+// The tests of the file in front, or of the class around the cursor, as its
+// runner says which is whose: pytest by its ids (a base's tests too, which
+// the file does not define), the others by where they are defined.
+struct TestsFeature::Around {
+    std::string path, what;  // ("TestCart", "test_cart.py"; what "": in no class)
+    std::vector<size_t> which;
+    size_t unlisted = 0;  // (defined there, in no list)
+    bool build = false;   // (and their program is to be built first)
+};
+TestsFeature::Around TestsFeature::around(bool in_class) {
+    const TestUi& u = *testui_;
+    Around out;
+    const Doc& d = *docs_.front_doc();
+    out.path = full_path(d.ed.path);
+    const std::string text = d.ed.buf.size() < (8u << 20) ? d.ed.buf.text(0, d.ed.buf.size()) : std::string();
+    const u32 line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor()));
+    const std::vector<std::pair<u32, int>> at = defs(d);
+    const bool py = python_path(out.path);
+    std::set<u32> lines;  // (the class's tests')
+    if (!in_class) {
+        out.what = out.path.substr(out.path.rfind('/') + 1);
+    } else if (py) {
+        out.what = python_class_around(text, line);
+    } else {
+        const TestAdapter* const adapter = test_adapter_for(out.path);
+        TestClass c;
+        if (adapter) c = adapter->around ? adapter->around(text, line) : TestClass{};
+        else c = js_file(out.path) ? js_class_around(text, line) : cpp_class_around(text, line);
+        out.what = c.name;
+        lines.insert(c.lines.begin(), c.lines.end());
+    }
+    if (out.what.empty()) return out;
+    for (const auto& [l, i] : at) {
+        if (in_class && !py && !lines.contains(l)) continue;
+        if (i >= 0) out.which.push_back(static_cast<size_t>(i));
+        else ++out.unlisted, out.build = out.build || i == kUnlisted;
+    }
+    if (py) {
+        std::string cls = out.what;
+        const std::vector<size_t> its = pytest_tests_in(u.tests, u.root, out.path, in_class ? &cls : nullptr);
+        if (in_class) out.which = its;
+        else out.which.insert(out.which.end(), its.begin(), its.end());
+        if (!cls.empty()) out.what = cls;
+    }
+    std::ranges::sort(out.which);
+    out.which.erase(std::ranges::unique(out.which).begin(), out.which.end());
+    return out;
+}
+
+void TestsFeature::run_around(bool in_class) {
+    TestUi& u = *testui_;
+    const Doc* const d = docs_.front_doc();
+    if (!d || d->ed.path.empty()) return status_.notify("No test file in front");
+    if (u.running) return status_.notify("Tests are running: s in the Tests tab stops them", 1);
+    const std::pair<std::string, u64> now{full_path(d->ed.path), d->ed.revision()};
+    if (tests_unready()) {  // (found first; then they run)
+        u.pending_around = in_class ? 2 : 1;
+        find();
+        return status_.notify("Looking for the tests\xE2\x80\xA6");
+    }
+    const Around a = around(in_class);
+    if (a.what.empty()) return status_.notify("No test class around the cursor");
+    // (Some written since they were listed: looked for once more, those of a
+    // C++ library once their program is built.)
+    if (a.unlisted && u.around_sought != now) {
+        u.around_sought = now;
+        const auto look = [this, in_class] {
+            testui_->pending_around = in_class ? 2 : 1;
+            find();
+        };
+        status_.notify(a.build ? "Building, to find the tests of " + a.what + "\xE2\x80\xA6" : "Looking for the tests\xE2\x80\xA6");
+        return a.build ? build_.build_first("the tests", look) : look();
+    }
+    if (a.which.empty()) return status_.notify(u.tests.empty() && !u.note.empty() ? u.note : "No tests in " + a.what);
+    status_.notify("Running the " + std::to_string(a.which.size()) + (a.which.size() == 1 ? " test" : " tests") + " of " + a.what + (a.unlisted && !python_path(a.path) ? " (" + std::to_string(a.unlisted) + " more not listed by a runner)" : ""));
+    run(a.which);
+}
+
 void TestsFeature::debug(size_t i, const TestSeed* seed) {
     TestUi& u = *testui_;
     if (i >= u.tests.size()) return;
@@ -3575,25 +3658,6 @@ std::string TestsFeature::coverage_dump() {
 
 // ---------------------------------------------------------------- the tab
 
-namespace {
-
-// Whether the Tests tab shows a test, as filtered (/, Shift+F, Shift+N).
-struct TestFilter {
-    const std::string& text;
-    bool failed = false, unrun = false;
-};
-bool test_shown(const TestFilter& f, const TestCase& t) {
-    if (f.failed && t.result != TestCase::kFailed) return false;
-    if (f.unrun && t.result != TestCase::kNotRun) return false;
-    if (f.text.empty()) return true;
-    auto has = [&](std::string_view in) {
-        return !std::ranges::search(in, f.text, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }).empty();
-    };
-    return has(t.name) || has(t.id);
-}
-
-}  // namespace
-
 void TestsFeature::panel_draw(TextBox& box, bool focused) {
     TestUi& u = *testui_;
     Font& font = frame_.font();
@@ -3604,7 +3668,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     bool closed = false;
     std::vector<size_t> heads;  // (the headings the rows are under now, outermost first)
     std::vector<std::string> open;  // (pytest's: the classes, and the parametrised test, the rows are under now)
-    for (size_t i = 0; i < u.tests.size(); ++i) {
+    for (size_t i = 0; !u.shown.slowest && i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
         if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner) {
             u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? (u.unittest ? " (unittest)" : " (pytest)") : t.runner == TestCase::kFormal && formal_tool(t.cwd) ? " (" + std::string(formal_tool(t.cwd)->program) + ")" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
@@ -3650,7 +3714,12 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
         for (const size_t h : heads) ++u.rows[h].count;  // (counted in each heading it is under)
         u.rows.push_back({static_cast<int>(i), {}, 0, -1, static_cast<u32>(levels.size() + 1)});
     }
-    const TestFilter shown{u.filter, u.only_failed, u.only_unrun};
+    // (The slowest first: one list, whatever they are in.)
+    if (u.shown.slowest) {
+        const std::vector<size_t> order = slowest_first(u.tests, u.shown);
+        u.rows.push_back({-1, "Slowest first", static_cast<u32>(order.size())});
+        for (const size_t i : order) u.rows.push_back({static_cast<int>(i), {}, 0, -1, 1});
+    }
     // Each heading's tests and key; then the rows shown, as filtered and
     // with what is under a heading shut left out (a heading none of whose
     // tests are shown, too).
@@ -3677,9 +3746,9 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             if (row.test < 0) {
                 above.emplace_back(row.level, u.shut.contains(row.key));
                 bool any = false;
-                for (size_t t = row.from; t < row.to && !any; ++t) any = test_shown(shown, u.tests[t]);
+                for (size_t t = row.from; t < row.to && !any; ++t) any = u.shown.has(u.tests[t]);
                 if (!hidden && any) kept.push_back(std::move(row));
-            } else if (!hidden && test_shown(shown, u.tests[static_cast<size_t>(row.test)])) {
+            } else if (!hidden && u.shown.has(u.tests[static_cast<size_t>(row.test)])) {
                 kept.push_back(std::move(row));
             }
         }
@@ -3718,8 +3787,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     std::string head = std::to_string(u.tests.size()) + (u.tests.size() == 1 ? " test" : " tests");
     if (passed + failed) head += " \xC2\xB7 " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed";
     if (u.running) head += " \xC2\xB7 running\xE2\x80\xA6";
-    if (!u.filter.empty() || u.only_failed || u.only_unrun)  // (what is shown, as filtered: Esc shows all)
-        head += " \xC2\xB7 showing" + (u.filter.empty() ? std::string() : " \"" + u.filter + "\"") + (u.only_failed ? " failed" : "") + (u.only_unrun ? " not run" : "") + " (Esc: all)";
+    if (u.shown.filtered()) head += u.shown.said().empty() ? " \xC2\xB7 Esc: by file" : " \xC2\xB7 showing" + u.shown.said() + " (Esc: all)";  // (what is shown, as filtered)
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
@@ -3733,6 +3801,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     u.body = rows > u.list_y + 2 ? rows - u.list_y - 2 : 0;
     if (u.sel < u.top) u.top = u.sel;
     if (u.body && u.sel >= u.top + u.body) u.top = u.sel - u.body + 1;
+    u.drawn.clear();
     for (u32 r = 0; r < u.body && u.top + r < u.rows.size(); ++r) {
         const TestUi::Row& row = u.rows[u.top + r];
         const u32 y = u.list_y + r;
@@ -3761,11 +3830,28 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
                 return false;
             }();
             const std::string name = a_case ? t.name.substr(t.name.find('[')) : t.name;
-            const u32 c = put(box, font, y, x + 2, fit_text(name, cols > x + 2 ? cols - x - 2 : 1), ink::kText);
-            std::string after = t.result == TestCase::kFailed && !t.message.empty() ? t.message : t.seconds > 0 ? std::to_string(static_cast<int>(t.seconds * 1000 + 0.5)) + " ms" : "";
-            if (!t.stats.empty() && t.result != TestCase::kFailed) after = t.stats + (after.empty() ? std::string() : " \xC2\xB7 " + after);  // (a property's cases)
-            if (t.flaky) after = "flaky" + (after.empty() ? std::string() : " \xC2\xB7 " + after);
-            if (c + 4 < cols && !after.empty()) put(box, font, y, c + 2, fit_text(after, cols - c - 2), t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
+            // (Why it failed, its name, then how long it took: testrows.hpp.)
+            const auto dotted = [](std::string a, const std::string& more) { return a.empty() ? more : more.empty() ? a : a + " \xC2\xB7 " + more; };
+            const std::string took = t.seconds > 0 ? std::to_string(static_cast<int>(t.seconds * 1000 + 0.5)) + " ms" : "";
+            std::string why = t.result == TestCase::kFailed ? t.message : std::string();
+            std::ranges::replace(why, '\n', ' ');
+            std::string tail = dotted(t.flaky ? "flaky" : "", t.result != TestCase::kFailed ? t.stats : std::string());  // (a property's cases)
+            tail = dotted(std::move(tail), u.shown.slowest ? t.group : took);
+            u32 c = x + 2;
+            if (u.shown.slowest) {  // (the times under each other, before the rest)
+                put(box, font, y, c + (took.size() < 9 ? 9 - static_cast<u32>(took.size()) : 0), took, ink::kMuted);
+                c += std::max(9u, static_cast<u32>(took.size())) + 2;
+            }
+            const TestRowCells cells = test_row_cells(cols > c ? cols - c : 1, width_of(why), width_of(name), width_of(tail));
+            u.drawn.push_back(mark + (u.shown.slowest ? " " + took : std::string()));
+            const auto part = [&](const std::string& what, u32 room, Ink ink) {
+                if (!room) return;
+                u.drawn.back() += " | " + fit_text(what, room);
+                c = put(box, font, y, c, fit_text(what, room), ink) + 2;
+            };
+            part(why, cells.message, ink::kError);
+            part(name, cells.name, ink::kText);
+            part(tail, cells.tail, ink::kMuted);
         }
         if (u.top + r == u.sel) {
             if (focused) box.select_row(y);
@@ -3796,9 +3882,12 @@ std::vector<size_t> TestsFeature::row_tests(u32 row) {
     if (u.rows[row].file >= 0) return out;
     // (A heading: every test under it, its classes' too, shut or not, as
     // filtered.)
-    const TestFilter shown{u.filter, u.only_failed, u.only_unrun};
     for (size_t t = u.rows[row].from; t < u.rows[row].to && t < u.tests.size(); ++t)
-        if (test_shown(shown, u.tests[t])) out.push_back(t);
+        if (u.shown.has(u.tests[t])) out.push_back(t);
+    // (The slowest first are every runner's in one: what writes to a board
+    // is run when it is asked for by itself.)
+    const auto hw = [&](size_t i) { return u.tests[i].runner == TestCase::kHardware; };
+    if (u.shown.slowest && !std::ranges::all_of(out, hw)) std::erase_if(out, hw);
     return out;
 }
 
@@ -3836,6 +3925,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
     }
     if (cmd) return false;
     const u32 n = static_cast<u32>(u.rows.size());
+    const auto only = [&](TestShown::Only which) { u.shown.only = u.shown.only == which ? TestShown::kAll : which; };  // (again: all)
     if (k.key == SDLK_UP || k.key == SDLK_DOWN || k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN || k.key == SDLK_HOME || k.key == SDLK_END || k.key == SDLK_LEFT) u.moved = true;
     switch (k.key) {
         case SDLK_UP:
@@ -3861,9 +3951,9 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             }
             break;
         case SDLK_SLASH:  // the tests whose name has what is typed
-            status_.ask("Show the tests whose name has (nothing: all)", u.filter, [this](const std::string& typed) {
+            status_.ask("Show the tests whose name has (nothing: all)", u.shown.text, [this](const std::string& typed) {
                 const size_t from = typed.find_first_not_of(" \t"), to = typed.find_last_not_of(" \t");
-                testui_->filter = from == std::string::npos ? std::string() : typed.substr(from, to - from + 1);
+                testui_->shown.text = from == std::string::npos ? std::string() : typed.substr(from, to - from + 1);
                 testui_->sel = 0;
                 ++gen_;
                 status_.redraw();
@@ -3871,13 +3961,26 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_N:  // with Shift: only those not run (again: all)
             if (!(k.mod & SDL_KMOD_SHIFT)) return false;
-            u.only_unrun = !u.only_unrun, u.only_failed = false;
+            only(TestShown::kNotRun);
+            break;
+        case SDLK_P:  // with Shift: only those that passed
+            if (!(k.mod & SDL_KMOD_SHIFT)) return false;
+            only(TestShown::kPassed);
+            break;
+        case SDLK_L:  // with Shift: only the flaky ones
+            if (!(k.mod & SDL_KMOD_SHIFT)) return false;
+            only(TestShown::kFlaky);
             break;
         case SDLK_ESCAPE:  // filtered: all shown again
-            if (u.filter.empty() && !u.only_failed && !u.only_unrun) return false;
-            u.filter.clear(), u.only_failed = u.only_unrun = false;
+            if (!u.shown.filtered()) return false;
+            u.shown = {};
             break;
-        case SDLK_S:  // the run stopped (again: killed)
+        case SDLK_S:  // the run stopped (again: killed); with Shift, the slowest first (again: as listed)
+            if (k.mod & SDL_KMOD_SHIFT) {
+                u.shown.slowest = !u.shown.slowest;
+                u.sel = u.top = 0, u.moved = false;
+                break;
+            }
             if (!u.running) {
                 status_.notify("No tests are running");
                 break;
@@ -3893,7 +3996,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_C: run({}, true); break;
         case SDLK_A: run({}); break;
         case SDLK_F:  // the failed run again; with Shift, only those shown (again: all)
-            if (k.mod & SDL_KMOD_SHIFT) u.only_failed = !u.only_failed, u.only_unrun = false;
+            if (k.mod & SDL_KMOD_SHIFT) only(TestShown::kFailed);
             else run_failed();
             break;
         case SDLK_D:
@@ -4012,6 +4115,14 @@ std::string TestsFeature::dump(const std::string& how) {
         for (const TestCase& t : u.tests)
             if (!t.stats.empty()) out += (out.empty() ? "" : " | ") + t.name + ": " + t.stats;
         return out.empty() ? "none" : out;
+    }
+    if (how.starts_with("drawn:")) {  // (the tests' rows as a tab of so many columns draws them)
+        TextBox box;
+        box.resize(static_cast<u32>(std::atoi(how.c_str() + 6)), 40);
+        panel_draw(box, false);
+        std::string out;
+        for (const std::string& r : u.drawn) out += (out.empty() ? "" : " ;; ") + r;
+        return out;
     }
     if (how == "rows") {  // (the tab's rows as last drawn: a level two spaces in)
         std::string out;

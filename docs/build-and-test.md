@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Bazel](#bazel) · [Spack environments](#spack-environments) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [Go's tests](#gos-tests) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [Go's tests](#gos-tests) · [A file's tests, and a class's](#a-files-tests-and-a-classs) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -1160,7 +1160,8 @@ marked by how the task ended. A GoogleTest, Catch2 or doctest program
 that CMake builds and no `add_test()` runs is asked for its tests too,
 where its name or a source's has "test" or "spec" in it. They are
 grouped by build folder and by file, each with how its last run went: a
-tick, a cross with the failure's message, a dash for one skipped, a dot
+tick, a cross with the failure's message before its name (a long name is cut to
+make room for it) and its time after, a dash for one skipped, a dot
 for one not run. Where none are found, the tab says what pytest (or the
 Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
@@ -1190,7 +1191,9 @@ table lists them or as found from the Actual and Expected values, then
 those values, then what the report said; for another, what its report
 said, whole), and Cmd+R looks for them again. The commands "Run the tests", "Run the failed tests again",
 "Run the test at the cursor" and "Debug the test at the cursor" do the
-same from anywhere. "Run the tests the change touches" (`\ r g`) runs only
+same from anywhere. "Run the tests in this file" (`\ r I`) and "Run the
+tests in this class" (`\ r Q`) run every test of the file in front, or of
+the class the cursor is in ([below](#a-files-tests-and-a-classs)). "Run the tests the change touches" (`\ r g`) runs only
 those that what changed since the last commit reaches: the files git
 says changed (and new source files), a C or C++ source's own header with
 it, every file that includes or imports one of those however indirectly,
@@ -1252,6 +1255,25 @@ is a panic at the first line of yours in its trace. A benchmark is not a
 test here. **d** builds the package's test program with no optimisation, in
 Go's own build cache, and runs that test alone in the debugger. What a
 Build tab task prints of `go test` is read the same way.
+
+### A file's tests, and a class's
+
+"Run the tests in this file" runs what the file in front defines, and no
+other file's. "Run the tests in this class" runs the innermost class around
+the cursor that has tests. What that is depends on the runner:
+
+| Tests | The class |
+|---|---|
+| pytest, unittest | the Python class, with the tests it has from a base and its nested classes' |
+| GoogleTest | the suite of the test at or above the cursor, or the fixture the cursor is in |
+| Catch2, doctest | the fixture (`TEST_CASE_METHOD`, `TEST_CASE_FIXTURE`) |
+| Go | a testify suite: on one of its methods or its type, the test in that file that calls `suite.Run` with it. Go has no classes of its own |
+| Cargo | the module, `mod tests` say |
+| Vitest, Jest | the `describe` |
+
+Where there is none, blit says so and runs nothing. Tests written since
+they were last listed are looked for first, a C++ library's once their
+program is built.
 
 ### A failure as a diff
 
@@ -1327,7 +1349,11 @@ Up and Down go through the tests and their headings
 (a build folder, a file, a class): Enter on a heading runs every test
 under it, Left shuts it and Right opens it again. / shows only the
 tests whose name has what is typed, Shift+F only those that failed,
-Shift+N only those not run; Esc shows them all again. s stops a run
+Shift+N only those not run, Shift+P only those that passed, Shift+L only the
+[flaky](#until-it-fails) ones (again: all). Shift+S lists the slowest first,
+in one list with each test's time before it and its file after (again: under
+their files). That order, one of those filters and what is typed go together:
+the slowest flaky tests with "sync" in their name. Esc shows them all again. s stops a run
 under way (again: kills it), and one run is had at a time. CTest runs
 its tests at once, as many as the machine has cores
 (`CTEST_PARALLEL_LEVEL` where it is set; `blit.opt.test.jobs = 1` runs

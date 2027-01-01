@@ -1102,6 +1102,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `testmatch.cpp, testmatch.hpp`: Which of the Tests tab's tests a name from elsewhere is
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `testresults.cpp, testresults.hpp`: How each test went, kept between runs of blit (state.db's test_results, blitstate.cpp)
+- `testrows.hpp`: What the Tests tab lists
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported
 - `testtally.cpp, testtally.hpp`: How many tests a run's output says passed, and which failed
 - `tex.cpp, tex.hpp`: LaTeX and Typst documents (apptex.cpp)

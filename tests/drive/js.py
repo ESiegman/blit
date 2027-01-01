@@ -170,7 +170,7 @@ def tests(t, runner):
     got = run(t, P, "testdump;command:Run the tests;testdump;problemsdump", f)
     t.check(runner + ": all run, each as the report says, a table's cases one test", [l for l in got if l.startswith(head)][-1:],
             [head + "+adds two xis wrong +each %i and %i +alone" + here((0, "+"), (0, "x"), (0, "+"), (1, "+"), (4, "x"), (7, "+"), (11, "+"))])
-    t.check(runner + ": and a problem where it failed", "src/math.test.ts" in last(got) and "add > is wrong failed" in last(got), True)
+    t.check(runner + ": and a problem where it failed", "src/math.test.ts" in last(got) and "(add > is wrong)" in last(got), True)
     os.remove(log)
     got = run(t, P, "testdump;vim:%dG;command:Run the test at the cursor;testdump" % (first + 2), f, env={"BLIT_INIT": t.write("vim.lua", INIT.replace("blit.opt.editor.modal = false\n", "") + "blit.opt.lsp.enabled = false\n")})
     t.check(runner + ": the test at the cursor alone", last(got).split(" | ")[0], head + "+adds two .is wrong .each %i and %i .alone")
@@ -346,7 +346,7 @@ def test_the_real_ones(t):
         path = P + "/src/" + f
         got = run(t, P, "testdump;command:Run the tests;testdump;problemsdump", path)
         t.check(name + ": listed, then run", [l.split(" | ")[0] for l in got if l.startswith("src/")], ["src/%s: .adds two .is wrong .each %%i and %%i .alone" % f, "src/%s: +adds two xis wrong +each %%i and %%i +alone" % f])
-        t.check(name + ": its failure where the test says it", ">E %d:23 add > is wrong failed: %s" % (first + 5, failed.split(" // ")[0]) in last(got), True)
+        t.check(name + ": its failure where the test says it", ">E %d:23 %s" % (first + 5, failed.split(" // ")[0]) in last(got), True)
         got = run(t, P, "testdump;break:%d;command:Debug the test at the cursor;debugwait:stopped;debugdump;open:%s;break:3;debugwait:answers;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:idle" % (line, P + "/src/math." + f[-2:]), path)
         t.check(name + ": the test debugged, stopped at its breakpoint", re.findall(r"(stopped \(breakpoint\)); stack: .*?@(\d+)", got[1]), [("stopped (breakpoint)", str(line))])
         t.check(name + ": then in the file it tests, with its variables", set("a=1 b=2 sum=3".split()) <= set(scopes(got[2]).split()), True)

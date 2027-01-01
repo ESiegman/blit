@@ -62,6 +62,7 @@ public:
     void run_touched();  // the tests the change touches (testpick.hpp)
     void run_failed();
     void run_here();
+    void run_around(bool in_class);  // (every test of the file in front, or of the class the cursor is in)
     void debug_here();
     void ended(u64 doc);
     void closed(u64 doc);  // (a run's terminal closed before its end)
@@ -98,7 +99,7 @@ public:
     void panel_draw(struct TextBox& box, bool focused);
     void panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool panel_key(const SDL_KeyboardEvent& k);
-    std::string dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
+    std::string dump(const std::string& how = {});  // (rows: the tab's rows; drawn:COLS, what each says at that width; live:N, N tests marked while the run goes on)
     const struct FileCoverage* coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void coverage_toggle();
     const struct FileCoverage* coverage_file(const std::string& full);  // (the lines the last run with coverage ran in a file, shown or not)
@@ -122,6 +123,8 @@ public:
 private:
     struct TestUi;
     struct Found;
+    struct Around;
+    Around around(bool in_class);
     void taken(Found* f);
     struct Touched;
     static Touched touched_by(const std::string& root, const std::string& out, const std::set<std::string>& suites);
