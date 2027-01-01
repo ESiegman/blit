@@ -101,6 +101,7 @@
 #include "remarks.hpp"
 #include "svd.hpp"
 #include "appspeed.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
 #include "tests.hpp"
@@ -1762,6 +1763,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                     ui.text_mid(bx + bw / 2, by, bh, a.label, 11.5f, c.text, false);
                 }
                 u.spot({bx, by, bx + bw, by + bh, ti, a.command, a.label}, y, y + h);
+                paint_hit(ui.into(), PaintPart::kPanelCards, {bx, by, bx + bw, by + bh}, "button", a.label, {bx, y, bx + bw, y + h});
                 bx += bw + pt(6);
             }
             {
@@ -1770,8 +1772,10 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 if (u.hover == si) ui.rect(mx, by, bh, bh, c.hover, static_cast<float>(pt(6)));
                 ui.icon(UiIcon::kMore, mx + (bh - pt(15)) / 2, by + (bh - pt(15)) / 2, pt(15), c.muted);
                 u.spot({mx, by, mx + bh, by + bh, ti, "\x01", {}}, y, y + h);
+                paint_hit(ui.into(), PaintPart::kPanelCards, {mx, by, mx + bh, by + bh}, "menu", t.name, {mx, y, mx + bh, y + h});
             }
             u.spot({cx, at, cx + cwid, at + card_h, ti, "", t.name}, y, y + h);
+            paint_hit(ui.into(), PaintPart::kPanelCards, {cx, at, cx + cwid, at + card_h}, "card", t.name, {cx, y, cx + cwid, y + h});
         }
         at += card_h + pt(10);
     }
@@ -3167,6 +3171,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     ui.unclip();
     ui.rect(x0, y0, width, y1 - y0, c.chrome);
     ui.rect(x0, y0, std::max(1, pt(1)), y1 - y0, c.line);
+    paint_ground(fd, PaintPart::kInspector, {x0, y0, x0 + width, y1}, "Inspector");
     const int hh = head_px();
     ui.text(x0 + pt(14), y0, hh, "Inspector", 12.5f, c.text, true);
     {
@@ -3176,6 +3181,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         if (hot) ui.rect(bx, by, b, b, c.hover, static_cast<float>(pt(5)));
         ui.icon(UiIcon::kMinus, bx + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
         u.spots.push_back({bx, by, bx + b, by + b, 0, "\x02", {}});
+        paint_hit(fd, PaintPart::kInspector, {bx, by, bx + b, by + b}, "button", "Hide");
     }
     ui.rect(x0, y0 + hh - 1, width, 1, c.line);
     ui.clip(x0 + pt(1), y0 + hh, x0 + width, y1);
@@ -3362,6 +3368,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 else ui.code(lx + pt(8), y, lh, l.a, 11, c.accent, lr - lx - pt(16) - loc_w);
                 if (!l.b.empty()) ui.text_end(lr, y, lh, l.b, 10.5f, l.tb == kTText ? c.muted : tint(c, l.tb));
                 u.spot({lx - pt(4), y, lr + pt(4), y + lh, 0, l.c == "command" ? "\x06" + l.d : place_of(l), l.a}, y0 + hh, y1);
+                paint_hit(fd, PaintPart::kInspector, {lx - pt(4), y, lr + pt(4), y + lh}, "row", l.a, {lx - pt(4), y0 + hh, lr + pt(4), y1});
                 y += lh;
                 break;
             }
@@ -3374,6 +3381,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) == me;
                     if (hot) ui.rect(lx + pt(84), y + lh - pt(3), tw, std::max(1, pt(1)), c.accent);
                     u.spot({lx + pt(84) - pt(2), y, lx + pt(84) + tw + pt(2), y + lh, 0, place_of(l), l.a}, y0 + hh, y1);
+                    paint_hit(fd, PaintPart::kInspector, {lx + pt(82), y, lx + pt(86) + tw, y + lh}, "link", l.b, {x0, y0 + hh, lr + pt(10), y1});
                 }
                 y += lh;
                 break;

@@ -8,12 +8,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include <SDL3/SDL.h>
 
 #include "fnv.hpp"
 #include "font.hpp"
 #include "luma.hpp"
+#include "paintindex.hpp"
 #include "raster.hpp"
 #include "render.hpp"
 #include "utf8.hpp"
@@ -55,6 +57,9 @@ struct UiPaint::Face {
     FT_Face face = nullptr;
     int px = 0;
     bool fake_bold = false;
+#if BLIT_DEV
+    std::string file;
+#endif
     ~Face() {
         if (face) FT_Done_Face(face);
     }
@@ -121,6 +126,9 @@ std::unique_ptr<UiPaint::Face> UiPaint::load(const std::string& file, int index,
         FT_Done_MM_Var(lib, mm);
     }
     f->fake_bold = weight > 500 && !set;
+#if BLIT_DEV
+    f->file = file;
+#endif
     return f;
 }
 
@@ -323,9 +331,9 @@ const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face
     return &(cache_[key] = e);
 }
 
-void UiPaint::put(const Entry& e, float x, float y, float w, float h, float radius, float opacity, bool clear) {
-    if (!fd_ || !e.image || fd_->picture_count >= kMaxPictures) return;
-    PictureDraw& pd = fd_->pictures[fd_->picture_count++];
+bool UiPaint::put(const Entry& e, float x, float y, float w, float h, float radius, float opacity, bool clear, PaintSite by) {
+    if (!fd_ || !e.image || fd_->picture_count >= kMaxPictures) return false;
+    PictureDraw& pd = paint_slot(fd_->pictures, fd_->picture_count++, by);
     pd = {};
     pd.image = e.image;
     pd.rect[0] = x, pd.rect[1] = y, pd.rect[2] = x + w, pd.rect[3] = y + h;
@@ -334,12 +342,31 @@ void UiPaint::put(const Entry& e, float x, float y, float w, float h, float radi
     pd.radius = radius;
     pd.opacity = opacity;
     pd.clear = clear;
+    return true;
 }
 
-int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, int most) { return text_in(bold ? 1 : 0, x, y, h, s, pt, rgba, most); }
-int UiPaint::code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most) { return text_in(mono_, x, y, h, s, pt, rgba, most); }
+// What the picture just put is, for the inspector of blit's own interface.
+void UiPaint::told([[maybe_unused]] PaintKind kind, [[maybe_unused]] const float rgba[4], [[maybe_unused]] std::string_view text, [[maybe_unused]] int face, [[maybe_unused]] int px) {
+#if BLIT_DEV
+    if (!fd_ || !fd_->noting || !fd_->picture_count) return;
+    PaintLabel l;
+    l.kind = kind;
+    std::memcpy(l.ink, rgba, sizeof l.ink);
+    if (kind == PaintKind::kLabel) {
+        l.text = text;
+        l.font = faces_[static_cast<size_t>(face)]->file;
+        l.font_px = static_cast<float>(px);
+        l.bold = face == 1;
+        l.code = face == mono_ && mono_ != 0;
+    }
+    fd_->noting->label(fd_->picture_count - 1, std::move(l));
+#endif
+}
 
-int UiPaint::text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most) {
+int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, int most, PaintSite by) { return text_in(bold ? 1 : 0, x, y, h, s, pt, rgba, most, by); }
+int UiPaint::code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most, PaintSite by) { return text_in(mono_, x, y, h, s, pt, rgba, most, by); }
+
+int UiPaint::text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most, PaintSite by) {
     if (s.empty() || most <= 0 || faces_.empty()) return 0;
     std::string cut;
     if (most != INT_MAX && width_in(face, s, pt) > most) {
@@ -355,21 +382,22 @@ int UiPaint::text_in(int face, int x, int y, int h, std::string_view s, float pt
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
     const int cap = static_cast<int>(std::lround(px * 0.70f));
     const int base = y + (h + cap) / 2;
-    put(*e, static_cast<float>(x - 1), static_cast<float>(base - e->base), static_cast<float>(e->w), static_cast<float>(e->h));
+    if (put(*e, static_cast<float>(x - 1), static_cast<float>(base - e->base), static_cast<float>(e->w), static_cast<float>(e->h), 0, 1, true, by))
+        told(PaintKind::kLabel, rgba, s, face, px);
     return e->w - 4;
 }
 
-int UiPaint::text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold) {
+int UiPaint::text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, PaintSite by) {
     const int w = text_w(s, pt, bold);
-    return text(cx - w / 2, y, h, s, pt, rgba, bold);
+    return text(cx - w / 2, y, h, s, pt, rgba, bold, INT_MAX, by);
 }
 
-int UiPaint::text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold) {
+int UiPaint::text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold, PaintSite by) {
     const int w = text_w(s, pt, bold);
-    return text(x1 - w, y, h, s, pt, rgba, bold);
+    return text(x1 - w, y, h, s, pt, rgba, bold, INT_MAX, by);
 }
 
-void UiPaint::rect(int x, int y, int w, int h, const float rgba[4], float radius, float opacity) {
+void UiPaint::rect(int x, int y, int w, int h, const float rgba[4], float radius, float opacity, PaintSite by) {
     if (w <= 0 || h <= 0 || !gpu_ || rgba[3] <= 0) return;
     // (blit's corners are restrained: 3 points at most, a lamp's round dot
     // the one exception. No pills, no soft slabs.)
@@ -386,12 +414,13 @@ void UiPaint::rect(int x, int y, int w, int h, const float rgba[4], float radius
         it = cache_.insert_or_assign(key, e).first;
     }
     it->second.used = frame_;
-    put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), radius, opacity, rgba[3] < 1 || opacity < 1);
+    if (put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), radius, opacity, rgba[3] < 1 || opacity < 1, by))
+        told(PaintKind::kFill, rgba);
 }
 
-void UiPaint::frame(int x, int y, int w, int h, const float line_rgba[4], const float fill_rgba[4], float radius, int line) {
-    rect(x, y, w, h, line_rgba, radius);
-    rect(x + line, y + line, w - 2 * line, h - 2 * line, fill_rgba, std::max(0.0f, radius - static_cast<float>(line)));
+void UiPaint::frame(int x, int y, int w, int h, const float line_rgba[4], const float fill_rgba[4], float radius, int line, PaintSite by) {
+    rect(x, y, w, h, line_rgba, radius, 1, by);
+    rect(x + line, y + line, w - 2 * line, h - 2 * line, fill_rgba, std::max(0.0f, radius - static_cast<float>(line)), 1, by);
 }
 
 // ---------------------------------------------------------------- icons
@@ -644,7 +673,7 @@ void draw_icon(UiIcon which, IconDraw& d) {
 
 }  // namespace
 
-void UiPaint::icon(UiIcon which, int x, int y, int size, const float rgba[4]) {
+void UiPaint::icon(UiIcon which, int x, int y, int size, const float rgba[4], PaintSite by) {
     if (!gpu_ || size <= 0) return;
     const u64 key = ((colour_key(rgba) * 131 + static_cast<u64>(which)) * 4099 + static_cast<u64>(size)) * 7 + 3;
     auto it = cache_.find(key);
@@ -667,7 +696,8 @@ void UiPaint::icon(UiIcon which, int x, int y, int size, const float rgba[4]) {
         it = cache_.insert_or_assign(key, e).first;
     }
     it->second.used = frame_;
-    put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), static_cast<float>(size));
+    if (put(it->second, static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), static_cast<float>(size), 0, 1, true, by))
+        told(PaintKind::kIcon, rgba);
 }
 
 }  // namespace blit

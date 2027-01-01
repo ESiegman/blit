@@ -21,6 +21,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
 #include "wrap.hpp"
@@ -377,6 +378,9 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
     p.cols = c.box.cols;
     p.rows = c.box.rows;
     p.cells = c.box.cells.data();
+    paint_sites(p, c.box);
+    paint_ground(fd, part_in(PaintPart::kCrumbs), {p.x, p.y, p.x + p.w, p.y + p.h}, "breadcrumbs");
+    for (const Crumbs::Part& part : c.parts) paint_hit(fd, part_in(PaintPart::kCrumbs), {p.x + pad_x + part.x0 * cw, p.y, p.x + pad_x + part.x1 * cw, p.y + p.h}, part.scope ? "definition" : "folder", part.text, {p.x, p.y, p.x + p.w, p.y + p.h});
     p.border_px = 0;
     if (studio) {
         p.bg = theme_.bg;
@@ -614,6 +618,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         q.clip[0] = p.x0, q.clip[1] = p.text_y, q.clip[2] = p.x1, q.clip[3] = p.y1;
     }
     s.x0 = q.x, s.y0 = q.y, s.x1 = q.x + q.w, s.y1 = q.y + q.h;
+    for (int r = 0; r < static_cast<int>(rows); ++r) paint_hit(fd, part_in(PaintPart::kSticky), {s.x0, s.y0 + r * ch, s.x1, s.y0 + (r + 1) * ch}, "line", {}, {s.x0, s.y0, s.x1, s.y1});
 }
 
 bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {

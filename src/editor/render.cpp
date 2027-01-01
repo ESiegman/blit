@@ -11,8 +11,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <utility>
 
 #include "fsio.hpp"
+#include "paintindex.hpp"
 
 namespace blit {
 
@@ -746,9 +749,10 @@ void Renderer::fd_reset() {
     const u32 views = std::min(std::max(fd_views_, fd.view_count) + 1, kMaxViews);
     const u32 popups = std::min(std::max(fd_popups_, fd.popup_count) + 1, kMaxPopups);
     const u32 pictures = std::min(std::max(fd_pictures_, fd.picture_count) + 1, kMaxPictures);
-    std::fill(fd.views, fd.views + views, kView);
-    std::fill(fd.popups, fd.popups + popups, kNoPopup);
-    std::fill(fd.pictures, fd.pictures + pictures, kPicture);
+    std::fill_n(std::begin(fd.views), views, kView);
+    std::fill_n(std::begin(fd.popups), popups, kNoPopup);
+    std::fill_n(std::begin(fd.pictures), pictures, kPicture);
+    paint_forget(fd.views, views), paint_forget(fd.popups, popups), paint_forget(fd.pictures, pictures);
     fd.view_count = fd.popup_count = fd.picture_count = 0;
     fd.guide_px = kFresh->guide_px;
     fd.scale = kFresh->scale;
@@ -756,6 +760,105 @@ void Renderer::fd_reset() {
     fd.theme = kFresh->theme;
     fd_views_ = fd_popups_ = fd_pictures_ = 0;
 }
+
+#if BLIT_DEV
+namespace {
+
+// (As gpu.h has them, to look for.)
+const char* pipe_name(u32 pipe) {
+    switch (pipe) {
+    case BLIT_PIPE_TEXT: return "BLIT_PIPE_TEXT";
+    case BLIT_PIPE_TEXT_FX: return "BLIT_PIPE_TEXT_FX";
+    case BLIT_PIPE_TEXT_DIM: return "BLIT_PIPE_TEXT_DIM";
+    case BLIT_PIPE_POPUP: return "BLIT_PIPE_POPUP";
+    case BLIT_PIPE_POPUP_FX: return "BLIT_PIPE_POPUP_FX";
+    case BLIT_PIPE_POPUP_BLEND: return "BLIT_PIPE_POPUP_BLEND";
+    case BLIT_PIPE_IMAGE: return "BLIT_PIPE_IMAGE";
+    case BLIT_PIPE_IMAGE_SOLID: return "BLIT_PIPE_IMAGE_SOLID";
+    default: return "?";
+    }
+}
+
+}  // namespace
+
+// What the frame is to draw, for the inspector (paintindex.hpp): each view,
+// box and picture of its description, with the line that asked for it, and
+// the cells of the first two, before any of it is made into draws.
+void Renderer::note_paint(Font& font, const FrameDesc& fd, const u32* cells, const u32* view_base, int w, int h) {
+    PaintIndex& p = paint_->building();
+    const PaintRect window{0, 0, w, h};
+    auto grid = [&](PaintOp& o, const Font& f, int x, int y, u32 cols, u32 rows) {
+        o.cols = cols, o.rows = rows;
+        o.cell_w = f.cell_w(), o.cell_h = f.cell_h();
+        o.grid_x = x, o.grid_y = y;
+        o.font = f.path(), o.font_px = static_cast<float>(f.px());
+        o.code = true;
+    };
+    paint_views_.assign(fd.view_count, -1);
+    for (u32 i = 0; i < fd.view_count; ++i) {
+        const TextView& v = fd.views[i];
+        const Font& f = v.font && page_of(v.font) ? *v.font : font;
+        PaintOp o;
+        o.kind = PaintKind::kView;
+        o.at = fd.views.site(i);
+        o.bounds = {v.x, v.y, v.x + v.w, v.y + v.h};
+        o.clip = window;
+        o.layer = v.after;
+        o.solid = true;
+        grid(o, f, v.x - static_cast<int>(std::floor(v.origin[0])), v.y - static_cast<int>(std::floor(v.origin[1])), v.grid.cols, v.grid.rows);
+        std::memcpy(o.ink, fd.theme.bg, sizeof o.ink);
+        const int at = paint_views_[i] = p.add(std::move(o));
+        p.cells(at, cells + view_base[i], nullptr, nullptr, [&](u32 c) { return f.slot_char(c); });
+    }
+    paint_boxes_.assign(fd.popup_count, -1);
+    for (u32 i = 0; i < fd.popup_count; ++i) {
+        if (p.own_popup(i)) continue;
+        const Popup& b = fd.popups[i];
+        const Font& f = b.font && page_of(b.font) ? *b.font : font;
+        const Font& made = b.own_cells ? f : font;  // (the font its cells' slots are of)
+        PaintOp o;
+        o.kind = PaintKind::kBox;
+        o.at = fd.popups.site(i);
+        o.bounds = {b.x, b.y, b.x + b.w, b.y + b.h};
+        o.clip = (b.radius > 0 || b.opacity < 1) && b.clip[2] > b.clip[0] && b.clip[3] > b.clip[1] ? PaintRect{b.clip[0], b.clip[1], b.clip[2], b.clip[3]} : window;
+        o.layer = i;
+        o.opacity = b.opacity, o.radius = b.radius;
+        o.solid = b.opacity >= 1;
+        o.pad_x = b.pad_x, o.pad_y = b.pad_y;
+        grid(o, f, b.x + b.pad_x, b.y + b.pad_y, b.cols, b.rows);
+        std::memcpy(o.ink, b.bg ? b.bg : fd.theme.popup_bg, sizeof o.ink);
+        const int at = paint_boxes_[i] = p.add(std::move(o));
+        // (A box whose words the UI face draws over its cells has had them cleared: those are pictures.)
+        if (b.cells) p.cells(at, b.cells, b.sites, b.palette ? b.palette : fd.theme.palette[0], [&](u32 c) { return made.slot_char(c); });
+    }
+    // The pictures, each at its turn: by the boxes under it, those after the
+    // same one in the order they were asked for (draw() puts them so next).
+    std::vector<std::pair<u32, u32>> turns;
+    turns.reserve(fd.picture_count);
+    for (u32 i = 0; i < fd.picture_count; ++i) turns.emplace_back(fd.pictures[i].after, i);
+    std::ranges::sort(turns);
+    paint_pictures_.assign(fd.picture_count, -1);
+    for (size_t turn = 0; turn < turns.size(); ++turn) {
+        const u32 i = turns[turn].second;
+        if (p.own_picture(i)) continue;
+        const PictureDraw& pd = fd.pictures[i];
+        PaintOp o;
+        o.at = fd.pictures.site(i);
+        o.bounds = {static_cast<int>(std::floor(pd.rect[0])), static_cast<int>(std::floor(pd.rect[1])), static_cast<int>(std::ceil(pd.rect[2])), static_cast<int>(std::ceil(pd.rect[3]))};
+        o.clip = {pd.clip[0], pd.clip[1], pd.clip[2], pd.clip[3]};
+        o.layer = std::min(pd.after, fd.popup_count);
+        o.opacity = pd.opacity, o.radius = pd.radius;
+        o.solid = pd.opacity >= 1 && !pd.clear;
+        o.picture = pd.image;
+        if (const PaintLabel* l = p.label_of(i)) {
+            o.kind = l->kind;
+            o.text = l->text, o.font = l->font, o.font_px = l->font_px, o.bold = l->bold, o.code = l->code;
+            std::memcpy(o.ink, l->ink, sizeof o.ink);
+        }
+        paint_pictures_[turn] = p.add(std::move(o));
+    }
+}
+#endif
 
 Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) {
     const u64 t0 = now_ns();
@@ -823,6 +926,10 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         }
         const u32 gen = font.generation();
         fd_reset();
+#if BLIT_DEV
+        fd.noting = nullptr;
+        if (paint_) fd.noting = &paint_->building(), fd.noting->begin(static_cast<int>(w), static_cast<int>(h));
+#endif
         const u64 l0 = now_ns();
         layout(static_cast<int>(w), static_cast<int>(h), fd);
         layout_ns += now_ns() - l0;
@@ -929,6 +1036,9 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         kept_.assign(cells + view_base[keep_view_], cells + view_base[keep_view_] + static_cast<size_t>(g.cols) * g.rows);
         kept_cols_ = g.cols;
     }
+#if BLIT_DEV
+    if (paint_) note_paint(font, fd, cells, view_base, static_cast<int>(w), static_cast<int>(h));
+#endif
     // The cells of views and boxes in a font with a page: their slots moved
     // onto it (blank ones left as they are, which the shader passes over).
     if (!pages_.empty()) [[unlikely]] {
@@ -997,6 +1107,21 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     // (the backend makes them into commands).
     uniforms_.clear();
     draws_.clear();
+    // (Of the inspector's, in a Debug build: the draws since the last call are this thing's.)
+    size_t told = 0;
+    auto drew = [&]([[maybe_unused]] int op) {
+#if BLIT_DEV
+        if (paint_)
+            for (size_t k = told; k < draws_.size(); ++k) paint_->building().drawn(op, pipe_name(draws_[k].pipeline), {draws_[k].x, draws_[k].y, draws_[k].x + draws_[k].w, draws_[k].y + draws_[k].h});
+#endif
+        told = draws_.size();
+    };
+    auto op_of = [&]([[maybe_unused]] char which, [[maybe_unused]] u32 i) {
+#if BLIT_DEV
+        if (paint_) return which == 'v' ? paint_views_[i] : which == 'b' ? paint_boxes_[i] : paint_pictures_[i];
+#endif
+        return -1;
+    };
     u32 bound = BLIT_PIPE_TEXT, pushed = 0;
     auto bind = [&](u32 pipe) { bound = pipe; };
     auto push = [&](const Uniforms& block) {
@@ -1044,6 +1169,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             const bool whole = std::floor(pd.rect[0]) == pd.rect[0] && std::floor(pd.rect[1]) == pd.rect[1] && std::floor(pd.rect[2]) == pd.rect[2] && std::floor(pd.rect[3]) == pd.rect[3];
             const bool solid = whole && pd.opacity >= 1 && pd.radius <= 0 && (!pd.clear || pd.checker > 0);
             draws_.push_back({solid ? BLIT_PIPE_IMAGE_SOLID : BLIT_PIPE_IMAGE, static_cast<u32>(at / sizeof(Uniforms)), left, top, right - left, bottom - top, image});
+            drew(op_of('p', next_picture - 1));
         }
     };
     // Each text view is the one triangle, cut to the view's rectangle: a
@@ -1076,6 +1202,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         if (paged_atlas) metrics(u, v.font);
         push(u);
         draw_in(left, top, right, bottom);
+        drew(op_of('v', i));
         if (paged_atlas) metrics(u, nullptr);
     };
     for (u32 i = 0; i < fd.view_count; ++i)
@@ -1100,9 +1227,10 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     // count of each popup's, not a sort: nothing is allocated past the
     // first frame that needs it.)
     auto by_after = [](const PictureDraw& a, const PictureDraw& b) { return a.after < b.after; };
-    if (std::any_of(fd.pictures, fd.pictures + pictures, [](const PictureDraw& p) { return p.after > kMaxPopups; })) [[unlikely]] {
-        std::stable_sort(fd.pictures, fd.pictures + pictures, by_after);
-    } else if (!std::is_sorted(fd.pictures, fd.pictures + pictures, by_after)) {
+    PictureDraw *const drawn_from = std::begin(fd.pictures), *const drawn_to = drawn_from + pictures;
+    if (std::any_of(drawn_from, drawn_to, [](const PictureDraw& p) { return p.after > kMaxPopups; })) [[unlikely]] {
+        std::stable_sort(drawn_from, drawn_to, by_after);
+    } else if (!std::is_sorted(drawn_from, drawn_to, by_after)) {
         u32 counts[kMaxPopups + 2] = {};
         auto bucket = [](u32 after) { return after; };
         for (u32 i = 0; i < pictures; ++i) ++counts[bucket(fd.pictures[i].after)];
@@ -1110,7 +1238,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         for (u32& c : counts) at += std::exchange(c, at);
         sorted_.resize(pictures);
         for (u32 i = 0; i < pictures; ++i) sorted_[counts[bucket(fd.pictures[i].after)]++] = fd.pictures[i];
-        std::copy(sorted_.begin(), sorted_.end(), fd.pictures);
+        std::copy(sorted_.begin(), sorted_.end(), drawn_from);
     }
     u32 base = text_total;
     for (u32 i = 0; i < fd.popup_count; ++i) {
@@ -1206,6 +1334,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
                 draw(std::max(ix1, ox0), std::max(iy0, oy0), ox1, std::min(iy1, oy1));         // right of it
             }
         }
+        drew(op_of('b', i));
         base += n;
     }
     pictures_after(~0u);
@@ -1213,6 +1342,9 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     if (const int ended = blit_gpu_end(gpu_, uniforms_.data(), sizeof(Uniforms), uniforms_.size() / sizeof(Uniforms), draws_.data(), static_cast<u32>(draws_.size()), &gt);
         ended != BLIT_FRAME_DRAWN)
         return ended == BLIT_FRAME_LOST ? kLost : kFailed;
+#if BLIT_DEV
+    if (paint_) paint_->finish();
+#endif
     if (stats) {
         const u64 t5 = now_ns();
         stats->fill_ns = fill_ns;

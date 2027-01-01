@@ -9,8 +9,11 @@
 
 #include "compat.hpp"
 #include "grid.hpp"
+#include "paintsite.hpp"
 
 namespace blit {
+
+class PaintIndex;
 
 struct Theme {
     float bg[4], fg[4], sel[4], cursor[4];
@@ -75,6 +78,9 @@ struct Popup {
     // filled as its text is). Null: the frame's.
     Font* font = nullptr;
     bool own_cells = false;
+#if BLIT_DEV
+    const PaintSite* sites = nullptr;  // the line that wrote each of its cells (paintsite.hpp; null: not known)
+#endif
 };
 
 // One text view: the visible part of a document, in a rectangle of the
@@ -129,18 +135,21 @@ struct PictureDraw {
 
 // Everything the renderer needs for one frame besides the text itself.
 struct FrameDesc {
-    TextView views[kMaxViews];
+    PaintSlots<TextView, kMaxViews> views;  // (arrays: see paintsite.hpp)
     u32 view_count = 0;
     float guide_px = 1;                // width of an indent line
     float scale = 1;                   // pixels to a point (2 on a display of double density)
     // The wavy underline: period, amplitude, thickness, and how far its
     // middle sits above the bottom of the cell, all in pixels.
     float squiggle[4] = {8, 2, 1.5f, 3.5f};
-    Popup popups[kMaxPopups];
+    PaintSlots<Popup, kMaxPopups> popups;
     u32 popup_count = 0;
-    PictureDraw pictures[kMaxPictures];
+    PaintSlots<PictureDraw, kMaxPictures> pictures;
     u32 picture_count = 0;
     Theme theme{};
+#if BLIT_DEV
+    PaintIndex* noting = nullptr;  // where what is clicked is told of (paintnote.hpp); null: nobody asks
+#endif
 };
 
 // Called once the target size is known; fills in the frame description.

@@ -421,6 +421,7 @@ if(BLIT_DEV)
     appdrive.cpp
     appmanual.cpp
     appsoak.cpp
+    appuiinspect.cpp
   )
 endif()
 target_include_directories(blit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/editor)
@@ -488,6 +489,7 @@ set_source_files_properties(appupdate.cpp PROPERTIES COMPILE_DEFINITIONS "BLIT_V
 # open: put beside the program (share/blit/manual; blit.app's
 # Resources/manual); a Debug build reads the sources' own.
 if(BLIT_DEV)
+  set_source_files_properties(appuiinspect.cpp PROPERTIES COMPILE_DEFINITIONS "BLIT_SOURCE_ROOT=\"${CMAKE_SOURCE_DIR}\"")  # (whose lines it opens)
   set_property(SOURCE appupdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BLIT_SOURCE_DOCS=\"${CMAKE_SOURCE_DIR}/docs\"")
 endif()
 include(${CMAKE_SOURCE_DIR}/cmake/packaging.cmake)

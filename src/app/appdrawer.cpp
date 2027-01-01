@@ -26,6 +26,7 @@
 #include "appsnippet.hpp"
 #include "appterm.hpp"
 #include "apptermdock.hpp"
+#include "paintnote.hpp"
 #include "termtabs.hpp"
 #include "vim.hpp"
 
@@ -48,6 +49,11 @@ Pane* App::drawer_pane() const {
         if (p->id == drawer_) return p.get();
     return nullptr;
 }
+
+// The part of the window a click on the split being laid out is for: the
+// drawer's own, where that is the drawer, which has its clicks before the
+// splits do.
+PaintPart App::part_in(PaintPart p) const { return pane_ == drawer_pane() ? PaintPart::kDrawer : p; }
 
 // The split a floating one is over: what is opened from it goes there, and
 // the keyboard after it.
@@ -212,6 +218,7 @@ void App::drawer_draw(FrameDesc& fd, bool focused) {
     box.radius = l.box;
     box.shadow = l.shadow;
     box.shadow_dy = std::round(l.shadow * 0.3f);
+    paint_ground(fd, PaintPart::kDrawer, {p->x0, p->y0, p->x1, p->y1}, "drawer");
     Pane* const keep = pane_;
     pane_ = p;
     place_view(pane_);

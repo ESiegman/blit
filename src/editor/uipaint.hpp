@@ -20,11 +20,13 @@
 #include <vector>
 
 #include "common.hpp"
+#include "paintsite.hpp"
 
 namespace blit {
 
 class Renderer;
 struct FrameDesc;
+enum class PaintKind : u8;
 
 // The icons (a 16-unit grid, drawn as lines 1.4 units wide, or filled).
 enum class UiIcon : u8 {
@@ -63,9 +65,13 @@ public:
     bool ok() const;
     const std::string& face_path() const { return path_; }
 
+    // (Each of these takes, last, the line it paints for: the caller's, see paintsite.hpp.)
+
     // Each frame: where the pictures go, and pixels to a point.
     void begin(Renderer* gpu, FrameDesc* fd, float scale, int w, int h);
     void end();
+    // The frame it paints into (after begin()): for what is told of beside a picture (paintnote.hpp).
+    const FrameDesc& into() const { return *fd_; }
     // (The tests: what text() cut short with an ellipsis since begin(), as it was given.)
     const std::vector<std::string>& cut() const { return cut_; }
     // Later pictures are drawn over every popup added to the frame so far.
@@ -80,19 +86,19 @@ public:
     int text_w(std::string_view s, float pt, bool bold = false);
     // A line of text with its left edge at x, centred down a box (y, h);
     // cut with an ellipsis to `most` pixels. Returns its width.
-    int text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, int most = INT_MAX);
+    int text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, int most = INT_MAX, PaintSite by = PaintSite::current());
     // The same, centred on cx, or ending at x1.
-    int text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
-    int text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
+    int text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, PaintSite by = PaintSite::current());
+    int text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, PaintSite by = PaintSite::current());
     // The same in the editor's monospace font (a signature, a value), and its width.
-    int code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most = INT_MAX);
+    int code(int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most = INT_MAX, PaintSite by = PaintSite::current());
     int code_w(std::string_view s, float pt);
     // A box, rounded by `radius` px; `opacity` of its colour.
-    void rect(int x, int y, int w, int h, const float rgba[4], float radius = 0, float opacity = 1);
+    void rect(int x, int y, int w, int h, const float rgba[4], float radius = 0, float opacity = 1, PaintSite by = PaintSite::current());
     // An outlined box (a field's rim): a box and, inside it by `line`, another.
-    void frame(int x, int y, int w, int h, const float line_rgba[4], const float fill_rgba[4], float radius, int line);
+    void frame(int x, int y, int w, int h, const float line_rgba[4], const float fill_rgba[4], float radius, int line, PaintSite by = PaintSite::current());
     // An icon `size` px square at x, y.
-    void icon(UiIcon which, int x, int y, int size, const float rgba[4]);
+    void icon(UiIcon which, int x, int y, int size, const float rgba[4], PaintSite by = PaintSite::current());
 
 private:
     std::vector<std::string> cut_;
@@ -105,9 +111,10 @@ private:
     };
     // (A face by its place in faces_: 0 regular, 1 semibold, mono_ the code font's.)
     const Entry* text_entry(std::string_view s, float pt, int face, const float rgba[4]);
-    int text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most);
+    int text_in(int face, int x, int y, int h, std::string_view s, float pt, const float rgba[4], int most, PaintSite by);
     int width_in(int face, std::string_view s, float pt);
-    void put(const Entry& e, float x, float y, float w, float h, float radius = 0, float opacity = 1, bool clear = true);
+    bool put(const Entry& e, float x, float y, float w, float h, float radius, float opacity, bool clear, PaintSite by);
+    void told(PaintKind kind, const float rgba[4], std::string_view text = {}, int face = 0, int px = 0);
     // Its width, each character, and where each starts (the end of the last after them), in pixels.
     double shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<double>* xs);
     // How many bytes of s, with an ellipsis after them, are at most `most` pixels wide.

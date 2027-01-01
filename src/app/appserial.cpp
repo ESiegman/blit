@@ -28,6 +28,7 @@
 #include "fsio.hpp"
 #include "linepace.hpp"
 #include "linktab.hpp"
+#include "paintnote.hpp"
 #include "plotcsv.hpp"
 #include "portrows.hpp"
 #include "probes.hpp"
@@ -707,6 +708,7 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
     ui.rect(x0, y0, x1 - x0, std::max(1, pt(1)), c.line);
     u.spots.clear();
     u.lit = {};
+    paint_ground(fd, PaintPart::kSerialDock, {x0, y0, x1, y1}, "serial picker");
     auto hot = [&](int kind, int arg) { return u.hover == SerialUi::Part{kind, arg} && (u.lit = u.hover, true); };
     // The header: what it is, and its buttons (look again, hide).
     const int hh = frame_.head_px();
@@ -719,10 +721,12 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
         if (hot(4, 0)) ui.rect(bx, by, bs, bs, c.hover, static_cast<float>(pt(3)));
         ui.icon(UiIcon::kMinus, bx + pt(4), by + pt(4), bs - pt(8), c.muted);
         u.spots.push_back({bx, by, bx + bs, by + bs, 4, 0});
+        paint_hit(fd, PaintPart::kSerialDock, {bx, by, bx + bs, by + bs}, "button", "Hide");
         bx -= bs + pt(4);
         if (hot(3, 0)) ui.rect(bx, by, bs, bs, c.hover, static_cast<float>(pt(3)));
         ui.icon(UiIcon::kRefresh, bx + pt(4), by + pt(4), bs - pt(8), u.busy ? c.accent : c.muted);
         u.spots.push_back({bx, by, bx + bs, by + bs, 3, 0});
+        paint_hit(fd, PaintPart::kSerialDock, {bx, by, bx + bs, by + bs}, "button", "Look again");
     }
     ui.rect(x0, y0 + hh, x1 - x0, 1, c.line);
     // The ports, on the left.
@@ -745,6 +749,7 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
             ui.rect(lx0, y, lx1 - lx0, rh, c.hover, static_cast<float>(pt(3)));
         }
         u.spots.push_back({lx0, y, lx1, y + rh, 0, static_cast<int>(i)});
+        paint_hit(fd, PaintPart::kSerialDock, {lx0, y, lx1, y + rh}, "button", "port");
         const PortRow& r = u.dock_rows[i];
         ui.rect(lx0 + pt(10), y + (rh - pt(7)) / 2, pt(7), pt(7), c.green);
         const std::string port = base_name(r.id.path);
@@ -772,6 +777,7 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
         ui.frame(x, y, cw, chh, on ? c.accent : hot(1, static_cast<int>(b)) ? c.muted : c.line, on ? c.wash : c.chrome, static_cast<float>(pt(3)), std::max(1, pt(1)));
         ui.text_mid(x + cw / 2, y, chh, t, 11.5f, on ? c.accent : c.text, on);
         u.spots.push_back({x, y, x + cw, y + chh, 1, static_cast<int>(b)});
+        paint_hit(fd, PaintPart::kSerialDock, {x, y, x + cw, y + chh}, "button", "speed");
         x += cw + pt(6);
     }
     y += pt(22) + pt(14);
@@ -781,9 +787,11 @@ void SerialFeature::dock_layout(int w, int h, FrameDesc& fd) {
         ui.rect(sx0 + pt(12), y, bw, bh, can ? c.accent : c.field, static_cast<float>(pt(3)));
         ui.text_mid(sx0 + pt(12) + bw / 2, y, bh, "Open", 12, can ? c.on_accent : c.muted, true);
         if (can) u.spots.push_back({sx0 + pt(12), y, sx0 + pt(12) + bw, y + bh, 2, 0});
+        if (can) paint_hit(fd, PaintPart::kSerialDock, {sx0 + pt(12), y, sx0 + pt(12) + bw, y + bh}, "button", "Open");
         const int lx = sx0 + pt(12) + bw + pt(14);
         const int lw = ui.text(lx, y, bh, "Open a port by path\xE2\x80\xA6", 11.5f, hot(5, 0) ? c.accent : c.muted);
         u.spots.push_back({lx, y, lx + lw, y + bh, 5, 0});
+        paint_hit(fd, PaintPart::kSerialDock, {lx, y, lx + lw, y + bh}, "button", "Open a port by path");
     }
 }
 

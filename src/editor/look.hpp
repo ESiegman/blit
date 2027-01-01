@@ -121,7 +121,7 @@ u32 value_ink(std::string_view value);
 std::pair<std::string, std::string> value_and_type(std::string_view text);
 
 // Text written into a box in an ink's role. Returns the column after it.
-inline u32 put(TextBox& box, Font& font, u32 row, u32 col, std::string_view s, Ink in) { return box.put(font, row, col, s, in.ink, in.style); }
+inline u32 put(TextBox& box, Font& font, u32 row, u32 col, std::string_view s, Ink in, PaintSite by = PaintSite::current()) { return box.put(font, row, col, s, in.ink, in.style, by); }
 
 // Keys as macOS writes them ("Cmd+Shift+P" becomes "⇧⌘P", "Ctrl+`" "⌃`",
 // "Enter" "↩"), where the font (or a fallback) can draw the symbols; in

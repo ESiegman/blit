@@ -457,6 +457,7 @@ Quick lookup for the most common targets:
 | Every call on a timeline (uftrace, magic-trace) | src/editor/tracecpu.hpp (what a reader is given; another recorder is a reader more), traceuftrace.cpp, tracefxt.cpp (each format's bytes into a TraceIndex), tracecpufiles.cpp (the files mapped or fetched, a function's line from its program's debug information), traceprofile.cpp (a range of any trace as a profile); tests/tracecpu_test.cpp `speed FILE` times a recording |
 | System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
+| Which line drew a pixel of blit's own window, and which takes its click (Debug builds) | src/view/paintindex.* (a frame's index and its questions, pure), src/editor/paintsite.hpp (the painters' lines), paintnote.hpp (`paint_hit`: a click region told of beside its painting), render.cpp (`note_paint` fills it), src/app/appuiinspect.cpp (the inspector and its overlays); tests/drive/paintinspect.py |
 | Soak test: what is measured, leaks planted | src/app/appsoak.cpp; the work and the judge: tests/drive/soaking.py |
 
 A file's first comment says what it is, and often names the files it works

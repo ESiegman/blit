@@ -64,6 +64,7 @@
 #include "watch.hpp"
 #include "look.hpp"
 #include "loosefile.hpp"
+#include "paintnote.hpp"
 #include "strutil.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
@@ -2660,6 +2661,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     p.cols = s.box.cols;
     p.rows = s.box.rows;
     p.cells = s.box.cells.data();
+    paint_sites(p, s.box);
     p.border_px = 0;
     p.ui = true;  // (in the UI face, in the studio frame: App::ui_cells)
     p.code_from = s.box.code_rows();
@@ -2678,6 +2680,12 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     // inset from the panel's edge; the panel casts a soft shadow on what is
     // beside it, and a line marks its edge.
     const int line = lk.hair;
+    // (Its rows, those of words drawn over their cells too; its tabs, row 0, in the plain frame; and its edge, a few pixels either side.)
+    paint_ground(fd, PaintPart::kPanel, {ox, oy, ox + width, oy + h}, "side panel");
+    paint_rows(fd, PaintPart::kPanel, p, ch, "row");
+    for (const Side::Label& l : s.labels) paint_hit(fd, PaintPart::kPanel, {ox, oy + pad_y + static_cast<int>(l.row) * ch, ox + width, oy + pad_y + static_cast<int>(l.row + 1) * ch}, "row", l.text);
+    const int grip = std::max(3, static_cast<int>(3 * scale_));
+    paint_hit(fd, PaintPart::kPanel, {ox + width - grip, oy, ox + width + grip + 1, oy + h}, "edge, which a drag moves");
     if (lk.pill > 0) {
         p.pill = lk.pill;
         p.pill_dx = static_cast<float>(line);

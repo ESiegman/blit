@@ -82,6 +82,7 @@
 #include "look.hpp"
 #include "refactorplan.hpp"
 #include "missing.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "signatures.hpp"
 #include "treehost.hpp"
@@ -4421,13 +4422,14 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     // Places a box so that its text starts at x and it sits just below the
     // line at y, or just above when `above` is asked for or there is no
     // room below. Returns false if the line is not on screen.
-    auto place = [&](const TextBox& box, int x, int y, bool above, SDL_Rect* rect, int kind) -> Popup* {
+    auto place = [&](const TextBox& box, int x, int y, bool above, SDL_Rect* rect, int kind, PaintSite at = PaintSite::current()) -> Popup* {
         if (fd.popup_count >= std::size(fd.popups) || box.cols == 0 || box.rows == 0) return nullptr;
         if (y + tch <= 0 || y >= h) return nullptr;
-        Popup& p = fd.popups[fd.popup_count];
+        Popup& p = paint_slot(fd.popups, fd.popup_count, at);
         p.cols = box.cols;
         p.rows = box.rows;
         p.cells = box.cells.data();
+        paint_sites(p, box);
         p.pad_x = pad_x;
         p.pad_y = pad_y;
         p.w = static_cast<int>(box.cols) * cw + 2 * pad_x;
@@ -4576,6 +4578,7 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
                 p.cols = a.doc_box.cols;
                 p.rows = a.doc_box.rows;
                 p.cells = a.doc_box.cells.data();
+                paint_sites(p, a.doc_box);
                 p.pad_x = pad_x;
                 p.pad_y = pad_y;
                 p.w = static_cast<int>(p.cols) * cw + 2 * pad_x;
