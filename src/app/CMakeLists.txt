@@ -272,6 +272,7 @@ add_executable(blit
   apppipe.cpp
   apppipeline.cpp
   apppgo.cpp
+  apppinlist.cpp
   apppins.cpp
   apppio.cpp
   appaxicompose.cpp

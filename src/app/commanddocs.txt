@@ -1082,7 +1082,7 @@ Show the CPU topology -- Shows the machine's cores, threads, caches and memory n
 Show the CSV or TSV file as a table, or as text -- Switches a CSV or TSV file between a table and its text.
 Show the CubeMX project's pins and clocks -- Shows the CubeMX project's pins and clock settings, to look at and change.
 Show the DMA rings -- Shows the chip's DMA descriptor rings, and which descriptors the hardware owns.
-Show the GPIO pins -- Shows each pin's mode, level and function while the board is stopped.
+Show the GPIO pins -- Lists what each pin is for: the project's name for it and the line that sets it, with its real mode and level while the board is stopped.
 Show the GPU architectures' figures -- Lists the sizes and limits of each GPU architecture blit knows.
 Show the GPU machine's report -- Reports the ROCm version, driver, firmware and health of the machine's GPUs.
 Show the GPU's dispatches -- Lists the kernels running on the GPU, with its agents and queues.

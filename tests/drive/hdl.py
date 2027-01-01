@@ -1106,6 +1106,9 @@ def test_pins(t):
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+    got = run(t, show + "vim:6G;key:a;frame;key:Escape;frame;key:l;frame;key:a;frame;finddump;text:led[3];key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
+    t.check("a on a ball, no port chosen: a list of the ports", any(l.startswith("pick [] ") and "led[3]  (no pin yet)" in l for l in got), True)
+    t.check("the one taken put there", re.search(r"\| led\[3\] +out +A2 ", got[-1]) is not None, True)
     t.check("the grid's legend", "\u00b7 free I/O (by bank)" in dump, True)
     # A ball another port is on: asked first, to swap them or put it there anyway (a package with A3 beside A2).
     t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV.replace("E19,", "A3,15,,,IO_L1N_T0_15\nE19,"))

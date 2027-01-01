@@ -711,6 +711,7 @@ private:
                 DtNode& n = t_.nodes[i];
                 if (!n.if_used || n.gone || used.contains(static_cast<int>(i))) continue;
                 deleted(static_cast<int>(i), n.at);
+                n.left_out = true;
                 std::erase(node(n.parent).children, static_cast<int>(i));
                 again = true;
             }

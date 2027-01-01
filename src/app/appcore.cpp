@@ -241,6 +241,7 @@
 #include "appcontracts.hpp"
 #include "appthrowaway.hpp"
 #include "appioc.hpp"
+#include "apppinlist.hpp"
 #include "appitrace.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
@@ -2760,7 +2761,8 @@ struct App::Features {
     FlashFeature flashing{core, core, core, core, core, core, core};
     HwScriptsFeature hw_scripts{core, core, core, core, core, core, flashing};
     RttFeature rtt{core, core, core, core, core, core, core, core, core, core};
-    EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
+    PinListFeature pin_list{cubemx, devicetree, core, core, core, core, core, core, core};
+    EmbFeature embedded{pin_list, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core, core};

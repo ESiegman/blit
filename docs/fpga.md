@@ -682,7 +682,7 @@ them in blit's cache, for any part.
 | | |
 |---|---|
 | Enter | on a port: the line that set its pin; on a ball: the line that put a port there |
-| `a` | on a port: choose it, and go to its ball (or the first) |
+| `a` | on a port: choose it, and go to its ball (or the first); on a ball or a board's element: put a port there, the one chosen or one from a list |
 | Enter | on a ball, with a port chosen: put the port there |
 | `h` `j` `k` `l`, arrows | over the balls |
 | a port's row dragged onto a ball or a board's element | put the port there |
