@@ -3,7 +3,7 @@
 // one after another in a terminal tab, over the project's folder, vendor
 // folders and builds left out; once they end, each finding is a problem
 // under its rule, and a page lists them by rule. What the project waives
-// (rulewaive.hpp) is left out of Problems and counted on the page.
+// (accepted.hpp) is left out of Problems and counted on the page.
 
 #include <algorithm>
 #include <cstdlib>
@@ -13,6 +13,9 @@
 
 #include <unistd.h>
 
+#include "accepted.hpp"
+#include "acceptedmarks.hpp"
+#include "appaccepted.hpp"
 #include "apprulecheck.hpp"
 #include "asm.hpp"
 #include "certrules.hpp"
@@ -34,8 +37,6 @@
 namespace blit {
 
 namespace {
-
-constexpr const char* kWaivers = "/.blit/rule-waivers.txt";
 
 std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
@@ -306,7 +307,7 @@ void RuleCheckFeature::run(std::shared_ptr<Ask> ask) {
 }
 
 void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
-    tasks_.job([this, ask](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, ask](std::stop_token stop) -> std::function<void()> {
         auto r = std::make_shared<RuleReport>();
         const std::string dir = ask->in.dir;
         const bool done = fs_kind(dir + "/done") == 1;
@@ -322,9 +323,14 @@ void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
                 for (std::string& id : cert_looked_for(*t, t == cert_tools().data() ? out("tidy.checks") : std::string(), ask->c, ask->cpp)) ask->rules.insert(std::move(id));
             }
         rule_hits_sort(r.get());
+        // (cppcheck names a suppression that matched nothing; where it is written is read in the sources.)
+        auto marks = std::make_shared<std::vector<Accepted>>();
+        bool all = true;
+        const bool unused = std::ranges::any_of(r->unused, [](const CppcheckUnused& u) { return !u.id.starts_with("misra-"); });
+        if (unused) *marks = accepted_marks_under(ask->in.root, stop, &all);
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
-        return [this, ask, r, done] {
+        return [this, ask, r, done, unused, marks] {
             Check& c = *ask->check;
             if (ask->n != c.asked) return;
             c.running = false;
@@ -333,8 +339,12 @@ void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
             c.whole = ask->in.only.empty();
             c.hits = std::move(r->hits);
             c.rules = std::move(ask->rules);
+            if (c.cert && c.whole) {
+                if (unused) accepted_looks().every_mark(c.root, std::move(*marks));
+                accepted_looks().put("cppcheck", cppcheck_look(c.root, std::move(r->unused), false));
+            }
             tell(c);
-            tell_waivers(c.root);
+            accepted_tell(panels_);
             // The page: by rule, with what was waived and what was not looked at.
             RulePage p;
             p.title = c.cert ? c.title + (c.whole ? "" : ": " + name_of(ask->in.only)) : "The project's rules";
@@ -344,16 +354,14 @@ void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
             if (c.whole) p.skip = ask->in.skip;
             p.about_heading = c.cert ? "What it asks" : "From";
             std::set<size_t> told(c.told.begin(), c.told.end());
-            std::string text;
-            fs_read(c.root + kWaivers, &text, 4u << 20);
-            const RuleWaivers waivers = rule_waivers(text);
-            std::map<u32, u64> counts;
+            const AcceptedStore accepted = accepted_load(c.root);
+            std::map<const Accepted*, u64> counts;
             for (size_t i = 0; i < c.hits.size(); ++i) {
                 if (told.contains(i)) p.hits.push_back(c.hits[i]);
-                else if (const RuleWaiver* w = waivers.find(c.hits[i].rule, relative(c.root, c.hits[i].path))) ++counts[w->line];
+                else if (const Accepted* a = accepted.find(finding(c, c.hits[i]))) ++counts[a];
             }
-            for (const RuleWaiver& w : waivers.list)
-                if (const auto n = counts.find(w.line); n != counts.end()) p.waived.push_back({w.rule, w.path, w.reason, n->second});
+            for (const Accepted& a : accepted.list)
+                if (const auto n = counts.find(&a); n != counts.end()) p.waived.push_back({a.what, a.where, a.reason, n->second});
             if (c.cert && c.whole) p.after = cert_coverage({c.rules.begin(), c.rules.end()}, c.hits, ask->c, ask->cpp);
             const size_t n = p.hits.size(), waived = c.hits.size() - n;
             const bool trouble = !p.troubles.empty() || !p.missing.empty();
@@ -368,46 +376,35 @@ void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
 // ---------------------------------------------------------------- the findings, and those waived
 
 void RuleCheckFeature::tell(Check& c) {
-    std::string text;
-    fs_read(c.root + kWaivers, &text, 4u << 20);
-    const RuleWaivers waivers = rule_waivers(text);
+    const AcceptedStore accepted = accepted_load(c.root);
     std::vector<RuleHit> left;
     c.told.clear();
     for (size_t i = 0; i < c.hits.size(); ++i) {
-        if (waivers.find(c.hits[i].rule, relative(c.root, c.hits[i].path))) continue;
+        if (accepted.find(finding(c, c.hits[i]))) continue;
         c.told.push_back(i);
         left.push_back(c.hits[i]);
     }
     c.said = rule_problems(left, c.cert);
     if (c.problems) build_.forget_problems(c.problems);  // (its last ones, which these replace)
     panels_.problems(&c.problems, c.title, c.said);
+    // What it says of an entry: how many of its findings that one is for,
+    // and none only where the whole project was looked through for its rule.
+    AcceptedLook look;
+    look.root = c.root;
+    look.use = [&c](const Accepted& a) -> AcceptedUse {
+        if (a.kind != Accepted::kRule) return {};
+        const i64 n = std::ranges::count_if(c.hits, [&](const RuleHit& h) { return accepted_matches(a, finding(c, h)); });
+        if (!n && !(c.whole && c.rules.contains(a.what))) return {};
+        return {n, n ? "" : a.what + " finds nothing there now"};
+    };
+    look.again = [this, &c] {
+        if (!c.running) tell(c);
+    };
+    accepted_looks().put(c.title, std::move(look));
 }
 
-// A line of the waivers' file that is none, and one that waives nothing any
-// more: told where a check of the whole project looked for its rule.
-void RuleCheckFeature::tell_waivers(const std::string& root) {
-    std::string text;
-    fs_read(root + kWaivers, &text, 4u << 20);
-    const RuleWaivers waivers = rule_waivers(text);
-    std::vector<BuildProblem> found;
-    auto say = [&](u32 line, u8 severity, const std::string& what) {
-        BuildProblem p;
-        p.path = root + kWaivers, p.line = line, p.severity = severity, p.message = what, p.code = "waiver";
-        found.push_back(std::move(p));
-    };
-    for (const auto& [line, why] : waivers.wrong) say(line, 2, why);
-    for (const RuleWaiver& w : waivers.list) {
-        bool looked = false, used = false;
-        for (const Check* c : {rules_.get(), cert_.get()}) {
-            if (c->root != root) continue;
-            looked = looked || (c->whole && c->rules.contains(w.rule));
-            used = used || std::ranges::any_of(c->hits, [&](const RuleHit& h) { return waivers.find(h.rule, relative(root, h.path)) == &w; });
-        }
-        if (looked && !used) say(w.line, 3, "This waives nothing: " + w.rule + " finds nothing there now");
-    }
-    if (waiver_problems_) build_.forget_problems(waiver_problems_);
-    if (!found.empty()) panels_.problems(&waiver_problems_, "Rule waivers", std::move(found));
-}
+// A finding as an entry is held against it: its path from the project's folder.
+AcceptedFinding RuleCheckFeature::finding(const Check& c, const RuleHit& h) { return {Accepted::kRule, h.rule, relative(c.root, h.path), {}, h.line}; }
 
 // "Waive the rule's finding…": the one picked in Problems while its keys are
 // there, else the cursor's line's.
@@ -447,30 +444,28 @@ void RuleCheckFeature::waive() {
     if (o->hit.rule.empty()) return status_.notify("No finding of a rule check here: pick one in Problems, or put the cursor on its line", 1);
     if (is_remote(o->hit.path)) return status_.notify("Waivers are written in this machine's files", 1);
     std::vector<std::string> ways = {"On this line: a comment before it in the source"};
-    if (o->check) ways.push_back("In the whole file: a line in .blit/rule-waivers.txt");
+    if (o->check) ways.push_back("In the whole file: an entry of the accepted findings");
     status_.choose("Waive " + o->hit.rule + " at " + name_of(o->hit.path) + ":" + std::to_string(o->hit.line), ways, [this, o](int way) {
         if (way != 0 && way != 1) return;
-        status_.ask("Why is it accepted?", "", [this, o, way](const std::string& said) {
-            const size_t from = said.find_first_not_of(" \t");
-            if (from == std::string::npos) return status_.notify("Not waived: a waiver needs its reason", 1);
-            const std::string reason = said.substr(from);
+        accepted_ask(status_, "Why is it accepted?", [this, o, way](const std::string& reason, const std::string& until) {
             const RuleHit& h = o->hit;
             if (way == 1) {
-                const std::string path = o->check->root + kWaivers, rel = relative(o->check->root, h.path);
-                std::string had, err;
-                fs_read(path, &had, 4u << 20);
-                if (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, rule_waiver_added(had, {h.rule, rel, reason, 0}), &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-                session_.reload_changed();
-                tell(*o->check);
-                tell_waivers(o->check->root);
-                return status_.notify("Waived: " + h.rule + " in " + rel + " (.blit/rule-waivers.txt)");
+                Accepted a;
+                a.what = h.rule, a.where = accepted_path(relative(o->check->root, h.path)), a.reason = reason, a.until = until;
+                const auto now = std::ranges::count_if(o->check->hits, [&](const RuleHit& x) { return accepted_matches(a, finding(*o->check, x)); });
+                return accepted_keep(status_, o->check->root, a, static_cast<u64>(now), [this, o, a](const std::string& file) {
+                    session_.reload_changed();
+                    tell(*o->check);
+                    accepted_tell(panels_);
+                    status_.notify("Waived: " + a.what + " in " + a.where + " (" + file + ")");
+                });
             }
             if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return;
             Editor& ed = docs_.front_doc()->ed;
             if (h.line == 0 || h.line > ed.buf.line_count()) return;
             const std::string text = ed.buf.text(0, ed.buf.size());
             std::string why;
-            const std::string comment = rule_waive_comment(text, h, docs_.front_language(), reason, &why);
+            const std::string comment = rule_waive_comment(text, h, docs_.front_language(), reason, &why, until);
             if (comment.empty()) return status_.notify("Not waived in the source: " + why, 1);
             const u64 at = ed.buf.line_start(h.line - 1);
             ed.replace(at, at, comment);

@@ -56,7 +56,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
     // that neither reads another's nor blit's (its saved ssh passwords); the
     // user's own init.lua's as it is, but not one of blit's own keys.
     static bool secret_key(lua_State* L, std::string* key) {
-        const std::string who = owner(L);
+        const std::string who = plugin_of(L);
         if (!who.empty()) return *key = "plugin:" + who + ":" + *key, true;
         if (const std::string project = project_of(L); !project.empty()) return *key = "project:" + project + ":" + *key, true;
         for (const char* own : {"ssh ", "askpass ", "plugin:", "project:"})

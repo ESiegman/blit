@@ -579,7 +579,7 @@ std::string tidy_ignore(const std::vector<std::string>& checks) {
 
 std::string cppcheck_script(const RuleRun& in) {
     const std::string q = sh_word(in.dir);
-    std::string c = sh_word(in.program) + " --enable=warning,style,portability --inline-suppr -j " + std::to_string(std::max(1, in.jobs)) +
+    std::string c = sh_word(in.program) + " --enable=warning,style,portability,information --inline-suppr -j " + std::to_string(std::max(1, in.jobs)) +
                     " --template='{file}:{line}:{column}: {severity}: {message} [{id}]' --template-location='{file}:{line}:{column}: note: {info}'"
                     " --suppress=missingInclude --suppress=missingIncludeSystem";
     if (!in.suppressions.empty()) c += " --suppressions-list=" + sh_word(in.suppressions);
@@ -631,6 +631,8 @@ void cppcheck_read(const RuleRun& in, const RuleOutput& out, RuleReport* r) {
         hit.by.push_back({&tool, check, 0, {}});
     }
     add();
+    // (Where it gave up, or one file alone was looked at, a suppression of another place matches nothing for no fault of its own.)
+    if (!broken && in.only.empty()) r->unused = cppcheck_unused(text);
     if (broken) r->troubles.push_back("cppcheck gave up in " + std::to_string(broken) + (broken == 1 ? " place" : " places") + ". The first: " + first);
 }
 

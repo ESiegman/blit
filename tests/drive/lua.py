@@ -828,7 +828,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers S=stop a server… f=files not read T=toolchains and PATH y=copy problem V=errors / + warnings / all F=this file's / every file's H=hide problem's rule U=show every problem b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 A=accepted findings O=older waivers into one v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers S=stop a server… f=files not read T=toolchains and PATH y=copy problem V=errors / + warnings / all F=this file's / every file's H=hide problem's rule U=show every problem b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -919,7 +919,7 @@ def test_starting_again_and_failing(t):
     t.check(
         "init.lua saved with a line that is wrong: that line, and nothing applied said",
         run(t, "text::e %s/init.lua;key:Return;vim:oblit.opt.editor.tabbar = false<Esc>;text::w;key:Return;lua:print(blit.opt.editor.tab_width)" % t.C),
-        "init.lua:2: unknown setting editor.tabbar (did you mean editor.tab_bar?) ; 2",
+        "init.lua:2: unknown setting editor.tabbar (did you mean editor.tab_bar?) ; init.lua failed: what was set up before stays ; 2",
     )
     fresh(t)
     init(t, 'print("before"\n')

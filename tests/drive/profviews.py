@@ -234,6 +234,14 @@ def test_an_input_file(t):
     t.check("its events counted: the same", lines(), ["2"])
     t.once(given + "command:Measure the Profile tab's program's energy (RAPL);settle", env=env)
     t.check("its energy, five runs: each read all of it", lines(), ["2"] * 5)
+    # Both are among the recent runs, and counted again from there.
+    at = "workdir:%s;frame;" % t.path("")
+    runs = lambda out: [l for l in out if l.startswith("runs: ")][-1][6:].split(" | ")
+    show = "command:Show the recent runs;runswait;frame;"
+    rows = runs(t.once(at + show + "runsdump", env=env))
+    t.check("kept", ([r.split()[0] for r in rows], ["perf stat" in r for r in rows].count(True)), (["profile"] * len(rows), 1))
+    out = t.once(at + show + "key:Down;" * ["perf stat" in r for r in rows].index(True) + "key:shift+R;settle;runsended;runsdump", env=env)
+    t.check("counted again", (lines(), len(runs(out)), "perf stat" in runs(out)[0]), (["2"], len(rows) + 1, True))
 
 
 def test_every_allocation(t):

@@ -21,6 +21,7 @@
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "apppoweract.hpp"
+#include "apprulecheck.hpp"
 #include "appfuzz.hpp"
 #include "apptestbench.hpp"
 #include "apphdl.hpp"
@@ -147,6 +148,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the placed design", {}, [this] { fpga_runs().picture(false); }).needs |= kNeedFpga;
     cmds.own("Show the routed design", {}, [this] { fpga_runs().picture(true); }).needs |= kNeedFpga;
     cmds.own("Point clangd at Vitis HLS's headers", {}, [this] { hls().clangd(); }).needs |= kNeedHls;
+    cmds.own("Show the accepted findings", {}, [this] { rule_checks().accepted_page(); });
+    cmds.own("Move the older waiver files into one", {}, [this] { rule_checks().accepted_move_older(); });
     cmds.own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { fpga_msgs().lint_waive(); });
     cmds.own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl().open(); }).needs |= kNeedFpga;
     cmds.own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl().open_checkpoint(); }).needs |= kNeedFpga;

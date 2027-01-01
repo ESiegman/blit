@@ -31,9 +31,11 @@
 #include "debuginfo.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
 #include "headermove.hpp"
 #include "imagetabs.hpp"
+#include "json.hpp"
 #include "linecontend.hpp"
 #include "look.hpp"
 #include "memplace.hpp"
@@ -92,6 +94,25 @@ struct CountersFeature::Roof {
     u64 doc = 0, theme = 0, gen = 0;  // the chart's tab; the theme it is drawn in; how many times it was
 };
 
+void CountersFeature::runs_listed() {
+    const auto measured = [this](const char* maker, std::function<void(const FeedRun&)> again) {
+        finished_runs().maker(maker, {.again = [this, again = std::move(again)](const FeedRun& r) {
+                                          if (profile_.target_again(r)) again(r);
+                                      },
+                                      .open = [this](const FeedRun&, const RunFile& f) { panels_.open_report(f.path, nullptr); }});
+    };
+    measured("counters", [this](const FeedRun& r) {
+        json::Doc ask;
+        const std::string tool(ask.parse(r.ask) ? ask.root()["tool"].str() : std::string_view());
+        for (size_t i = 0; i < counter_tools().size(); ++i)
+            if (tool == counter_tools()[i].name) return count({std::string(ask.root()["group"].str()), {}, i});
+        status_.notify("How " + r.name + " was counted was kept by another blit: choose its group again", 1);
+    });
+    measured("roofline", [this](const FeedRun&) { roofline(); });
+    measured("contention", [this](const FeedRun&) { contention(); });
+    measured("places", [this](const FeedRun&) { places(); });
+}
+
 // ---------------------------------------------------------------- counter groups
 
 bool CountersFeature::runs(MeasureRun* run) {
@@ -129,12 +150,17 @@ void CountersFeature::count(const CounterGroup& group) {
     if (!runs(&run)) return;
     const CounterTool* const tool = &counter_tools()[group.tool];
     const std::string doing = "Running " + run.name + " under " + tool->name + "'s " + group.name + "\xE2\x80\xA6";
-    profile_.measure(doing, "counting " + run.name, [this, run, tool, group](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "counters", .name = std::string(tool->name) + "'s " + group.name});
+    kept->more = ",\"tool\":" + json::quoted(tool->name) + ",\"group\":" + json::quoted(group.name);
+    profile_.measure(doing, "counting " + run.name, run, kept, [this, kept, run, tool, group](std::stop_token stop) -> std::function<void()> {
         std::string out;
         fs_run(run.dir, tool->run(group.name, run.command(), run.args), &out, kProgramMs, stop);
         CounterReading r = tool->read(out);
         if (r.group.empty()) r.group = group.name;
-        return [this, name = run.name, why = r.error, title = group.name + ": " + run.name, by = std::string(tool->name) + "'s " + group.name, md = counter_markdown(r, *tool, run.name)] {
+        const std::string md = counter_markdown(r, *tool, run.name);
+        kept->file = "counters.md", kept->text = kept->log = md;
+        if (!r.error.empty()) kept->failed = true, kept->summary = "not counted: " + r.error;
+        return [this, name = run.name, why = r.error, title = group.name + ": " + run.name, by = std::string(tool->name) + "'s " + group.name, md] {
             panels_.open_page(title, md);
             if (!why.empty()) status_.notify(name + " was not counted: " + why, 1);
             else status_.notify(name + " counted under " + by);
@@ -147,7 +173,8 @@ void CountersFeature::count(const CounterGroup& group) {
 void CountersFeature::roofline(bool again) {
     MeasureRun run;
     if (!runs(&run)) return;
-    profile_.measure("Counting " + run.name + " for its place on the CPU's roofline\xE2\x80\xA6", "placing " + run.name + " on the roofline", [this, run, again](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "roofline", .name = "roofline"});
+    profile_.measure("Counting " + run.name + " for its place on the CPU's roofline\xE2\x80\xA6", "placing " + run.name + " on the roofline", run, kept, [this, kept, run, again](std::stop_token stop) -> std::function<void()> {
         auto r = std::make_shared<Roof>();
         r->name = run.name;
         std::string out;
@@ -158,19 +185,21 @@ void CountersFeature::roofline(bool again) {
         r->measure = roof_measure(r->plan, out);
         // The ceilings of as many cores as it kept busy: as they were measured before, or now.
         const u32 threads = r->measure.threads();
-        const std::string kept = ceilings_file(run.host, threads);
+        const std::string known = ceilings_file(run.host, threads);
         std::string text, err;
-        if (!again && fs_read(kept, &text, 1u << 20)) r->ceilings = roof_ceilings(text);
+        if (!again && fs_read(known, &text, 1u << 20)) r->ceilings = roof_ceilings(text);
         if ((r->ceilings.empty() || !r->ceilings.error.empty()) && !stop.stop_requested()) {
             text.clear();
             fs_run(run.dir, roof_bench_script(threads), &text, kAskMs * 5, stop);
             r->ceilings = roof_ceilings(text);
             if (r->ceilings.error.empty()) {
-                (void)fs_mkdirs(kept.substr(0, kept.rfind('/')), &err);  // (not kept: measured again the next time)
-                (void)fs_write(kept, text, &err);
+                (void)fs_mkdirs(known.substr(0, known.rfind('/')), &err);  // (not kept: measured again the next time)
+                (void)fs_write(known, text, &err);
             }
         }
         r->charted = roof_chart(r->ceilings, r->measure, r->name, &r->chart);
+        kept->file = "roofline.md", kept->text = kept->log = roof_markdown(r->plan, r->ceilings, r->measure, r->name);
+        kept->failed = !r->measure.error.empty(), kept->summary = kept->failed ? "not counted: " + r->measure.error : roof_said(r->ceilings, r->measure);
         return [this, r] { roof_shown(r); };
     });
 }
@@ -256,7 +285,8 @@ void CountersFeature::contention() {
     std::string root = workspace_.build_root(), host, there;
     if (split_remote(root, &host, &there)) root = there;
     const std::vector<std::string> folders = {run.there.substr(0, run.there.rfind('/')), host == run.host ? root : std::string()};
-    profile_.measure("Running " + run.name + " under perf c2c for the cache lines its threads contend for\xE2\x80\xA6", "looking for " + run.name + "'s contended cache lines", [this, run, before, folders](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "contention", .name = "contended cache lines"});
+    profile_.measure("Running " + run.name + " under perf c2c for the cache lines its threads contend for\xE2\x80\xA6", "looking for " + run.name + "'s contended cache lines", run, kept, [this, kept, run, before, folders](std::stop_token stop) -> std::function<void()> {
         std::string out;
         fs_run(run.dir, contend_script(run.command(), run.args), &out, kProgramMs, stop);
         const ContendRun got = contend_read(out);
@@ -304,7 +334,10 @@ void CountersFeature::contention() {
                                  : got.lines.empty() ? run.name + ": no cache line was seen going from one CPU's cache to another's"
                                                      : run.name + ": " + std::to_string(got.lines.size()) + (got.lines.size() == 1 ? " contended cache line, " : " contended cache lines, ") +
                                                            (fields ? std::to_string(fields) + (fields == 1 ? " field" : " fields") + " of its source on them" : debug ? "whose fields are not known" : "whose fields are not known: build it with -g");
-        return [this, name = run.name, bad = !got.error.empty(), said, made, here = run.host.empty(), marks = std::move(marks), md = contend_markdown(got, c, run.name)] {
+        const std::string md = contend_markdown(got, c, run.name);
+        kept->file = "contended lines.md", kept->text = kept->log = md;
+        kept->failed = !got.error.empty(), kept->summary = kept->failed ? got.error : std::to_string(got.lines.size()) + (got.lines.size() == 1 ? " contended line" : " contended lines");
+        return [this, name = run.name, bad = !got.error.empty(), said, made, here = run.host.empty(), marks = std::move(marks), md] {
             if (!bad) speed_.take_contention(here ? marks : std::map<std::string, std::map<u32, std::string>>(), made);
             panels_.open_page("Contended lines: " + name, md);
             status_.notify(said, bad ? 1 : 0);
@@ -324,12 +357,14 @@ void CountersFeature::places() {
     std::string err;
     const std::string library = alloc_library(&err);
     if (library.empty()) return status_.notify("Memory nodes: " + err, 1);
-    profile_.measure("Running " + run.name + " for which memory node each allocation lands on\xE2\x80\xA6", "following " + run.name + "'s allocations", [this, run, library](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "places", .name = "memory nodes"});
+    profile_.measure("Running " + run.name + " for which memory node each allocation lands on\xE2\x80\xA6", "following " + run.name + "'s allocations", run, kept, [this, kept, run, library](std::stop_token stop) -> std::function<void()> {
         std::string out, missing;
         fs_run(run.dir, mem_place_script(library, sh_word(run.there), run.args, run.env, kPlaceMs), &out, kProgramMs, stop);
         const MemPlaces m = mem_places(out, addresses_named(mem_place_log(out), &missing));
         std::string md = mem_place_markdown(m, run.name);
         if (!missing.empty() && m.error.empty()) md += "\n" + missing + ", so no function names or source lines but those the program exports.\n";
+        kept->file = "memory nodes.md", kept->text = kept->log = md, kept->summary = mem_place_said(m), kept->failed = !m.error.empty();
         return [this, name = run.name, bad = !m.error.empty(), said = mem_place_said(m), md] {
             panels_.open_page("Memory nodes: " + name, md);
             status_.notify(name + ": " + said, bad ? 1 : 0);

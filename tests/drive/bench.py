@@ -885,7 +885,7 @@ def test_misra_check(t):
     with open(log) as f:
         run = f.read().strip()
     t.check("cppcheck as asked", re.sub(r"--addon=\S*misra/misra.json", "--addon=X", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
-            "cppcheck --addon=" + "X --inline-suppr --quiet -j N --template={file}:{line}:{column}: warning: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
+            "cppcheck --addon=" + "X --enable=information --inline-suppr --quiet -j N --template={file}:{line}:{column}: {severity}: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
             "-i P/build --suppress=*:P/build/* --suppress=missingIncludeSystem --project=P/build/compile_commands.json")
     # cppcheck itself failing is no clean result: said, with why.
     t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck: error: Failed to load project \'compile_commands.json\'. An error occurred." >&2\nexit 1\n', 0o755)

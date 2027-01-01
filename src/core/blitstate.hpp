@@ -31,7 +31,8 @@ namespace blit {
 StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string& old_commands = {});
 // A project's: runs (the last 1,000), runs.jsonl's lines moved in from
 // `old_runs` (then taken away); feed (the Recent Runs feed, the last 2,000
-// and 32 MB of their output) and telemetry (the numbers kept at each
+// and 32 MB of their output, and those pinned) with run_files (the files
+// runs made, runresults.hpp's: they are in a folder beside it), and telemetry (the numbers kept at each
 // commit, the last 50,000), runfeed.hpp's; compile_times (each file's
 // compile time at each commit, the last 200,000), compiletimes.hpp's;
 // fpga_runs (each FPGA build's numbers and modules, the last 1,000 and

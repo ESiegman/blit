@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,15 +19,18 @@
 #include "build.hpp"
 #include "buildmatch.hpp"
 #include "commandcheck.hpp"
+#include "config.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
 #include "frame.hpp"
 #include "job.hpp"
 #include "keymap.hpp"
 #include "postfix.hpp"
+#include "overrides.hpp"
 #include "project.hpp"
 #include "remote.hpp"
 #include "scriptitems.hpp"
+#include "scriptsetup.hpp"
 #include "tests.hpp"
 #include "textbox.hpp"
 
@@ -250,9 +255,11 @@ struct ScriptUi {
         bool bang = false, range = false;
         std::function<void(const std::string& args)> native;  // blit's own (:PlugInstall ...)
         std::string title{};  // its name in the command search (none: ":Name  desc")
-        std::string owner{};  // the plugin that made it ("": init.lua, the user's own files)
+        std::string owner{};  // the plugin or the setup that made it ("": init.lua, the user's own files)
+        bool same(const Command& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<Command> commands;
+    Layered<Command> commands;
     // Snippets of one's own (blit.snippet): the word that puts one in with
     // Tab, its body, what it is, and the languages it is for (none: all).
     struct OwnSnippet {
@@ -264,21 +271,23 @@ struct ScriptUi {
         u64 id = 0;  // (its own, never used again: a snippet under way asks for its functions by it)
         int body_fn = kNoRef;
         std::vector<std::pair<u32, int>> fills;  // (the stop's number, the function)
+        bool same(const OwnSnippet& o) const { return trigger == o.trigger && langs == o.langs; }
+        template <class F> void refs(F f) {
+            f(body_fn);
+            for (auto& [stop, fn] : fills) f(fn);
+        }
     };
-    std::vector<OwnSnippet> snippets;
+    Layered<OwnSnippet> snippets;
     u64 snippet_ids = 0;
-    void snippet_unref(OwnSnippet& x) {
-        unref(x.body_fn);
-        for (auto& [stop, fn] : x.fills) unref(fn);
-        x.fills.clear();
-    }
     // Postfix templates of one's own (blit.postfix; postfix.hpp says what
     // each has).
     struct OwnPostfix {
         PostfixTemplate what;
         std::string owner;
+        bool same(const OwnPostfix& o) const { return what.name == o.what.name && what.langs == o.what.langs; }
+        template <class F> void refs(F) {}
     };
-    std::vector<OwnPostfix> postfixes;
+    Layered<OwnPostfix> postfixes;
     struct Handler {
         u64 id = 0;
         u32 events = 0;
@@ -287,8 +296,10 @@ struct ScriptUi {
         bool once = false;
         std::string owner;
         u32 fails = 0;  // failures in a row (script_strike: three, and it is turned off)
+        bool same(const Handler& o) const { return id == o.id; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<Handler> handlers;
+    Layered<Handler> handlers;
     u64 next_handler = 1;
     u32 mask = 0;  // the events some handler is for
     struct Queued {
@@ -360,8 +371,10 @@ struct ScriptUi {
         double order = 0;
         int step = kNoRef;  // a function, or a program's argv
         u32 fails = 0;
+        bool same(const PipeStep& o) const { return id == o.id; }
+        template <class F> void refs(F f) { f(step); }
     };
-    std::vector<PipeStep> pipe_steps;
+    Layered<PipeStep> pipe_steps;
     u64 next_pipe_step = 1;
     u64 pipe_at = 0;  // the step running now, or that ran last (one that failed: whose it was)
     struct PipeOffer {
@@ -416,8 +429,11 @@ struct ScriptUi {
     // Plugins: those blit.plug() names, and those loaded.
     struct Plugin {
         std::string name, url, rev;
+        std::string owner{};
+        bool same(const Plugin& o) const { return name == o.name; }
+        template <class F> void refs(F) {}
     };
-    std::vector<Plugin> declared;
+    Layered<Plugin> declared;
     std::vector<std::string> loaded;
     std::vector<JobEvent> backlog;  // what other jobs said while one was being waited for
 
@@ -501,16 +517,20 @@ struct ScriptUi {
         bool whole = false;  // a change anywhere asks about every line on show again
         u64 serial = 0;      // (each one's own, one given again too)
         u32 fails = 0;
+        bool same(const MarkSource& o) const { return id == o.id; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<MarkSource> mark_sources;
+    Layered<MarkSource> mark_sources;
     // What gives the documents of an address, lua://NAME/... (blit.doc.provide;
     // src/app/appscriptdocs.cpp).
     struct DocSource {
         std::string name, owner, filetype;
         int load = kNoRef, save = kNoRef, refresh = kNoRef;
         u64 serial = 0;
+        bool same(const DocSource& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(load), f(save), f(refresh); }
     };
-    std::vector<DocSource> doc_sources;
+    Layered<DocSource> doc_sources;
     u64 next_source = 1;
     u64 puts_gen = 0;  // counts up whenever a text between characters may have come or gone
     std::unordered_map<u64, std::vector<Mark>> marks;  // by line, once drawn (see marks_unsorted)
@@ -558,27 +578,60 @@ struct ScriptUi {
         int tasks_fn = kNoRef;
         bool first = false;              // before the built-in systems
         std::string owner;
+        bool same(const BuildHook& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(detect), f(tasks_fn); }
     };
-    std::vector<BuildHook> build_hooks;
-    std::vector<std::string> build_hidden;
+    Layered<BuildHook> build_hooks;
+    // A built-in one taken away (or another's), and who did.
+    struct Hidden {
+        std::string name, owner;
+        bool same(const Hidden& o) const { return name == o.name; }
+        template <class F> void refs(F) {}
+    };
+    static bool hides(const std::vector<Hidden>& list, std::string_view name) {
+        return std::ranges::any_of(list, [&](const Hidden& h) { return h.name == name; });
+    }
+    Layered<Hidden> build_hidden;
     // The Tests tab's runners it adds (blit.tests.add) and the built-in ones it took away.
-    std::vector<TestRunner> test_runners;
-    std::vector<std::string> test_hidden;
-    std::vector<BuildMatcher> build_matchers;  // its patterns for a build's output (blit.build.matcher), in the order given
+    struct OwnRunner : TestRunner {
+        std::string owner;
+        bool same(const OwnRunner& o) const { return name == o.name; }
+        template <class F> void refs(F) {}
+    };
+    Layered<OwnRunner> test_runners;
+    Layered<Hidden> test_hidden;
+    struct OwnMatcher : BuildMatcher {
+        std::string owner;
+        bool same(const OwnMatcher& o) const { return name == o.name; }
+        template <class F> void refs(F) {}
+    };
+    Layered<OwnMatcher> build_matchers;  // its patterns for a build's output (blit.build.matcher), in the order given
     // Its decoders of a serial port's bytes (blit.serial.decoder): fn(bytes) -> rows, used.
     struct SerialDecoder {
         std::string name;
         int fn = kNoRef;
         std::string owner;
+        bool same(const SerialDecoder& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<SerialDecoder> serial_decoders;
+    Layered<SerialDecoder> serial_decoders;
+    // What its messages of Vivado's mean, in its words (blit.vivado.explain).
+    struct VivadoSaid {
+        std::string id, says, why, owner;
+        bool same(const VivadoSaid& o) const { return id == o.id; }
+        template <class F> void refs(F) {}
+    };
+    Layered<VivadoSaid> vivado_said;
+    void vivado_sync() const;  // the table of messages (vivadomsgs.hpp) told (src/app/appplugin.cpp)
     // Its views of a debugged program's values of a type (blit.debug.view): fn(value) -> a view.
     struct DebugView {
         std::string type;
         int fn = kNoRef;
         std::string owner;
+        bool same(const DebugView& o) const { return type == o.type; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<DebugView> debug_views;
+    Layered<DebugView> debug_views;
     // Its translators of a wave tab's signals (blit.waves.translator): fn(value, signal) -> what is shown.
     struct WaveTranslator {
         std::string name;
@@ -586,8 +639,10 @@ struct ScriptUi {
         bool takes_x = false;  // (asked about values with an x or a z in them too)
         std::string owner;
         u64 id = 0;  // (each one's own, one given again too)
+        bool same(const WaveTranslator& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<WaveTranslator> wave_translators;
+    Layered<WaveTranslator> wave_translators;
     u64 next_wave_translator = 1;
     struct ProjectHook {
         std::string name, description;
@@ -595,12 +650,12 @@ struct ScriptUi {
         int create = kNoRef;  // create(dir, values) -> the file to open, a command to run there
         std::string build, test;  // the commands the project builds and tests with, its .blit/tasks.json's "Build" and "Test"
         std::string owner;
+        bool same(const ProjectHook& o) const { return name == o.name; }
+        template <class F> void refs(F f) { f(create); }
     };
-    std::vector<ProjectHook> project_hooks;
-    std::vector<std::string> project_hidden;
+    Layered<ProjectHook> project_hooks;
+    Layered<Hidden> project_hidden;
 
-    // Who made the test runners and output patterns, by their names (the structs are the build's).
-    std::unordered_map<std::string, std::string> runner_owners, matcher_owners;
     // Who set each setting from Lua (by its name), so that a plugin's go with it.
     std::unordered_map<std::string, std::string> setting_owners;
     std::string status_owner;  // who put blit.ui.status's text there
@@ -625,6 +680,7 @@ struct ScriptUi {
         bool loaded = false;
         int state = kNoRef;          // blit.plugin.state(): kept across its reloads
         std::vector<int> on_unload;     // blit.plugin.on_unload's functions
+        std::string by;                 // the setup that loaded it: it goes with that one ("": none)
         i64 stamp = 0;                  // its newest .lua file when it was run (a change on disk: run again)
     };
     std::vector<PluginInfo> plugins;
@@ -724,8 +780,14 @@ struct ScriptUi {
         int scroll = 0;  // (the right strip's, in pixels)
         bool rendered = false;   // render() has been called since it was shown or asked to be
         bool shown = false;      // on show as it was last drawn (PanelShow and PanelHide are told of changes)
+        bool same(const Panel& o) const { return id == o.id; }
+        template <class F> void refs(F f) {
+            for (int* r : {&render, &open, &select, &menu, &on_show, &on_hide, &rows_ref}) f(*r);
+            for (Key& k : keys) f(k.fn);
+            for (Action& a : actions) f(a.fn);
+        }
     };
-    std::vector<Panel> panels;
+    Layered<Panel> panels;
     std::string rendering;  // the panel whose render function is running (a refresh from inside it waits for it)
     u64 panels_gen = 1;  // anything of any panel's changed (its cells are drawn again)
     Panel* panel(std::string_view id) {
@@ -741,23 +803,29 @@ struct ScriptUi {
         u32 ink = 0;
         int fn = kNoRef;
         bool lit = false, enabled = true;
+        bool same(const ToolButton& o) const { return id == o.id; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<ToolButton> toolbar;
+    Layered<ToolButton> toolbar;
     struct StatusItem {
         std::string id, text, owner, tip;
         u32 ink = 0, style = 0;
         int fn = kNoRef;
         bool left = false;
         int priority = 4;  // (on the right: the lowest goes first when there is not room)
+        bool same(const StatusItem& o) const { return id == o.id; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<StatusItem> status_items;
+    Layered<StatusItem> status_items;
     u64 status_gen = 1;
     struct MenuKey {
         std::string keys, label, command, vim, owner;
         int fn = kNoRef;
         bool group = false;
+        bool same(const MenuKey& o) const { return keys == o.keys; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<MenuKey> menu_keys;
+    Layered<MenuKey> menu_keys;
     // The commands and chords scripts named (blit.keys, blit.menu, blit.run's
     // that are none), for the conflict report (commandcheck.hpp).
     std::vector<CommandAsk> command_asks;
@@ -772,8 +840,10 @@ struct ScriptUi {
     struct ContextItem {
         std::string where, id, label, owner, command, keys;
         int fn = kNoRef, when = kNoRef;
+        bool same(const ContextItem& o) const { return where == o.where && id == o.id; }
+        template <class F> void refs(F f) { f(fn), f(when); }
     };
-    std::vector<ContextItem> context_items;
+    Layered<ContextItem> context_items;
     // Completion and hover sources (blit.complete, blit.hover): for files
     // of these languages (none: all of them).
     struct Source {
@@ -782,17 +852,105 @@ struct ScriptUi {
         int fn = kNoRef;
         bool hover = false;
         u32 fails = 0;
+        bool same(const Source& o) const { return hover == o.hover && id == o.id; }
+        template <class F> void refs(F f) { f(fn); }
     };
-    std::vector<Source> sources;
+    Layered<Source> sources;
     std::vector<std::pair<u64, std::string>> docs;  // the plugins' documents (blit.doc.new) and whose (they go with it)
     bool doc_is_ours(u64 id) const {
         return std::ranges::any_of(docs, [&](const auto& d) { return d.first == id; });
     }
     std::unordered_map<std::string, ScriptTreeDeco> tree_decos;  // by path (blit.tree.decorate)
+    struct DecoUnder {
+        std::string path, by;  // (by: the setup whose own is there, or that took it away)
+        ScriptTreeDeco deco;
+    };
+    std::vector<DecoUnder> tree_under;  // those a setup's covers
     u64 tree_gen = 1;
+
+    // ---------------------------------------------------- setups (scriptsetup.hpp)
+    //
+    // What a file sets up that is in effect for a time: owned as a
+    // plugin's is, by the file's name as its chunk is named, and taken out
+    // whole (src/app/appsetups.cpp).
+    struct Setup {
+        enum Kind : u8 { kMachine, kHost, kProject, kPrivate, kSession } kind = kProject;
+        std::string name, path;                 // (path: "" for a temporary session)
+        std::vector<ConfigSetting> settings;    // what it set of blit.opt: a layer of its own
+        std::vector<SettingsProfile> profiles;  // and of blit.profile
+        std::vector<int> on_leave;              // blit.setup.on_leave's functions
+        int undo = kNoRef;                      // what its file changed of Lua's own tables (blit.setup._before's answer)
+        i64 stamp = 0;                          // its file when it was run
+        int rank() const { return kind == kMachine ? kRankMachine : kind == kPrivate ? kRankPrivate : kind == kSession ? kRankSession : kRankProject; }
+        bool of_folder() const { return kind == kProject || kind == kPrivate; }  // a folder's own, not the user's: not to be trusted with trust
+    };
+    std::vector<Setup> setups;  // those in effect, the lowest first
+    static constexpr const char* kSession = "temporary session";
+    Setup* setup(std::string_view name) {
+        for (Setup& x : setups)
+            if (x.name == name) return &x;
+        return nullptr;
+    }
+    const Setup* setup(std::string_view name) const { return const_cast<ScriptUi*>(this)->setup(name); }
+    bool session() const { return !setups.empty() && setups.back().kind == Setup::kSession; }
+    std::string setup_now;     // whose function the call into Lua that is running is ("": init.lua's or a plugin's)
+    std::string setting_by;    // whose the setting being set is (script_set takes it)
+    int setup_fns = kNoRef;    // a weak table: a function a setup gave blit, and the setup's name
+    std::set<std::string> strays;        // setups gone whose functions, kept by someone, made something since: to be taken out again
+    std::optional<std::string> follow;   // the working folder to follow once no script runs
+    std::set<std::string> setups_again;  // setups' files to run again then, by their paths
+    bool setups_changed = false;         // settings, profiles or blit.keys of a setup came or went: to be put into effect
+    std::string setup_dir;               // the working folder the setups are for
+    // The files a setup loaded (dofile, loadfile, require), and the setup.
+    std::map<std::string, std::string, std::less<>> setup_files;
+    // The text of every file that what was last run whole was made from, by
+    // what runs again as one ("": init.lua and the plugins with it, a
+    // plugin's name, a setup's): one that fails when it is run again gives
+    // way to it. reading: kept as it is read; serving: read from there.
+    using Texts = std::map<std::string, std::string>;
+    std::map<std::string, Texts> good;
+    Texts* reading = nullptr;
+    const Texts* serving = nullptr;
+    u32 load_fails = 0;  // files that could not be run to their end, so far
+
+    // Where an owner stands (SetupRank): a setup's rank, its plugin's too; a
+    // setup that is gone over the user's own, so that nothing of theirs is lost to it.
+    int rank(std::string_view owner) const {
+        if (owner.empty()) return kRankOwn;
+        if (const Setup* x = setup(owner)) return x->rank();
+        for (const PluginInfo& p : plugins)
+            if (p.name == owner) return p.by.empty() ? kRankOwn : rank(p.by);
+        return is_setup(owner) ? kRankMachine : kRankOwn;
+    }
+    // Whether an owner's name is a setup's, in effect or not (a plugin's has no slash).
+    static bool is_setup(std::string_view owner) { return owner == kSession || owner.find('/') != std::string_view::npos; }
+    // An owner as it is said to the user: "the plugin x", "~/p/.blit/init.lua", "init.lua".
+    static std::string owner_said(const std::string& owner) { return owner.empty() ? "init.lua" : is_setup(owner) ? owner == kSession ? std::string("the temporary session") : owner : "the plugin " + owner; }
+    // The setup a chunk of Lua is of, by its name ("" none): a folder's
+    // .blit/init.lua or local.lua, machines/NAME.lua, or a file one loaded.
+    std::string setup_of_source(std::string_view src) const {
+        if (!src.starts_with('@')) return {};
+        src.remove_prefix(1);
+        if (src.ends_with("/.blit/init.lua") || src.ends_with("/.blit/local.lua") || (src.starts_with("machines/") && src.ends_with(".lua"))) return std::string(src);
+        const auto it = setup_files.find(src);
+        return it == setup_files.end() ? std::string() : it->second;
+    }
+    // Who `owner` is, to the lists (scriptsetup.hpp).
+    SetupWho who(const std::string& owner, std::string via = {}) {
+        // (Typed: on the ":" line, or from it in Lua, not a script's own doing.)
+        const bool typed = owner.empty() && (depth == 0 || called == "=(:lua)");
+        return {owner, rank(owner), typed, std::move(via), [this](std::string_view o) { return rank(o); }, [this](int& r) { unref(r); }, [this](int& r) { r = again(r); }};
+    }
+    Keymaps::Who map_who(const std::string& owner, std::string via = {}) {
+        SetupWho w = who(owner, std::move(via));
+        return {std::move(w.owner), w.rank, w.typed, std::move(w.via), std::move(w.rank_of)};
+    }
 
     // (src/app/applua.cpp: they need Lua.)
     void unref(int& r);
+    int again(int r);  // another reference to the same
+    std::string chunk_name(const std::string& path) const;   // as errors and owners name a file: "init.lua", "plugins/x/plugin/y.lua", "~/p/.blit/init.lua"
+    std::string parse_wrong(const std::string& path) const;  // why a file of Lua would not load ("": it would)
     ~ScriptUi();
 };
 

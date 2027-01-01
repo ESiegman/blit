@@ -22,6 +22,7 @@
 
 namespace blit {
 
+struct FeedRun;
 class MpiMapFeature;
 
 class MpiFeature {
@@ -44,7 +45,11 @@ private:
     struct Asked;
     void begin(const Asked& a);
     void work(const Asked& a, const TaskRunner::Tell& tell, const std::stop_token& stop);
-    void ended(const std::string& how, bool failed);
+    void ended(const std::string& how, int status, bool stopped);
+    // From Recent runs: one run once more, and its output as it was kept.
+    void rerun(const FeedRun& r);
+    void reopen(const FeedRun& r, const std::string& path);
+    void split(const std::string& text, const std::string& title, const std::string& state);
     void fill();
     void filter_ask(const std::string& typed, const std::string& wrong);
     void rank_tab(int rank);

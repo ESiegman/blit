@@ -11,6 +11,7 @@
 // (a timer to that minute, not a look each frame). The matcher itself is
 // pure: profilematch.hpp.
 #include <ctime>
+#include <utility>
 
 #include <SDL3/SDL.h>
 
@@ -23,7 +24,14 @@ namespace blit {
 
 std::vector<SettingsProfile> App::profiles_all() const {
     std::vector<SettingsProfile> all = script_profiles_;
+    const auto setups = [&](bool low) {  // (this machine's own under overrides.conf's, a project's over them: as the settings are)
+        if (script_)
+            for (const ScriptUi::Setup& x : script_->setups)
+                if ((x.kind == ScriptUi::Setup::kMachine) == low) all.insert(all.end(), x.profiles.begin(), x.profiles.end());
+    };
+    setups(true);
     all.insert(all.end(), override_profiles_.begin(), override_profiles_.end());
+    setups(false);
     return all;
 }
 
@@ -117,9 +125,11 @@ std::string App::profile_add(SettingsProfile p) {
         }
     }
     bool replaced = false;
-    for (SettingsProfile& q : script_profiles_)
+    ScriptUi::Setup* setup = script_ ? script_->setup(std::exchange(script_->setting_by, {})) : nullptr;  // (a setup's: gone with it)
+    std::vector<SettingsProfile>& list = setup ? setup->profiles : script_profiles_;
+    for (SettingsProfile& q : list)
         if (q.name == p.name) q = p, replaced = true;
-    if (!replaced) script_profiles_.push_back(std::move(p));
+    if (!replaced) list.push_back(std::move(p));
     if (!script_ || !script_->starting) profiles_check();  // (while init.lua runs: once it is done, script_start)
     return {};
 }

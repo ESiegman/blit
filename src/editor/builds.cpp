@@ -1390,6 +1390,24 @@ std::vector<BuildTask> Builds::build_tasks() {
     return s_->tasks;
 }
 
+std::vector<std::string> Builds::env_values(const std::string& run, std::string* whose) const {
+    std::vector<std::string> out;
+    for (const BuildTask& t : s_->tasks) {
+        for (const std::string& e : t.env)
+            if (std::ranges::find(out, e) == out.end()) out.push_back(e);
+        if (whose && whose->empty() && t.name == run && !t.env.empty()) *whose = t.name;
+    }
+    if (const BuildTask* c = run_config(); whose && whose->empty() && c) *whose = c->name;
+    return out;
+}
+
+bool Builds::run_clean_again(const std::string& name) {
+    build_settle();
+    for (size_t i = 0; i < s_->tasks.size(); ++i)
+        if (s_->tasks[i].name + " (clean)" == name) return run_clean(static_cast<int>(i), {}), true;
+    return false;
+}
+
 // A command run in the build's output terminal: in the terminals' split
 // below the text (appterm.cpp: shown again if it was hidden, made the first
 // time), used again after (a run still going there is ended). A long

@@ -176,8 +176,17 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             "CREATE TABLE fpga_runs(id INTEGER PRIMARY KEY, task TEXT NOT NULL, commit_id TEXT NOT NULL, sources TEXT NOT NULL, at INTEGER NOT NULL,"
                             " numbers TEXT NOT NULL, modules TEXT NOT NULL);",
                             {}});
+    // (Runs that are no task's: what runs them again. Runs pinned, and the
+    // files runs made: runresults.hpp.)
+    s.migrations.push_back({5,
+                            "ALTER TABLE feed ADD COLUMN maker TEXT NOT NULL DEFAULT '';"
+                            "ALTER TABLE feed ADD COLUMN ask TEXT NOT NULL DEFAULT '';"
+                            "ALTER TABLE feed ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"
+                            "CREATE TABLE run_files(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, state INTEGER NOT NULL);"
+                            "CREATE INDEX run_files_run ON run_files(run_id);",
+                            {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
-    s.caps.push_back({"feed", "id", "length(log) + length(cmd)", 2000, 32u << 20});
+    s.caps.push_back({"feed", "id", "length(log) + length(cmd) + length(ask)", 2000, 32u << 20, "pinned"});
     s.caps.push_back({"telemetry", "id", "", 50000, 0});
     s.caps.push_back({"compile_times", "at", "", 200000, 0});
     s.caps.push_back({"fpga_runs", "id", "length(modules) + length(sources)", 1000, 32u << 20});

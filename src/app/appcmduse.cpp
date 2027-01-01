@@ -104,7 +104,7 @@ constexpr size_t kAnswersMost = 20;
 constexpr i64 kReplayMs = 120'000;  // (a question that comes later than that is asked)
 // Whose Lua it is, in words.
 std::string script_said(const char* source, const std::string& owner) {
-    if (!owner.empty()) return "the plugin " + owner;
+    if (!owner.empty()) return ScriptUi::owner_said(owner);
     return source[0] == '@' ? std::string(source + 1) : std::string("Lua you ran");
 }
 constexpr int kInspector = -1;  // (the Inspector, on the right as the tool windows are: no tool of right_tool()'s)
@@ -444,7 +444,7 @@ void App::open_see(const OpenCause* given) {
                 lua_getinfo(script_->L, "S", &ar);
                 if (level == 0 || ar.what[0] != 'C') c.what = script_said("=", {});
                 if (ar.source && ar.source[0] == '@') {
-                    c.what = script_said(ar.source, script_->owner_of_source(ar.source));
+                    c.what = script_said(ar.source, ScriptUi::is_setup(script_->setup_now) ? script_->setup_now : script_->owner_of_source(ar.source));
                     break;
                 }
             }

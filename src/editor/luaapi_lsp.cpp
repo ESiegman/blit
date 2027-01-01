@@ -36,26 +36,15 @@ struct ScriptApi::Area<LspLua> : ScriptApi {
             lua_pop(L, 1);
         }
         if (x.fn == LUA_NOREF) return fail("%s: what gives them is a function, or {provide = fn}", what);
-        for (ScriptUi::Source& have : s.sources)
-            if (have.hover == hover && have.id == x.id) {
-                s.unref(have.fn);
-                have = std::move(x);
-                return 0;
-            }
-        s.sources.push_back(std::move(x));
+        setups::put(s.sources, who(L), std::move(x));
         return 0;
     }
 
     static int source_remove(lua_State* L, bool hover) {
         if (!is_str(L, 1)) return fail("%s: an id is wanted", hover ? "blit.hover.remove" : "blit.complete.remove");
         App::ScriptUi& s = ui(L);
-        const size_t had = s.sources.size();
-        std::erase_if(s.sources, [&](ScriptUi::Source& x) {
-            if (x.hover != hover || x.id != str_at(L, 1)) return false;
-            s.unref(x.fn);
-            return true;
-        });
-        lua_pushboolean(L, s.sources.size() != had);
+        const std::string_view id = str_at(L, 1);
+        lua_pushboolean(L, setups::take_out(s.sources, who(L), [&](const ScriptUi::Source& x) { return x.hover == hover && x.id == id; }, true));
         return 1;
     }
 

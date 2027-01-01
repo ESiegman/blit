@@ -2,56 +2,12 @@
 
 #include <algorithm>
 
+#include "accepted.hpp"
 #include "codetext.hpp"
-#include "finder.hpp"
-#include "strutil.hpp"
 
 namespace blit {
 
-const RuleWaiver* RuleWaivers::find(std::string_view rule, std::string_view path) const {
-    for (const RuleWaiver& w : list)
-        if (w.rule == rule && Finder::glob(w.path, path)) return &w;
-    return nullptr;
-}
-
-RuleWaivers rule_waivers(std::string_view text) {
-    RuleWaivers r;
-    std::string_view line;
-    for (u32 n = 1; take_line(&text, &line); ++n) {
-        line = str_trim(line);
-        if (line.empty() || line.front() == '#') continue;
-        const size_t gap = line.find_first_of(" \t");
-        if (gap == std::string_view::npos || line.find(':') < gap) {
-            r.wrong.push_back({n, "Not a waiver: \"RULE PATH: reason\""});
-            continue;
-        }
-        const std::string_view rest = str_trim(line.substr(gap));
-        const size_t colon = rest.find(':');
-        RuleWaiver w;
-        w.line = n;
-        w.rule = line.substr(0, gap);
-        w.path = str_trim(rest.substr(0, colon));
-        if (colon != std::string_view::npos) w.reason = str_trim(rest.substr(colon + 1));
-        if (w.path.empty()) r.wrong.push_back({n, "Not a waiver: \"RULE PATH: reason\""});
-        else if (w.reason.empty()) r.wrong.push_back({n, "This waiver has no reason, so it waives nothing: write one after a colon"});
-        else r.list.push_back(std::move(w));
-    }
-    return r;
-}
-
-std::string rule_waiver_added(std::string_view text, const RuleWaiver& w) {
-    std::string out(text);
-    if (out.empty())
-        out = "# Findings of the rule checks that this project accepts, a line each, with the reason:\n"
-              "#   RULE PATH: reason\n"
-              "# A * in a path is any run of characters in a name, ** any number of folders.\n";
-    if (!out.ends_with('\n')) out += '\n';
-    std::string reason = w.reason;  // (one line)
-    std::ranges::replace(reason, '\n', ' ');
-    return out + w.rule + " " + w.path + ": " + reason + "\n";
-}
-
-std::string rule_waive_comment(std::string_view text, const RuleHit& hit, std::string_view lang, std::string_view reason, std::string* why) {
+std::string rule_waive_comment(std::string_view text, const RuleHit& hit, std::string_view lang, std::string_view reason, std::string* why, const std::string& until) {
     const CodeStyle& style = code_style(lang);
     const std::string_view open = *style.line ? style.line : style.open, close = *style.line ? "" : style.close;
     if (open.empty()) return *why = "blit knows no comment of this language", std::string();
@@ -78,7 +34,7 @@ std::string rule_waive_comment(std::string_view text, const RuleHit& hit, std::s
         for (size_t i; (i = said.find(close)) != std::string::npos;) said.erase(i, close.size());
     while (said.ends_with('\\') || said.ends_with(' ')) said.pop_back();
     auto comment = [&](const std::string& s) { return indent + std::string(open) + " " + s + (close.empty() ? "" : " " + std::string(close)) + "\n"; };
-    return comment("Waived: " + said) + comment(words);
+    return comment(accepted_comment(said, until)) + comment(words);
 }
 
 }  // namespace blit

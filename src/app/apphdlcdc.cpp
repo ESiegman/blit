@@ -2,8 +2,8 @@
 // (cdcsource.hpp, on a worker; no synthesis and no vendor's tool):
 //   - its unsafe clock and reset crossings, under "Clock domains" in the
 //     Problems tab, looked for again as a source is opened or saved; those
-//     the project accepts (.blit/cdc-waivers.txt, cdcwaive.hpp) left out,
-//     and a line there that waives nothing said;
+//     the project accepts (accepted.hpp) left out, and an entry that
+//     waives nothing said;
 //   - "Waive the clock-domain problem…": the one picked in Problems, or on
 //     the cursor's line, written there with the reason asked for;
 //   - each signal's width and domain after the line that declares it,
@@ -16,11 +16,12 @@
 #include <memory>
 #include <set>
 
+#include "accepted.hpp"
+#include "appaccepted.hpp"
 #include "apphdl.hpp"
 #include "buildscan.hpp"
 #include "cdc.hpp"
 #include "cdcsource.hpp"
-#include "cdcwaive.hpp"
 #include "config.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
@@ -48,6 +49,9 @@ struct SignalNote {
     std::string name, text;
 };
 
+// A problem as the accepted findings name it.
+AcceptedFinding cdc_finding(bool reset, const std::string& from, const std::string& to) { return {reset ? Accepted::kReset : Accepted::kCrossing, from, to, {}, 0}; }
+
 }  // namespace
 
 struct HdlFeature::HdlCdcUi {
@@ -59,7 +63,7 @@ struct HdlFeature::HdlCdcUi {
     bool busy = false, again = false;
     bool problems = false;  // they are to be said once it is read
     std::vector<std::function<void()>> then;
-    u64 problems_id = 0, waivers_id = 0;
+    u64 problems_id = 0;
     std::vector<CdcFound> said;  // the problems in the list, in its order
     std::vector<BuildProblem> said_as;
     // When the design was last looked at, and the tab in front then.
@@ -106,11 +110,11 @@ std::string line_text(std::vector<SignalNote> v) {
 
 }  // namespace
 
-// Where the project keeps what it accepts ("": no folder of this machine's).
-std::string HdlFeature::cdc_waivers_path() {
+// The folder whose accepted findings these are ("": none of this machine's).
+std::string HdlFeature::cdc_root() {
     const std::string* open = workspace_.open_folder();
     const std::string root = open ? *open : workspace_.build_root();
-    return root.empty() || is_remote(root) ? std::string() : root + "/.blit/cdc-waivers.txt";
+    return root.empty() || is_remote(root) ? std::string() : root;
 }
 
 // The design read again where it has changed; its problems said (`problems`)
@@ -201,45 +205,43 @@ void HdlFeature::cdc_ready() {
 
 void HdlFeature::cdc_problems() {
     HdlCdcUi& u = *cdc_;
-    if (!u.problems_id) u.problems_id = layout_.new_id(), u.waivers_id = layout_.new_id();
+    if (!u.problems_id) u.problems_id = layout_.new_id();
     build_.forget_problems(u.problems_id);
-    build_.forget_problems(u.waivers_id);
     u.said.clear(), u.said_as.clear();
     if (!u.now || !workspace_.config().hdl_checks) return;
-    const std::string path = cdc_waivers_path();
-    const CdcWaivers waivers = cdc_waivers_now();
-    std::set<u32> used;
+    const AcceptedStore accepted = cdc_accepted();
     for (const CdcFound& f : u.now->found) {
-        if (const CdcWaiver* w = waivers.find(f.reset, f.from, f.to)) {
-            if (f.flagged) used.insert(w->line);
-            continue;
-        }
-        if (!f.flagged) continue;
+        if (!f.flagged || accepted.find(cdc_finding(f.reset, f.from, f.to))) continue;
         BuildProblem b;
         b.path = f.at.file, b.line = f.at.line, b.col = f.at.col, b.severity = 2, b.message = f.message, b.code = "cdc";
         u.said.push_back(f);
         u.said_as.push_back(std::move(b));
     }
     if (!u.said_as.empty()) build_.build_crashes(u.problems_id, "Clock domains", u.said_as);
-    // The waivers' own: a line that is none, and one of this design's modules that waives nothing (any more).
-    std::vector<BuildProblem> wrong;
-    auto say = [&](u32 line, u8 severity, std::string message) {
-        BuildProblem b;
-        b.path = path, b.line = line, b.col = 1, b.severity = severity, b.message = std::move(message), b.code = "cdc";
-        wrong.push_back(std::move(b));
-    };
-    for (const auto& [line, why] : waivers.wrong) say(line, 2, why);
-    auto here = [&](const std::string& name) { return u.ix && u.ix->modules.contains(name.substr(0, name.find('.'))); };
-    for (const CdcWaiver& w : waivers.list)
-        if (!used.contains(w.line) && !u.now->cut && here(w.from) && (w.reset || here(w.to))) say(w.line, 3, "This waives nothing: the design has no such problem now");
-    std::ranges::sort(wrong, {}, &BuildProblem::line);
-    if (!wrong.empty()) build_.build_crashes(u.waivers_id, "Clock-domain waivers", std::move(wrong));
+    // What the design says of an entry: one that names its modules and
+    // matches no problem of it waives nothing.
+    if (const std::string root = cdc_root(); !root.empty()) {
+        AcceptedLook look;
+        look.root = root;
+        look.use = [now = u.now, ix = u.ix](const Accepted& a) -> AcceptedUse {
+            if (a.kind != Accepted::kCrossing && a.kind != Accepted::kReset) return {};
+            const i64 n = std::ranges::count_if(now->found, [&](const CdcFound& f) { return f.flagged && accepted_matches(a, cdc_finding(f.reset, f.from, f.to)); });
+            auto here = [&](const std::string& name) { return ix && ix->modules.contains(name.substr(0, name.find('.'))); };
+            if (!n && (now->cut || !here(a.what) || (a.kind == Accepted::kCrossing && !here(a.where)))) return {};
+            return {n, n ? "" : "the design has no such problem now"};
+        };
+        look.again = [this] {
+            if (cdc_->busy) cdc_->problems = true;  // (said once it is read)
+            else cdc_problems();
+        };
+        accepted_looks().put("Clock domains", std::move(look));
+        accepted_tell(panels_);
+    }
 }
 
-CdcWaivers HdlFeature::cdc_waivers_now() {
-    std::string text;
-    if (const std::string path = cdc_waivers_path(); !path.empty()) fs_read(path, &text, 1u << 20);
-    return cdc_waivers(text);
+AcceptedStore HdlFeature::cdc_accepted() {
+    const std::string root = cdc_root();
+    return root.empty() ? AcceptedStore() : accepted_load(root);
 }
 
 // "Waive the clock-domain problem…"
@@ -267,18 +269,18 @@ void HdlFeature::hdl_cdc_waive() {
     }
     if (!f) f = picked;
     if (!f) return status_.notify("No clock-domain problem here: pick one in Problems, or put the cursor on its line", 1);
-    const std::string path = cdc_waivers_path();
-    if (path.empty()) return status_.notify("Waivers are kept in the project's folder: open one on this machine", 1);
+    const std::string root = cdc_root();
+    if (root.empty()) return status_.notify("Waivers are kept in the project's folder: open one on this machine", 1);
     const std::string what = f->reset ? f->from + " in " + f->to : f->from + " \xE2\x86\x92 " + f->to;
     auto last = [](const std::string& name) { return name.substr(name.rfind('.') + 1); };  // (its name alone: the box is narrow)
-    status_.ask("Why is " + last(f->from) + (f->reset ? " in " + f->to : " \xE2\x86\x92 " + last(f->to)) + " safe?", "", [this, path, what, w = CdcWaiver{f->reset, f->from, f->to, {}, 0}](const std::string& reason) mutable {
-        if (reason.find_first_not_of(" \t") == std::string::npos) return status_.notify("Not waived: a waiver needs its reason", 1);
-        w.reason = reason.substr(reason.find_first_not_of(" \t"));
-        std::string had, err;
-        fs_read(path, &had, 1u << 20);
-        if (!fs_mkdirs(path.substr(0, path.rfind('/')), &err) || !fs_write(path, cdc_waiver_added(had, w), &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-        cdc_look(true, {});
-        status_.notify("Waived: " + what + " (.blit/cdc-waivers.txt)");
+    Accepted a;
+    a.kind = f->reset ? Accepted::kReset : Accepted::kCrossing, a.what = f->from, a.where = f->to;
+    accepted_ask(status_, "Why is " + last(f->from) + (f->reset ? " in " + f->to : " \xE2\x86\x92 " + last(f->to)) + " safe?", [this, root, what, a](const std::string& reason, const std::string& until) mutable {
+        a.reason = reason, a.until = until;
+        accepted_keep(status_, root, a, 1, [this, what](const std::string& file) {
+            cdc_look(true, {});
+            status_.notify("Waived: " + what + " (" + file + ")");
+        });
     });
 }
 
@@ -392,7 +394,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
     const std::shared_ptr<const HdlIndex> ix = cdc_ ? cdc_->ix : nullptr;
     const bool deep = r.why.empty();
     if (!deep && (!src || src->clocks.empty())) return status_.notify("Clock domains: " + r.why, 1);
-    const CdcWaivers waivers = cdc_waivers_now();
+    const AcceptedStore accepted = cdc_accepted();
     auto link = [&](const std::string& file, u32 line) {
         if (file.empty()) return std::string();
         const std::string full = file.starts_with("/") ? file : root + "/" + file;
@@ -409,8 +411,8 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         const HdlModule* m = ix ? hdl_path_signal(*ix, top + "." + name, &signal) : nullptr;
         return m ? m->name + "." + signal : name;
     };
-    auto mark = [](bool flagged, const CdcWaiver* w) { return std::string(flagged && !w ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 "); };
-    auto waived = [](const CdcWaiver* w) { return w ? " Waived: " + md_escape(w->reason) + "." : std::string(); };
+    auto mark = [](bool flagged, const Accepted* w) { return std::string(flagged && !w ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 "); };
+    auto waived = [](const Accepted* w) { return w ? " Waived: " + md_escape(w->reason) + "." : std::string(); };
     size_t domains = 0, crossings = 0, flagged = 0;
     std::string md = "# Clock domains and their crossings\n\n";
     const std::string shapes = "Synchronizers are recognized by their shape: flip-flops in a row, the first fed straight from the other domain (one bit, or a bus that is Gray-coded), "
@@ -428,7 +430,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         if (r.crossings.empty()) md += "None: no flip-flop is fed from another clock's.\n";
         for (const CdcCrossing& c : r.crossings) {
             const bool bad = c.kind == CdcCrossing::kNone;
-            const CdcWaiver* w = bad ? waivers.find(false, of_module(c.from_reg), of_module(c.to_reg)) : nullptr;
+            const Accepted* w = bad ? accepted.find(cdc_finding(false, of_module(c.from_reg), of_module(c.to_reg))) : nullptr;
             flagged += bad && !w;
             md += "- " + mark(bad, w) + md_escape(c.from_reg) + " (" + md_escape(c.from_domain) + ") \xE2\x86\x92 " + md_escape(c.to_reg) + " (" + md_escape(c.to_domain) + "), " +
                   std::to_string(c.bits) + (c.bits == 1 ? " bit: " : " bits: ") + md_escape(c.what) + "." + waived(w) + link(c.file, c.line) + "\n";
@@ -447,7 +449,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         std::string resets;
         md += "\n## Crossings\n\n";
         for (const CdcFound& f : src->found) {
-            const CdcWaiver* w = f.flagged ? waivers.find(f.reset, f.from, f.to) : nullptr;
+            const Accepted* w = f.flagged ? accepted.find(cdc_finding(f.reset, f.from, f.to)) : nullptr;
             const std::string row = "- " + mark(f.flagged, w) + (f.reset ? "**" + md_escape(f.from) + "** in " + md_escape(f.to) : md_escape(f.from) + " (" + md_escape(f.from_clock) + ") \xE2\x86\x92 " + md_escape(f.to) + " (" + md_escape(f.to_clock) + ")") +
                                     ": " + md_escape(f.what) + "." + waived(w) + link(f.at.file, f.at.line) + "\n";
             if (f.reset) {
@@ -463,8 +465,8 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
     if (src) {
         std::string rows;
         for (const CdcFound& f : src->found)
-            if (const CdcWaiver* w = f.flagged ? waivers.find(f.reset, f.from, f.to) : nullptr)
-                rows += "- " + md_escape(f.from) + (f.reset ? " in " : " \xE2\x86\x92 ") + md_escape(f.to) + ", " + md_escape(f.what) + ". Waived: " + md_escape(w->reason) + "." + link(cdc_waivers_path(), w->line) + "\n";
+            if (const Accepted* w = f.flagged ? accepted.find(cdc_finding(f.reset, f.from, f.to)) : nullptr)
+                rows += "- " + md_escape(f.from) + (f.reset ? " in " : " \xE2\x86\x92 ") + md_escape(f.to) + ", " + md_escape(f.what) + ". Waived: " + md_escape(w->reason) + "." + link(w->file, w->line) + "\n";
         if (!rows.empty()) md += "\n## Waived\n\nProblems this project accepts, each with its reason:\n\n" + rows;
         if (src->cut) md += "\nThe design has more instances than the sources' check follows: the Problems tab has those of the first 4,000.\n";
     }

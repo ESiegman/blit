@@ -2,6 +2,7 @@
 // list's own problems (a file or folder it names that is not there, a list
 // that includes itself) in the Problems tab under the list's name, found
 // as it is opened and each time it is saved.
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -10,6 +11,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "accepted.hpp"
+#include "appaccepted.hpp"
 #include "apphdl.hpp"
 #include "jobqueue.hpp"
 #include "appsv.hpp"
@@ -138,11 +141,26 @@ FileListIo local_io() {
 
 bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || path.ends_with("/verible.filelist") || path == "verible.filelist"; }
 
+// An accepted findings' file opened or saved (accepted.hpp).
+void HdlFeature::accepted_changed(const std::string& path) {
+    const std::string full = full_path(path);
+    if (is_remote(full)) return;
+    std::string root;
+    if (accepted_file(full)) root = full.substr(0, full.rfind("/.blit/"));
+    for (const std::string& one : accepted_looks().roots())  // (a person's own: of the project it is for)
+        if (root.empty() && accepted_mine(one) == full) root = one;
+    if (root.empty()) return;
+    accepted_looks().changed(root);
+    if (full.ends_with("/.blit/cdc-waivers.txt") && !cdc_) cdc_look(true, {});
+    accepted_tell(panels_);
+}
+
 void HdlFeature::hdl_list_check(const std::string& path) {
     if (path.ends_with(".sv") || path.ends_with(".v") || vhdl_source_name(path)) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
     if (path.ends_with(".pio")) return board_.pio_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
     if (constraint_file(path)) return board_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
-    if (path.ends_with("/.blit/cdc-waivers.txt")) return cdc_look(true, {});  // (what clock-domain problems the project accepts)
+    if (path.ends_with(".vlt")) return hdl_waivers_saved(path);  // (Verilator's waivers: apphdlcheck.cpp)
+    if (accepted_file(path) || path.ends_with("/mine.txt")) return accepted_changed(path);  // (what the project accepts: every checker's problems told again)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);

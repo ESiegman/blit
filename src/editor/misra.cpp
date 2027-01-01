@@ -62,8 +62,8 @@ std::string misra_command(const MisraInputs& in) {
     // (Its exit status kept in a file beside the findings, and given back at
     // the end: a pipeline's is tee's.)
     std::string c = "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=" + qw(in.rule_texts.empty() ? std::string("misra") : in.addon_json) +
-                    " --inline-suppr --quiet -j " + std::to_string(std::max(1, in.jobs)) +
-                    " --template='{file}:{line}:{column}: warning: {message} [{id}]'";
+                    " --enable=information --inline-suppr --quiet -j " + std::to_string(std::max(1, in.jobs)) +
+                    " --template='{file}:{line}:{column}: {severity}: {message} [{id}]'";
     if (!in.suppressions.empty()) c += " --suppressions-list=" + qw(in.suppressions);
     for (const std::string& s : in.skip) {
         c += " -i " + qw(in.root + "/" + s);
@@ -76,7 +76,10 @@ std::string misra_command(const MisraInputs& in) {
     else
         c += " " + qw(in.root);
     const std::string status = qw(in.out + ".status");
-    return c + " 2>&1; echo $? > " + status + "; } | tee " + qw(in.out) + "; exit $(cat " + status + ")";
+    // (Its findings of any severity are warnings here; what it says besides
+    // them, which suppressions matched nothing among it, goes to a file of its own.)
+    return c + " 2>&1; echo $? > " + status + "; } | BLIT_INFO=" + qw(in.out + ".info") +
+           " awk 'index($0, \": information: \") { print > (ENVIRON[\"BLIT_INFO\"]); next } { if (match($0, /:[0-9]+: (error|style|performance|portability|debug): /)) { i = index(substr($0, RSTART), \": \"); $0 = substr($0, 1, RSTART + i) \"warning: \" substr($0, RSTART + RLENGTH) } print; fflush() }' | tee " + qw(in.out) + "; exit $(cat " + status + ")";
 }
 
 std::string misra_failure(std::string_view out) {

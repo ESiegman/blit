@@ -67,11 +67,15 @@ Each setting comes from the last of these that sets it:
 
 1. the system's init.lua ([The system's settings](#the-systems-settings));
 2. your init.lua and the plugins;
-3. overrides.conf;
-4. the workspace's own settings ([Workspaces and perspectives](editing.md#workspaces-and-perspectives));
-5. the theme and font profiles that apply now ([Theme and font profiles](#theme-and-font-profiles));
-6. the project's `.blit/init.lua`, then its `.blit/local.lua`
-   ([A project's own settings](#a-projects-own-settings)).
+3. this machine's own file, `machines/NAME.lua`
+   ([A machine's own file](#a-machines-own-file));
+4. overrides.conf;
+5. the workspace's own settings ([Workspaces and perspectives](editing.md#workspaces-and-perspectives));
+6. the theme and font profiles that apply now ([Theme and font profiles](#theme-and-font-profiles));
+7. the project's `.blit/init.lua`, then its `.blit/local.lua`
+   ([A project's own settings](#a-projects-own-settings)); for a folder on
+   another machine, your own file for that machine instead;
+8. a temporary session ([A temporary session](#a-temporary-session)).
 
 ### Theme and font profiles
 
@@ -128,14 +132,70 @@ be shared (where the project's `.blit/init.lua` is in git, for everyone).
 When git would commit `.blit/local.lua`, blit offers to ignore it (it
 writes `local.lua` into `.blit/.gitignore`); "Open the project's private
 settings (.blit/local.lua)" (`\ fL`) makes it, ignored from the start.
-What they set with
-`blit.opt` is over init.lua's while that folder is the working folder,
-and taken away when another is; what else it sets up (keys, commands,
-handlers, servers) stays until init.lua runs again, which runs the
-project's file again too. A folder added beside the first in a session
+What they set up is in effect while that folder is the working folder,
+and goes when another is ([Setups](#setups)). A folder added beside the first in a session
 does not run its files: only their `blit.opt.lsp` settings are read, for
 its own files' language servers
 ([Several folders, their own servers](code.md#several-folders-their-own-servers)).
+
+### A machine's own file
+
+`machines/NAME.lua` beside init.lua is for one machine alone, when several
+share an init.lua. It runs after init.lua and the plugins, over them, on the
+machine whose name (`hostname`, up to the first dot, in any case) is NAME.
+
+While the working folder is on another machine (`ssh://lab/work/app`), the
+file for that machine, `machines/lab.lua`, is in effect instead of a
+project's files. It is yours, kept and run here: nothing of a folder on
+another machine is ever run as blit's Lua, whether or not it is trusted. For
+`ssh://me@lab:2222/...` the name is `lab`; for a container `docker://db/...`
+it is `docker-db`.
+
+"Open this machine's own settings (machines/NAME.lua)" opens the file for
+the machine the working folder is on, and makes it if there is none.
+
+### A temporary session
+
+"Start a temporary session" makes everything you map, set or make from then
+on with `:map`, `:set`, `:command` and `:lua` temporary: it is over whatever
+was there, and "End the temporary session", or a click on "Temporary session"
+in the status bar, takes it all out again. It goes on when you
+switch projects, and ends when init.lua runs again or blit is closed.
+
+### Setups
+
+Each of a machine's file, a project's two files and a temporary session is a
+setup: all it makes is its own, as a [plugin's](#reloading-a-plugin) is, and
+goes with it. Switching from project A to B and back leaves nothing of A's in
+B, and runs nothing twice.
+
+- What a setup makes where there is something already (a mapping of the same
+  keys, a command of the same name, a panel of the same id) covers it. That
+  is there again, unchanged, when the setup goes.
+- What its functions make later (in a handler, a timer or a task) is the
+  setup's too, as is what files it loads and plugins' functions it calls
+  make. A plugin it loads with `blit.plugin.load` is unloaded with it.
+- Its programs, tasks and timers are stopped.
+- The globals its files set as they run, and what they change in Lua's and
+  blit's own tables, are put back. A global that one of its functions sets
+  later is not, nor is what it puts in a plugin's own variables: undo those in
+  a function given to `blit.setup.on_leave`, called just before the setup goes.
+
+Saving one of its files in blit runs the setup again, and so does focusing
+blit after the file changed elsewhere (a project's changed file waits until
+you [trust](#trusting-a-folder) it as it now is). If the new file does not
+parse, or fails as it runs, the error is said and what was set up before
+stays. The same holds for init.lua and for plugins.
+
+"Show what each file set up" lists each setup in effect, with all it made, and
+what each mapping, command or setting is over or under.
+`blit.setup.list()` gives them to a script:
+
+```lua
+for _, s in ipairs(blit.setup.list()) do
+  print(s.kind, s.name, s.keys, s.commands)  -- project  ~/app/.blit/init.lua  3  1
+end
+```
 
 ### Trusting a folder
 
@@ -769,6 +829,8 @@ runs, with nothing left over from the run before:
   (and only it; init.lua's own files still run everything again);
 - a plugin whose files changed elsewhere runs again when blit's window has
   focus again;
+- one whose new files fail is put back as it was before the change, with the
+  error said;
 - `:PlugReload NAME` and `:PlugUnload NAME` do it by hand (with no name,
   they offer the plugins to choose from), and so do
   `blit.plugin.reload(name)` and `blit.plugin.unload(name)`.
