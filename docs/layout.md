@@ -211,6 +211,7 @@ blit_view: what is drawn, as cells and pictures, without a window.
 - `font.cpp, font.hpp`: Monospace glyph atlas.
 - `grid.cpp, grid.hpp`: Turns the visible part of the document into a grid of cells for the GPU.
 - `gridshown.cpp`: Rows of the view that show something else than their part of their line's text (GridSpec::shown), laid over the cells of it, with what is selected and marked...
+- `paintindex.cpp, paintindex.hpp`: What a frame drew and where a click in it goes, kept for the inspector of blit's own interface (appuiinspect.cpp, Debug builds)
 - `shape.cpp, shape.hpp`: Text shaping through HarfBuzz, for ligatures and OpenType font features.
 
 ## src/syntax
@@ -870,6 +871,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
 - `packetrun.cpp, packetrun.hpp`: A sequence of packets run (packet.hpp)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
+- `paintnote.hpp`: What the painters tell the inspector of blit's own interface beyond what they draw (paintindex.hpp)
+- `paintsite.hpp`: Who painted what, in Debug builds
 - `panelplots.cpp, panelplots.hpp`: The plots in plugins' panels (blit.panel's rows with a plot)
 - `partsexport.cpp`: A parts list (partslist.hpp) as the two documents tools for one read
 - `partslist.cpp, partslist.hpp`: A parts list (SBOM) of a build
@@ -1600,6 +1603,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrig.cpp, apptrig.hpp`: "Trigger on one event after another…" (apptrig.cpp)
 - `apptriton.cpp`: Triton's kernels in the assembly tabs (part of AsmFeature)
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
+- `appuiinspect.cpp`: The inspector of blit's own interface ("Inspect blit's interface (on or off)", \ xI; Debug builds alone)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
 - `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed, skipped, gone back from), the About box and the manual

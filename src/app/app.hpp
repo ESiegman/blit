@@ -65,6 +65,7 @@ namespace blit {
 struct Chord;  // (appcommands.hpp)
 
 
+enum class PaintPart : u8;
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
@@ -1624,6 +1625,7 @@ private:
     // The drawer (appdrawer.cpp): the terminal or a side panel tab in a box
     // over the splits. drawer_: its pane (0 none); drawer_tool_: the tool last in it.
     Pane* drawer_pane() const;
+    PaintPart part_in(PaintPart p) const;       // (for the inspector of blit's own interface: paintnote.hpp)
     Pane* host_of(const Pane* floating) const;  // the split a floating one is over (else the one last focused)
     void drawer_place(Pane& p);
     void drawer_toggle(const std::string& tool);  // "": the tool last in it
@@ -2213,8 +2215,22 @@ private:
     PerfMemory perf_mem_;
     u64 perf_mem_ns_ = 0;
     bool perf_mem_full_ = false;  // (the last read had the parts' sizes, the HUD's)
-    std::vector<u32> perf_cells_;
+    TextBox perf_text_;
     int perf_box_[4] = {};
+#if BLIT_DEV
+    // The inspector of blit's own interface (appuiinspect.cpp): null while
+    // it is off. Its hooks: before a window's frame is drawn and after, at
+    // the end of a frame's layout, and before an event is handled (true: it
+    // was the inspector's).
+    struct UiInspect;
+    std::shared_ptr<UiInspect> ui_inspect_;
+    void ui_inspect_toggle();
+    void ui_inspect_frame();
+    void ui_inspect_drawn();
+    void ui_inspect_layout(int w, int h, FrameDesc& fd);
+    bool ui_inspect_event(const SDL_Event& e);
+    std::string ui_inspect_dump(const std::string& what);  // (the tests: see its definition)
+#endif
     bool term_hit(int px, int py, Pane** pane);
     bool term_dropped(const std::string& file, float x, float y);  // a file dropped on a terminal: its path typed there (false: not onto one that is typed into)
     bool term_mouse_down(const SDL_MouseButtonEvent& b);

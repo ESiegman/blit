@@ -1058,6 +1058,15 @@ if(BLIT_DEV)
   add_executable(blit_framepace_test tests/framepace_test.cpp src/editor/framepace.cpp)
   target_link_libraries(blit_framepace_test PRIVATE blit_core)
   add_test(NAME framepace COMMAND blit_framepace_test)
+  # What a frame drew and where its clicks go, asked by pixel (tests/paintindex_test.cpp).
+  add_executable(blit_paintindex_test tests/paintindex_test.cpp)
+  target_link_libraries(blit_paintindex_test PRIVATE blit_core blit_view)
+  add_test(NAME paintindex COMMAND blit_paintindex_test)
+  # And none of it in a Release build: what the painters tell it is nothing there (tests/paintrelease_test.cpp, built as one).
+  add_executable(blit_paintrelease_test tests/paintrelease_test.cpp)
+  target_include_directories(blit_paintrelease_test PRIVATE ${CMAKE_SOURCE_DIR}/src/editor)
+  target_link_libraries(blit_paintrelease_test PRIVATE blit_core blit_view blit_gpu SDL3::SDL3)
+  add_test(NAME paintrelease COMMAND blit_paintrelease_test)
   # Libraries added to a project: the registries' searches read, the commands that add one, vcpkg.json changed (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
@@ -2878,6 +2887,8 @@ if(BLIT_DEV)
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
     blit_drive_test(perfhud)
+    # The inspector of blit's own interface: overlapping controls in an offscreen frame, what is seen at a pixel and what a click there is for, each with its source line and bounds; its overlays and keys.
+    blit_drive_test(paintinspect)
     # A soak test, its short run: round after round of a day's work, and nothing it uses grows; a leak planted is found (soaking.py; the nightly has the long run).
     blit_drive_test(soak)
     # Every suite sees the dark appearance, whatever the machine is set to
@@ -3044,6 +3055,8 @@ if(BLIT_DEV)
     list(REMOVE_ITEM blit_full ${blit_shared_sources})
     set_property(TARGET blit PROPERTY SOURCES ${blit_full} $<TARGET_OBJECTS:blit_shared>)
     add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)
+    # (Its headers' types have more in them in a Debug build, paintsite.hpp: a test that uses them sees the same ones.)
+    target_compile_definitions(blit_shared_lib INTERFACE BLIT_DEV=1)
     target_link_libraries(blit_shared_lib INTERFACE ${blit_libs})
     # (And the editor's folders, for the headers of the files it has.)
     target_include_directories(blit_shared_lib INTERFACE ${CMAKE_SOURCE_DIR}/src/app ${CMAKE_SOURCE_DIR}/src/editor)

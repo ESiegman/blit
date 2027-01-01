@@ -4,7 +4,7 @@ For working on blit itself: what it keeps where, how the source is laid out, the
 
 On this page:
 
-- [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud)
+- [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud) · [Which line drew it](#which-line-drew-it)
 - [Layout](#layout): [Domains](#domains) · [The reference pages](#the-reference-pages)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
 - [Testing](#testing): [Soak tests](#soak-tests) · [Tests run as an account of their own](#tests-run-as-an-account-of-their-own) · [Building and testing on any Linux](#building-and-testing-on-any-linux)
@@ -64,6 +64,56 @@ are kept, whether the HUD is on or not, for a crash report of blit's own
 (`blit.opt.crash.reports`, [When blit crashes](install.md#when-blit-crashes)): its
 handler writes them with the last frame's time and the memory, each with
 how long before the crash it ran.
+
+### Which line drew it
+
+In a Debug build, **Inspect blit's interface (on or off)** (`\ xI`) says
+of anything in blit's own window which source line drew it and which one
+takes a click on it. These are often two: a box drawn over a button is what
+is seen, and the click may still be the button's. What is under the mouse is
+outlined in the accent, the region a click there is for in the warning's
+colour, and a box in a corner away from it has:
+
+- what is drawn there (a split's text, a box of cells, words of one, a
+  label, an icon, a fill, a picture), with its file, line and function, its
+  bounds and what of them shows once it is clipped, what it is in and how
+  far from its edges, its padding;
+- its font and size, the cell's glyph slot, character and ink, its colour
+  and the theme's name for it;
+- its pipeline, which of the frame's draws it is, and how often it changed;
+- what a click there is for, with the line that says so, its bounds and what
+  of them shows;
+- what else is drawn there, over or under it, and how many draws cover the
+  pixel.
+
+A click holds the place instead of clicking (with Alt it is an ordinary
+click, to open a menu and look at that). While a place is held:
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | the thing over or under, where more than one is drawn |
+| Return | opens the line that drew it |
+| Shift+Return | opens the line of the region a click is for |
+| `p` | its padding, or its distances from the edges of what it is in, in pixels |
+| `a` | the edges beside it that line up with its own, and in red those that miss by a few pixels |
+| `o` | overdraw: each place drawn more than once, from blue (twice) to red (five times or more) |
+| `h` | click regions with nothing drawn in them (amber) or all covered by something else (red) |
+| `r` | what the last frame that changed anything changed |
+| Esc | lets the place go; once more, turns the inspector off |
+
+It looks at the frame before the one it is drawn in, and leaves itself out.
+
+How it knows: a painter's line is taken by itself, as the default argument
+of the call that paints (src/editor/paintsite.hpp); a helper that paints for
+others takes a `PaintSite` last and hands it on, so that the line is its
+caller's. A new control says where its clicks go with one line beside its
+painting, `paint_hit(fd, part, rect, "button", "Build")`
+(src/editor/paintnote.hpp); `part` is one of `PaintPart`, which is in the
+order `App::handle_event` offers a click. The renderer puts both in an index
+(src/view/paintindex.hpp) before the frame is sorted and batched into draws,
+and only while the inspector is on. A Release build has none of it:
+`PaintSite` is an empty type there and the frame has no place for an index
+(tests/paintrelease_test.cpp). Only blit's own window can be inspected.
 
 ### Frame pacing
 

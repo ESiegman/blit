@@ -2054,6 +2054,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!soak_plant(arg)) std::fprintf(stderr, "plant: not %s\n", arg.c_str());
         } else if (verb == "perfdump") {  // the performance HUD: on or not, its box, its lines; the last commands kept, oldest first
             std::fprintf(stderr, "%s", perf_dump().c_str());
+        } else if (verb == "uiinspect") {  // the inspector of blit's interface, asked (appuiinspect.cpp says what)
+            std::fprintf(stderr, "%s\n", ui_inspect_dump(arg).c_str());
         } else if (verb == "toastdump") {  // the messages on show, a button's word in brackets
             std::fprintf(stderr, "%s\n", toast_dump().c_str());
         } else if (verb == "toastclick") {  // the newest message with a button: its button

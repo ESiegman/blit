@@ -72,6 +72,7 @@
 #include "grammars.hpp"
 #include "missing.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "scriptdoc.hpp"
@@ -3519,6 +3520,13 @@ void App::script_stores_leave(bool said) {
         if (store && store->leave() && said) notify("blit.db.transaction: it was still open when the script stopped running (a task cannot wait inside one): undone", kError);
 }
 
+// Where a message's clicks go (toast_mouse_down), for the inspector of blit's own interface.
+static void toast_regions(const FrameDesc& fd, const ScriptUi::Toast& t, PaintSite at = PaintSite::current()) {
+    paint_ground(fd, PaintPart::kToasts, {t.x, t.y, t.x + t.w, t.y + t.h}, "message", at);
+    paint_hit(fd, PaintPart::kToasts, {t.close_box[0], t.close_box[1], t.close_box[0] + t.close_box[2], t.close_box[1] + t.close_box[3]}, "close", {}, {}, at);
+    if (t.act) paint_hit(fd, PaintPart::kToasts, {t.act_box[0], t.act_box[1], t.act_box[0] + t.act_box[2], t.act_box[1] + t.act_box[3]}, "button", t.action, {}, at);
+}
+
 // ---------------------------------------------------------------- drawing
 
 void App::script_layout(int w, int h, FrameDesc& fd) {
@@ -3554,6 +3562,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         p.cols = cols;
         p.rows = rows;
         p.cells = f.box.cells.data();
+        paint_sites(p, f.box);
         p.pad_x = pad_x;
         p.pad_y = pad_y;
         p.w = static_cast<int>(cols) * cw + 2 * pad_x;
@@ -3745,6 +3754,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             t.close_box[0] = cx, t.close_box[1] = cy, t.close_box[2] = cs, t.close_box[3] = cs;
             const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
             if (mx >= cx && mx < cx + cs && my >= cy && my < cy + cs) ui.rect(cx, cy, cs, cs, c.hover, static_cast<float>(pt(3)));
+            toast_regions(fd, t);
             ui.icon(UiIcon::kClose, cx + (cs - pt(10)) / 2, cy + (cs - pt(10)) / 2, pt(10), c.muted);
             ui.unclip();
             continue;
@@ -3753,6 +3763,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         p.cols = t.box.cols;
         p.rows = t.box.rows;
         p.cells = t.box.cells.data();
+        paint_sites(p, t.box);
         p.pad_x = pad_x;
         p.pad_y = pad_y;
         p.w = static_cast<int>(p.cols) * cw + 2 * pad_x;
@@ -3771,6 +3782,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         } else {
             t.act_box[2] = 0;
         }
+        toast_regions(fd, t);
         fx_float(p, kFxToast);
     }
 }

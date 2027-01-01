@@ -258,6 +258,7 @@
 #include "windowmake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
+#include "paintnote.hpp"
 #endif
 #endif
 
@@ -2787,6 +2788,9 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
     studio().studio_end(w, h, fd);
     if (first) fx_end_layout();
+#if BLIT_DEV
+    ui_inspect_layout(w, h, fd);  // (the inspector of all of this, over it: appuiinspect.cpp)
+#endif
     if (keys && line_marks_to_) line_marks_read(fd);
 }
 
@@ -2818,6 +2822,8 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     v.anchors = &p.anchors;
     v.guides = &p.guides;
     v.font = p.font;  // (a split zoomed to a size of its own: that font's cells)
+    if (!p.doc->drawn_over()) paint_hit(fd, part_in(PaintPart::kText), {v.x, v.y, v.x + v.w, v.y + v.h}, "text");
+    else paint_ground(fd, part_in(PaintPart::kContent), {v.x, v.y, v.x + v.w, v.y + v.h}, "the tab's own view");
     GridSpec& g = v.grid;
     // Left of the text there is padding, and more than that while the view
     // is pulled past the left end: blank grid columns stand in for it, which
@@ -2952,6 +2958,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         v.thumb[3] = static_cast<float>(std::floor(ty + bar));
     }
     p.has_thumb = my > 0;
+    if (p.has_thumb && !p.doc->drawn_over()) paint_hit(fd, part_in(PaintPart::kScrollBar), {p.x1 - static_cast<int>(12 * scale_), p.text_y, p.x1, p.y1}, "scroll bar");
     if (!p.has_thumb) {  // (nothing to fade: no frames are spent on it; it starts again when there is something to scroll)
         p.thumb_alpha = 0;
         p.thumb_x = p.thumb_y = -1;
@@ -3164,9 +3171,15 @@ Renderer::Result App::frame(FrameStats* st) {
             if (AppWindow* w = window_of(drive_window_)) window_font(*w);
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
         {
+#if BLIT_DEV
+            ui_inspect_frame();
+#endif
             const perf::Scope render_time(perf::kRender);
             r = gpu_->draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
         }
+#if BLIT_DEV
+        ui_inspect_drawn();
+#endif
         // (The renderer's own figures: of drawing's time, what went on the
         // text's cells, the glyphs put in the atlas, and waiting.)
         perf::move(perf::kRender, perf::kText, st->fill_ns);
@@ -3272,6 +3285,9 @@ void App::handle(const SDL_Event& e) {
 
 void App::handle_event(const SDL_Event& e) {
     const AskedScope asked(user_asked_, event_asked(e));
+#if BLIT_DEV
+    if (ui_inspect_event(e)) return;
+#endif
     running_jobs().turn();  // (what this starts is no part of what the last event did)
     switch (e.type) {
         case SDL_EVENT_QUIT:

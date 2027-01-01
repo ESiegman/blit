@@ -38,6 +38,7 @@
 #include "tests.hpp"
 #include "highlight.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
@@ -968,6 +969,20 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
     p.cols = t.box.cols;
     p.rows = t.box.rows;
     p.cells = t.box.cells.data();
+    paint_sites(p, t.box);
+    {
+        const PaintPart part = part_in(PaintPart::kTabBar);
+        const PaintRect whole{pane_->x0, pane_->y0, pane_->x1, pane_->y0 + bar};
+        auto col_x = [&](int col) { return pane_->x0 + pad_x + (col - t.scroll) * cw; };
+        paint_ground(fd, part, whole, "tab bar");
+        for (size_t i = 0; i < t.spans.size() && i < pane_->docs.size(); ++i) {
+            const TabBar::Span& s = t.spans[i];
+            const Doc& d = *pane_->docs[i];
+            paint_hit(fd, part, {col_x(s.x0), pane_->y0, col_x(s.x1), pane_->y0 + bar}, "tab", d.title.empty() ? std::string_view(d.ed.path).substr(d.ed.path.find_last_of('/') + 1) : std::string_view(d.title), whole);
+            paint_hit(fd, part, {col_x(s.mark - 1), pane_->y0, col_x(s.mark + 2), pane_->y0 + bar}, "close", {}, whole);
+        }
+        paint_hit(fd, part, {col_x(t.plus - 1), pane_->y0, col_x(t.plus + 2), pane_->y0 + bar}, "new tab", {}, whole);
+    }
     p.border_px = 0;
     p.sel = theme_.bg;  // the tab in front is the colour of the text under it
     p.tones = &t.tones[0][0];
@@ -1194,6 +1209,10 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     p.cols = cols;
     p.rows = rows;
     p.cells = box.cells.data();
+    paint_sites(p, box);
+    paint_hit(fd, part_in(PaintPart::kText), {p.x, p.y, p.x + p.w, p.y + p.h}, "line numbers");
+    // (A breakpoint set or taken away: DebugFeature::gutter_click. Nothing is drawn there until there is one.)
+    if (gutter_px() && !pane_->doc->ed.path.empty() && !pane_->doc->drawn_over()) paint_hit(fd, part_in(PaintPart::kTabBar), {p.x, p.y, p.x + static_cast<int>(cw) + look().edge, p.y + p.h}, "breakpoint column", {}, {p.x, p.y, p.x + p.w, p.y + p.h});
     p.border_px = 0;
     p.bg = theme_.bg;
     p.font = pane_->font;  // (a zoomed split's: in its font, its rows the text's)

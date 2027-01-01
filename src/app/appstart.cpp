@@ -55,6 +55,7 @@
 #include "missing.hpp"
 #include "notefolders.hpp"
 #include "notemd.hpp"
+#include "paintnote.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -1152,6 +1153,8 @@ void App::start_layout(FrameDesc& fd) {
     q.cols = s.box.cols;
     q.rows = s.box.rows;
     q.cells = s.box.cells.data();
+    paint_sites(q, s.box);
+    paint_ground(fd, PaintPart::kStart, {q.x, q.y, q.x + q.w, q.y + q.h}, "start screen");
     q.border_px = 0;
     q.bg = theme_.bg;
     // (Its cells in the UI's face, but under the studio frame's welcome
@@ -1190,7 +1193,6 @@ void App::start_template(const std::string& kind) {
 // first as buttons (with their keys), the projects and files opened lately,
 // and the kinds of project to start from.
 void App::start_studio(FrameDesc& fd) {
-    (void)fd;
     StartUi& s = *start_;
     UiPaint& ui = *ui_;
     const Chrome c = chrome();
@@ -1219,7 +1221,10 @@ void App::start_studio(FrameDesc& fd) {
     };
     if (!s.placed)  // (New Project, the main button, is where the keys start)
         if (const int i = item_of(kProject); i >= 0) s.sel = static_cast<size_t>(i);
-    auto spot = [&](int x0, int y0, int x1, int y1, int what) { s.spots.push_back({x0, y0, x1, y1, what}); };
+    auto spot = [&](int x0, int y0, int x1, int y1, int what, PaintSite at = PaintSite::current()) {
+        s.spots.push_back({x0, y0, x1, y1, what});
+        paint_hit(fd, PaintPart::kStart, {x0, y0, x1, y1}, "item", {}, {}, at);
+    };
     auto lit = [&](int what) { return s.hover == what; };
     auto chosen = [&](int what) { return what >= 0 && static_cast<size_t>(what) == s.sel; };
     const int W = std::min(X1 - X0 - pt(64), pt(980));

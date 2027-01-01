@@ -46,7 +46,7 @@ appcommands_docs appcommands_edit appcommands_embedded appcommands_git appcomman
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit appmanual
 appfiletx appfind.cpp appheadless applua.cpp appluaask appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
 appperfhud appprofiles appreference appresults appright appsession appsettings appsetups appworkspaces appshape appsoak appsource appsplit appstart appstatus apptabs
-apppipe apptargets appterm.cpp apptermdock apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
+apppipe apptargets appterm.cpp apptermdock apptimebus appuiinspect appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main windowmake""".split()
 
 # Files in src/editor that are App's own: they include app.hpp or a
@@ -82,7 +82,7 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc celloutput keptlist consoletab fencewords frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
+    "ui": """doc celloutput keptlist consoletab fencewords frame look paintnote paintsite render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake livelook trust hwgate loginpath engine childlink watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
         viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
@@ -249,7 +249,7 @@ def domain_table():
 # What only the Debug build has (src/app/CMakeLists.txt's `if(BLIT_DEV)`): a
 # file put there by mistake is missing from every release, and the Debug build
 # that the tests take links all the same.
-DEV_ONLY = {"appbench.cpp", "appdrive.cpp", "appmanual.cpp", "appsoak.cpp"}
+DEV_ONLY = {"appbench.cpp", "appdrive.cpp", "appmanual.cpp", "appsoak.cpp", "appuiinspect.cpp"}
 
 
 def main(argv):

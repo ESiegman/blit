@@ -28,6 +28,7 @@
 #include "appnoterun.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "tabbar.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -973,9 +974,9 @@ void App::splits_layout(int w, int h, FrameDesc& fd) {
     (void)h;
     Drag& d = *drag_;
     const int line = look().hair;
-    auto bar = [&](int x, int y, int bw, int bh, const float* colour) {
+    auto bar = [&](int x, int y, int bw, int bh, const float* colour, PaintSite at = PaintSite::current()) {
         if (fd.popup_count >= std::size(fd.popups)) return;
-        Popup& p = fd.popups[fd.popup_count++];
+        Popup& p = paint_slot(fd.popups, fd.popup_count++, at);
         p.x = x, p.y = y, p.w = bw, p.h = bh;
         p.cols = p.rows = 1;
         p.pad_x = p.w;  // no cell shows: the box is all margin, in the border's colour
@@ -992,6 +993,9 @@ void App::splits_layout(int w, int h, FrameDesc& fd) {
         const float* colour = locked ? theme_.palette[kInkAccent] : theme_.popup_border;
         if (n->side_by_side) bar(n->b->x0, n->y0, thick, n->y1 - n->y0, colour);
         else bar(n->x0, n->b->y0, n->x1 - n->x0, thick, colour);
+        const int near = std::max(3, static_cast<int>(3 * scale_));
+        if (n->side_by_side) paint_hit(fd, PaintPart::kDivider, {n->b->x0 - near, n->y0, n->b->x0 + near + 1, n->y1}, "divider");
+        else paint_hit(fd, PaintPart::kDivider, {n->x0, n->b->y0 - near, n->x1, n->b->y0 + near + 1}, "divider");
         self(self, n->a.get());
         self(self, n->b.get());
     };
@@ -1038,6 +1042,7 @@ void App::splits_carry_layout(int w, int h, FrameDesc& fd) {
         p.x = std::clamp(static_cast<int>(d.x * density_) + cw, 0, std::max(0, px_w_ - p.w));
         p.y = std::clamp(static_cast<int>(d.y * density_) + ch / 2, 0, std::max(0, px_h_ - p.h));
         p.cells = d.ghost.cells.data();
+        paint_sites(p, d.ghost);
         p.border_px = static_cast<float>(l.hair);
         p.ui = true;
         fx_float(p, kFxGhost);
