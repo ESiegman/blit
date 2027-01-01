@@ -1756,7 +1756,7 @@ def test_no_ssh_on_this_machine(t):
     there = There(t)
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" ssh docker' % (t.here, bare))
-    env = {"BLIT_SSH": None, "BLIT_DOCKER": None, "PATH": bare}
+    env = {"BLIT_SSH": None, "BLIT_DOCKER": None, "PATH": bare, "BLIT_PROGRAM_DIRS": ""}
     try:
         got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump", there.r + "/notes.txt", env=env)[-2:])
         check(t, "no ssh here: said, and on the status bar", got, "blit: ssh is not installed on %s ;; box: ssh is not installed on %s untitled | Ln 1, Col 1 Spaces: 4 LF Plain text" % (t.machine, t.machine))

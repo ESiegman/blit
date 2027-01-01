@@ -10,6 +10,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "buildaccess.hpp"
 #include "frameaccess.hpp"
 #include "gitaccess.hpp"
+#include "hops.hpp"
 #include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "lspaccess.hpp"
@@ -116,10 +118,17 @@ public:
     // the tree, or "Download…").
     void room_check(const std::string& host);
     std::string machine_in_front(std::string* there) const;  // of the tab in front, or the folder ("": this one); there: the folder on it
-    void wsl_list(const std::string& host, const std::string& there);
     void salloc();
-    void job_node();  // the node of a running batch job, chosen and opened as a machine of its own
-    void wsl_open();  // a Linux distribution in a Windows machine's WSL, the same
+    // The one list of machines (machines.hpp): ssh's hosts, and the
+    // containers, pods, jobs' nodes, Linux environments and WSL
+    // distributions found on this machine, on the one in front and on those
+    // connected, the rows of the kind `at` first (none: as they come, ssh's
+    // hosts first). The one chosen is opened: at its folder, if its row
+    // names one, else machine_go().
+    void machines_open(std::optional<MachineGroup> at = {});
+    // Straight to a machine of any kind, by its host: the box that opens
+    // folders, at its home.
+    void machine_go(const std::string& host);
     bool drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
     void upload(const std::string& from, const std::string& dir);
     void download();
@@ -131,6 +140,11 @@ public:
 
 private:
     struct Ui;
+    struct Machines;  // (the list of machines, while it is open)
+    void machines_list(std::optional<MachineGroup> at, const std::string& wsl_of);  // (wsl_of: a Windows machine whose distributions are wanted, connected to if it is not; "": none)
+    void machines_ask(const std::shared_ptr<Machines>& m, const HopKind& kind, const std::string& on, const std::string& there);
+    void machines_show(const std::shared_ptr<Machines>& m);
+    void machines_chosen(const std::shared_ptr<Machines>& m, int row);
     void saved();
     void hold_box(u8 what, u64 doc);
     void copy_sync();
@@ -155,6 +169,7 @@ private:
     SessionAccess& session_;
     ViewAccess& views_;
     std::shared_ptr<Ui> remote_;
+    std::shared_ptr<Machines> machines_;
     std::set<std::string> asks_kept_;
     bool asks_kept_read_ = false;
     std::vector<std::string> room_said_;  // (tests) what the room check said

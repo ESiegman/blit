@@ -692,7 +692,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
 - `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
 - `jj.cpp, jj.hpp`: Jujutsu, by running the `jj` program
-- `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for "Open a job's node…" (appremotemore.cpp)
+- `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for the list of machines (machines.hpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
@@ -769,6 +769,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luamarks.hpp`: What a mark is, read from a table of a script's
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
+- `machines.cpp, machines.hpp`: Every machine blit can open, for its one list of them ("Open a machine…", appremotemore.cpp)
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matedit.cpp, matedit.hpp`: One variable of a MAT-file (matfile.hpp reads them all) taken apart so that text inside it can be replaced, and the file written with every other byte as it...
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)

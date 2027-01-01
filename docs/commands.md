@@ -2069,7 +2069,8 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
-| Connect to a server… | `\Rc` |  |  | Opens a folder on another machine over SSH, in a container or in a pod. |
+| Connect to a server… | `\Rc` |  |  | Lists the machines you can open, SSH's hosts first, and opens a folder on the one you pick or type. |
+| Open a machine… | `\Re` |  |  | Lists every machine you can open: servers, containers, pods, jobs' nodes and WSL. |
 | Reconnect to the servers that dropped | `\Rr` |  |  | Connects again to every machine whose connection failed. |
 | Show the remote log | `\Rl` |  |  | Shows what each connection to another machine did and said since blit started. |
 | Stop the agent on the server | `\Rs` |  |  | Ends blit's agent on the server, and all it runs there, after asking. |
@@ -2082,6 +2083,7 @@ are show.
 | Who holds a port or device… | `\Rh` |  |  | Says which processes use a network port or a serial device. |
 | Show the disk use | `\Rz` |  |  | Shows which folders and files take up the most room on the disk. |
 | Show the containers | `\Rk` |  |  | Lists Docker's containers, compose projects and images on the file's machine. |
+| Open a container… | `\RK` |  |  | Lists the machines you can open, the running containers first. |
 | Open a throwaway container… | `\Rw` |  |  | Starts a container of the image you pick with a copy of the folder, gone once closed. |
 | Close the throwaway container | `\RW` |  |  | Deletes the container with all that is in it, and opens the folder it was a copy of again. |
 | Show the ports | `\Ro` |  |  | Lists the ports that programs listen on and those forwarded from other machines. |
@@ -2089,8 +2091,8 @@ are show.
 | Fetch the build's files from the project's machine | `\Rf` |  |  | Copies the remote build's files that changed to this machine. |
 | Choose which files a remote build sends back | `\RF` |  |  | Opens the file that says what a remote build copies here, and when. |
 | Slurm: An interactive allocation… | `\Ra` |  |  | Asks Slurm for an interactive allocation and opens a terminal in it. |
-| Open a job's node… | `\Rn` |  |  | Lists your running batch jobs, and opens the folder on the node of the one you pick. |
-| Open a WSL distribution… | `\RL` |  |  | Lists a Windows machine's Linux distributions, and opens a folder in the one you pick. |
+| Open a job's node… | `\Rn` |  |  | Lists the machines you can open, the nodes of your running batch jobs first. |
+| Open a WSL distribution… | `\RL` |  |  | Lists the machines you can open, a Windows machine's Linux distributions first. |
 | Keep a token in the keychain… | `\Rt` |  |  | Keeps a server's token in the system's keychain, for the tools that need it. |
 | Forget a token kept in the keychain… | `\RT` |  |  | Deletes a token that blit keeps in the system's keychain. |
 | Show or hide the secrets on screen | `\Rv` |  |  | Shows the passwords and tokens that blit hides in files, or hides them again. |
