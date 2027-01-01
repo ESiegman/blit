@@ -9,6 +9,8 @@ stands in for the network), and the title.
 import filecmp
 import os
 import re
+import sys
+import time
 
 INIT = """blit.opt.lsp.enabled = false
 blit.opt.git.enabled = false
@@ -204,6 +206,97 @@ def test_what_is_under_way(t):
     t.check("a click on it: a box of what is under way and what was said", re.sub(r".*floats ([0-9]+).*", r"floats \1", out[-1] if out else ""), "floats 1")
     loud = ("loud.lua", INIT + "blit.opt.editor.quiet_progress = false\n")
     t.check("quiet_progress off: in a box, as before", run(t, "lua:blit.notify('Reading the thing\\u{2026}');frame;toastdump", main, init=loud), "Reading the thing\u2026")
+
+
+def test_everything_running(t):
+    """An MPI run and a precision, a specification and a step check at once:
+    each on the list of what runs by its name and with its time, in the bar
+    too, and each stopped alone. Stand-ins that go on for a minute: for the
+    MPI's launcher (tests/mpi/mpirun.py), Valgrind, TLC, and a Linux with a C
+    compiler (the step check is for Linux alone)."""
+    t.init(INIT)
+    for f in ("Bank.tla", "Bank.cfg"):
+        with open(os.path.join(t.here, "specs", f), encoding="utf-8") as text:
+            t.write("p/" + f, text.read())
+    t.write("p/prog", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("bin/uname", "#!/bin/sh\ncase $1 in -s) echo Linux;; -m) echo x86_64;; *) echo Linux x86_64;; esac\n", 0o755)
+    t.write("bin/cc", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("bin/mpirun", '#!/bin/sh\nexec "%s" "%s" openmpi "$@"\n' % (sys.executable, os.path.join(t.here, "mpi", "mpirun.py")), 0o755)
+    t.write("tools/bin/valgrind", '#!/bin/sh\ncase "$*" in *--help*) exit 0;; esac\nexec sleep 60\n', 0o755)
+    t.write("tools/tlc", "#!/bin/sh\necho 'Progress(5) at 2026-12-24 13:28:49: 1,234 states generated, 1,000 distinct states found, 3 states left on queue.'\nexec sleep 60\n", 0o755)
+    init = t.write("jobs.lua", INIT + 'blit.opt.debug.precision_path = "%s"\nblit.opt.spec.path = "%s"\n' % (t.path("tools"), t.path("tools")))
+    d = t.path("p")
+    b = t.blit(os.path.join(d, "Bank.tla"), cwd=d, size="1500x900", env={"BLIT_INIT": init, "PATH": t.path("bin") + os.pathsep + os.environ["PATH"]})
+    names = {"mpi": "MPI run of mpirun -np 2 sleep 60", "precision": "Precision check of prog with Herbgrind",
+             "spec": "Specification check: Bank.tla with TLC", "steps": "Step check, 5 runs"}
+
+    def listed():
+        """The jobs among those on the list: each one's time in seconds, and whether it can be stopped."""
+        out = {}
+        for l in b("command:Show blit's own state;frame;docdump:400"):
+            m = re.match(r">? *(.*?) \((\d+):(\d\d)\)(?:: .*?)?(  \(can be stopped\))?$", l)
+            for k, name in names.items():
+                if m and l.lstrip("> ").startswith(name):
+                    out[k] = (int(m.group(2)) * 60 + int(m.group(3)), bool(m.group(4)))
+        return out
+
+    def until(want):
+        """The list once those on it are these (20 s at most)."""
+        end = time.time() + 20
+        while (got := listed()).keys() != want and time.time() < end:
+            time.sleep(0.1)
+        return got
+
+    try:
+        b("workdir:%s;frame;debug:program=%s" % (d, t.path("p/prog")))
+        b("command:Check the specification")
+        until({"spec"})
+        b("command:Find the lines that lose precision")
+        until({"spec", "precision"})
+        b("command:Find the first step whose result changes\u2026;key:ctrl+U;text:sleep 60;key:Return;key:ctrl+U;text:5;key:Return")
+        until({"spec", "precision", "steps"})
+        b("command:Run an MPI program, its output by rank\u2026;frame;key:cmd+a;text:mpirun -np 2 sleep 60;key:Return")
+        got = until(set(names))
+        t.check("all four at once, each of which can be stopped", sorted(k for k, v in got.items() if v[1]), sorted(names))
+        time.sleep(1.1)  # (deliberate: each one's time goes on)
+        later = listed()
+        t.check("each with its own time, which goes on", [k for k in names if k not in got or k not in later or later[k][0] <= got[k][0]], [])
+        bar = b.last("frame;statusdump")
+        t.check("the bar has the newest, and how many more", re.search(r"MPI run of mpirun -np 2\S* .*?\+3 ", bar) is not None, True)
+        left = set(names)
+        for k, name in (("precision", "Precision check"), ("mpi", "MPI run"), ("steps", "Step check"), ("spec", "Specification check")):
+            b("command:Stop a background job\u2026;text:%s;key:Return" % name)
+            left -= {k}
+            t.check("%s stopped alone" % name, sorted(until(left)), sorted(left))
+    finally:
+        b.close()
+
+
+def test_programs_of_plugins(t):
+    """Two programs of a plugin's, alike in every word: a row each, not in
+    the bar (they are the plugin's to say), and one stopped leaves the other."""
+    setup(t)
+    b = t.blit(t.path("work/src/main.cpp"), size="1400x900")
+
+    def rows():
+        return [l for l in b("command:Show blit's own state;frame;docdump:400") if re.search(r"sleep 60 .*\(can be stopped\)", l)]
+
+    def until(n):
+        end = time.time() + 20
+        while len(got := rows()) != n and time.time() < end:
+            time.sleep(0.1)
+        return len(got)
+
+    try:
+        b("lua:for _ = 1, 2 do blit.system({ 'sleep', '60' }, {}, function() end) end;frame")
+        t.check("a row each", until(2), 2)
+        t.check("not in the bar", "sleep" in b.last("frame;statusdump"), False)
+        b("command:Stop a background job\u2026;text:sleep;key:Return")
+        t.check("one stopped, the other goes on", until(1), 1)
+        b("frame;command:Stop a background job\u2026;text:sleep;key:Return")
+        t.check("and that one", until(0), 0)
+    finally:
+        b.close()
 
 
 def test_the_column_of_signs(t):

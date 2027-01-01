@@ -53,6 +53,10 @@ struct BuildFix {
     std::string text;
 };
 
+// A failed test's problem: what it says, then whose it is, so that a long
+// name does not push the why off the line ("assert 1 == 2 (test_first)").
+std::string test_problem(std::string_view message, std::string_view name);
+
 struct BuildProblem {
     std::string path;   // the file: a full path, where one could be made
     u32 line = 1;       // from 1

@@ -73,7 +73,10 @@ void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
     status_.notify(d.started);
     std::string there = d.root;
     if (std::string h, t; split_remote(d.root, &h, &t)) there = t;
-    d.run = tasks_.telling_job([this, ask, host, there](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    JobFacts facts{.name = "Step check, " + std::to_string(ask.runs) + " runs", .kind = "check", .machine = host, .note = d.started};
+    facts.progress = [this] { return d_->doing; };
+    facts.waits = {"results compared step by step"};
+    d.run = tasks_.telling_job(std::move(facts), [this, ask, host, there](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         StepsReader reader;
         std::string why;
         const bool ran = engine_script(host, there, steps_script(ask), std::string(steps_library()), stop, [&](std::string_view l) {

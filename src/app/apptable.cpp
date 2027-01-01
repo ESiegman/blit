@@ -49,11 +49,12 @@ struct TableFeature::Tables final : TableTabs::Host {
     void copy(const std::string& text) override {
         feature.input_.clip_set(text);
     }
-    void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) override {
-        feature.status_.ask(title, "", [this, doc, answer = std::move(answer)](const std::string& s) {
+    void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer, const std::string& typed = {}, const std::string& wrong = {}) override {
+        feature.status_.ask(title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* d = feature.docs_.find_doc(doc);
             if (d && d->table) answer(*d->table, s);
         });
+        if (!wrong.empty()) feature.status_.find_ask_footer(wrong, true);
     }
     void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, const std::string&)> answer) override {
         const std::string dir = of.empty() || is_remote(of) ? feature.workspace_.work_root() : parent_of(full_path(of));

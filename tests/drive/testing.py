@@ -64,6 +64,7 @@ fi
     printf '</testsuite></testsuites>'
 } >"$report"
 """
+LONG = "total_of_a_cart_with_a_voucher_and_two_taxes_rounded_to_the_cent_then_sent_again_to_shop"[:85]
 TEST_V = 'def test_one():\n    pass\n\n\ndef test_two():\n    pass\n\n\n@pytest.mark.parametrize("n", [1, 2])\ndef test_p(n):\n    assert n\n'
 
 
@@ -560,6 +561,130 @@ def test_a_programs_own_tests(t):
     t.check("the failed ones again", "%s | %s" % (run(t, G, m, "command:Run the tests;testdump;command:Run the failed tests again;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all, ran Math.Subs")
 
 
+# The .venv's stand-in for pytest, of a file with classes: test_new is listed
+# from the second time on (written since); each run's ids go to args.txt.
+CART_PYTHON = r"""#!/bin/sh
+[ "$1" = -m ] || exit 1
+shift 2
+ids=
+for a in "$@"; do
+    case $a in
+        --collect-only)
+            echo . >> collected.txt
+            for i in TestCart::test_from_base TestCart::test_sync TestCart::TestTotals::test_LONG test_alone; do echo "tests/test_cart.py::$i"; done
+            [ "$(wc -l < collected.txt)" -ge 2 ] && echo tests/test_cart.py::test_new
+            printf 'tests/test_other.py::test_cart_elsewhere\n\n6 tests collected in 0.01s\n'; exit 0 ;;
+        --junitxml=*) report=${a#--junitxml=} ;;
+        *::*) ids="$ids $a" ;;
+    esac
+done
+echo "${ids:-all}" >> args.txt
+{
+    printf '<testsuites><testsuite>'
+    for i in ${ids:-tests/test_cart.py::TestCart::test_from_base tests/test_cart.py::TestCart::test_sync tests/test_cart.py::TestCart::TestTotals::test_LONG tests/test_cart.py::test_alone tests/test_other.py::test_cart_elsewhere}; do
+        class=$(echo "${i%::*}" | sed 's/\.py//; s/::/./g; s,/,.,g')
+        case $i in
+            *test_LONG) printf '<testcase classname="%s" name="%s" time="0.25"><failure message="assert 41.5 == 42.0">no</failure></testcase>' "$class" "${i##*::}" ;;
+            *sync) printf '<testcase classname="%s" name="%s" time="1.5"/>' "$class" "${i##*::}" ;;
+            *elsewhere) printf '<testcase classname="%s" name="%s" time="0.5"/>' "$class" "${i##*::}" ;;
+            *) printf '<testcase classname="%s" name="%s" time="0.01"/>' "$class" "${i##*::}" ;;
+        esac
+    done
+    printf '</testsuite></testsuites>'
+} >"$report"
+""".replace("LONG", LONG)
+CART_PY = """class TestCart(Base):
+    def setup_method(self):
+        self.cart = Cart()
+
+    def test_sync(self):
+        pass
+
+    class TestTotals:
+        def test_LONG(self):
+            assert 1
+
+
+def test_alone():
+    pass
+
+
+def test_new():
+    pass
+""".replace("LONG", LONG)
+
+
+def cart(t):
+    setup(t)
+    t.write("cart/.venv/bin/python", CART_PYTHON, 0o755)
+    t.write("cart/tests/test_other.py", "def test_cart_elsewhere():\n    pass\n")
+    return t.path("cart"), t.write("cart/tests/test_cart.py", CART_PY)
+
+
+def test_a_files_tests_and_a_classs(t):
+    # "Run the tests in this file" and "Run the tests in this class":
+    # pytest's by their ids, a base's too, which the file does not define;
+    # one written since they were listed looked for first.
+    P, f = cart(t)
+    asked = lambda: read_file(P + "/args.txt").split("\n")[-2].replace("tests/test_cart.py::", "").split()
+    long = "TestCart::TestTotals::test_" + LONG
+    ids = "TestCart::test_from_base TestCart::test_sync " + long
+    run(t, P, f, "testdump;command:Run the tests in this file;testdump")
+    t.check("the file's: one written since too, no other file's", asked(), (ids + " test_alone test_new").split())
+    run(t, P, f, "testdump;vim:3G;command:Run the tests in this class;testdump")
+    t.check("the class's: a base's and a nested class's too", asked(), ids.split())
+    run(t, P, f, "vim:10G;command:Run the tests in this class;testdump")
+    t.check("the innermost class's, asked for before they are found", asked(), [long])
+    got = last(out(t, "workdir:%s;frame;testdump;vim:13G;command:Run the tests in this class" % P, f), said)
+    t.check("in no class: said", got, "blit: No test class around the cursor")
+    got = last(out(t, "workdir:%s;frame;testdump;command:Run the tests in this file" % P, t.write("cart/shop.py", "x = 1\n")), said)
+    t.check("a file with none: said", got, "blit: No tests in shop.py")
+
+
+def test_why_first_and_the_slowest(t):
+    P, f = cart(t)
+    ran = "command:Run the tests;testdump;command:Show Tests;frame;"
+    shown = lambda keys, cols=100: last(out(t, "workdir:%s;frame;%s%stestdump:drawn:%d" % (P, ran, keys, cols), f), unsaid).split(" ;; ")
+    t.check("the name is 90 characters", len("test_" + LONG), 90)
+    got = [r for r in shown("") if r.startswith("\u2717")]
+    t.check("at 100 columns: why it failed, its name cut, its time", [(r.split(" | ")[1], r.split(" | ")[2][:10], r.split(" | ")[2][-1], r.split(" | ")[3]) for r in got], [("assert 41.5 == 42.0", "test_total", "\u2026", "250 ms")])
+    got = [r for r in shown("", 36) if r.startswith("\u2717")]
+    t.check("in a narrow panel too", [r.split(" | ")[1] for r in got], ["assert 41.5 == 42.0"])
+    names = lambda rows: [(r.split(" | ")[0][2:], r.split(" | ")[-2][:10]) for r in rows]
+    t.check("the slowest first", names(shown("key:shift+S;")), [("1500 ms", "test_sync"), ("500 ms", "test_cart_"), ("250 ms", "test_total"), ("10 ms", "test_from_"), ("10 ms", "test_alone"), ("", "test_new")])
+    t.check("only those that passed", names(shown("key:shift+S;key:shift+P;"))[:3], [("1500 ms", "test_sync"), ("500 ms", "test_cart_"), ("10 ms", "test_from_")])
+    got = out(t, "workdir:%s;frame;%skey:/;text:SYNC;key:Return;key:shift+S;testdump:drawn:100;key:Escape;testdump:drawn:100" % (P, ran), f)
+    got = [l for l in got if unsaid(l)][-2:]
+    t.check("with a text; Esc: all, under their files again", (got[0], len(got[1].split(" ;; ")), got[1].startswith("\u2713 |")), ("\u2713 1500 ms | test_sync | tests/test_cart.py", 6, True))
+
+
+def test_the_flaky_ones(t):
+    # Slowest first, flaky only and a text, together: test_flaky has passed and failed with nothing saved between.
+    setup(t)
+    f = t.write("d/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
+    t.write("d/.venv/bin/python", DIFF_PYTHON, 0o755)
+    script = "lua:blit.opt.test.max_runs = 5;workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump;command:Show Tests;frame;key:shift+L;key:shift+S;testdump:drawn:100;key:/;text:flak;key:Return;testdump:drawn:100"
+    got = [l for l in out(t, script % t.path("d"), f) if unsaid(l)][-2:]
+    row = "\u2717 100 ms | AssertionError: 3 != 2 | test_flaky | flaky \u00b7 tests/test_d.py"
+    t.check("flaky only, slowest first, and with a text", got, [row, row])
+
+
+def test_a_cpp_files_tests_and_a_suites(t):
+    setup(t)
+    G = t.path("gt")
+    t.write("gt/unit.sh", FAKE_GTEST, 0o755)
+    t.write("gt/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(gt NONE)\nenable_testing()\nadd_test(NAME unit COMMAND ${CMAKE_SOURCE_DIR}/unit.sh)\nadd_test(NAME plain COMMAND true)\n")
+    m = t.write("gt/math.cpp", "#include <gtest/gtest.h>\n\nclass Math : public testing::Test {\n};\n\nTEST_F(Math, Adds) { EXPECT_EQ(1 + 1, 2); }\n\nTEST_F(Math, Subs) { EXPECT_EQ(2 - 1, 0); }\n\nTEST(Text, Joins) {\n}\n")
+    cmake("-S", G, "-B", G + "/build")
+    ran = lambda: read_file(G + "/ran.txt").split("\n")[-2]
+    got = run(t, G, m, "testdump;command:Run the tests in this file;testdump")
+    t.check("the file's, not CTest's other", (got, ran()), ("unit: Math: +Adds xSubs | unit: Text: +Joins | build: .plain | here: 6+ 8x 10+", "ran all"))  # (all of its program's: no filter)
+    run(t, G, m, "testdump;vim:3G;command:Run the tests in this class;testdump")
+    t.check("the suite's, from its fixture", ran(), "ran Math.Adds:Math.Subs")
+    run(t, G, m, "testdump;vim:11G;command:Run the tests in this class;testdump")
+    t.check("another suite's", ran(), "ran Text.Joins")
+
+
 def test_a_programs_name_inside_anothers(t):
     # A program and a CTest test whose names are the start or the end of
     # others' (unit_fast and unit, math_slow and math): each listed, and
@@ -761,7 +886,7 @@ def test_live_pytest(t):
     t.check("the tab: the class and the test's cases a level in", [l for l in got if l.startswith("tests/test_live.py")][-1],
             "tests/test_live.py (pytest) 6 |   xtest_first |   TestGroup 3 |     +test_in |     test_case 2 |       +test_case[1] |       xtest_case[2] |   -test_skipped |   +test_slow")
     t.check("a failure at its line, in the file", [l for l in got if "9:" in l][0], "9:5-17E")
-    t.check("and in the problems", [l for l in got if l.startswith("button:")][-1].split(" | ")[3:], [">E 9 test_first failed: assert 1 == 2", "E 18 test_case[2] failed: assert 2 < 2"])
+    t.check("and in the problems", [l for l in got if l.startswith("button:")][-1].split(" | ")[3:], [">E 9 assert 1 == 2 (test_first)", "E 18 assert 2 < 2 (test_case[2])"])
     got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Test on each save;key:ctrl+End;text:X = 2\n;command:Save;testdump" % P, f), unsaid)
     t.check("saved: the failed ones run again", got, "tests/test_live.py: +test_first +test_in +test_case[1] xtest_case[2] -test_skipped +test_slow | here: 8+ 13+ 17+ 17x 22. 26+")
 TWISTER = """<?xml version='1.0' encoding='utf-8'?>

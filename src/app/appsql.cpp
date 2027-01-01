@@ -275,7 +275,7 @@ bool SqlFeature::run_asked(const Run& r, const std::string& whose) const {
 void SqlFeature::start(std::shared_ptr<Run> r) {
     run_ = r;
     if (const auto it = looks_.find(r->doc); it != looks_.end()) std::erase_if(it->second.faults, [](const Fault& f) { return f.ran; });
-    tasks_.job([this, r](std::stop_token closing) -> std::function<void()> {
+    tasks_.job(JobFacts{.name = "SQL on " + r->to.shown, .kind = "query", .key = "sql", .stop = [this] { stop(); }}, [this, r](std::stop_token closing) -> std::function<void()> {
         const std::stop_callback both(closing, [&] { r->stop.request_stop(); });
         SqlRun got = r->to.kind->run({r->to.address, r->to.password}, r->statements, r->write, kRowsMost, r->stop.get_token());
         if (closing.stop_requested()) return {};

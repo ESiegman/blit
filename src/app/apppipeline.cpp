@@ -166,6 +166,10 @@ void PipelineFeature::start(size_t step, bool told) {
     gone_.clear();
     running_ = r;
     r->began_ns = now_ns();
+    running_jobs().begin({.name = "Pipeline step " + std::to_string(step + 1), .kind = "run", .machine = host_, .key = "pipeline", .live = [w = std::weak_ptr<Run>(r), this] {
+        const std::shared_ptr<Run> now = w.lock();
+        return now && now == running_;
+    }, .stop = [this] { stop(); }, .waits = {"a pipeline"}, .quiet = !told});
     launch(r, pipe_run_argv(place_, chain_, step, step ? results_[step - 1].file : std::string(), r->file, gone), told ? 0 : kLimitMs);
 }
 

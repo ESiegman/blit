@@ -19,9 +19,12 @@ Lua (init.lua and the plugins), the language servers; what is working in
 the background; and the slow operations, newest first: anything on the
 main thread (a key, a click, a worker's news, drawing a frame, a script)
 that took longer than `blit.opt.diag.slow_ms` (100), with what it was and when.
+What works in the background is one list (src/base/runningjobs.hpp): a
+job says its name, how far it is and how it is stopped once, where it
+starts (`TaskRunner::job` with `JobFacts`, or `running_jobs().begin`).
 **Stop a background job…** (`\ xj`) stops one of those that can be
-stopped: a task or run, a debug session, a profile recording, or the
-programs plugins run. **Show the work under way** (`\ xw`, or a click on
+stopped, that one alone: a task or run, a check, a recording, a
+download, or a program of a plugin's. **Show the work under way** (`\ xw`, or a click on
 the status bar's progress) lists what is under way now over everything
 said, each at its time (see [the status bar](editing.md#tabs-line-numbers-indent-lines-the-status-bar)).
 
@@ -180,7 +183,7 @@ src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's ma
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua patterns, for query predicates and a build's output
-src/core/commonregex.*      regular expressions as most tools write them, run by Vim's engine (src/agentcore/regex.*)
+src/agentcore/commonregex.* regular expressions as most tools write them, run by Vim's engine (src/agentcore/regex.*)
 src/view/grid.*             visible text -> cell grid
 src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws

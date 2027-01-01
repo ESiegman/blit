@@ -10,8 +10,8 @@
 //   - a row has an ID its feature gives it and gets back with Enter. It stays
 //     the row's through sorting, filtering and rows added, which its place in
 //     the table does not. Rows are added at the end, never taken away;
-//   - a filter that cannot be read is said on the table's bottom row
-//     (TableFilter::parse's words), and the rows stay as they were.
+//   - they are filtered as every table is (fieldfilter.hpp's language): what
+//     is no filter is said under the line, and the rows stay as they were.
 #include <functional>
 #include <memory>
 #include <string>

@@ -630,6 +630,7 @@ void RailsFeature::log_ask() {
         if (!fs_write(path, rails_vcd_head(names, wall), &why)) return status_.notify("Cannot write " + path + ": " + why, 1);
         u->log_path = path, u->logged = 0;
         u->log_said = "every " + instrument_number_text(every) + " s";
+        running_jobs().begin({.name = "Logging the supply rails", .kind = "recording", .key = "rails log", .live = [this] { return ui_ && !ui_->log_path.empty(); }, .stop = [this] { log_stop(); }});
         {
             std::lock_guard l(u->mu);
             u->fresh.log.clear(), u->fresh.logged = 0;

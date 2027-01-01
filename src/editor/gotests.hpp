@@ -25,5 +25,8 @@ std::vector<TestOutcome> parse_go_test_output(std::string_view text);
 // Where a _test.go file has tests: each line (from 0) of a TestX, ExampleX
 // or FuzzX function, and its name.
 std::vector<std::pair<u32, std::string>> find_go_tests(std::string_view text);
+// The testify suite whose method (or type) a line is in, and the test of this
+// file that runs it: Go has no classes of its own.
+TestClass go_class_around(std::string_view text, u32 line);
 
 }  // namespace blit

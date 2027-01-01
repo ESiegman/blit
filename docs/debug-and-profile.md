@@ -1558,7 +1558,10 @@ line with its rank before it, whole where two ranks' lines were cut into
 each other, and what went to standard error in red. In it:
 
 - `f` filters: `0,3-5` those ranks, `error` the lines with that text,
-  `3 error` both; `a` shows all of them again;
+  `3 error` both. After the ranks, or alone, goes anything of the [filter
+  language](files.md#filters): `loss > 0.5 or nan`, with what the lines
+  print as fields (`loss=0.7`), and `rank` and `text`. `a` shows all of
+  them again;
 - Enter shows only the rank of the line at the cursor (and again, all),
   `o` opens that rank's lines in a tab of their own;
 - `s` splits the output into a part for each rank, ranks that printed the

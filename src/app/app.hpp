@@ -675,6 +675,8 @@ private:
     static u64 drive_slowdown();  // how many times longer those limits are (1; more in a sanitizer's build)
     bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
+    void jobs_follow() const;                   // the list of running jobs told what each feature is at (runningjobs.hpp)
+    int jobs_wait_ms() const;                   // until a running job's time on show changes (-1: none on show)
     bool build_busy() const;
     bool build_live() const;
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
@@ -2303,12 +2305,16 @@ private:
     // The background jobs; an event taken in, timed (app.cpp: the slow ones
     // logged by DiagFeature, appdiag.hpp).
     void handle_timed(const SDL_Event& e);
-    struct JobItem {
+    struct JobItem {  // (a row of the list of running jobs, in words)
         std::string what;
         std::function<void()> cancel;  // (null: cannot be stopped from here)
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
+    u64 jobs_drawn_s_ = 0;  // (the second their times were last drawn in)
+    static std::string program_words(const std::vector<std::string>& argv);
+    void script_program(u64 id, const std::string& words, const std::string& host);  // a plugin's program on that list, until its end (applua.cpp)
+    bool script_program_stop(u64 id);
     // The file (or folder) shown in the system's file manager (appdesktop.cpp).
     void reveal_in_file_manager(const std::string& path);
     // The file opened with the program the system has for its kind; one that
@@ -3341,7 +3347,9 @@ private:
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act);  // (a message with a button)
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     bool progress_note(const std::string& text, int level, const std::string& detail) const;  // (a note of what is under way: the status bar says it, appstatus.cpp)
-    std::vector<std::string> progress_items();  // what is under way, for the status bar's one progress: the run, the language servers, the notes
+    std::vector<RunningJob> progress_jobs();    // what is under way, for the status bar's one progress: the run, the language servers, the notes
+    std::vector<std::string> progress_items();  // the same in words, each with its time
+    std::string server_progress(const std::string& name) const;
     void progress_show();                       // that progress opened out: the Messages tool window, what is under way at its top
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text, int level = 0);
@@ -3603,6 +3611,7 @@ private:
     struct CppWork;
     std::shared_ptr<CppWork> cpp_;
     std::stop_source cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
+    void listed_job(JobFacts facts, std::function<std::function<void(App&)>(std::stop_token)> job);  // the same, on the list of running jobs, stopped from there
     using CppTell = std::function<void(std::function<void(App&)>)>;  // (TaskRunner::telling_job)
     std::stop_source cpp_job_telling(std::function<std::function<void(App&)>(std::stop_token, const CppTell&)> job);
     void cpp_take();

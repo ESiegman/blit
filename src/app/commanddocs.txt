@@ -938,6 +938,8 @@ Run the static analyzer on the project -- Runs the compiler's static analyzer on
 Run the test at the cursor -- Runs the test the cursor is in.
 Run the test until it fails -- Runs one test again and again until it fails.
 Run the tests -- Runs all of the project's tests.
+Run the tests in this class -- Runs the tests of the class the cursor is in: a Python class, a C++ suite or fixture, a Rust module, a testify suite, a describe.
+Run the tests in this file -- Runs every test of the file in front.
 Run the tests the change touches -- Runs the tests that the changes since the last commit can affect.
 Run the tests with coverage -- Runs the tests and marks the lines they ran.
 Run this testbench -- Simulates the testbench the cursor is in.

@@ -16,10 +16,11 @@
 
 #include "csv.hpp"
 #include "encoding.hpp"
+#include "fieldfilter.hpp"
+#include "fuzzy.hpp"
 #include "mapguard.hpp"
 #include "portable.hpp"
 #include "protocol.hpp"
-#include "regex.hpp"
 
 namespace blit {
 
@@ -34,15 +35,6 @@ std::string_view trim(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
     return s;
-}
-
-bool is_null(std::string_view s) {
-    s = trim(s);
-    if (s.empty() || s == "NULL" || s == "null") return true;
-    // (NaN, however a program writes it: nan, -nan, NAN, nan(0x1))
-    if (s.front() == '-' || s.front() == '+') s.remove_prefix(1);
-    double v = 0;
-    return !s.empty() && (s.front() == 'n' || s.front() == 'N') && cell_number(s, &v) && std::isnan(v);
 }
 
 bool cell_int(std::string_view s, i64* out = nullptr) {
@@ -145,6 +137,15 @@ bool cell_number(std::string_view s, double* out) {
     if (!whole_double(s, &v)) return false;
     if (out) *out = v;
     return true;
+}
+
+bool cell_null(std::string_view s) {
+    s = trim(s);
+    if (s.empty() || s == "NULL" || s == "null") return true;
+    // (NaN, however a program writes it: nan, -nan, NAN, nan(0x1))
+    if (s.front() == '-' || s.front() == '+') s.remove_prefix(1);
+    double v = 0;
+    return !s.empty() && (s.front() == 'n' || s.front() == 'N') && cell_number(s, &v) && std::isnan(v);
 }
 
 bool CellNumber::read(std::string_view s, CellNumber* out) {
@@ -308,7 +309,7 @@ bool CsvSource::index(std::string_view name, std::stop_token stop, const std::fu
         cols_[c].name = nm.empty() ? "column " + std::to_string(c + 1) : nm;
         bool any = false, ints = true, nums = true;
         for (u64 r = 0; r < sample && (ints || nums); ++r) {
-            if (c >= first[r].size() || is_null(first[r][c])) continue;
+            if (c >= first[r].size() || cell_null(first[r][c])) continue;
             any = true;
             if (ints && !cell_int(first[r][c])) ints = false;
             if (!ints && nums && !cell_number(first[r][c], nullptr)) nums = false;
@@ -351,66 +352,84 @@ bool TableFilter::parse(u32 col, std::string_view typed, TableFilter* out, std::
     std::string_view s = trim(typed);
     f.text = std::string(s);
     if (s.empty()) return *why = "nothing to filter by", false;
-    if (s == "null") return f.op = kNull, *out = std::move(f), true;
-    if (s == "!null") return f.op = kNotNull, *out = std::move(f), true;
     static const struct {
-        std::string_view sym;
-        Op op;
-    } ops[] = {{">=", kGe}, {"<=", kLe}, {"!=", kNe}, {"==", kEq}, {">", kGt}, {"<", kLt}, {"~", kMatch}, {"=", kEq}};
-    bool found = false;
-    for (const auto& o : ops)
-        if (s.starts_with(o.sym)) {
-            f.op = o.op;
-            s.remove_prefix(o.sym.size());
-            found = true;
+        std::string_view sign;
+        FilterTest::Op op;
+        bool no;
+    } signs[] = {{">=", FilterTest::kGe, false}, {"<=", FilterTest::kLe, false}, {"!=", FilterTest::kEq, true}, {"==", FilterTest::kEq, false}, {"!~", FilterTest::kMatch, true},
+                 {">", FilterTest::kGt, false},  {"<", FilterTest::kLt, false},  {"~", FilterTest::kMatch, false}, {"=", FilterTest::kEq, false}};
+    FilterTest t;
+    t.op = FilterTest::kEq, t.field = col;
+    bool no = s == "!null";
+    if (no) s = "null";
+    for (const auto& o : signs)
+        if (s.starts_with(o.sign)) {
+            t.op = o.op, no = o.no;
+            s = trim(s.substr(o.sign.size()));
             break;
         }
-    if (!found) f.op = kEq;
-    s = trim(s);
-    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2);
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2), t.quoted = true;
     if (s.empty()) return *why = "nothing to compare with", false;
-    f.value = std::string(s);
-    if (f.op == kMatch) {
-        std::string err;
-        VimRegex::Options o;
-        o.ignore_case = o.smart_case = true;
-        f.re = VimRegex::compile(f.value, o, &err);
-        if (!f.re) return *why = err, false;
-    } else {
-        f.numeric = CellNumber::read(f.value, &f.num);
-        if (!f.numeric && is_null(f.value)) {  // (NaN, or null after an operator: an empty cell's, equal to no number)
-            if (f.op != kEq && f.op != kNe) return *why = f.value + " is neither more nor less than a number", false;
-            f.op = f.op == kEq ? kNull : kNotNull;
-        }
+    t.value = std::string(s);
+    if (!filter_value(&t, why)) return false;
+    f.tree = std::make_shared<FieldFilter>(FieldFilter::of(std::move(t), no));
+    *out = std::move(f);
+    return true;
+}
+
+namespace {
+
+class ColumnNames final : public FilterNames {
+public:
+    explicit ColumnNames(const std::vector<TableColumn>& columns) : columns_(columns) {}
+    bool any_name() const override { return false; }
+    bool known(std::string_view name) override { return find(name) < columns_.size(); }
+    bool field(FilterTest* t, std::string* why) override {
+        t->field = static_cast<u32>(find(t->name));
+        if (t->field < columns_.size()) return true;
+        *why = "No column is called " + t->name;
+        for (size_t i = 0; i < columns_.size() && i < 8; ++i) *why += (i ? ", " : ". There are ") + columns_[i].name;
+        if (columns_.size() > 8) *why += "\xE2\x80\xA6";
+        return false;
     }
+
+private:
+    // (By its name as it is, else in any case.)
+    size_t find(std::string_view name) const {
+        size_t like = columns_.size();
+        for (size_t i = 0; i < columns_.size(); ++i) {
+            if (columns_[i].name == name) return i;
+            if (like == columns_.size() && small_letters(columns_[i].name) == small_letters(name)) like = i;
+        }
+        return like;
+    }
+    const std::vector<TableColumn>& columns_;
+};
+
+}  // namespace
+
+bool TableFilter::parse_rows(const std::vector<TableColumn>& columns, std::string_view typed, TableFilter* out, std::string* why) {
+    TableFilter f;
+    f.col = kRows;
+    f.text = std::string(trim(typed));
+    if (f.text.empty()) return *why = "nothing to filter by", false;
+    ColumnNames names(columns);
+    FieldFilter tree;
+    if (!FieldFilter::read(f.text, names, &tree, why)) return false;
+    f.tree = std::make_shared<FieldFilter>(std::move(tree));
     *out = std::move(f);
     return true;
 }
 
 bool TableFilter::pass(std::string_view cell) const {
-    const bool null = is_null(cell);
-    if (op == kNull) return null;
-    if (op == kNotNull) return !null;
-    if (null) return op == kNe;
-    if (op == kMatch) {
-        return re && re->found_in(cell);
-    }
-    int cmp;
-    if (CellNumber n; numeric && CellNumber::read(cell, &n)) cmp = n.compare(num);
-    else if (numeric && op != kEq && op != kNe) return false;  // (a number asked for: text is neither more nor less)
-    else {
-        const std::string_view t = trim(cell);
-        cmp = t < std::string_view(value) ? -1 : t > std::string_view(value) ? 1 : 0;
-    }
-    switch (op) {
-        case kGt: return cmp > 0;
-        case kGe: return cmp >= 0;
-        case kLt: return cmp < 0;
-        case kLe: return cmp <= 0;
-        case kEq: return cmp == 0;
-        case kNe: return cmp != 0;
-        default: return false;
-    }
+    return tree && tree->pass([&](const FilterTest& t) { return t.holds(cell); });
+}
+
+bool TableFilter::pass_row(const std::vector<std::string>& cells) const {
+    return tree && tree->pass([&](const FilterTest& t) {
+        if (t.op == FilterTest::kText) return std::ranges::any_of(cells, [&](const std::string& c) { return t.in(c); });
+        return t.holds(t.field < cells.size() ? std::string_view(cells[t.field]) : std::string_view());
+    });
 }
 
 std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop) {
@@ -420,14 +439,11 @@ std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFil
     for (u64 r = 0; r < n; ++r) {
         if ((r & 0xFFFF) == 0 && stop.stop_requested()) return {};
         bool ok = true;
-        if (filters.size() == 1) ok = filters[0].pass(src.cell(r, filters[0].col));
-        else {
+        if (filters.size() == 1 && filters[0].col != TableFilter::kRows) {
+            ok = filters[0].pass(src.cell(r, filters[0].col));
+        } else {
             src.row(r, cells);
-            for (const TableFilter& f : filters)
-                if (!f.pass(f.col < cells.size() ? cells[f.col] : std::string_view())) {
-                    ok = false;
-                    break;
-                }
+            ok = std::ranges::all_of(filters, [&](const TableFilter& f) { return f.pass_row(cells); });
         }
         if (ok) out.push_back(static_cast<u32>(r));
     }
@@ -460,7 +476,7 @@ void sort_by(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascen
             keys[i] = src.cell(rows[i], col);
         }
         std::ranges::stable_sort(pos, [&](u32 a, u32 b) {
-            const bool ea = is_null(keys[a]), eb = is_null(keys[b]);
+            const bool ea = cell_null(keys[a]), eb = cell_null(keys[b]);
             if (ea || eb) return !ea && eb;
             return ascending ? keys[a] < keys[b] : keys[a] > keys[b];
         });
@@ -515,7 +531,7 @@ TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, boo
         if ((i & 0xFFFF) == 0 && stop.stop_requested()) return s;
         std::string c = src.cell(all ? i : rows[i], col);
         ++s.count;
-        if (is_null(c)) {
+        if (cell_null(c)) {
             ++s.nulls;
             continue;
         }
@@ -563,7 +579,7 @@ struct Sum {
     double v = 0, off = 0;
     void add(std::string_view cell) {
         double d = 0;
-        if (is_null(cell) || !cell_number(cell, &d)) return;
+        if (cell_null(cell) || !cell_number(cell, &d)) return;
         any = true;
         if (i64 i = 0; exact) exact = cell_int(cell, &i) && !__builtin_add_overflow(whole, i, &whole);
         const double t = v + d;
@@ -633,7 +649,7 @@ std::string table_groups_csv(TableGroups g) {
         order[i] = i;
         for (const std::string& s : g.groups[i].values) {
             Value v;
-            v.kind = is_null(s) ? 2 : CellNumber::read(s, &v.n) ? 0 : 1;
+            v.kind = cell_null(s) ? 2 : CellNumber::read(s, &v.n) ? 0 : 1;
             values[i].push_back(v);
         }
     }

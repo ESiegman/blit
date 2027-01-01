@@ -42,7 +42,8 @@ public:
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         // Something typed for tab `doc` (its view given to the answer, if
         // the tab is still there): what to find, a filter.
-        virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) = 0;
+        // (typed: what is there to begin with; wrong: why what was typed before will not do, said under the line.)
+        virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer, const std::string& typed = {}, const std::string& wrong = {}) = 0;
         // Where to write what tab `doc` shows, offered beside the file it is
         // of as `name`: a .csv or a .tsv, whole, and no other file's unless
         // that is said to be meant.

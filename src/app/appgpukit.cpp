@@ -855,7 +855,10 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
     const bool far = split_remote(root, &host, &there);
     const std::string dir = far ? there : root;
     const std::string exports = project_env_exports(project_env(root, 3000).vars);
-    s->stop = tasks_.telling_job([this, s, host, dir, exports](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+    JobFacts facts{.name = s->title, .kind = "sweep", .machine = host};
+    facts.progress = [s] { return "run " + std::to_string(std::min(s->rows.size() + 1, s->points.size())) + " of " + std::to_string(s->points.size()); };
+    facts.stop = [this] { sweep_stop(); };
+    s->stop = tasks_.telling_job(std::move(facts), [this, s, host, dir, exports](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         for (const std::vector<std::string>& pt : s->points) {
             if (stop.stop_requested()) break;
             std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;

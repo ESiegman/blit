@@ -1,8 +1,10 @@
 // A table on another machine, read there by its agent (remotetable.hpp).
 #include "remotetable.hpp"
 
+#include <algorithm>
 #include <utility>
 
+#include "fieldfilter.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
 
@@ -177,9 +179,14 @@ bool RemoteTable::ask_rows(u64 start, u64 count, Block* out, const std::function
 }
 
 bool RemoteTable::ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
+    // (An agent from before the one filter language: one column at a time,
+    // no !~, and patterns as Vim has them, of which \v is the nearest.)
+    const bool old = !link_.remote().filters_rows();
+    if (old && std::ranges::any_of(filters, [](const TableFilter& f) { return f.col == TableFilter::kRows || f.text.starts_with("!~"); }))
+        return *why = "blit's agent on " + link_.remote().host() + " is too old for that filter: filter by one column at a time (f), without !~", false;
     Writer w;
     w.u32(static_cast<u32>(filters.size()));
-    for (const TableFilter& f : filters) w.u32(f.col).str(f.text);
+    for (const TableFilter& f : filters) w.u32(f.col).str(old && f.text.starts_with('~') ? "~ \\v" + f.tree->tests()[0].value : f.text);
     w.i64(sort.empty() ? -1 : static_cast<i64>(sort[0].col)).u8(sort.empty() || sort[0].asc).i64(keep);
     w.u32(static_cast<u32>(sort.empty() ? 0 : sort.size() - 1));
     for (size_t i = 1; i < sort.size(); ++i) w.u32(sort[i].col).u8(sort[i].asc);

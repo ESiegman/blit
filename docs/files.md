@@ -10,6 +10,7 @@ On this page:
 - [Sound](#sound)
 - [PDFs](#pdfs): [Passages in notes](#passages-in-notes) · [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
+- [Filters](#filters)
 - [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
 - [Network requests](#network-requests): [What a file says](#what-a-file-says) · [Conversations](#conversations) · [Secrets in requests](#secrets-in-requests)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [The scratchpad](#the-scratchpad) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
@@ -1258,7 +1259,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Move | `h` `j` `k` `l` and the arrows (`w` / `b` a column too), a count before them; `0` / `$` the first and last column; `gg` / `G` the first and last row, `NG` row N; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel (Shift, or sideways, the columns) |
 | Find | `/` in every column, `g/` in the cursor's (smart case: a capital makes it exact), then `n` / `N` |
 | Sort | `s` on a column: up, then down, then the file's order again; or click its name. `S`, or Shift with the click, sorts by one more column after those: rows the first leaves equal go by the second, and so on. `S` on one of them turns it round, then takes it out; `s` goes back to one column. Each name shows its arrow and, with several, its place (`↑1`, `↓2`) |
-| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up; `f` with nothing typed removes the column's own, and `F` clears them all. Whole numbers are compared to their last digit (64-bit IDs), and NaN counts as empty |
+| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up; `f` with nothing typed removes the column's own. `gf` filters by the whole row, in the [filter language](#filters): `score > 3 and not city = Rome`, `ada or bob`; again, it is there to be changed. `F` clears them all. Whole numbers are compared to their last digit (64-bit IDs), and NaN counts as empty |
 | Group | `gb`, or "Group the table's rows by this column" (command menu `n` `F`): a new table with a row for each value of the cursor's column, how many rows have it, and the sum of each column of numbers on show, the most rows first. A Ctrl+V block groups by its columns together. The rows a filter hides are left out, and whole numbers are added to their last digit. More than 250,000 values are refused |
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram (infinite ones counted apart, and in none of these), counted again as the rows are filtered; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
@@ -1561,6 +1562,36 @@ Objects that refer to each other (a list linked both ways) open one
 inside the other; one inside itself is said by its first place (`the same
 node object as head`).
 
+## Filters
+
+One language chooses the rows of a [table](#tables), a [log](#log-files), a
+[capture](#filtering-packets), an [MPI program's
+output](debug-and-profile.md#mpi-programs-rank-by-rank), a [terminal command's
+output](editing.md#commands-as-blocks) and the events of a [recorded
+run](recorded-runs.md). Only the fields' names are each view's own.
+
+| Filter | Rows it keeps |
+|---|---|
+| `timeout`, `"timed out"` | the text is somewhere in the row, in any case |
+| `status>=500` | the field compared (`=` or `==`, `!=`, `<`, `<=`, `>`, `>=`): as numbers where both are (`0x1F` is one), else as text in any case |
+| `path~^/api`, `path!~^/api` | the field matches a regular expression, or does not |
+| `path contains api` | the text is in the field, in any case |
+| `level>=warning` | that serious or more, whatever words the logger has for it |
+| `user = null`, `user != null` | the field is missing, empty, null or NaN; or has a value (`"null"` in quotes is the word) |
+| `a b`, `a and b`, `a && b` | both |
+| `a or b`, `a \|\| b` | either; `and` goes before `or` |
+| `not a`, `!a` | those that `a` leaves out |
+| `(a or b) c` | brackets go first |
+
+`!=` and `!~` keep exactly the rows that `=` and `~` do not, those without
+the field too. A value or a name with spaces goes in quotes.
+
+A pattern is an ordinary regular expression, `(a|b)+`, not Vim's; `\<` and
+`\>` are a word's ends. With no capital in it, it matches in either case.
+
+What is no filter is said under the line it was typed in, which stays open
+to be put right; the rows are as they were until then.
+
 ## Packet captures
 
 A `.pcap` or `.pcapng` file, as Wireshark, tshark, tcpdump and dumpcap
@@ -1593,23 +1624,24 @@ other protocol is shown as its data.
 
 ### Filtering packets
 
-A filter tests fields by the names Wireshark's filters have for them. The
-name of the chosen field is the one `f` offers.
+`f` takes blit's [filter language](#filters), with the names Wireshark's
+filters have for a packet's fields. The name of the chosen field is the one
+`f` offers. What is a packet's own:
 
 | Filter | Packets it shows |
 |---|---|
-| `tcp`, `arp`, `ipv6` | those with that header |
+| `tcp`, `arp`, `ipv6` | those with that header (any field's name alone: those that have it) |
 | `tcp.port == 443`, `port == 53` | either end's port; `tcp.srcport`, `udp.dstport` for one end's |
 | `ip.addr == 10.0.0.0/8`, `192.0.2.10` | either end's address, or in that network |
-| `tcp.flags.syn && !tcp.flags.ack` | a flag set, another not; `and`, `or`, `not` and brackets do as well |
-| `frame.len > 1000`, `ip.ttl < 5` | also `>=`, `<=`, `!=` |
-| `data contains "HTTP"`, `data contains 0d:0a`, `"login"` | text or bytes in the data; quoted text alone, anywhere in the packet |
+| `tcp.flags.syn && !tcp.flags.ack` | a flag set, another not |
+| `data contains "HTTP"`, `data contains 0d:0a`, `login` | text or bytes in the data; text alone, anywhere in the packet |
 | `stream == 12` | the conversation packet 12 is of |
 | `frame.number >= 100`, `frame.time_relative > 1.5` | by number, by seconds since the first |
 | `checksum.wrong` | a checksum that is not right |
 
-`!=` shows packets that have the field where none of them is that value: with
-`tcp.port != 80`, neither port is 80.
+`tcp.port != 80` shows every packet that `tcp.port == 80` does not: where
+neither port is 80, and those with no TCP port at all. To have only TCP's,
+`tcp and tcp.port != 80`.
 
 ### Following a conversation
 
@@ -1816,14 +1848,11 @@ the entry before it.
 | Enter | the line in the file |
 | Space | following paused, and going on |
 
-A filter is one or more terms, and a row must fit them all:
-
-| Term | Rows it keeps |
-|---|---|
-| `status>=500` | the field compared, as numbers where both are (`=`, `!=`, `<`, `<=`, `>`, `>=`); `status` also finds `res.status` |
-| `path~^/api`, `path!~^/api` | the field matches a simple regular expression, or does not |
-| `level>=warning` | warnings and what is more serious, whatever words or numbers the logger uses |
-| `timeout`, `"timed out"`, `!retry` | the text is somewhere in the row, in any case, or is nowhere in it |
+The filter is in blit's [filter language](#filters): `status>=500 and not
+path~^/api`, `level>=warning timeout`. A field is named as it is in the
+object, and `status` also finds `res.status`. Every entry has its `level`,
+`time` and `message`, in the system's log also its `process` and `pid`, and
+a line that is not JSON has the fields it prints itself (`status=503`).
 
 ### A regular expression in each engine
 

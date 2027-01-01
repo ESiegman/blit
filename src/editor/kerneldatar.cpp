@@ -200,24 +200,42 @@ local({
             list(if (g$index && c == 0) "index" else names(v)[c + 1 - g$index], kind(column(g, c)))))
     }
 
+    passes <- function(g, f) {  # (a filter's tree, kerneltable.cpp's: the rows it takes)
+        if (!is.null(f$of)) {
+            m <- lapply(f$of, function(x) passes(g, x))
+            return(if (f$op == "not") !m[[1]] else if (f$op == "and") m[[1]] & m[[2]] else m[[1]] | m[[2]])
+        }
+        low <- tolower(if (is.null(f$value)) "" else f$value)
+        if (f$op == "text") {
+            m <- rep(FALSE, nrow(g$df))
+            for (c in seq_len(width(g)) - 1) m <- m | grepl(low, tolower(texts(column(g, c))), fixed = TRUE)
+            return(m)
+        }
+        x <- column(g, f$col)
+        number <- kind(x) != "text"
+        t <- if (number && (f$op %in% c("null", "notnull") || isTRUE(f$numeric))) NULL else trimws(texts(x))
+        null <- if (number) is.na(x) else is.na(x) | t %in% NULLS
+        if (f$op == "null") return(null)
+        if (f$op == "notnull") return(!null)
+        if (f$op == "match") return(grepl(f$value, t, perl = TRUE) & !null)
+        if (f$op == "has") return(grepl(low, tolower(if (is.null(t)) texts(x) else t), fixed = TRUE) & !null)
+        if (f$op == "in") return(sub("^([^+-]+)[+-].*$", "\\1", tolower(if (is.null(t)) texts(x) else t)) %in% unlist(f$values))
+        how <- get(c(gt = ">", ge = ">=", lt = "<", le = "<=", eq = "==", ne = "!=")[[f$op]])
+        low <- trimws(low)
+        if (isTRUE(f$numeric)) {
+            n <- if (number) as.double(x) else suppressWarnings(as.double(t))
+            m <- how(n, f$num)
+            if (f$op %in% c("eq", "ne") && !number) m[is.na(n)] <- how(tolower(t[is.na(n)]), low)
+            m[is.na(m)] <- FALSE
+        } else m <- how(tolower(t), low)
+        if (!isTRUE(f$literal)) m[null] <- f$op == "ne"
+        m
+    }
+
     order_rows <- function(g, msg) {
         keep <- NULL
         for (f in msg$filters) {
-            x <- column(g, f$col)
-            number <- kind(x) != "text"
-            t <- if (number && (f$op %in% c("null", "notnull") || isTRUE(f$numeric))) NULL else trimws(texts(x))
-            null <- if (number) is.na(x) else is.na(x) | t %in% NULLS
-            m <- if (f$op == "null") null else if (f$op == "notnull") !null else if (f$op == "match") grepl(f$value, t, perl = TRUE) & !null else {
-                how <- get(c(gt = ">", ge = ">=", lt = "<", le = "<=", eq = "==", ne = "!=")[[f$op]])
-                if (isTRUE(f$numeric)) {
-                    n <- if (number) as.double(x) else suppressWarnings(as.double(t))
-                    m <- how(n, f$num)
-                    if (f$op %in% c("eq", "ne") && !number) m[is.na(n)] <- how(t[is.na(n)], f$value)
-                    m[is.na(m)] <- FALSE
-                } else m <- how(t, f$value)
-                m[null] <- f$op == "ne"
-                m
-            }
+            m <- passes(g, f)
             keep <- if (is.null(keep)) m else keep & m
         }
         pos <- if (is.null(keep)) NULL else which(keep)

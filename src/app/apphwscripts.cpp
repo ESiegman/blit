@@ -348,6 +348,7 @@ void HwScriptsFeature::tests_run(std::vector<HwTestRun> runs, std::function<void
     if (!scripts_.script_ensure()) return off("Lua could not be started");
     ui_->heard = std::move(heard);
     ui_->running = true;
+    running_jobs().begin({.name = "Hardware tests", .kind = "tests", .key = "hardware tests", .live = [this] { return ui_->running; }, .stop = [this] { tests_stop(); }});
     if (!scripts_.script_call_text("hardware", "_run", json + "]") && ui_->running) tests_heard("{\"kind\":\"over\",\"text\":\"the tests could not be started\"}");
 }
 

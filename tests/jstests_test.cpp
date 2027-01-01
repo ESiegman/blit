@@ -51,7 +51,15 @@ static std::string outcomes(std::string_view report) {
     return out;
 }
 
+static std::string describe_around(u32 line) {
+    const TestClass c = js_class_around("describe('cart', () => {\n  it('adds', () => {\n  })\n  describe('tax', () => {\n    it('rounds', () => {})\n  })\n  it('empties', () => {\n  })\n})\ntest('alone', () => {\n})\n", line);
+    std::string out = c.name + ":";
+    for (const u32 l : c.lines) out += " " + std::to_string(l);
+    return out;
+}
+
 int main() {
+    check("the describe around a line", describe_around(0) + ", " + describe_around(2) + ", " + describe_around(4) + ", " + describe_around(7) + ", " + describe_around(10), "cart: 0, cart: 0, cart > tax: 3, cart: 0, :");
     // ---- a package.json, and which runner it means
     PackageJson p;
     parse_package_json(R"({"name":"app","workspaces":["packages/*"],"dependencies":{"left":"1"},"devDependencies":{"vitest":"^5"}})", &p);
