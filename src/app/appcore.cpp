@@ -315,6 +315,7 @@
 #include "missing.hpp"
 #include "scripthooks.hpp"
 #include "streamtab.hpp"
+#include "rowtable.hpp"
 #include "table.hpp"
 #include "termtabs.hpp"
 #include "tests.hpp"

@@ -3,7 +3,8 @@
 
 FOLDER has a folder for each machine that ran a part of the tests, with its
 ci-results.json (.github/ci/ctest.py): every test its build has, the ones
-it was asked to run, and what came of each. Red when a test was asked of no
+it was asked to run, and what came of each. (Where one machine ran them all,
+GitHub's download-artifact puts the file in FOLDER itself.) Red when a test was asked of no
 machine or of two (parts split by different times), when one that was asked
 for has no result, when one failed, and when there are no results to look at.
 A skip is not a pass: the tests that ran nowhere here are named in the
@@ -15,6 +16,7 @@ import glob
 import json
 import os
 import sys
+import tempfile
 
 
 def judge(docs):
@@ -50,6 +52,11 @@ def judge(docs):
     return bad, said
 
 
+def found(folder):
+    """The results' files, of several machines or of the only one."""
+    return sorted(glob.glob(os.path.join(folder, "*", "ci-results.json")) + glob.glob(os.path.join(folder, "ci-results.json")))
+
+
 def main(argv):
     if argv[1:] == ["--test"]:
         return test()
@@ -57,7 +64,7 @@ def main(argv):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     docs = []
-    for f in sorted(glob.glob(os.path.join(argv[1], "*", "ci-results.json"))):
+    for f in found(argv[1]):
         with open(f) as o:
             docs.append(json.load(o))
     bad, said = judge(docs)
@@ -96,6 +103,14 @@ def test():
     if "3 passed" not in said or "`d`" not in said:
         print("whole.py: a skip is not said: " + said, file=sys.stderr)
         failed = 1
+    for what, at in (("several machines'", ["results-1", "results-2"]), ("the only machine's", ["."])):
+        with tempfile.TemporaryDirectory() as t:
+            for a in at:
+                os.makedirs(os.path.join(t, a), exist_ok=True)
+                open(os.path.join(t, a, "ci-results.json"), "w").close()
+            if len(found(t)) != len(at):
+                print("whole.py: %s results: %d files found, not %d" % (what, len(found(t)), len(at)), file=sys.stderr)
+                failed = 1
     if not failed:
         print("whole.py: as it should")
     return failed

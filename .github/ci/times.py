@@ -14,8 +14,9 @@ repository's Actions. The pass rates workflow runs it each morning and
 keeps the files (its "test-seconds" artifact), which the test jobs fetch
 before they split the tests (part.py); the files kept in the sources are
 what they go by when there is none, and the test timings workflow
-(.github/workflows/times.yml) writes those again each week and commits
-them to main when they changed, so they do not go stale.
+(.github/workflows/times.yml) writes those again each week and pushes
+them to the branch test-timings when they changed, for a pull request, so
+they do not go stale.
 """
 
 import json
