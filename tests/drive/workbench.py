@@ -247,7 +247,7 @@ def test_who_holds(t):
     got = [l for l in t.once("command:Who holds a port or device…;text::3333;key:Return;holdwait;machinedump:holders;"
                              "machinedump:go:4300;key:shift+K;holdwait;machinedump:killed;machinedump:holders;"
                              "command:Who holds a port or device…;text:/dev/ttyFAKE0;key:Return;holdwait;machinedump:holders;"
-                             "command:Who holds a port or device…;text:openocd;key:Return;settle", x, env=env)
+                             "command:Who holds a port or device…;text:openocd;key:Return;settle;frame;finddump", x, env=env)
            if not l.startswith("[")]
     holders = [l for l in got if l.startswith(("Who holds", "nothing asked"))]
     t.check("the port's holders, lsof's", holders[0] if holders else got,
@@ -262,7 +262,7 @@ def test_who_holds(t):
             "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)")
     t.check("a device", holders[2] if len(holders) > 2 else got,
             "Who holds /dev/ttyFAKE0 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | 77 eren 3u picocom /dev/ttyFAKE0")
-    t.check("neither a port nor a device: said", [l for l in got if "Not a port" in l], ["blit: Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd"])
+    t.check("neither a port nor a device: said", (got[-1].startswith("[openocd]"), "(Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd)" in got[-1]), (True, True))
 
 
 def test_who_holds_asked_twice(t):
