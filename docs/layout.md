@@ -532,6 +532,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `flashweardraw.cpp, flashweardraw.hpp`: A flash's wear drawn (flashwear.hpp has it)
 - `flashwearesp.cpp`: The wear of ESP-IDF's wear levelling (flashwear.hpp), the layer under FAT on an ESP32 (esp_vfs_fat_spiflash_mount_rw_wl).
 - `flashwearlfs.cpp`: LittleFS's wear (flashwear.hpp).
+- `floatscope.cpp, floatscope.hpp`: A floating-point value looked at closely, as a tab's text
 - `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
 - `floorplandef.cpp`: A chip's layout as a Floorplan (floorplan.hpp)
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
@@ -1338,6 +1339,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appflashdump.cpp, appflashdump.hpp`: The crash dump a board's firmware kept in its flash (appflashdump.cpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
+- `appfloats.cpp, appfloats.hpp`: "Show the floating-point value here bit by bit" (appfloats.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)

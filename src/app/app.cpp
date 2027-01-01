@@ -20,6 +20,7 @@
 #include "appdebug.hpp"
 #include "appscriptdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appfloats.hpp"
 #include "appprecision.hpp"
 #include "appstepcheck.hpp"
 #include "applsp.hpp"
@@ -3942,6 +3943,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (specs().key(k)) return;          // a specification's report (appspec.cpp)
         if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
+        if (floats().key(k)) return;         // a floating-point value's bits: t, r, d, ~ (appfloats.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)

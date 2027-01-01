@@ -676,6 +676,7 @@ target_sources(blit PRIVATE
   colourvalue.cpp
   symbolnames.cpp
   valuedecode.cpp
+  floatscope.cpp
   bytevalues.cpp
   remotefiles.cpp
   remotetable.cpp

@@ -1170,6 +1170,7 @@ Show the first step whose result changes -- Opens the report of the last such se
 Show the flash layout -- Draws what the flash will hold (bitstream, bootloader, firmware, partitions) and what overlaps.
 Show the flash wear from the board -- Reads the board's flash and draws how often each sector was erased.
 Show the flash wear of an image… -- Draws how often each sector was erased, from a flash image in a file.
+Show the floating-point value here bit by bit -- Opens a tab on the number, hex bytes, register lane or wave value at the cursor: its bits, neighbours, rounding and ULP distance.
 Show the floorplan -- Draws where on the chip each module's cells were placed.
 Show the function's control-flow graph -- Draws the basic blocks of the function at the cursor and the jumps between them.
 Show the function's dominator tree -- Draws the function's dominator tree: which blocks every path to a block goes through.

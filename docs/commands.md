@@ -888,6 +888,7 @@ are show.
 | Put the scratchpad line's answer in the code… | `\c.` |  |  | Lists the answer each way it can be written, and puts the one you pick in the code. |
 | Change the number's base (hex, decimal, binary, octal) | `\cb` |  |  | Writes the number at the cursor in the next base. |
 | Change the value here in any form… | `\c#` |  |  | Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen. |
+| Show the floating-point value here bit by bit | `\c%` |  |  | Opens a tab on the number, hex bytes, register lane or wave value at the cursor: its bits, neighbours, rounding and ULP distance. |
 | Fold or unfold the block at the cursor | `\cz` |  |  | Folds the block at the cursor, or unfolds it. |
 | Restart the language server | `\cL` |  |  | Stops every language server and starts those the open files need. |
 | Restart this file's language server | `\cS` |  |  | Restarts the language server of the file in front. |

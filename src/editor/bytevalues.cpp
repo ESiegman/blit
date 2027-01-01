@@ -126,7 +126,7 @@ std::vector<ValueRow> byte_values(const BytesHere& here) {
         const auto it = std::ranges::find(v.forms, name, &ValueForm::name);
         return it == v.forms.end() ? std::string() : it->text;
     };
-    constexpr size_t kName = 8, kValue = 26;
+    constexpr size_t kName = 8, kValue = 32;
     const auto row = [&](const std::string& name, const std::string& one, const std::string& other, bool muted = false) {
         std::string text = padded(name, kName) + padded(one, other.empty() ? 0 : kValue) + other;
         out.push_back({std::move(text), -1, muted});
@@ -151,7 +151,19 @@ std::vector<ValueRow> byte_values(const BytesHere& here) {
         row("u" + bits, form(a, "decimal"), form(b, "decimal"));
         const std::string ia = form(a, "i" + bits), ib = form(b, "i" + bits);  // (said where it is not the same as the unsigned one)
         if (!ia.empty() || !ib.empty()) row("i" + bits, ia.empty() ? form(a, "decimal") : ia, ib.empty() ? form(b, "decimal") : ib);
-        row("f" + bits, form(a, "f" + bits), form(b, "f" + bits));
+        // (With what the number does not say: which NaN it is, or that it is a subnormal.)
+        const auto real = [&](const DecodedValue& v) {
+            std::string shown = form(v, "f" + bits), why;
+            const std::vector<NumFormat> all = value_floats();
+            const auto f = std::ranges::find(all, "f" + bits, &NumFormat::text);
+            u64 raw = 0;
+            if (f == all.end() || !value_float_bits(form(v, "word"), *f, &raw, &why)) return shown;
+            const FloatClass c = num_float_class(raw, *f);
+            if (c == FloatClass::kSubnormal) shown += shown.size() + 10 < kValue ? " subnormal" : " subn.";
+            if (c == FloatClass::kQuietNan || c == FloatClass::kSignalNan) shown += (c == FloatClass::kQuietNan ? " quiet " : " signaling ") + hex_u64(raw & ((1ull << (f->frac - 1)) - 1), 1);
+            return shown;
+        };
+        row("f" + bits, real(a), real(b));
         for (const bool other : {false, true})
             if (const std::string t = form(other ? b : a, "time, UTC"); !t.empty()) times.push_back({padded("time", kName) + t + "  (u" + bits + ", " + std::string(order[other != here.big]) + ")", -1, false});
     }

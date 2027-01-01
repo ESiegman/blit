@@ -1709,6 +1709,10 @@ if(BLIT_DEV)
   add_executable(blit_valuedecode_test tests/valuedecode_test.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_valuedecode_test PRIVATE blit_core)
   add_test(NAME valuedecode COMMAND blit_valuedecode_test)
+  # A floating-point value looked at closely (tests/floatscope_test.cpp).
+  add_executable(blit_floatscope_test tests/floatscope_test.cpp src/editor/floatscope.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_floatscope_test PRIVATE blit_core)
+  add_test(NAME floatscope COMMAND blit_floatscope_test)
   # Bytes as numbers and times, and a C struct's fields over them (tests/bytevalues_test.cpp).
   add_executable(blit_bytevalues_test tests/bytevalues_test.cpp src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_bytevalues_test PRIVATE blit_core)

@@ -47,4 +47,36 @@ double num_float_max(const NumFormat& f);
 double num_float_normal(const NumFormat& f);
 double num_float_step(double v, const NumFormat& f);
 
+// ---- a float looked at closely: on its bits alone, never through a double
+// of the host's (which would quiet a NaN, and round twice).
+
+enum class FloatClass : u8 { kZero, kSubnormal, kNormal, kInfinite, kQuietNan, kSignalNan, kNan };  // (kNan: of a format with only one)
+FloatClass num_float_class(u64 raw, const NumFormat& f);
+// The next number above or below, an infinity after the largest; both zeros
+// are one place (the next above -0 is the smallest subnormal). False: none is there, or it is a NaN.
+bool num_float_next(u64 raw, const NumFormat& f, bool up, u64* out);
+// How many such steps apart two are (ULPs); false: one is a NaN.
+bool num_float_apart(u64 a, u64 b, const NumFormat& f, u64* steps);
+
+enum class FloatRound : u8 { kEven, kAway, kZero, kUp, kDown };  // (the nearest, a tie to even or away from 0; toward 0; up; down)
+// A number rounded to a format, and how: what was left over was nothing, less
+// than half a step, half (a tie) or more; the result is below the number (-1),
+// it, or above (1), by `off` steps of the format there; or it was too large.
+struct FloatMade {
+    enum Left : u8 { kNothing, kLess, kTie, kMore } left = kNothing;
+    u64 raw = 0;
+    int moved = 0;
+    double off = 0;
+    bool too_large = false;
+};
+// sig * 2^exp (sig below 2^63) in an IEEE 754 format.
+FloatMade num_float_make(bool negative, u64 sig, i32 exp, const NumFormat& f, FloatRound round);
+// A finite one as such a number; false: it is none.
+bool num_float_open(u64 raw, const NumFormat& f, bool* negative, u64* sig, i32* exp);
+// One in another IEEE 754 format. A NaN stays one, quiet, with the high bits
+// of its payload, as processors convert it (kLess: bits of it were lost).
+FloatMade num_float_to(u64 raw, const NumFormat& from, const NumFormat& to, FloatRound round);
+// A decimal number ("-1.5e3"), rounded once from its digits; false: it is none.
+bool num_float_read(std::string_view text, const NumFormat& f, FloatRound round, FloatMade* out);
+
 }  // namespace blit

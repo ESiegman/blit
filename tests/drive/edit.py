@@ -857,7 +857,7 @@ def test_hex_bytes_as_values(t):
             ["at 0x0, read little-endian (~ swaps the order)", "byte 0x65 101 'e'", "16-bit 0x5365 0x6553", "u32 %d %d" % (0x00f15365, 0x6553f100), "time 2023-11-14 22:13:20 UTC (u32, big-endian)"])
     t.check("~: the other order, first", [" ".join(l.split()) for l in big if l.startswith(("at", "16-bit", "time"))], ["at 0x0, read big-endian (~ swaps the order)", "16-bit 0x6553 0x5365", "time 2023-11-14 22:13:20 UTC (u32, big-endian)"])
     t.check("and said", "Read big-endian" in toast[0], True)
-    t.check("a float, still in that order", [" ".join(l.split()) for l in real if l.startswith(("at", "f32"))], ["at 0x4, read big-endian (~ swaps the order)", "f32 4.6006e-41 1"])
+    t.check("a float, still in that order", [" ".join(l.split()) for l in real if l.startswith(("at", "f32"))], ["at 0x4, read big-endian (~ swaps the order)", "f32 4.6006e-41 subnormal 1"])
     out = not_told(t.once(hexed + "mouse:@0,11;wait:900;frame;hoverdump:text;mouse:@0,3;wait:900;frame;hoverdump:text;key:cmd+I;frame;hoverdump:text;key:Escape;command:Swap the byte order the bytes are read in;frame;hoverdump:text;lsptext", t.path("v.bin"), size="1200x700"))
     t.check("the mouse on a byte, on its row's offset, and Cmd+I", (out[-5].startswith("at 0x0, read little"), out[-4], out[-3].startswith("at 0x0, read little")), (True, "no hover", True))
     t.check("the command; the bytes as they were", (out[-2].startswith("at 0x0, read big"), out[-1].startswith("00000000  65 53 f1 00 ")), (True, True))
@@ -1362,6 +1362,56 @@ def test_names_case(t):
     t.check("no name there: said", [l for l in out if l.startswith("messagewait:")], [])
 
 
+def test_float_bit_by_bit(t):
+    # The floating-point value at the cursor in a tab of its own: a literal's,
+    # bytes' in a hex view (in the order they are read), a wave's row; as
+    # another format, rounded another way, and how far it is from another.
+    setup(t)
+    vim = {"BLIT_INIT": t.path("vim.lua")}
+    look = "command:Show the floating-point value here bit by bit;frame;"
+
+    def rows(line):
+        return [" ".join(r.split()) for r in line.split(" / ")]
+
+    def got(script, path, size="1200x900"):
+        return [rows(l) for l in not_told(t.once("frame;" + script, path, size=size, env=vim))]
+
+    f = t.write("v.c", "float x = 0.1f;\n")
+    out = got("text:wwwl;" + look + "lsptext;key:r;frame;text:toward zero;key:Return;frame;lsptext;key:d;frame;text:0.3;key:Return;frame;lsptext", f)
+    t.check("a literal: its bits", out[-3][0], "f32 0.1 \u00b7 0x3dcccccd \u00b7 line 1 of v.c")
+    t.check("the numbers next to it", [r for r in out[-3] if r.startswith(("above", "below"))], ["above 0x3dccccce 0.10000001", "below 0x3dcccccc 0.099999994"])
+    t.check("rounded toward zero", (out[-2][0], "Rounding, toward zero" in out[-2]), ("f32 0.099999994 \u00b7 0x3dcccccc \u00b7 line 1 of v.c", True))
+    t.check("how far from another", [r for r in out[-1] if r.startswith("steps")], ["steps 13421774 ULPs"])
+    out = got("text:wwwl;" + look + "key:t;frame;text:f16;key:Return;frame;lsptext", f)
+    t.check("as another format", out[-1][0], "f16 0.1 \u00b7 0x2e66 \u00b7 line 1 of v.c")
+    said = t.once("frame;%smessagewait:No number at the cursor" % look, t.write("w.txt", "words\n"), size="1200x900", env=vim)
+    t.check("no number there: said", [l for l in said if l.startswith("messagewait:")], [])
+
+    with open(t.path("f.bin"), "wb") as b:
+        b.write(b"\x00\x00\x80\x3f\x01\x00\xc0\x7f" + bytes(24))
+    hexed = "command:Open the file as hex;frame;"
+    out = got(hexed + "vim:11|;" + look + "lsptext;key:shift+`;frame;lsptext", t.path("f.bin"))
+    t.check("bytes in a hex view", (out[-2][0], "bytes 00 00 80 3f, read little-endian" in out[-2]), ("f32 1 \u00b7 0x3f800000 \u00b7 at 0x0", True))
+    t.check("~: the other order", (out[-1][0], "kind subnormal" in out[-1]), ("f32 4.6006e-41 \u00b7 0x0000803f \u00b7 at 0x0", True))
+    out = got(hexed + "vim:23|;text:K;frame;hoverdump:text;key:Escape;" + look + "lsptext", t.path("f.bin"))
+    t.check("K on a NaN: its payload", [r for r in out[-2] if r.startswith("f32 nan quiet 0x1 2.3")] != [], True)
+    t.check("and in the tab", "kind quiet NaN, payload 0x1" in out[-1], True)
+
+    t.write("f.vcd", "$timescale 1ns $end\n$scope module tb $end\n$var wire 32 ! x [31:0] $end\n$var wire 8 %% n [7:0] $end\n$var real 64 & r $end\n$upscope $end\n$enddefinitions $end\n"
+            "#0\nb%s !\nb1 %%\nr0.1 &\n#20\nb%s !\n#40\nbx !\n#50\n" % (format(0x3f800000, "b"), format(0x7fe00005, "b")))
+    wave = "wavewait;"
+    out = got(wave + look + "lsptext", t.path("f.vcd"))
+    t.check("a wave's row, by its bits", out[-1][0], "f32 1 \u00b7 0x3f800000 \u00b7 tb.x at 0 ns")
+    out = got(wave + "key:j;key:j;" + look + "lsptext", t.path("f.vcd"))
+    t.check("a real", out[-1][0], "f64 0.1 \u00b7 0x3fb999999999999a \u00b7 tb.r at 0 ns")
+    # (The dump's cursor is kept where it was left: the first ones are at its start.)
+    out = got(wave + "key:n;" + look + "lsptext", t.path("f.vcd"))
+    t.check("at the cursor", (out[-1][0], "kind quiet NaN, payload 0x200005" in out[-1]), ("f32 nan \u00b7 0x7fe00005 \u00b7 tb.x at 20 ns", True))
+    for keys, want in (("key:n;key:n;", "tb.x has x or z in it"), ("key:j;", "A floating-point value has 16, 32 or 64 bits: tb.n has 8")):
+        said = t.once("frame;%s%s%smessagewait:%s" % (wave, keys, look, want), t.path("f.vcd"), size="1200x900", env=vim)
+        t.check("said: " + want, [l for l in said if l.startswith("messagewait:")], [])
+
+
 def test_values_decoded(t):
     # A value in the hover (K, the mouse, with no language server) decoded; a
     # row clicked, or a form chosen from the list, typed anew and written
@@ -1377,13 +1427,14 @@ def test_values_decoded(t):
         return not_told(t.once("frame;" + script, f, size="1200x700", env=dict({"BLIT_INIT": vim}, **(env or {}))))
 
     hover = got("text:K;frame;hoverdump:text", "0x3C00\n")
-    t.check("K: a half's parts, its bytes swapped", hover[-1].split(" / ")[-2:], ["f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\u00d71)", "bytes swapped: 0x003c"])
+    t.check("K: a half's parts, its bytes swapped", hover[-1].split(" / ")[-3:],
+            ["f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\u00d71)", "next to it in f16: 0.9995 and 1.001", "bytes swapped: 0x003c"])
     t.check("the mouse resting on it", got("mouse:@0,3;wait:900;frame;hoverdump:text", "0x3C00\n")[-1], hover[-1])
     t.check("and on a word", got("mouse:@0,3;wait:900;frame;hoverdump:text", "plain words\n")[-1], "no hover")
     bar = drive.xy(drive.Layout(got("layoutdump", "0x3C00\n")).splits[0].tab("v.txt"))
     t.check("gone on to the tabs before it was due: nothing", got("mouse:@0,3;mouse:%s;wait:900;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
     t.check("and once it is shown: it goes", got("mouse:@0,3;wait:900;frame;mouse:%s;frame;hoverdump:text" % bar, "0x3C00\n")[-1], "no hover")
-    row = len(hover[-1].split(" / ")) - 1
+    row = len(hover[-1].split(" / ")) - 2
     t.check("its row clicked: the parts typed anew", got("text:K;frame;hoverclick:%d;frame;finddump;text:0 16 0;key:Return;frame;lsptext" % row, "0x3C00\n")[-1], "0x4000 / ")
     out = got("%s;finddump;text:f32;key:Return;frame;text:2.5;key:Return;frame;lsptext;key:Escape;text:u;frame;lsptext" % pick, "x = 0x3FC00000;\n".replace("x = ", ""))
     t.check("a form chosen from the list, typed anew", out[-2], "0x40200000; / ")
