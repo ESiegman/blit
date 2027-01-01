@@ -88,11 +88,15 @@ public:
     // For the Devices tab (appdevices.cpp): a port's serial monitor, opened at
     // the settings' speed (or its tab shown); a probe written into the run
     // configuration's board; a USB device's descriptors; an instrument
-    // connected to at an address.
+    // connected to at an address, its traces captured, or the supply rails
+    // on it; the images on the device at a serial port of this machine.
     virtual void serial_monitor(const SerialPortId& id) = 0;
     virtual void probe_use(const ProbeRow& row) = 0;
     virtual void usb_descriptors_show(const UsbDevice& d) = 0;
     virtual void instrument_connect(const std::string& address) = 0;
+    virtual void scope_capture(const std::string& address) = 0;
+    virtual void rails_show(const std::string& address) = 0;
+    virtual void device_images(const SerialPortId& id) = 0;
     virtual BuildTask firmware_board(const BuildTask& task) = 0;
 
     // For the embedded tools (appemb.cpp): the serial tab in front, else the

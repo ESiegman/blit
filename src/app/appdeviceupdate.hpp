@@ -30,6 +30,7 @@ public:
     DeviceUpdateFeature& operator=(const DeviceUpdateFeature&) = delete;
 
     void open();       // "Device images and updates…": a device chosen, its images shown
+    void open_on(const SerialPortId& id);  // the same on a port chosen already (the Devices tab)
     void update();     // "Update the device…": an image sent, and tried
     void confirm();    // the one that runs kept
     void roll_back();  // back to the other

@@ -476,7 +476,14 @@ ports, who is using it, and the run configurations it is the board of (or,
 for an FPGA cable, the boards openFPGALoader finds on it). Its user is a
 debug session, a serial monitor, a flash, a recording of blit's, or a
 program outside blit with its process id (`minicom (pid 4121)`). A run
-configuration's board whose probe is not there says `not plugged in`.
+configuration's board whose probe is not there says `not plugged in`. One
+that Linux does not let you open says `not yours to open`, or
+`ttyACM0 not yours to open` where only its port is shut.
+
+**Choose the probe…** shows the same beside each probe (`in use: debugging
+fw`, `not yours to open`), and under the list what to do about the one
+chosen. So does the list that a flash opens when several probes fit the
+board.
 
 The machines are this one, the project's, those of the other folders open
 and of the serial tabs, and those `blit.opt.devices.machines` names
@@ -486,8 +493,15 @@ plugged in and out.
 
 - **Enter** lists what the device can do: a serial monitor on one of its
   ports, flash a board it is the probe of, make it the run
-  configuration's probe, record with a PPK2, connect to an instrument, let
-  go of it, its USB descriptors.
+  configuration's probe, record with a PPK2, let go of it, its USB
+  descriptors. A serial port of this machine also has its [device images and
+  updates](#device-updates). An instrument can be connected to, [its traces
+  captured](#an-oscilloscopes-traces) and the [supply rails](#supply-rails)
+  on it shown, each with its address filled in. Where `.blit/rails.csv` has
+  no rail on it, blit offers to add a row to fill in. For a
+  device that is not yours to open, the first entry is the fix: the
+  [permissions check](#permissions-on-linux), or for another machine's device what to
+  run there.
 - **x** asks blit's own user of the device to let go of it: a debug session
   ends, a serial tab stays and says `(released)`. (Its command, or Enter on
   the port, opens it again.) A program outside blit is only named.

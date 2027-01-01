@@ -179,6 +179,56 @@ int main() {
     check("a probe with no port, on a Mac", device_outside_script({stlinks[0]}).find("ioreg -p IOUSB") != std::string::npos ? "asked" : "not asked", "asked");
     check("nothing to ask of", device_outside_script({here.usb[0]}), "");
 
+    // What is not this user's to open: a probe's USB node, a cable's second
+    // port, a serial bridge's port; the bridge's own node is nobody's business
+    // (its ports are its driver's). Said on the tab's rows and in a picker.
+    const std::string shut =
+        "blit-node /dev/ttyACM0 /dev/ttyACM0\nblit-usb 1-1 /dev/bus/usb/001/005\nblit-shut usb root 1-1 /dev/bus/usb/001/005\nblit-shut port dialout /dev/ttyUSB1\n"
+        "blit-shut port dialout /dev/ttyUSB2\nblit-shut usb root 1-5 /dev/bus/usb/001/009\nblit-shut usb\nblit-lsof\nblit-shut port x /dev/ttyACM1\n";
+    std::string list;
+    for (const DeviceShut& s : device_shut_read(shut)) list += (s.port.empty() ? "at " + s.location + " " + s.node : s.port) + " " + s.group + "|";
+    check("what is shut, read", list, "at 1-1 /dev/bus/usb/001/005 root|/dev/ttyUSB1 dialout|/dev/ttyUSB2 dialout|at 1-5 /dev/bus/usb/001/009 root|");
+    here.shut = device_shut_read(shut);
+    here.fpga.clear();
+    const std::vector<DeviceRow> closed = device_rows({here}, boards, claims);
+    auto texts = [](const std::vector<DeviceRow>& v) {
+        std::string s;
+        for (const DeviceRow& r : v)
+            if (!r.shut_text().empty()) s += r.name.substr(0, 12) + ": " + r.shut_text() + "|";
+        return s;
+    };
+    check("on the rows", texts(closed), "ST-LINK V3E: not yours to open|Digilent FT2: ttyUSB1 not yours to open|CP210x seria: not yours to open|");
+    const std::string closed_page = device_page({closed[0], closed[6]}, {here}, {}, [](const std::string&) { return std::string("this machine"); }).text;
+    check("the page: who has it and that it is shut", closed_page.find("debugging fw \xC2\xB7 minicom (pid 401) \xC2\xB7 not yours to open") != std::string::npos ? "both" : closed_page, "both");
+    const std::vector<ProbeRow> picks = probe_rows(here.usb);
+    auto says = [&](const std::vector<DeviceRow>& v, const char* name) {
+        for (const ProbeRow& pick : picks)
+            if (pick.name.starts_with(name)) {
+                const DeviceSays s = device_says(v, pick);
+                return s.note + " / " + s.why;
+            }
+        return std::string("no such row");
+    };
+    check("a picker's row: the one held", says(rows, "ST-LINK"), "in use: debugging fw \xC2\xB7 minicom (pid 401) / Another program has it open: close it there first");
+    check("held by blit alone: lent", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {claims[0]}), "ST-LINK"),
+          "in use: debugging fw / Lent to a flash or a debug session that needs it");
+    DeviceClaim measuring = claims[0];
+    measuring.what = "recording", measuring.busy = "a recording would be cut short";
+    check("one that is not lent", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {measuring}), "ST-LINK"),
+          "in use: recording / Not lent now: a recording would be cut short");
+    check("one that is shut: that first, and the fix", says(closed, "ST-LINK"),
+          "not yours to open \xC2\xB7 in use: debugging fw \xC2\xB7 mini\xE2\x80\xA6 / \"Check the probe and serial port permissions\" says how");
+    check("free, and the user's own", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {}), "ST-LINK"), " / ");
+    DeviceRow there = closed[6];
+    there.id.host = "box";
+    check("another machine's port: its group there", device_shut_why(there), "Not yours to open on box (/dev/ttyUSB2, group dialout). There, run sudo usermod -aG dialout $USER, then log in again");
+    check("in a picker", device_says(there).why, "There: sudo usermod -aG dialout $USER, then log in again");
+    there = closed[0];
+    check("this machine's: the command that says", device_shut_why(there), "Not yours to open (/dev/bus/usb/001/005, group root): \"Check the probe and serial port permissions\" says how");
+    there.id.host = "box";
+    check("another machine's probe: a rule there", device_shut_why(there),
+          "Not yours to open on box (/dev/bus/usb/001/005, group root). There, a udev rule gives it to you: SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"0483\", TAG+=\"uaccess\", MODE=\"0660\"");
+
     std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

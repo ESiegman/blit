@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "buildaccess.hpp"
+#include "deviceaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -12,14 +13,15 @@
 namespace blit {
 
 struct Board;
+struct DeviceHost;
 struct ProbeRow;
 struct ProbesFound;
 struct ProbesMatched;
 
 class ProbesFeature {
 public:
-    ProbesFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
-        : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    ProbesFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
+        : tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {}
     bool busy() const;
     void choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
     void use(const ProbeRow& row);  // one chosen elsewhere (the Devices tab) written into the run configuration's board
@@ -37,11 +39,13 @@ private:
     struct ProbeUi;
     void found(const ProbesFound& f);
     void matched(const ProbesMatched& m);
+    void say_why_not(const DeviceHost& seen, const std::vector<ProbeRow>& rows);
     void take(const std::string& root, const ProbeRow& row);
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
+    DeviceAccess& devices_;
     std::shared_ptr<ProbeUi> probeui_;  // (made the first time)
 };
 
