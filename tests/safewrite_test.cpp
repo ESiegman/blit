@@ -227,8 +227,8 @@ static void wanted(bool root) {
         const FileWant was = version(at("shut/f.txt"));
         SafeWrite w;
         ::chmod(at("shut").c_str(), 0);
-        const int got = w.begin(at("shut/f.txt"), 0, was);
-        check("a folder shut before", told(got) + " " + w.why(), "failed Permission denied");
+        const int how = w.begin(at("shut/f.txt"), 0, was);
+        check("a folder shut before", told(how) + " " + w.why(), "failed Permission denied");
         check("nor is it taken for none there", told(w.begin(at("shut/f.txt"), 0, kNothing)) + " " + w.why(), "failed Permission denied");
         ::chmod(at("shut").c_str(), 0755);
         w.begin(at("shut/f.txt"), 0, was);
