@@ -2644,7 +2644,7 @@ def test_waive_a_verilator_warning(t):
     t.write("w/top.sv", "module top(input logic [3:0] a, output logic [7:0] y);\n  assign y = a;\nendmodule\n")
     t.write("w/.blit/tasks.json", '{ "tasks": [ { "label": "Lint", "command": "%s --lint-only -Wall top.sv $(ls *.vlt 2>/dev/null)" } ] }\n' % vl)
     P = t.path("w")
-    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;text: ;key:Return;frame;messagewait:aived;statusdump" % P, P + "/top.sv")
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;text: ;key:Return;frame;finddump" % P, P + "/top.sv")
     t.check("no reason: nothing is written, and it says so", ("Not waived: a waiver needs its reason" in got, os.path.exists(t.path("w/verilator_waivers.vlt"))), (True, False))
     got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;text:a is small;key:Return;frame;statusdump" % P, P + "/top.sv")
     t.check("the warning, in Problems", "Operator ASSIGNW" in got, True)
