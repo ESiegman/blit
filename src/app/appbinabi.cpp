@@ -46,7 +46,7 @@ void BinaryFeature::abi_file(const std::string& prompt, std::function<void(const
             if (i >= 0) go(found[static_cast<size_t>(i)]);
         });
     }
-    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [this, root, go](const std::string& typed) -> std::string {
+    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [root, go](const std::string& typed) -> std::string {
         if (is_remote(typed)) return kAway;
         if (!typed.empty()) go(typed_path(root, typed));
         return {};

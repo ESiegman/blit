@@ -83,7 +83,7 @@ void BitFieldsFeature::show() {
         }
         char now[32];
         std::snprintf(now, sizeof now, "0x%llX", static_cast<unsigned long long>(was));
-        status_.ask(f.name + " (" + std::to_string(f.width) + " bits): its new value", now, [this, f, lit, write](const std::string& typed) -> std::string {
+        status_.ask(f.name + " (" + std::to_string(f.width) + " bits): its new value", now, [f, lit, write](const std::string& typed) -> std::string {
             Literal n;
             const bool v = !typed.empty() && (literal_at(typed, 0, false, &n) || literal_at(typed, 0, true, &n));
             if (!v || n.end != typed.size()) return "Bit fields: " + typed + " is no number";

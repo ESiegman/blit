@@ -124,7 +124,7 @@ void App::tokens_keep_pick() {
 // Which Gitea or Forgejo: origin's, there to start with, or the one typed.
 void App::server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then) {
     const std::string here = git().forge() == "gitea" ? gitea().address() : std::string();
-    find_choose(kFindInput, prompt, here.empty() ? "https://" : here, [this, then = std::move(then)](const std::string& typed) -> std::string {
+    find_choose(kFindInput, prompt, here.empty() ? "https://" : here, [then = std::move(then)](const std::string& typed) -> std::string {
         const std::string address = gitea_address(typed);
         if (address.empty()) return "Not a server's address: " + typed;
         then(address);

@@ -269,7 +269,7 @@ void App::workspace_set_ask() {
             notify(key + " set for the workspace " + workspace_shown());
         };
         if (setting_pick(key, set)) return;
-        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [this, key, set](const std::string& typed) -> std::string {
+        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [key, set](const std::string& typed) -> std::string {
             ConfigValue v;
             std::string why;
             if (!lua_literal_parse(typed, &v, &why)) return key + ": " + why;

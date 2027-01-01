@@ -601,7 +601,7 @@ void HostLogicFeature::need_link(std::function<void(const std::string&)> then) {
             status_.choose("The way to the board", rows, [then, links](int i) {
                 if (i >= 0 && static_cast<size_t>(i) < links.size()) then(links[static_cast<size_t>(i)]);
             });
-            status_.choose_typed([this, then](const std::string& text) -> std::string {
+            status_.choose_typed([then](const std::string& text) -> std::string {
                 std::string t(str_trim(text));
                 if (t.starts_with("/")) t = "serial:" + t;
                 if (HostLink l; !host_link_read(t, &l)) return "Not a way to a board: " + t;

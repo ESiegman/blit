@@ -105,7 +105,7 @@ void EspFeature::fs_build() {
     std::string chip, port;
     const bool esp = board(&chip, &port);
     auto with_folder = [this, root](std::function<void(const std::string&)> fn) {
-        status_.ask_folder("Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [this, root, fn](const std::string& p) -> std::string {
+        status_.ask_folder("Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [root, fn](const std::string& p) -> std::string {
             if (p.empty()) return {};
             const std::string dir = full_path(p);
             if (fs_kind(dir) != 2) return dir + " is not a folder";
