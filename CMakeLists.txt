@@ -1851,6 +1851,10 @@ if(BLIT_DEV)
   add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/probes.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/mcuboards.cpp src/editor/mcuboarddata.cpp src/editor/zephyrproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
+  # Which timing paths have a slack, and what a build's results say of it where it is not known (tests/timingpaths_test.cpp).
+  add_executable(blit_timingpaths_test tests/timingpaths_test.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/fpgapareto.cpp)
+  target_link_libraries(blit_timingpaths_test PRIVATE blit_core)
+  add_test(NAME timingpaths COMMAND blit_timingpaths_test)
   # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
   add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/fpgaresults.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
