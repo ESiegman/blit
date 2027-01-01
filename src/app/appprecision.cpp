@@ -13,9 +13,11 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
+#include "finishedruns.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
+#include "json.hpp"
 #include "precision.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -56,6 +58,7 @@ struct PrecisionFeature::Data {
     std::map<std::string, std::map<u32, std::string>> texts;  // the marked lines' own texts, by file and line
     u64 problems = 0, tab = 0, made = 0;
     std::vector<PrecisionRow> rows;
+    RunHandle kept;  // (the check under way, for Recent runs)
 
     struct Drawn {
         u64 key[6] = {};
@@ -67,7 +70,9 @@ struct PrecisionFeature::Data {
 };
 
 PrecisionFeature::PrecisionFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), d_(std::make_unique<Data>()) {}
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), d_(std::make_unique<Data>()) {
+    finished_runs().maker("precision", {.again = [this](const FeedRun& r) { rerun(r); }});
+}
 PrecisionFeature::~PrecisionFeature() = default;
 
 bool PrecisionFeature::busy() const { return d_->busy; }
@@ -93,19 +98,34 @@ void PrecisionFeature::find(bool choose) {
     build_.build_first("the precision check", [this, a, choose] { look(a, choose); });
 }
 
-void PrecisionFeature::look(const Asked& a, bool choose) {
+void PrecisionFeature::rerun(const FeedRun& r) {
+    if (d_->busy) return find(false);  // (which says so)
+    json::Doc ask;
+    if (!ask.parse(r.ask) || ask.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was made was kept by another blit: start it with \"Find the lines that lose precision\"", 1);
+    Asked a;
+    a.program = ask.root()["program"].str(), a.args = ask.root()["args"].str(), a.root = ask.root()["root"].str();
+    if (!split_remote(r.dir, &a.host, &a.dir)) a.host.clear(), a.dir = r.dir;
+    build_.build_first("the precision check", [this, a, with = std::string(ask.root()["checker"].str())] { look(a, false, with); });
+}
+
+void PrecisionFeature::look(const Asked& a, bool choose, const std::string& with) {
     if (d_->busy) return;
     std::vector<std::string> folders;
     for (const std::string_view f : str_split(workspace_.config().debug_precision_path, ':'))
         if (const std::string_view t = str_trim(f); !t.empty()) folders.emplace_back(t);
     d_->busy = true, d_->doing = "asking which checkers there are";
-    tasks_.host_run(a.host, {"/bin/sh", "-c", precision_probe(folders)}, {}, [this, a, choose](int, const std::string& out, const std::string&) {
+    tasks_.host_run(a.host, {"/bin/sh", "-c", precision_probe(folders)}, {}, [this, a, choose, with](int, const std::string& out, const std::string&) {
         d_->busy = false;
         const PrecisionFound found = precision_found(out);
         if (found.tools.empty()) return status_.notify(precision_missing(found, a.host), 1);
         std::vector<const PrecisionChecker*> have;
         for (const PrecisionChecker& c : precision_checkers())
             if (found.tools.contains(c.id)) have.push_back(&c);
+        if (!with.empty()) {
+            const auto it = std::ranges::find_if(have, [&](const PrecisionChecker* c) { return with == c->id; });
+            if (it == have.end()) return status_.notify("The check was made with " + with + ", which is no longer there: \"Find the lines that lose precision\" makes one with what there is", 1);
+            return begin(a, **it, found.tools.at(with));
+        }
         if (!choose) return begin(a, *have[0], found.tools.at(have[0]->id));
         std::vector<std::string> rows;
         for (const PrecisionChecker* c : have) rows.push_back(std::string(c->name) + "  \xC2\xB7 " + c->tells);
@@ -122,6 +142,11 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
     const std::string name = checker.name, prefix = a.host.empty() ? std::string() : remote_path(a.host, "");
     d.started = "Checking the precision of " + std::string(path_base(a.program)) + " with " + name + " (it runs many times slower than usual)\xE2\x80\xA6";
     status_.notify(d.started);
+    FeedRun feed;
+    feed.kind = "check", feed.maker = "precision", feed.name = "Precision of " + std::string(path_base(a.program)) + " (" + name + ")";
+    feed.cmd = sh_word(a.program) + (a.args.empty() ? "" : " " + a.args), feed.dir = a.host.empty() ? a.dir : remote_path(a.host, a.dir);
+    feed.ask = "{\"v\":1,\"checker\":" + json::quoted(checker.id) + ",\"program\":" + json::quoted(a.program) + ",\"args\":" + json::quoted(a.args) + ",\"root\":" + json::quoted(a.root) + "}";
+    d.kept = finished_runs().begin(a.root, std::move(feed));
     std::shared_ptr<PrecisionRun> run = checker.start({valgrind, a.program, a.args});
     JobFacts facts{.name = "Precision check of " + std::string(path_base(a.program)) + " with " + name, .kind = "check", .machine = a.host, .note = d.started};
     facts.progress = [this] { return d_->doing; };
@@ -142,6 +167,11 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
             return [this, name, why = stop.stop_requested() ? std::string() : why] {
                 d_->busy = false;
                 status_.unnotify(d_->started);
+                if (const RunHandle kept = std::exchange(d_->kept, nullptr)) {
+                    kept->run.stopped = why.empty(), kept->run.status = -1, kept->run.log = why;
+                    if (!why.empty()) kept->run.summary = "not checked: " + why;
+                    finished_runs().end(kept);
+                }
                 if (why.empty()) status_.notify("The precision check was stopped");
                 else status_.notify(name + " could not check the program: " + why, 1);
                 if (d_->tab && panels_.tab_open(d_->tab)) fill();
@@ -193,6 +223,13 @@ void PrecisionFeature::take(PrecisionReport report) {
     Data& d = *d_;
     const std::string said = precision_headline(report);
     const bool bad = !report.losses.empty() || !report.results.empty();
+    if (const RunHandle kept = std::exchange(d.kept, nullptr)) {
+        ViewText t;
+        std::vector<PrecisionRow> rows;
+        precision_text(&t, &rows, report, d.root, [](const PrecisionPlace&) { return std::string(); });
+        kept->run.status = bad ? 1 : 0, kept->run.summary = said, kept->run.log = std::move(t.text);
+        finished_runs().end(kept);
+    }
     panels_.problems(&d.problems, "Precision (" + report.checker + ")", precision_problems(report));
     d.report = std::make_shared<const PrecisionReport>(std::move(report));
     ++d.made;

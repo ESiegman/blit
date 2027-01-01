@@ -38,7 +38,7 @@ public:
     static bool bench_store(const std::string& root, const std::string& from, const std::string& text, const char* ext, const BenchAt& at, const std::string& note, std::string* name, std::string* err);
     void wrap_lines();
     void switch_pick();
-    void prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started);
+    void prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started, const std::vector<std::string>& env);  // (env: whose values are not kept, runfeed.hpp)
     void prov_where();
 
 private:

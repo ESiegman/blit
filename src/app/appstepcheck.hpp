@@ -18,6 +18,7 @@
 
 namespace blit {
 
+struct FeedRun;
 struct StepsAsk;
 struct StepsReport;
 
@@ -34,7 +35,8 @@ public:
 
 private:
     struct Data;
-    void begin(const std::string& host, const StepsAsk& ask);
+    void begin(const std::string& root, const StepsAsk& ask);
+    void rerun(const FeedRun& r);  // (one of Recent runs)
     void take(StepsReport report);
     void fill();
     void compare(size_t buffer);  // a changed buffer's two contents, value by value

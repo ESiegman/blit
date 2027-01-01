@@ -87,9 +87,15 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         if (!co) return fail("blit.async: a coroutine is wanted");
         std::string who, project;
         lua_Debug at;
+        who = owner(L);
         lua_pushvalue(L, 2);
-        if (lua_isfunction(L, -1) && lua_getinfo(L, ">S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source), project = s.project_of_source(at.source);
-        else who = owner(L), project = project_of(L);
+        if (lua_isfunction(L, -1) && lua_getinfo(L, ">S", &at) && at.source && at.source[0] == '@') {
+            project = s.project_of_source(at.source);
+            if (!ScriptUi::is_setup(who)) who = s.owner_of_source(at.source);
+            if (who.empty()) who = s.setup_of_source(at.source);
+        } else {
+            project = project_of(L);
+        }
         lua_pushlstring(L, who.data(), who.size());
         s.tasks[co] = std::move(who);
         if (!project.empty()) s.task_projects[co] = std::move(project);
@@ -256,7 +262,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
     }
     static std::string asker(lua_State* L, const char* what) {
         const std::string who = owner(L);
-        return (who.empty() ? std::string("a script's ") : "the plugin " + who + "'s ") + what;
+        return (who.empty() ? std::string("a script's ") : ScriptUi::owner_said(who) + "'s ") + what;
     }
 
     // _tcp_take(id) -> what has come ("" nothing), "connecting" | "open" | "closed", why, bytes not sent yet

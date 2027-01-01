@@ -154,15 +154,18 @@ Verilator's) is not taken for one of Vivado's. init.lua adds its own, or says on
 blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
 both set and reset", "Our flops have one or the other: ...")`.
 
-A project hides the messages it does not want to see in
-`.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and
-words its message must have (`Synth 8-3331: u_debug`, or as Vivado
-writes it, `[Synth 8-3331] u_debug`); `#` starts a comment. A build's
+A project hides the messages it does not want to see with an entry of its
+[accepted findings](c-cpp.md#accepted-findings), `.blit/accepted.txt`: an ID
+(`message Synth 8-7080: a small design`), or an ID and words its message
+must have (`message Synth 8-3331 "u_debug": left open on purpose`). The
+`.blit/messages.txt` of an earlier blit, an ID a line or an ID and words
+(`Synth 8-3331: u_debug`), is still read. A build's
 problems are read through them: those hidden are left out, and the run's
 heading in the Problems tab says how many (`Synth (2 hidden)`). **Hide
-the picked Vivado message in the project** (`\hvH`) adds the picked
-problem's ID. **Write the hidden messages for Vivado (set_msg_config)**
-writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
+the picked Vivado message in the project** (`\hvH`) asks why and adds the
+picked problem's ID. An entry for a message the last run of Vivado no
+longer wrote is said in Problems. **Write the hidden messages for Vivado (set_msg_config)**
+writes the project's as Vivado's own (`set_msg_config -id {Synth 8-3331}
 -string {u_debug} -suppress`) to `.blit/msg_config.tcl`, for the build's
 script to `source` first, and sends them to the Tcl console's Vivado
 where one runs, so Vivado's own log and reports leave them out too.

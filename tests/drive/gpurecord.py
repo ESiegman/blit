@@ -100,6 +100,28 @@ def test_trace(t):
     t.check("its database kept", re.sub(r"[0-9]{4}-[0-9-]{5}-[0-9]{6}", "DATE", " ".join(kept)), "saxpy-DATE_results.db")
 
 
+def test_a_recording_in_recent_runs(t):
+    """Kept with its profile: found, opened and recorded again by a blit started later."""
+    setup(t)
+    here = t.path("here")
+    at_ = "workdir:%s;frame;" % here
+    show = at_ + "command:Show the recent runs;runswait;frame;"
+    rows = lambda out: [l[6:].split(" | ") for l in out if l.startswith("runs: ")]
+    t.once(at_ + "profpanel;prof:program=%s/saxpy;prof:args=4 'a b';prof:kind=gputrace;profrecord;profwait;frame;runsended" % here)
+    asked = log(t)
+    out = t.once(show + "runsdump;key:o;settle:10000;profwait;frame;profdump;tabsdump")
+    row = rows(out)[0]
+    t.check("listed", (len(row), re.match(r"profile saxpy, gputrace \d+ samples? in ", row[0]) is not None), (1, True))
+    t.check("o: the profile, from the files kept with the run", any("saxpy (gpu) by rocpd" in l for l in out), True)
+    out = t.once(show + "key:shift+R;settle;profwait;runsended;runsdump")
+    t.check("recorded again, as it was", (len(rows(out)[0]), log(t)), (2, asked))
+    # One that failed says why, in the list too. (A second later: what is recorded is named by the second.)
+    time.sleep(1.1)
+    t.write("bin/rocprofv3", "#!/bin/sh\necho 'no such counter' >&2\nexit 3\n", 0o755)
+    out = t.once(show + "key:shift+R;settle;profwait;runsended;runsdump")
+    t.check("one that failed", rows(out)[0][0].split(": ")[0], "profile saxpy, gputrace not recorded")
+
+
 def test_trace_on_another_machine(t):
     setup(t)
     there = t.path("there")

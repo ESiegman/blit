@@ -13,6 +13,7 @@
 
 #include "blitstate.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "statedb.hpp"
@@ -157,6 +158,7 @@ std::string feed_kind(std::string_view task_kind, std::string_view name, std::st
     if (task_kind == "flash" || task_kind == "program") return "flash";
     if (task_kind == "simulation") return "sim";
     if (task_kind == "synthesis") return "build";
+    if (task_kind == "gpu-profile") return "profile";
     const std::vector<std::string> n = name_words(name);
     const std::vector<std::vector<std::string>> cmds = line_commands(cmd);
     auto named = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(n, [&](const std::string& w) { return one_of(w, words); }); };
@@ -201,7 +203,7 @@ std::string feed_summary(const FeedRun& r) {
 
 std::vector<FeedMetric> feed_run_metrics(const FeedRun& r) {
     std::vector<FeedMetric> m;
-    if (r.stopped || r.name.empty()) return m;
+    if (r.stopped || r.name.empty() || (!r.maker.empty() && r.maker != "clean")) return m;  // (a sweep's time is no number of the commit's)
     if (r.status == 0 && r.seconds > 0) m.push_back({r.kind + " time: " + r.name, r.seconds, "s"});
     if (r.kind == "build") {
         m.push_back({"warnings: " + r.name, static_cast<double>(r.warnings), ""});
@@ -219,11 +221,11 @@ bool feed_add(StateDb& db, FeedRun& r, std::string* why) {
     }
     return db.transaction(
         [&] {
-            if (!db.exec("INSERT INTO feed(kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary, log) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            if (!db.exec("INSERT INTO feed(kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary, log, maker, ask, pinned) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          {StateValue(r.kind), StateValue(r.name), StateValue(r.cmd), StateValue(r.dir), StateValue(r.commit), StateValue(r.branch), StateValue(r.started),
                           StateValue(r.ended), StateValue(r.seconds), StateValue(r.status), StateValue(r.stopped ? 1 : 0), StateValue(static_cast<i64>(r.errors)),
-                          StateValue(static_cast<i64>(r.warnings)), StateValue(r.summary), StateValue(log)},
+                          StateValue(static_cast<i64>(r.warnings)), StateValue(r.summary), StateValue(log), StateValue(r.maker), StateValue(r.ask), StateValue(r.pinned ? 1 : 0)},
                          why))
                 return false;
             r.id = db.last_id();
@@ -248,7 +250,8 @@ bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string&
 
 namespace {
 
-constexpr const char* kRunColumns = "id, kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary";
+constexpr const char* kRunColumns = "id, kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary, maker, ask, pinned, "
+                                     "(SELECT COUNT(*) FROM run_files WHERE run_id = feed.id AND state = 0), (SELECT COALESCE(SUM(bytes), 0) FROM run_files WHERE run_id = feed.id AND state = 0)";
 
 FeedRun run_of(const StateRow& row) {
     FeedRun r;
@@ -261,7 +264,10 @@ FeedRun run_of(const StateRow& row) {
     r.stopped = row[11].integer() != 0;
     r.errors = static_cast<u32>(row[12].integer()), r.warnings = static_cast<u32>(row[13].integer());
     r.summary = row[14].text();
-    if (row.size() > 15) r.log = row[15].text();
+    r.maker = row[15].text(), r.ask = row[16].text();
+    r.pinned = row[17].integer() != 0;
+    r.files = static_cast<u32>(row[18].integer()), r.bytes = static_cast<u64>(row[19].integer());
+    if (row.size() > 20) r.log = row[20].text();
     return r;
 }
 
@@ -379,6 +385,103 @@ std::string feed_command_again(std::string cmd, const std::string& tmp, std::str
         if (cmd[from] == '/' && to > at + kPlugins.size()) *plugins = cmd.substr(from, to - from);
     }
     return cmd;
+}
+
+// ---- a run's environment, kept without its values
+
+KeptEnv kept_env(const std::string& config, const std::vector<std::string>& env) {
+    KeptEnv k{config, {}};
+    for (const std::string& e : env)
+        if (std::string name = e.substr(0, e.find('=')); std::ranges::find(k.vars, name) == k.vars.end()) k.vars.push_back(std::move(name));
+    return k;
+}
+
+std::string kept_env_json(const KeptEnv& k) {
+    std::string out = "\"config\":" + json::quoted(k.config) + ",\"vars\":[";
+    for (const std::string& v : k.vars) out += (out.ends_with('[') ? "" : ",") + json::quoted(v);
+    return out + "]";
+}
+
+KeptEnv kept_env_read(const std::string& ask) {
+    KeptEnv k;
+    json::Doc doc;
+    if (!doc.parse(ask)) return k;
+    k.config = doc.root()["config"].str();
+    for (const json::Value v : doc.root()["vars"]) k.vars.emplace_back(v.str());
+    return k;
+}
+
+bool kept_env_now(const KeptEnv& k, const std::vector<std::string>* env, std::vector<std::string>* now, std::string* said) {
+    now->clear(), said->clear();
+    if (k.vars.empty()) return true;
+    const auto list = [](const std::vector<std::string>& names) {
+        std::string out;
+        for (const std::string& n : names) out += (out.empty() ? "" : ", ") + n;
+        return out;
+    };
+    const std::string whose = k.config.empty() ? std::string("the run configuration it had") : "the run configuration \"" + k.config + "\"";
+    if (!env) return *said = whose + " is gone, and a run is kept without the values of its environment (" + list(k.vars) + ")", false;
+    std::vector<std::string> gone, others;
+    for (const std::string& v : k.vars)
+        if (std::ranges::none_of(*env, [&](const std::string& e) { return e.starts_with(v + "="); })) gone.push_back(v);
+    if (!gone.empty()) return *said = whose + " has changed: it no longer sets " + list(gone) + ", whose value is not kept with a run", false;
+    for (const std::string& e : *env) {
+        const std::string name = e.substr(0, e.find('='));
+        if (std::ranges::find(k.vars, name) != k.vars.end()) now->push_back(e);
+        else if (std::ranges::find(others, name) == others.end()) others.push_back(name);
+    }
+    if (!others.empty()) *said = whose + " has changed since: it sets " + list(others) + " too, which this run goes without";
+    return true;
+}
+
+namespace {
+
+constexpr std::string_view kNoValue = "\xE2\x80\xA6";
+
+}  // namespace
+
+std::string command_without_values(std::string cmd, const std::vector<std::string>& env) {
+    for (const std::string& e : env) {
+        const size_t eq = e.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string left = sh_word(e.substr(0, eq + 1) + std::string(kNoValue));
+        const std::string value = e.substr(eq + 1), word = sh_word(e);
+        if (word != left)
+            for (size_t at = 0; (at = cmd.find(word, at)) != std::string::npos; at += left.size()) cmd.replace(at, word.size(), left);
+        if (value.find("${") == std::string::npos) continue;
+        // (One that names the file in front has its name in it by now: the word, whatever is in it.)
+        const std::string open = "'" + e.substr(0, eq + 1);
+        const std::string quote = sh_quote_inside("'");  // (one within it)
+        for (size_t at = 0; (at = cmd.find(open, at)) != std::string::npos; at += left.size()) {
+            size_t end = cmd.find('\'', at + 1);
+            while (end != std::string::npos && cmd.compare(end, quote.size(), quote) == 0) end = cmd.find('\'', end + quote.size());
+            if (end == std::string::npos) break;
+            cmd.replace(at, end + 1 - at, left);
+        }
+    }
+    // (A value within a command of another making, as a shell's within a
+    // shell's: none of it is kept. A short one, a 1, is in any command.)
+    for (const std::string& e : env)
+        if (const size_t eq = e.find('='); eq != std::string::npos && e.size() - eq > 6 && cmd.find(std::string_view(e).substr(eq + 1)) != std::string::npos) return {};
+    return cmd;
+}
+
+std::string command_with_values(const std::string& cmd, const std::vector<std::string>& env) {
+    std::string out;
+    std::map<std::string, size_t> met;  // (a name set twice: each in its turn)
+    for (size_t at = 0;;) {
+        const size_t dots = cmd.find("=" + std::string(kNoValue) + "'", at);
+        const size_t open = dots == std::string::npos || !dots ? std::string::npos : cmd.rfind('\'', dots - 1);
+        if (dots == std::string::npos || open == std::string::npos || open < at) return out + cmd.substr(at);
+        const std::string name = cmd.substr(open + 1, dots - open);  // ("TOKEN=")
+        std::vector<const std::string*> of;
+        for (const std::string& e : env)
+            if (e.starts_with(name)) of.push_back(&e);
+        const size_t end = dots + 2 + kNoValue.size();
+        out += cmd.substr(at, open - at);
+        out += of.empty() ? cmd.substr(open, end - open) : sh_word(*of[met[name]++ % of.size()]);
+        at = end;
+    }
 }
 
 FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>& now, const std::vector<FeedRun>& runs_now, const std::string& base,

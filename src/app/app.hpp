@@ -3434,8 +3434,6 @@ private:
     // the working folder becomes its project's; its settings, over
     // init.lua's while it is (taken away when another folder is).
     std::string project_lua_;
-    std::vector<ConfigSetting> project_settings_;
-    bool project_running_ = false;
     // The language servers of a folder added beside the first in the
     // session: init.lua's settings with that folder's own lsp.* settings
     // over them (from its .blit/init.lua and local.lua, read by

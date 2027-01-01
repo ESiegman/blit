@@ -118,30 +118,93 @@ each input's hash, and the file's own. When only the file differs, what
 it depends on is something blit does not see. `blit.opt.build.provenance
 = false` keeps no runs.
 
-### Recent runs and what changed
+### Recent runs
 
-Every run from blit (builds, flashes, simulations, benchmarks, tests and
-other tasks) is kept as it ends in the project's state folder, whether it
-went well, failed or was stopped. A project on another machine has its
+Every run from blit is kept as it ends in the project's state folder,
+whether it went well, failed or was stopped: builds, flashes, simulations,
+benchmarks, tests and other tasks, and also sweeps, MPI runs, regressions of
+a simulation, hardware tests, checks (of precision, in each number format,
+for the first step whose result changes, and against a specification), and
+the Profile tab's recordings and counts (`perf stat`, top-down, energy, the
+counters' views). A project on another machine has its
 runs kept too, on this machine: nothing is written there. (Those in a
 throwaway container are not kept.) Each is kept
 with its kind, its command, the git commit and branch checked out, when
 it started, how long it took, how it ended (its errors and warnings
-counted) and the last 64 KB of its output. The last 2,000 runs are kept.
+counted) and the last 64 KB of its output. A sweep is one entry, with its
+table as the output: it failed if one of its points did. A check failed if
+it found something. The last 2,000 runs are kept, and those you pin.
 "Show the recent runs" (`\` r i) opens the side panel's Runs tab, which
 lists them newest first: a mark for how each ended, its kind, its name,
 and on the right how long it took, its commit and how long ago it ended.
 Enter, or a double click, opens a run's output: its own tab while that is
 still open, else the output kept, under a heading that says what ran,
-where, at which commit and how it ended. **k** shows one kind of run at a
-time in turn (build, flash, sim, bench, test, run, then all again) and
-**r** reads the list again.
+where, at which commit and how it ended.
+
+The values of a run configuration's environment are not kept, as one may be
+a secret: a run has the names of its variables and the configuration's name,
+and its command shows `TOKEN=…`. Run again, it takes the values the
+configuration has then. If the configuration is gone or no longer sets one of
+them, blit says so and does not run it. (What a program itself writes to its
+output is kept as it is.)
+
+**/**, or "Filter the recent runs…" (`\` r /), filters the list, in the
+[filter language](files.md#filters) of blit's other lists:
+`status == failed and commit == HEAD` lists what failed at the commit
+checked out. A run has these fields:
+
+| Field | What it is compared with |
+|---|---|
+| `status` | `ok`, `failed` or `stopped`, or the number it exited with (`status == 139`) |
+| `kind` | `build`, `flash`, `sim`, `bench`, `test`, `sweep`, `mpi`, `check`, `profile` or `run` |
+| `name`, `command`, `branch`, `folder` | text: `command contains --release`, `branch ~ ^fix/` |
+| `commit` | `HEAD`, or the first letters of a commit's hash, 4 or more |
+| `took`, `age` | a length of time: `took > 10m`, `age < 2h`, `age < 7d` |
+| `errors`, `warnings` | a number |
+| `pinned` | on its own: `pinned`, `not pinned` |
+
+A word on its own is looked for in the name, the command, the branch, the
+kind and how the run ended. **t** chooses one kind from a list that says how
+many runs there are of each. (A task's own `"kind"` in tasks.json is used
+where it has one; `gpu-profile` is a profile.) **r** reads the list again.
 
 **Shift+R** runs the chosen one again: the same command, in the folder it
 ran in, whatever its task says now (the Build tab runs the task as it is).
-Tests are run again the same way, by the names they had. A command longer
-than 32 KB is not kept, and the runs of an older blit that were no task's
-have none: those say so.
+Tests are run again the same way, by the names they had. A sweep is run
+again over the same points, a check with the same checker and number of
+runs, and a recording with the same kind and settings, which the Profile
+tab then shows. A regression runs the same jobs with their seeds, and
+hardware tests ask for hardware to be armed, as they do in the Tests tab. A
+process the profiler was attached to cannot be recorded again. A command
+longer than 32 KB is not kept, and the runs of an older blit that were no
+task's have none: those say so.
+
+#### The files runs made
+
+Some runs keep files beside their entry: a sweep its table (and the
+trade-offs of FPGA builds), an MPI run its whole output by rank, a
+recording its profile, a count its table or report, a comparison of number
+formats its page, and a regression its jobs. **o** opens them, also after a
+restart: the table as a table, the output by rank again, the profile in the
+Profile tab's view, the regression in its dashboard.
+
+The files of a project's runs take 2 GB at most (`blit.opt.build.results_mb`; 0
+keeps none). When more come, the oldest run's are deleted first. **p** pins
+a run, or unpins it: a pinned run stays in the list, and its files are never
+deleted to make room. If the pinned runs' files leave too little room for a
+new run's, blit says that those were not kept, and it warns when they take
+more than the limit (after you lower it). The line under the list says how
+much is kept and how much of that is pinned. A run whose files have gone
+stays in the list with its command, its commit, its output's end, and the
+names and sizes of the files it had.
+
+**Shift+X**, or "Clean up the files of finished runs…" (`\` r -), deletes
+files when you ask: those that belong to no run (left
+by a blit that ended while it wrote them), those of runs more than 30 days
+old, or those of every run. It says how much each choice frees, asks before
+it deletes, and leaves the pinned runs' files.
+
+### What changed since a commit
 
 Numbers are kept at each commit as well, the last 50,000 of them: each
 build's time, warnings and errors, and the size of the program a build

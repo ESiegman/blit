@@ -137,12 +137,18 @@ at their lines) under three headings:
   waiver files (`.vlt`, Verilator's configuration, in its folder or one
   below) are given to Verilator with the sources.
   **Waive the Verilator warning…** (`\ h u W`), on a warning picked in
-  Problems or on its line, writes the waiver either in the source,
+  Problems or on its line, asks why it is accepted (without a reason
+  nothing is written) and writes the waiver, the reason in a comment
+  (`// Waived: ...`) before it, either in the source,
   `// verilator lint_off CODE` before the line and `lint_on` after it,
   indented as it is, or in the project's waiver file (a `.vlt` it has, else
   a new `verilator_waivers.vlt` at its root): `lint_off -rule CODE -file
   "*PATH" -lines N`. A build of your own takes that file when it is given
-  to Verilator with the sources.
+  to Verilator with the sources. As such an entry goes by its line's
+  number, blit lints a second time without the `.vlt` files where they have
+  entries, and one that waives nothing now is said in Problems, with the
+  lines its warning is at (see [Accepted
+  findings](c-cpp.md#accepted-findings)).
   `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.
@@ -215,9 +221,9 @@ module, and what an input of the design runs on, isn't known, and nothing
 is said of it.
 
 **Waive the clock-domain problem…** (`\ h v U`), on one picked in Problems
-or on its line, asks why it is safe and writes that to
-`.blit/cdc-waivers.txt` in the project's folder, to be committed with the
-sources:
+or on its line, asks why it is safe and writes that to the project's
+[accepted findings](c-cpp.md#accepted-findings), `.blit/accepted.txt`, to be
+committed with the sources (or to your own, for you alone):
 
 ```
 crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
@@ -229,7 +235,8 @@ Names are `MODULE.SIGNAL`, as the problem says them, so a waiver holds
 while the lines around it change, and `*` stands for any run of characters.
 A waived problem is gone from Problems, and stays in the report below with
 its reason. A line with no reason waives nothing, and says so in Problems,
-as does one whose problem the design no longer has.
+as does one whose problem the design no longer has. The
+`.blit/cdc-waivers.txt` of an earlier blit is still read.
 
 Each signal's width and clock are shown, muted, after the line that
 declares it, and follow what you type: `8 bits, clk_a`, `1 bit, clock`,

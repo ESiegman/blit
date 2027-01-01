@@ -102,6 +102,16 @@ def test_verrou(t):
     t.check("Enter on the number: to the line that spoils it", re.findall(r"\b\d+:\d+", out[-1]), ["7:1"])
 
 
+def test_in_recent_runs(t):
+    """A check kept: found by how it ended, and made again with the checker it had."""
+    b = project(t, "herbgrind verrou")
+    rows = lambda out: [l[6:].split(" | ") for l in out if l.startswith("runs: ")][-1]
+    out = b("command:Find the lines that lose precision with\u2026;buildwait;settle;frame;key:Down;key:Return;buildwait;runsended;runsdump")
+    t.check("one entry, and what was found", [r.startswith("check Precision of prog (Verrou) Verrou: ") for r in rows(out)], [True])
+    out = b("command:Show the recent runs;runswait;frame;key:/;settle;frame;key:cmd+a;text:status == failed and kind == check;key:Return;settle;frame;key:shift+R;buildwait;settle;runsended;runsdump")
+    t.check("again, by the same checker", [r.startswith("check Precision of prog (Verrou) ") for r in rows(out)], [True, True])
+
+
 def test_none(t):
     """A machine that can run neither is told so; one that could, what to install."""
     say = "command:Find the lines that lose precision;buildwait;settle;frame"

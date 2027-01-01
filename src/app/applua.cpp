@@ -35,6 +35,7 @@
 #include "appremote.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
+#include "luaapi.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "debugtext.hpp"
@@ -93,6 +94,31 @@ namespace blit {
 void ScriptUi::unref(int& r) {
     if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r);
     r = LUA_NOREF;
+}
+
+int ScriptUi::again(int r) {
+    if (!L || r == LUA_NOREF || r == LUA_REFNIL) return r;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, r);
+    return luaL_ref(L, LUA_REGISTRYINDEX);
+}
+
+std::string ScriptUi::chunk_name(const std::string& path) const {
+    if (path == system_init_path()) return path;  // (the system's, by its whole path: that is how its settings are said to be its)
+    for (const std::string* dir : {&config_dir, &data_dir})
+        if (!dir->empty() && path.starts_with(*dir + "/")) return path.substr(dir->size() + 1);
+    return tilde_path(path);
+}
+
+std::string ScriptUi::parse_wrong(const std::string& path) const {
+    std::string text;
+    if (!L || !fs_read(path, &text)) return {};
+    std::string why;
+    if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + chunk_name(path)).c_str(), "t") != LUA_OK) {
+        const char* msg = lua_tostring(L, -1);
+        why = msg ? msg : "cannot load " + path;
+    }
+    lua_pop(L, 1);
+    return why;
 }
 
 ScriptUi::~ScriptUi() {
@@ -330,7 +356,9 @@ void App::plugin_load(const std::string& name) {
 // After init.lua: plugin/ beside it, then every plugin.
 void App::script_plugins() {
     if (!script_ || !script_->L) return;
+    const u32 fails = script_->load_fails;
     script_run_dir(script_->config_dir + "/plugin");
+    if (script_ && script_->load_fails != fails) script_->init_failed = true;  // (a part of init.lua, in files of their own)
     for (const FsEntry& e : fs_list(plugins_dir(script_->data_dir), FsLinks::kWorking))
         if (e.dir) plugin_load(e.name);
 }
@@ -673,8 +701,10 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     lua_Debug from;
     lua_pushvalue(L, base);
     s.called = lua_isfunction(L, -1) && lua_getinfo(L, ">S", &from) && from.source ? from.source : "";
+    std::string setup = std::exchange(s.setup_now, ScriptApi::setup_of_fn(L, base));  // (what it registers is that setup's)
     if (s.trace) s.trace->enter();
     const int rc = lua_pcall(L, nargs, nres, base + 1);
+    s.setup_now = std::move(setup);
     const u64 took = now_ns() - began - (script_held_ns_ - held);  // (but while it was stopped by the debugger)
     if (s.trace) script_traced(base, what, took, rc != LUA_OK);
     s.called = std::move(caller);
@@ -901,8 +931,9 @@ bool App::script_strike(bool ok, u32& fails, std::string owner, const std::strin
         plugins().plugin_unload(owner);
     }
     if (!off) return false;
+    const bool plugin = !owner.empty() && !ScriptUi::is_setup(owner);
     notify((owner.empty() ? std::string() : owner + ": ") + what + " failed " + std::to_string(kInARow) + " times in a row: turned off" +
-               (owner.empty() ? std::string(" (until the scripts are run again)") : " (:PlugReload " + owner + " turns it back on)"),
+               (plugin ? " (:PlugReload " + owner + " turns it back on)" : owner.empty() ? std::string(" (until the scripts are run again)") : std::string(" (until that file is run again)")),
            kError);
     return true;
 }
@@ -915,28 +946,32 @@ bool App::script_file(const std::string& path) {
     ScriptUi& s = *script_;
     lua_State* L = s.L;
     std::string text;
-    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    const auto kept = s.serving ? s.serving->find(path) : ScriptUi::Texts::const_iterator{};
+    if (s.serving && kept != s.serving->end()) {  // (what it was, in place of one that failed)
+        text = kept->second;
+    } else if (FILE* f = std::fopen(path.c_str(), "rb")) {
         char buf[16384];
         for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
         std::fclose(f);
     } else {
         notify("cannot read " + path, kError);
+        ++s.load_fails;
         return false;
     }
-    std::string name = path;
-    if (path == system_init_path()) {  // (the system's, by its whole path: that is how its settings are said to be its)
-    } else if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
-    else if (name.starts_with(s.data_dir + "/")) name.erase(0, s.data_dir.size() + 1);
-    else name = tilde_path(name);
+    if (s.reading) (*s.reading)[path] = text;
+    const std::string name = s.chunk_name(path);
     s.chunk_files["@" + name] = path;
     if (s.debug && s.debug->on()) dbg().debug_scripts_loading();  // (its lines may have moved since)
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) {
         const char* msg = lua_tostring(L, -1);
         notify(msg ? msg : ("cannot load " + path), kError);
         lua_pop(L, 1);
+        ++s.load_fails;
         return false;
     }
-    return script_call(0, 0, "");
+    const bool ok = script_call(0, 0, "");
+    if (!ok && script_) ++script_->load_fails;
+    return ok;
 }
 
 bool App::script_string(std::string_view code, const char* name) {
@@ -965,13 +1000,18 @@ bool App::script_api(const char* name) {
 
 // ---------------------------------------------------------------- blit.build and blit.project
 
-std::vector<std::string> App::script_hidden_builds() const { return script_ ? script_->build_hidden : std::vector<std::string>(); }
+std::vector<std::string> App::script_hidden_builds() const {
+    std::vector<std::string> out;
+    if (script_)
+        for (const ScriptUi::Hidden& h : script_->build_hidden) out.push_back(h.name);
+    return out;
+}
 
 // The runners looked for: the built-in ones init.lua has not taken away, then its own.
 std::vector<TestRunner> App::test_runners() {
     std::vector<TestRunner> out;
     for (const TestRunner& r : builtin_test_runners())
-        if (!script_ || (std::ranges::find(script_->test_hidden, r.name) == script_->test_hidden.end() && std::ranges::find(script_->test_runners, r.name, &TestRunner::name) == script_->test_runners.end()))
+        if (!script_ || (!ScriptUi::hides(script_->test_hidden, r.name) && std::ranges::find(script_->test_runners, r.name, &ScriptUi::OwnRunner::name) == script_->test_runners.end()))
             out.push_back(r);
     if (script_) out.insert(out.end(), script_->test_runners.begin(), script_->test_runners.end());
     return out;
@@ -1038,8 +1078,8 @@ std::shared_ptr<const BuildMatchers> App::script_matchers(const std::vector<std:
         out->none = true;
         return out;
     }
-    const std::vector<BuildMatcher> none;
-    const std::vector<BuildMatcher>& have = script_ ? script_->build_matchers : none;
+    const Layered<ScriptUi::OwnMatcher> none;
+    const Layered<ScriptUi::OwnMatcher>& have = script_ ? script_->build_matchers : none;
     for (const std::string& n : names)
         if (std::ranges::none_of(have, [&](const BuildMatcher& m) { return m.name == n; })) notify("No pattern called " + n + " (blit.build.matcher)", 1);
     for (const BuildMatcher& m : have)
@@ -1052,7 +1092,7 @@ std::vector<ProjectKind> App::script_project_kinds() {
     std::vector<ProjectKind> out;
     const ScriptUi* s = script_ && script_->L ? script_.get() : nullptr;
     for (const ProjectKind& k : project_kinds())
-        if (!s || std::find(s->project_hidden.begin(), s->project_hidden.end(), k.name) == s->project_hidden.end()) out.push_back(k);
+        if (!s || !ScriptUi::hides(s->project_hidden, k.name)) out.push_back(k);
     if (s)
         for (const ScriptUi::ProjectHook& h : s->project_hooks) {
             ProjectKind k;
@@ -1187,7 +1227,7 @@ void App::script_start() {
     const std::string plugins = plugins_dir(grammar_dir());
     const std::string system = system_init_path();  // (the system's layer, under the user's: config.hpp)
     overrides_load();  // (data, not a script: read whether or not there is any Lua to run)
-    if (!fs_kind(init_path) && !fs_kind(dir + "/plugin") && fs_list(plugins, FsLinks::kWorking).empty() && system.empty()) {
+    if (!fs_kind(init_path) && !fs_kind(dir + "/plugin") && !fs_kind(ScriptApi::machine_file(*this, {})) && fs_list(plugins, FsLinks::kWorking).empty() && system.empty()) {
         profiles_check(false);
         if (!all_settings().empty()) cfg_ = make_config(all_settings());
         remote().settings();  // (overrides.conf's, as below)
@@ -1199,9 +1239,14 @@ void App::script_start() {
     ScriptUi& s = *script_;
     s.starting = true;
     s.init_stamp = file_stamp(s.init_path);
+    ScriptUi::Texts texts;  // (what they are made from kept, should a later run fail: script_restart)
+    s.reading = s.serving ? nullptr : &texts;
     s.init_failed = !system.empty() && system != s.init_path && !script_file(system);
     if (fs_kind(s.init_path) && !script_file(s.init_path)) s.init_failed = true;
     script_plugins();
+    s.reading = nullptr;
+    if (!s.init_failed && !s.serving) s.good[""] = std::move(texts);
+    ScriptApi::setups_machine(*this);  // (this machine's own, over them)
     s.starting = false;
     profiles_check(false);  // (init.lua's blit.profile and overrides.conf's: which apply)
     if (!all_settings().empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
@@ -1261,37 +1306,14 @@ void App::script_dir(const std::string& dir) {
 // (trust.hpp): until then they wait, and a message offers to trust it
 // (trust_check, which offers it for what else of the folder's waits too:
 // its tasks, its .venv, its git hooks, a folder on another machine's).
-// What else they set up (keys, hooks, servers) stays until init.lua runs
-// again.
+// Nothing of a folder on another machine is run: the user's own file for
+// that machine is (machines/NAME.lua beside init.lua). All they set up goes
+// with them (appsetups.cpp).
 void App::project_script(const std::string& dir) {
     trust_projects_set(cfg_.trust_projects);
     trust_check(dir);
     if (opt_.clean) return;  // (blit --clean: no project scripts either)
-    auto file_at = [&](const char* name) {
-        if (dir.empty() || is_remote(dir)) return std::string();
-        const std::string f = dir + "/.blit/" + name;
-        return fs_kind(f) == 1 ? f : std::string();
-    };
-    const std::string shared = file_at("init.lua"), local = file_at("local.lua");
-    const std::string key = !shared.empty() ? shared : local;  // (what project_lua_ knows the folder's files by)
-    if (!key.empty() && key == project_lua_) return;
-    if (!project_settings_.empty()) {
-        project_settings_.clear();
-        apply_config(make_config(all_settings()));
-    }
-    project_lua_.clear();
-    if (key.empty()) return;
-    if (!folder_scripts_ok(dir)) return;  // (offered: trust_check)
-    if (!script_ensure()) return;
-    project_lua_ = key;
-    project_running_ = true;
-    if (!shared.empty()) script_file(shared);
-    if (!local.empty()) {
-        script_file(local);
-        local_ignored_check(dir);
-    }
-    project_running_ = false;
-    settings_relay();
+    ScriptApi::setups_follow(*this, dir);
 }
 
 std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
@@ -1307,13 +1329,15 @@ std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
         if (::stat((folder + f).c_str(), &st) != 0) key += "|-";
         else key += "|" + std::to_string(st.st_size) + "@" + std::to_string(mtime_ns(st));
     }
-    for (const std::vector<ConfigSetting>* layer : {&script_settings_, &override_settings_})
-        for (const ConfigSetting& c : *layer) key += "\n" + c.key + "=" + c.value;
+    std::vector<ConfigSetting> settings = script_settings_;
+    if (script_)
+        for (const ScriptUi::Setup& x : script_->setups)  // (this machine's own: not the working folder's)
+            if (x.kind == ScriptUi::Setup::kMachine) settings.insert(settings.end(), x.settings.begin(), x.settings.end());
+    settings.insert(settings.end(), override_settings_.begin(), override_settings_.end());
+    for (const ConfigSetting& c : settings) key += "\n" + c.key + "=" + c.value;
     FolderLsp& had = folder_lsp_[folder];
     if (had.key == key) return had.servers;
     had.key = std::move(key);
-    std::vector<ConfigSetting> settings = script_settings_;
-    settings.insert(settings.end(), override_settings_.begin(), override_settings_.end());
     if (ok)
         for (const char* f : kFiles) {
             std::string text, err;
@@ -1328,25 +1352,40 @@ std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
 }
 
 // Every layer's settings, lowest first: the system's init.lua, init.lua
-// and the plugins (script_settings_), overrides.conf, the workspace's own,
-// the theme and font profiles that apply now, then the project's
-// .blit/init.lua and .blit/local.lua (project_settings_).
+// and the plugins (script_settings_), this machine's own file, overrides.conf,
+// the workspace's own, the theme and font profiles that apply now, then the
+// project's .blit/init.lua (or the user's file for the machine the folder is
+// on) and .blit/local.lua, and a temporary session's (ScriptUi::setups).
+std::vector<const std::vector<ConfigSetting>*> ScriptApi::settings_layers(const App& a) {
+    std::vector<const std::vector<ConfigSetting>*> out = {&a.script_settings_};
+    const auto setups = [&](bool low) {
+        if (a.script_)
+            for (const ScriptUi::Setup& x : a.script_->setups)
+                if ((x.kind == ScriptUi::Setup::kMachine) == low) out.push_back(&x.settings);
+    };
+    setups(true);
+    for (const std::vector<ConfigSetting>* layer : {&a.override_settings_, &a.workspace_settings_, &a.profile_settings_}) out.push_back(layer);
+    setups(false);
+    return out;
+}
+
 std::vector<ConfigSetting> App::all_settings() const {
-    std::vector<ConfigSetting> all = script_settings_;
-    for (const std::vector<ConfigSetting>* layer : {&override_settings_, &workspace_settings_, &profile_settings_, &project_settings_})
-        all.insert(all.end(), layer->begin(), layer->end());
+    std::vector<ConfigSetting> all;
+    for (const std::vector<ConfigSetting>* layer : ScriptApi::settings_layers(*this)) all.insert(all.end(), layer->begin(), layer->end());
     return all;
 }
 
 std::string App::setting_from(const std::string& key) const {
-    for (const std::vector<ConfigSetting>* list : {&project_settings_, &profile_settings_, &workspace_settings_, &override_settings_, &script_settings_})
-        for (auto it = list->rbegin(); it != list->rend(); ++it)
+    const std::vector<const std::vector<ConfigSetting>*> layers = ScriptApi::settings_layers(*this);
+    for (auto list = layers.rbegin(); list != layers.rend(); ++list)
+        for (auto it = (*list)->rbegin(); it != (*list)->rend(); ++it)
             if (it->key == key) {
                 std::string where = it->from;
                 if (const size_t b = where.rfind("/.blit/"); b != std::string::npos) where = where.substr(b + 1);
                 // (The layers: the system's file by its path, "system" before it;
                 // init.lua's; the project's .blit/init.lua and .blit/local.lua's.)
                 if (const std::string sys = system_init_path(); !sys.empty() && where.starts_with(sys + ":")) where = "system " + where;
+                if (script_ && script_->session() && *list == &script_->setups.back().settings) where = std::string(ScriptUi::kSession) + (where.starts_with(":") || where == "command" ? "" : ", " + where);
                 return where;
             }
     return {};
@@ -1490,9 +1529,18 @@ void App::script_shutdown(bool again) {
     s.menu_keys.clear();
     ++s.menu_gen;
     s.ns_owners.clear();
-    s.runner_owners.clear();
-    s.matcher_owners.clear();
     s.setting_owners.clear();
+    s.vivado_said.clear();
+    s.vivado_sync();
+    s.tree_under.clear();
+    s.setups.clear();
+    s.setup_files.clear();
+    s.setup_now.clear();
+    s.setup_fns = LUA_NOREF;
+    s.strays.clear();
+    s.follow.reset();
+    s.setups_again.clear();
+    s.setups_changed = false;
     script_keys_ = false;
     script_modes_ = false;
     script_status_.clear();
@@ -1514,6 +1562,27 @@ void App::script_restart() {
         }
         script_->reload = false;
     }
+    // An init.lua that does not parse changes nothing; one that fails as it
+    // runs gives way to what there was, run again (ScriptUi::good).
+    const bool had = script_ && script_->L && script_->good.contains("");
+    std::vector<std::string> files;
+    if (had) {
+        files = {system_init_path(), script_->init_path};
+        for (const FsEntry& e : fs_list(script_->config_dir + "/plugin", FsLinks::kWorking))
+            if (!e.dir && e.name.ends_with(".lua")) files.push_back(script_->config_dir + "/plugin/" + e.name);
+    }
+    if (had)
+        for (const std::string& path : files) {
+            const std::string wrong = path.empty() || !fs_kind(path) ? std::string() : script_->parse_wrong(path);
+            if (wrong.empty()) continue;
+            script_->init_stamp = file_stamp(script_->init_path);
+            script_->announce = false;
+            script_->init_failed = true;  // (what it names now is not known: PlugClean)
+            notify(wrong, kError);
+            return notify("init.lua was not run: what was set up before stays", kWarn);
+        }
+    const std::string folder = script_ ? std::string(script_->follow.value_or(script_->setup_dir)) : std::string();
+    if (script_ && script_->session()) notify("The temporary session has ended: the scripts are run again");
     const bool built = script_ && !(script_->build_hooks.empty() && script_->build_hidden.empty() && script_->build_matchers.empty());
     const bool tested = script_ && !(script_->test_runners.empty() && script_->test_hidden.empty());
     script_shutdown(true);
@@ -1528,6 +1597,18 @@ void App::script_restart() {
     cfg_ = make_config();
     script_cfg_ = &now;
     script_start();  // (its settings go straight into cfg_ while it starts)
+    if (had && script_ && script_->init_failed) {
+        script_shutdown(true);
+        script_settings_.clear();
+        script_profiles_.clear();
+        cfg_ = make_config();
+        script_->serving = &script_->good[""];
+        script_start();
+        script_->serving = nullptr;
+        script_->init_failed = true;
+        script_->announce = false;
+        notify("init.lua failed: what was set up before stays", kWarn);
+    }
     script_cfg_ = nullptr;
     Config next = std::move(cfg_);
     cfg_ = std::move(now);
@@ -1537,11 +1618,8 @@ void App::script_restart() {
         script_event(kEvVimEnter, 0);
     }
     // (The project's file again: its settings, and what else it sets up, were in the state that went.)
-    if (!project_lua_.empty()) {
-        const std::string again = std::exchange(project_lua_, std::string());
-        project_settings_.clear();
-        project_script(parent_of(parent_of(again)));
-    }
+    project_lua_.clear();
+    if (!opt_.clean) ScriptApi::setups_follow(*this, folder, true);
     // Saved in blit: what came of it. (A line that is wrong has said so, with its number.)
     if (script_ && std::exchange(script_->announce, false) && script_->errors == errors) notify("Settings applied");
     settings_relay();  // (the settings screen shows what they are now)
@@ -1550,8 +1628,14 @@ void App::script_restart() {
 // A setting from a script: checked, kept (it is made again on top of the
 // settings file whenever that is read), and put into effect.
 std::string App::script_set(const std::string& key, const std::string& value, const std::string& from) {
+    // (A setup's: a layer of its own. What is typed while a temporary session is on is the session's.)
+    std::string by = script_ ? std::exchange(script_->setting_by, {}) : std::string();
+    if (by.empty() && script_ && script_->L && script_->depth > 0) by = ScriptApi::setting_setup(script_->L);  // (by way of a command: blit.cmd("set ..."))
+    ScriptUi::Setup* setup = by.empty() ? nullptr : script_->setup(by);
+    if (by.empty() && script_ && script_->session() && script_->depth == 0 && (from == ":set" || from == "command")) setup = &script_->setups.back();
     // (Whether folders are trusted is the user's to say, never a folder's own.)
-    if (project_running_ && key == "trust.projects") return "trust.projects is yours to set (init.lua), not a project's";
+    if (key == "trust.projects" && (setup ? setup->of_folder() : !by.empty())) return "trust.projects is yours to set (init.lua), not a project's";
+    if (!by.empty() && !setup) return {};  // (of a setup that is gone: nothing to set)
     const bool starting = script_ && script_->starting;
     if (starting) {
         // While init.lua runs: straight in (a wrong one changes nothing),
@@ -1564,7 +1648,7 @@ std::string App::script_set(const std::string& key, const std::string& value, co
         const std::string wrong = config_set(probe, {key, value, from});
         if (!wrong.empty()) return wrong;
     }
-    std::vector<ConfigSetting>& list = project_running_ ? project_settings_ : script_settings_;  // (the project file's: its own, over init.lua's)
+    std::vector<ConfigSetting>& list = setup ? setup->settings : script_settings_;
     std::erase_if(list, [&](const ConfigSetting& c) { return c.key == key; });
     list.push_back({key, value, from});
     if (!starting) apply_config(make_config(all_settings()));
@@ -2317,6 +2401,7 @@ void App::script_focus(bool gained) {
         return;
     }
     if (gained && plugins().plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
+    if (gained) ScriptApi::setups_disk(*this);            // (a project's or a machine's: that one)
     script_event(gained ? kEvFocusGained : kEvFocusLost, pane_->doc->id);
 }
 
@@ -2342,6 +2427,8 @@ void App::script_saved(const std::string& path) {
             plugins().plugin_reload(name);
             return;
         }
+    // A project's file, or a machine's: that one again.
+    if (ScriptApi::setups_saved(*this, full)) return;
     // overrides.conf saved here: read again (no script runs for it).
     if (full_path(path) == full_path(overrides_path())) {
         overrides_check();
@@ -2449,8 +2536,9 @@ void App::script_ex(const VimRequest& q) {
             vim_->say("E474: " + err);
             return;
         }
+        const Keymaps::Who by = s.depth > 0 ? ScriptApi::map_who(s.L) : s.map_who(s.session() ? ScriptUi::kSession : "");
         if (un) {
-            for (int gone : s.maps.remove(mode_bits, keys)) s.unref(gone);
+            for (int gone : s.maps.remove(mode_bits, keys, 0, {}, &by)) s.unref(gone);
         } else {
             if (rhs.empty()) {
                 vim_->say("E474: what the keys do is missing");
@@ -2461,7 +2549,8 @@ void App::script_ex(const VimRequest& q) {
             m.modes = mode_bits;
             m.keys = rhs;
             m.remap = !noremap;
-            for (int gone : s.maps.set(std::move(m))) s.unref(gone);
+            m.owner = by.owner;
+            for (int gone : s.maps.set(std::move(m), &by)) s.unref(gone);
         }
         script_keys_ = !s.maps.empty() || !s.pending.empty();
         return;
@@ -2478,24 +2567,13 @@ void App::script_ex(const VimRequest& q) {
         }
         if (!script_ensure()) return;
         ScriptUi& s = *script_;
-        for (ScriptUi::Command& c : s.commands)
-            if (c.name == cname) {
-                s.unref(c.fn);
-                c = {cname, ex, {}, "*", LUA_NOREF, false, false, {}};
-                return;
-            }
-        s.commands.push_back({cname, ex, {}, "*", LUA_NOREF, false, false, {}});
+        setups::put(s.commands, s.depth > 0 ? ScriptApi::who(s.L) : s.who(s.session() ? ScriptUi::kSession : ""), ScriptUi::Command{cname, ex, {}, "*", LUA_NOREF, false, false, {}});
         return;
     }
     if (is({"delcommand", "delc"})) {
         if (!script_) return;
         ScriptUi& s = *script_;
-        for (size_t i = 0; i < s.commands.size(); ++i)
-            if (s.commands[i].name == q.arg) {
-                s.unref(s.commands[i].fn);
-                s.commands.erase(s.commands.begin() + static_cast<std::ptrdiff_t>(i));
-                return;
-            }
+        if (setups::take_out(s.commands, s.depth > 0 ? ScriptApi::who(s.L) : s.who(s.session() ? ScriptUi::kSession : ""), [&](const ScriptUi::Command& c) { return c.name == q.arg; }, true)) return;
         vim_->say("E184: No such user-defined command: " + q.arg);
         return;
     }
@@ -2971,6 +3049,10 @@ void App::script_tick() {
         plugins().plugin_pending();
         if (!script_ || !script_->L) return;
     }
+    if (ScriptApi::setups_waiting(s)) {
+        ScriptApi::setups_tick(*this);
+        if (!script_ || !script_->L) return;
+    }
     if (!s.L) {
         // (Only messages: their boxes go when their time is up.)
         script_docs().tick();  // (a session's documents of scripts there are none of: they say so)
@@ -3187,7 +3269,7 @@ void App::script_expire() {
 int App::script_wait_ms() const {
     const ScriptUi& s = *script_;
     // (Nothing of the scripts' own is due while one is stopped by the debugger.)
-    if (!s.held && (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty() || std::ranges::any_of(s.lives, &ScriptUi::Live::stopped))) return 0;
+    if (!s.held && (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty() || ScriptApi::setups_waiting(s) || std::ranges::any_of(s.lives, &ScriptUi::Live::stopped))) return 0;
     u64 next = ~0ull;
     if (!s.pending.empty()) next = std::min(next, s.pending_until);
     if (!s.held)

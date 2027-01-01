@@ -28,6 +28,7 @@
 #include "floorplan.hpp"
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
+#include "accepted.hpp"
 #include "remote.hpp"
 #include "reportrows.hpp"
 #include "rowtable.hpp"
@@ -259,6 +260,7 @@ u64 FpgaResultsFeature::runs_kept() const { return fpgaui_ ? fpgaui_->kept : 0; 
 // An FPGA build has ended (build_ended): read once what its terminal says
 // can be taken (fpga_sync, on the loop's next turn).
 void FpgaResultsFeature::ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings) {
+    accepted_looks().over("Vivado", errors == 0);  // (what it said is all there is: appfpgamsg.cpp)
     if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
     FpgaLook l;
     l.term = term, l.key = key, l.name = name, l.dir = dir, l.started = started, l.errors = errors, l.warnings = warnings;

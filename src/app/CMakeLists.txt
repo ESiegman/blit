@@ -8,6 +8,7 @@
 add_executable(blit
   app.cpp
   appactions.cpp
+  appaccepted.cpp
   apparch.cpp
   apparchrules.cpp
   apparchive.cpp
@@ -278,6 +279,7 @@ add_executable(blit
   appregs.cpp
   appplots.cpp
   appplugin.cpp
+  appsetups.cpp
   apppower.cpp
   appscriptdocs.cpp
   appscriptmarks.cpp

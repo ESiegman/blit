@@ -141,8 +141,8 @@ private:
     void cdc_look(bool problems, std::function<void()> then);
     void cdc_ready();
     void cdc_problems();
-    std::string cdc_waivers_path();
-    struct CdcWaivers cdc_waivers_now();
+    std::string cdc_root();
+    struct AcceptedStore cdc_accepted();
     void cdc_report_open(const struct CdcReport& r, const Netlist* nl, const std::string& root);
     std::vector<std::pair<std::string, std::shared_ptr<const struct HdlFileIndex>>> hdl_design_files();  // the index's sources, each as it was read (null: another machine's)
     struct HdlWaves;
@@ -155,6 +155,9 @@ private:
     bool hdl_hier_side(int index, bool right);
     void hdl_hier_tops();
     void hdl_source_check(const std::string& path);
+    void hdl_waivers_saved(const std::string& path);      // a .vlt: the design linted again with it
+    void hdl_waivers_look(std::shared_ptr<struct LintWaived> ask);  // whether its entries still match
+    void accepted_changed(const std::string& path);
     const struct HdlWaveMap* hdl_wave_map(struct WaveView& v, u64 doc, std::shared_ptr<const struct HdlIndex> ix = nullptr);
     bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
     void hdl_drivers(const std::string& module, const std::string& name);       // through the design, else as hdl_drivers_text
