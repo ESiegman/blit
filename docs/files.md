@@ -2040,10 +2040,13 @@ than as git's own.
 A bytes diff finds where they part and meet again (bytes put in or taken
 out do not make all that follows differ), each change's rows of both in
 hex and as text, its bytes in the accent where they differ, and what is
-the same between changes folded to a line. Two ELF files also get the
-sections whose sizes changed, the symbols whose sizes changed (most
-first, new and gone ones too) and their build ids, and each change says
-the section it is in and the function at it (`.text · in main+0x10`).
+the same between changes folded to a line. Two programs, libraries, object
+files or archives (ELF or Mach-O) also get the sections whose sizes
+changed, the symbols that changed (most first, new and gone ones too, then
+those edited that kept their size: `other bytes`; one that only
+[moved](binaries.md#compare) is not among them) and their build ids. In two
+ELF files each change also says the section it is in and the function at
+it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
 #### Two folders

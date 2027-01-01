@@ -5,6 +5,7 @@
 // processor's attributes say.
 #include <algorithm>
 #include <span>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "binfile.hpp"
@@ -286,6 +287,65 @@ std::vector<BinRef> refs_of(const Elf& e) {
     return out;
 }
 
+// What the loader writes in a linked program: an entry a relocation, and the
+// stubs (.plt) that go where one of them says.
+constexpr struct {
+    u16 machine;
+    u8 each;
+} kStubs[] = {{183, 16}, {kRiscv, 16}, {kArm, 12}, {3, 16}};  // (after a first one of their own, in their relocations' order)
+
+std::vector<BinSlot> slots_of(const Elf& e) {
+    std::vector<BinSlot> out;
+    const auto& sections = e.sections();
+    const u32 word = e.address_size();
+    const auto held = [&](u64 at) -> u64 {  // (the word there)
+        for (const ElfSection& s : sections)
+            if (s.flags & 2 && s.type != 8 && at >= s.addr && at - s.addr < s.size) return BinBytes{e.data(s), e.little()}.at(at - s.addr, word);
+        return 0;
+    };
+    size_t calls = 0, calls_end = 0;  // (those of .rela.plt)
+    for (const ElfSection& s : sections) {
+        const bool rela = s.type == 4;
+        if ((!rela && s.type != 9) || !(s.flags & 2) || s.link >= sections.size()) continue;
+        const bool named = s.link && sections[s.link].link < sections.size();
+        BinBytes b{e.data(s), e.little()}, table{named ? e.data(sections[s.link]) : std::string_view(), e.little()};
+        const std::string_view names = named ? e.data(sections[sections[s.link].link]) : std::string_view();
+        const u64 each = word * (rela ? 3 : 2), symbol = e.wide() ? 24 : 16;
+        const bool plt = s.name == ".rela.plt" || s.name == ".rel.plt";
+        if (plt) calls = out.size();
+        for (u64 at = 0; at + each <= b.b.size(); at += each) {
+            const u64 info = b.at(at + word, word), number = e.wide() ? info >> 32 : info >> 8;
+            BinSlot x;
+            x.at = b.at(at, word);
+            if (number) x.name = raw_symbol(table, number * symbol, names, e.wide()).name;
+            x.to = rela ? b.at(at + 2 * word, word) : x.name.empty() ? held(x.at) : 0;
+            out.push_back(x);
+        }
+        if (plt) calls_end = out.size();
+    }
+    std::unordered_map<u64, size_t> by_place;
+    if (e.machine() == 62)
+        for (size_t i = 0; i < out.size(); ++i) by_place.try_emplace(out[i].at, i);
+    std::vector<BinSlot> stubs;
+    for (const ElfSection& s : sections) {
+        if (!s.name.starts_with(".plt") || s.type == 8 || !(s.flags & 4) || stubs.size() > 2 * out.size()) continue;
+        const std::string_view code = e.data(s);
+        if (e.machine() == 62) {  // (each says where: jmp *slot(%rip), after an endbr64 maybe)
+            for (size_t i = code.find("\xFF\x25"); i != std::string_view::npos && i + 6 <= code.size(); i = code.find("\xFF\x25", i + 6)) {
+                const i32 by = static_cast<i32>(BinBytes{code}.at(i + 2, 4));
+                if (const auto x = by_place.find(s.addr + i + 6 + static_cast<u64>(static_cast<i64>(by))); x != by_place.end()) stubs.push_back({s.addr + (i & ~size_t{7}), out[x->second].name, out[x->second].to});
+            }
+            continue;
+        }
+        const auto row = std::ranges::find_if(kStubs, [&](const auto& x) { return x.machine == e.machine(); });
+        const size_t n = calls_end - calls;
+        if (row == std::end(kStubs) || s.name == ".plt.got" || n * row->each > code.size()) continue;
+        for (size_t i = 0; i < n; ++i) stubs.push_back({s.addr + code.size() - (n - i) * row->each, out[calls + i].name, out[calls + i].to});
+    }
+    out.insert(out.end(), stubs.begin(), stubs.end());
+    return out;
+}
+
 // The libraries it loads, where they are on this machine: in the folders it
 // names, then the system's. Each one found is read for what it gives.
 struct Found {
@@ -389,6 +449,7 @@ bool elf_read(const BinInput& in, BinFile* f, std::string* why) {
     if (!e->segments().empty()) f->extents.push_back({"program headers", phoff, e->segments().size() * (wide ? 56 : 32), ~0u});
     if (!sections.empty()) f->extents.push_back({"section headers", shoff, sections.size() * (wide ? 64 : 40), ~0u});
     if (e->type() == 1) f->fixes = [e] { return fixes_of(*e); }, f->refs = [e] { return refs_of(*e); };
+    if (e->type() == 2 || e->type() == 3) f->slots = [e] { return slots_of(*e); };
 
     // Its own symbols (elf.hpp's), those others can use marked.
     std::unordered_set<std::string_view> exported;

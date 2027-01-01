@@ -1,7 +1,7 @@
 // The hex diff (milestone 24; hexdiff.hpp): two files' bytes compared in a
 // tab, each change's rows of both in hex and as text, what is the same
-// folded to a line; for two ELF files, the sections and symbols whose sizes
-// changed, and the section and function each change is in.
+// folded to a line; for two programs, libraries or object files, the sections
+// whose sizes changed and the symbols that changed.
 //
 // "Compare the bytes with another file…" compares the file in front with
 // one chosen; and a binary file's diff in git (a file with a NUL in its
@@ -287,7 +287,7 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
             done.t.summary = plural(done.t.hunk_lines.size(), "change", "changes");
         } else {
             const std::vector<HexHunk> hunks = hex_diff(sa.bytes, sb.bytes, stop);
-            if (!stop.stop_requested()) done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name);
+            if (!stop.stop_requested()) done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name, stop);
         }
         return [this, doc, of, done = std::move(done)]() mutable { compared(doc, of, done.t, done.why); };
     });

@@ -42,7 +42,6 @@ add_library(blit_core STATIC
   dumpimage.cpp
   dumpserver.cpp
   elf.cpp
-  elfdiff.cpp
   fault.cpp
   filewatch.cpp
   findmore.cpp

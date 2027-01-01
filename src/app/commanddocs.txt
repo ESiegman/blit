@@ -166,7 +166,7 @@ Compare the simulator with the board -- Runs the program on a simulator and on t
 Compare the simulator with the board as it was -- Runs the simulator alone, against what the board had the last time.
 Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program.
 Compare two arrays… -- Compares two saved arrays and shows where, and by how much, they differ.
-Compare two builds' sizes… -- Compares two built programs and lists each section and symbol whose size changed.
+Compare two builds' sizes… -- Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes.
 Compare two folders… -- Lists the files that two folders do not share, or that differ between them.
 Compare two kernels of the ISA… -- Compares the machine code of two GPU kernels.
 Compare two live arrays… -- Compares two arrays that a kernel or a paused Python program holds, and shows where they differ.

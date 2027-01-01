@@ -251,8 +251,9 @@ library or object); Enter copies the line.
 front, or one chosen, in the [binary inspector](binaries.md): its sections,
 bytes, symbols with the library or object each is from, sizes and
 instructions. "Compare two builds' sizes…" (`\CI`) asks for two files (the
-older first) and lists each section and symbol whose size changed there,
-the largest change first, with the change in all. "Check the ABI against
+older first) and lists each section and symbol that changed there,
+the largest change first and those edited that kept their size last, with
+the change in all. "Check the ABI against
 an earlier commit…" (`\CE`) and "Check the ABI against another build…"
 (`\CY`) say what in a library breaks the programs built against the older
 one, each change at its line of source, by libabigail or

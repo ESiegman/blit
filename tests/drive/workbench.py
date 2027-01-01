@@ -455,8 +455,8 @@ def test_hex_diff_elf(t):
     pa = t.write("motor.elf", d)
     t.write("motor2.elf", bytes(b))
     got = t.once("command:Compare the bytes with another file\u2026;frame;text:motor2.elf;frame;key:Return;hexdiffwait;hexdiffdump", pa)
-    t.check("two ELF files: their sections' and symbols' sizes, and the section and function of each change", [l for l in got if " | at: " in l],
-            ["1 change, 2 and 2 bytes | sections changed 0 | symbols changed 0 | at: @@ motor.elf 0x%08x (2 bytes)  motor2.elf 0x%08x (2 bytes)  \u00b7 .text  \u00b7 in main+0x10" % (off + 0x10, off + 0x10)])
+    t.check("two ELF files: their sections' sizes, the function edited at one size, and the section and function of each change", [l for l in got if " | at: " in l],
+            ["1 change, 2 and 2 bytes | sections changed 0 | symbols changed 1 | at: @@ motor.elf 0x%08x (2 bytes)  motor2.elf 0x%08x (2 bytes)  \u00b7 .text  \u00b7 in main+0x10" % (off + 0x10, off + 0x10)])
 
 
 def test_hex_diff_in_git(t):

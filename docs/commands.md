@@ -462,7 +462,8 @@ plugin's do so: [examples/plugins/modules](../examples/plugins/modules).
 any machine's, on any system), compares them in the terminal and opens no
 window: the header (format, entry point, build id), the sections added,
 removed and grown or shrunk (or of one size, with other bytes), the
-symbols of `.symtab` (else `.dynsym`) added, removed and changed in size,
+symbols of `.symtab` (else `.dynsym`) added, removed and changed in the
+same way (not those that only [moved](binaries.md#compare)),
 and the totals (sections, bytes loaded into memory, symbols, the file).
 As diff, it exits 0 when the files are the same, 1 when they differ and 2
 when one cannot be read. In the window, the
@@ -988,7 +989,7 @@ are show.
 | Look inside the file… | `\CN` |  |  | Lists what a file holds inside it: images, archives, file systems, compressed parts. |
 | Browse the files inside an image… | `\CQ` |  |  | Opens what a disk, flash or filesystem image or an archive holds as a folder beside the project. |
 | List the parts (SBOM)… | `\CW` |  |  | Lists the third-party parts found in a binary, with their versions (an SBOM). |
-| Compare two builds' sizes… | `\CI` |  |  | Compares two built programs and lists each section and symbol whose size changed. |
+| Compare two builds' sizes… | `\CI` |  |  | Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes. |
 | Check the ABI against an earlier commit… | `\CE` |  |  | Builds an earlier commit in a copy and says what changed in the library's binary interface since. |
 | Check the ABI against another build… | `\CY` |  |  | Says what changed in a library's binary interface against another build of it. |
 | Show CMake's cache | `\Ck` |  |  | Shows the active configuration's CMake cache as a table, where a value can be changed. |
