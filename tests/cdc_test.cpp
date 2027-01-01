@@ -60,6 +60,13 @@ int main() {
         const NlNet* const n = nets.of(b);
         by_bit += (n ? n->name : "none") + (n == m.net_of(b) ? " " : "! ");
     }
+    check("a register's statement, not its declaration", std::string(netlist_statement("t.v:1.55-1.56|t.v:2.3-2.32")), "t.v:2.3-2.32");
+    check("a block of several lines", std::string(netlist_statement("t.v:9.3-11.6|t.v:2.3-2.80")), "t.v:9.3-11.6");
+    check("equals: the first", std::string(netlist_statement("t.v:4.1-4.9|t.v:7.1-7.9")), "t.v:4.1-4.9");
+    check("one place, no columns (GHDL), none", std::string(netlist_statement("t.v:4.1-4.9")) + " " + std::string(netlist_statement("t.vhd:4|t.vhd:9")) + " [" + std::string(netlist_statement("")) + "]", "t.v:4.1-4.9 t.vhd:4 []");
+    Netlist reg;
+    netlist_parse(R"({"modules": {"top": {"ports": {}, "cells": {"$1": {"type": "$dff", "attributes": {"src": "t.v:1.55-1.56|t.v:2.3-2.32"}, "connections": {}}}, "netnames": {}}}})", &reg, &why);
+    check("a cell has it", reg.modules.size() == 1 && reg.modules[0].cells.size() == 1 ? reg.modules[0].cells[0].src : why, "t.v:2.3-2.32");
     check("nets by their bits", by_bit, "none $auto bus bus none ");
 
     Netlist two, many;
