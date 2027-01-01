@@ -76,7 +76,7 @@ Capture a note… -- Adds a line to `Inbox.md` without leaving the code, with a 
 Capture an oscilloscope's traces… -- Reads the traces of a bench oscilloscope into a wave tab.
 Capture with Tracy… -- Records a program built with Tracy for some seconds and shows its zones.
 Chain-load a preset's toolchain through vcpkg… -- Makes a CMake preset that keeps a cross compiler's toolchain file and has vcpkg load it.
-Change the compiler's options for the assembly… -- Changes the compiler options the assembly tab adds after the file's own.
+Change the compiler's options for the assembly… -- Changes the options added to the file's own in every view that compiles it: assembly, IR, passes, loops, layouts.
 Change the encoding… -- Saves the file in another text encoding, or reads it again as one.
 Change the line endings… -- Changes how the file's lines end: LF or CRLF.
 Change the memory map's line… -- Changes the region or section on the cursor's line of the memory map.

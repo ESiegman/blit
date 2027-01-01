@@ -14,6 +14,7 @@
 
 #include "bufferaccess.hpp"
 #include "inputaccess.hpp"
+#include "ir.hpp"
 #include "irpasses.hpp"
 #include "layoutaccess.hpp"
 #include "lspaccess.hpp"
@@ -26,7 +27,7 @@ namespace blit {
 class PassesFeature {
 public:
     // How a file's compile command is asked for (AsmFeature::compile_command).
-    using Compile = std::function<void(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then)>;
+    using Compile = std::function<void(const std::string& path, std::function<void(FileCompile)> then)>;
 
     PassesFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, LspAccess& code, LayoutAccess& layout, InputAccess& input)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), code_(code), layout_(layout), input_(input) {}
@@ -39,6 +40,8 @@ public:
     void find();        // the passes that added or removed a line, by a text in it
     void function();    // the passes of one function, or of the whole file
     void removed();     // the lines a pass removed shown in the IR, or not
+    // The file whose passes are in front ("": none are).
+    std::string file_in_front() { return front() ? front()->path : std::string(); }
     bool key(const SDL_KeyboardEvent& k);
     void sync();  // each frame: the IR of the step the list's cursor is on
     // (The tests: whether one is being made; what the list and the IR show.)
@@ -51,7 +54,7 @@ private:
         u64 source = 0, list = 0, ir = 0;  // the file's tab, and its two
         std::string path;                  // the file's
         const PassRecorder* by = nullptr;
-        Compile compile;            // (a source file's)
+        Compile compile;            // (a source file's; an IR file's, for the options set for it and its tool)
         std::string tool;           // (an IR file's: the command)
         std::string whose;          // whose passes, for the heading: the compiler, the build
         u32 line = 0;               // the source's line it was asked on (its function is what is shown first)
@@ -69,7 +72,7 @@ private:
     void start(Doc& d, const PassRecorder& by, Compile compile, std::string tool);
     void tabs(Stepper& s);
     void record(Stepper& s);
-    void compiled(Stepper& s, bool found, std::vector<std::string> argv, std::string dir, const std::string& from);
+    void compiled(Stepper& s, FileCompile c);
     void run(Stepper& s, const std::string& host, std::vector<std::string> argv, std::string dir);
     void made(Stepper& s, std::shared_ptr<const PassRecord> r);
     void failed(Stepper& s, const std::string& why);

@@ -37,8 +37,9 @@ inline constexpr u64 kCodeFileMost = 2u << 20;  // a file larger is not read for
 struct CodeCommand {
     std::vector<std::string> words;  // its outputs left out; its defines with it
     std::string dir, source, db;     // (source: the file it compiles, for a header)
+    std::string note;                // the compiler, where it is one of your own, and the options set for the file ("": neither)
 };
-CodeCommand code_command(ClangFeature& compile, const std::string& path);
+CodeCommand code_command(ClangFeature& compile, Workspace& workspace, const std::string& path);
 std::string code_object(const std::string& path);  // where to have its object written
 std::shared_ptr<const DebugInfo> code_debug_info(const std::string& object, std::stop_token stop, std::string* why);  // what that says; the object is removed
 std::string code_error(const std::string& said);   // the first error a compiler printed, else its last line
@@ -100,7 +101,8 @@ private:
         std::vector<std::string> command;  // the compiler's, its outputs left out
         std::string dir, source;   // where it runs; the file it compiles
         i64 database = 0;          // (compile_commands.json's change time, when that was read)
-        std::string db;
+        std::string db, note;
+        std::vector<std::string> options, builds;  // (the options set for the file and compiler.builds, when it was worked out)
     };
     using Key = std::pair<Kind, std::string>;
 

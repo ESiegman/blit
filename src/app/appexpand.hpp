@@ -13,6 +13,7 @@
 #include "bufferaccess.hpp"
 #include "cxxexpand.hpp"
 #include "inputaccess.hpp"
+#include "ir.hpp"
 #include "layoutaccess.hpp"
 #include "lspaccess.hpp"
 #include "panelhost.hpp"
@@ -24,7 +25,7 @@ namespace blit {
 class ExpandFeature {
 public:
     // How a file's compile command is asked for (AsmFeature::compile_command).
-    using Compile = std::function<void(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then)>;
+    using Compile = std::function<void(const std::string& path, std::function<void(FileCompile)> then)>;
 
     ExpandFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, LspAccess& code, LayoutAccess& layout, InputAccess& input)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), code_(code), layout_(layout), input_(input) {}
@@ -46,7 +47,7 @@ private:
     Shown* of(u64 tab);
     Shown* front();
     void ask(Shown& s);
-    void look(Shown& s, std::vector<std::string> argv, std::string dir);
+    void look(Shown& s, FileCompile c);
     void dump(Shown& s, std::shared_ptr<Work> w);
     void check(std::shared_ptr<Work> w);
     void checked(const std::shared_ptr<Work>& w, bool compiles);

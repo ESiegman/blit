@@ -47,7 +47,7 @@ public:
     void macro_expand_here();
     void struct_layout_show();
     bool struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
-                           std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why);
+                           std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why, std::string* note = nullptr);  // (note: as FileCompile::note)
     i64 build_problem_here();
     void overload_table_show();
     void build_fix_apply();

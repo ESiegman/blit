@@ -1319,6 +1319,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appexpand.cpp, appexpand.hpp`: "Show the C++ written out plainly beside the file" (appexpand.cpp)
 - `appexport.cpp, appexport.hpp`: "Export to PDF" (appexport.cpp, over docpdf.hpp)
 - `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
+- `appfilecompile.cpp, appfilecompile.hpp`: How a file is compiled
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfilter.cpp, appfilter.hpp`: "Quantize a filter from MATLAB…" and "Quantize a filter from SciPy…" (appfilter.cpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)

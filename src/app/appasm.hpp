@@ -51,13 +51,13 @@ public:
     // file's own compiler makes it (0: there can be none, said).
     u64 ir_tab();
     void panes_open();  // "Show the source, its IR and its assembly side by side"
-    void asm_options();
+    void asm_options(const std::string& of = {});  // (of: the file, where the tab in front is a feature's that AsmFeature does not know)
     void asm_mangled();
     Doc* asm_tab_of(Doc* d);
-    // The command a file is compiled with (its own from a compile database,
-    // else the plain compiler's), given on the main thread: whether there is
-    // one, its words, the folder it is run in, and the build it is from ("": none).
-    void compile_command(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then);
+    // How a file is compiled (appfilecompile.hpp), a HIP file's as its GPU
+    // code is, given on the main thread.
+    void compile_command(const std::string& path, std::function<void(struct FileCompile)> then);
+    struct FileCompile compile_of(const std::string& path, std::vector<std::string> command, std::string dir);  // (by a command found already)
     void analyze(bool whole);
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);
@@ -109,16 +109,17 @@ public:
 
 private:
     void compilers_compare_with(const std::vector<std::string>& compilers);
-    std::vector<std::string> compilers_found();
+    std::vector<std::string> compilers_found(std::vector<std::string>* called);
+    struct OwnCompilers own_programs();
     Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     void asm_ask(Doc& d);
-    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir, std::string text = {});
+    void asm_run(Doc& d, struct FileCompile c, std::string text = {});
     void asm_said(Doc& d, const std::string& why);  // (in place of its text)
     void asm_compile(Doc& d, std::vector<std::string> argv, std::string dir);
     void ir_known(u64 ir, bool another);
     void ir_look(Doc& d, std::vector<std::string> argv, std::string dir);
     u64 tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form, bool pick = false);
-    std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv);
+    std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv, bool by);
     void isa_fill(Doc& d, i64 to = -1);  // (to: the line its cursor goes to)
     void isa_resources_seen(const std::vector<struct KernelResources>& res);
     void isa_binary_ask(Doc& d);

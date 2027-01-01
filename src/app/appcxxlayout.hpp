@@ -11,6 +11,7 @@
 
 #include "bufferaccess.hpp"
 #include "cxxobject.hpp"
+#include "ir.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
@@ -19,10 +20,9 @@ namespace blit {
 
 class CxxLayoutFeature {
 public:
-    // How a file's compile command is asked for: found or not, the command,
-    // the folder it is run in, and the file it compiles (a header's: a
-    // source that includes it).
-    using Compile = std::function<void(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then)>;
+    // How a file's compile command is asked for (AsmFeature::compile_command;
+    // a header's: that of a source that includes it).
+    using Compile = std::function<void(const std::string& path, std::function<void(FileCompile)> then)>;
 
     CxxLayoutFeature(BufferAccess& docs, ViewAccess& views, TaskRunner& tasks, Status& status) : docs_(docs), views_(views), tasks_(tasks), status_(status) {}
     void show(CxxLayout what, const Compile& compile);
@@ -31,8 +31,9 @@ public:
     std::string dump() const;
 
 private:
-    void compiled(CxxAsk ask, const std::string& host, const std::string& dir, u32 line);
-    void open(const std::shared_ptr<const CxxShown>& shown, const CxxTable& t, const std::string& host);
+    // (note: what a heading says of the compiler and the options set for the file.)
+    void compiled(CxxAsk ask, const std::string& host, const std::string& dir, u32 line, const std::string& note);
+    void open(const std::shared_ptr<const CxxShown>& shown, const CxxTable& t, const std::string& host, const std::string& note);
 
     BufferAccess& docs_;
     ViewAccess& views_;

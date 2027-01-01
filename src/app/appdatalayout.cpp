@@ -26,6 +26,7 @@
 #include "fsio.hpp"
 #include "layoutedit.hpp"
 #include "lsp.hpp"
+#include "markdown.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -39,6 +40,7 @@ struct LayoutPlanned {
     std::vector<DataLayout> all;
     std::vector<LayoutChange> changes;  // to each of `all`
     u32 line = 64;
+    std::string note;  // the compiler, where it is one of your own, and the options set for the file
 };
 
 namespace {
@@ -113,7 +115,7 @@ void DataLayoutFeature::plan(std::function<void(const Planned&)> then) {
     if (asking_) return status_.notify("A struct's layouts are being worked out");
     if (d->ed.modified()) return status_.notify("Save " + leaf(d->ed.path) + " first: its compiler reads it from the disk", 1);
     const std::string front = full_path(d->ed.path);
-    CodeCommand c = code_command(compile_, front);
+    CodeCommand c = code_command(compile_, workspace_, front);
     if (c.words.empty()) return status_.notify("No compile command for " + leaf(front), 1);
     asking_ = true;
     status_.notify("Compiling " + leaf(c.source) + " for where its structs' fields lie\xE2\x80\xA6");
@@ -121,13 +123,14 @@ void DataLayoutFeature::plan(std::function<void(const Planned&)> then) {
     tasks_.host_run("", {cc, "--version"}, c.dir, [this, c, cc, front, at = d->ed.cursor(), then = std::move(then)](int code, const std::string& version, const std::string&) mutable {
         if (code != 0 || version.empty()) return failed(cc + " does not run: the file's own compiler is what is asked");
         const std::string object = code_object(front);
-        tasks_.host_run("", share_command(c.words, version, object), c.dir, [this, front, at, object, then = std::move(then)](int ended, const std::string&, const std::string& said) mutable {
+        tasks_.host_run("", share_command(c.words, version, object), c.dir, [this, front, at, object, note = c.note, then = std::move(then)](int ended, const std::string&, const std::string& said) mutable {
             if (ended != 0) return failed(code_error(said));
-            tasks_.job([this, front, at, object, line = workspace_.config().perf_cache_line, project = code_project(docs_, workspace_), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+            tasks_.job([this, front, at, object, note, line = workspace_.config().perf_cache_line, project = code_project(docs_, workspace_), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
                 std::string why;
-                const Planned p = planned(front, at, object, line, project, stop, &why);
+                const std::shared_ptr<LayoutPlanned> p = planned(front, at, object, line, project, stop, &why);
                 if (stop.stop_requested()) return {};
                 if (!p) return [this, why] { failed(why); };
+                p->note = note;
                 return [this, p, then] {
                     asking_ = false;
                     const size_t loops = p->code.loops.size();
@@ -154,7 +157,10 @@ void DataLayoutFeature::page(const LayoutPlanned& p) {
         if (std::string said = leaves(p, p.changes[i]); !said.empty()) g.about.emplace_back(p.all[i].kind, std::move(said));
     for (const LayoutPlace& l : p.code.others) g.notes.push_back(at_line(p, l) + ": " + l.why);
     for (const LayoutPlace& l : p.code.bytes) g.notes.push_back(at_line(p, l) + ": " + l.why);
-    const std::string dir = cache_dir() + "/layouts", path = dir + "/" + p.s.name + ".md", md = layout_page(p.s, p.all, p.code.loops, g);
+    const std::string dir = cache_dir() + "/layouts", path = dir + "/" + p.s.name + ".md", page = layout_page(p.s, p.all, p.code.loops, g);
+    // (Under its heading: what it was compiled with, where that is not the file's own compiler and options alone.)
+    const size_t head = page.find("\n\n");
+    const std::string md = p.note.empty() || head == std::string::npos ? page : page.substr(0, head + 2) + "Compiled with " + md_escape(p.note) + ".\n\n" + page.substr(head + 2);
     std::string err;
     (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
     if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);

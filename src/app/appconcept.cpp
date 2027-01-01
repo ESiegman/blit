@@ -47,12 +47,14 @@ void ConceptFeature::open(const Compile& compile) {
     source_ = d->id;
     asking_ = true;
     status_.notify(checking(a.path));
-    compile(a.path, [this, a](bool found, std::vector<std::string> argv, std::string dir, const std::string&) mutable {
-        if (!found || argv.empty()) return said(a, "No compiler command for " + std::string(path_base(a.path)));
+    compile(a.path, [this, a](FileCompile c) mutable {
+        if (!c.found || c.command.empty()) return said(a, "No compiler command for " + std::string(path_base(a.path)));
         std::string there;
         split_remote(a.path, &a.host, &there);
-        a.dir = std::move(dir);
-        run(std::move(a), std::move(argv));
+        a.dir = std::move(c.dir);
+        a.note = c.note(c.command[0]);
+        c.command.insert(c.command.end(), c.extra.begin(), c.extra.end());
+        run(std::move(a), std::move(c.command));
     });
 }
 
@@ -157,7 +159,7 @@ void ConceptFeature::show(const Asked& a, const ConceptFailure& f) {
         line(p.place);
     }
     // (Beside the file, which keeps the keys.)
-    const std::string title = "Why it failed: " + std::string(path_base(a.path));
+    const std::string title = "Why it failed: " + std::string(path_base(a.path)) + (a.note.empty() ? "" : " (" + a.note + ")");
     if (!panels_.tab_open(tab_)) {
         Pane* const editing = input_.keys_split();
         Pane* const into = layout_.split_beside(editing);

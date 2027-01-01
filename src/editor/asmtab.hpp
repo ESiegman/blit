@@ -21,9 +21,10 @@ struct AsmTab {
     bool asking = false;     // being made
     bool again = false;      // (saved while it was: made again once it is)
     AsmKind kind = AsmKind::kAssembly;  // (or the file preprocessed)
-    std::vector<std::string> extra;  // the compiler's options asked for besides its own
+    std::vector<std::string> extra;  // the compiler's options asked for besides its own: those set for the file (appfilecompile.hpp), or a column's
     std::string from;                // the build folder whose database gave its command (none: the plain compiler's)
     std::vector<std::string> argv;   // the command it was made with (llvm-mca's target and CPU are read from it)
+    OwnCompilers own;                // the compilers in builds of your own that there were for it
     bool mangled = false;    // (names as the compiler wrote them)
     // An IR's: which one, which of its forms, and whether its debug
     // information's own lines are shown too.
