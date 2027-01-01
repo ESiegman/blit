@@ -157,6 +157,22 @@ int main() {
         check("words asked for", c.text("project Falcon, rev 2", CleanAs::kLog), "project [left out], rev 2");
         check("and counted", std::to_string(c.left_out().size()) + " " + std::to_string(c.left_out().begin()->second), "1 1");
     }
+    {
+        // What cleaning leaves, said by place and kind alone.
+        BundleCleaner c = cleaner();
+        c.also = {"Falcon"};
+        const auto left = [&c](const std::string& s) {
+            std::string out;
+            for (const CleanLeft& l : c.left(s)) out += std::to_string(l.at) + " " + l.what + "|";
+            return out;
+        };
+        check("a name in capitals, or in a longer one", left("BENCH-7 up, casey2, xbench-7x"), "0 a machine's name|12 a user's name|");
+        check("no name between letters, nor what a cleaned text has", left("caseyology user@machine ~/fw <project>/a.c [left out]"), "");
+        check("a folder in other capitals", left("see /Work/Acme/Pump/a.c"), "4 a folder of this machine|");
+        check("a secret, a word asked for", left("FALCON correct-horse-42"), "0 a word you asked to leave out|7 a value known to be a secret|");
+        c.users = {"bo", "root"}, c.machines = {"localhost"};
+        check("no short or common name", left("BO ROOT LOCALHOST"), "");
+    }
     check("names that hold a secret", secret_name("wifi_psk") && secret_name("aes_key") && secret_name("DeviceKey") && secret_name("api_token") && !secret_name("key_map") && !secret_name("keyboard") && !secret_name("upskill"));
 
     // ---- the values a project gives
@@ -241,8 +257,10 @@ int main() {
             if (f.path.starts_with("/work/acme/pump")) f.path = "/build/server" + f.path.substr(15);
     src.here["/build/server/src/main.c"] = root + "/src/main.c";
     src.texts.push_back({"logs/uart.txt", "what the board said", "boot\npassword: correct-horse-42\n", CleanAs::kLog});
-    const std::string file = bundle_make(std::move(src), &why);
+    std::vector<BundleLook> look;
+    const std::string file = bundle_make(std::move(src), &why, &look);
     check("made", !file.empty());
+    check("nothing to look at", std::to_string(look.size()), "0");
     Archive a;
     check("any tar", archive_read(file, "x.tar.gz", &a, &why));
     std::string names, all;
@@ -276,6 +294,59 @@ int main() {
     check("a manifest that is none", !bundle_parse("{\"name\":\"x\"}", &b));
     Bundle out;
     check("one that names files outside it", bundle_parse(R"({"blit_bundle":1,"program":"../../bin/sh","files":[{"path":"/etc/passwd"},{"path":"a/../../b"},{"path":"ok.txt"}]})", &out) && out.program.empty() && out.files.size() == 1);
+
+    // ---- canaries: a home folder, a host's alias and a credential, in every field there is
+    {
+        const auto said = [](const std::vector<BundleLook>& found) {
+            std::string s;
+            for (const BundleLook& l : found) s += l.file + (l.line ? ":" + std::to_string(l.line) : std::string()) + " " + l.what + "|";
+            return s;
+        };
+        const std::string canary = "/home/casey/fw on bench-7 with ghp_0123456789abcdefghijABCDEFGHIJ012345";
+        BundleSource s;
+        s.clean = cleaner(), s.clean.root.clear();
+        s.about.name = canary, s.about.steps = {canary}, s.about.versions = {{"board", canary}}, s.about.not_in = {canary};
+        s.stop = stop();
+        s.stop->threads[0].name = canary, s.stop->threads[0].frames[0].path = "/home/casey/fw/main.c", s.stop->details = {canary};
+        // (Two tabs whose names are one when cleaned, and a third that is so already.)
+        for (const char* name : {"logs/ssh-casey-bench-7.txt", "logs/ssh-user-bench-7.txt", "logs/ssh-user-machine.txt"}) s.texts.push_back({name, canary, canary + "\n", CleanAs::kLog});
+        std::vector<BundleLook> places;
+        const std::string made = bundle_make(std::move(s), &why, &places);
+        Archive in;
+        check("one of canaries made", archive_read(made, "x.tar.gz", &in, &why));
+        std::string paths, text_all;
+        for (const ArchiveEntry& e : in.entries)
+            if (std::string one; !e.dir && archive_take(in, e, &one, &why)) paths += e.path + " ", text_all += e.path + "\n" + one;
+        check("its files' names cleaned, each its own", paths, "bundle.json README.txt stop.json stop.txt registers.txt logs/ssh-user-machine.txt logs/ssh-user-machine-2.txt logs/ssh-user-machine-3.txt ");
+        check("no canary in it", text_all.find("casey") == std::string::npos && text_all.find("bench-7") == std::string::npos && text_all.find("ghp_") == std::string::npos);
+        check("so nothing to look at", said(places), "");
+
+        BundleSource t;
+        t.clean = cleaner(), t.clean.root.clear();
+        t.about.name = "fw", t.about.steps = {"flash", "ask CASEY"}, t.about.versions = {{"board", "BENCH-7"}};
+        t.texts.push_back({"logs/a.txt", "a log", "one\nCASEY_DIR on BENCH-7, CASEY again\n\n/HOME/CASEY/x\n", CleanAs::kLog});
+        t.texts.push_back({"logs/b.bin", "what BENCH-7 sent", std::string("a\0b\nCASEY", 9), CleanAs::kLog});
+        const std::string odd = bundle_make(std::move(t), &why, &places);
+        const std::string told = said(places);
+        check("what is left said by field and line", told,
+              "bundle.json step 2: a user's name|bundle.json the version of the board: a machine's name|bundle.json what file 2 is: a machine's name|"
+              "logs/a.txt:2 a user's name|logs/a.txt:2 a machine's name|logs/a.txt:4 a folder of this machine|logs/a.txt:4 a user's name|logs/b.bin a user's name, first at byte 4|");
+        Archive o;
+        std::string manifest;
+        Bundle read;
+        check("and not in the file itself", archive_read(odd, "x.tar.gz", &o, &why) && archive_take(o, o.entries.front(), &manifest, &why) && manifest.find("a user's name") == std::string::npos && bundle_parse(manifest, &read));
+        const BundlePage shown = bundle_page(read, nullptr, places);
+        check("but on the page first", shown.text.find("Look at these before you share it") < shown.text.find("\nSteps") && std::ranges::any_of(shown.rows, [](const BundlePage::Row& w) { return w.file == "logs/a.txt" && w.line == 2; }));
+        check("a row for each line of it", shown.rows.size() == static_cast<size_t>(std::ranges::count(shown.text, '\n')));
+        check("no such heading without", bundle_page(read, nullptr).text.find("Look at these") == std::string::npos);
+
+        BundleSource many;
+        many.clean = cleaner();
+        std::string lines;
+        for (int i = 0; i < 60; ++i) lines += "CASEY\n";
+        many.texts.push_back({"logs/a.txt", "a log", lines, CleanAs::kLog});
+        check("no more than a page", !bundle_make(std::move(many), &why, &places).empty() && places.size() == 41 && places.back().what == "and 20 more");
+    }
 
     // ---- the stop answered for
     std::string program;

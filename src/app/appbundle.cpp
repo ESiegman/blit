@@ -277,14 +277,15 @@ void BundleFeature::gather(BundleSource* s) {
 void BundleFeature::make(BundleSource s, const std::string& dest) {
     tasks_.job([this, s = std::move(s), dest](std::stop_token) mutable -> std::function<void()> {
         std::string why;
-        const std::string bytes = bundle_make(std::move(s), &why);
+        std::vector<BundleLook> look;
+        const std::string bytes = bundle_make(std::move(s), &why, &look);
         const bool ok = !bytes.empty() && fs_mkdirs(parent_of(dest), &why) && fs_write(dest, bytes, &why);
-        return [this, ok, why, dest] {
+        return [this, ok, why, dest, look = std::move(look)] {
             --ui_->saving;
             status_.unnotify("Reading the stop\xE2\x80\xA6");
             if (!ok) return status_.notify("Cannot write the bundle: " + why, 2);
-            status_.notify("Saved the debug state in " + dest + ". Look it over before you share it: this is what is in it");
-            take(dest, false);
+            status_.notify("Saved the debug state in " + dest + ". Look it over before you share it: " + (look.empty() ? "this is what is in it" : "the page lists what still seems private"), look.empty() ? 0 : 1);
+            take(dest, false, look);
         };
     });
 }
@@ -304,13 +305,13 @@ bool BundleFeature::open(const std::string& path) {
 }
 
 // (session: its stop shown in the Debug tab too, not only its page.)
-void BundleFeature::take(const std::string& path, bool session) {
+void BundleFeature::take(const std::string& path, bool session, std::vector<BundleLook> look) {
     ++ui_->opening;
-    tasks_.job([this, path, session](std::stop_token stop) -> std::function<void()> {
-        return [this, path, session, t = take_out(path, stop)] {
+    tasks_.job([this, path, session, look = std::move(look)](std::stop_token stop) -> std::function<void()> {
+        return [this, path, session, look, t = take_out(path, stop)] {
             --ui_->opening;
             if (t.folder.empty()) return status_.notify("Cannot open " + base_name(path) + ": " + t.why, 2);
-            BundlePage page = bundle_page(t.bundle, t.stop.get());
+            BundlePage page = bundle_page(t.bundle, t.stop.get(), look);
             ui_->bundle = t.bundle, ui_->folder = t.folder, ui_->stop = t.stop != nullptr, ui_->rows = std::move(page.rows);
             panels_.view_open(&ui_->doc, "Debug bundle");
             panels_.view_fill(ui_->doc, std::move(page.text), std::move(page.off), std::move(page.style), 0, 0);

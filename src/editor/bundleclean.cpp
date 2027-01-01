@@ -374,6 +374,37 @@ void BundleCleaner::places(std::string* s, bool same_length) {
     if (n) count(kPlaces, n);
 }
 
+std::vector<CleanLeft> BundleCleaner::left(std::string_view s) const {
+    constexpr size_t kMost = 200;  // (of each: a page of them says enough)
+    std::vector<CleanLeft> out;
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    const auto letter = [&](char c) { return lower(c) >= 'a' && lower(c) <= 'z'; };
+    const auto look = [&](std::string_view word, const char* what, bool any_case, bool alone) {
+        const std::string w = any_case ? str_lower(word) : std::string(word);
+        size_t n = 0;
+        for (size_t p = 0; n < kMost && p + w.size() <= s.size(); ++p) {
+            size_t k = 0;
+            while (k < w.size() && (any_case ? lower(s[p + k]) : s[p + k]) == w[k]) ++k;
+            if (k < w.size()) continue;
+            // (Between letters it is another word: "ada" in "adapter".)
+            if (alone && ((p > 0 && letter(s[p - 1]) && letter(w.front())) || (p + k < s.size() && letter(s[p + k]) && letter(w.back())))) continue;
+            out.push_back({p, what}), ++n;
+            p += k - 1;
+        }
+    };
+    for (const std::string& v : values)
+        if (v.size() >= kLongEnough) look(v, "a value known to be a secret", false, false);
+    for (const std::string& w : also)
+        if (!w.empty()) look(w, "a word you asked to leave out", true, false);
+    for (const std::string& dir : {home, root})
+        if (std::ranges::count(dir, '/') >= 2 && dir.size() >= 8) look(dir, "a folder of this machine", true, true);
+    for (const auto& [names, what] : {std::pair{&users, "a user's name"}, std::pair{&machines, "a machine's name"}})
+        for (const std::string& name : *names)
+            if (name.size() >= 4 && !common_name(name)) look(name, what, true, true);
+    std::ranges::stable_sort(out, {}, &CleanLeft::at);
+    return out;
+}
+
 std::string BundleCleaner::text(std::string_view s, CleanAs as) {
     std::string whole(s);
     keys_blocks(&whole, false);

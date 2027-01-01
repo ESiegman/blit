@@ -12,14 +12,27 @@ commit where this branch left origin/main), and fails for:
     Lua tests, an input that crashed a fuzz target once;
   - what must never be public, in a line added, in any commit of the branch
     or its message, and in the pull request's own text (--event: GitHub's
-    event file): a link to a chat session, a credential, your home folder;
+    event file): a link to a chat session, a credential, your home folder or
+    anybody's (/home/me, and the other made-up names of MADE_UP_HOMES, are
+    nobody's), a word of your own list, and in the demos (docs/media) a link
+    out of them;
+  - a picture or another binary file (a recording, a capture) new or
+    changed, until a commit says that somebody looked at it: no script can
+    tell what is to be seen in one;
   - space at the end of a line, or before a tab.
 
-The first two can be meant. Then a commit of the branch says so, a line each,
+Your own list is .git/info/private-words of your clone, a word a line (hosts,
+people, projects; # before a remark): git never commits that file, and this
+script says only which line of it was found.
+
+All but a credential, a link to a session, your home folder and your words can
+be meant. Then a commit of the branch says so, a line each,
 the name as this script prints it (* stands for anything):
 
     On-purpose: command Show the old thing: Show the new thing does it all
     On-purpose: test find:*: the suite is now two, findfile and findtext
+    On-purpose: picture docs/media/a.png: looked at, the demo project only
+    On-purpose: home folder in tests/a_test.cpp: made up
 
 Exit 0 when nothing is wrong, 1 when something is, 2 when it could not look
 (no such BASE: a clone without its history). It cannot tell whether what is
@@ -165,13 +178,42 @@ LEAKS = [
     ("a chat session's id", re.compile(r"^\s*(?:Claude-Session|Session-Id|Thread-Id)\s*:\s*\S{8,}|\b(?:cmsg|chan|session|sesn)_01[A-Za-z0-9]{16,}", re.I)),
     ("a credential", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|sk-ant-[\w-]{30,}|AKIA[0-9A-Z]{16}|xox[abpr]-[\w-]{20,})\b")),
 ]
+HOME, OUT = "somebody's home folder", "a link out of a demo"
+MEANT = {HOME: "home folder in ", OUT: "link in "}  # (what a commit calls those that may be meant)
 MADE_UP = re.compile(r"EXAMPLE|0123456789|abcdefgh|(.)\1{7}|test", re.I)  # (a credential of a test's own)
 KEY = re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----")
 
 
-def leaks(line, path=""):
+# A home folder by its shape, and the names in the repository's tests and pages that are nobody's.
+HOMES = re.compile(r"(?<![\w.~$)}\]-])(?:/(?:Users|home)/|[A-Za-z]:[\\/]{1,2}Users[\\/]{1,2})(\w[\w.-]*)")
+MADE_UP_HOMES = set("a act ada alice ann ann2 bill bo bob build casey demo dev esp example fred jane kim lab me my name robin runner someone "
+                    "u user user1 username x you _blitci _gitrunner node pi root ubuntu vscode linuxbrew public shared default "
+                    "bin lib include documents downloads desktop library matlab".split())
+LINK = re.compile(r"https?://([^/\s\"'<>)\]]+)", re.I)
+NO_HOST = re.compile(r"(?:^|[.@])(?:localhost|example(?:\.(?:com|org|net))?|test|invalid)(?::\d+)?$|^127\.|^\[::1\]|^www\.w3\.org$", re.I)
+DEMOS = "docs/media/"
+
+
+def own_words(top):
+    """(line, rule) of each word in the clone's own list (shared by its worktrees, never committed)."""
+    at = os.path.join(top, git("rev-parse", "--git-path", "info/private-words", top=top).strip())
+    if not os.path.exists(at):
+        return []
+    with open(at, encoding="utf-8", errors="replace") as f:
+        words = [(n, l.strip()) for n, l in enumerate(f, 1)]
+    return [(n, re.compile(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(w), re.I)) for n, w in words if w and not w.startswith("#")]
+
+
+def shown(path, words=()):
+    """A file's name as it may be printed: what it has that must not be public left out of it."""
+    for rule in [r for _, r in LEAKS] + [r for _, r in words]:
+        path = rule.sub("[left out]", path)
+    return path
+
+
+def leaks(line, path="", words=()):
     """What a line has that must not be public (never the thing itself: this goes into CI's log)."""
-    out = []
+    out = ["a word of your list (.git/info/private-words, line %d)" % n for n, rule in words if rule.search(line)]
     for what, rule in LEAKS:
         for m in rule.finditer(line):
             if what != "a credential" or not MADE_UP.search(m[0]):
@@ -181,6 +223,10 @@ def leaks(line, path=""):
     home = os.path.expanduser("~")
     if home.count("/") >= 2 and not os.environ.get("CI") and re.search(re.escape(home) + r"(?![\w.-])", line):
         out.append("your home folder's path")
+    elif any(m[1].rstrip(".-").lower() not in MADE_UP_HOMES for m in HOMES.finditer(line)):
+        out.append(HOME)
+    if path.startswith(DEMOS) and not path.endswith(".sh") and any(not NO_HOST.search(m[1]) for m in LINK.finditer(line)):
+        out.append(OUT)
     return sorted(set(out))
 
 
@@ -197,6 +243,25 @@ def added(diff):
         elif l.startswith("+"):
             yield path, n, l[1:]
             n += 1
+
+
+PICTURE = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|tiff?|ico|icns|heic|svg)$", re.I)
+GENERATED = "shaders/gen/"  # (shaders/build.sh --check holds them to their sources)
+
+
+def to_look_at(top, base, new):
+    """The pictures and other binary files that are new or changed since base, by the name a commit gives them."""
+    out = set()
+    kept = git("diff", "--numstat", "-z", "--no-renames", "--diff-filter=AMT", "--no-ext-diff", base, "--", top=top)
+    for row in kept.split("\0"):
+        if row.count("\t") >= 2:
+            plus, _, path = row.split("\t", 2)
+            out.add((path, plus == "-"))
+    for path in git("ls-files", "-z", "--others", "--exclude-standard", top=top).split("\0"):
+        if path in new.known and os.path.isfile(os.path.join(top, path)):
+            with open(os.path.join(top, path), "rb") as f:
+                out.add((path, b"\0" in f.read(8000)))
+    return [("picture " if PICTURE.search(p) else "binary file ") + p for p, binary in sorted(out) if (binary or PICTURE.search(p)) and not p.startswith(GENERATED)]
 
 
 # ---- all of it
@@ -226,29 +291,34 @@ def look(top, base, event=None):
         elif not same(was, b[name][0]):
             unsaid.append((name, "was %s, is %s" % (say(was), say(b[name][0]))))
     unsaid += [(n, "gone") for n in gone_tests(tests(old), tests(new))]
-    bad += ["%s: %s" % x for x in unsaid if not said(x[0])]
+    words = own_words(top)
+    unsaid += [(n, "new or changed: look at it for names, hosts, paths and keys") for n in to_look_at(top, base, new)]
+    bad += ["%s: %s" % (shown(n, words), why) for n, why in unsaid if not said(n)]
     if bad:
         bad.append("(meant? A commit of this branch says so: \"On-purpose: NAME: WHY\", .github/ci/change.py)")
+
+    def found(line, path):
+        return [what for what in leaks(line, path, words) if what not in MEANT or not said(MEANT[what] + path)]
 
     seen = set()
     here = git("diff", "-U0", "--no-color", "--no-ext-diff", base, "--", top=top)
     for diff, when in ((here, ""), (git("log", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=", base + "..HEAD", top=top), " (in a commit of this branch, which a pull request keeps)")):
         for path, n, line in added(diff):
-            for what in leaks(line, path):
+            for what in found(line, path):
                 if (path, what, line) not in seen:
                     seen.add((path, what, line))
-                    bad.append("%s:%d: %s%s" % (path, n, what, when))
+                    bad.append("%s:%d: %s%s" % (shown(path, words), n, what, when))
     listed = git("ls-files", "--others", "--exclude-standard", top=top).splitlines()
     for path in listed:  # (new, and not added yet)
-        for n, line in enumerate(new.read(path).splitlines(), 1):
-            bad += ["%s:%d: %s" % (path, n, what) for what in leaks(line, path)]
+        for n, line in enumerate([path] + new.read(path).splitlines()):
+            bad += ["%s:%d: %s" % (shown(path, words), n, what) for what in found(line, path)]
     for h, body in commits:
-        bad += ["commit %s: %s" % (h, what) for l in body.splitlines() for what in leaks(l)]
+        bad += ["commit %s: %s" % (h, what) for l in body.splitlines() for what in leaks(l, words=words)]
     if event:
         with open(event, encoding="utf-8") as f:
             pr = json.load(f).get("pull_request") or {}
         text = "%s\n%s" % (pr.get("title") or "", pr.get("body") or "")
-        bad += ["the pull request's text: " + what for l in text.splitlines() for what in leaks(l)]
+        bad += ["the pull request's text: " + what for l in text.splitlines() for what in leaks(l, words=words)]
 
     space = git("-c", "core.whitespace=blank-at-eol,space-before-tab", "diff", "--check", "--no-color", base, "--", *SPACE, top=top)
     bad += [l for l in space.splitlines() if re.match(r"[^+\s].*:\d+: ", l)]
@@ -290,9 +360,12 @@ def test():
     }
     token = "ghp_" + "Zq7Rk2Wm9Xc4Vb6Nj3Lp8Td5Hs1Fg0YuAeKo"
     link = "https://claude.ai/" + "code/session" + "_01AbCdEfGhIjKlMnOpQrStUv"
+    folder, host = "/home/" + "jdoe7", "falcon-" + "lab3"
+    secret = [token, folder, "jdoe7", host, host.upper()]
+    words = "# hosts\n\n%s\n" % host
     failed = []
 
-    def case(what, files, want, message="Work", event=None, commit=True, then=None, base="first"):
+    def case(what, files, want, message="Work", event=None, commit=True, then=None, base="first", words=None):
         with tempfile.TemporaryDirectory(prefix="change-test-") as top:
             env = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
             os.environ.update(env)
@@ -312,6 +385,9 @@ def test():
             git("add", "-A", top=top)
             git("commit", "-q", "-m", "first", top=top)
             git("tag", "first", top=top)
+            if words is not None:
+                with open(os.path.join(top, ".git", "info", "private-words"), "w") as o:
+                    o.write(words)
             put(files)
             if commit:
                 git("add", "-A", top=top)
@@ -332,6 +408,8 @@ def test():
         got = [g for g in got if not g.startswith("(meant?")]
         if len(got) != len(want) or any(w not in g for w, g in zip(want, got)):
             failed.append("%s: expected %r, got %r" % (what, want, got))
+        if any(w in g for g in got for w in secret):
+            failed.append("%s: what was found is in what is said" % what)
 
     def lines(f, old, new):
         return {f: first[f].replace(old, new)}
@@ -369,6 +447,27 @@ def test():
     case("space at a line's end", {"src/a.cpp": "int a; \n"}, ["src/a.cpp:1: trailing whitespace"])
     case("space in a test's data", {"tests/data/a.txt": "a \n"}, [])
     case("no such base", {}, ["could not look"], base="0123456789012345678901234567890123456789")
+
+    case("somebody's home folder", {"src/a.cpp": '"%s/x"\n' % folder}, ["src/a.cpp:1: somebody's home folder"])
+    case("one of Windows", {"docs/a.md": "C:" + "\\Users\\" + "jdoe7\\x\n"}, ["docs/a.md:1: somebody's home folder"])
+    case("made-up homes, and what is none", {"src/a.cpp": '"/home/me/x /Users/ann/y C:\\Users\\kim" + "/home/bin" + dir + x/home/zed\n'}, [])
+    case("one that is meant", {"tests/a.cpp": folder + "\n"}, [], "W\n\nOn-purpose: home folder in tests/a.cpp: made up")
+    case("one in a message", {}, ["commit ", ], "Work\n\nSee " + folder)
+    case("one in the pull request", {}, ["the pull request's text: somebody's home folder"], event="Body " + folder)
+    case("a host of the clone's own list", {"src/a.cpp": "x\nssh %s\n" % host.upper()}, ["src/a.cpp:2: a word of your list (.git/info/private-words, line 3)"], words=words)
+    case("it in a file's name and in a longer word", {"src/%s.txt" % host: "my%s0\n" % host}, ["src/[left out].txt:0: a word of your list"], words=words)
+    case("the same, not added yet", {"src/%s.txt" % host: "x\n"}, ["src/[left out].txt:0: a word of your list"], commit=False, words=words)
+    case("it in a message and the pull request", {}, ["a word of your list", "the pull request's text: a word of your list"], "On " + host, event=host, words=words)
+    case("it said to be meant: never", {"src/a.cpp": host + "\n"}, ["src/a.cpp:1: a word", "a word"], "W\n\nOn-purpose: word in src/a.cpp: " + host, words=words)
+    case("no list", {"src/a.cpp": host + "\n"}, [])
+    picture = {"docs/a.png": "\x89PNG\0\0", "tests/b.trace": "a\0b"}
+    case("a picture and a recording", picture, ["picture docs/a.png: new or changed", "binary file tests/b.trace: new or changed"])
+    case("the same, not added yet", picture, ["picture docs/a.png: new", "binary file tests/b.trace: new"], commit=False)
+    case("both looked at", picture, [], "W\n\nOn-purpose: picture docs/*.png: looked at, the demo\nOn-purpose: binary file tests/b.trace: made by hand")
+    case("one put in and taken out again", {"docs/a.png": "\0"}, [], then={"docs/a.png": None})
+    case("what the shaders' build writes", {"shaders/gen/a.spv": "\0"}, [])
+    case("a link out of a demo", {"docs/media/demo/a.md": "https://example.com/x http://localhost:80/ https://blit." + "dev/x\n"}, ["docs/media/demo/a.md:1: a link out of a demo"])
+    case("links that go nowhere, or are no demo's", {"docs/media/demo/a.md": "https://example.com/x http://localhost:80/\n", "docs/b.md": "https://blit." + "dev\n"}, [])
 
     ci = os.environ.pop("CI", None)
     home = os.path.expanduser("~")

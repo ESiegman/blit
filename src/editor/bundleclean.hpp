@@ -36,6 +36,13 @@ bool secret_values_in(std::string_view path);
 // network's and a cipher's (psk, aes_key).
 bool secret_name(std::string_view name);
 
+// Something in what was cleaned already that a person should look at: where
+// (a byte of it) and what it seems to be, never the thing itself.
+struct CleanLeft {
+    size_t at = 0;
+    const char* what = "";
+};
+
 class BundleCleaner {
 public:
     std::set<std::string> values;   // secrets known (secret_values)
@@ -58,6 +65,11 @@ public:
     // written over with 'x'. (Its debug information unpacked first:
     // elf_unpack_debug, elfunpack.hpp.)
     void bytes(std::string* b);
+    // A cleaned text or program looked at once more, in a way of its own, for
+    // what the above leave: a secret known, and a name or a folder written in
+    // other capitals or as a part of a longer name ("BENCH_7", "casey2").
+    // In order; a name of three letters or fewer is not looked for.
+    std::vector<CleanLeft> left(std::string_view s) const;
 
     // What was taken out, by what it was ("a value named as a secret": 3).
     const std::map<std::string, u32>& left_out() const { return left_out_; }

@@ -983,6 +983,15 @@ secret under an ordinary name with no known shape is not found, so look
 the page and its files over before you share one. Nothing is sent
 anywhere by blit.
 
+**What to look at.** The finished bundle is looked through once more, for
+what cleaning leaves: a name of yours or the machine's, a folder or a word
+you asked to leave out written in other capitals or as a part of a longer
+name (`CASEY_DIR`, `bench-7x`). The page of a bundle just saved lists those
+places first, under *Look at these before you share it*: the file and its
+line, or the field (`step 2`), and what it seems to be, not the thing
+itself. **Enter** opens the file there. The list is not in the bundle. It
+says nothing of pictures, or of what a program's memory holds.
+
 ## Profiling
 
 The side panel's **Profile** tab records a program with the system's
