@@ -446,6 +446,7 @@ Quick lookup for the most common targets:
 | Wrong names and chords in init.lua and plugins, blit's own command list checked | src/core/commandcheck.*; src/app/appcommands.cpp (`keys_conflict_text`, `command_needs_check`) |
 | Files copied or moved on this machine as they are, to another disk too; those carried to another machine | src/core/carry.* |
 | What the Problems tab and F8 leave out | src/core/problemfilter.*, `App::problem_files` in src/app/apppanel.cpp |
+| The one check before a file is written over (whose it is, the question), and its undo | src/core/filewrite.* (looked at, put, what was there kept; the sum in blit's line), src/app/writeaccess.hpp (`WriteAccess`), src/app/appfiletx.cpp (`write_ask`, `write_kept`, `write_files`) |
 | Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
 | A change to many files looked over before it is made; `#include`s and imports after a file is moved | src/editor/refactorplan.* (an edit as changes with checkboxes, what is ticked, the diff laid out), headermove.* (each language's includes, a table; the edits a move needs), doclinks.* (the same for links in Markdown and HTML), src/app/apprefactor.cpp (the tab, the move's worker); `RefactorAccess` lends `refactor_show`, `refactor_offer` and `files_moved` |
 | A C or C++ declaration and its definition kept matching: signatures read, paired, carried from one side to the other, the missing one written | src/editor/signatures.* (reading and pairing's types), signatureedit.cpp (pairs, what differs, the edits), src/app/appsigsync.cpp (the files read on a thread, the marks, the commands, Option+Enter's entries through `LspAccess::signature_actions`) |
@@ -477,6 +478,13 @@ files" takes it back. For files on disk alone, `files_do` a `FileTx`
 (src/core/filetx.hpp) and `files_undo_keep` it.
 To have it looked over first, describe it as an `LspWorkspaceEdit` and give
 it to `RefactorAccess::refactor_show`, which does the rest.
+
+**A file written for the user**, under a name they typed or one blit chose:
+through `WriteAccess` (src/app/writeaccess.hpp), never `fs_write` with a
+question of its own. Make a `FileWrite` (src/core/filewrite.hpp: path, what it
+is) and `write_file` it; or `write_ask`, `put` it on a worker and `write_kept`.
+A text blit makes has a line "Written by blit from …" and goes through
+`write_files` as `FileWrite::generated`, which seals it.
 
 **A command.** Add a line to the `BLIT_COMMANDS(Area, N)` block of its
 area: in App's file for that area, or in src/app/appcommands_AREA.cpp for a

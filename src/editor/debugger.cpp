@@ -8415,8 +8415,9 @@ void Debugger::debug_memory_save() {
             unread += b < 0;
         }
         std::string why;
-        if (!fs_write(path, raw, &why)) return "Cannot write " + path + ": " + why;
-        host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex_u64(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
+        const size_t size = raw.size();
+        if (!host_.write_file(path, "the memory saved", std::move(raw), &why)) return why.empty() ? why : "Cannot write " + path + ": " + why;
+        host_.notify("Saved " + std::to_string(size) + " bytes from " + hex_u64(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
         return {};
     });
 }

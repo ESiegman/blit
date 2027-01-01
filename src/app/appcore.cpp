@@ -2259,6 +2259,9 @@ struct App::Lent final : AppCore {
     bool files_do(FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
     void files_undo_keep(FilesUndo undo) override { app.files_keep(std::move(undo)); }
     bool files_apply(FilesChange& c) override { return app.files_apply(c); }
+    bool write_ask(FileWrite& w, std::string* why) override { return app.write_ask(w, why); }
+    void write_kept(FileWrite w) override { app.write_kept(std::move(w)); }
+    Wrote write_files(const std::string& what, std::vector<FileWrite> files, std::string* why) override { return app.write_files(what, std::move(files), why); }
     void refactor_show(RefactorAsk ask, size_t file) override { app.refactors().show(std::move(ask), file); }
     void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) override { app.refactors().offer(prompt, head, std::move(ask)); }
     void files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) override { app.lsp().lsp_files_moving(moves, std::move(then)); }
@@ -2522,16 +2525,16 @@ struct App::Features {
     UlpFeature ulp{core, core, core, core};
     SpiceFeature spice{core, core, core, core};
     WokwiFeature wokwi{core, core, core, core};
-    ProfileFeature profiling{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    AsmFeature assembly{core, core, core, core, core, core, core, core, core, core, core, core};
+    ProfileFeature profiling{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    AsmFeature assembly{core, core, core, core, core, core, core, core, core, core, core, core, core};
     MutationFeature mutation{core, core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     BoardSimFeature board_sim{core, core, core, core, core, core};
-    HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
-    SimCompareFeature sim_compare{core, core, core, core, core, core, core, core, core};
+    HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core, core};
+    SimCompareFeature sim_compare{core, core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
@@ -2568,7 +2571,7 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core, core};
     AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core, core};
-    BinaryFeature binary{core, core, core, core, core, core, core, core};
+    BinaryFeature binary{core, core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core, core};
@@ -2584,8 +2587,8 @@ struct App::Features {
     MessagesFeature messages{core, core, core, core, core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
-    TrigFeature triggers{core, core, core, core, core, core};
-    InsnFeature custom_insns{core, core, core, core, core, core, core};
+    TrigFeature triggers{core, core, core, core, core, core, core};
+    InsnFeature custom_insns{core, core, core, core, core, core, core, core};
     PipelineFeature pipelines{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
@@ -2623,10 +2626,10 @@ struct App::Features {
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
-    TestbenchFeature testbenches{core, core, core, core, core};
+    TestbenchFeature testbenches{core, core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
     EncodingFeature encodings{core, core, core};
-    FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
+    FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core, core};
@@ -2665,9 +2668,9 @@ struct App::Features {
     BramFeature bram{core, core, core, core, core, core, core};
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     ArtifactsFeature artifacts{core, core, core, core, core};
-    Ppk2Feature ppk2{core, core, core, core, core, core};
+    Ppk2Feature ppk2{core, core, core, core, core, core, core};
     PowerFeature power{core, core, core, core, core, core, core, core};
-    ScpiFeature scpi{core, core, core, core, core};
+    ScpiFeature scpi{core, core, core, core, core, core};
     OscilloscopeFeature oscilloscope{core, core, core, core, core};
     RailsFeature rails{core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2687,7 +2690,7 @@ struct App::Features {
     FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};
     FlashDumpFeature flash_dump{esp, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
-    MatlabToolsFeature matlab_tools{core, core, core, core, core};
+    MatlabToolsFeature matlab_tools{core, core, core, core, core, core};
     MatlabCheckFeature matlab_checks{core, core, core, core};
     MatlabJobsFeature matlab_jobs{core, core, core, core, core, core, core};
     MatlabCheckupFeature matlab_checkup{core, core, core, core, core, core};
@@ -2721,17 +2724,17 @@ struct App::Features {
     SecretsFeature secrets{core, core, core, core, core};
     ConfigSyncFeature config_sync{core, core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};
-    FpgaGenFeature fpga_gen{core, core, core, core, core};
+    FpgaGenFeature fpga_gen{core, core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
     TclFeature tcl{core, core, core, core, core, core, core, core};
-    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
     RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
-    MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
+    MatlabFeature matlab{core, core, core, core, core, core, core, core, core, core};
     MatlabCodeFeature matlab_code{core, core, core, core, core, core, core, core, matlab_checks};
     NotebookFeature notebooks{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PrFeature prs{core, core, core, core, core, core, core, core, core, core, core};
@@ -2748,19 +2751,19 @@ struct App::Features {
     MachineFeature machine{core, core, core, core, core, core, core, core};
     DiskFeature disk_use{core, core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
-    TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    TableFeature tables{core, core, core, core, core, core, core, core, core, core, core};
     PcapFeature captures{core, core, core, core, core, core, core};
     SqlFeature sql{tables, core, core, core, core, core, core, core};
     NetPadFeature requests{core, core, core, core, core, core, core, "blit/" + App::version()};
     InstanceFeature instances{core, core, core, core, core, core};
-    RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
+    RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
     RefactorFeature refactors{core, core, core, core, core, core, core, core, core, core};
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core, core};
     DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
-    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core, core};
+    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
     FlashFeature flashing{core, core, core, core, core, core, core};
     HwScriptsFeature hw_scripts{core, core, core, core, core, core, flashing};
@@ -2768,8 +2771,8 @@ struct App::Features {
     PinListFeature pin_list{cubemx, devicetree, core, core, core, core, core, core, core};
     EmbFeature embedded{pin_list, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
-    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
-    WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core, core};
+    WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     AxiComposeFeature axi_compose{core, core, core, core, core};
     QueuesFeature queue_models{diagram_tabs, core, core, core, core, core, core, core, core};
@@ -2784,16 +2787,16 @@ struct App::Features {
     CellPinsFeature cell_pins{core, core, core, core, core, notebooks, note_run, md_preview};
     KeptKernelsFeature kept_kernels{core, core, core, core, notebooks, note_run};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
-    ExportFeature exporting{citing, notes, note_links, md_preview, notebooks, core, pdfs, core, core, core, core, core, core, core};
-    NoteNotebookFeature note_notebooks{notes, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, notebooks, core, pdfs, core, core, core, core, core, core, core, core};
+    NoteNotebookFeature note_notebooks{notes, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
-    BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
+    BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core, core};
     PrecisionFeature precision_checks{core, core, core, core, core, core};
     StepCheckFeature step_check{core, core, core, core, core, core};
     MpiMapFeature mpi_waits{core, core, core, core, core};

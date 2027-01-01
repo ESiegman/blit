@@ -446,7 +446,7 @@ void SerialFeature::plot_save() {
     if (!s) return;
     const std::shared_ptr<StreamPlot> p = s->plot();
     if (!p) return status_.notify("The tab's numbers are not being plotted", 1);
-    plot_csv_ask(workspace_, status_, s->name(), p);
+    plot_csv_ask(workspace_, status_, writes_, s->name(), p);
 }
 
 // A plot written to since: the wave tab following it told (read on when it is on show).
@@ -580,9 +580,9 @@ void SerialFeature::send_break() {
 // else that takes the port, has it let go of (once its reader has closed
 // it, a second at most) and given back.
 SerialFeature::SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input)
+                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input, WriteAccess& writes)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
-      frame_(frame), layout_(layout), devices_(devices), input_(input) {
+      frame_(frame), layout_(layout), devices_(devices), input_(input), writes_(writes) {
     devices_.devices().holder({
         .name = "serial",
         .claims =

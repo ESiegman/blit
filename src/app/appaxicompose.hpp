@@ -9,7 +9,7 @@
 #include "bufferaccess.hpp"
 #include "hdlaccess.hpp"
 #include "panelhost.hpp"
-#include "sessionaccess.hpp"
+#include "writeaccess.hpp"
 #include "status.hpp"
 
 namespace blit {
@@ -18,8 +18,8 @@ struct Doc;
 
 class AxiComposeFeature {
 public:
-    AxiComposeFeature(BufferAccess& docs, PanelHost& panels, Status& status, HdlAccess& hdl_tools, SessionAccess& session)
-        : docs_(docs), panels_(panels), status_(status), hdl_tools_(hdl_tools), session_(session) {}
+    AxiComposeFeature(BufferAccess& docs, PanelHost& panels, Status& status, HdlAccess& hdl_tools, WriteAccess& writes)
+        : docs_(docs), panels_(panels), status_(status), hdl_tools_(hdl_tools), writes_(writes) {}
     void generate();
     bool key(const SDL_KeyboardEvent& k);  // (G on a system's canvas)
 
@@ -31,7 +31,7 @@ private:
     PanelHost& panels_;
     Status& status_;
     HdlAccess& hdl_tools_;
-    SessionAccess& session_;
+    WriteAccess& writes_;
 };
 
 }  // namespace blit

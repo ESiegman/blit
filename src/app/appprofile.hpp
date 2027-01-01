@@ -19,6 +19,7 @@
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 #include <functional>
 #include <memory>
@@ -55,9 +56,9 @@ class ProfileFeature {
 public:
     ProfileFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                    DebugAccess& debug, PythonAccess& python, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
-                   SessionAccess& session, ViewAccess& views)
+                   SessionAccess& session, ViewAccess& views, WriteAccess& writes)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), python_(python),
-          perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) { runs_listed(); }
+          perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views), writes_(writes) { runs_listed(); }
     void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true, const std::string& config = {});  // (config: the run configuration's name)
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string prof_target() const;
@@ -220,6 +221,7 @@ private:
     InputAccess& input_;
     SessionAccess& session_;
     ViewAccess& views_;
+    WriteAccess& writes_;
     std::shared_ptr<struct TraceUi> traceui_;
     std::shared_ptr<struct SysUi> sysui_;
     void systrace_ended(const std::string& file, int status);

@@ -2124,6 +2124,9 @@ package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
 each register and a `uvm_reg_block` for the map) and `h` a C header of
 offsets, shifts, masks and resets (`NAME_regs.h`), beside the map
 (`NAME` the map's, whatever no file's name should have in it a `_`).
+Written again, either follows the map; one you have edited is asked about
+first, and comes back with one **Undo the last change to files**
+([a name that is taken](editing.md#a-name-that-is-taken)).
 
 #### Registers on the bus
 
@@ -2408,7 +2411,9 @@ function, or a macro where an operand is a constant. No compiler or
 assembler has to know the instruction: it is given its bits, by the
 directive the set has for that (`.insn`, `.inst.w`, `.long`). A constant
 outside its range is an error as it is assembled. A file of that name that
-blit did not write is not written over. In assembly, operands in brackets
+is not as blit wrote it is asked about by `w` first, and left alone (and said)
+when the description is saved ([a name that is
+taken](editing.md#a-name-that-is-taken)). In assembly, operands in brackets
 are written with commas too: `lx.w a0, 4, a1` for `lx.w {rd}, {imm}({rs1})`.
 
 **In disassemblies** the instructions have their names, coloured: the

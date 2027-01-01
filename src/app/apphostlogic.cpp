@@ -97,8 +97,8 @@ struct HostLogicFeature::SetUp {
     HostLogic config;
 };
 
-HostLogicFeature::HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), terms_(terms), debug_(debug) {
+HostLogicFeature::HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug, WriteAccess& writes)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), terms_(terms), debug_(debug), writes_(writes) {
     devices_.devices().holder({
         .name = kName,
         .claims =
@@ -575,8 +575,10 @@ void HostLogicFeature::keep() {
         if (to.empty()) return {};
         if (!to.ends_with(".calls")) to += ".calls";
         if (to[0] != '/') to = root + "/" + to;
-        if (fs_kind(to) != 0 && !status_.confirm(from_root(root, to) + " is there already", "Replace")) return {};
-        if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(from, to, &why, {})) return "The recording was not kept: " + why;
+        FileWrite w(to, "the recording kept");
+        if (!writes_.write_ask(w, &why)) return why;
+        if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(from, w.part(), &why, {}) || !w.put_part(&why)) return w.drop_part(), "The recording was not kept: " + why;
+        writes_.write_kept(std::move(w));
         status_.notify("Kept as " + from_root(root, to));
         return {};
     });

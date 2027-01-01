@@ -176,7 +176,8 @@ void FpgaMsgFeature::rules_tcl() {
     if (rules.empty()) return status_.notify("The project hides no messages (.blit/accepted.txt)", 1);
     std::string err;
     const std::string tcl = message_rules_tcl(rules), out = *root + "/.blit/msg_config.tcl";
-    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
+    if (const auto wrote = writes_.write_files("the message rules for Vivado", {FileWrite::generated(out, tcl)}, &err); wrote == WriteAccess::kLeft || wrote == WriteAccess::kFailed)
+        return err.empty() ? void() : status_.notify("Could not write " + out + ": " + err, 1);
     if (hdl_tools_.tcl_vivado_running()) hdl_tools_.tcl_send(tcl, [](const TclEvent&) {});
     status_.notify("Written: .blit/msg_config.tcl (source it at the start of build.tcl)" + std::string(hdl_tools_.tcl_vivado_running() ? ", and sent to the Tcl console's Vivado" : ""));
 }

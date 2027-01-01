@@ -130,6 +130,6 @@ def test_the_parts(t):
             t.check("nothing of the machine it was made on", p in f.read() + g.read(), False)
         # One that is there is asked about, Return being no.
         b("key:e;frame;key:Return;frame;key:ctrl+U;text:" + p + "/a.cdx.json;key:Return;settle;frame")
-        t.check("a file that is there is asked about", (b.one("askeddefault"), b.one("asked")), ("Cancel", "a.cdx.json is there already. Write over it?"))
+        t.check("a file that is there is asked about", (b.one("askeddefault"), b.one("asked")), ("Cancel", "a.cdx.json is there already, as blit wrote it. Write over it?"))
     finally:
         b.close()

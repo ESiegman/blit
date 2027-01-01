@@ -959,8 +959,6 @@ std::string compose_folder(std::string_view path) {
     return std::string(path) + "_hdl";
 }
 
-bool compose_wrote(std::string_view text) { return text.substr(0, 3 + kWrote.size()).ends_with(kWrote); }
-
 std::string compose_list(const Composed& c, const std::string& file, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::vector<std::string>& sources) {
     std::string o = "// " + std::string(kWrote) + file + ": change that file and generate this again.\n// Its paths are from this folder: verilator -F, or blit's own file lists.\n";
     for (const std::string& s : defines) o += "+define+" + s + "\n";
