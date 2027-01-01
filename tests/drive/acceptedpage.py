@@ -316,7 +316,7 @@ def test_a_secret_accepted_once(t):
     t.check("a commit asks", "what looks like a secret: aws-access-key-id in tests/keys.py:2" in "\n".join(b("answer:no;gitwait;key:cmd+alt+B;git:commit:Keys;gitwait;settle;gitwait;frame;asked")), True)
     t.check("and is not made", git(t, "log", "--format=%s").split(), ["Start"])
     here = "open:%s;key:cmd+Up;key:Down;frame;" % keys
-    said = "\n".join(b(here + ACCEPT + "text:%s is made up;key:Return;settle;frame" % KEY))
+    said = "\n".join(b(here + ACCEPT + "text:%s is made up;key:Return;settle;frame;finddump;key:Escape;frame" % KEY))
     t.check("not with the key itself as its reason", ("the reason has a secret in it" in said, os.path.exists(t.path("r/.blit/accepted.txt"))), (True, False))
     b(here + ACCEPT + "text:made up for the tests;key:Return;frame;key:Return;settle;frame")
     with open(t.path("r/.blit/accepted.txt")) as f:
@@ -421,8 +421,8 @@ def test_an_advisory_accepted_until_a_day(t):
     t.check("the high ones are errors, with their scores", sorted(l[:2] + re.sub(r".*(GHSA-\w+).*(severity [\d.]+).*", r"\1 \2", l) for l in found if not l.startswith("file ")),
             ["E GHSA-462w severity 8.6", "E GHSA-p6mc severity 7.4", "W GHSA-h5c8 severity 5.4"])
     lodash = "open:%s/package-lock.json;key:cmd+Up;key:Down;key:Down;frame;" % p
-    b(lodash + ACCEPT + "text:only its tests use it;key:Return;frame;key:cmd+a;text:2020-01-01;key:Return;settle;frame")
-    t.check("not until a day that is past", os.path.exists(p + "/.blit/accepted.txt"), False)
+    said = "\n".join(b(lodash + ACCEPT + "text:only its tests use it;key:Return;frame;key:cmd+a;text:2020-01-01;key:Return;settle;frame;finddump;key:Escape;frame"))
+    t.check("not until a day that is past: said under the line", ("(Not accepted: 2020-01-01 is past)" in said, os.path.exists(p + "/.blit/accepted.txt")), (True, False))
     b(lodash + ACCEPT + "text:only its tests use it;key:Return;frame;key:cmd+a;text:2099-12-31;key:Return;frame;key:Return;settle;frame")
     with open(p + "/.blit/accepted.txt") as f:
         t.check("its entry", f.read().split("\n")[-2], "advisory GHSA-p6mc-m468-83gw lodash until 2099-12-31: only its tests use it")
