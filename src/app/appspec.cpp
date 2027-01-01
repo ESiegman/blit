@@ -7,7 +7,6 @@
 #include <map>
 #include <set>
 #include <stop_token>
-#include <stop_token>
 #include <utility>
 
 #include "appspec.hpp"
@@ -16,12 +15,15 @@
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "engine.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
 #include "frame.hpp"
 #include "install.hpp"
+#include "json.hpp"
 #include "look.hpp"
 #include "process.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "spec.hpp"
 #include "strutil.hpp"
 #include "syntax.hpp"
@@ -86,6 +88,8 @@ struct SpecFeature::Data {
     u64 problems = 0;      // what failed, in the Problems list
     std::map<std::string, u64> faults;  // the errors in a file's text, there too
 
+    RunHandle kept;  // (the check under way, for Recent runs)
+
     u64 front = 0;               // the document last seen in front
     std::set<std::string> seen;  // the files read for errors since they were opened
     std::map<std::string, u64> looks;  // the last look at each: an older one's end is dropped
@@ -93,7 +97,9 @@ struct SpecFeature::Data {
 };
 
 SpecFeature::SpecFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), d_(std::make_unique<Data>()) {}
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), d_(std::make_unique<Data>()) {
+    finished_runs().maker("spec", {.again = [this](const FeedRun& r) { rerun(r); }});
+}
 SpecFeature::~SpecFeature() = default;
 
 bool SpecFeature::busy() const { return d_->busy; }
@@ -120,10 +126,13 @@ void SpecFeature::tools(const std::string& host, std::function<void(const std::m
     });
 }
 
-void SpecFeature::work(const std::string& started, const std::string& host, std::function<std::function<void()>(std::stop_token, const Doing&)> job) {
+void SpecFeature::work(const std::string& started, const std::string& host, const std::string& dir, FeedRun run, std::function<std::function<void()>(std::stop_token, const Doing&)> job) {
     Data& d = *d_;
     d.busy = true, d.doing.clear(), d.started = started;
     status_.notify(d.started);
+    run.kind = "check", run.dir = dir;
+    const std::string root = workspace_.build_root();
+    d.kept = finished_runs().begin(!root.empty() && (dir == root || dir.starts_with(root + "/")) ? root : dir, std::move(run));
     if (d.tab && panels_.tab_open(d.tab)) fill();
     // ("Checking a.tla with TLC…": "Specification check: a.tla with TLC")
     constexpr std::string_view kChecking = "Checking ", kDots = "\xE2\x80\xA6";
@@ -147,6 +156,10 @@ void SpecFeature::work(const std::string& started, const std::string& host, std:
             status_.unnotify(d_->started);
             if (stopped) status_.notify("The check was stopped");
             else if (then) then();
+            if (const RunHandle kept = std::exchange(d_->kept, nullptr)) {  // (not taken: nothing came of it)
+                kept->run.stopped = stopped, kept->run.status = -1;
+                finished_runs().end(kept);
+            }
             if (d_->tab && panels_.tab_open(d_->tab)) fill();
         };
     });
@@ -367,10 +380,19 @@ void SpecFeature::begin(const Asked& asked) {
     d.chosen[a.file] = {a.checker->id, a.ask.way, a.ask.names};
     const auto way = std::ranges::find(a.checker->ways, a.ask.way, &SpecWay::id);
     const std::string way_name = way == a.checker->ways.end() ? "" : way->name;
-    work("Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6", a.host, [this, a, way_name](std::stop_token stop, const Doing& doing) -> std::function<void()> {
+    FeedRun run;
+    run.maker = "spec", run.name = "Specification " + std::string(path_base(a.front)) + " (" + a.checker->name + ", " + way_name + ")";
+    // (Its command: the line of the checker's script that gives it the file.)
+    for (const std::string_view line : str_split(a.checker->check(a.ask), '\n'))
+        if (const size_t at = line.find(a.ask.run), end = line.find(" 2>&1"); run.cmd.empty() && !a.ask.run.empty() && at != std::string_view::npos && end != std::string_view::npos && at < end) run.cmd = line.substr(at, end - at);
+    if (run.cmd.empty()) run.cmd = a.ask.run + " " + sh_word(a.ask.file);
+    run.ask = "{\"v\":1,\"file\":" + json::quoted(a.front) + ",\"language\":" + json::quoted(a.language) + ",\"checker\":" + json::quoted(a.checker->id) + ",\"way\":" + json::quoted(a.ask.way) + ",\"names\":[";
+    for (const std::string& n : a.ask.names) run.ask += (run.ask.ends_with('[') ? "" : ",") + json::quoted(n);
+    run.ask += "]}";
+    work("Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6", a.host, std::string(path_dir(a.front)), std::move(run), [this, a, way_name](std::stop_token stop, const Doing& doing) -> std::function<void()> {
         std::string out, why;
         if (!run_script(a.host, {}, a.checker->check(a.ask), stop, [&](std::string_view line) { doing(a.checker->doing(line)); }, &out, &why))
-            return [this, why, name = std::string(a.checker->name)] { status_.notify(name + " could not be run: " + why, 1); };
+            return [this, why, name = std::string(a.checker->name)] { could_not(name + " could not be run: " + why); };
         auto r = std::make_shared<SpecReport>();
         why.clear();
         a.checker->report(a.ask, out, r.get(), &why);
@@ -384,6 +406,38 @@ void SpecFeature::begin(const Asked& asked) {
                 for (SpecState& s : t.states) named(s.at);
         }
         return [this, a, r, why] { take({.front = a.front, .language = a.language, .tab = 0, .faults = a.file, .again = {}, .go = {}}, std::move(*r), why); };
+    });
+}
+
+void SpecFeature::could_not(const std::string& why) {
+    if (const RunHandle kept = std::exchange(d_->kept, nullptr)) {
+        kept->run.status = -1, kept->run.summary = "not checked: " + why, kept->run.log = why + "\n";
+        finished_runs().end(kept);
+    }
+    status_.notify(why, 1);
+}
+
+// The check of a run kept made again: the files as they are now, with its
+// checker, its way and its properties.
+void SpecFeature::rerun(const FeedRun& r) {
+    if (!free()) return;
+    json::Doc doc;
+    if (!doc.parse(r.ask) || doc.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was made was kept by another blit: \"Check the specification\" makes one", 1);
+    const json::Value ask = doc.root();
+    Asked a;
+    a.front = ask["file"].str(), a.language = ask["language"].str();
+    const std::string with(ask["checker"].str()), way(ask["way"].str());
+    std::vector<std::string> names;
+    for (const json::Value n : ask["names"]) names.emplace_back(n.str());
+    read(a, [this, with, way, names](Asked now) {
+        const std::string host = now.host;
+        tools(host, [this, now = std::move(now), with, way, names](const std::map<std::string, SpecTool>& found) mutable {
+            for (const SpecChecker& c : spec_checkers())
+                if (with == c.id && found.contains(c.id)) now.checker = &c;
+            if (!now.checker) return missing(now.language, now.host);
+            now.ask.way = way, now.ask.names = names;
+            pick_property(std::move(now));
+        });
     });
 }
 
@@ -413,6 +467,13 @@ void SpecFeature::take(const Shown& a, SpecReport report, const std::string& why
     const Doc* front = docs_.front_doc();
     const bool here = front && ((d.tab && front->id == d.tab) || (a.tab && front->id == a.tab) || (!front->ed.path.empty() && (is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path)) == a.front));
     const std::string said = r.properties.empty() && r.faults.empty() ? r.checker + " did not check " + std::string(path_base(r.file)) + ": " + why : spec_headline(r);
+    if (const RunHandle kept = std::exchange(d.kept, nullptr)) {
+        ViewText t;
+        std::vector<SpecRow> rows;
+        if (!r.properties.empty()) spec_view(&t, &rows, r, d.property, false), t.put("What the checker printed:", 4), t.end(), t.end();
+        kept->run.status = bad ? 1 : 0, kept->run.summary = said, kept->run.log = std::move(t.text) + r.output;
+        finished_runs().end(kept);
+    }
     if (d.tab && panels_.tab_open(d.tab)) fill();
     if (r.properties.empty() && !r.faults.empty()) {
         const SpecPlace at{r.faults[0].path, r.faults[0].line, r.faults[0].col};

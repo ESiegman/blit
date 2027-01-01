@@ -19,6 +19,7 @@
 namespace blit {
 
 class Font;
+struct FeedRun;
 struct FrameDesc;
 struct PrecisionChecker;
 struct PrecisionPlace;
@@ -41,7 +42,8 @@ public:
 private:
     struct Data;
     struct Asked;
-    void look(const Asked& a, bool choose);
+    void look(const Asked& a, bool choose, const std::string& with = {});  // (with: the checker of that id)
+    void rerun(const FeedRun& r);  // (one of Recent runs)
     void begin(const Asked& a, const PrecisionChecker& checker, const std::string& valgrind);
     void take(PrecisionReport report);
     void fill();

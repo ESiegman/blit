@@ -132,6 +132,7 @@ Choose the project's Python… -- Chooses which Python the project uses.
 Choose the project's ROCm… -- Chooses which of the machine's ROCm installs the project uses.
 Choose the simulation configuration… -- Chooses which simulation the run commands use.
 Choose which files a remote build sends back -- Opens the file that says what a remote build copies here, and when.
+Clean up the files of finished runs… -- Shows what the files of finished runs take, and deletes those you choose; the runs stay listed.
 Clear all the outputs -- Deletes every output of the notebook.
 Clear the cell's outputs -- Deletes the cell's output.
 Clear this tab's time alignment -- Forgets how this tab's time was lined up with the others.
@@ -279,6 +280,7 @@ Fill the carets with a sequence… -- Puts a sequence of numbers, dates or lette
 Filter the command's output… -- Shows only the lines of a command's output that have a text in them.
 Filter the outline by kind and visibility… -- Chooses which kinds of symbols the outline shows, and whether only public ones.
 Filter the packets… -- Shows only the packets that match a `tshark` filter.
+Filter the recent runs… -- Lists only the runs that match a line such as `status == failed and commit == HEAD`.
 Find bytes in the hex view… -- Finds a sequence of bytes, or a text in quotes, wherever the rows break.
 Find in notes… -- Finds text in all your notes.
 Find in this file -- Finds text in the file in front.
@@ -1222,7 +1224,7 @@ Show the profiled function's instructions by cost -- Shows how much time each ma
 Show the project board -- Shows TODO comments and notes' tasks as cards in columns, moved by keyboard, with the decision records beside them.
 Show the property-based tests' statistics -- Shows what cases Hypothesis or another property-based tool tried.
 Show the races between the CPU and the GPU -- Opens the last run's report of races again.
-Show the recent runs -- Lists the last builds, tests and runs and how each ended.
+Show the recent runs -- Lists the last builds, tests, sweeps, checks and other runs, and how each ended.
 Show the refactors -- Shows each refactor's plan with what is left of its steps, counted as the code changes.
 Show the reference before -- Shows the tab before this one in the reference slot.
 Show the remote log -- Shows what each connection to another machine did and said since blit started.

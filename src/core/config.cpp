@@ -514,6 +514,7 @@ const Plain kPlain[] = {
     {"bench.runs", &Config::bench_runs, 5, 10000},
     {"bench.seconds", &Config::bench_seconds, 0, 3600},
     {"build.provenance", &Config::provenance},
+    {"build.results_mb", &Config::results_mb, 0, 1 << 24},
     {"build.notify", &Config::build_notify},
     {"build.region_warn", &Config::region_warn, 0, 100},
     {"check.rules", &Config::check_rules, kAdds, "a list like [\"~/src/semgrep-rules/c\"]"},

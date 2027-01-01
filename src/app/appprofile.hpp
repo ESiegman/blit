@@ -21,6 +21,7 @@
 #include "workspace.hpp"
 
 #include <functional>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -39,14 +40,25 @@ struct MeasureRun {
     std::string command() const;   // the shell's words that start it, its environment set
 };
 
+// A measurement as Recent runs keeps it (finishedruns.hpp).
+struct MeasureKept {
+    std::string maker, name;  // who runs it again (RunMaker's name); what was measured: "perf stat"
+    std::string more = {};    // what that is told besides the program, as JSON (",\"group\":\"MEM\"")
+    // What was found, written by the work on its worker.
+    std::string summary = {}, log = {};  // in a few words ("": "ok"); what there is to read of it
+    std::string file = {}, text = {};    // what it made, and the name that goes by ("": nothing)
+    bool failed = false;
+    void no(const std::string& why) { failed = true, summary = "not measured", log = why + "\n"; }
+};
+
 class ProfileFeature {
 public:
     ProfileFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                    DebugAccess& debug, PythonAccess& python, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                    SessionAccess& session, ViewAccess& views)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), python_(python),
-          perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) {}
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
+          perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) { runs_listed(); }
+    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true, const std::string& config = {});  // (config: the run configuration's name)
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string prof_target() const;
     void prof_start();
@@ -68,7 +80,11 @@ public:
     // `work` done on a worker as the tab's measurement, which its Stop ends
     // (the token given); `doing` said while it is. What it gives back runs
     // on the main thread, unless it was stopped ("Stopped " + `what`).
-    void measure(const std::string& doing, const std::string& what, std::function<std::function<void()>(std::stop_token)> work);
+    // `kept`: what Recent runs says of it, filled in by the work.
+    void measure(const std::string& doing, const std::string& what, const MeasureRun& run, const std::shared_ptr<MeasureKept>& kept, std::function<std::function<void()>(std::stop_token)> work);
+    // The Profile tab set to the program of a run kept (a recording's or a
+    // measurement's), to run it again; false, and said, where it cannot be.
+    bool target_again(const struct FeedRun& r);
     void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
     void prof_compare_pick();
@@ -154,6 +170,10 @@ public:
 
 private:
     void job_listed();
+    std::string target_kept(const std::string& program) const;  // (what target_again reads: JSON, its environment without the values)
+    void job_kept(int status, const std::string& summary, const std::string& log, std::vector<struct RunResult> files);  // (the recording's run over, for Recent runs)
+    void runs_listed();                                   // (what runs a kept profile again, and opens it)
+    void rerun(const struct FeedRun& r);
     void prof_python_report(const std::string& said, const std::string& program, const std::string& profile, const std::string& folder);
     struct ProfUi;
     struct ProfNotes;  // (a file's labels and its lines' times)

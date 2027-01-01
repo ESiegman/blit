@@ -279,6 +279,11 @@ def test_regression(t):
     t.check("a job's log", got[-1].startswith("Log: stress.1.v |") and "[MISMATCH] exp 0x1f got 0x2e" in got[-1], True)
     got = run(t, "command:Show a kept regression run…;frame;key:return;frame;key:shift+r;svwait;frame;svdump")
     t.check("the failed ones again", "Regression nightly (failed again)" in got[-1] and "2 jobs: 0 passed, 2 failed" in got[-1], True)
+    # Both are among the recent runs; the first, with its four jobs, again from there.
+    runs = lambda out: [l for l in out if l.startswith("runs: ")][-1][6:].split(" | ")
+    got = run(t, "command:Show the recent runs;runswait;frame;runsdump;key:Down;key:shift+r;svwait;frame;svdump;runsended;runsdump")
+    t.check("kept, with how many passed", runs([l for l in got if l.startswith("runs: ")][:1]), ["sim Regression nightly (failed again) 0 passed, 2 failed", "sim Regression nightly 2 passed, 2 failed"])
+    t.check("the same jobs again", ("4 jobs: 2 passed, 2 failed" in "".join(got), runs(got)[0]), (True, "sim Regression nightly 2 passed, 2 failed"))
     # Fixed now: compared with the first run.
     t.write("fake/Vtb.case", "* %s\n" % t.path("samples", "pass.txt"))
     got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:c;frame;text:nightly;key:return;frame;svdump")

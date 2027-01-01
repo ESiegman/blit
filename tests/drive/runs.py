@@ -6,9 +6,11 @@ a file, says whether what it read has changed since, and what differed
 from the run before.
 """
 
+import json
 import os
 import re
 import subprocess
+import sys
 import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
@@ -194,6 +196,244 @@ def test_a_run_whose_tab_was_closed(t):
     f = t.write("cl/a.txt", "a\n")
     out = t.once("workdir:%s;frame;buildsettle;buildrun:Slow;buildtextwait:begun;frame;key:cmd+alt+Down;command:Close the tab;frame;runswait;runsdump" % P, f)
     t.check("in Recent Runs", [l for l in out if l.startswith("runs: ")], ["runs: run Slow stopped"])
+
+
+def listed(out, which=-1):
+    """The rows of a runsdump."""
+    rows = [l[6:] for l in out if l.startswith("runs: ")]
+    return rows[which].split(" | ") if rows else out
+
+
+def of_many_sorts(t):
+    """A project at its first commit, with a launcher of MPI programs, a checker and a Linux of its own."""
+    setup(t)
+    t.tool("git")
+    P = t.path("s")
+    f = t.write("s/a.txt", "a\n")
+    t.write("s/point.sh", 'echo "rate $1"; echo point >>ran.txt; [ "$1" != 2 ] || exit 3\n')
+    t.write("s/rank.sh", 'echo "cells of $STANDIN_RANK"; echo mpi >>ran.txt\n')
+    t.write("s/step.sh", "echo step >>ran.txt; exit 4\n")
+    t.write("s/.gitignore", ".blit/\nran.txt\n")
+    git_in(t, "s", "init", "-q", "-b", "main")
+    git_in(t, "s", "add", "-A")
+    git_in(t, "s", "commit", "-q", "-m", "one")
+    # (The step check is for Linux, with a C compiler: both stood in for, and the command fails of itself.)
+    t.write("bin/uname", "#!/bin/sh\ncase $1 in -s) echo Linux;; -m) echo x86_64;; *) echo Linux x86_64;; esac\n", 0o755)
+    t.write("bin/cc", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("bin/mpirun", '#!/bin/sh\nexec "%s" "%s" openmpi "$@"\n' % (sys.executable, os.path.join(t.here, "mpi", "mpirun.py")), 0o755)
+    return P, f, {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+
+
+TYPED = "key:cmd+a;text:%s;key:Return;settle;frame;"
+SWEEP = "command:Sweep a command over parameters\u2026;settle;frame;" + TYPED % "N=1,2,3 : sh point.sh {N}" + TYPED % "rate (%%d+)".replace("%%", "%") + "runsended;"
+MPI = "command:Run an MPI program, its output by rank\u2026;settle;frame;" + TYPED % "mpirun -np 2 sh rank.sh" + "runsended;"
+STEPS = "command:Find the first step whose result changes\u2026;settle;frame;" + TYPED % "sh step.sh" + TYPED % "2" + "buildwait;runsended;"
+RUNS = "command:Show the recent runs;runswait;frame;"
+FILTER = "key:/;settle;frame;" + TYPED
+
+
+def test_runs_of_every_sort(t):
+    # A sweep, an MPI run and a step check: kept as a task's run is, listed
+    # by a blit started later, found by how they ended and their commit, run
+    # again from the list, and the files they made opened from it.
+    P, f, env = of_many_sorts(t)
+    ran = lambda: sorted(open(P + "/ran.txt").read().split())
+    at = "workdir:%s;frame;buildsettle;" % P
+    out = t.once(at + SWEEP + MPI + STEPS + "runsdump", f, env=env)
+    first = listed(out)
+    t.check("each is one entry, with how it ended", first[1:], ["mpi mpirun -np 2 sh rank.sh ok", "sweep sh point.sh {N} 3 points, 1 failed"])
+    t.check("the step check's too", (first[0].startswith("check Steps of sh step.sh "), "status 4" in first[0]), (True, True))
+    was = ran()
+    t.check("each was run", (was.count("point"), was.count("mpi"), "step" in was), (3, 2, True))
+
+    # A blit started later.
+    out = t.once(at + RUNS + "runsdump;" + FILTER % "status == failed and commit == HEAD" + "runsdump;runsdump:panel;" + FILTER % "kind = mpi or took > 1h" + "runsdump;" + FILTER % "" + "runsdump", f, env=env)
+    t.check("all there after a restart", listed(out, 0), first)
+    t.check("those that failed at the commit checked out", listed(out, 1), [first[0], first[2]])
+    t.check("the filter said, and how many", listed(out, 2)[0], "Recent runs 2 of 3 / status == failed and commit == HEAD")
+    t.check("another filter", listed(out, 3), [first[1]])
+    t.check("none again", listed(out, 4), first)
+    out = t.once(at + RUNS + FILTER % "stauts == failed" + "findfoot;runsdump", f, env=env)
+    t.check("a filter that cannot be read is asked again, and why", (any('A run has no "stauts"' in l for l in out), listed(out)), (True, first))
+
+    # Its output and the files it made.
+    out = t.once(at + RUNS + "key:Down;key:Down;key:Return;settle;frame;docdump:40", f, env=env)
+    page = "\n".join(out)
+    t.check("the sweep's page: what was run, its table, its file", ("N=1,2,3 : sh point.sh {N}" in page, re.search(r"2 +[\d.]+ +2 +exit 3", page) is not None, "files: sweep.csv (" in page), (True, True, True))
+    out = t.once(at + RUNS + "key:Down;key:Down;key:o;settle;frame;tabsdump", f, env=env)
+    t.check("o: its table", any("sweep.csv" in l for l in out), True)
+    out = t.once(at + RUNS + "key:Down;key:o;settle;frame;embwait:mpi=as it was kept;embdump:mpi", f, env=env)
+    lines = [l for l in out if l.startswith("emb: ")][-1][5:].split("|")
+    t.check("the MPI run's output, by rank again", (lines[1], sorted(l for l in lines if "cells of" in l)), ("Ranks 0, 1", ["0 \u2502 cells of 0", "1 \u2502 cells of 1"]))
+
+    # Again, each from the list.
+    os.remove(P + "/ran.txt")
+    out = t.once(at + RUNS + "key:Down;key:Down;key:shift+R;settle;runsended;runsdump", f, env=env)
+    t.check("the sweep again", (ran(), listed(out)[0]), (["point"] * 3, first[2]))
+    out = t.once(at + RUNS + "key:Down;key:Down;key:shift+R;settle;runsended;runsdump", f, env=env)
+    t.check("the MPI run again", (ran().count("mpi"), listed(out)[0]), (2, first[1]))
+    out = t.once(at + RUNS + "key:Down;key:Down;key:shift+R;settle;buildwait;runsended;runsdump", f, env=env)
+    t.check("the step check again", ("step" in ran(), listed(out)[0]), (True, first[0]))
+
+    # At the next commit, none failed there.
+    t.write("s/a.txt", "b\n")
+    git_in(t, "s", "commit", "-q", "-a", "-m", "two")
+    out = t.once(at + RUNS + FILTER % "status == failed and commit == HEAD" + "runsdump;" + FILTER % "status == failed and commit != HEAD" + "runsdump", f, env=env)
+    t.check("another commit checked out", (listed(out, 0), len(listed(out, 1))), (["none"], 4))
+
+
+def test_which_runs_are_shown(t):
+    # The kinds are chosen from a list; a run pinned stays so.
+    P, f, env = of_many_sorts(t)
+    t.write("s/.blit/tasks.json", '{ "tasks": [ { "label": "Note", "command": "true" }, { "label": "Kernels", "command": "true", "kind": "gpu-profile" } ] }\n')
+    at = "workdir:%s;frame;buildsettle;" % P
+    out = t.once(at + "buildrun:Note;buildwait;buildrun:Kernels;buildwait;runsended;" + SWEEP, f, env=env)
+    out = t.once(at + RUNS + "key:t;settle;frame;finddump;text:profile;settle;frame;key:Return;settle;frame;runsdump;runsdump:panel", f, env=env)
+    pick = [l for l in out if l.startswith("pick")]
+    t.check("the kinds there are, and how many of each", [k in pick[-1] for k in ("All runs (3)", "sweep (1)", "profile (1)", "run (1)", "mpi (")] if pick else out, [True, True, True, True, False])
+    t.check("a GPU profile's task is a profile", listed(out, 0), ["profile Kernels ok"])
+    t.check("said above them", listed(out, 1)[0], "Recent runs: profile 1 of 3")
+    out = t.once(at + RUNS + "key:p;settle;runsdump", f, env=env)
+    t.check("pinned", listed(out)[0], "sweep sh point.sh {N} 3 points, 1 failed (pinned)")
+    out = t.once(at + RUNS + FILTER % "pinned" + "runsdump;key:p;settle;runsdump", f, env=env)
+    t.check("still pinned, and found so; then no more", (listed(out, 0), listed(out, 1)), (["sweep sh point.sh {N} 3 points, 1 failed (pinned)"], ["none"]))
+
+
+def test_the_files_of_runs_are_limited(t):
+    # A limit of 1 MB: the oldest run's files go first, a pinned run's never;
+    # what does not fit is said; what is kept is deleted when asked.
+    P, f, env = of_many_sorts(t)
+    t.init(INIT + "blit.opt.build.results_mb = 1\n")
+    t.write("s/rank.sh", "head -c 200000 /dev/zero | tr '\\0' x | fold -w 100\n")  # (400 KB from the two ranks, with their labels more)
+    at = "workdir:%s;frame;buildsettle;" % P
+    has = lambda: sorted((os.path.getsize(os.path.join(d, n)) for d, _, names in os.walk(t.dir) if "/results/" in d for n in names), reverse=True)
+    t.once(at + MPI, f, env=env)
+    t.once(at + RUNS + "key:p;settle;runswait", f, env=env)
+    size = has()
+    t.check("the first one's output is kept whole", (len(size), 400_000 < (size or [0])[0] < 524_288), (1, True))
+    t.once(at + MPI, f, env=env)
+    t.check("the second's beside it", len(has()), 2)
+    t.once(at + MPI, f, env=env)
+    out = t.once(at + RUNS + "runsdump:panel;key:Down;key:o;settle;key:Down;key:o;settle;embwait:mpi=as it was kept;embdump:mpi", f, env=env)
+    t.check("the third's took the second's place, and not the pinned one's", len(has()), 2)
+    t.check("how much is kept, said", (re.search(r"8\d\d\.\d KB of 1 MB kept, 4\d\d\.\d KB pinned", " | ".join(listed(out, 0))) is not None, listed(out, 0)), (True, listed(out, 0)))
+    t.check("the second says where its file went", any("output.txt" in l and "let go" in l for l in out), True)
+    t.check("the pinned one's opens", any(l.startswith("emb: mpirun -np 2 sh rank.sh") for l in out), True)
+    t.write("s/rank.sh", "head -c 600000 /dev/zero | tr '\\0' x | fold -w 100\n")
+    out = t.once(at + MPI + "runsdump", f, env=env)
+    t.check("one larger than the limit: the run is listed, its files are not kept, and that is said", (len(listed(out)), len(has()), any("were not kept with its run: they are" in l for l in out)), (4, 2, True))
+    out = t.once(at + RUNS + "key:shift+X;settle;frame;finddump;key:Return;settle;frame;key:Return;settle;runswait;runsdump", f, env=env)
+    t.check("cleaned up: all but the pinned one's, the runs still listed", (len(has()), len(listed(out))), (1, 4))
+    t.init(INIT + "blit.opt.build.results_mb = 0\n")
+    out = t.once(at + RUNS + "runsdump", f, env=env)
+    t.check("a lower limit: the pinned run's files are past it, which is said, and they stay", (any("The pinned runs' files take 449.2 KB, more than the 0 B" in l for l in out), len(has())), (True, 1))
+
+
+def test_no_value_of_the_environment_is_kept(t):
+    # A run configuration sets a variable to a secret: run as a task, in a
+    # clean environment and profiled, its runs are kept without the value,
+    # which is the configuration's as it is when one is run again. Where the
+    # configuration no longer sets it, or is gone, that is said.
+    setup(t)
+    t.tool("cc")
+    secret, other = "made-up-s3cret-Zq81", "another-made-up-value-7Yw"
+    P = t.path("e")
+    f = t.write("e/a.txt", "a\n")
+    t.write("app.c", '#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n  const char *v = getenv("TOKEN");\n  char *p = malloc(1 << 20);\n  FILE *f = fopen("%s", "a"); fprintf(f, "%%s\\n", v ? v : "none"); fclose(f);\n  puts(v ? "token set" : "no token"); free(p);\n}\n' % t.path("seen.txt"))
+    os.makedirs(P, exist_ok=True)
+    subprocess.run(["cc", "-g", "-o", P + "/app", t.path("app.c")], check=True)
+
+    def configure(env, name="app"):
+        t.write("e/.blit/run.json", json.dumps({"configurations": [{"name": name, "program": "app", "env": env}]}) + "\n")
+
+    def seen():
+        got = open(t.path("seen.txt")).read().split() if os.path.exists(t.path("seen.txt")) else []
+        t.write("seen.txt", "")
+        return got
+
+    def kept():
+        """The files blit keeps that have the value: all there are but the project's own."""
+        out = []
+        for d, _, names in os.walk(t.dir):
+            for n in names:
+                at = os.path.relpath(os.path.join(d, n), t.dir)
+                if at in ("seen.txt", "e/.blit/run.json"):
+                    continue
+                with open(os.path.join(d, n), "rb") as r:
+                    text = r.read()
+                if secret.encode() in text or other.encode() in text:
+                    out.append(at)
+        return sorted(out)
+
+    git_in(t, "e", "init", "-q", "-b", "main")
+    git_in(t, "e", "add", "-A")
+    git_in(t, "e", "commit", "-q", "-m", "one")
+    at = "workdir:%s;frame;buildsettle;" % P
+    env = {"BLIT_ALLOC_RATE": "1"}
+    configure({"TOKEN": secret, "LEVEL": "3"})
+    out = t.once(at + "buildrun:app;buildwait;runsended;command:Run a task in a clean environment\u2026;text:app;key:Return;buildwait;runsended;prof:kind=allocations;profrecord;profwait;runsended;runsdump", f, env=env)
+    t.check("each run had the value", (seen()[:1], "profile" in listed(out)[0]), ([secret], True))
+    t.check("they are listed", sorted(r.split()[0] for r in listed(out)), ["profile", "run", "run"])
+    db = [os.path.join(d, n) for d, _, names in os.walk(t.dir) for n in names if n.startswith("state.db")]
+    t.check("the names of its variables are kept", any(b"TOKEN" in open(p, "rb").read() for p in db), True)
+    t.check("its value in no file blit keeps", kept(), [])
+
+    # Again: with the value the configuration has now.
+    configure({"TOKEN": other, "LEVEL": "3"})
+    rows = {r.split()[0]: i for i, r in reversed(list(enumerate(listed(out))))}
+    down = lambda kind: "key:Down;" * rows[kind]
+    out = t.once(at + RUNS + down("profile") + "key:shift+R;settle;profwait;runsended;runsdump", f, env=env)
+    t.check("the profile again: the value is the configuration's now", (seen(), len(listed(out))), ([other], 4))
+    last = len(listed(out)) - 1
+    out = t.once(at + RUNS + "key:Down;" * last + "key:shift+R;settle;buildwait;runsended;runsdump", f, env=env)
+    t.check("the task's again: it too", (seen(), len(listed(out))), ([other], 5))
+    t.check("still in no file", kept(), [])
+
+    # The configuration changed, then gone.
+    configure({"LEVEL": "3"})
+    out = t.once(at + RUNS + "key:End;key:shift+R;settle;toastdump;runsdump", f, env=env)
+    t.check("no longer set: said, and not run", (any("it no longer sets TOKEN, whose value is not kept with a run" in l for l in out), seen(), len(listed(out))), (True, [], 5))
+    configure({"TOKEN": other, "LEVEL": "3"}, "renamed")
+    out = t.once(at + RUNS + "key:End;key:shift+R;settle;toastdump;runsdump", f, env=env)
+    t.check("gone: said, and not run", (any('the run configuration "app" is gone' in l for l in out), seen(), len(listed(out))), (True, [], 5))
+
+
+def test_a_count_of_events_is_a_run(t):
+    # perf stat on another machine (a Linux one stood in for, so that a Mac
+    # runs this too): listed after a restart with what it counted, counted
+    # again from the list, and its table opened.
+    P, f, env = of_many_sorts(t)
+    os.remove(t.path("bin/uname"))  # (blit's agent is this machine's)
+    t.write("there/app", '#!/bin/sh\necho "$1" >>"%s"\n' % t.path("counted.txt"), 0o755)
+    t.write("bin/perf", """#!/bin/sh
+while [ "$1" != -- ]; do [ "$1" = -o ] && out=$2; shift; done
+shift
+"$@"
+echo '{"counter-value" : "1200.000000", "unit" : "", "event" : "cycles"}' >"$out"
+echo '{"counter-value" : "3400.000000", "unit" : "", "event" : "instructions"}' >>"$out"
+""", 0o755)
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
+    env = dict(env, BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("there"))
+    at = "workdir:%s;frame;buildsettle;" % P
+    out = t.once(at + "prof:program=ssh://box%s;prof:args=seven;command:Count the Profile tab's program's events (perf stat);settle;runsended" % t.path("there/app"), f, env=env)
+    out = t.once(at + RUNS + "runsdump;key:shift+R;settle;runsended;runsdump", f, env=env)
+    first = listed(out, 0)
+    t.check("listed after a restart", first, ["profile app, perf stat 2 events counted"])
+    t.check("counted again, with the same argument", (open(t.path("counted.txt")).read().split(), listed(out)), (["seven"] * 2, first * 2))
+    out = t.once(at + RUNS + FILTER % "kind = profile and commit == HEAD" + "runsdump;key:o;settle;frame;tabsdump", f, env=env)
+    t.check("found by its kind and commit, and its table opened", (len(listed(out)), any("events.tsv" in l for l in out)), (2, True))
+
+
+def test_commands_of_the_list(t):
+    # The filter and the clean-up from the command line, with the tab not on show.
+    P, f, env = of_many_sorts(t)
+    at = "workdir:%s;frame;buildsettle;" % P
+    out = t.once(at + SWEEP + MPI, f, env=env)
+    out = t.once(at + "command:Filter the recent runs\u2026;runswait;settle;frame;" + TYPED % "kind = sweep" + "runsdump;runsdump:panel", f, env=env)
+    t.check("filtered", (listed(out, 0), listed(out, 1)[0]), (["sweep sh point.sh {N} 3 points, 1 failed"], "Recent runs 1 of 2 / kind = sweep"))
+    out = t.once(at + "command:Clean up the files of finished runs\u2026;settle;frame;finddump;key:Return;settle;frame;key:Return;settle;runswait;" + RUNS + "runsdump;runsdump:panel", f, env=env)
+    t.check("what there is to delete", any("Files of all runs that are not pinned (" in l for l in out), True)
+    t.check("gone, the runs still listed", (len(listed(out, 0)), any("Deleted " in l for l in out)), (2, True))
 
 
 BENCH_INIT = INIT + "blit.opt.bench.warmup = 1\nblit.opt.bench.runs = 6\nblit.opt.bench.seconds = 0\n"

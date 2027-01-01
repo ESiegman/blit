@@ -1074,7 +1074,9 @@ are show.
 | Reduce this failure… | `\rz` |  |  | Makes the file as small as it can be while a command still fails the same way. |
 | Build the document (LaTeX or Typst) | `\rd` |  |  | Builds the LaTeX or Typst document and lists its errors. |
 | Show the place in the PDF (SyncTeX) | `\rP` |  |  | Shows the cursor's line in the finished PDF. |
-| Show the recent runs | `\ri` |  |  | Lists the last builds, tests and runs and how each ended. |
+| Show the recent runs | `\ri` |  |  | Lists the last builds, tests, sweeps, checks and other runs, and how each ended. |
+| Filter the recent runs… | `\r/` |  |  | Lists only the runs that match a line such as `status == failed and commit == HEAD`. |
+| Clean up the files of finished runs… | `\r-` |  |  | Shows what the files of finished runs take, and deletes those you choose; the runs stay listed. |
 | What changed since the last commit | `\rD` |  |  | Compares tests, benchmarks and sizes with the last commit's. |
 | What changed since a commit… | `\rG` |  |  | Compares tests, benchmarks and sizes with those of a commit you choose. |
 

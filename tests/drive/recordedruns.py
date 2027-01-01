@@ -116,6 +116,15 @@ def test_a_log(t):
         t.check(front + ": in the Problems list, at the log's line", any(runs[1] in l and "does not fit" in l or "does not fit" in l for l in out if not l.startswith("emb: ")), True)
         at = [i for i, l in enumerate(lines) if re.search(re.escape(runs[1]) + (":6" if front == "bank.als" else ":5"), l)]
         t.check(front + ": that event is told", len(at) > 0, True)
+        if front != "bank.qnt":
+            continue
+        # Both checks are among the recent runs; the last one made again from there.
+        rows = lambda got: [l for l in got if l.startswith("runs: ")][-1][6:].split(" | ")
+        listed = rows(b("runsended;command:Show the recent runs;runswait;frame;runsdump"))
+        t.check("both checks are kept", ([r.startswith("check ") for r in listed], runs[1] in listed[0], runs[0] in listed[1]), ([True, True], True, True))
+        play(t, altered)
+        b("key:Home;key:shift+R;settle;runsended")
+        t.check("checked again from the list", rows(b("command:Show the recent runs;runswait;frame;runsdump")), [listed[0]] + listed)
 
 
 def test_to_the_recording(t):
