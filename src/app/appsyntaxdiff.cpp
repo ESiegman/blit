@@ -1,11 +1,12 @@
 // "Git: Compare the file by its syntax with a commit…" (syntaxdiff.hpp):
 // the file in front as it is against a commit's version (HEAD unless
-// another is typed), definition by definition, as the grammar finds them
+// another is chosen), definition by definition, as the grammar finds them
 // in each; the report in the project's state folder, shown.
 #include <algorithm>
 #include <memory>
 #include <stop_token>
 
+#include "apprevision.hpp"
 #include "appsyntaxdiff.hpp"
 #include "buffer.hpp"
 #include "fsio.hpp"
@@ -46,9 +47,12 @@ void SyntaxDiffFeature::pick() {
     if (full.empty()) return status_.notify("Compare by syntax: open the file to compare");
     const GitSummary g = repo_.git_summary();
     if (!g.repo || !full.starts_with(g.root + "/")) return status_.notify("Compare by syntax: the file is in no git repository");
-    status_.ask("Compare " + full.substr(full.rfind('/') + 1) + " by its syntax with the version of (a commit, a branch, a tag)", repo_.git_vcs().base(), [this, full](const std::string& rev) {
-        if (!rev.empty()) show(full, rev);
-    });
+    RevisionAsk ask;
+    ask.prompt = "Compare " + full.substr(full.rfind('/') + 1) + " by its syntax with";
+    ask.wants.base = true;
+    ask.start = repo_.git_vcs().base();
+    ask.chose = [this, full](const std::string& rev) { show(full, rev); };
+    repo_.git_choose(std::move(ask));
 }
 
 void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
@@ -56,7 +60,7 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
     if (!g.repo || !full.starts_with(g.root + "/")) return;
     const std::string rel = full.substr(g.root.size() + 1);
     repo_.git_ask(repo_.git_vcs().file_at(rev, rel), "show " + rev + ":" + rel, [this, full, rev, rel, root = g.root](bool ok, std::string was) {
-        if (!ok) return status_.notify("Compare by syntax: " + rel + " is not in " + rev, 1);
+        if (!ok) return status_.notify("Compare by syntax: " + rel + " is not in " + vcs_short(rev), 1);
         if (!docs_.is_open(full)) return status_.notify("Compare by syntax: " + rel + " is no longer open");
         std::string lang, text;
         if (!docs_.syntax_of(full, &lang, &text)) return status_.notify("Compare by syntax: no grammar for " + rel + " (\"Install a grammar\" adds one)");
@@ -66,10 +70,10 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
         tasks_.job([this, rel, rev, root, lang, so, text, was](std::stop_token stop) -> std::function<void()> {
             SyntaxStructure now, then;
             std::string why = "Compare by syntax: ";
-            if (const char* no = parsed_whole(was, lang, so, stop, &then)) return [this, why = why + rev + "'s version " + no] { status_.notify(why, 1); };
+            if (const char* no = parsed_whole(was, lang, so, stop, &then)) return [this, why = why + vcs_short(rev) + "'s version " + no] { status_.notify(why, 1); };
             if (const char* no = parsed_whole(text, lang, so, stop, &now)) return [this, why = why + rel + " " + no] { status_.notify(why, 1); };
             std::vector<SynChange> rows = syntax_diff(lang, was, defs_of(then), text, defs_of(now));
-            return [this, rel, rev, root, rows = std::move(rows)] { report(rel, rev, root, rows); };
+            return [this, rel, rev, root, rows = std::move(rows)] { report(rel, vcs_short(rev), root, rows); };
         });
     });
 }

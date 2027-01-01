@@ -198,7 +198,7 @@ struct FindBox {
         std::string typed, prompt, question, waiting, copy_from;
         u32 sel = 0, top = 0;
         bool question_warns = false, any_name = false, as_given = false, copy_here = false, secret = false, all = false;
-        bool replacing = false, in_with = false, with_all = false, in_globs = false, globs_all = false, show_first = false, in_sel = false, pv_own = false;
+        bool replacing = false, in_with = false, with_all = false, in_globs = false, globs_all = false, show_first = false, in_sel = false, pv_own = false, pv_tall = false;
         u64 into_pane = 0, file_doc = 0, file_from = 0, sel_lo = 0, sel_hi = 0;
         int moved_at = -1;
         std::vector<std::string> items, item_notes, item_reasons;
@@ -363,6 +363,7 @@ struct FindBox {
     i64 pv_line = -2;
     std::string pv_note;  // (no file to read: why, in place of its lines)
     bool pv_own = false;  // a list whose preview its owner gives (App::find_preview_given), row by row
+    bool pv_tall = false;  // (under the rows, it takes more of a window that has the height)
     std::shared_ptr<const ListPreview> pv_given;  // (what it gave last)
     u32 pv_given_rows = 0;  // so many rows of it have been asked for (0: not yet)
     std::vector<u8> pv_ink;

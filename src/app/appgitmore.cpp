@@ -13,6 +13,7 @@
 #include <cstdlib>
 
 #include "appgitmore.hpp"
+#include "apprevision.hpp"
 #include "apppr.hpp"
 #include "appci.hpp"
 #include "doc.hpp"
@@ -202,19 +203,15 @@ void GitMoreFeature::undo() {
 void GitMoreFeature::fixup_pick() {
     if (jujutsu_instead(repo_, status_, "Jujutsu stages nothing: Edit (e on a change's row in History) works on that change itself, and Squash moves this one into its parent")) return;
     const GitStatus* st = repo_.git_status_known();
-    const std::vector<GitCommit>* log = repo_.git_log_known();
-    if (!st || !log) return status_.notify("Not in a git repository");
+    if (!st) return status_.notify("Not in a git repository");
     if (std::ranges::none_of(st->entries, [](const GitEntry& e) { return e.staged(); })) return status_.notify("Nothing is staged to fix a commit up with");
-    std::vector<std::string> rows, hashes;
-    for (const GitCommit& c : *log) {
-        if (c.subject.starts_with("fixup! ") || c.subject.starts_with("squash! ")) continue;
-        hashes.push_back(c.full.empty() ? c.hash : c.full);
-        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
-    }
-    if (rows.empty()) return status_.notify("No commits to fix up");
-    status_.choose("Fix up which commit", std::move(rows), [this, hashes](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < hashes.size()) fixup(hashes[static_cast<size_t>(i)], false);
-    });
+    RevisionAsk ask;
+    ask.prompt = "Fix up which commit";
+    ask.wants.branches = ask.wants.tags = false;
+    ask.wants.leave_out = [](const GitCommit& c) { return c.subject.starts_with("fixup! ") || c.subject.starts_with("squash! "); };
+    ask.none = "No commits to fix up";
+    ask.chose = [this](const std::string& rev) { fixup(rev, false); };
+    repo_.git_choose(std::move(ask));
 }
 
 void GitMoreFeature::fixup(const std::string& commit, bool squash) {
@@ -262,40 +259,28 @@ void GitMoreFeature::abort() {
 // "Git: Revert a commit…": one of History's, or any typed; the Git tab
 // makes the commit that takes it back.
 void GitMoreFeature::revert_pick() {
-    const std::vector<GitCommit>* log = repo_.git_log_known();
-    if (!repo_.git_status_known() || !log) return status_.notify("Not in a git repository");
-    std::vector<std::string> rows, revs;
-    for (const GitCommit& c : *log) {
-        revs.push_back(c.full.empty() ? c.hash : c.full);
-        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
-    }
-    auto go = [this](const std::string& rev) {
+    RevisionAsk ask;
+    ask.prompt = "Revert which commit";
+    ask.wants.branches = ask.wants.tags = false;
+    ask.chose = [this](const std::string& rev) {
         repo_.panel_show_git();
         repo_.git_command("revert", rev);
     };
-    status_.choose("Revert which commit", std::move(rows), [revs, go](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < revs.size()) go(revs[static_cast<size_t>(i)]);
-    });
-    status_.choose_typed([go](const std::string& typed) {
-        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
-        if (a != std::string::npos) go(typed.substr(a, b + 1 - a));
-    });
+    repo_.git_choose(std::move(ask));
 }
 
 // "Git: Delete a branch…": the local branches but the one checked out;
 // the one chosen deleted (asked first, by the Git tab).
 void GitMoreFeature::branch_delete_pick() {
-    const GitStatus* st = repo_.git_status_known();
-    if (!st) return status_.notify("Not in a git repository");
-    std::vector<std::string> names;
-    for (const GitBranch& b : *repo_.git_branches_known())
-        if ((!b.current || st->kind == VcsKind::kJj) && !b.remote) names.push_back(b.name);  // (no bookmark is checked out)
-    if (names.empty()) return status_.notify(st->kind == VcsKind::kJj ? "No bookmark to delete" : "No branch to delete but the one checked out");
-    status_.choose(std::string("Delete which ") + repo_.git_vcs().branch_said(), names, [this, names](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+    RevisionAsk ask;
+    ask.prompt = std::string("Delete which ") + repo_.git_vcs().branch_said();
+    ask.wants.remotes = ask.wants.tags = ask.wants.commits = ask.typed = false;
+    ask.none = repo_.git_vcs().kind() == VcsKind::kJj ? "No bookmark to delete" : "No branch to delete but the one checked out";
+    ask.chose = [this](const std::string& name) {
         repo_.panel_show_git();
-        repo_.git_command("delete", names[static_cast<size_t>(i)]);
-    });
+        repo_.git_command("delete", name);
+    };
+    repo_.git_choose(std::move(ask));
 }
 
 // "Git: Discard the file's changes": the file in front's changes not
@@ -333,39 +318,17 @@ void GitMoreFeature::stash_pick(const std::string& verb) {
     });
 }
 
-// "Git: Rebase interactively onto…": the base chosen from the branch it
-// follows, the other branches (local ones first) and the last few commits
-// (HEAD~N); a name or a commit not listed may be typed.
+// "Git: Rebase interactively onto…": the base, the branch it follows first
+// (HEAD~5, for the last five commits, may be typed).
 void GitMoreFeature::rebase_onto_pick() {
     const GitStatus* st = repo_.git_status_known();
-    const std::vector<GitCommit>* log = repo_.git_log_known();
-    if (!st || !log) return status_.notify("Not in a git repository");
+    if (!st) return status_.notify("Not in a git repository");
     if (st->kind == VcsKind::kJj) return repo_.git_rebase_open({});  // (it says how jj does it)
-    std::vector<std::string> bases, rows;
-    if (!st->upstream.empty()) {
-        bases.push_back(st->upstream);
-        rows.push_back(st->upstream + "  \xC2\xB7 the branch it follows");
-    }
-    for (const bool remote : {false, true})
-        for (const GitBranch& b : *repo_.git_branches_known()) {
-            if (b.current || b.remote != remote || b.name == st->upstream) continue;
-            bases.push_back(b.name);
-            rows.push_back(b.name + "  \xC2\xB7 " + (remote ? "remote branch" : "branch"));
-        }
-    for (const size_t n : {2, 3, 5, 10, 20})
-        if (n < log->size()) {  // (only as far back as there is a commit before them)
-            bases.push_back("HEAD~" + std::to_string(n));
-            rows.push_back("The last " + std::to_string(n) + " commits  \xC2\xB7 HEAD~" + std::to_string(n) + ", from " + (*log)[n - 1].subject);
-        }
-    auto go = [this](const std::string& base) {
-        const size_t a = base.find_first_not_of(" \t"), b = base.find_last_not_of(" \t");
-        if (a != std::string::npos) repo_.git_rebase_open(base.substr(a, b + 1 - a));
-    };
-    if (bases.empty()) return status_.ask("Rebase onto", {}, go);
-    status_.choose("Rebase interactively onto", std::move(rows), [bases, go](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < bases.size()) go(bases[static_cast<size_t>(i)]);
-    });
-    status_.choose_typed(go);
+    RevisionAsk ask;
+    ask.prompt = "Rebase interactively onto";
+    ask.wants.leave_out = [head = st->head](const GitCommit& c) { return !head.empty() && c.full.starts_with(head); };  // (the last one has nothing after it)
+    ask.chose = [this](const std::string& base) { repo_.git_rebase_open(base); };
+    repo_.git_choose(std::move(ask));
 }
 
 // ---------------------------------------------------------------- patches
@@ -376,23 +339,22 @@ void GitMoreFeature::patches_out(MailPatches mail) {
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log || log->empty()) return status_.notify("Not in a git repository, or no commits");
-    std::vector<std::string> rows, hashes;
+    const std::string root = st->root;
+    RevisionAsk ask;
+    ask.prompt = "Patches from which commit to HEAD";
+    ask.wants.branches = ask.wants.tags = false;
+    ask.wants.for_git = ask.hash = true;
     // (HEAD of a Jujutsu repository is what the change worked on is on, and
     // its History has other lines of work too: only what HEAD is on.)
-    const bool jj = st->kind == VcsKind::kJj;
-    std::vector<std::string> on = st->change.parents;
-    for (const GitCommit& c : *log) {
-        if (jj && std::ranges::none_of(on, [&](const std::string& p) { return c.full.starts_with(p); })) continue;
-        if (jj) on.insert(on.end(), c.parents.begin(), c.parents.end());
-        const size_t i = rows.size();
-        hashes.push_back(c.full.empty() ? c.hash : c.full);
-        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + (i == 0 ? "this one" : "it and the " + std::to_string(i) + " after it"));
-    }
-    if (rows.empty()) return status_.notify("No commits to save");
-    const std::string root = st->root;
-    status_.choose("Patches from which commit to HEAD", std::move(rows), [this, hashes, root, mail = std::move(mail)](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
-        const std::string from = hashes[static_cast<size_t>(i)];
+    if (st->kind == VcsKind::kJj)
+        ask.wants.leave_out = [on = st->change.parents](const GitCommit& c) mutable {
+            if (std::ranges::none_of(on, [&](const std::string& p) { return c.full.starts_with(p); })) return true;
+            on.insert(on.end(), c.parents.begin(), c.parents.end());
+            return false;
+        };
+    ask.wants.said = [](const GitCommit&, size_t i) { return i == 0 ? std::string("this one") : "it and the " + std::to_string(i) + " after it"; };
+    ask.none = "No commits to save";
+    ask.chose = [this, root, mail = std::move(mail)](const std::string& from) {
         status_.ask("Into the folder", root + "/patches", [this, from, root, mail](const std::string& typed) {
             if (typed.empty()) return;
             const std::string dir = path_for_repo(root, typed);
@@ -412,7 +374,8 @@ void GitMoreFeature::patches_out(MailPatches mail) {
                 });
             });
         });
-    });
+    };
+    repo_.git_choose(std::move(ask));
 }
 
 // "Git: Apply a patch or a mailbox…": a mailbox of patches (format-patch's,

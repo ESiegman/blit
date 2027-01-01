@@ -21,6 +21,7 @@
 
 #include "amount.hpp"
 #include "appgit.hpp"
+#include "apprevision.hpp"
 #include "doc.hpp"
 #include "jobqueue.hpp"
 #include "build.hpp"
@@ -278,7 +279,7 @@ GitFeature::GitFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks,
                        InputAccess& input, SessionAccess& session, ViewAccess& views)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), forge_(forge), code_(code),
       perf_(perf), frame_(frame), layout_(layout), input_(input), session_(session), views_(views), git_(repo.git_engine()),
-      ui_(std::make_shared<Ui>(*this)) {}
+      chooser_(std::make_unique<RevisionChooser>(status, input, repo)), ui_(std::make_shared<Ui>(*this)) {}
 GitFeature::~GitFeature() = default;
 
 bool GitFeature::blame_shown(const Doc& d) const { return cfg().git && d.blame_on; }
@@ -2295,11 +2296,18 @@ std::string GitFeature::merge_dump() {
 
 // ---------------------------------------------------------------- comparing with a revision
 
-// "Git: Compare the file with…": the file in front against a branch, a tag
-// or a commit chosen from a list (the branches, the tags, then the
-// history's commits, newest first), in a diff tab: what the file has now
-// that it had there. (What is typed and is none of them, a revision git
-// knows, is compared with as it is.)
+// Every question for a commit, a branch or a tag (revisions.hpp): of what git
+// last said of the repository, as the Git tab has it.
+void GitFeature::choose_revision(RevisionAsk ask) {
+    const GitModel& m = ui_->m();
+    if (!cfg().git || !m.status.repo) return status_.notify(m.status.missing.empty() ? "Not in a git repository" : m.status.missing, m.status.missing.empty() ? 0 : 1);
+    RevisionsKnown known{&m.branches, &m.tags, &m.log, m.status.upstream, vcs().base(), vcs().base_said(), vcs().branch_said(), m.status.kind == VcsKind::kJj};
+    if (known.jj) ask.wants.current = true;  // (a bookmark is only near the change, not the same)
+    chooser_->open(std::move(ask), known, m.status.root, !m.log_find.empty() ? "\"" + m.log_find + "\"" : m.log_of == "--all" ? std::string() : m.log_of);
+}
+
+// "Git: Compare the file with…": the file in front against a revision, in a
+// diff tab: what the file has now that it had there.
 void GitFeature::compare_pick() {
     Ui& g = *ui_;
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
@@ -2307,58 +2315,21 @@ void GitFeature::compare_pick() {
     if (d.file().empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
     const std::string rel = path_in_repo(g.m().status.root, full_path(d.file()));
     if (rel.empty()) return status_.notify("Not in the repository");
-    std::vector<std::string> revs, rows;
-    for (const GitBranch& b : g.m().branches) {
-        if (b.current && vcs().staging()) continue;  // (a bookmark is only near the change, not the same)
-        revs.push_back(b.name);
-        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
-    }
-    for (const std::string& t : g.m().tags) {
-        revs.push_back(t);
-        rows.push_back(t + "  \xC2\xB7 tag");
-    }
-    for (const GitCommit& c : g.m().log) {
-        revs.push_back(c.full.empty() ? c.hash : c.full);
-        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
-    }
-    const Vcs& vcs = ui_->panel.vcs();
-    revs.push_back(vcs.base());
-    rows.push_back(std::string(vcs.base()) + "  \xC2\xB7 " + vcs.base_said());
-    const std::string name(name_of(rel));
-    status_.choose("Compare " + name + " with", std::move(rows), [this, revs, rel, name](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= revs.size()) return;
-        compare(revs[static_cast<size_t>(i)], rel);
-    });
-    status_.choose_typed([this, rel](const std::string& typed) {
-        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
-        if (a != std::string::npos) compare(typed.substr(a, b + 1 - a), rel);
-    });
+    RevisionAsk ask;
+    ask.prompt = "Compare " + std::string(name_of(rel)) + " with";
+    ask.wants.base = true;
+    ask.chose = [this, rel](const std::string& rev) { compare(rev, rel); };
+    choose_revision(std::move(ask));
 }
 
-// "Git: Browse the files of a commit…": a branch, a tag, a commit of
-// History's or any revision typed, its files a top folder of the Files tab.
+// "Git: Browse the files of a commit…": a revision's files a top folder of
+// the Files tab.
 void GitFeature::browse_pick() {
-    Ui& g = *ui_;
-    if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
-    std::vector<std::string> revs, rows;
-    for (const GitCommit& c : g.m().log) {
-        revs.push_back(c.full.empty() ? c.hash : c.full);
-        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
-    }
-    for (const GitBranch& b : g.m().branches) {
-        revs.push_back(b.name);
-        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
-    }
-    for (const std::string& t : g.m().tags) {
-        revs.push_back(t);
-        rows.push_back(t + "  \xC2\xB7 tag");
-    }
-    status_.choose("Browse the files of", std::move(rows), [this, revs](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < revs.size()) browse(revs[static_cast<size_t>(i)]);
-    });
-    status_.choose_typed([this](const std::string& typed) {
-        if (const std::string rev(str_trim(typed)); !rev.empty()) browse(rev);
-    });
+    RevisionAsk ask;
+    ask.prompt = "Browse the files of";
+    ask.wants.current = true;
+    ask.chose = [this](const std::string& rev) { browse(rev); };
+    choose_revision(std::move(ask));
 }
 
 // (By its commit's own hash: a branch that moves on leaves what is being read as it is.)
@@ -2376,56 +2347,68 @@ void GitFeature::browse(const std::string& rev) {
 }
 
 // "Git: Merge another branch…", "Switch branch…", "Rebase onto branch…":
-// the branches listed, local ones first (a name not listed may be typed).
+// the branches, and but for a switch the tags (a name not listed may be typed).
 void GitFeature::branch_pick(const std::string& prompt, std::string_view action) {
-    Ui& g = *ui_;
-    std::vector<std::string> names, rows;
-    for (const bool remote : {false, true})
-        for (const GitBranch& b : g.m().branches) {
-            if ((b.current && vcs().staging()) || b.remote != remote) continue;
-            names.push_back(b.name);
-            rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
-        }
-    const std::string act(action);
-    auto go = [this, act](const std::string& name) {
-        if (name.empty()) return;
+    RevisionAsk ask;
+    ask.prompt = prompt;
+    ask.wants.commits = false;
+    ask.wants.tags = ask.wants.follows_first = action != "switch";
+    ask.chose = [this, act = std::string(action)](const std::string& name) {
         repo_.panel_show_git();
         command(act, name);
     };
-    if (names.empty()) return status_.ask(prompt, {}, go);
-    status_.choose(prompt, std::move(rows), [names, go](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < names.size()) go(names[static_cast<size_t>(i)]);
-    });
-    status_.choose_typed([go](const std::string& typed) {
-        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
-        if (a != std::string::npos) go(typed.substr(a, b + 1 - a));
-    });
+    choose_revision(std::move(ask));
+}
+
+// "Git: Cherry-pick a commit…".
+void GitFeature::cherry_pick_pick() {
+    RevisionAsk ask;
+    ask.prompt = "Cherry-pick commit";
+    ask.chose = [this](const std::string& rev) {
+        repo_.panel_show_git();
+        command("pick", rev);
+    };
+    choose_revision(std::move(ask));
 }
 
 // "Jujutsu: Edit a change…", "Rebase onto a change…", "Abandon a change…":
-// History's changes, newest first (`mutable_only`: those that may be
-// rewritten), a bookmark or any revision to be typed.
+// History's changes (`mutable_only`: those that may be rewritten, and no
+// bookmarks or tags), or any revision typed.
 void GitFeature::change_pick(const std::string& prompt, std::string_view action, bool mutable_only) {
-    Ui& g = *ui_;
-    if (g.m().status.kind != VcsKind::kJj) return command(action, {});  // (said there: it is Jujutsu's)
-    std::vector<std::string> ids, rows;
-    for (const GitCommit& c : g.m().log) {
-        if (mutable_only && (c.marks & GitCommit::kImmutable)) continue;
-        ids.push_back(c.hash);
-        rows.push_back(c.hash + "  " + (c.subject.empty() ? std::string("(no description set)") : c.subject) + "  \xC2\xB7 " + c.author + ", " + c.when);
-    }
-    const std::string act(action);
-    auto go = [this, act](const std::string& typed) {
-        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
-        if (a == std::string::npos) return;
+    if (ui_->m().status.kind != VcsKind::kJj) return command(action, {});  // (said there: it is Jujutsu's)
+    RevisionAsk ask;
+    ask.prompt = prompt;
+    ask.wants.changes = true;
+    ask.wants.branches = ask.wants.tags = !mutable_only;
+    if (mutable_only) ask.wants.leave_out = [](const GitCommit& c) { return (c.marks & GitCommit::kImmutable) != 0; };
+    ask.chose = [this, act = std::string(action)](const std::string& rev) {
         repo_.panel_show_git();
-        command(act, typed.substr(a, b + 1 - a));
+        command(act, rev);
     };
-    if (ids.empty()) return status_.ask(prompt, {}, go);
-    status_.choose(prompt, std::move(rows), [ids, go](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < ids.size()) go(ids[static_cast<size_t>(i)]);
-    });
-    status_.choose_typed(go);
+    choose_revision(std::move(ask));
+}
+
+// "Git: Bisect: start": a commit that is bad (the last one, to begin with),
+// then one that was good.
+void GitFeature::bisect_start_pick() {
+    const auto start = [this](const std::string& commits) {
+        repo_.panel_show_git();
+        command("bisect", commits);
+    };
+    if (ui_->m().status.kind == VcsKind::kJj) return start({});  // (said there: it is Git's)
+    RevisionAsk bad;
+    bad.prompt = "Bisect: which commit is bad";
+    bad.wants.current = bad.wants.base = bad.hash = true;
+    bad.start = vcs().base();
+    bad.chose = [this, start](const std::string& b) {
+        RevisionAsk good;
+        good.prompt = "Bisect: which commit before " + vcs_short(b) + " was good";
+        good.wants.leave_out = [b](const GitCommit& c) { return c.full == b; };
+        good.hash = true;
+        good.chose = [start, b](const std::string& g) { start(b + " " + g); };
+        choose_revision(std::move(good));
+    };
+    choose_revision(std::move(bad));
 }
 
 void GitFeature::compare(const std::string& rev, const std::string& rel) {
@@ -2438,41 +2421,12 @@ void GitFeature::compare(const std::string& rev, const std::string& rel) {
 // a tag or a commit) or, `branch`, "Git: Compare the branch with…" (what
 // the branch checked out has committed since it left the one picked).
 void GitFeature::project_pick(bool branch) {
-    Ui& g = *ui_;
-    if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
-    std::vector<std::string> revs, rows;
-    // (the branch it follows first, for a branch: what it is most often compared with)
-    const std::string up = g.m().status.upstream;
-    if (branch && !up.empty()) {
-        revs.push_back(up);
-        rows.push_back(up + "  \xC2\xB7 the " + vcs().branch_said() + " it follows");
-    }
-    for (const GitBranch& b : g.m().branches) {
-        if ((b.current && vcs().staging()) || (branch && b.name == up)) continue;
-        revs.push_back(b.name);
-        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
-    }
-    for (const std::string& t : g.m().tags) {
-        revs.push_back(t);
-        rows.push_back(t + "  \xC2\xB7 tag");
-    }
-    if (!branch) {
-        for (const GitCommit& c : g.m().log) {
-            revs.push_back(c.full.empty() ? c.hash : c.full);
-            rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
-        }
-        const Vcs& vcs = ui_->panel.vcs();
-        revs.push_back(vcs.base());
-        rows.push_back(std::string(vcs.base()) + "  \xC2\xB7 " + vcs.base_said() + " (every change not committed)");
-    }
-    const std::string here = g.m().status.branch.empty() ? std::string(this->vcs().base()) : g.m().status.branch;
-    status_.choose(branch ? "Compare " + here + " with" : std::string("Compare the project with"), std::move(rows), [this, revs, branch](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < revs.size()) project_diff(revs[static_cast<size_t>(i)], branch);
-    });
-    status_.choose_typed([this, branch](const std::string& typed) {
-        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
-        if (a != std::string::npos) project_diff(typed.substr(a, b + 1 - a), branch);
-    });
+    const std::string& on = ui_->m().status.branch;
+    RevisionAsk ask;
+    ask.prompt = branch ? "Compare " + (on.empty() ? std::string(vcs().base()) : on) + " with" : std::string("Compare the project with");
+    ask.wants.base = !branch;
+    ask.chose = [this, branch](const std::string& rev) { project_diff(rev, branch); };
+    choose_revision(std::move(ask));
 }
 
 // The diff tab of the whole project: the files changed, then their hunks.

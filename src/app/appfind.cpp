@@ -145,6 +145,7 @@ constexpr u32 kPreviewInks = FindBox::kPreviewInks;  // the syntax colours the p
 constexpr u32 kPreviewTab = 4;              // columns a tab takes in it
 constexpr u32 kPreviewBeside = 100;         // a box this wide (columns) has it beside the rows
 constexpr u32 kPreviewUnder = 6;            // and else, under them, so many rows of it
+constexpr u32 kPreviewTaller = 8;           // and so many more, for a list that asks (pv_tall) in a window with the height
 
 }  // namespace
 
@@ -1087,7 +1088,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.in_globs = f.globs_all = false;
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
-    f.pv_own = false;
+    f.pv_own = f.pv_tall = false;
     f.pv_given = nullptr;
     f.pv_path.clear();  // (the preview read afresh)
     f.pv_line = -2;
@@ -1215,7 +1216,7 @@ void App::find_hold() {
     h.sel = f.sel, h.top = f.top;
     h.question_warns = f.question_warns, h.any_name = f.any_name, h.as_given = f.as_given, h.copy_here = f.copy_here, h.secret = f.secret, h.all = f.all;
     h.replacing = f.replacing, h.in_with = f.in_with, h.with_all = f.with_all, h.in_globs = f.in_globs, h.globs_all = f.globs_all, h.show_first = f.show_first;
-    h.in_sel = f.in_sel, h.pv_own = f.pv_own, h.into_pane = f.into_pane, h.file_doc = f.file_doc, h.file_from = f.file_from, h.sel_lo = f.sel_lo, h.sel_hi = f.sel_hi;
+    h.in_sel = f.in_sel, h.pv_own = f.pv_own, h.pv_tall = f.pv_tall, h.into_pane = f.into_pane, h.file_doc = f.file_doc, h.file_from = f.file_from, h.sel_lo = f.sel_lo, h.sel_hi = f.sel_hi;
     h.moved_at = f.moved_at;
     h.items = f.items, h.item_notes = f.item_notes, h.item_reasons = f.item_reasons, h.item_heads = f.item_heads, h.swatch = f.swatch;
     h.marks = std::move(f.marks);
@@ -1239,7 +1240,7 @@ void App::find_unhold() {
     f.question = h.question, f.question_warns = h.question_warns, f.waiting = h.waiting, f.copy_from = h.copy_from, f.copy_here = h.copy_here;
     f.any_name = h.any_name, f.secret = h.secret, f.into_pane = h.into_pane;
     f.replacing = h.replacing, f.in_with = h.in_with, f.with_all = h.with_all, f.in_globs = h.in_globs, f.globs_all = h.globs_all, f.show_first = h.show_first;
-    f.pv_own = h.pv_own, f.moved_at = h.moved_at;
+    f.pv_own = h.pv_own, f.pv_tall = h.pv_tall, f.moved_at = h.moved_at;
     if (f.file() && f.file_doc == h.file_doc) f.file_from = h.file_from, f.in_sel = h.in_sel, f.sel_lo = h.sel_lo, f.sel_hi = h.sel_hi;
     f.item_notes = std::move(h.item_notes), f.item_reasons = std::move(h.item_reasons), f.item_heads = std::move(h.item_heads), f.swatch = std::move(h.swatch);
     f.marks = std::move(h.marks);
@@ -3134,7 +3135,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     if (f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile) f.list_rows = 0;
     else if (f.pv_beside) f.list_rows = room;
     else f.list_rows = static_cast<u32>(std::min<size_t>(under ? room - kPreviewUnder - 1 : room, std::max<size_t>(n, 1)));
-    f.pv_rows = f.pv_beside ? f.list_rows : under ? kPreviewUnder : 0;
+    const int spare = (h * 7 / 10 - 2 * pad_y) / ch - 2 - static_cast<int>(room);
+    f.pv_rows = f.pv_beside ? f.list_rows : under ? kPreviewUnder + (f.pv_tall ? static_cast<u32>(std::clamp(spare, 0, static_cast<int>(kPreviewTaller))) : 0) : 0;
     // The chosen row is kept among those on show.
     if (f.sel < f.top) f.top = f.sel;
     if (f.sel >= f.top + f.list_rows) f.top = f.sel + 1 - f.list_rows;

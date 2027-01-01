@@ -745,7 +745,7 @@ are show.
 | Git: Save commits as patches… | `\gO` |  |  | Writes commits as patch files that can be mailed. |
 | Git: Apply a patch or a mailbox… | `\gI` |  |  | Applies a patch file, or commits the patches of a mailbox. |
 | Git: Show all the changes | `\gd` |  |  | Shows every change not committed in one diff. |
-| Git: Compare the file with… | `\gD` |  |  | Shows the file against the index, the last commit or one you choose. |
+| Git: Compare the file with… | `\gD` |  |  | Shows the file against the last commit, or a branch, tag or commit you choose. |
 | Git: Merge the file's conflicts | `\gm` |  |  | Opens the merge view on the file's conflicts. |
 | Git: Merge another branch… | `\gM` |  |  | Merges another branch into the current one. |
 | Git: Stash | `\gz` |  |  | Puts the changes aside and leaves the files as last committed. |
@@ -773,7 +773,7 @@ are show.
 | Git: New tag… | `\gt` |  |  | Makes a tag at the current commit. |
 | Git: New worktree… | `\gw` |  |  | Checks another branch out in a folder of its own. |
 | Git: Re-stage the hook's fixes and commit again | `\gk` |  |  | Stages what the commit hook changed and commits again with the same message. |
-| Git: Cherry-pick a commit… | `\gi` |  |  | Copies a commit from another branch onto this one. |
+| Git: Cherry-pick a commit… | `\gi` |  |  | Copies a commit from another branch onto this one: one chosen from a list, or typed. |
 | Git: Rebase onto branch… | `\gE` |  |  | Moves the branch's commits onto another branch. |
 | Git: Continue the rebase or cherry-pick | `\ge` |  |  | Goes on with the rebase or cherry-pick once its conflicts are resolved. |
 | Git: Update the submodules | `\gT` |  |  | Checks the submodules out at the commits the repository wants. |
@@ -796,7 +796,7 @@ are show.
 | Unlock the file (Git LFS) | `\gKu` |  |  | Gives up the lock on the file. |
 | Show the merge requests (GitLab) | `\gGg` |  |  | Lists the project's open GitLab merge requests. |
 | Show the pipelines (GitLab) | `\gGP` |  |  | Lists the project's latest GitLab pipelines and opens one by its jobs. |
-| Git: Bisect: start | `\gvs` |  |  | Starts a search for the commit that brought a bug in, between a good and a bad one. |
+| Git: Bisect: start | `\gvs` |  |  | Starts a search for the commit that brought a bug in: asks for a bad commit, then a good one. |
 | Git: Bisect: the commit checked out is good | `\gvg` |  |  | Marks the commit checked out as free of the bug, and goes on to the next one to try. |
 | Git: Bisect: the commit checked out is bad | `\gvb` |  |  | Marks the commit checked out as having the bug, and goes on to the next one to try. |
 | Git: Bisect: skip the commit checked out | `\gvk` |  |  | Leaves out a commit that cannot be tried. |

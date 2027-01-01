@@ -308,6 +308,7 @@ add_executable(blit
   appremotemore.cpp
   appreport.cpp
   appresults.cpp
+  apprevision.cpp
   appright.cpp
   apprtos.cpp
   appstreamhealth.cpp

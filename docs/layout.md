@@ -967,6 +967,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `reportrows.cpp, reportrows.hpp`: A report's table (report.hpp) as rows for the table tab (rowtable.hpp)
 - `reqtrace.cpp, reqtrace.hpp`: Requirements traced: each a block of a note named with capitals and a number ("... ^REQ-7", notemd.hpp), and the comments and strings of the project's code a...
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
+- `revisions.cpp, revisions.hpp`: The list every Git question for a commit, a branch or a tag asks with
 - `rgpfile.cpp, rgpfile.hpp`: AMD's Radeon GPU Profiler files (.rgp, rgpfile.cpp), as its drivers, Mesa's and RenderDoc write them
 - `rowtable.cpp, rowtable.hpp`: Rows a feature hands to the table tab
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
@@ -1512,6 +1513,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)
 - `appreqtrace.cpp, appreqtrace.hpp`: "Show the requirements and their tests", "Go to the requirement named here" and "Show the code that cites this requirement" (appreqtrace.cpp, over reqtrace.h...
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
+- `apprevision.cpp, apprevision.hpp`: The one list that every Git question for a commit, a branch or a tag asks with (apprevision.cpp)
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)

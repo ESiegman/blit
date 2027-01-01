@@ -267,6 +267,7 @@
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appreqtrace.hpp"
+#include "apprevision.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
 #include "appnotetable.hpp"
@@ -1072,6 +1073,8 @@ struct App::Lent final : AppCore {
     bool hdl_text(const std::string& file, std::string* text) override { return app.hdl().hdl_text(file, text); }
     void jump_record() override { app.jump_record(); }
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override { app.script_run(std::move(argv), std::move(cwd), std::move(done)); }
+    void find_preview_own() override { app.find_preview_own(); }
+    void find_preview_given(ListPreview p) override { app.find_preview_given(std::move(p)); }
     void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
     void find_reasons(std::vector<std::string> why) override { app.find_reasons(std::move(why)); }
     void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
@@ -1291,6 +1294,7 @@ struct App::Lent final : AppCore {
     bool build_run_named(const std::string& name) override { return app.builds().build_run_named(name); }
     const GitStatus* git_status_known() override { return app.git().status_known(); }
     const Vcs& git_vcs() override { return app.git().vcs(); }
+    void git_choose(RevisionAsk ask) override { app.git().choose_revision(std::move(ask)); }
     const std::vector<GitCommit>* git_log_known() override { return app.git().log_known(); }
     const std::vector<GitBranch>* git_branches_known() override { return app.git().branches_known(); }
     const std::vector<GitStash>* git_stashes_known() override { return app.git().stashes_known(); }

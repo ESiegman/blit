@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "appcallorder.hpp"
+#include "apprevision.hpp"
 #include "buffer.hpp"
 #include "callorder.hpp"
 #include "fsio.hpp"
@@ -19,6 +20,7 @@
 #include "mdtext.hpp"
 #include "syntax.hpp"
 #include "tests.hpp"
+#include "vcs.hpp"
 
 namespace blit {
 
@@ -133,9 +135,12 @@ void CallOrderFeature::pick() {
     if (!g.repo) return status_.notify("Review in call order: not in a git repository", 1);
     // (Against the default branch from another branch; else what is not committed.)
     repo_.git_ask({"for-each-ref", "--format=%(refname) %(symref)", "refs/heads", "refs/remotes/origin"}, "for-each-ref", [this, branch = g.branch](bool ok, const std::string& refs) {
-        status_.ask("Review in call order: the changes since (a branch or a commit; HEAD: those not committed yet)", ok ? co_base(refs, branch) : "HEAD", [this](const std::string& rev) {
-            if (!rev.empty()) show(rev);
-        });
+        RevisionAsk ask;
+        ask.prompt = "Review in call order: the changes since";
+        ask.wants.base = ask.wants.for_git = true;
+        ask.start = ok ? co_base(refs, branch) : "HEAD";
+        ask.chose = [this](const std::string& rev) { show(rev); };
+        repo_.git_choose(std::move(ask));
     });
 }
 
@@ -198,7 +203,7 @@ void CallOrderFeature::report(const std::string& rev, const std::string& base, c
     for (const CoFunc& f : fns) marked += done.count(f.key);
     bool any_cov = false;
     std::string md = "# Review in call order\n\n";
-    md += "The changes since `" + rev + "`" + (base != rev ? " (" + base.substr(0, 7) + ")" : std::string()) + ": " + plural(fns.size(), "function", "functions") + " changed in " +
+    md += "The changes since `" + vcs_short(rev) + "`" + (base != rev ? " (" + base.substr(0, 7) + ")" : std::string()) + ": " + plural(fns.size(), "function", "functions") + " changed in " +
           plural(c.files, "file", "files") + ", " + plural(parts.size(), "independent part", "independent parts") + ". " + std::to_string(marked) + " of " +
           std::to_string(fns.size()) + " reviewed.";
     if (c.outside) md += " (" + plural(c.outside, "changed line is", "changed lines are") + " in no function.)";
