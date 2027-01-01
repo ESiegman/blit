@@ -995,7 +995,7 @@ are show.
 | Install the Conan dependencies | `\Cn` |  |  | Runs `conan install` for the project. |
 | Lay a C struct over the bytes… | `\Cb` |  |  | Reads a hex view's bytes as a C struct, its fields coloured and listed with their values. |
 | Take the struct off the bytes | `\CB` |  |  | Takes away the struct laid over a hex view's bytes. |
-| Change the compiler's options for the assembly… | `\Cq` |  |  | Changes the compiler options the assembly tab adds after the file's own. |
+| Change the compiler's options for the assembly… | `\Cq` |  |  | Changes the options added to the file's own in every view that compiles it: assembly, IR, passes, loops, layouts. |
 | Show the assembly's names mangled or demangled | `\Cz` |  |  | Switches the assembly tab between mangled and demangled C++ names. |
 | Show the IR's debug information (on or off) | `\CZ` |  |  | Shows or hides the debug information in the compiler's IR. |
 | Run the static analyzer on the project | `\CS` |  |  | Runs the compiler's static analyzer on every file of the compile database. |

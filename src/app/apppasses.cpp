@@ -33,7 +33,7 @@ namespace blit {
 
 namespace {
 
-constexpr u32 kHead = 3;  // the list's lines above its rows
+constexpr u32 kHead = 4;  // the list's lines above its rows
 
 std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string counted(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
@@ -109,8 +109,8 @@ void PassesFeature::open(Compile compile, const std::string& which) {
             const std::string path = full_path(d->ed.path), file = split_remote(path, &host, &there) ? there : path;
             std::string run = pass_run_line(*by, text, file);
             if (run.empty()) run = by->tool_default + " " + sh_word(file);
-            return status_.ask("Record the passes of", run, [this, id, by](const std::string& command) {
-                if (Doc* const doc = docs_.find_doc(id); doc && !str_trim(command).empty()) start(*doc, *by, {}, command);
+            return status_.ask("Record the passes of", run, [this, id, by, compile](const std::string& command) {
+                if (Doc* const doc = docs_.find_doc(id); doc && !str_trim(command).empty()) start(*doc, *by, compile, command);
             });
         }
         return status_.notify(ir->name + " is recorded as its source file is compiled, or read from the compiler's own dumps");
@@ -202,16 +202,18 @@ void PassesFeature::record(Stepper& s) {
     const std::string file = split_remote(s.path, &host, &there) ? there : s.path, dir = file.substr(0, file.find_last_of('/'));
     const u64 id = s.list;
     if (s.compile) {
-        return s.compile(s.path, [this, id](bool found, std::vector<std::string> argv, std::string in, const std::string& from) {
-            if (Stepper* const x = of(id)) compiled(*x, found, std::move(argv), std::move(in), from);
+        return s.compile(s.path, [this, id, host, dir](FileCompile c) {
+            Stepper* const x = of(id);
+            if (!x) return;
+            if (x->tool.empty()) return compiled(*x, std::move(c));
+            std::vector<std::string> words = command_words(x->tool);
+            if (words.empty()) return failed(*x, "No command to run the passes with.");
+            // (Its tool by its name alone: the one in a build of your own, else the PATH's.)
+            if (const std::string mine = words[0].find('/') == std::string::npos ? c.own.tool(words[0]) : std::string(); !mine.empty()) words[0] = mine;
+            x->whose = c.own.called(words[0]) + (c.extra.empty() ? "" : " " + options_line(c.extra));
+            words.insert(words.end(), c.extra.begin(), c.extra.end());
+            run(*x, host, x->by->tool_command(std::move(words)), dir);
         });
-    }
-    if (!s.tool.empty()) {
-        std::vector<std::string> words = command_words(s.tool);
-        if (words.empty()) return failed(s, "No command to run the passes with.");
-        s.whose = leaf(words[0]);
-        if (const Doc* const d = docs_.find_doc(s.ir); d && d->asmv) words.insert(words.end(), d->asmv->extra.begin(), d->asmv->extra.end());
-        return run(s, host, s.by->tool_command(std::move(words)), dir);
     }
     s.whose = "recorded";
     run(s, host, s.by->gather && s.by->recorded(leaf(file), {}) ? s.by->gather(file) : std::vector<std::string>{"cat", file}, dir);
@@ -219,27 +221,28 @@ void PassesFeature::record(Stepper& s) {
 
 // Its compile command found: which compiler of the file's machine makes the
 // recording, asked there, then the file compiled by that one.
-void PassesFeature::compiled(Stepper& s, bool found, std::vector<std::string> argv, std::string dir, const std::string& from) {
+void PassesFeature::compiled(Stepper& s, FileCompile c) {
     const IrAdapter* const ir = ir_adapter(s.by->ir);
-    if (!found || !ir) return failed(s, "No compiler command for this file.");
+    if (!c.found || !ir) return failed(s, "No compiler command for this file.");
     std::string host, there;
     split_remote(s.path, &host, &there);
     const bool hip = s.path.ends_with(".hip");  // (its driver is ROCm's, which may not be on the PATH)
-    if (const Doc* const d = docs_.find_doc(s.ir); d && d->asmv) argv.insert(argv.end(), d->asmv->extra.begin(), d->asmv->extra.end());
-    std::vector<std::string> look = ir_look_command(*ir, argv);
+    std::vector<std::string> look = ir_look_command(*ir, c.command, c.own);
     if (hip) look = with_rocm_path(std::move(look));
-    tasks_.host_run(host, std::move(look), dir, [this, id = s.list, host, hip, ir, argv, dir, from](int code, const std::string& out, const std::string& err) {
+    const std::string dir = c.dir;
+    tasks_.host_run(host, std::move(look), dir, [this, id = s.list, host, hip, ir, c = std::move(c)](int code, const std::string& out, const std::string& err) {
         Stepper* const x = of(id);
         if (!x) return;
         if (code < 0) return failed(*x, err.empty() ? "The compiler could not be run." : err);
-        std::vector<std::string> compile = ir_compiler(*ir, argv, out);
+        std::vector<std::string> compile = ir_compiler(*ir, c.command, out, c.own);
         if (compile.empty()) {
-            const std::string target = compile_target(argv);
+            const std::string target = compile_target(c.own.was.empty() ? c.command : c.own.was);
             return failed(*x, (target.empty() ? not_installed(ir->maker, host) : not_installed_quiet(ir->maker, host) + " for " + target) + ".\n" + x->by->name + " are recorded by it: with one there, saving the file shows them here.");
         }
-        x->whose = leaf(compile[0]) + (from.empty() ? std::string() : ", " + leaf(from));
+        x->whose = c.own.called(compile[0]) + (c.from.empty() ? std::string() : ", " + leaf(c.from)) + (c.extra.empty() ? "" : ", " + options_line(c.extra));
+        compile.insert(compile.end(), c.extra.begin(), c.extra.end());
         std::vector<std::string> make = x->by->command(std::move(compile));
-        run(*x, host, hip ? with_rocm_path(std::move(make)) : std::move(make), dir);
+        run(*x, host, hip ? with_rocm_path(std::move(make)) : std::move(make), c.dir);
     });
 }
 
@@ -331,8 +334,8 @@ void PassesFeature::list_fill(Stepper& s) {
         changed += c.added || c.removed || !r.steps[k].note.empty();
     }
     Styled t;
-    t.add(3, unit_name(s, s.unit));
-    t.add(4, "  " + s.whose + "\n");
+    t.add(3, unit_name(s, s.unit) + "\n");
+    t.add(4, s.whose + "\n");  // (a line of its own: a narrow split would cut it off after a function's name)
     t.add(4, counted(s.rows.size() - 1, "pass", "passes") + ", " + std::to_string(changed) + (s.unit == ~0u ? " changed something" : " changed it"));
     t.add(4, s.from == kBefore ? "\n" : "; compared with " + std::to_string(s.from) + "\n");
     t.add(0, "\n");

@@ -42,6 +42,8 @@
 #include "apprefactor.hpp"
 #include "apprefactorsteps.hpp"
 #include "apptodos.hpp"
+#include "fsio.hpp"
+#include "ir.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -143,8 +145,17 @@ BLIT_COMMANDS(Cpp, 710) {
         cxx_layouts().show(what, [this](const std::string& path, auto then) {
             ClangFeature::CppCommand c;
             std::string why;
-            if (!is_remote(path) && clang_tools().cpp_command(path, &c, &why, false) && c.header) return then(true, c.words, c.dir, c.source);
-            assembly().compile_command(path, [then](bool found, std::vector<std::string> argv, std::string dir, const std::string&) { then(found, std::move(argv), std::move(dir), std::string()); });
+            if (!is_remote(path) && clang_tools().cpp_command(path, &c, &why, false) && c.header) {
+                FileCompile f = assembly().compile_of(path, c.words, c.dir);
+                f.source = c.source;
+                return then(std::move(f));
+            }
+            assembly().compile_command(path, [this, path, then](FileCompile f) {
+                // (A header no source is known to include: compiled by itself.)
+                std::string host, there;
+                if (!f.found) f = assembly().compile_of(path, {"c++", "-std=c++20", "-x", "c++"}, parent_of(split_remote(path, &host, &there) ? there : path));
+                then(std::move(f));
+            });
         });
     };
     cmds.own("Show the coroutine's frame", {}, [cxx_layout] { cxx_layout(CxxLayout::kFrames); });
@@ -184,7 +195,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the function's control-flow graph", {}, [ir_graph] { ir_graph(IrGraphKind::kFlow); });
     cmds.own("Show the function's dominator tree", {}, [ir_graph] { ir_graph(IrGraphKind::kDominators); });
     cmds.own("Show the file's call graph", {}, [ir_graph] { ir_graph(IrGraphKind::kCalls); });
-    cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
+    cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(passes().file_in_front()); });
     cmds.own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
     cmds.own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
     cmds.own("Run the static analyzer on the file", {}, [this] { assembly().analyze(false); });

@@ -106,6 +106,7 @@ add_executable(blit
   apppicturelink.cpp
   appsigsync.cpp
   appspeed.cpp
+  appfilecompile.cpp
   appdatalayout.cpp
   appdocs.cpp
   appdocsearch.cpp

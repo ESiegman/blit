@@ -13,6 +13,7 @@
 #include "bufferaccess.hpp"
 #include "conceptfail.hpp"
 #include "inputaccess.hpp"
+#include "ir.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -23,7 +24,7 @@ namespace blit {
 class ConceptFeature {
 public:
     // How a file's compile command is asked for (AsmFeature::compile_command).
-    using Compile = std::function<void(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then)>;
+    using Compile = std::function<void(const std::string& path, std::function<void(FileCompile)> then)>;
 
     ConceptFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, LayoutAccess& layout, InputAccess& input)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), layout_(layout), input_(input) {}
@@ -34,6 +35,7 @@ public:
 private:
     struct Asked {
         std::string path, host, dir;  // (the folder the compiler is run in, there)
+        std::string note;             // (the compiler, where it is one of your own, and the options set for the file)
         u32 line = 0;                 // the cursor's, from 1
     };
     void run(Asked a, std::vector<std::string> argv);

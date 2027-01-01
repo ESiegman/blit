@@ -111,7 +111,7 @@
 
 namespace blit {
 
-std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
+std::string compile_database_path(const std::string& file, const std::string& root);  // (appfilecompile.cpp)
 
 namespace {
 

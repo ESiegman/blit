@@ -21,9 +21,10 @@ namespace blit {
 
 namespace {
 
-// llvm-mca here: the PATH's (or a versioned one's, the newest), else
-// Homebrew's LLVM's, else ROCm's.
-std::string mca_find() {
+// llvm-mca here: that of a build of your own (compiler.builds), else the
+// PATH's (or a versioned one's, the newest), else Homebrew's LLVM's, else ROCm's.
+std::string mca_find(const OwnCompilers& own) {
+    if (std::string mine = own.tool("llvm-mca"); !mine.empty()) return mine;
     if (!Engine::which("", "llvm-mca").empty()) return "llvm-mca";
     for (int v = 24; v >= 14; --v)
         if (const std::string n = "llvm-mca-" + std::to_string(v); !Engine::which("", n).empty()) return n;
@@ -74,14 +75,23 @@ void McaFeature::analyze() {
     const std::string input = mca_input(lines);
     if (input.empty()) return status_.notify("No instructions there: choose lines of the assembly (or of the file) that have some", 1);
     std::string why;
-    std::vector<std::string> flags = mca_flags(t.argv, &why);
+    // (A GCC as it is built is not named for its target: by the compiler whose place it took. llc's is an option of its own.)
+    std::vector<std::string> command = t.argv;
+    for (const OwnCompiler& o : t.own.all)
+        if (o.first && !command.empty() && command[0] == o.words[0] && !o.clang) command[0] = t.own.was[0];
+    for (std::string& w : command)
+        if (w.starts_with("-mtriple=")) w = "--target=" + w.substr(9);
+    std::vector<std::string> flags = mca_flags(command, &why);
     if (!why.empty()) return status_.notify(why, 1);
-    const std::string mca = mca_find();
-    if (mca.empty()) return status_.notify(not_installed("llvm-mca", "") + " (LLVM's: on the PATH, Homebrew's llvm, or ROCm's)", 1);
+    const std::string mca = mca_find(t.own);
+    if (mca.empty()) return status_.notify(not_installed("llvm-mca", "") + " (LLVM's: in a build that compiler.builds names, on the PATH, Homebrew's llvm, or ROCm's)", 1);
     std::string host, there;
     if (split_remote(t.path, &host, &there) && std::ranges::find(flags, std::string("-mcpu=native")) != flags.end())
         std::erase(flags, std::string("-mcpu=native"));  // (another machine's file: this machine's CPU is not its; llvm-mca's generic model)
     const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
+    // (What its assembly was made with: as its tab's heading says, after the file's name.)
+    const size_t paren = tab->title.find(" (");
+    const std::string made = paren == std::string::npos ? std::string() : tab->title.substr(paren);
     const std::string in = cache_dir() + "/mca/input.s";
     std::string werr0;
     if (!fs_mkdirs(parent_of(in), &werr0) || !fs_write(in, input, &werr0)) return status_.notify("Cannot write llvm-mca's input: " + werr0, 1);
@@ -89,14 +99,14 @@ void McaFeature::analyze() {
     for (std::string& f : flags) argv.push_back(std::move(f));
     for (const char* f : {"-iterations=100", "-bottleneck-analysis", "-timeline", "-timeline-max-iterations=3"}) argv.emplace_back(f);
     argv.push_back(in);
-    std::string shown;
+    std::string shown = t.own.called(mca);
     for (size_t i = 1; i + 1 < argv.size(); ++i) shown += " " + argv[i];
     status_.notify("llvm-mca on " + file + "'s " + what + "\xE2\x80\xA6");
-    tasks_.host_run("", std::move(argv), parent_of(in), [this, file, what, shown, input](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run("", std::move(argv), parent_of(in), [this, file, made, what, shown, input](int code, const std::string& out, const std::string& err) {
         if (code != 0 || out.empty()) return status_.notify("llvm-mca: " + (err.empty() ? std::string("it failed") : err.substr(0, err.find('\n'))), 1);
         McaSummary s;
         mca_summary(out, &s);
-        const std::string head = "llvm-mca" + shown + "\n" + file + ", " + what + ":\n\n" + input + "\n";
+        const std::string head = shown + "\n" + file + made + ", " + what + ":\n\n" + input + "\n";
         const std::string path = cache_dir() + "/mca/" + file + " throughput.txt";
         std::string werr;
         if (!fs_write(path, head + out + (err.empty() ? "" : "\n" + err), &werr)) return status_.notify("Cannot write the report: " + werr, 1);

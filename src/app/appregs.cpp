@@ -47,7 +47,7 @@
 
 namespace blit {
 
-std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
+std::string compile_database_path(const std::string& file, const std::string& root);  // (appfilecompile.cpp)
 RegMacros header_macros(const std::string& path, std::vector<std::string> includes, const std::string& root, std::stop_token stop);  // (appbusregs.cpp's too)
 
 namespace {
