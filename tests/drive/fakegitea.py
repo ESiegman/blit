@@ -3,11 +3,14 @@ server that gives recorded answers of their API (their shapes as Gitea
 1.26's and Forgejo 17's API descriptions give them, a made-up repository's)
 and keeps what it was asked: each request's method, path, token and body.
 What the one and the other say alike is in SAME, what is their own in OWN.
+Given a bare repository, it takes a new pull request of a branch that is
+there (#13), lists it, and merges it.
 """
 
 import http.server
 import io
 import json
+import subprocess
 import threading
 import zipfile
 
@@ -19,6 +22,9 @@ LOUD = {"id": 41, "number": 12, "title": "Louder poem", "body": "Makes the **sec
         "additions": 1, "deletions": 1, "changed_files": 1, "comments": 1, "review_comments": 3, "user": USER["bo"], "html_url": "http://HOST/ada/poem/pulls/12",
         "head": {"label": "loud", "ref": "loud", "sha": SHA}, "base": {"label": "main", "ref": "main", "sha": "f" * 40}, "requested_reviewers": [USER["ada"]], "requested_reviewers_teams": None}
 IDEA = dict(LOUD, id=40, number=9, title="WIP: Draft idea", draft=True, user=USER["cy"], head={"label": "idea", "ref": "idea", "sha": "a" * 40}, requested_reviewers=None)
+
+SOFT = dict(LOUD, id=39, number=8, title="Softer poem", state="closed", merged=True, user=USER["ada"], head={"label": "softer", "ref": "softer", "sha": "b" * 40})
+PROSE = dict(LOUD, id=38, number=6, title="In prose", state="closed", user=USER["cy"], head={"label": "prose", "ref": "prose", "sha": "c" * 40})
 
 
 def said(n, who, body, new, old, path="poem.txt"):
@@ -32,6 +38,7 @@ def review(n, who, state, body="", comments=0):
 SAME = {
     "": {"id": 5, "name": "poem", "full_name": "ada/poem", "default_branch": "main"},
     "/pulls?state=open&limit=50": [LOUD, IDEA],
+    "/pulls?state=closed&sort=recentupdate&limit=50": [SOFT, PROSE],
     "/pulls/12": LOUD,
     "/pulls/12.diff": "diff --git a/poem.txt b/poem.txt\nindex 1111111..2222222 100644\n--- a/poem.txt\n+++ b/poem.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n",
     "/pulls/12/reviews": [review(31, "ada", "REQUEST_CHANGES", "Quieter, please.", 2), review(32, "bo", "COMMENT", "", 1), review(33, "cy", "COMMENT", "", 1)],
@@ -110,13 +117,15 @@ OWN = {
 
 
 class Forge:
-    """kind: "gitea" or "forgejo"; private: nothing without the token."""
+    """kind: "gitea" or "forgejo"; private: nothing without the token; repo: the bare repository it has."""
 
-    def __init__(self, kind, private=True):
+    def __init__(self, kind, private=True, repo=None):
         forge = self
         self.asked = []  # "GET /pulls/12", "POST /pulls/12/reviews {...}"
         self.signed = set()
         self.stored = []  # what its storage was asked for, and the token sent there
+        self.repo = repo
+        self.made = None  # the pull request made there, #13
         answers = dict(SAME, **OWN[kind])
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -145,7 +154,9 @@ class Forge:
                     self.send_header("Content-Length", "0")
                     return self.end_headers()
                 key = what if method == "GET" else method + " " + what
-                found = answers.get(key, answers.get(key.split("?")[0]))
+                found = forge.kept(key, body)
+                if found is None and not (forge.repo and key == "POST /pulls"):
+                    found = answers.get(key, answers.get(key.split("?")[0]))
                 if found is None:
                     return self.give(404, b"404 page not found\n", "text/plain")
                 text = found if isinstance(found, str) else json.dumps(found)
@@ -175,6 +186,33 @@ class Forge:
         for s in (self.server, self.store):
             s.shutdown()
             s.server_close()
+
+    def git(self, *args):
+        r = subprocess.run(["git", "--git-dir", self.repo] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        return r.stdout.strip() if r.returncode == 0 else ""
+
+    def kept(self, key, body):
+        """The answer about the pull request made there (None: it is not about one)."""
+        if not self.repo:
+            return None
+        pr = self.made
+        if key == "POST /pulls":
+            new = json.loads(body)
+            sha = self.git("rev-parse", "--verify", "refs/heads/" + new["head"])
+            if sha:
+                self.git("update-ref", "refs/pull/13/head", sha)
+                self.made = dict(LOUD, id=43, number=13, title=new["title"], body=new["body"], user=USER["ada"], comments=0, review_comments=0, requested_reviewers=None, html_url="http://HOST/ada/poem/pulls/13",
+                                 head={"label": new["head"], "ref": new["head"], "sha": sha}, base={"label": new["base"], "ref": new["base"], "sha": "f" * 40})
+            return self.made  # (none: not found, as it says of a branch it does not have)
+        if not pr:
+            return None
+        if key == "POST /pulls/13/merge":
+            self.git("update-ref", "refs/heads/" + pr["base"]["ref"], pr["head"]["sha"])
+            self.made = dict(pr, state="closed", merged=True)
+            return ""
+        if key.startswith("/pulls?state="):
+            return ([pr] if "state=" + pr["state"] in key else []) + SAME[key]
+        return {"/pulls/13": pr, "/pulls/13/reviews": [], "/pulls/13/files": SAME["/pulls/12/files"], "/issues/13/comments": []}.get(key.split("?")[0])
 
     def posts(self):
         return [a for a in self.asked if a.startswith("POST")]

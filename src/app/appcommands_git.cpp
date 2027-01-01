@@ -52,7 +52,9 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: New issue\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issues().create();
     });
-    cmds.own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { prs().create(); });
+    cmds.own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) prs().create();
+    });
     cmds.own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { prs().tell("comment"); });
     cmds.own("Git: Open the pull request in the browser", {}, [this] { prs().tell("browse"); });
     cmds.own("Git: Approve the pull request", {}, [this] { prs().tell("approve"); });
@@ -110,6 +112,9 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     cmds.own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) prs().list();
+    });
+    cmds.own("Git: Open a pull request by number\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) prs().open_number();
     });
     cmds.git_action("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command

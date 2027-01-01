@@ -68,9 +68,10 @@ static void asking() {
 
 static void pulls() {
     std::string got;
-    for (const PrInfo& p : gitea_prs_read(R"([{"number":12,"title":"Louder","user":{"login":"bo"},"head":{"ref":"loud"},"base":{"ref":"main"},"draft":true,"html_url":"https://x/pulls/12"}])"))
-        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : "") + p.url;
-    check("pull requests", got, "12 Louder bo loud>main draft https://x/pulls/12");
+    for (const PrInfo& p : gitea_prs_read(R"([{"number":12,"title":"Louder","user":{"login":"bo"},"head":{"ref":"loud"},"base":{"ref":"main"},"draft":true,"state":"open","html_url":"https://x/pulls/12"},)"
+                                          R"({"number":8,"title":"Soft","user":{"login":"ada"},"head":{"ref":"s"},"base":{"ref":"main"},"state":"closed","merged":true},{"number":6,"title":"No","user":{"login":"cy"},"head":{"ref":"n"},"base":{"ref":"main"},"state":"closed","merged":false}])"))
+        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.url + " " + p.state + "|";
+    check("pull requests", got, "12 Louder bo loud>main draft https://x/pulls/12 open|8 Soft ada s>main  merged|6 No cy n>main  closed|");
     check("not JSON", std::to_string(gitea_prs_read("<html>").size()), "0");
 
     PrView v;

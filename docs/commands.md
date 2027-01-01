@@ -818,8 +818,8 @@ are show.
 | Git: Mark a function of the review as reviewed (on or off)… | `\gGV` |  |  | Marks a changed function as reviewed, or takes the mark away. |
 | Git: Issues… | `\gGi` |  |  | Lists the repository's open issues and opens one. |
 | Git: New issue… | `\gGn` |  |  | Opens a new issue with a title and description you write. |
-| Git: Pull requests… | `\gGp` |  |  | Lists the repository's open pull requests, to check out, read or review. |
-| Git: Make a pull request of this branch… | `\gGc` |  |  | Opens a pull request for the current branch, with a title and description you write. |
+| Git: Pull requests… | `\gGp` |  |  | Lists the repository's open pull requests, to check out, read, review or merge, with a row for the closed and merged ones. |
+| Git: Make a pull request of this branch… | `\gGc` |  |  | Opens a pull request for the current branch, with a title and description you write, pushing the branch first if the server does not have it. |
 | CI: Show the runs | `\gGr` |  |  | Lists the repository's latest CI runs and how each went. |
 | CI: Check the workflows (actionlint) | `\gGw` |  |  | Checks the workflow files with `actionlint` and lists what it finds in Problems. |
 | CI: Run a workflow's job here (act)… | `\gGj` |  |  | Runs one job of a workflow on this machine, in a container, with `act`. |
@@ -2137,6 +2137,7 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
+| Git: Open a pull request by number… |  |  |  | Asks for a pull request's number and opens it in a tab, open, closed or merged. |
 | Open the command menu |  | `Cmd+;` | `Ctrl+;` | Opens the menu of keys that leads to every command, and shuts it again. |
 
 <!-- The end of what docs/generate.py writes. -->

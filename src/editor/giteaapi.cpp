@@ -184,6 +184,7 @@ std::vector<PrInfo> gitea_prs_read(std::string_view json) {
         i.base = text(p["base"]["ref"]);
         i.draft = p["draft"].boolean();
         i.url = text(p["html_url"]);
+        i.state = p["merged"].boolean() ? "merged" : text(p["state"]);
         out.push_back(std::move(i));
     }
     return out;

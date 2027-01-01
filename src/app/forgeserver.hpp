@@ -26,6 +26,18 @@ struct ForgeFault {
 enum class PrVerdict : u8 { kComment, kApprove, kRequestChanges };
 enum class PrMerge : u8 { kMerge, kSquash, kRebase };
 
+// The branch a pull request goes into, and the repository that has it
+// ("owner/name"; "": origin's).
+struct PrBase {
+    std::string branch, repo;
+};
+// A pull request to make: of `branch`, as the server has it.
+struct PrNew {
+    std::string branch, base, title, body;
+};
+
+struct GitStatus;  // (git.hpp)
+
 class ForgeServer {
 public:
     using Done = std::function<void(const ForgeFault&)>;
@@ -37,9 +49,10 @@ public:
     // What it is called in a question or a message: "GitHub", "codeberg.org".
     virtual std::string name() = 0;
 
-    // The open pull requests; one as its tab shows it; the comments on its
+    // The open pull requests, or those closed and merged, the most lately
+    // changed first; one as its tab shows it; the comments on its
     // lines (answers with reply_to); its changes, as a diff.
-    virtual void pr_list(Got<std::vector<PrInfo>> got) = 0;
+    virtual void pr_list(bool closed, Got<std::vector<PrInfo>> got) = 0;
     virtual void pr_view(i64 n, Got<PrView> got) = 0;
     virtual void pr_comments(i64 n, Got<std::vector<PrComment>> got) = 0;
     virtual void pr_diff(i64 n, Got<std::string> got) = 0;
@@ -51,8 +64,11 @@ public:
     virtual void pr_review(i64 n, PrVerdict verdict, const std::string& body, std::vector<PrComment> lines, Done done) = 0;
     virtual void pr_answer(i64 n, const PrComment& to, const std::string& text, Done done) = 0;
     virtual void pr_merge(i64 n, PrMerge how, Done done) = 0;
-    // One made of the branch checked out: its number.
-    virtual void pr_create(const std::string& title, const std::string& body, Got<i64> got) = 0;
+    // One made of a branch the server has: its number. Where such a one goes
+    // into, and the remote its branch is pushed to first ("": not to be told).
+    virtual void pr_create(const PrNew& pr, Got<i64> got) = 0;
+    virtual void pr_base(Got<PrBase> got) = 0;
+    virtual std::string pr_remote(const GitStatus&) { return "origin"; }
     // The open pull request of a branch, and its checks (number 0: none; asked in
     // the background, so nothing said of a fault).
     virtual void pr_of_branch(const std::string& root, const std::string& branch, std::function<void(i64 number, const std::vector<PrCheck>& checks)> got) = 0;

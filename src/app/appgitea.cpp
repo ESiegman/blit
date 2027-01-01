@@ -157,11 +157,11 @@ void GiteaServer::tell(std::function<ForgeFault(Talk&)> work, Done done) {
     ask<bool>([work = std::move(work)](Talk& t, bool*) { return work(t); }, [done = std::move(done)](const ForgeFault& f, const bool&) { done(f); });
 }
 
-void GiteaServer::pr_list(Got<std::vector<PrInfo>> got) {
+void GiteaServer::pr_list(bool closed, Got<std::vector<PrInfo>> got) {
     ask<std::vector<PrInfo>>(
-        [](Talk& t, std::vector<PrInfo>* out) {
+        [closed](Talk& t, std::vector<PrInfo>* out) {
             std::string said;
-            ForgeFault f = t.get("/pulls?state=open&limit=50", &said);
+            ForgeFault f = t.get(closed ? "/pulls?state=closed&sort=recentupdate&limit=50" : "/pulls?state=open&limit=50", &said);
             *out = gitea_prs_read(said);
             return f;
         },
@@ -237,22 +237,25 @@ void GiteaServer::pr_merge(i64 n, PrMerge how, Done done) {
     tell([n, json](Talk& t) { return t.post(pr_path(n) + "/merge", json); }, std::move(done));
 }
 
-// Into the default branch, from the branch of the same name on the server.
-void GiteaServer::pr_create(const std::string& title, const std::string& body, Got<i64> got) {
-    const GitStatus* st = repo_.git_status_known();
-    const std::string branch = st ? st->branch : std::string();
-    if (branch.empty()) return got({"No branch checked out"}, 0);
-    ask<i64>(
-        [title, body, branch](Talk& t, i64* made) -> ForgeFault {
-            std::string said;
+void GiteaServer::pr_base(Got<PrBase> got) {
+    ask<PrBase>(
+        [](Talk& t, PrBase* base) -> ForgeFault {
+            std::string said, repo;
             if (ForgeFault f = t.get("", &said); !f.ok()) return f;
-            json::Doc doc;
-            const std::string base = doc.parse(said) ? std::string(doc.root()["default_branch"].str()) : std::string();
-            if (base.empty()) return {t.site().host + "'s answer could not be read"};
-            if (base == branch) return {branch + " is the branch it would go into: make one for the change"};
-            const std::string json = "{\"title\":" + json::quoted(title) + ",\"body\":" + json::quoted(body) + ",\"head\":" + json::quoted(branch) + ",\"base\":" + json::quoted(base) + "}";
+            if (!pr_base_read(said, &base->branch, &repo)) return {t.site().host + "'s answer could not be read"};
+            return {};
+        },
+        std::move(got));
+}
+
+void GiteaServer::pr_create(const PrNew& pr, Got<i64> got) {
+    ask<i64>(
+        [pr](Talk& t, i64* made) -> ForgeFault {
+            const std::string json = "{\"title\":" + json::quoted(pr.title) + ",\"body\":" + json::quoted(pr.body) + ",\"head\":" + json::quoted(pr.branch) + ",\"base\":" + json::quoted(pr.base) + "}";
+            std::string said;
             ForgeFault f = t.post("/pulls", json, &said);
-            if (t.status() == 404) return {t.site().host + " has no branch " + branch + ": push it first"};
+            if (t.status() == 404) return {t.site().host + " has no branch " + pr.branch + ": push it first"};
+            json::Doc doc;
             if (f.ok() && doc.parse(said)) *made = doc.root()["number"].integer();
             return f;
         },

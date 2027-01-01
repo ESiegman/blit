@@ -11,6 +11,16 @@
 
 namespace blit {
 
+namespace {
+
+std::string lower_words(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+}  // namespace
+
 std::vector<PrInfo> pr_list_read(std::string_view text) {
     std::vector<PrInfo> out;
     json::Doc doc;
@@ -25,9 +35,46 @@ std::vector<PrInfo> pr_list_read(std::string_view text) {
         i.draft = p["isDraft"].boolean();
         i.decision = std::string(p["reviewDecision"].str());
         i.url = std::string(p["url"].str());
+        i.state = lower_words(p["state"].str());
         out.push_back(std::move(i));
     }
     return out;
+}
+
+bool pr_base_read(std::string_view text, std::string* branch, std::string* repo) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return false;
+    *branch = std::string(doc.root()["default_branch"].str());
+    *repo = std::string(doc.root()["full_name"].str());
+    return !branch->empty();
+}
+
+std::string push_refusal(std::string_view said) {
+    std::string first, server, rejected;  // (git's first word, the server's, and why a ref was turned down)
+    while (!said.empty()) {
+        const size_t end = said.find('\n');
+        std::string_view line = str_trim(said.substr(0, end));
+        said = end == std::string_view::npos ? std::string_view{} : said.substr(end + 1);
+        // (Progress is written over itself: the last of it.)
+        if (const size_t cr = line.rfind('\r'); cr != std::string_view::npos) line = str_trim(line.substr(cr + 1));
+        const bool theirs = line.starts_with("remote:");
+        if (theirs) line = str_trim(line.substr(7));
+        for (const std::string_view lead : {"error:", "fatal:", "ERROR:"})
+            if (line.starts_with(lead)) line = str_trim(line.substr(lead.size()));
+        if (line.find_first_not_of("-=*# ") == std::string_view::npos || line.starts_with("hint:") || line.starts_with("warning:") || line.starts_with("To ")) continue;
+        if (line.starts_with("! [")) {
+            const size_t open = line.rfind(" (");
+            if (rejected.empty() && open != std::string_view::npos && line.ends_with(')')) rejected = std::string(line.substr(open + 2, line.size() - open - 3));
+            continue;
+        }
+        if (theirs && (line.starts_with("Resolving deltas") || line.starts_with("Counting objects") || line.starts_with("Compressing objects") || line.starts_with("Processed ") || line.starts_with("Processing changes"))) continue;
+        std::string& into = theirs ? server : first;
+        if (into.empty()) into = std::string(line);
+    }
+    if (rejected == "non-fast-forward" || rejected == "fetch first") return "the branch there has commits this one does not";
+    if (!server.empty()) return rejected.empty() ? server : server + " (" + rejected + ")";
+    if (!rejected.empty()) return rejected;
+    return first.empty() ? "git did not say why" : first;
 }
 
 namespace {
@@ -42,12 +89,6 @@ CheckState check_state(std::string_view status, std::string_view conclusion, std
     if (conclusion == "SUCCESS") return CheckState::kPassed;
     if (conclusion == "FAILURE" || conclusion == "TIMED_OUT" || conclusion == "STARTUP_FAILURE" || conclusion == "ACTION_REQUIRED") return CheckState::kFailed;
     return CheckState::kSkipped;
-}
-
-std::string lower_words(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 }  // namespace

@@ -1,8 +1,8 @@
 #pragma once
-// Pull requests, of the server origin is on (forgeserver.hpp): the open ones listed; one
-// checked out, its changes shown, the comments on its lines listed, answered
-// and shown after those lines; one approved, sent back for changes, or
-// commented on: a feature of its own, through the parts of AppCore it takes.
+// Pull requests, of the server origin is on (forgeserver.hpp): listed, open
+// or closed; one checked out, its changes shown, the comments on its lines
+// listed, answered and shown after those lines; one approved, sent back for
+// changes, commented on or merged; one made, its branch pushed: a feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -32,7 +32,8 @@ class PrFeature {
 public:
     PrFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, ForgeAccess& forge, LspAccess& code,
               ScriptAccess& scripts, FrameAccess& frame, InputAccess& input, SessionAccess& session);
-    void list();
+    void list(bool closed = false);  // (closed: those closed and merged)
+    void open_number();              // one asked for by its number, open or not
     void marks(FrameDesc& fd, Font& font);  // (each frame) the comments on a file's lines, after them
     void tab(i64 n);
     bool tab_key(const SDL_KeyboardEvent& k);
@@ -46,7 +47,7 @@ public:
 private:
     ForgeServer& server();
     bool failed(const ForgeFault& f);  // (said, if anything is)
-    void menu(i64 n);
+    void menu(const PrInfo& pr);
     std::string url_of(i64 n);
     void browse();
     void checkout(i64 n);
@@ -54,6 +55,10 @@ private:
     void comments(i64 n, bool show);
     void comment_menu(i64 n, const PrComment& c);
     void review(i64 n, const std::string& kind);
+    void merge(i64 n);
+    struct Branch;  // (the branch a pull request is made of: apppr.cpp)
+    void create_ask(std::shared_ptr<Branch> b);
+    void create_send(std::shared_ptr<Branch> b, const PrNew& pr);
     void tab_fill(i64 n, const PrView& v);
     void pending_send(i64 n);
     i64 here();

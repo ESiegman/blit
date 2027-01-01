@@ -197,18 +197,15 @@ struct GitPanel::State : GitModel {
     size_t more_asked = ~size_t{0};   // History's length when more of it was last asked for (once for each)
 };
 
-namespace {
-
-// The remote a branch that follows none is pushed to: remote.pushDefault,
-// the only remote, or origin; "" when there are several and none of those
-// (which, is asked), or none at all.
-std::string push_remote(const GitStatus& st) {
+std::string gitui::push_remote(const GitStatus& st) {
     const auto has = [&](const std::string& r) { return std::ranges::find(st.remotes, r) != st.remotes.end(); };
     if (!st.push_default.empty() && has(st.push_default)) return st.push_default;
     if (st.remotes.size() == 1) return st.remotes[0];
     if (has("origin") || (st.remotes.empty() && !st.origin.empty())) return "origin";
     return {};
 }
+
+namespace {
 
 // A push the server turned down because its branch has commits this one
 // has not (not fast-forward), as git says it.
