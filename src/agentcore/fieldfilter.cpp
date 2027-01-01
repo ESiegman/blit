@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "fuzzy.hpp"
-#include "strutil.hpp"
 
 namespace blit {
 
@@ -24,13 +23,19 @@ constexpr LevelWord kLevels[] = {
     {"verbose", 5}, {"vrb", 5}, {"silly", 5}, {"config", 5}, {"fine", 5}, {"finer", 5}, {"finest", 5}, {"d1", 5}, {"d2", 5}, {"d3", 5}, {"d4", 5}, {"d5", 5}};
 
 bool blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+// (str_trim's: the agent is built without blit_base's strutil.cpp.)
+std::string_view trimmed(std::string_view s) {
+    while (!s.empty() && blank(s.front())) s.remove_prefix(1);
+    while (!s.empty() && blank(s.back())) s.remove_suffix(1);
+    return s;
+}
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || std::string_view("_.@$-/").find(c) != std::string_view::npos || static_cast<unsigned char>(c) >= 0x80; }
 int hex_digit(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
 // A number, one in hex (0x1f) too.
 bool number(std::string_view s, CellNumber* out) {
     if (CellNumber::read(s, out)) return true;
-    s = str_trim(s);
+    s = trimmed(s);
     if (!s.starts_with("0x") && !s.starts_with("0X")) return false;
     s.remove_prefix(2);
     if (s.empty() || s.size() > 16 || !std::ranges::all_of(s, [](char c) { return hex_digit(c) >= 0; })) return false;
@@ -43,7 +48,7 @@ bool number(std::string_view s, CellNumber* out) {
 
 int filter_level(std::string_view w) {
     if (const size_t more = w.find_first_of("+-"); more != std::string_view::npos && more > 0) w = w.substr(0, more);  // (Go's slog: "INFO+2")
-    const std::string l = str_lower(w);
+    const std::string l = small_letters(w);
     for (const LevelWord& k : kLevels)
         if (l == k.word) return k.level;
     return -1;
@@ -73,7 +78,7 @@ bool FilterTest::holds_order(int order) const {
 
 bool FilterTest::holds(std::string_view text) const {
     const auto same = [&] {
-        const std::string_view s = str_trim(text);
+        const std::string_view s = trimmed(text);
         return s.size() == small.size() && find_text(s, small, true) == 0;
     };
     if (op == kText) return in(text);
@@ -83,10 +88,10 @@ bool FilterTest::holds(std::string_view text) const {
     if (op == kMatch) return rx && rx->search(text);
     if (op == kContains) return in(text);
     if (level >= 0)
-        if (const int l = filter_level(str_trim(text)); l >= 0) return holds_order(level - l);
+        if (const int l = filter_level(trimmed(text)); l >= 0) return holds_order(level - l);
     if (CellNumber n; numeric && number(text, &n)) return holds_order(n.compare(num));
     if (op == kEq) return same();
-    return !numeric && holds_order(small_letters(str_trim(text)).compare(small));
+    return !numeric && holds_order(small_letters(trimmed(text)).compare(small));
 }
 
 bool filter_value(FilterTest* t, std::string* why) {
@@ -96,12 +101,12 @@ bool filter_value(FilterTest* t, std::string* why) {
         if (!rx->ok()) return *why = "not a regular expression: " + t->value, false;
         t->rx = std::move(rx);
     } else if (t->op != FilterTest::kText && t->op != FilterTest::kContains) {
-        t->small = str_trim(t->small);
+        t->small = trimmed(t->small);
         t->numeric = number(t->value, &t->num);
         if (!t->numeric && !t->quoted && cell_null(t->value)) {
             if (t->op != FilterTest::kEq) return *why = t->value + " is neither more nor less than a number", false;
             t->op = FilterTest::kNull;
-        } else if (str_lower(t->name) == "level") {
+        } else if (small_letters(t->name) == "level") {
             t->level = filter_level(t->value);
         }
     }
@@ -146,7 +151,7 @@ struct FilterReader {
     bool word(std::string_view t) {
         at = past_blanks(at);
         const size_t e = at + t.size();
-        if (e > s.size() || str_lower(s.substr(at, t.size())) != t) return false;
+        if (e > s.size() || small_letters(s.substr(at, t.size())) != t) return false;
         if (e < s.size() && !blank(s[e]) && std::string_view("()\"!").find(s[e]) == std::string_view::npos) return false;
         if (has(e, "!=") || has(e, "!~")) return false;  // (a field of that name)
         return at = e, true;
@@ -256,7 +261,7 @@ struct FilterReader {
             if (has(i, sign)) return *out = c, out->to = i + sign.size(), true;
         size_t e = i;
         while (e < s.size() && name_char(s[e])) ++e;
-        const std::string w = str_lower(s.substr(i, e - i));
+        const std::string w = small_letters(s.substr(i, e - i));
         for (const auto& [word, c] : kWords)
             if (w == word && (certain || (c.op == T::kContains && !name.empty()))) return *out = c, out->to = e, true;
         return false;
@@ -316,7 +321,7 @@ struct FilterReader {
 
 bool FieldFilter::read(std::string_view typed, FilterNames& names, FieldFilter* out, std::string* why) {
     FieldFilter f;
-    if (!str_trim(typed).empty()) {
+    if (!trimmed(typed).empty()) {
         FilterReader r{typed, names, f, why};
         f.root_ = r.any();
         if (f.root_ < 0) return false;
