@@ -129,6 +129,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
+- `failurecause.cpp, failurecause.hpp`: A failure's line made general, so that one cause is one group What many runs say when they fail differs in what says nothing of the cause
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
@@ -1078,7 +1079,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `storedcheck.cpp`: The checksums a file has stored in it (checksum.hpp), worked out again
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
-- `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
+- `stressrun.cpp, stressrun.hpp`: "Run the test many times"
 - `supplyrails.cpp, supplyrails.hpp`: Power supply rails from a table
 - `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
@@ -1597,7 +1598,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)
 - `apptestprops.cpp, apptestprops.hpp`: For the Tests tab (apptest.cpp)
-- `appteststress.cpp, appteststress.hpp`: "Stress the test" for the Tests tab (apptest.cpp)
+- `appteststress.cpp, appteststress.hpp`: "Run the test many times" for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `appthrowaway.cpp, appthrowaway.hpp`: "Open a throwaway container…" and "Close the throwaway container" (appthrowaway.cpp)
 - `apptimebus.cpp`: The time bus in the app (timebus.hpp)

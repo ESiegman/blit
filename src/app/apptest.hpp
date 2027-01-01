@@ -45,6 +45,8 @@ class TestHardware;
 class TestProps;
 class TestStress;
 struct StressHooks;
+struct StressOf;
+struct TestMany;
 struct TestSeed;
 
 class TestsFeature {
@@ -110,9 +112,7 @@ public:
     std::string coverage_dump();
     void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
     void failure_line(bool in_tab = false);  // to the line where that test failed (in_tab: only the one chosen there)
-    void until_fails(size_t times = 0, bool in_tab = false);  // (0: as test.repeat says; in_tab: the test chosen there)
-    void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
-    void stress(bool in_tab = false);               // "Stress the test": many runs of it at once (appteststress.hpp)
+    void many_times(bool in_tab = false);           // "Run the test many times" (appteststress.hpp; in_tab: the test chosen there)
     bool stress_key(const SDL_KeyboardEvent& k);    // (its tab's)
     void stressed(u64 doc, std::vector<BuildScan::TestResult>* results);  // (a terminal's results: how far such a run is, taken out of them)
     std::string stress_dump();                      // (the tests: its tab's text, once it has ended)
@@ -149,6 +149,8 @@ private:
     i64 unlisted_at_cursor();
     void debug_program(const TestCase& t, const TestSeed* seed = nullptr);  // (one of a C or C++ program's, CTest's or its own)
     StressHooks stress_hooks();
+    StressOf stress_of(const std::vector<size_t>& which);
+    void stress_mark(const StressOf& of);
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
@@ -158,8 +160,8 @@ private:
     void debug_unittest(size_t i, const TestSeed* seed);
     void junit_read(const std::string& path, bool say, i64 was = -1);  // a JUnit report's results, unless it is as it was then (its change time)
     void junit_take(const std::string& path, const std::string& xml, bool read, i64 when, bool say);
-    // The same for a run asked for before it could start: its tests by their keys, how many times.
-    void run_keys(const std::vector<std::string>& keys, u32 repeat, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay);
+    // The same for a run asked for before it could start: its tests by their keys, one of many or not.
+    void run_keys(const std::vector<std::string>& keys, const std::shared_ptr<const TestMany>& many, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay);
     void task_next();  // (the next of the Build tab's test tasks asked for)
     std::optional<std::string> task_dir(const std::string& key, const std::vector<std::string>& dirs);
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)

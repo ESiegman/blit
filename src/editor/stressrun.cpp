@@ -10,6 +10,8 @@
 #include <map>
 
 #include "escapes.hpp"
+#include "failurecause.hpp"
+#include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -35,14 +37,15 @@ bool number(std::string_view s, T* out) {
 // ---------------------------------------------------------------- what is asked for
 
 std::string stress_ask_text(const StressAsk& a) {
-    return many(a.runs, "run") + ", " + std::to_string(a.at_once) + (a.per_core ? " a core, " : " at once, ") + (a.busy ? std::to_string(a.busy) + " busy, " : std::string()) + std::to_string(a.seconds) + " s each, " +
+    const std::string at = a.at_once == 1 && !a.per_core ? std::string("one at a time, ") : std::to_string(a.at_once) + (a.per_core ? " a core, " : " at once, ");
+    return many(a.runs, "run") + ", " + at + (a.rr ? "under rr, " : "") + (a.busy ? std::to_string(a.busy) + " busy, " : std::string()) + std::to_string(a.seconds) + " s each, " +
            (a.first ? "stop at first failure" : "count every failure");
 }
 
 bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {
     StressAsk a = *out;
     a.busy = 0;  // (the line names none where there are none)
-    bool any = false;
+    bool any = false, rr = false, at_once = false;
     for (size_t at = 0; at <= text.size();) {
         const size_t comma = std::min(text.find(',', at), text.size());
         const std::string part(trim(text.substr(at, comma - at)));
@@ -55,6 +58,8 @@ bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {
         if (!digits) {
             if (what.starts_with("stop")) a.first = true;
             else if (what.starts_with("count")) a.first = false;
+            else if (what == "one at a time" || what == "one at once") a.at_once = 1, a.per_core = false, at_once = true;
+            else if (what == "rr" || what.starts_with("under rr")) rr = true;
             else return *why = "\"" + part + "\" is not a part of it", false;
             continue;
         }
@@ -70,6 +75,7 @@ bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {
         } else if (what.starts_with("at") || what.starts_with("once") || has(what, "core")) {
             if (!take(&a.at_once, 1, 1024)) return false;
             a.per_core = has(what, "core");
+            at_once = true;
         } else if (what.starts_with("busy")) {
             if (!take(&a.busy, 0, 1024)) return false;
         } else if (what.starts_with("min")) {
@@ -82,6 +88,22 @@ bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {
         }
     }
     if (!any) return *why = "nothing was asked for", false;
+    if (rr || at_once) a.rr = rr;  // (a line that says how many at once says rr too, where it is meant)
+    *out = a;
+    return true;
+}
+
+StressWay stress_way(const StressAsk& a) { return a.rr ? StressWay::kRr : a.per_core || a.at_once > 1 ? StressWay::kMany : StressWay::kOne; }
+
+bool stress_answer_read(std::string_view text, const std::vector<StressAsk>& offered, StressAsk* out, std::string* why) {
+    const StressAsk plain = offered.empty() ? StressAsk{} : offered.front();
+    StressAsk a = plain;
+    if (!stress_ask_read(text, &a, why)) return false;
+    // (It names another way than the first: read again, onto that one.)
+    if (const auto named = std::ranges::find(offered, stress_way(a), stress_way); stress_way(a) != stress_way(plain) && named != offered.end()) {
+        a = *named;
+        if (!stress_ask_read(text, &a, why)) return false;
+    }
     *out = a;
     return true;
 }
@@ -103,7 +125,7 @@ std::vector<std::string> stress_seed_env(const std::string& seed) {
     return out;
 }
 
-constexpr std::string_view kStressPytest = R"PY("""blit's: pytest's tests given the seed in BLIT_TEST_SEED, for "Stress the test"."""
+constexpr std::string_view kStressPytest = R"PY("""blit's: pytest's tests given the seed in BLIT_TEST_SEED, for "Run the test many times"."""
 import os
 import random
 import sys
@@ -171,7 +193,7 @@ std::string cmake_list(const std::vector<std::string>& items) {
 }  // namespace
 
 std::string stress_ctest_file(const std::vector<const TestCase*>& tests, const std::vector<std::string>& args) {
-    std::string out = "# Written by blit (\"Stress the test\"): these tests of a build folder's, run alone\n";
+    std::string out = "# Written by blit (\"Run the test many times\"): these tests of a build folder's, run alone\n";
     for (const TestCase* t : tests) {
         const std::string name = cmake_bracket(t->id);
         out += "add_test(" + name;
@@ -253,7 +275,11 @@ ending() {
 # on a Mac ps shows no environment of the system's own programs: it sees by
 # "over" (or run.sh gone) that it is to end itself, so none is missed.
 over() { [ -f "$d/over" ] || [ ! -f "$d/run.sh" ]; }
-sweep() { { echo >"$d/over"; } 2>/dev/null; ending "$mark-" $(cat "$d/busy.pids" "$d"/[0-9]*/pid 2>/dev/null); }
+sweep() {
+    { echo >"$d/over"; } 2>/dev/null
+    ending "$mark-" $(cat "$d/busy.pids" "$d"/[0-9]*/pid 2>/dev/null)
+    [ -z "$rr" ] || rm -rf "${rr:?}"
+}
 )SH";
 
 // One run: its folder made, the command in it, how it ended said to run.sh.
@@ -262,12 +288,13 @@ i=$1 s=$2
 r=$d/$i
 ! over || exit
 mkdir -p "$r/tmp"
-apart env BLIT_STRESS="$mark-$i." BLIT_RUN_DIR="$r" TMPDIR="$r/tmp" TMP="$r/tmp" TEMP="$r/tmp" TEST_TMPDIR="$r/tmp" @SEEDS@ sh "$d/cmd.sh" </dev/null >"$r/out" 2>&1 3>&-
+apart env BLIT_STRESS="$mark-$i." BLIT_RUN_DIR="$r" TMPDIR="$r/tmp" TMP="$r/tmp" TEMP="$r/tmp" TEST_TMPDIR="$r/tmp" BLIT_RR_TRACE="$rr/$i" @SEEDS@ sh "$d/cmd.sh" </dev/null >"$r/out" 2>&1 3>&-
 p=$!
 echo $p >"$r/pid"
 if over; then
     ending "$mark-$i." $p
     rm -rf "$r"
+    [ -z "$rr" ] || rm -rf "${rr:?}/${i:?}"
     rmdir "$d" 2>/dev/null
     exit
 fi
@@ -275,6 +302,7 @@ wait $p
 code=$?
 [ $how = plain ] || kill -KILL -- -$p 2>/dev/null
 [ $code != 0 ] || [ $show = 1 ] || rm -rf "$r"
+[ $code != 0 ] || [ -z "$rr" ] || rm -rf "${rr:?}/${i:?}"
 echo "$i $s $code" >&3
 )SH";
 
@@ -299,9 +327,22 @@ if [ $per_core = 1 ]; then
     at=$((at * $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)))
 fi
 [ $at -le $runs ] || at=$runs
-now=$(date +%s) begun=$now started=0 ended=0 failed=0 stopping=0 active=" "
+now=$(date +%s) begun=$now started=0 ended=0 failed=0 recorded=0 stopping=0 active=" "
 sum() { echo "$1 $ended $failed $at $((now - begun))"; }
 say() { printf '\033]1337;blit-stress;%s\007' "$(sum "$1")"; }
+# (Whether rr can record there: not installed, or not let to, is no failure of the test's.)
+if [ -n "$rr" ]; then
+    if ! { mkdir -p "$rr" && rr record --chaos -o "$rr/0" true; } </dev/null >why 2>&1; then
+        rm -rf "${rr:?}"
+        sum n >sum
+        say n
+        cat why
+        echo "blit: rr cannot record here, so the test was not run"
+        exit 1
+    fi
+    rm -rf "${rr:?}/0"
+    rm -f why
+fi
 if [ -f before.sh ] && ! sh before.sh; then
     sum b >sum
     say b
@@ -326,6 +367,7 @@ finish() {
     # (The watch last: a closing tab may kill this script part way, and the rest is the watch's then.)
     kill -KILL -- -$tick 2>/dev/null
     kill -KILL $tick 2>/dev/null
+    wait $tick 2>/dev/null  # (or bash says in the terminal that it was killed)
     rm -f "$d/tick.pid"
     [ ! -f after.sh ] || sh after.sh
 }
@@ -341,21 +383,37 @@ go() {
     sh one.sh $started $s </dev/null >/dev/null 2>&1 &
     [ $how != jobs ] || set +m
 }
-# A failure written down: its output, its start and its end where it is long (less of the later ones').
+# A failing run's recording put where it stays (the first ones': rr_most), its name in $rec.
+record() {
+    rec=
+    [ -n "$rr" ] && [ -d "$rr/$1" ] || return 0
+    name=$rr_name-run$1-seed$2-$(date +%Y%m%d-%H%M%S)
+    if [ $recorded -lt $rr_most ] && [ ! -e "$rr_dir/$name" ] && mv "$rr/$1" "$rr_dir/$name"; then
+        recorded=$((recorded + 1)) rec=$name
+    else
+        rm -rf "${rr:?}/${1:?}"
+    fi
+}
+# A file, its start and its end where it is long.
+some_of() {
+    if [ $(wc -c <"$1") -gt $((first_part + last_part)) ]; then
+        head -c $first_part "$1"
+        printf '\n[...]\n'
+        tail -c $last_part "$1"
+    else
+        cat "$1"
+    fi
+}
+# A failure written down: its output (less of the later ones'). That of the
+# one it stops at is shown in the terminal too, the places it names problems.
 keep() {
     first_part=16384 last_part=49152
     [ $failed -le 100 ] || first_part=2048 last_part=6144
     {
-        echo "run $1 seed $2 code $3"
+        echo "run $1 seed $2 code $3${rec:+ rr $rec}"
         if [ $failed -le 5000 ] && [ -f "$1/out" ]; then
             {
-                if [ $(wc -c <"$1/out") -gt $((first_part + last_part)) ]; then
-                    head -c $first_part "$1/out"
-                    printf '\n[...]\n'
-                    tail -c $last_part "$1/out"
-                else
-                    cat "$1/out"
-                fi
+                some_of "$1/out"
                 echo
             } | LC_ALL=C tr -d '\000' | LC_ALL=C sed 's/^/ /'
         fi
@@ -371,11 +429,15 @@ took() {
     if [ $3 != 0 ]; then
         failed=$((failed + 1))
         [ $3 != -1 ] || ending "$mark-$1." $(cat "$1/pid" 2>/dev/null)
+        record $1 $2
         keep $1 $2 $3
         if [ $3 = -1 ]; then why="still going after $limit s"; else why="exit status $3"; fi
         printf '\r\033[Kblit: run %s failed, seed %s (%s)\n' $1 $2 "$why"
         say r
-        [ $first = 0 ] || stopping=1
+        if [ $first = 1 ]; then
+            stopping=1
+            [ $show = 1 ] || [ ! -f "$1/out" ] || some_of "$1/out"
+        fi
     fi
     [ $show = 0 ] || [ ! -f "$1/out" ] || cat "$1/out"
     if [ -d "$1" ]; then rm -rf "./$1" || { chmod -R u+rwx "./$1"; rm -rf "./$1"; }; fi 2>/dev/null
@@ -421,7 +483,8 @@ std::string put_in(std::string text, std::string_view what, const std::string& w
 
 std::vector<std::pair<std::string, std::string>> stress_files(const StressPlan& p) {
     const auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
-    const std::string head = "# Written by blit (\"Stress the test\")\nd=" + sh_quote(p.dir) + " mark=" + sh_word(p.mark) + " show=" + flag(p.show) + "\n";
+    const std::string head = "# Written by blit (\"Run the test many times\")\nd=" + sh_quote(p.dir) + " mark=" + sh_word(p.mark) + " show=" + flag(p.show) +
+                             (p.ask.rr ? " rr=" + sh_quote(p.rr_dir + "/." + p.mark) + " rr_dir=" + sh_quote(p.rr_dir) + " rr_name=" + sh_word(p.rr_name) + " rr_most=" + std::to_string(p.show ? 0 : kRrMost) : std::string(" rr=")) + "\n";
     const std::string with = head + std::string(kLib.substr(1));
     std::string seeds;
     for (const std::string& e : stress_seed_env("$s")) seeds += (seeds.empty() ? "" : " ") + e;
@@ -443,7 +506,7 @@ std::vector<std::pair<std::string, std::string>> stress_files(const StressPlan& 
 bool stress_count_read(std::string_view text, StressCount* out) {
     const std::vector<std::string_view> w = str_words(text);
     StressCount c;
-    if (w.size() != 5 || w[0].size() != 1 || !has("rdsb", w[0])) return false;
+    if (w.size() != 5 || w[0].size() != 1 || !has("rdsbn", w[0])) return false;
     c.how = w[0][0];
     if (!number(w[1], &c.ended) || !number(w[2], &c.failed) || !number(w[3], &c.at_once) || !number(w[4], &c.seconds)) return false;
     *out = c;
@@ -458,7 +521,9 @@ std::vector<StressFailure> stress_report_read(std::string_view text) {
         if (!in) {
             const std::vector<std::string_view> w = str_words(l);
             f = {};
-            in = w.size() == 6 && w[0] == "run" && number(w[1], &f.run) && number(w[3], &f.seed) && number(w[5], &f.code);
+            const bool recorded = w.size() == 8 && w[6] == "rr";
+            in = (w.size() == 6 || recorded) && w[0] == "run" && number(w[1], &f.run) && number(w[3], &f.seed) && number(w[5], &f.code);
+            if (in && recorded) f.recording = std::string(w[7]);
         } else if (l == "end") {
             while (f.output.ends_with('\n')) f.output.pop_back();
             stress_message(f.output, f.code, &f.message, &f.where);
@@ -640,34 +705,30 @@ std::string percent(double share) {
     return b;
 }
 
-// The message without what differs from run to run: its numbers and addresses.
-std::string kind_of(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const bool word_before = i > 0 && (std::isalnum(static_cast<unsigned char>(s[i - 1])) || s[i - 1] == '_');
-        if (!std::isdigit(static_cast<unsigned char>(s[i])) || word_before) {
-            out += s[i];
-            continue;
-        }
-        const bool hex = s.substr(i).starts_with("0x");
-        if (hex) i += 2;
-        while (i < s.size() && (hex ? std::isxdigit(static_cast<unsigned char>(s[i])) : std::isdigit(static_cast<unsigned char>(s[i])) || s[i] == '.')) ++i;
-        --i;
-        out += '#';
-    }
-    return out;
-}
-
 constexpr size_t kRowsShown = 100;  // (of one kind of failure)
 
 }  // namespace
+
+std::vector<std::vector<size_t>> stress_groups(const std::vector<StressFailure>& failures) {
+    std::map<std::string, std::vector<size_t>> by;
+    for (size_t i = 0; i < failures.size(); ++i) {
+        const StressFailure& f = failures[i];
+        by[f.where.substr(f.where.rfind('/') + 1) + "\n" + failure_cause(f.message)].push_back(i);
+    }
+    std::vector<std::vector<size_t>> out;
+    for (auto& [cause, of] : by) out.push_back(std::move(of));
+    std::ranges::stable_sort(out, [](const auto& a, const auto& b) { return a.size() != b.size() ? a.size() > b.size() : a.front() < b.front(); });
+    return out;
+}
 
 std::string stress_sum(const StressCount& c) {
     if (!c.failed) return many(c.ended, "run") + " passed";
     return std::to_string(c.failed) + " of " + many(c.ended, "run") + " failed (" + percent(static_cast<double>(c.failed) / std::max(1u, c.ended)) + ")";
 }
 
-StressPage stress_page(const StressState& s) {
+namespace {
+
+StressPage page_of(const StressState& s, bool keys) {
     StressPage page;
     const auto put = [&](std::string_view t, u8 style) {
         page.off.push_back(static_cast<u32>(page.text.size())), page.style.push_back(style);
@@ -689,6 +750,9 @@ StressPage stress_page(const StressState& s) {
     if (c.how == 'b') {
         put("What the test needs set up first (its CTest fixtures) failed, so it was not run", kBad);
         end();
+    } else if (c.how == 'n') {
+        put("rr cannot record here, so the test was not run" + (s.why.empty() ? std::string() : ": " + s.why), kBad);
+        end();
     } else {
         const std::string took = c.seconds ? " in " + many(c.seconds, "second") : std::string();
         put(c.how == 'r' ? "Running: " + std::to_string(c.ended) + " of " + many(s.ask.runs, "run") + took : (c.how == 's' ? "Stopped after " : "") + many(c.ended, "run") + took, kText);
@@ -706,41 +770,125 @@ StressPage stress_page(const StressState& s) {
         end();
     }
     end();
-    // The kinds of failure, the commonest first.
-    std::map<std::string, std::vector<size_t>> by;
-    for (size_t i = 0; i < s.failures.size(); ++i) by[s.failures[i].where + "\n" + kind_of(s.failures[i].message)].push_back(i);
-    std::vector<const std::vector<size_t>*> kinds;
-    for (const auto& [k, of] : by) kinds.push_back(&of);
-    std::ranges::stable_sort(kinds, [](const auto* a, const auto* b) { return a->size() != b->size() ? a->size() > b->size() : a->front() < b->front(); });
-    for (const std::vector<size_t>* of : kinds) {
-        const StressFailure& f = s.failures[of->front()];
-        put(std::to_string(of->size()) + (of->size() == 1 ? " time   " : " times  "), kText);
+    for (const std::vector<size_t>& of : stress_groups(s.failures)) {
+        const StressFailure& f = s.failures[of.front()];
+        put(std::to_string(of.size()) + (of.size() == 1 ? " time   " : " times  "), kText);
         if (!f.where.empty()) put(f.where.substr(f.where.rfind('/') + 1) + ": ", kQuiet);
         put(f.message, kBad);
-        end(static_cast<int>(of->front()));
-        for (size_t k = 0; k < std::min(of->size(), kRowsShown); ++k) {
-            const StressFailure& r = s.failures[(*of)[k]];
+        end(static_cast<int>(of.front()));
+        for (size_t k = 0; k < std::min(of.size(), kRowsShown); ++k) {
+            const StressFailure& r = s.failures[of[k]];
             char b[96];
             std::snprintf(b, sizeof b, "    seed %-7u run %-7u ", r.seed, r.run);
             put(b, kText);
             const std::string sig = signal_name(r.code);
             put(r.code == -1 ? "stopped after " + std::to_string(s.ask.seconds) + " s" : !sig.empty() ? sig : "exit status " + std::to_string(r.code), kQuiet);
+            if (!r.recording.empty()) put("   recorded", kQuiet);
             if (const auto a = std::ranges::find(s.again, r.run, &std::pair<u32, std::string>::first); a != s.again.end()) put("   run again: " + a->second, kHead);
-            end(static_cast<int>((*of)[k]));
+            end(static_cast<int>(of[k]));
         }
-        if (of->size() > kRowsShown) {
-            put("    and " + std::to_string(of->size() - kRowsShown) + " more", kQuiet);
+        if (of.size() > kRowsShown) {
+            put("    and " + std::to_string(of.size() - kRowsShown) + " more", kQuiet);
             end();
         }
         end();
     }
+    if (!keys) return page;
     if (!s.failures.empty()) {
-        put("Enter runs a seed again, x runs it many times at once, d debugs it, v shows what it said", kQuiet);
+        put("Enter runs a seed again, x runs it as many times, d debugs it, v shows what it said", kQuiet);
+        if (std::ranges::any_of(s.failures, [](const StressFailure& f) { return !f.recording.empty(); })) put(", r replays its recording", kQuiet);
         end();
     }
     put(c.how == 'r' ? "s stops the runs" : "a runs it all again, e asks how first", kQuiet);
     end();
     return page;
+}
+
+constexpr size_t kLogEach = 8u << 10, kLogAll = 40u << 10;  // (of what the failures said, in the log)
+constexpr size_t kKeptOutput = 4u << 20;                     // (and in what is kept)
+constexpr int kKeptVersion = 1;
+
+}  // namespace
+
+StressPage stress_page(const StressState& s) { return page_of(s, true); }
+
+std::string stress_log(const StressState& s) {
+    std::string out = page_of(s, false).text;
+    size_t said = 0;
+    for (const std::vector<size_t>& of : stress_groups(s.failures)) {
+        const StressFailure& f = s.failures[of.front()];
+        if (f.output.empty() || said > kLogAll) continue;
+        std::string what = f.output;
+        if (what.size() > kLogEach) what = "[...]\n" + what.substr(what.find('\n', what.size() - kLogEach) + 1);
+        said += what.size();
+        out += "---- run " + std::to_string(f.run) + ", seed " + std::to_string(f.seed) + "\n" + what + "\n\n";
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- as it is kept
+
+std::string stress_kept_json(const StressKept& k, bool failures) {
+    const StressState& s = k.state;
+    json::Writer w;
+    const auto words = [&](const char* name, const std::vector<std::string>& of) {
+        w.key(name).begin_array();
+        for (const std::string& x : of) w.value(x);
+        w.end_array();
+    };
+    w.begin_object().key("v").value(kKeptVersion).key("name").value(s.name);
+    w.key("runs").value(s.ask.runs).key("at_once").value(s.ask.at_once).key("per_core").value(s.ask.per_core).key("busy").value(s.ask.busy).key("seconds").value(s.ask.seconds);
+    w.key("first").value(s.ask.first).key("rr").value(s.ask.rr).key("seed").value(k.seed).key("same").value(k.same).key("framework").value(k.framework);
+    words("tests", k.tests);
+    if (!k.program.empty()) words("program", k.program), w.key("cwd").value(k.cwd);
+    if (failures) {
+        w.key("ended").value(s.count.ended).key("failed").value(s.count.failed).key("beside").value(s.count.at_once).key("took").value(s.count.seconds).key("how").value(std::string(1, s.count.how));
+        if (!s.why.empty()) w.key("why").value(s.why);
+        size_t said = 0;
+        w.key("failures").begin_array();
+        for (const StressFailure& f : s.failures) {
+            w.begin_object().key("run").value(f.run).key("seed").value(f.seed).key("code").value(f.code).key("message").value(f.message).key("where").value(f.where);
+            if (!f.recording.empty()) w.key("recording").value(f.recording);
+            if (said += f.output.size(); said <= kKeptOutput) w.key("output").value(f.output);
+            w.end_object();
+        }
+        w.end_array();
+    }
+    w.end_object();
+    return w.out + "\n";
+}
+
+bool stress_kept_read(std::string_view text, StressKept* out, std::string* why) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return *why = "it is not whole", false;
+    const json::Value r = doc.root();
+    if (r["v"].integer() != kKeptVersion) return *why = "another version of blit kept it", false;
+    const auto num = [](json::Value v, i64 least, i64 most) { return static_cast<u32>(std::clamp<i64>(v.integer(), least, most)); };
+    StressKept k;
+    StressState& s = k.state;
+    s.name = std::string(r["name"].str());
+    s.ask.runs = num(r["runs"], 1, 1'000'000), s.ask.at_once = num(r["at_once"], 1, 1024), s.ask.per_core = r["per_core"].boolean(), s.ask.busy = num(r["busy"], 0, 1024);
+    s.ask.seconds = num(r["seconds"], 1, 86'400), s.ask.first = r["first"].boolean(), s.ask.rr = r["rr"].boolean();
+    k.seed = num(r["seed"], 1, kStressSeeds), k.same = r["same"].boolean();
+    s.seed = k.same ? k.seed : 0;
+    k.framework = std::string(r["framework"].str()), k.cwd = std::string(r["cwd"].str());
+    for (const json::Value v : r["tests"]) k.tests.emplace_back(v.str());
+    for (const json::Value v : r["program"]) k.program.emplace_back(v.str());
+    if (k.tests.empty() && k.program.empty()) return *why = "it does not say which test it was", false;
+    s.count.ended = num(r["ended"], 0, 1'000'000), s.count.failed = num(r["failed"], 0, 1'000'000), s.count.at_once = num(r["beside"], 0, 1 << 20), s.count.seconds = num(r["took"], 0, 1 << 30);
+    const std::string_view how = r["how"].str();
+    s.count.how = how.size() == 1 && has("dsbn", how) ? how[0] : 's';
+    s.why = std::string(r["why"].str());
+    for (const json::Value v : r["failures"]) {
+        StressFailure f;
+        f.run = num(v["run"], 0, 1'000'000), f.seed = num(v["seed"], 1, kStressSeeds), f.code = static_cast<int>(std::clamp<i64>(v["code"].integer(), -1, 255));
+        f.message = std::string(v["message"].str()), f.where = std::string(v["where"].str()), f.output = std::string(v["output"].str()), f.recording = std::string(v["recording"].str());
+        // (A name in a folder: where the project's own files have its state, anyone wrote this.)
+        if (has(f.recording, "/") || f.recording.starts_with('.')) f.recording.clear();
+        s.failures.push_back(std::move(f));
+    }
+    *out = std::move(k);
+    return true;
 }
 
 }  // namespace blit

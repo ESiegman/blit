@@ -92,6 +92,8 @@ public:
 
     // A recording QEMU made (its folder) replayed in the debugger.
     virtual void debug_qemu_replay(const std::string& dir) = 0;
+    // And one of rr's.
+    virtual void debug_rr_replay(const std::string& dir) = 0;
 
     // A test debugged: a pytest test (args: more words for pytest), a program in an environment, debugpy
     // listened for.

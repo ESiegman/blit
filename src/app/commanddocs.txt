@@ -833,10 +833,8 @@ Record an instruction trace (or end it) -- Starts the chip's instruction trace, 
 Record the board's current with a PPK2… -- Records the board's current with Nordic's Power Profiler Kit II.
 Record the firmware under QEMU -- Runs the firmware in QEMU and records the run, to debug it later.
 Record the order threads take locks (on or off) -- Notes each lock the program's threads take and release while it is debugged.
-Record the program until it fails (rr chaos mode) -- Runs the program under `rr` until it fails, and keeps that run to replay.
 Record the program with rr -- Records a run of the program with `rr`, to debug it forwards and backwards later.
 Record the run from here, to step back (on or off) -- Has the debugger record from here on, so that you can step back to this point.
-Record the test until it fails (rr chaos mode) -- Runs the test under `rr` until it fails, and keeps that run to replay.
 Record where the MPI ranks wait… -- Runs an MPI program and records how long each rank waits for the others, then names the slow one.
 Redo -- Does again what was undone last.
 Redo the last change to files -- Does again the change to files on disk that was taken back last.
@@ -943,7 +941,7 @@ Run the state machine -- Steps through a Mermaid state diagram, event by event.
 Run the static analyzer on the file -- Runs the compiler's static analyzer on the file in front.
 Run the static analyzer on the project -- Runs the compiler's static analyzer on every file of the compile database.
 Run the test at the cursor -- Runs the test the cursor is in.
-Run the test until it fails -- Runs one test again and again until it fails.
+Run the test many times… -- Runs one test, or the program F5 debugs, again and again: one at a time, many at once or under `rr`. What fails is kept to run again, debug or replay.
 Run the tests -- Runs all of the project's tests.
 Run the tests in this class -- Runs the tests of the class the cursor is in: a Python class, a C++ suite or fixture, a Rust module, a testify suite, a describe.
 Run the tests in this file -- Runs every test of the file in front.
@@ -1380,7 +1378,6 @@ Stop trusting this folder -- No longer lets this folder's own settings, scripts 
 Stop watching the CAN bus -- Ends the CAN recording.
 Stop watching the serial port for a pattern -- Stops colouring and saying the lines that match a pattern.
 Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
-Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.
 Strip notebook outputs in commits -- Has git leave notebooks' outputs out of commits.
 Structural replace… -- Rewrites every piece of code that matches a pattern, after showing the matches.
 Structural search… -- Finds code by its structure, with `ast-grep` patterns such as `foo($A, $B)`.

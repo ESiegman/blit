@@ -1,6 +1,7 @@
-"""Stress the test: one test run many times at once, by its seeds, from the
-question to the tab of its failures, a seed run again and debugged, and
-nothing left behind. The tests stressed are stand-ins for GoogleTest and
+"""Run the test many times: one at a time, many at once or under rr (a
+stand-in), from the one question to the tab of its failures, a seed run again
+and debugged, the finished run opened again after a restart, and nothing left
+behind. The tests run are stand-ins for GoogleTest and
 pytest (the real pytest too, where it is installed), each with a race
 planted in it that some seeds lose. Needs cmake, a C++ compiler and Python.
 """
@@ -92,6 +93,12 @@ TEST(Queue, Drains) {
     writer.join();
     reader.join();
     EXPECT_EQ(drained, 3);
+}
+
+// One that fails once in fifty, its address and folder each time others.
+TEST(Queue, Once) {
+    const std::string folder = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp";
+    if (testing::seed() % 50 == 0) testing::expect(false, __FILE__, __LINE__, "slot 0x" + std::to_string(::getpid()) + " of " + folder + "/ring was empty after " + std::to_string(::getpid() % 90 + 2) + " ms");
 }
 
 // Each run has the temporary folder to itself: no other's file is in it.
@@ -225,7 +232,24 @@ sys.exit(1 if failed else 0)
 
 def ask(how):
     """The question answered."""
-    return "command:Stress the test…;key:cmd+a;text:%s;key:Return" % how
+    return "command:Run the test many times…;text:%s;key:Return" % how
+
+
+# A stand-in for rr: a recording is a folder, with what it ran in it.
+RR = """#!/bin/sh
+[ "$1 $2 $3" = "record --chaos -o" ] || exit 99
+mkdir "$4" || exit 98
+dir=$4
+shift 4
+echo "$*" >"$dir/events"
+"$@"
+"""
+
+
+def rr(t, script=RR):
+    """The environment with it on the PATH."""
+    t.write("rr-bin/rr", script, 0o755)
+    return {"PATH": t.path("rr-bin") + os.pathsep + t.env["PATH"]}
 
 
 def queue(t):
@@ -324,6 +348,73 @@ def test_a_race_in_googletest(t):
     got = "\n".join(b("key:x;stressdump"))
     t.check("x: that seed every time", "each with seed %d" % seed in got and "20 failed, 100%" in got or got, True)
     b.close()
+
+
+def recent(b, more=""):
+    """Recent runs' rows, the tests' (the builds before them left out)."""
+    rows = [l for l in b("runsended;command:Filter the recent runs…;runswait;settle;frame;key:cmd+a;text:kind = test;key:Return;command:Show the recent runs;runswait;frame;%srunsdump" % more) if l.startswith("runs: ")]
+    return [r for r in rows[-1][6:].split(" | ") if r] if rows else []
+
+
+def test_once_in_fifty_each_way(t):
+    # A test that fails once in fifty, found one at a time, many at once and
+    # under rr by the one question, its failures one cause; each a finished
+    # run that a new blit opens: the seed run again, the runs made again with
+    # the same seeds, and rr's recording there to replay.
+    Q, f = queue(t)
+    env = rr(t)
+    once = at(QUEUE_CPP, "TEST(Queue, Once)")
+    b = t.blit(f, size="1300x800", env=env)
+    b.do("workdir", Q)
+    b("frame;testdump;" + once)
+    found = {}
+    for way, how in (("one at a time", "100 runs, one at a time, 60 s each, stop at first failure"), ("many at once", "1000 runs, 1 a core, 60 s each, stop at first failure"), ("under rr", "100 runs, one at a time, under rr, 60 s each, stop at first failure")):
+        got = "\n".join(b("open:%s;frame;%s;command:Run the test many times…;text:%s;key:Return;stressdump" % (f, once, way)))
+        got = got[got.rfind("Stress: "):]
+        found[way] = seeds(got)
+        t.check(way + ": found, and how it was run", ("Once\n" in got, " 1 failed, " in got or way == "many at once", [s % 50 for s in found[way]][:1]) if how.replace("1 a core", "at once") in got or " at once, 60 s each" in got or how in got else got, (True, True, [0]))
+        b("runsended;runswait")
+    folder = t.path("cache/rr")
+    t.check("the recording went with its run", os.listdir(folder) if os.path.isdir(folder) else "no folder", [])
+    # One cause, whatever the address, the folder and the time in it.
+    got = "\n".join(b("open:%s;frame;%s;%s;stressdump" % (f, once, ask("200 runs, 8 at once, count every failure"))))
+    t.check("one cause gives one group", [re.sub(r"0x\w+.*", "…", l) for l in got[got.rfind("Stress: "):].split("\n") if re.match(r"\d+ times? ", l)], ["4 times  queue.cpp:%d: slot …" % (QUEUE_CPP[: QUEUE_CPP.index("testing::expect(false")].count("\n") + 1)])
+    b.close()
+
+    b = t.blit(f, size="1300x800", env=env)
+    b.do("workdir", Q)
+    rows = recent(b)
+    t.check("after a restart: four recent runs, the last first", [r.split(" ")[:2] for r in rows], [["test", "Once"]] * 4)
+    for down, way in ((1, "under rr"), (2, "many at once"), (3, "one at a time")):
+        recent(b, "key:Home;" + "key:Down;" * down)
+        # (With a recording there are two files: the runs', and it.)
+        got = "\n".join(b("key:o;settle;frame;%ssettle;runswait;stressdump" % ("text:stress.json;key:Return;" if way == "under rr" else "")))
+        t.check(way + ": opened as it was", seeds(got[got.rfind("Stress: "):]), found[way])
+        if way == "under rr":
+            t.check("its recording is there, and its key", ("   recorded" in got, ", r replays its recording" in got), (True, True))
+            said_ = last(b("key:r;settle;frame;stressdump"), said)
+            t.check("r: given to rr", "rr replays on Linux alone" in said_ or ("rr cannot read " in said_ and "Once-run" in said_) or said_, True)
+        got = "\n".join(b("key:Return;settle;testdump;stressdump;frame;stressdump"))
+        t.check(way + ": its seed fails again", re.findall(r"seed (\d+) .*run again: (\w+)", got)[-1:], [(str(found[way][0]), "failed")])
+    recent(b, "key:Home;key:Down;key:Down;key:Down;")
+    got = "\n".join(b("key:shift+R;settle;testdump;stressdump"))
+    t.check("run again from the list: the same seeds", seeds(got[got.rfind("Stress: "):]), found["one at a time"])
+    t.check("a run more", len(recent(b)), 5)
+    b.close()
+    t.check("nothing left of the runs", left(t), [])
+
+
+def test_rr_that_cannot_record(t):
+    # Not let to, or not there: said, and no failure of the test's.
+    Q, f = queue(t)
+    once = at(QUEUE_CPP, "TEST(Queue, Once)")
+    env = rr(t, "#!/bin/sh\necho 'rr needs /proc/sys/kernel/perf_event_paranoid <= 1' >&2\nexit 1\n")
+    got = page(t, Q, f, "%s;%s" % (once, ask("20 runs, under rr")), env=env)
+    t.check("not let to", "rr cannot record here, so the test was not run: rr needs /proc/sys/kernel/perf_event_paranoid <= 1" in got or got, True)
+    if not shutil.which("rr", path=t.env["PATH"]):
+        lines = out(t, "workdir:%s;frame;testdump;%s;command:Run the test many times…;text:under rr;key:Return;frame;stressdump" % (Q, once), f)
+        t.check("not there", last(lines, said) in ("blit: rr records on Linux alone", "blit: rr is not installed") or lines, True)
+        t.check("and nothing run", lines[-1], "no stress test shown")
 
 
 def test_the_programs_own_debugger(t):
@@ -460,8 +551,8 @@ def test_a_ctest_test_and_its_fixtures(t):
     b = t.blit(f, size="1200x800")
     b.do("workdir", Q)
     # (The one chosen in the tab, not the one the editor's cursor is on.)
-    b("frame;testdump;%s;command:Show Tests;frame;" % at(QUEUE_CPP, "TEST(Queue, Drains)") + "key:Down;" * 6 + "key:shift+u;frame")
-    got = "\n".join(b("key:cmd+a;text:20 runs, 4 at once, count every failure;key:Return;stressdump"))
+    b("frame;testdump;%s;command:Show Tests;frame;" % at(QUEUE_CPP, "TEST(Queue, Drains)") + "key:Down;" * 7 + "key:u;frame")
+    got = "\n".join(b("text:20 runs, 4 at once, count every failure;key:Return;stressdump"))
     found = seeds(got)
     t.check("its seeds", (len(found), [s for s in found if s % 5]) if found else got, (4, []))
     t.check("what it said, not CTest's own words", "the table was read before it was sorted" in got or got, True)
@@ -469,10 +560,10 @@ def test_a_ctest_test_and_its_fixtures(t):
     b.close()
     b = t.blit(f, size="1200x800")
     b.do("workdir", Q)
-    foot = "\n".join(b("frame;testdump;command:Show Tests;frame;" + "key:Down;" * 7 + "key:shift+u;frame;findfoot"))
-    t.check("one that is to run alone: offered so", "one at a time, as it has RUN_SERIAL" in foot or foot, True)
+    foot = "\n".join(b("frame;testdump;command:Show Tests;frame;" + "key:Down;" * 8 + "key:u;frame;findfoot"))
+    t.check("one that is to run alone: offered so", "one at a time first, as it has RUN_SERIAL" in foot or foot, True)
     got = "\n".join(b("key:Return;stressdump"))
-    t.check("and run so", "Stress: ports" in got and "1000 runs, 1 at once, " in got or got, True)
+    t.check("and run so", "Stress: ports" in got and "100 runs, one at a time, " in got or got, True)
     b.close()
 
 
@@ -483,7 +574,10 @@ def test_the_question(t):
     drains = at(QUEUE_CPP, "TEST(Queue, Drains)")
     got = "\n".join(out(t, "workdir:%s;frame;testdump;%s;%s;frame;findfoot" % (Q, drains, ask("20 runs, 4 sideways")), f))
     t.check("a word it does not know, named", "sideways" in got.split("\n")[-1] or got, True)
-    lines = out(t, "workdir:%s;frame;testdump;lua:blit.opt.test.stress_runs = 6;lua:blit.opt.test.stress_jobs = 2;lua:blit.opt.test.stress_seconds = 9;%s;command:Stress the test…;key:Return;stressdump" % (Q, at(QUEUE_CPP, "TEST(Queue, KeepsItsFile)")), f)
+    lines = out(t, "workdir:%s;frame;testdump;lua:blit.opt.test.stress_runs = 6;lua:blit.opt.test.stress_jobs = 2;lua:blit.opt.test.stress_seconds = 9;%s;command:Run the test many times…;text:many at once;key:Return;stressdump" % (Q, at(QUEUE_CPP, "TEST(Queue, KeepsItsFile)")), f)
     t.check("the settings are what it offers", [l for l in lines if l.startswith("6 runs, ")], ["6 runs, 2 at once, 9 s each, stop at first failure"])
-    lines = out(t, "workdir:%s;frame;testdump;command:Stress the test…" % Q, f)
-    t.check("no test at the cursor", last(lines, said), "blit: No test here (the cursor on one, or one chosen in the Tests tab)")
+    lines = out(t, "workdir:%s;frame;testdump;command:Run the test many times…;findprompt;finddump" % Q, f)
+    t.check("no test at the cursor: the program F5 debugs", (bool(re.search(r"Run (queue|lookup) many times", "\n".join(lines))), [w for w in ("One at a time", "Many at once", "Under rr") if w in "\n".join(lines)]) if len(lines) > 1 else lines, (True, ["One at a time", "Many at once", "Under rr"]))
+    empty = t.write("empty/notes.txt", "nothing to run\n")
+    lines = out(t, "workdir:%s;frame;testdump;command:Run the test many times…" % t.path("empty"), empty)
+    t.check("neither", last(lines, said), "blit: No test here (the cursor on one, or one chosen in the Tests tab), and no program chosen for F5")

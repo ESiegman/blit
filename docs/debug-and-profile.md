@@ -753,15 +753,13 @@ plotted. A breakpoint without a message counts its hits.
 
 #### Until it fails, recorded
 
-"Record the program until it fails (rr chaos
-mode)" records the program F5 debugs under rr's chaos mode (threads
-scheduled at random, so a failure that comes once in a hundred runs comes
-within a few), again and again, `blit.opt.test.max_runs` times at most, until a
-run fails; only that run's recording is kept, and "Replay an rr recording"
-replays it (newest first). "Record the test until it fails (rr chaos
-mode)" does the same for a C or C++ test (a test program's, or CTest's:
-the test's own process is what is replayed), as "Run the test until it
-fails" does. Linux, where rr can record.
+"[Run the test many times…](build-and-test.md#run-a-test-many-times)",
+answered with "Under rr", records a test or the program F5 debugs under
+rr's chaos mode (threads scheduled at random, so a failure that comes once in
+a hundred runs comes within a few), again and again until a run fails. The
+failing run's recording is kept with the finished run: **r** in its tab
+replays it, also after a restart (**o** in the recent runs opens the tab
+again). Linux, where rr can record.
 
 #### Stop at the first NaN
 
