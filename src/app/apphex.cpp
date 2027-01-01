@@ -36,6 +36,7 @@
 #include "hexrows.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
 

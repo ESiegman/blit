@@ -851,7 +851,7 @@ def test_hex_bytes_as_values(t):
     hexed = "frame;command:Open the file as hex;frame;"
     swap = "key:shift+`;frame;"
     vim = {"BLIT_INIT": t.path("vim.lua")}
-    out = not_told(t.once(hexed + "vim:11|;text:K;frame;hoverdump:text;" + swap + "hoverdump:text;toastdump;key:Escape;vim:22|;text:K;frame;hoverdump:text", t.path("v.bin"), size="1200x700", env=vim))
+    out = not_told(t.once(hexed + "vim:11|;text:K;frame;hoverdump:text;" + swap + "hoverdump:text;toastdump;key:Escape;vim:23|;text:K;frame;hoverdump:text", t.path("v.bin"), size="1200x700", env=vim))
     little, big, toast, real = [l.split(" / ") for l in out[-4:]]
     t.check("K on a byte: what begins there, in both orders", [" ".join(l.split()) for l in little if l.startswith(("at", "byte", "16-bit", "u32", "time"))],
             ["at 0x0, read little-endian (~ swaps the order)", "byte 0x65 101 'e'", "16-bit 0x5365 0x6553", "u32 %d %d" % (0x00f15365, 0x6553f100), "time 2023-11-14 22:13:20 UTC (u32, big-endian)"])
@@ -861,14 +861,14 @@ def test_hex_bytes_as_values(t):
     out = not_told(t.once(hexed + "mouse:@0,11;wait:900;frame;hoverdump:text;mouse:@0,3;wait:900;frame;hoverdump:text;key:cmd+I;frame;hoverdump:text;key:Escape;command:Swap the byte order the bytes are read in;frame;hoverdump:text;lsptext", t.path("v.bin"), size="1200x700"))
     t.check("the mouse on a byte, on its row's offset, and Cmd+I", (out[-5].startswith("at 0x0, read little"), out[-4], out[-3].startswith("at 0x0, read little")), (True, "no hover", True))
     t.check("the command; the bytes as they were", (out[-2].startswith("at 0x0, read big"), out[-1].startswith("00000000  65 53 f1 00 ")), (True, True))
-    out = not_told(t.once(hexed + "text:~;" + swap + "lsptext", t.path("v.bin"), size="1200x700"))
+    out = not_told(t.once(hexed + "key:shift+`;text:~;frame;lsptext", t.path("v.bin"), size="1200x700"))
     t.check("typed without Vim's keys: no text of the rows", "~" in out[-1].split("|")[0], False)
     t.write("part.h", "struct part {\n    u16 a;\n    u8 b;\n    u32 c;\n} __attribute__((packed));\n")
-    # Five bytes of the rows selected (53 f1 00 00 00): a struct there, reading no more than them.
+    # Four bytes of the rows selected (53 f1 00 00): a struct there, reading no more than them.
     lay = hexed + "vim:14|v24|;command:Decode the selected bytes as a C struct\u2026;text:part;key:Return;cppwait;frame;hexoverlay;tabsdump;command:Go to the split on the right;lsptext;" + swap + "lsptext;command:Go to the split on the left;hexoverlay"
     out = not_told(t.once(lay, t.path("v.bin"), size="1400x700", env=vim))
     t.check("a struct over a hex view's selection: marked there, and listed beside", (out[-5], out[-3]),
-            ("1: 1@13-18* 2@19-21 1@22-27* 1@62-64* 2@64-65 1@65-67* :: a=0xf153  b=0x00  c=(past the end)", "struct part at 0x1 (7 bytes, packed) / +0x0000  u16   a     0xf153 (61779) / +0x0002  u8    b     0x00 (0) / +0x0003  u32   c     (past the end)"))
+            ("1: 1@13-18* 2@19-21 1@22-24* 1@62-64* 2@64-65 1@65-66* :: a=0xf153  b=0x00  c=(past the end)", "struct part at 0x1 (7 bytes, packed) / +0x0000  u16   a     0xf153 (61779) / +0x0002  u8    b     0x00 (0) / +0x0003  u32   c     (past the end)"))
     t.check("~ in the list: there and over the bytes", (out[-2], out[-1].split(" :: ")[1]), ("struct part at 0x1 (7 bytes, packed, big-endian) / +0x0000  u16   a     0x53f1 (21489) / +0x0002  u8    b     0x00 (0) / +0x0003  u32   c     (past the end)", "a=0x53f1  b=0x00  c=(past the end)"))
 
 

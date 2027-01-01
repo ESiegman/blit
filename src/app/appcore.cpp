@@ -2337,6 +2337,7 @@ struct App::Lent final : AppCore {
     ValueHover value_hover(u64 off, bool mouse) override {
         // (A secret masked on screen is not read out by the mouse resting on it.)
         if (mouse && app.masked_at(off)) return {off, off, {{"Hidden on screen: decoded once the cursor is on its line", -2, true}}};
+        if (ValueHover bytes{off, off, {}}; app.bytes_hover(off, mouse, &bytes)) return bytes;  // (a hex view's: what they are, not what their digits would be)
         ValueHover h = app.number_tools().hover(off);
         if (h.rows.empty()) h.from = h.to = off;
         std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)

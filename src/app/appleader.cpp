@@ -221,6 +221,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f//", "find bytes\xE2\x80\xA6", "Find bytes in the hex view\xE2\x80\xA6");
     cmd("f/n", "the next", "Find the next bytes in the hex view");
     cmd("f/p", "the one before", "Find the previous bytes in the hex view");
+    cmd("f/s", "swap byte order", "Swap the byte order the bytes are read in");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
     cmd("f;", "copy picture", "Copy the picture");
     cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");

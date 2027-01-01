@@ -1574,7 +1574,12 @@ private:
     void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
     void struct_layout(const std::string& spec, const std::string& near, const StructAbi& abi, std::function<void(const StructLayout* s, const std::string& why)> then);  // (a name looked for in the tabs, then the project)
-    void hex_struct_lay(u64 doc, u64 at, const StructLayout& s);
+    void hex_struct_lay(u64 doc, u64 at, const StructLayout& s, u64 most = ~0ull);
+    void hex_struct_list(Doc& d, i64 line);
+    bool hex_struct_over(u64 doc, u64 off, const std::string& bytes, const StructLayout& s);
+    static StructAbi hex_abi(const Doc& d);
+    void bytes_swap();  // "Swap the byte order the bytes are read in"
+    bool bytes_hover(u64 off, bool mouse, struct ValueHover* out);
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch
     // tab, or a comparison (with the clipboard, or with a selection marked).
@@ -1584,7 +1589,8 @@ private:
     void pipe_plot(std::string text);
     void pipe_plotted(const std::string& path, const std::string& why, size_t rows, size_t columns);
     u32 pipe_plotting_ = 0;  // (plots whose numbers are being read)
-    void pipe_struct(const std::string& bytes, const std::string& spec);
+    void pipe_struct(const std::string& bytes, const std::string& spec, u64 doc, u64 from);
+    void pipe_struct_list(Doc& tab, i64 line);
     void pipe_scratch(const std::string& text, const std::string& lang);
     void pipe_diff(std::string_view was, std::string_view now, const std::string& title);
     void pipe_mark();

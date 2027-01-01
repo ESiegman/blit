@@ -89,6 +89,7 @@ public:
 private:
     void sizes_choose(const std::string& dir, const std::vector<std::string>& kept);
     struct Tab;
+    bool hex_press(int key);
     Tab* front();
     BinView* front_view(std::string* path = nullptr);  // (null: none, or not read yet)
     Tab* tab_of(const std::string& path);

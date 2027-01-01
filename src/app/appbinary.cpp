@@ -530,28 +530,18 @@ bool BinaryFeature::hex_in_front() {
 
 bool BinaryFeature::hex_go() { return hex_in_front() && front()->view->key({'a', false, 0, 0}); }
 
-bool BinaryFeature::hex_find(int key) {
+// A key of the Hex tab's own, where the cursor is.
+bool BinaryFeature::hex_press(int key) {
     if (!hex_in_front()) return false;
     const Doc& d = *docs_.front_doc();
     const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
     return front()->view->key({key, false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
 }
 
-bool BinaryFeature::hex_lay() {
-    if (!hex_in_front()) return false;
-    const Doc& d = *docs_.front_doc();
-    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
-    return front()->view->key({'o', false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
-}
-
-bool BinaryFeature::hex_unlay() { return hex_in_front() && front()->view->key({'u', false, 0, 0}); }
-
-bool BinaryFeature::hex_swap() {
-    if (!hex_in_front()) return false;
-    const Doc& d = *docs_.front_doc();
-    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
-    return front()->view->key({'~', false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
-}
+bool BinaryFeature::hex_find(int key) { return hex_press(key); }
+bool BinaryFeature::hex_lay() { return hex_press('o'); }
+bool BinaryFeature::hex_unlay() { return hex_press('u'); }
+bool BinaryFeature::hex_swap() { return hex_press('~'); }
 
 bool BinaryFeature::bytes_at(u64 off, BytesHere* out, bool* on) {
     if (!hex_in_front()) return false;
