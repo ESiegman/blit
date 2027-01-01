@@ -34,7 +34,9 @@ env:
 # the slot another pull request's build waits for. Linux, with 20 jobs at
 # once, runs eight.) The longest suites are each two tests (blit_drive_test's
 # PARTS), so that none is a part by itself; the times part.py goes by are
-# the last runs' (.github/ci/times.py writes them).
+# the last runs' (.github/ci/times.py writes them). The build job splits the
+# tests, and the split goes with the build: every part, and one run again,
+# goes by the same.
 #
 # The build goes through ccache, kept between runs (a pull request starts
 # from its own last run's, or else main's, and keeps its own), so a run
@@ -103,8 +105,10 @@ jobs:
     needs: mac-machine
     runs-on: ${{ needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
     timeout-minutes: 90
-    env: &mac-build-env
+    env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
+      # (The number of parts and which suites: as `test`'s matrix below has them.)
+      SPLIT: ${{ needs.mac-machine.outputs.at == 'self' && '1 nodebugger' || '4' }}
     steps: &mac-build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -196,7 +200,7 @@ jobs:
       # workflow's latest run, which part.py splits the parts by; the ones
       # kept in the sources when there are none. Taken once, here, and sent
       # with the build: parts that each took their own could split by
-      # different ones, and leave a test out.)
+      # different ones, and leave a test out. The step after splits by them.)
       - name: The latest test times
         continue-on-error: true
         env:
@@ -206,6 +210,11 @@ jobs:
           # (Not straight into the build: a newer gh replaces no file that is there.)
           into=$(mktemp -d)
           [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt build-debug/ && echo "the times of run $id"
+
+      # (The tests split over the machines, once, for all of them and for one
+      # run again: .github/ci/part.py. It goes with the build.)
+      - name: Split the tests
+        run: python3 .github/ci/part.py --pin build-debug $SPLIT
 
       # (A tar keeps what the artifact would lose: programs' execute bits,
       # the app's links. Not the object files: nothing runs them.)
@@ -393,7 +402,9 @@ jobs:
     name: build (debugger)
     runs-on: macos-26
     timeout-minutes: 90
-    env: *mac-build-env
+    env:
+      CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
+      SPLIT: 1 debugger
     steps: *mac-build-steps
 
   test-debugger:
@@ -426,7 +437,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: python3 .github/ci/change.py HEAD^1 --event "$GITHUB_EVENT_PATH"
       - name: The checks themselves
-        run: for s in change ctest whole; do python3 .github/ci/$s.py --test || exit 1; done
+        run: for s in change ctest part whole; do python3 .github/ci/$s.py --test || exit 1; done
       - name: Which machine a run goes to
         run: python3 .github/ci/pick.py --test
       - name: What a job leaves running
@@ -513,6 +524,12 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
           into=$(mktemp -d)
           [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D "$into" && cp "$into"/test-seconds-*.txt build-debug/ && echo "the times of run $id"
+
+      # (As on the Mac. In the image: the build's tests are at /src there.)
+      - name: Split the tests
+        run: >
+          docker run --rm --label blit-ci -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          blit-ci .github/ci/linux.sh pin ${{ needs.arch-machine.outputs.at == 'self' && '1' || '8' }}
 
       # (As on the Mac: on the Arch box's own runner, handed over on its disk.)
       - name: Pack
@@ -633,7 +650,8 @@ jobs:
         with:
           pattern: results-linux-*
           path: results
-      # (No test left out by the parts, or run by two: .github/ci/whole.py.)
+      # (No test left out by the parts, or run by two, and all of one split:
+      # .github/ci/whole.py.)
       - name: Every test once
         run: python3 .github/ci/whole.py results Linux
       - name: Every part passed
@@ -712,7 +730,8 @@ jobs:
         with:
           pattern: results-macos-*
           path: results
-      # (No test left out by the parts, or run by two: .github/ci/whole.py.)
+      # (No test left out by the parts, or run by two, and all of one split:
+      # .github/ci/whole.py.)
       - name: Every test once
         run: python3 .github/ci/whole.py results macOS
       - name: Every part passed
