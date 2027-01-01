@@ -6,6 +6,7 @@ kept is in a state.db of the test's own.
 """
 
 import os
+import re
 import sqlite3
 import sys
 
@@ -366,6 +367,37 @@ def test_wrong_names_and_keys(t):
         "a menu's": 'init.lua:13: blit.menu.add: no command is called "Show Porblems" (the nearest: "Show Problems")',
     }.items():
         t.check(what, want if want in out else out, want)
+
+
+def test_key_conflicts_in_problems(t):
+    """Each at the line that made it, and kept as init.lua is now once it is saved."""
+    setup(t, "\n".join([
+        "blit.opt.editor.modal = true",
+        "blit.map('n', 'gx', function() end)",
+        "blit.map('n', 'gxy', function() end)",
+        "blit.map('n', '\\\\q', function() end)",
+        "blit.map('n', 'Q', function() end)",
+    ]) + "\n")
+    init = t.path("init.lua")
+    listed = lambda b: [l.strip(" >\u25b8") for l in b.last("frame;problemsdump").split(" | ")[1:]]
+    lines_of = lambda l: [re.match(r"W (\d+)", x).group(1) + (" waits" if " waits " in x else " never runs" if "never runs" in x else " over Vim's" if "over Vim's own" in x else " ?") for x in l if x.startswith("W ")]
+    b = t.blit(t.path("work/notes.txt"))
+    first = next(i for i, l in enumerate(open(init), 1) if "'gx'" in l)
+    faults = ["%d waits" % first, "%d never runs" % (first + 2)]
+    t.check("nothing is said of them as blit starts", [l for l in listed(b) if "Key conflicts" in l], [])
+    b("command:Show the key conflicts;frame")
+    got = listed(b)
+    t.check("a set of their own, in init.lua", (got[0].startswith("Key conflicts "), got[1].startswith("file ") and got[1].endswith("init.lua")), (True, True))
+    t.check("one that waits, one that never runs, one over Vim's key", [x for x in lines_of(got) if " ?" not in x], faults + ["%d over Vim's" % (first + 3)])
+    got = b.last("key:F8;frame;lua:print(blit.info().name, (blit.cursor()))").split("\t")
+    t.check("F8 goes to the line", got, ["blit: init.lua", str(first)])
+    b.close()
+    # Saved with a new one, and nothing asked: those that are wrong, not those that are meant.
+    b = t.blit(init)
+    b("vim:gg/gxy<CR>dd;save;settle;frame")
+    t.check("saved: those that wait or never run", lines_of(listed(b)), ["%d never runs" % (first + 1)])
+    b("vim:gg/q'<CR>dd;save;settle;frame")
+    t.check("put right: gone", [l for l in listed(b) if "Key conflicts" in l], [])
 
 
 def test_keys_given_as_blit_starts(t):

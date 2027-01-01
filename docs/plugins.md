@@ -452,6 +452,14 @@ two commands, keys mapped twice in your own files, a chord given to a command
 where Vim's modes or a terminal's program have it first, and two commands
 with the same title.
 
+Each of these that has a line is also in the Problems tab under "Key
+conflicts", at the line that made it, so F8 goes to it. Once the report has
+been shown, they follow what you change: save init.lua, a plugin's file or a
+project's `.blit/init.lua`, and the list is made again. Without the report,
+saving one lists only what is likely to be wrong, such as a mapping that can
+never run, one that waits for a longer one, or a wrong name. A mapping over
+a key of Vim's or of a command's is left out then, as most are meant.
+
 ![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/keys.png)
 
 ### A command's own keys

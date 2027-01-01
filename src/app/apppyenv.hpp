@@ -24,7 +24,7 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), python_(python), perf_(perf) {}
     void check();        // what is wrong with the project's environment: a page, and Problems
     void import_time();  // a module's import, or a file's, as a flame graph
-    void types();        // the project's own type checker over all of it, in the Build tab
+    void types();        // the project's own type checkers over all of it, in the Build tab
 
 private:
     // `go` given the Python of the file in front's project, once it is known.

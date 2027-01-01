@@ -1113,7 +1113,7 @@ are show.
 | Show a Python program's asyncio tasks… | `\yA` |  |  | Shows what each asyncio task of a running Python program waits for. |
 | Check the Python environment | `\ye` |  |  | Lists what cannot work in the project's Python packages, with the command that fixes each. |
 | Time a Python import… | `\ym` |  |  | Times what importing a Python module loads, and shows the slowest parts. |
-| Check the project's types | `\yy` |  |  | Runs the project's type checker (ty, mypy or pyright) over all of it, its errors in Problems. |
+| Check the project's types | `\yy` |  |  | Runs each type checker the project is set up for (ty, mypy, pyright) over all of it, its errors in Problems. |
 | Show the Python import graph | `\yI` |  |  | Draws which of the project's Python modules import which. |
 | Time each line of a Python program (line_profiler) | `\yt` |  |  | Runs the program and shows each line's time beside its number. |
 | Trace a Python program's calls (VizTracer) | `\yT` |  |  | Runs the program and shows every call on a timeline. |
@@ -1901,6 +1901,8 @@ are show.
 | Read the problems from this file… | `\xr` |  |  | Reads a tool's report from a file into the Problems tab. |
 | Check the code against MISRA C (cppcheck) | `\xC` |  |  | Checks the project against the MISRA C rules with `cppcheck`. |
 | Check the code against its rules (semgrep, ast-grep) | `\xR` |  |  | Checks the project with the rules it keeps for `semgrep` or `ast-grep`. |
+| Check this file against MISRA C (cppcheck) | `\xX` |  |  | Checks the file in front against the MISRA C rules with `cppcheck`. |
+| Check this file against the project's rules (semgrep, ast-grep) | `\xP` |  |  | Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`. |
 | Check the code against CERT C and C++ | `\xE` |  |  | Checks the project against the CERT C and C++ rules. |
 | Check this file against CERT C and C++ | `\xe` |  |  | Checks the file in front against the CERT C and C++ rules. |
 | Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |
