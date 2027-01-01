@@ -166,29 +166,89 @@ std::string_view variable(std::string_view name) {
     return std::ranges::all_of(name.substr(under + 1), [](char c) { return c >= '0' && c <= '9'; }) ? name.substr(0, under) : std::string_view{};
 }
 
+// Where a function is defined, NAME ( ... ) {, and its {; npos: not here.
+size_t definition(std::string_view s, std::string_view name, size_t* open) {
+    for (size_t at = find_word(s, name, 0); at != std::string_view::npos; at = find_word(s, name, at + 1)) {
+        size_t k = skip(s, at + name.size());
+        if (k >= s.size() || s[k] != '(') continue;
+        k = skip(s, past(s, k, '(', ')'));
+        for (const std::string_view w : {"const", "noexcept"})
+            if (s.substr(std::min(k, s.size())).starts_with(w)) k = skip(s, k + w.size());
+        if (k < s.size() && s[k] == '{') return *open = k, at;
+    }
+    return std::string_view::npos;
+}
+
+// The line a place in the source is on, from 1.
+u32 line_at(std::string_view s, size_t p) { return static_cast<u32>(std::ranges::count(s.substr(0, p), '\n') + 1); }
+
+// Where a loop is labelled in a part of a source, "NAME: for": the longest
+// label that is `name` or that it starts with ("ROWS_COLS": ROWS, the outer of
+// two made one); npos: none.
+size_t labelled(std::string_view s, std::string_view name, size_t from, size_t to) {
+    size_t best = std::string_view::npos, most = 0;
+    for (size_t at = s.find(':', from); at < to; at = s.find(':', at + 1)) {
+        size_t b = at;
+        while (b > from && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        size_t a = b;
+        while (a > from && word(s[a - 1])) --a;
+        const std::string_view label = s.substr(a, b - a), after = s.substr(skip(s, at + 1));
+        if (label.size() <= most || !(name == label || (name.starts_with(label) && name[label.size()] == '_'))) continue;
+        if (after.starts_with("for") || after.starts_with("while") || after.starts_with("do")) best = a, most = label.size();
+    }
+    return best;
+}
+
 }  // namespace
+
+HlsPlace hls_source_place(const HlsSchedule* s, const std::vector<HlsFile>& sources, const std::string& name, const std::string& in, bool loop) {
+    constexpr std::string_view kAtLine = "VITIS_LOOP_";
+    // ("dsp_Pipeline_taps", "dsp_Outline_samples": the module made of dsp's loop of that name)
+    const auto made = [](const std::string& m) { return std::min(m.find("_Pipeline_"), m.find("_Outline_")); };
+    if (const size_t p = made(name); !loop && p != std::string::npos) return hls_source_place(s, sources, name.substr(name.find('_', p + 1) + 1), name.substr(0, p), true);
+    const std::string of = in.substr(0, made(in));
+    if (loop && s)
+        for (const bool there : {true, false})  // (the function's own first: another may have a loop of that name)
+            for (const HlsFunction& f : s->functions) {
+                if (there != (f.name == in || f.name.substr(0, made(f.name)) == of)) continue;
+                for (const HlsLoop& l : f.loops)
+                    if (l.name == name && l.line && !l.file.empty()) return {l.file, l.line};
+            }
+    u32 line = 0;
+    if (loop && name.starts_with(kAtLine))
+        for (size_t k = kAtLine.size(); k < name.size() && name[k] >= '0' && name[k] <= '9' && line < 100'000'000; ++k) line = line * 10 + static_cast<u32>(name[k] - '0');
+    HlsPlace any;
+    for (const HlsFile& src : sources) {
+        const std::string t = bare(src.text);
+        size_t open = 0;
+        const size_t at = definition(t, loop ? of : name, &open);
+        if (!loop) {
+            if (at != std::string::npos) return {src.path, line_at(t, at)};
+            continue;
+        }
+        const size_t end = at == std::string::npos ? 0 : past(t, open, '{', '}');
+        if (line) {
+            if (end && line_at(t, at) <= line && line <= line_at(t, end)) return {src.path, line};
+            continue;
+        }
+        if (end)
+            if (const size_t l = labelled(t, name, open, end); l != std::string::npos) return {src.path, line_at(t, l)};
+        if (!any.line)
+            if (const size_t l = labelled(t, name, 0, t.size()); l != std::string::npos) any = {src.path, line_at(t, l)};
+    }
+    return any;
+}
 
 bool hls_guess_lines(HlsFunction* f, const std::vector<HlsFile>& sources) {
     const std::string name = plain(f->name);
     for (const HlsFile& src : sources) {
         if (name.empty() || src.text.find(name) == std::string::npos) continue;
         const std::string s = bare(src.text);
-        // Its definition: NAME ( ... ) {
-        size_t open = std::string::npos, at = 0;
-        for (at = find_word(s, name, 0); at != std::string::npos; at = find_word(s, name, at + 1)) {
-            size_t k = skip(s, at + name.size());
-            if (k >= s.size() || s[k] != '(') continue;
-            k = skip(s, past(s, k, '(', ')'));
-            for (const std::string_view w : {"const", "noexcept"})
-                if (std::string_view(s).substr(std::min(k, s.size())).starts_with(w)) k = skip(s, k + w.size());
-            if (k < s.size() && s[k] == '{') {
-                open = k;
-                break;
-            }
-        }
-        if (open == std::string::npos) continue;
+        size_t open = 0;
+        const size_t at = definition(s, name, &open);
+        if (at == std::string::npos) continue;
         const size_t end = past(s, open, '{', '}');
-        const auto line_of = [&](size_t p) { return static_cast<u32>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(std::min(p, s.size())), '\n') + 1); };
+        const auto line_of = [&](size_t p) { return line_at(s, p); };
         const std::vector<SrcLoop> loops = loops_in(s, open, end);
 
         // The schedule's loops and the source's, if as many and nested alike.

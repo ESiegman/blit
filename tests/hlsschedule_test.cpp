@@ -378,6 +378,40 @@ static void page(const HlsSchedule& vitis, const HlsSchedule& bambu, const std::
           "l0 into 2\n");
 }
 
+// Where in the source what a report names is, and Bambu's loops as a table.
+static void places(const std::string& dir, const HlsSchedule& of_bambu) {
+    const std::vector<HlsFile> src{file(dir + "/vitis2026/fir.cpp")};
+    const auto at = [&](const std::string& name, const std::string& in, bool loop, const std::vector<HlsFile>& of, const HlsSchedule* s = nullptr) {
+        const HlsPlace p = hls_source_place(s, of, name, in, loop);
+        return p.file.substr(p.file.rfind('/') + 1) + ":" + std::to_string(p.line);
+    };
+    check("a loop by its label, in a function made part of another", at("taps", "dsp_Pipeline_taps", true, src), "fir.cpp:15");
+    check("a module: its function", at("dsp", "", false, src) + " " + at("histogram", "dsp", false, src), "fir.cpp:35 fir.cpp:25");
+    check("a module made of a loop", at("dsp_Pipeline_count", "dsp", false, src) + " " + at("dsp_Outline_samples", "dsp", false, src), "fir.cpp:28 fir.cpp:9");
+    check("one not there", at("nowhere", "dsp", true, src), ":0");
+    const std::vector<HlsFile> two{{"a.cpp", "void a(int *x) {\n  L: for (;;) {}\n}\n"}, {"b.cpp", "// b(int)\nvoid b(int *x) {\n  ROWS: for (;;)\n    COLS: for (;;) {}\n  L: while (1) {}\n  for (;;) {}\n}\n"}};
+    check("a label two functions have: the module's own", at("L", "b", true, two) + " " + at("L", "a_Pipeline_L", true, two), "b.cpp:5 a.cpp:2");
+    check("two loops made one: the outer", at("ROWS_COLS", "b", true, two), "b.cpp:3");
+    check("a loop with no label: the line it is named after, in its function's file", at("VITIS_LOOP_6_1", "b_Pipeline_VITIS_LOOP_6_1", true, two), "b.cpp:6");
+    HlsSchedule said;
+    said.functions.resize(1);
+    said.functions[0].name = "b";
+    said.functions[0].loops.resize(1);
+    said.functions[0].loops[0].name = "L", said.functions[0].loops[0].file = "b.cpp", said.functions[0].loops[0].line = 50;
+    check("the schedule's own line first", at("L", "b", true, two, &said), "b.cpp:50");
+
+    ReportTable rows;
+    std::vector<HlsPlace> where;
+    const std::string md = hls_loops_page(of_bambu, &rows, &where);
+    std::string got = rows.name + "\n";
+    for (size_t k = 0; k < rows.rows.size(); ++k) {
+        for (const std::string& c : rows.rows[k]) got += c + "|";
+        got += " " + where[k].file.substr(where[k].file.rfind('/') + 1) + ":" + std::to_string(where[k].line) + "\n";
+    }
+    check("Bambu's loops", got.substr(0, got.find("at line 3") + 9) + (got.ends_with(" dot.c:3\n") ? " ... dot.c:3" : got), "Loops\nat line 3 ... dot.c:3");
+    check("its page has them", md.find("| at line 3 |") != std::string::npos ? "yes" : md, "yes");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/hls/schedule";
     HlsSchedule a, b;
@@ -386,6 +420,7 @@ int main(int argc, char** argv) {
     nested();
     bambu(dir, &b);
     guess();
+    places(dir, b);
     page(a, b, a.functions.empty() || a.functions[0].ops.empty() ? "" : a.functions[0].ops[0].file);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("all passed\n");

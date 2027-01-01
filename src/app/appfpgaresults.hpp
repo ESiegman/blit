@@ -23,6 +23,7 @@ namespace blit {
 
 struct TimingPath;  // (timingpaths.hpp)
 struct FlowRun;     // (asicflow.hpp)
+struct FpgaPage;    // (appfpgaresults.cpp)
 
 class FpgaResultsFeature {
 public:
@@ -59,6 +60,7 @@ private:
     void timing_run_ended();
     void timing_fill(i64 line);
     bool timing_doc(const Doc& d) const;
+    PageTables tables_of(const std::string& title, const FpgaPage& page);
     void timing_go(i32 path, i32 hop);
     void timing_waves(i32 path, i32 hop);
     void timing_waves(const TimingPath& p, i32 hop);

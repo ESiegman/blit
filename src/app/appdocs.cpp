@@ -37,6 +37,7 @@
 #include "matlab.hpp"
 #include "matlabsession.hpp"
 #include "remote.hpp"
+#include "rowtable.hpp"
 #include "scripthooks.hpp"
 #include "uri.hpp"
 #include "webget.hpp"
@@ -48,12 +49,20 @@ struct DocsTab {
         std::string title, text;  // (its text: Markdown, as shown)
         u64 cursor = 0;
         std::string url;  // (a web page's address: its links are from it)
+        PageTables tables;
     };
     std::vector<Page> pages;
     size_t at = 0;
 };
 
 namespace {
+
+// A page's text; one whose tables open as tables says so under its title.
+std::string page_text(const std::string& markdown, const PageTables& tables) {
+    std::string text = docs_markdown(markdown);
+    if (const size_t at = text.find("\n\n"); tables && !tables->empty() && at != std::string::npos) text.insert(at + 2, "*Enter on a table opens it, to sort, filter and plot.*\n\n");
+    return text;
+}
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -351,14 +360,14 @@ void DocsFeature::show(Doc& d) {
 
 // A page opened in the Docs tab, after the one shown (those after it go, as
 // a browser's history does); the keyboard there.
-void DocsFeature::open(const std::string& title, std::string markdown, const std::string& url) {
+void DocsFeature::open(const std::string& title, std::string markdown, const std::string& url, PageTables tables) {
     Doc* d = tab(true);
     DocsTab& t = *d->docs;
     if (!t.pages.empty()) {
         t.pages[t.at].cursor = d->ed.cursor();
         t.pages.resize(t.at + 1);
     }
-    t.pages.push_back({title, docs_markdown(markdown), 0, url});
+    t.pages.push_back({title, page_text(markdown, tables), 0, url, tables});
     t.at = t.pages.size() - 1;
     show(*d);
     if (Pane* where = layout_.tab_split(d->id)) input_.keys_back(where);
@@ -367,15 +376,16 @@ void DocsFeature::open(const std::string& title, std::string markdown, const std
 // A page of the Docs tab made again where it is open (a run's results,
 // read again): its text, kept in its place; shown again, the cursor kept,
 // where it is the page on show. Nothing is focused or opened.
-void DocsFeature::replace(const std::string& title, std::string markdown) {
+void DocsFeature::replace(const std::string& title, std::string markdown, PageTables tables) {
     Doc* d = tab(false);
     if (!d || !d->docs) return;
     DocsTab& t = *d->docs;
     bool shown = false;
-    const std::string text = docs_markdown(markdown);
+    const std::string text = page_text(markdown, tables);
     for (size_t i = 0; i < t.pages.size(); ++i)
         if (t.pages[i].title == title) {
             t.pages[i].text = text;
+            t.pages[i].tables = tables;
             shown = shown || i == t.at;
         }
     if (!shown) return;
@@ -389,6 +399,24 @@ void DocsFeature::follow(const Doc& tab, const std::string& link, bool outside) 
     const std::string whole = t.at < t.pages.size() && !t.pages[t.at].url.empty() ? url_join(t.pages[t.at].url, link) : link;
     if (outside) panels_.open_link_outside(whole);
     else url(whole);
+}
+
+bool DocsFeature::open_table(const Doc& d, u64 line) {
+    const DocsTab& t = *d.docs;
+    const PageTables tables = t.at < t.pages.size() ? t.pages[t.at].tables : nullptr;
+    if (!tables) return false;
+    const Buffer& b = d.ed.buf;
+    size_t n = 0;  // (the tables down to that line)
+    bool in = false;
+    for (u64 l = 0; l <= line; ++l) {
+        const u64 start = b.line_start(l);
+        const bool row = start < b.size() && b.text(start, 1) == "|";
+        n += row && !in;
+        in = row;
+    }
+    if (!in || n > tables->size()) return false;
+    panels_.table_show_rows((*tables)[n - 1]);
+    return true;
 }
 
 // Ctrl-O and Ctrl-I in the Docs tab: the page before, the page after.
@@ -428,7 +456,11 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
                     const size_t e = std::min(address_end(o), text.find('>', o));
                     if (col >= o && col <= e) url = text.substr(o, e - o);
                 }
-        if (url.empty()) return false;
+        if (url.empty()) {
+            if (!open_table(*d, line)) return false;
+            panels_.key_taken();
+            return true;
+        }
         follow(*d, url, (k.mod & SDL_KMOD_SHIFT) != 0);
         panels_.key_taken();
         return true;

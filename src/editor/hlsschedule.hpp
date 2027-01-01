@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "report.hpp"
 
 namespace blit {
 
@@ -147,6 +148,21 @@ void hls_schedule_finish(HlsFunction* f);
 // their order where there are as many, and in them the lines that do what
 // each operation does. All of them `about`. False: its source was not found.
 bool hls_guess_lines(HlsFunction* f, const std::vector<HlsFile>& sources);
+
+// The loops of a schedule as a page, for a tool that has no report of them
+// (Bambu), and the rows of its one table: every function's loops in their
+// order, and where in the C or C++ each is (its line 0: not known).
+struct HlsPlace {
+    std::string file;
+    u32 line = 0;  // (from 1)
+};
+std::string hls_loops_page(const HlsSchedule& s, ReportTable* rows, std::vector<HlsPlace>* places);
+// Where in the source what a synthesis report names is: a loop by its label
+// (one flattened into another by the outer's), or by the line Vitis HLS
+// names it after (VITIS_LOOP_12_1), a module where its function is defined,
+// one made of a loop (fir_Pipeline_MAC, fir_Outline_MAC) at that loop. The schedule's own
+// lines first (null: there is none). Line 0: not found.
+HlsPlace hls_source_place(const HlsSchedule* s, const std::vector<HlsFile>& sources, const std::string& name, const std::string& in, bool loop);
 
 // ---------------------------------------------------------------- drawn (hlsscheddraw.cpp)
 

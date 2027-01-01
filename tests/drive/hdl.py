@@ -746,6 +746,13 @@ def test_drivers_in_a_state_machine(t):
     t.check("an enum's value (IDLE): said to be its type's", said[1] if len(said) > 1 else "", "blit: IDLE is a value of state_t, not a signal")
 
 
+def cached_tables(t):
+    """What blit wrote of tables in its cache, anywhere under the test's folder."""
+    import os
+
+    return [f for d, _, names in os.walk(t.path(".")) for f in names if os.path.basename(d) == "reports" and f.startswith("table-")]
+
+
 def test_reports(t):
     # The Report view (tests/reports: Vivado 2026.2's utilization and timing
     # summary of the Basys 3 blink, a Radiant .mrp, nextpnr's utilisation,
@@ -769,12 +776,39 @@ def test_reports(t):
     got = run(t, "frame;vim:gO;frame;finddump", t.path("util.rpt")).split(" ;; ")[-1]
     t.check("gO: its sections", got.startswith("pick [] 12 : >Table of Contents 1. Slice Logic   1.1 Summary of Registers by Type 2. Slice Logic Distribution"), True)
     got = run(t, "frame;vim:/Slice LUTs;key:Return;key:Return;tablewait;frame;tabledump;tabsdump;frame;statusdump", t.path("util.rpt"))
-    t.check("the status bar: named as its tab is, not by the file blit wrote it to", got.split(" ;; ")[-1].split(" |")[0], "Report: util.rpt \u00b7 1. Slice Logic")
+    t.check("the status bar: named as its tab is", got.split(" ;; ")[-1].split(" |")[0], "Report: util.rpt \u00b7 1. Slice Logic")
     got = " ;; ".join(got.split(" ;; ")[:-1])
-    t.check("Enter on a table's line: that table, to sort and filter", got.split(" ;; ")[-2], "table-1.csv 9 rows 6 cols ',' | cursor 1,1 | cols Site TypeT Used# Fixed# Prohibited# Available# Util%. | rows 1:Slice LUTs,7,0,0,20800,0.03 2:LUT as Logic,7,0,0,20800,0.03 3:LUT as Memory,0,0,0,9600,0.00 4:Slice Registers,28,0,0,41600,0.07 5:Register as Flip Flop,28,0,0,41600,0.07")
+    t.check("Enter on a table's line: that table, to sort and filter", got.split(" ;; ")[-2], "Report: util.rpt \u00b7 1. Slice Logic 9 rows 6 cols | cursor 1,1 | sorted Util% down | cols Site TypeT Used# Fixed# Prohibited# Available# Util%. | rows 4:Slice Registers,28,0,0,41600,0.07 5:Register as Flip Flop,28,0,0,41600,0.07 1:Slice LUTs,7,0,0,20800,0.03 2:LUT as Logic,7,0,0,20800,0.03 9:Unique Control Sets,1,,0,8150,0.01")
     t.check("named by the report and its section", got.split(" ;; ")[-1], "util.rpt | Report: util.rpt \u00b7 1. Slice Logic")
+    got = run(t, "frame;vim:/Slice LUTs;key:Return;key:Return;tablewait;frame;key:j;key:j;key:Return;frame;tabledump:opened;statusdump", t.path("util.rpt")).split(" ;; ")
+    t.check("Enter on a row that names nothing in a design: its line in the report", got[-1].split(" Spaces")[0], "NORMAL util.rpt | Ln 35, Col 1")
+    t.check("nothing of them written to blit's cache", cached_tables(t), [])
     got = run(t, "frame;vim:3G;key:Return;tablewait;frame;tabledump", t.path("nextpnr.summary")).split(" ;; ")[-1]
-    t.check("nextpnr's, used of available", got.split(" | rows ")[-1], "1:ICESTORM_LC,35,7680,0 2:ICESTORM_RAM,0,32,0 3:SB_IO,2,256,0 4:SB_GB,1,8,12")
+    t.check("nextpnr's, used of available", got.split(" | rows ")[-1], "4:SB_GB,1,8,12 1:ICESTORM_LC,35,7680,0 2:ICESTORM_RAM,0,32,0 3:SB_IO,2,256,0")
+
+
+def test_rows_added(t):
+    # Rows handed to a table tab as a feature hands them (rowtable.hpp),
+    # sorted by value, each with an ID (from 100, in the order given): more
+    # come while it is open. The cursor stays on its row, and Enter gives the
+    # row's ID whatever its place.
+    t.init(INIT)
+    f = t.write("a.txt", "a\n")
+
+    def rows(script):
+        return run(t, "tablerows:a 5,b 9,c 1;tablewait;frame;" + script, f).split(" ;; ")
+
+    got = rows("tabledump;key:j;tablerows:+d 7,e 20;tablewait;frame;tabledump;key:Return")
+    t.check("sorted as it opens", got[0], "Rows 3 rows 2 cols | cursor 1,1 | sorted value down | cols nameT value# | rows 2:b,9 1:a,5 3:c,1")
+    t.check("rows added take their places, the cursor on the row it was on", got[2], "Rows 5 rows 2 cols | cursor 4,1 | sorted value down | cols nameT value# | rows 5:e,20 2:b,9 4:d,7 1:a,5 3:c,1")
+    t.check("Enter there: that row's ID", got[3], "entered: 100 a")
+    got = rows("tablerows:+d 7,e 20;tablewait;frame;key:g;key:g;key:Return;key:s;tablewait;key:g;key:g;key:Return")
+    t.check("Enter on an added row, and after another sort", got[1:], ["entered: 104 e", "entered: 100 a"])
+    got = rows("key:f;frame;text:a;key:Return;tablewait;frame;tablerows:+a 2,z 3;tablewait;frame;tabledump;key:j;key:Return")
+    t.check("added under a filter: those that pass", got[-2].split(" | ")[0] + " | " + got[-2].split(" | rows ")[-1], "Rows 5 rows 2 cols (2 shown) | 1:a,5 4:a,2")
+    t.check("Enter on one of them", got[-1], "entered: 103 a")
+    got = rows("key:ctrl+v;key:j;tablerows:+e 20;tablewait;frame;tabledump;key:Escape;frame;tablewait;frame;tabledump")
+    t.check("while a block is chosen: after it", [g.split(" | rows ")[-1] for g in got[1:]], ["2:b,9 1:a,5 3:c,1", "4:e,20 2:b,9 1:a,5 3:c,1"])
 
 
 def test_results(t):
@@ -840,6 +874,26 @@ def test_results(t):
         ("where it was read from", "- runs/impl_1/timing.rpt"),
     ):
         t.check("the Results page: " + what, line in page, True)
+
+    def table(task, at, more):
+        aged()
+        return run(t, "workdir:%s;buildsettle;buildrun:%s;buildwait;resultswait;command:Show the run's results;frame;vim:/%s;key:Return;key:Return;tablewait;frame;tabledump%s" % (P, task, at, more), cwd=P).split(" ;; ")
+
+    got = table("Implement", "Slice LUTs", ";key:j;key:Return;frame;statusdump")
+    t.check("Enter on its resources: a table, the most used first", (got[-2].split(" 7 rows")[0], got[-2].split(" | ")[2], got[-2].split(" | rows ")[1].split(" 2:")[0]),
+            ("Results: Implement \u00b7 Resources", "sorted % down", "7:BUFGCTRL,1,32,3.1 6:Bonded IOB,2,106,1.9"))
+    t.check("Enter on a row of it: the report's line that says it", re.search(r"\w+\.rpt \| Ln \d+", got[-1]) is not None, True)
+    got = table("Implement", "sys_clk", ";key:Return;frame;statusdump")
+    t.check("a clock no source declares: its line in the timing report", (got[-2].split(" 1 rows")[0], "timing.rpt | Ln 154," in got[-1]), ("Results: Implement \u00b7 Clocks", True))
+    got = table("Place", "ICESTORM_LC", ";key:Return;frame;statusdump")
+    t.check("nextpnr's: the resources, the most used first", got[-2].split(" | rows ")[-1].split(" ")[0].split(",")[0], "3:SB_GB")
+    t.check("and their place in its --report", "report.json | Ln 15," in got[-1], True)
+    t.write("fpga/top.sv", "module top(input logic clk);\nendmodule\n")
+    t.write("fpga/files.f", "top.sv\n")
+    got = table("Place", "clk", ";key:Return;frame;statusdump")
+    t.check("nextpnr's clock: declared in the design's source", (got[-2].split(" 1 rows")[0], "top.sv | Ln 1, Col 24" in got[-1]), ("Results: Place \u00b7 Clocks", True))
+    os.remove(P + "/top.sv"), os.remove(P + "/files.f")
+    t.check("nothing of those tables written to blit's cache", cached_tables(t), [])
     t.check("nextpnr's --report JSON over its log", row("Place"), "(last: 0) (clk 130.5 MHz, slack +75.67 ns · LUT 8.6%)")
     aged()
     got = run(t, "workdir:%s;buildsettle;buildrun:Place;buildwait;resultswait;command:Show the routed design;frame;imagewait;frame;imagedump;tabsdump" % P, cwd=P).split(" ;; ")
@@ -1496,7 +1550,7 @@ def test_report_cell_to_the_design(t):
     t.init(INIT + "blit.opt.editor.modal = true\n")
     p = t.path("r")
     got = run(t, "workdir:%s;frame;vim:/u_cnt;key:Return;key:Return;tablewait;frame;tabledump;key:j;key:g;key:d;frame;tabsdump;statusdump" % p, p + "/hier.rpt", cwd=p)
-    t.check("the hierarchy's table opened", got.split(" ;; ")[-3].split(" | ")[2], "cols InstanceT ModuleT Total LUTs# Logic LUTs# LUTRAMs# SRLs# FFs#")
+    t.check("the hierarchy's table opened", got.split(" ;; ")[-3].split(" | ")[3], "cols InstanceT ModuleT Total LUTs# Logic LUTs# LUTRAMs# SRLs# FFs#")
     t.check("gd on u_cnt: its instance in top", got.split(" ;; ")[-1].split(" Spaces")[0], "NORMAL top.sv | Ln 6, Col 22")
     got = run(t, "workdir:%s;frame;vim:/Net Name;key:Return;key:Return;tablewait;frame;key:g;key:d;frame;statusdump" % p, p + "/hier.rpt", cwd=p)
     t.check("gd on a register's pin (u_cnt/q_reg[2]/Q): q in counter", got.split(" ;; ")[-1].split(" Spaces")[0], "NORMAL top.sv | Ln 1, Col 107")
@@ -2544,6 +2598,16 @@ def test_hls(t):
         ("a loop's row", "loop MAC_LOOP | 3979 | 13.130 | 9 | 31 | 128 | yes | II"),
     ):
         t.check("HLS: " + what, want in got, True)
+    t.write("hlsp/fir/fir.cpp", "void fir(int *y, int x) {\n  SHIFT_LOOP: for (;;) {}\n  MAC_LOOP:\n    for (;;) {}\n}\n")
+    got = run(t, "workdir:%s;frame;command:Show the HLS report;diagramwait;frame;vim:/loop MAC_LOOP;key:Return;key:Return;tablewait;frame;tabledump;key:shift+g;key:Return;diagramwait;frame;statusdump" % P, P + "/hls.txt", env=env).split(" ;; ")
+    table = next((g for g in got if " 6 rows " in g), "none | none | none")
+    t.check("Enter on its loops: a table, the longest first", (table.split(" 6 rows")[0], table.split(" | ")[2], re.findall(r"\d:(\w+),(\w+),(\w*),(\d+)", table)),
+            ("HLS: fir \u00b7 Modules and loops", "sorted Latency (cycles) down",
+             [("fir", "module", "", "4115"), ("fir_Pipeline_MAC_LOOP", "module", "fir", "3981"), ("MAC_LOOP", "loop", "fir_Pipeline_MAC_LOOP", "3979"), ("fir_Pipeline_SHIFT_LOOP", "module", "fir", "130"), ("SHIFT_LOOP", "loop", "fir_Pipeline_SHIFT_LOOP", "128")]))
+    t.check("Enter on a loop no source has: said", "No source here has STORE_LOOP" in " ".join(got), True)
+    got = run(t, "workdir:%s;frame;command:Show the HLS report;diagramwait;frame;vim:/loop MAC_LOOP;key:Return;key:Return;tablewait;frame;key:j;key:j;key:Return;diagramwait;frame;statusdump" % P, P + "/hls.txt", env=env).split(" ;; ")
+    t.check("Enter on a loop: its label in the source", "fir.cpp | Ln 3," in got[-1], True)
+    t.check("nothing of it written to blit's cache", cached_tables(t), [])
     open(log, "w").close()
     got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;diagramwait;buildwait;diagramwait;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
     t.check("co-simulation: vitis-run --cosim", open(log).read(), "vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls\n")

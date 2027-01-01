@@ -6,6 +6,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <utility>
 
 #include "bufferaccess.hpp"
@@ -28,13 +29,14 @@ public:
 
 private:
     void table(const struct ReportTable& t);
+    void row(const std::string& path, u32 line, const std::string& cell);  // Enter on a row of one
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
     HdlAccess& hdl_tools_;
     LspAccess& code_;
     std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
-    u32 tables_made_ = 0;
+    std::set<u64> tables_;  // (the table tabs opened from one)
 };
 
 }  // namespace blit

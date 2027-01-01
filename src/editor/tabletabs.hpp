@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common.hpp"
 #include "look.hpp"
@@ -28,7 +29,8 @@ class TableSource;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
-class TableSource;
+struct TableRow;
+struct TableRows;
 
 class TableTabs {
 public:
@@ -96,6 +98,12 @@ public:
     // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
     // (Numbers in buffers, a NumTable of numbuf.hpp, are plotted from where they are.)
     std::shared_ptr<TableView> open_source(const std::string& name, std::shared_ptr<TableSource> src, u64 doc, std::function<void(const std::string&)> enter = {});
+    // A view of rows a feature hands over (rowtable.hpp), sorted as it says;
+    // and rows added at their end while the view is open. What it is sorted
+    // and filtered by, its cursor's row and what it shows stay as they are;
+    // the new rows take their places once nothing else is being done to it.
+    std::shared_ptr<TableView> open_rows(TableRows rows, u64 doc);
+    void add_rows(TableView& v, std::vector<TableRow> more);
     // Plotted once its columns are read: column x along x (-1: the rows'
     // places), the ys up (a spectrum's levels against its frequencies).
     static void plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers = false);  // (markers: a scatter)

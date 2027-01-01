@@ -1,0 +1,62 @@
+#pragma once
+// Rows a feature hands to the table tab: a title, typed columns, the rows,
+// what they are sorted by as they open, and what Enter on one opens. Held in
+// memory, no file written. What everyone who hands some over goes by:
+//   - a column is numbers or text as whoever hands it over says. A cell of a
+//     number column that is no number ("-", "<0.01") is shown as written,
+//     sorted last, and passes no comparison with a number;
+//   - an empty cell is a missing value: sorted last either way, `null` finds
+//     it. It is never written as 0;
+//   - a row has an ID its feature gives it and gets back with Enter. It stays
+//     the row's through sorting, filtering and rows added, which its place in
+//     the table does not. Rows are added at the end, never taken away;
+//   - a filter that cannot be read is said on the table's bottom row
+//     (TableFilter::parse's words), and the rows stay as they were.
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "table.hpp"
+
+namespace blit {
+
+struct TableRow {
+    u64 id = 0;
+    std::vector<std::string> cells;
+};
+
+struct TableRows {
+    std::string title;
+    std::vector<TableColumn> columns;  // (their widths are the tab's to find)
+    std::vector<TableRow> rows;
+    TableSort sort;  // as it opens (none: in the order given)
+    // Enter on a row: its ID, the cursor's column, its cells.
+    std::function<void(u64 id, u32 col, const std::vector<std::string>& cells)> enter;
+};
+
+// The rows as the table tab reads them. One never changes, so a worker can
+// sort it as rows come: with() gives another, which shares the rows it has.
+class RowTable final : public TableSource {
+public:
+    RowTable(std::vector<TableColumn> columns, std::vector<TableRow> rows);
+    std::shared_ptr<RowTable> with(std::vector<TableRow> more) const;
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return count_; }
+    void row(u64 r, std::vector<std::string>& out) const override;
+    std::string cell(u64 r, u32 c) const override;
+    u64 id(u64 r) const { return at(r).id; }
+
+private:
+    struct Part {
+        u64 first = 0;
+        std::shared_ptr<const std::vector<TableRow>> rows;
+    };
+    const TableRow& at(u64 r) const;
+    std::vector<TableColumn> cols_;
+    std::vector<Part> parts_;
+    u64 count_ = 0;
+};
+
+}  // namespace blit

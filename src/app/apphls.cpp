@@ -13,6 +13,8 @@
 #include "fsio.hpp"
 #include "hls.hpp"
 #include "hlsschedule.hpp"
+#include "reportrows.hpp"
+#include "rowtable.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -57,6 +59,18 @@ std::vector<std::string> ending(const std::string& dir, const std::vector<std::s
     return out;
 }
 
+// The project's C and C++ files, as read (`all`: every one's path).
+std::vector<HlsFile> read_sources(const std::string& root, const std::stop_token& stop, std::vector<std::string>* all = nullptr) {
+    std::vector<HlsFile> out;
+    std::vector<std::string> code = files_under(root, {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}, 8, 2000);
+    for (size_t k = 0; k < code.size() && !stop.stop_requested(); ++k) {
+        HlsFile h{code[k], {}};
+        if (code[k].find("/HLS_output/") == std::string::npos && fs_read(code[k], &h.text, 2u << 20)) out.push_back(std::move(h));
+    }
+    if (all) *all = std::move(code);
+    return out;
+}
+
 // The newest run's schedule in a project, whichever tool made it.
 bool read_schedule(const std::string& root, HlsSchedule* out, std::string* why, const std::stop_token& stop) {
     const HlsScheduleTool* tool = nullptr;
@@ -90,10 +104,8 @@ bool read_schedule(const std::string& root, HlsSchedule* out, std::string* why, 
                 if (HlsFile h = take(found[k], 64u << 20); !h.path.empty() && tool->is_more(h)) files.push_back(std::move(h)), any = true;
         }
     }
-    const std::vector<std::string> code = files_under(root, {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}, 8, 2000);
-    for (size_t k = 0; k < code.size() && !stop.stop_requested(); ++k)
-        if (code[k].find("/HLS_output/") == std::string::npos)
-            if (HlsFile h = take(code[k], 2u << 20); !h.path.empty()) sources.push_back(std::move(h));
+    std::vector<std::string> code;
+    sources = read_sources(root, stop, &code);
     if (!tool->read(files, sources, out, why)) return false;
     // The tool's name of a source: the file in the project it ends as.
     std::map<std::string, std::string> known;
@@ -185,18 +197,57 @@ void HlsFeature::show() {
     show_in(*root, true);
 }
 
+// Enter on a row of a synthesis report's table: the loop or the module in the
+// source, looked for on a worker (the report names no line; the run's
+// schedule may).
+void HlsFeature::go_to_source(const std::string& name, const std::string& in, bool loop) {
+    const std::string* const root = workspace_.open_folder();
+    if (!root) return status_.notify("Open the HLS project's folder first", 1);
+    if (!begin([this, name, in, loop] { go_to_source(name, in, loop); })) return;
+    tasks_.job([this, root = *root, name, in, loop](std::stop_token stop) -> std::function<void()> {
+        HlsSchedule s;
+        std::string why;
+        const bool any = read_schedule(root, &s, &why, stop) && s.tool.starts_with("Vitis");
+        const HlsPlace at = hls_source_place(any ? &s : nullptr, read_sources(root, stop), name, in, loop);
+        return [this, at, name] {
+            over();
+            if (!at.line) return status_.notify("No source here has " + name + ": the report names no line", 1);
+            docs_.go_to(at.file, at.line, 1);
+        };
+    });
+}
+
 // The newest report under a folder shown (`find`: in the folder of the project
-// found under it, if there is one), found and read on a worker.
+// found under it, if there is one), found and read on a worker; where there is
+// none, the loops of the newest schedule there (Bambu's: it writes no report).
 void HlsFeature::show_in(const std::string& in, bool find) {
     if (!begin([this, in, find] { show_in(in, find); })) return;
-    tasks_.job([this, in, find](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, in, find](std::stop_token stop) -> std::function<void()> {
         const auto said = [this](std::string why) { return [this, why] { over(), status_.notify(why, 1); }; };
         std::string dir = in;
         std::string place;
         if (HlsProject p; find && hls_project(in, &p, &place)) dir = place + "/" + hls_report_dir(p);
         const std::string syn = newest(dir, "csynth.rpt");
-        if (syn.empty()) return said("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis");
         std::string text, why;
+        if (syn.empty()) {
+            HlsSchedule s;
+            if (!find || !read_schedule(in, &s, &why, stop)) return said("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis");
+            ReportTable loops;
+            std::vector<HlsPlace> places;
+            std::string page = hls_loops_page(s, &loops, &places);
+            return [this, title = "HLS: " + (s.functions.empty() ? s.tool : s.functions.front().name), page, loops, places] {
+                over();
+                auto tables = std::make_shared<std::vector<TableRows>>();
+                TableRows t = rows_of(loops, title + " \xC2\xB7 " + loops.name);
+                t.sort = {{t.columns[2].type != ColType::kText ? 2u : 3u, false}};  // (the longest latency first; none said: the longest pass)
+                t.enter = [this, places](u64 id, u32, const std::vector<std::string>& cells) {
+                    if (id >= places.size() || !places[id].line) return status_.notify("The run's files say no line of the loop " + cells[0], 1);
+                    docs_.go_to(places[id].file, places[id].line, 1);
+                };
+                if (!loops.rows.empty()) tables->push_back(std::move(t));
+                panels_.open_page_tables(title, page, std::move(tables));
+            };
+        }
         if (!fs_read(syn, &text)) return said("Cannot read " + syn);
         HlsReport r;
         if (!hls_read_csynth(text, &r, &why)) return said(why);
@@ -206,9 +257,21 @@ void HlsFeature::show_in(const std::string& in, bool find) {
             const std::string cos = newest(sol + "/sim", "_cosim.rpt");
             if (!cos.empty() && fs_read(cos, &text)) hls_read_cosim(text, &r);
         }
-        return [this, title = "HLS: " + r.top, page = hls_markdown(r)] {
+        return [this, r = std::move(r)] {
             over();
-            panels_.open_page(title, page);
+            const std::string title = "HLS: " + r.top;
+            auto tables = std::make_shared<std::vector<TableRows>>();
+            for (const ReportTable& of : hls_tables(r)) {
+                TableRows t = rows_of(of, title + " \xC2\xB7 " + of.name);
+                if (tables->empty()) {
+                    t.sort = {{3, false}};  // (the longest latency first)
+                    t.enter = [this](u64, u32, const std::vector<std::string>& cells) { go_to_source(cells[0], cells[2], cells[1] == "loop"); };
+                } else {
+                    t.enter = [this, top = r.top](u64, u32, const std::vector<std::string>&) { go_to_source(top, {}, false); };  // (what was simulated)
+                }
+                tables->push_back(std::move(t));
+            }
+            panels_.open_page_tables(title, hls_markdown(r), std::move(tables));
         };
     });
 }
