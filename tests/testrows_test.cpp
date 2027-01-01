@@ -1,5 +1,5 @@
 // What the Tests tab lists, in what order, and what of a row fits
-// (src/editor/testrows.cpp).
+// (src/editor/testrows.hpp).
 #include <cstdio>
 #include <string>
 #include <vector>
