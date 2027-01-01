@@ -3,7 +3,7 @@
 // the terminal (run there, as "Send the lines to the terminal" does), a
 // plot of its numbers (its columns as a CSV in blit's cache, opened in the
 // table view and plotted), the struct decoder (its hex bytes with a C
-// struct laid over them, hexrows.hpp), a Python or a MATLAB scratch tab
+// struct laid over them, hexrows.hpp; a hex view's where they are), a Python or a MATLAB scratch tab
 // (an untitled tab in that language, the same one again while it is open,
 // the text added at its end), or a comparison: with the clipboard, the
 // whole file with the clipboard, or two selections (the first marked, then
@@ -13,9 +13,11 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apphex.hpp"
 #include "applua.hpp"
 #include "apppipeline.hpp"
 #include "fsio.hpp"
+#include "bytevalues.hpp"
 #include "hexrows.hpp"
 #include "selpipe.hpp"
 #include "tabletabs.hpp"
@@ -100,8 +102,8 @@ void App::pipe_pick() {
             std::string bytes, why;
             if (!pipe_hex_bytes(text, &bytes, &why)) return notify("The struct decoder: " + why, 1);
             return find_choose(kFindInput, "Struct over " + std::to_string(bytes.size()) + " bytes (its name, or struct { u32 magic; u16 ver; })", pipe_struct_last_,
-                               [this, bytes](const std::string& typed) {
-                                   if (!typed.empty()) pipe_struct(bytes, typed);
+                               [this, bytes, doc, lo](const std::string& typed) {
+                                   if (!typed.empty()) pipe_struct(bytes, typed, doc, lo);
                                });
         }
         case 3: return pipe_scratch(text, "python");
@@ -179,20 +181,25 @@ void App::pipe_plotted(const std::string& path, const std::string& why, size_t r
     dirty_ = true;
 }
 
-// The bytes with a struct laid over them from their start, in a tab beside.
-void App::pipe_struct(const std::string& bytes, const std::string& spec) {
+// The bytes with a struct laid over them from their start: where they are, if
+// they were selected (at `from`) in a hex view; else in a tab beside.
+void App::pipe_struct(const std::string& bytes, const std::string& spec, u64 doc, u64 from) {
     pipe_struct_last_ = spec;
-    struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), struct_abi(bytes), [this, bytes](const StructLayout* s, const std::string& why) {
+    const Doc* const d = find_doc(doc);
+    const std::string file = !d ? std::string() : d->hex ? hex_file(doc) : d->ed.path;
+    struct_layout(spec, file.empty() ? std::string() : parent_of(file), d && d->hex ? hex_abi(*d) : struct_abi(bytes), [this, bytes, doc, from](const StructLayout* s, const std::string& why) {
         if (!s) return notify(why, 1);
+        if (hex_struct_over(doc, from, bytes, *s)) return;
         Doc* tab = pipe_view("Struct over the selection");
-        std::string text = pipe_struct_text(*s, bytes);
-        std::vector<u32> off{0};
-        std::vector<u8> style{3};
-        if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
-        view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
+        tab->fields = std::make_shared<StructTab>(StructTab{0, *s, bytes});
+        pipe_struct_list(*tab, 0);
         pick_theme();
-        dirty_ = true;
     });
+}
+
+void App::pipe_struct_list(Doc& tab, i64 line) {
+    StructPage p = pipe_struct_page(tab.fields->layout, tab.fields->bytes);
+    view_tab_fill(tab, std::move(p.text), std::move(p.off), std::move(p.style), line, 0);
 }
 
 // The text at the end of the language's scratch tab (an untitled one in it
@@ -282,11 +289,13 @@ BLIT_COMMANDS(Pipe, 435) {
         if (std::string t; pipe_take(&t, true)) pipe_plot(std::move(t));
     });
     cmds.own("Decode the selected bytes as a C struct\xE2\x80\xA6", {}, [this] {
-        std::string t, bytes, why;
-        if (!pipe_take(&t, true)) return;
-        if (!pipe_hex_bytes(t, &bytes, &why)) return notify("The struct decoder: " + why, 1);
-        find_choose(kFindInput, "Struct over " + std::to_string(bytes.size()) + " bytes (its name, or struct { u32 magic; u16 ver; })", pipe_struct_last_, [this, bytes](const std::string& typed) {
-            if (!typed.empty()) pipe_struct(bytes, typed);
+        std::string bytes, why;
+        u64 lo = 0, hi = 0;
+        bool chosen = false;
+        if (!pipe_place(&lo, &hi, &chosen, true)) return;
+        if (!pipe_hex_bytes(pane_->doc->ed.buf.text(lo, hi - lo), &bytes, &why)) return notify("The struct decoder: " + why, 1);
+        find_choose(kFindInput, "Struct over " + std::to_string(bytes.size()) + " bytes (its name, or struct { u32 magic; u16 ver; })", pipe_struct_last_, [this, bytes, doc = pane_->doc->id, lo](const std::string& typed) {
+            if (!typed.empty()) pipe_struct(bytes, typed, doc, lo);
         });
     });
     cmds.own("Send the selection to a Python scratch tab", {}, [this] {

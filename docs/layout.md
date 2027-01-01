@@ -369,6 +369,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bundlemake.cpp, bundlemake.hpp`: A debug bundle made: what blit gathered of a stop (appbundle.cpp), its program, the sources its stacks name and the project's run configurations read, all of...
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
+- `bytevalues.cpp, bytevalues.hpp`: Bytes as values, the same in every view of bytes (the hex view, the binary inspector's Hex tab, the struct decoder of a selection)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `cacheshare.cpp, cacheshare.hpp`: Fields of a struct that different threads use, and that lie on one cache line
 - `calcpage.cpp, calcpage.hpp`: The engineering scratchpad
@@ -1369,7 +1370,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appheadless.cpp`: blit with no window (blit --headless, --lua, --lua-test)
 - `appheapmap.cpp, appheapmap.hpp`: A heap as a live map (appheapmap.cpp)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
-- `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
+- `apphex.cpp, apphex.hpp`: The hex editor (App's: apphex.cpp), what of it others need
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphighlight.cpp, apphighlight.hpp`: Passages of PDFs in notes (apphighlight.cpp, over pdfpassage.hpp)
 - `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)

@@ -405,7 +405,7 @@ u32 App::front_have() const {
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
-    if (front.hex || self.binary().hex_in_front()) have |= kNeedHex;
+    if (front.hex || front.fields || self.binary().hex_in_front()) have |= kNeedHex;
     if (self.serial_mon().here(nullptr, false)) have |= kNeedSerial | kNeedStream;
     else if (self.serial_mon().stream_here(nullptr, false)) have |= kNeedStream;
     if (front.has_own_text()) have |= kNeedText;

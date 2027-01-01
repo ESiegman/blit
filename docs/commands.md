@@ -584,6 +584,7 @@ are show.
 | Find bytes in the hex view… | `\f//` |  |  | Finds a sequence of bytes, or a text in quotes, wherever the rows break. |
 | Find the next bytes in the hex view | `\f/n` |  |  | Goes to the next place the bytes last looked for are. |
 | Find the previous bytes in the hex view | `\f/p` |  |  | Goes to the place before where the bytes last looked for are. |
+| Swap the byte order the bytes are read in | `\f/s` |  |  | Reads the struct over the bytes, or the numbers at the cursor, big-endian or little-endian again (`~` in the view). |
 | Show the CSV or TSV file as a table, or as text | `\fV` |  |  | Switches a CSV or TSV file between a table and its text. |
 | Copy the picture | `\f;` |  |  | Copies the picture in front to the clipboard as a PNG. |
 | Compare the picture with another… | `\fI` |  |  | Shows two pictures side by side with their differences. |

@@ -1376,6 +1376,7 @@ Structural replace… -- Rewrites every piece of code that matches a pattern, af
 Structural search… -- Finds code by its structure, with `ast-grep` patterns such as `foo($A, $B)`.
 Sum the numbers selected -- Adds up the numbers selected and shows the sum in decimal, hexadecimal and binary.
 Surround the lines with a block (begin and end, braces) -- Puts the selected lines inside a block of the language: braces, begin and end, or a header.
+Swap the byte order the bytes are read in -- Reads the struct over the bytes, or the numbers at the cursor, big-endian or little-endian again (`~` in the view).
 Swap with the next argument, item or statement -- Swaps the argument, list item or statement at the cursor with the one after it.
 Swap with the previous argument, item or statement -- Swaps the argument, list item or statement at the cursor with the one before it.
 Sweep a GPU kernel over parameters… -- Runs a program over a grid of values and compares the time of each GPU kernel.

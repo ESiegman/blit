@@ -308,23 +308,10 @@ bool pipe_hex_bytes(std::string_view text, std::string* bytes, std::string* why)
     return true;
 }
 
-std::string pipe_struct_text(const StructLayout& s, std::string_view bytes) {
-    std::string text;
-    char head[200];
-    std::snprintf(head, sizeof head, "%s (%s) over %zu bytes selected\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), s.said().c_str(), bytes.size());
-    text += head;
-    size_t name_w = 4, type_w = 4;
-    for (const StructField& f : s.fields) name_w = std::max(name_w, f.name.size()), type_w = std::max(type_w, f.type.size());
-    for (const StructField& f : s.fields) {
-        const u64 len = static_cast<u64>(f.size) * f.count;
-        std::snprintf(head, sizeof head, "+0x%04llx  %-*s  %-*s  ", static_cast<unsigned long long>(f.offset), static_cast<int>(type_w), f.type.c_str(), static_cast<int>(name_w), f.name.c_str());
-        std::string line = head;
-        if (f.offset + len > bytes.size()) line += "(past the end of the bytes)";
-        else line += struct_value(f, reinterpret_cast<const u8*>(bytes.data()) + f.offset, s.big_endian);
-        text += line + "\n";
-    }
-    if (s.size < bytes.size()) text += "(" + std::to_string(bytes.size() - s.size) + " bytes after it)\n";
-    return text;
+StructPage pipe_struct_page(const StructLayout& s, std::string_view bytes) {
+    StructPage p = struct_page(s, "over " + std::to_string(bytes.size()) + (bytes.size() == 1 ? " byte" : " bytes") + " selected", bytes);
+    if (s.size < bytes.size()) p.add("(" + std::to_string(bytes.size() - s.size) + (bytes.size() - s.size == 1 ? " byte" : " bytes") + " after it)\n", 4);
+    return p;
 }
 
 }  // namespace blit

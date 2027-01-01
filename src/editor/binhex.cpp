@@ -6,6 +6,7 @@
 
 #include "amount.hpp"
 #include "bininspect.hpp"
+#include "bytevalues.hpp"
 #include "calc.hpp"
 #include "fwimage.hpp"
 #include "hexfind.hpp"
@@ -32,7 +33,7 @@ public:
 
     std::string keys() const override {
         return "n p the next, the one before \xC2\xB7 a an address \xC2\xB7 f finds bytes, . , the next, the one before \xC2\xB7 w " + std::string(whole_ ? "a section" : "the whole file") +
-               " \xC2\xB7 o lays a struct" + (laid_.fields.empty() ? "" : ", u takes it off") + " \xC2\xB7 d instructions \xC2\xB7 e edits the file's bytes";
+               " \xC2\xB7 o lays a struct" + (laid_.fields.empty() ? "" : ", u takes it off") + " \xC2\xB7 ~ swaps the byte order \xC2\xB7 d instructions \xC2\xB7 e edits the file's bytes";
     }
 
     void show(const BinGoal& g) override {
@@ -74,6 +75,7 @@ public:
         else show({BinGoal::kRange, 0, was.base() + was.from_, 1});
         mark_ = 0, want_ = ~0ull;  // (the cursor stays on its line)
         if (bytes().size() > was.laid_at_ && base() == was.base()) laid_ = was.laid_, laid_at_ = was.laid_at_;
+        big_ = was.big_;
     }
 
     void fill(BinPage& p) override {
@@ -112,11 +114,10 @@ public:
             };
             if (mark_) tint(want_mark_, mark_, kBinAccent);
             std::string said;
-            for (size_t i = 0; i < laid_.fields.size(); ++i) {
-                const StructField& s = laid_.fields[i];
-                const u64 a = laid_at_ + s.offset, n = static_cast<u64>(s.size) * s.count;
-                tint(a, n, i % 2 ? kBinFieldB : kBinFieldA);
-                if (a >= row && a < row + 16) said += "  " + s.name + "=" + value(s, all);
+            if (!laid_.fields.empty()) {
+                const StructRow over = struct_row(laid_, under(all), static_cast<i64>(row) - static_cast<i64>(laid_at_), static_cast<u32>(in.size()));
+                for (const StructRow::Run& r : over.runs) tint(row + r.from, r.to - r.from, r.field % 2 ? kBinFieldB : kBinFieldA);
+                for (const auto& note : over.notes) said += "  " + note.second;
             }
             for (size_t i = 0; i < text.size();) {
                 size_t j = i + 1;
@@ -138,6 +139,11 @@ public:
 
     bool key(const BinKey& k) override {
         const BinFile& f = *v_.file;
+        if (k.key == '~') {
+            big_ = laid_.big_endian = !big_;
+            want_ = byte_at(k.line, k.col);
+            return v_.refresh(), true;
+        }
         if (k.shift) return false;
         switch (k.key) {
             case 'n':
@@ -245,7 +251,7 @@ public:
             v_.host.layout(spec, [this, keep, whole = whole_, section = section_, from = run_.addr](const StructLayout* s, const std::string& why) {
                 if (!s) return v_.host.say(why, 1);
                 if (whole_ != whole || section_ != section || run_.addr != from) return;  // (other bytes are on show by now)
-                laid_ = *s, laid_at_ = keep;
+                laid_ = *s, laid_at_ = keep, big_ = s->big_endian;
                 want_ = keep;
                 v_.refresh();
             });
@@ -256,7 +262,20 @@ public:
         return true;
     }
 
+    bool bytes_at(u32 line, u32 col, BytesHere* out, bool* on) const override {
+        const std::string_view all = bytes();
+        if (line < first_row_ || from_ + (u64{line} - first_row_) * 16 >= all.size()) return false;
+        const u64 row = from_ + (u64{line} - first_row_) * 16, byte = byte_at(line, col);
+        const std::string text = hex_row(all.substr(static_cast<size_t>(row), 16), base() + row);
+        const size_t wide = text.find(' ') - 8, bar = text.find('|'), i = static_cast<size_t>(byte - row);
+        *on = col == bar + 1 + i || (col >= wide + hex_column(i) && col < wide + hex_column(i) + 2);
+        *out = {std::string(all.substr(static_cast<size_t>(byte), 8)), base() + byte, big_, !laid_.fields.empty()};
+        return true;
+    }
+
 private:
+    // The bytes from the struct's first one on.
+    std::string_view under(std::string_view all) const { return all.substr(static_cast<size_t>(std::min<u64>(laid_at_, all.size()))); }
     bool in_section() const { return !whole_ && !run_.size; }
     std::string_view bytes() const {
         if (whole_) return v_.file->bytes ? std::string_view(*v_.file->bytes) : std::string_view();
@@ -333,29 +352,13 @@ private:
         return std::min(row + i, n - 1);
     }
 
-    static std::string value(const StructField& s, std::string_view all, u64 at, bool big) {
-        const u64 n = static_cast<u64>(s.size) * s.count;
-        if (at > all.size() || n > all.size() - at) return "(past the end)";
-        return struct_value(s, reinterpret_cast<const u8*>(all.data()) + at, big);
-    }
-    std::string value(const StructField& s, std::string_view all) const {
-        std::string v = value(s, all, laid_at_ + s.offset, laid_.big_endian);
-        // (After a row the short form: "0x2a", its decimal in the list above.)
-        if (const size_t cut = v.find(" ("); cut != std::string::npos && v.ends_with(')') && s.count == 1) v.resize(cut);
-        return v;
-    }
-
     void fields(BinPage& p, std::string_view all, u64 base) const {
-        p.add((laid_.name.empty() ? std::string("struct") : "struct " + laid_.name) + " at " + bin_hex(base + laid_at_), kBinName);
-        p.add(" (" + laid_.said() + ")", kBinMuted);
-        p.end();
-        size_t name = 4, type = 4;
-        for (const StructField& s : laid_.fields) name = std::max(name, s.name.size()), type = std::max(type, s.type.size());
-        for (size_t i = 0; i < laid_.fields.size(); ++i) {
-            const StructField& s = laid_.fields[i];
-            p.add("  +" + hex_u64(s.offset, 4) + "  " + bin_pad(s.type, type + 2), kBinMuted);
-            p.add(bin_pad(s.name, name + 2), i % 2 ? kBinFieldB : kBinFieldA);
-            p.add(value(s, all, laid_at_ + s.offset, laid_.big_endian));
+        p.line_of(struct_title(laid_, "at " + bin_hex(base + laid_at_)), kBinName);
+        for (const StructLine& l : struct_lines(laid_, under(all))) {
+            const bool padding = l.field < 0;
+            p.add("  " + l.at + l.type, kBinMuted);
+            p.add(l.name, padding ? kBinMuted : l.field % 2 ? kBinFieldB : kBinFieldA);
+            p.add(l.value, padding ? kBinMuted : kBinPlain);
             p.end();
         }
     }
@@ -369,6 +372,7 @@ private:
     u64 want_mark_ = 0, mark_ = 0;          // what was asked for, coloured
     u32 first_row_ = 0;
     StructLayout laid_;
+    bool big_ = false;  // (the order the bytes are read in, the struct's fields too)
     u64 laid_at_ = 0;
     std::string last_find_;  // ("Find bytes": as typed last, and its pattern)
     HexPattern find_;

@@ -327,7 +327,7 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why, St
     }
     out->bits = abi.pointer * 8;
     const std::string body = s.substr(open + 1, close - open - 1);
-    u64 off = 0, align = 1;
+    u64 off = 0, align = 1;  // (off in bits: a bit-field may end inside a byte)
     size_t i = 0;
     while (i < body.size()) {
         const size_t semi = body.find(';', i);
@@ -344,7 +344,7 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why, St
             const char c = decl[k];
             if (ident_char(c)) {
                 cur += c;
-            } else if (c == '*' || c == ',' ) {
+            } else if (c == '*' || c == ',' || c == ':') {
                 flush();
                 words.push_back(std::string(1, c));
             } else if (c == '[') {
@@ -352,8 +352,6 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why, St
                 const size_t e = decl.find(']', k);
                 words.push_back(decl.substr(k, (e == std::string::npos ? decl.size() : e + 1) - k));
                 k = e == std::string::npos ? decl.size() : e;
-            } else if (c == ':') {
-                return *why = "bit-fields are not laid out here", false;
             } else {
                 flush();
             }
@@ -373,7 +371,30 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why, St
             while (k < words.size() && words[k] == "*") pointer = true, ++k;
             if (k >= words.size()) break;
             StructField f;
-            f.name = words[k++];
+            if (words[k] != ":") f.name = words[k++];
+            if (k < words.size() && words[k] == ":") {
+                if (pointer || type.kind == 'f') return *why = "the bit-field " + f.name + " is not of an integer type", false;
+                const std::string wide = ++k < words.size() ? words[k++] : std::string();
+                char* end = nullptr;
+                const u64 n = std::strtoull(wide.c_str(), &end, 0);
+                if (wide.empty() || *end) return *why = "the bit-field " + f.name + "'s width is not a number", false;
+                if (n > type.size * 8 || (n == 0 && !f.name.empty())) return *why = "the bit-field " + f.name + " cannot have " + wide + " bits", false;
+                // (Packed: right after the one before. Else in no more units of
+                // its type's alignment than the type has; one of no bits ends
+                // the unit. One with no name takes room and aligns nothing.)
+                const u64 unit = u64{std::min(type.size, abi.align)} * 8;
+                if (n == 0 || (!packed && (off % unit + n + unit - 1) / unit > type.size * 8 / unit)) off = (off + unit - 1) / unit * unit;
+                if (!f.name.empty()) {
+                    if (!packed) align = std::max(align, unit / 8);
+                    f.type = type_name + ":" + wide;
+                    f.size = type.size, f.kind = type.kind;
+                    f.offset = off / 8, f.bit = static_cast<u32>(off % 8), f.bits = static_cast<u32>(n);
+                    out->fields.push_back(std::move(f));
+                }
+                off += n;
+                if (k < words.size() && words[k] == ",") ++k;
+                continue;
+            }
             f.type = type_name + (pointer ? " *" : "");
             f.size = pointer ? abi.pointer : type.size;
             f.kind = pointer ? 'p' : type.kind;
@@ -384,26 +405,37 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why, St
                 f.type += words[k];
                 ++k;
             }
+            u64 at = (off + 7) / 8;
             if (!packed) {
                 const u64 to = std::min(f.size, abi.align);
-                off = (off + to - 1) / to * to;
+                at = (at + to - 1) / to * to;
                 align = std::max(align, to);
             }
-            f.offset = off;
-            off += static_cast<u64>(f.size) * f.count;
+            f.offset = at;
+            off = (at + f.bytes()) * 8;
             out->fields.push_back(std::move(f));
             if (k < words.size() && words[k] == ",") ++k;
         }
     }
     if (out->fields.empty()) return *why = "no fields", false;
-    out->size = out->packed ? off : (off + align - 1) / align * align;
+    out->size = (off + 7) / 8;
+    if (!out->packed) out->size = (out->size + align - 1) / align * align;
     return true;
 }
 
 std::string struct_value(const StructField& f, const u8* p, bool big) {
+    const u32 wide = f.bits ? f.bits : f.size * 8;
+    const int digits = static_cast<int>((wide + 3) / 4);
     auto one = [&](const u8* q) {
         u64 v = 0;
-        for (u32 k = 0; k < f.size; ++k) v |= static_cast<u64>(q[big ? f.size - 1 - k : k]) << (8 * k);
+        if (f.bits)
+            for (u32 k = 0; k < f.bits; ++k) {
+                const u32 b = f.bit + k;
+                if (big) v = v << 1 | (q[b / 8] >> (7 - b % 8) & 1u);
+                else v |= static_cast<u64>(q[b / 8] >> (b % 8) & 1u) << k;
+            }
+        else
+            for (u32 k = 0; k < f.size; ++k) v |= static_cast<u64>(q[big ? f.size - 1 - k : k]) << (8 * k);
         char b[96];
         if (f.kind == 'f') {
             if (f.size == 4) {
@@ -417,9 +449,9 @@ std::string struct_value(const StructField& f, const u8* p, bool big) {
             return shortest_text(x);
         }
         if (f.kind == 'i') {
-            const u32 bits = f.size * 8;
+            const u32 bits = wide;
             const i64 sv = bits == 64 ? static_cast<i64>(v) : (v & (1ull << (bits - 1))) ? static_cast<i64>(v) - static_cast<i64>(1ull << bits) : static_cast<i64>(v);
-            std::snprintf(b, sizeof b, "%lld (0x%0*llx)", static_cast<long long>(sv), static_cast<int>(f.size * 2), static_cast<unsigned long long>(v));
+            std::snprintf(b, sizeof b, "%lld (0x%0*llx)", static_cast<long long>(sv), digits, static_cast<unsigned long long>(v));
             return std::string(b);
         }
         if (f.kind == 'c') {
@@ -427,7 +459,7 @@ std::string struct_value(const StructField& f, const u8* p, bool big) {
             else std::snprintf(b, sizeof b, "0x%02llx", static_cast<unsigned long long>(v));
             return std::string(b);
         }
-        std::snprintf(b, sizeof b, "0x%0*llx (%llu)", static_cast<int>(f.size * 2), static_cast<unsigned long long>(v), static_cast<unsigned long long>(v));
+        std::snprintf(b, sizeof b, "0x%0*llx (%llu)", digits, static_cast<unsigned long long>(v), static_cast<unsigned long long>(v));
         return std::string(b);
     };
     if (f.count == 1) return one(p);

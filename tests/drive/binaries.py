@@ -207,6 +207,50 @@ def test_the_commands(t):
     t.check("blit prog-x64.elf", (out[0], out[1].split("|")[3].split(" \u00b7 ")[0]), ("prog-x64.elf", "prog-x64.elf"))
 
 
+def test_a_struct_in_every_view(t):
+    """One struct with an array, bit-fields and padding over the same bytes in
+    the inspector, the hex view and a selection: one list, and ~ swaps the
+    byte order in each."""
+    p = setup(t, "prog-rv32.elf")
+    with open(p + "/prog-rv32.elf", "rb") as f:
+        bytes_ = f.read()[0x10:0x30]
+    text = t.write("b/sel.txt", " ".join("%02x" % c for c in bytes_) + "\n")
+    t.write("b/rec.h", "struct rec {\n    u8 tag;\n    u16 v[3];\n    u32 mode : 3;\n    u32 step : 9;\n    u64 len;\n};\n")
+
+    def want(order):
+        n = lambda a, b: int.from_bytes(bytes_[a:b], order)
+        v = ", ".join("0x%04x (%d)" % (n(i, i + 2), n(i, i + 2)) for i in (2, 4, 6))
+        bits = [bytes_[8 + i // 8] >> (i % 8 if order == "little" else 7 - i % 8) & 1 for i in range(12)]
+        of = lambda b: sum(x << i for i, x in enumerate(b if order == "little" else b[::-1]))
+        hexed = lambda a, b: " ".join("%02x" % c for c in bytes_[a:b])
+        return ["+0x0000    u8       tag        0x%02x (%d)" % (bytes_[0], bytes_[0]), "+0x0001    1 byte   (padding)  " + hexed(1, 2), "+0x0002    u16[3]   v          {%s}" % v,
+                "+0x0008.0  u32:3    mode       0x%x (%d)" % (of(bits[:3]), of(bits[:3])), "+0x0008.3  u32:9    step       0x%03x (%d)" % (of(bits[3:]), of(bits[3:])),
+                "+0x000a    6 bytes  (padding)  " + hexed(10, 16), "+0x0010    u64      len        0x%016x (%d)" % (n(16, 24), n(16, 24))]
+    want_both = (want("little"), want("big"))
+    swap = "key:shift+`;settle;frame;"
+
+    def rows(lines):
+        return [l.strip() for l in lines if l.strip().startswith("+0x")]
+    b = t.blit(p + "/prog.c", size="1600x900", cwd=p)
+    try:
+        b("workdir:" + p + ";open:" + p + "/prog-rv32.elf;settle;key:3;frame;key:w;frame;key:a;frame;text:0x10;key:Return;frame;key:o;frame;text:rec;key:Return;settle;frame")
+        first = rows(page(b))
+        b(swap)
+        t.check("the inspector, and ~", (first, rows(page(b))), want_both)
+        b("command:Take the struct off the bytes;settle;frame;key:cmd+I;frame")
+        t.check("its bytes as numbers too, in the order last read", [" ".join(l.split()) for l in b.one("hoverdump:text").split(" / ")[:4]][0::3], ["at 0x10, read big-endian (~ swaps the order)", "16-bit 0x%04x 0x%04x" % (int.from_bytes(bytes_[:2], "big"), int.from_bytes(bytes_[:2], "little"))])
+        b("key:Escape;key:e;settle;frame;command:Lay a C struct over the bytes\u2026;text:rec;key:Return;cppwait;frame")
+        first = rows(b.one("command:Go to the split on the right;lsptext").split(" / "))
+        over = b.one("command:Go to the split on the left;" + swap + "hexoverlay")
+        t.check("the hex view, and ~ over its bytes", (first, rows(b.one("command:Go to the split on the right;lsptext").split(" / "))), want_both)
+        t.check("its notes swapped with them", "len=0x%016x" % int.from_bytes(bytes_[16:24], "big") in over, True)
+        b("open:" + text + ";settle;command:Select all;command:Decode the selected bytes as a C struct\u2026;text:rec;key:Return;cppwait;frame")
+        first = rows(b.one("lsptext").split(" / "))
+        t.check("a selection, and ~", (first, rows(b.one(swap + "lsptext").split(" / "))), want_both)
+    finally:
+        b.close()
+
+
 def test_its_bytes(t):
     # The Hex tab: an address, a symbol, a struct of the project's laid over
     # the bytes, and a byte gone to in the hex view, changed, and read again.
