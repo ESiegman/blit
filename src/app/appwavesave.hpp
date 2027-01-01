@@ -8,6 +8,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -15,8 +16,8 @@ class DiagramViewFeature;
 
 class WaveSaveFeature {
 public:
-    WaveSaveFeature(DiagramViewFeature& diagrams, BufferAccess& docs, InputAccess& input, Status& status, TaskRunner& tasks, Workspace& workspace)
-        : diagrams_(diagrams), docs_(docs), input_(input), status_(status), tasks_(tasks), workspace_(workspace) {}
+    WaveSaveFeature(DiagramViewFeature& diagrams, BufferAccess& docs, InputAccess& input, Status& status, TaskRunner& tasks, Workspace& workspace, WriteAccess& writes)
+        : diagrams_(diagrams), docs_(docs), input_(input), status_(status), tasks_(tasks), workspace_(workspace), writes_(writes) {}
     void save();
     void copy_table();  // "Copy the waves as a table"
 
@@ -27,6 +28,7 @@ private:
     Status& status_;
     TaskRunner& tasks_;
     Workspace& workspace_;
+    WriteAccess& writes_;
 };
 
 }  // namespace blit

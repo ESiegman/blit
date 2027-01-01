@@ -964,6 +964,11 @@ if(BLIT_DEV)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
+    # One file written for the user: looked at, written over as it was found,
+    # kept to be undone, and blit's sum in its own (tests/filewrite_test.cpp).
+    add_executable(blit_filewrite_test tests/filewrite_test.cpp)
+    target_link_libraries(blit_filewrite_test PRIVATE blit_core)
+    add_test(NAME filewrite COMMAND blit_filewrite_test)
     # A change to many files looked over before it is made: its edits by
     # line, what is ticked as an edit, and the diff with its checkboxes.
     add_executable(blit_refactorplan_test tests/refactorplan_test.cpp src/editor/refactorplan.cpp)
@@ -2487,6 +2492,8 @@ if(BLIT_DEV)
     blit_drive_test(canvas)
     # Its addresses, and the HDL written from it (appaxicompose.cpp).
     blit_drive_test(axisystem)
+    # The one check before blit writes a file over another, and its undo (writeaccess.hpp).
+    blit_drive_test(writecheck)
     blit_drive_test(queues)
     blit_drive_test(picking)
     blit_drive_test(colours)

@@ -95,6 +95,7 @@ std::string made_now() {
 
 struct ExportFeature::Work {
     std::string text, path, to, folder;
+    FileWrite out;                        // (`to`, once it may be written)
     ExportProfile profile;                // (of no name: "Export to PDF")
     std::vector<std::string> templates;   // the folders its template is looked for in
     std::string note;    // a note's path from the notes folder ("": it is none), and what it embeds is found with
@@ -205,28 +206,25 @@ void ExportFeature::next() {
     ask(w);
 }
 
-// A file there that blit did not write is asked about first.
+// A file there that is not as blit wrote it is asked about first.
 void ExportFeature::ask(const std::shared_ptr<Work>& w) {
-    on_worker(w->path, [this, w](std::stop_token stop) -> std::function<void()> {
-        std::string head, why;
-        const int kind = fs_kind(w->to);
-        const bool other = kind == 1 && !(fs_read_range(w->to, 0, 64 * 1024, 64 * 1024, &head, &why, stop) && head.contains(w->profile.format == "pdf" ? std::string_view("/Producer (blit)") : kDocHtmlMark));
-        return [this, w, kind, other] {
-            const std::string name(path_base(w->to));
-            if (kind == 2 || (other && !status_.confirm(name + " is there already, and blit did not write it. Write over it?", "Write over it"))) {
-                if (kind == 2) status_.notify("Not exported: " + name + " is a folder", 2);
-                return next();
-            }
-            write(w);
-        };
-    });
+    const bool pdf = w->profile.format == "pdf";
+    w->out = FileWrite(w->to, pdf ? "the PDF exported" : "the page exported", FileWrite::kChanged);
+    w->out.marked = [pdf](std::string_view text) { return text.contains(pdf ? std::string_view("/Producer (blit)") : kDocHtmlMark); };
+    std::string why;
+    if (writes_.write_ask(w->out, &why)) return write(w);
+    if (!why.empty()) status_.notify("Not exported: " + why, 2);
+    next();
 }
 
 void ExportFeature::write(const std::shared_ptr<Work>& w) {
     on_worker(w->path, [this, w](std::stop_token stop) -> std::function<void()> {
         Made made;
         make(*w, &made, stop);
-        return [this, w, made = std::move(made)] { done(*w, made); };
+        return [this, w, made = std::move(made)] {
+            if (made.failed.empty()) writes_.write_kept(std::move(w->out));
+            done(*w, made);
+        };
     });
 }
 
@@ -316,7 +314,7 @@ void ExportFeature::make(Work& w, Made* made, std::stop_token stop) {
     };
     const auto output = [&](const std::string& bytes, std::vector<std::string>& wrong) {
         made->wrong.insert(made->wrong.end(), wrong.begin(), wrong.end());
-        if (!fs_mkdirs(parent_of(w.to), &why) || !fs_write(w.to, bytes, &why)) made->failed = why;
+        if (!w.out.put(bytes, &why)) made->failed = why;
     };
     if (!pdf) {
         DiagramFont shapes;

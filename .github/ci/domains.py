@@ -36,7 +36,7 @@ import sys
 IFACE = """bufferaccess panelhost taskrunner status workspace buildaccess gitaccess forgeaccess forgeserver
 debugaccess boardaccess hdlaccess lspaccess pythonaccess notebookaccess matlabaccess scriptaccess
 docsaccess testaccess perfaccess termaccess frameaccess layoutaccess inputaccess sessionaccess
-viewaccess refactoraccess deviceaccess""".split()
+viewaccess refactoraccess deviceaccess writeaccess""".split()
 
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's

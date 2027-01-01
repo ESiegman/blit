@@ -51,10 +51,8 @@ struct Composed {
 };
 Composed axi_compose(const ComposeAsk& ask);
 
-// The folder beside a .blocks file that its system goes in ("rtl/sensor_hdl"),
-// and whether a file there is one blit wrote.
+// The folder beside a .blocks file that its system goes in ("rtl/sensor_hdl").
 std::string compose_folder(std::string_view blocks_path);
-bool compose_wrote(std::string_view text);
 
 // The system's file list (NAME.f): the sources its modules need, then its own.
 std::string compose_list(const Composed& c, const std::string& file, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::vector<std::string>& sources);

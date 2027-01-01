@@ -133,6 +133,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
+- `filewrite.cpp, filewrite.hpp`: One file written for the user
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `finishedruns.cpp, finishedruns.hpp`: Work that is no task's (a sweep, an MPI run, a check, a profile) handed to the Recent Runs feed as it ends
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
@@ -1677,6 +1678,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
 - `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.
 - `workspace.hpp`: Workspace: where blit is working.
+- `writeaccess.hpp`: WriteAccess: a file written for the user, whether under a name somebody typed (a "Save as") or one blit chose (a header made from a register map)
 
 ## src/agent
 

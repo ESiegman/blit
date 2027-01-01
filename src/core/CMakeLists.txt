@@ -105,6 +105,7 @@ if(NOT WIN32)
   target_sources(blit_core PRIVATE
     discarded.cpp
     filetx.cpp
+    filewrite.cpp
     fsio.cpp
     package.cpp
     pyhelper.cpp

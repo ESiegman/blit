@@ -87,8 +87,8 @@ std::string vcd_name(const std::string& q) {
 
 }  // namespace
 
-ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), devices_(devices) {
+ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices, WriteAccess& writes)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), devices_(devices), writes_(writes) {
     devices_.devices().holder({
         .name = "scpi",
         .claims =
@@ -482,7 +482,7 @@ bool ScpiFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_S:
             if (!u->samples) return false;
-            panels_.key_taken(), plot_csv_ask(workspace_, status_, u->name, u->plot);
+            panels_.key_taken(), plot_csv_ask(workspace_, status_, writes_, u->name, u->plot);
             return true;
         default: return false;
     }

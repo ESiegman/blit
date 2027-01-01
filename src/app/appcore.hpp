@@ -39,6 +39,8 @@
 //   SessionAccess (sessionaccess.hpp)  saving, other machines' files, a
 //                                    shared session, the window, quitting
 //   ViewAccess (viewaccess.hpp)      tables, pictures, plots, results tabs
+//   WriteAccess (writeaccess.hpp)    a file written for the user: asked about
+//                                    where one is there, kept to be undone
 //
 // A feature that is a class of its own (appulp.hpp, appspice.hpp,
 // appgit.hpp...) owns its state and its methods and takes only the
@@ -79,6 +81,7 @@
 #include "testaccess.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -88,7 +91,8 @@ class AppCore : public BufferAccess, public PanelHost, public TaskRunner, public
                 public LspAccess, public PythonAccess, public NotebookAccess, public MatlabAccess,
                 public ScriptAccess, public DocsAccess, public TestAccess, public PerfAccess,
                 public TermAccess, public FrameAccess, public LayoutAccess, public InputAccess,
-                public SessionAccess, public ViewAccess, public RefactorAccess {
+                public SessionAccess, public ViewAccess, public RefactorAccess,
+                public WriteAccess {
 public:
     virtual ~AppCore() = default;
 };

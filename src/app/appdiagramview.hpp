@@ -30,6 +30,7 @@
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -42,8 +43,8 @@ struct FrameDesc;
 class DiagramViewFeature {
 public:
     DiagramViewFeature(BufferAccess& docs, PanelHost& panels, Status& status, LayoutAccess& layout, InputAccess& input, ViewAccess& views, PerfAccess& perf,
-                       TaskRunner& tasks, Workspace& workspace)
-        : docs_(docs), panels_(panels), status_(status), layout_(layout), input_(input), views_(views), perf_(perf), tasks_(tasks), workspace_(workspace) {}
+                       TaskRunner& tasks, Workspace& workspace, WriteAccess& writes)
+        : docs_(docs), panels_(panels), status_(status), layout_(layout), input_(input), views_(views), perf_(perf), tasks_(tasks), workspace_(workspace), writes_(writes) {}
     DiagramViewFeature(const DiagramViewFeature&) = delete;
     DiagramViewFeature& operator=(const DiagramViewFeature&) = delete;
 
@@ -63,7 +64,7 @@ public:
     void save_schematic();
     // For what is not a diagram tab's (the waves on show): what `draw` puts
     // in the drawing, on a worker, written to a .svg or a .png, and said.
-    void save_drawing(std::string path, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw);
+    void save_drawing(std::shared_ptr<FileWrite> w, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw);
     u64 follows(std::string* node);  // the file's tab the front one follows (0: none), the node chosen in it
 
     // Each frame: the files followed that changed, and a new theme or font,
@@ -107,7 +108,7 @@ private:
     void painted(Painted& r);
     void choose(Doc& d, int node, bool show);
     void footer(Doc& d);
-    void save_text(const std::string& path, std::string source);
+    std::string save_text(const std::string& path, std::string source);
     bool to_lines(const DiagramNode& n);
     bool to_code(const DiagramNode& n);
     void to_part(Doc& d, size_t part, int chosen);
@@ -123,6 +124,7 @@ private:
     PerfAccess& perf_;
     TaskRunner& tasks_;
     Workspace& workspace_;
+    WriteAccess& writes_;
     std::shared_ptr<Ui> ui_;
 };
 

@@ -1134,7 +1134,8 @@ node_hdl/node.f` simulates them (`iverilog -f node.f` from in the folder),
 and Vivado, Yosys or any other synthesis tool builds them from the same
 files. The `.blocks` file is the one to change: generating again writes only
 the files that differ, "Undo the last change to files" takes it back, and a
-file there that blit did not write is asked about first.
+file there that is not as blit wrote it is asked about first
+([a name that is taken](editing.md#a-name-that-is-taken)).
 
 **Nothing is written of a system that is wrong.** Each mistake is in the
 Problems tab at its line: two slaves with the same addresses, a module that

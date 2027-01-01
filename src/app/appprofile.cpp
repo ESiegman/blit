@@ -1497,13 +1497,13 @@ void ProfileFeature::prof_export() {
     status_.ask("Export to (.json or .folded)", start, [this, p](const std::string& typed) -> std::string {
         if (typed.empty()) return {};
         const std::string path = full_path(typed);
-        if (fs_kind(path) == 2) return std::string(path_base(path)) + " is a folder";
-        if (fs_kind(path) == 1 && !status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return {};
-        tasks_.job([this, p, path, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
+        const auto w = std::make_shared<FileWrite>(path, "the profile exported");
+        if (std::string no; !writes_.write_ask(*w, &no)) return no;
+        tasks_.job([this, p, w, path, refuse = status_.ask_again()](std::stop_token) -> std::function<void()> {
             std::string why;
-            const bool ok = fs_write(path, profile_exported(*p, path), &why);
-            return [this, path, ok, why, refuse] {
-                if (ok) status_.notify("Exported the profile to " + std::string(path_base(path)) + (path.ends_with(".json") ? " (speedscope's JSON)" : " (collapsed stacks)"));
+            const bool ok = w->put(profile_exported(*p, path), &why);
+            return [this, w, path, ok, why, refuse] {
+                if (ok) writes_.write_kept(std::move(*w)), status_.notify("Exported the profile to " + std::string(path_base(path)) + (path.ends_with(".json") ? " (speedscope's JSON)" : " (collapsed stacks)"));
                 else refuse("Cannot export the profile: " + why);
             };
         });

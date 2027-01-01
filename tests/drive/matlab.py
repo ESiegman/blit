@@ -1298,6 +1298,13 @@ def test_live_script(t):
             "%[text] # Waves / %[text] A sine, **plotted** & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %[text] ## Next / disp(\"done\") /  / "
             "%[appendix]{\"version\":\"1.0\"} / %--- / %[metadata:view] / %   data: {\"layout\":\"inline\"} / %---")
     t.check("written as wavesLive.m", os.path.exists(t.path("wavesLive.m")), True)
+    # Its name taken: asked about as every save is, and back with one undo.
+    for command, name in (("Save the live script as plain text (.m)\u2026;key:Return", "wavesLive.m"), ("Import the live script as a .m", "waves.m")):
+        t.write(name, "% mine\n")
+        got = t.once("frame;answer:no;command:%s;settle;frame;asked" % command, t.path("waves.mlx"))
+        t.check(name + " is taken: asked, and left", (got[-1], open(t.path(name)).read()), (name + " is there already, and blit has no record of writing it. Write over it?", "% mine\n"))
+        t.once("frame;command:%s;settle;frame;command:Undo the last change to files;settle;frame" % command, t.path("waves.mlx"))
+        t.check(name + ": written, and back with one undo", open(t.path(name)).read(), "% mine\n")
     # An App Designer app: its classdef, shown read-only the same way.
     with zipfile.ZipFile(t.path("app1.mlapp"), "w") as z:
         z.writestr("[Content_Types].xml", "<Types/>")

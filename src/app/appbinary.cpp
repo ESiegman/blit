@@ -267,13 +267,14 @@ struct BinaryFeature::Tab : BinHost {
             if (!t || typed.empty()) return {};
             BinaryFeature& feature = t->f;
             const std::string to = typed[0] == '/' ? typed : feature.workspace_.build_root() + "/" + typed;
-            if (fs_kind(to) == 2) return to + " is a folder: type a file's name";
-            if (fs_kind(to) == 1 && !feature.status_.confirm(base_of(to) + " is there already. Write over it?", "Write over it", "Cancel", false)) return {};
-            feature.job([&feature, to, contents](std::stop_token) -> std::function<void()> {
+            const auto out = std::make_shared<FileWrite>(to, "what was written out");
+            if (std::string no; !feature.writes_.write_ask(*out, &no)) return no;
+            feature.job([&feature, out, to, contents](std::stop_token) -> std::function<void()> {
                 std::string why;
-                const bool ok = fs_mkdirs(parent_of(to), &why) && fs_write(to, *contents, &why);
-                return [&feature, to, ok, why] {
+                const bool ok = out->put(*contents, &why);
+                return [&feature, out, to, ok, why] {
                     if (!ok) return feature.status_.notify("Could not write " + to, 2, why);
+                    feature.writes_.write_kept(std::move(*out));
                     feature.status_.notify("Wrote " + to);
                     feature.panels_.panel_refresh();
                 };
@@ -288,8 +289,8 @@ private:
     static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 };
 
-BinaryFeature::BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), views_(views), frame_(frame) {}
+BinaryFeature::BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), views_(views), frame_(frame), writes_(writes) {}
 BinaryFeature::~BinaryFeature() = default;
 
 // ---------------------------------------------------------------- opening

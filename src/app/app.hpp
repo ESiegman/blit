@@ -1730,6 +1730,13 @@ private:
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
     void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
+    bool write_ask(FileWrite& w, std::string* why);  // one file about to be written: WriteAccess's three (writeaccess.hpp)
+    void write_kept(FileWrite w);
+    WriteAccess::Wrote write_files(const std::string& what, std::vector<FileWrite> files, std::string* why);
+    bool write_over(FileWrite w, const std::function<bool()>& save);
+    FileOrigin write_origin(const FileWrite& w);
+    enum class WriteLook : u8 { kGo, kAsk, kNo };
+    WriteLook write_look(FileWrite& w, FileOrigin* origin, std::string* why);  // (kNo: with why)
     bool files_apply(FilesChange& c);  // a change made to files on disk and open ones, all or none, and kept (false: not made, c.why)
     // What a command run in several tabs (:cdo, :bufdo) did in them, each as
     // it was before in `touched`: kept as one change to files, or, stopped

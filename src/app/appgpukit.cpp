@@ -738,8 +738,7 @@ bool AsmFeature::gpukit_key(const SDL_KeyboardEvent& k) {
         const size_t dot = to.find_last_of('.');
         to = (dot != std::string::npos && dot > to.find_last_of('/') ? to.substr(0, dot) : to) + ".hip";
         std::string why;
-        if (fs_kind(to) != 0 && !status_.confirm(file_name(to) + " is there: write over it?", "Write over it")) return true;
-        if (!fs_write(to, u.port_text, &why)) return status_.notify("Cannot write " + to + ": " + why, 1), true;
+        if (!writes_.write_file(FileWrite(to, "hipify's port"), u.port_text, &why)) return why.empty() ? void() : status_.notify("Cannot write " + to + ": " + why, 1), true;
         docs_.open_file(to.c_str());
         port_lint_text(to, u.port_text);
         return true;

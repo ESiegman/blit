@@ -20,6 +20,7 @@
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -33,7 +34,7 @@ enum class SerialReturn : u8;
 class SerialFeature {
 public:
     SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input);
+                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices, InputAccess& input, WriteAccess& writes);
     bool busy() const;  // the ports being listed
     void pick();        // "Open a serial port…"
     void board();       // "Open the board's serial monitor"
@@ -102,6 +103,7 @@ private:
     LayoutAccess& layout_;
     DeviceAccess& devices_;
     InputAccess& input_;
+    WriteAccess& writes_;
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
     std::string line_wait_ = "20";        // (what was last waited for after each line of a file)
 };

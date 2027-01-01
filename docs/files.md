@@ -463,6 +463,9 @@ diagram on show, all of it, by the name you give it:
 - `.md`: the same text in a `mermaid` block at the end of that Markdown file, a
   design document for one (a new file if there is none by that name).
 
+A name that is taken is asked about first, and the file that was there comes
+back with one undo ([a name that is taken](editing.md#a-name-that-is-taken)).
+
 A canvas, a memory map, a schedule and a timing diagram have no Mermaid text:
 they are saved as pictures. A schematic or a netlist's tab in front is saved
 the same way, as a `.png` or an `.svg` (also **Save the schematic as a
@@ -705,7 +708,8 @@ embeds](notes.md#pictures-files-and-embeds).
 one whose preview is) on pages and writes them beside it as `NAME.pdf`,
 which opens in a split. blit draws the pages itself: no LaTeX, no
 Pandoc, no browser. What is in the tab is exported, saved or not. A PDF of
-that name that blit did not write is asked about first.
+that name that is not as blit wrote it is asked about first
+([a name that is taken](editing.md#a-name-that-is-taken)).
 
 - **Text** is black on white in the system's sans-serif, or the family
   `blit.opt.markdown.pdf_font` names, found and copied as
