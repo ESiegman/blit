@@ -178,20 +178,8 @@ const char* log_level_name(u8 l) {
     return n[std::min<u8>(l, kLogDebug)];
 }
 
-int log_level_word(std::string_view w) {
-    static constexpr std::pair<std::string_view, u8> kWords[] = {
-        {"fatal", kLogFault}, {"critical", kLogFault}, {"crit", kLogFault}, {"alert", kLogFault}, {"emergency", kLogFault}, {"emerg", kLogFault}, {"panic", kLogFault},
-        {"dpanic", kLogFault}, {"fault", kLogFault}, {"f", kLogFault}, {"c", kLogFault}, {"error", kLogError}, {"err", kLogError}, {"eror", kLogError}, {"severe", kLogError}, {"e", kLogError},
-        {"warning", kLogWarning}, {"warn", kLogWarning}, {"wrn", kLogWarning}, {"w", kLogWarning}, {"notice", kLogNotice}, {"default", kLogNotice}, {"information", kLogInfo},
-        {"informational", kLogInfo}, {"info", kLogInfo}, {"inf", kLogInfo}, {"i", kLogInfo}, {"debug", kLogDebug}, {"dbg", kLogDebug}, {"dbug", kLogDebug}, {"d", kLogDebug},
-        {"trace", kLogDebug}, {"trc", kLogDebug}, {"trce", kLogDebug}, {"verbose", kLogDebug}, {"vrb", kLogDebug}, {"silly", kLogDebug}, {"config", kLogDebug}, {"fine", kLogDebug},
-        {"finer", kLogDebug}, {"finest", kLogDebug}, {"d1", kLogDebug}, {"d2", kLogDebug}, {"d3", kLogDebug}, {"d4", kLogDebug}, {"d5", kLogDebug}};
-    if (const size_t more = w.find_first_of("+-"); more != std::string_view::npos && more > 0) w = w.substr(0, more);  // (Go's slog: "INFO+2")
-    const std::string l = str_lower(w);
-    for (const auto& [word, level] : kWords)
-        if (l == word) return level;
-    return -1;
-}
+static_assert(kLogFault == 0 && kLogError == 1 && kLogWarning == 2 && kLogNotice == 3 && kLogInfo == 4 && kLogDebug == 5);  // (filter_level's)
+int log_level_word(std::string_view w) { return filter_level(w); }
 
 LogClock log_time_read(std::string_view s, i64* at) {
     size_t p = 0;
@@ -287,94 +275,29 @@ const LogField* log_field(const LogEntry& e, std::string_view name) {
 // ---------------------------------------------------------------- the filter
 
 bool log_filter_read(std::string_view s, LogFilter* f, std::string* why) {
-    f->terms.clear();
-    size_t at = 0;
-    auto value = [&] {  // (in quotes, or up to a space)
-        std::string v;
-        if (at < s.size() && s[at] == '"') {
-            for (++at; at < s.size() && s[at] != '"'; ++at) {
-                if (s[at] == '\\' && at + 1 < s.size() && (s[at + 1] == '"' || s[at + 1] == '\\')) ++at;
-                v += s[at];
-            }
-            at += at < s.size();
-        } else {
-            while (at < s.size() && s[at] != ' ') v += s[at++];
-        }
-        return v;
-    };
-    static constexpr std::pair<std::string_view, LogTerm::Op> kOps[] = {{"!~", LogTerm::kNoMatch}, {"!=", LogTerm::kNe}, {">=", LogTerm::kGe}, {"<=", LogTerm::kLe}, {"==", LogTerm::kEq},
-                                                                       {"=", LogTerm::kEq},      {">", LogTerm::kGt},  {"<", LogTerm::kLt},   {"~", LogTerm::kMatch}};
-    while (at < s.size()) {
-        if (s[at] == ' ') {
-            ++at;
-            continue;
-        }
-        LogTerm t;
-        size_t k = at;
-        while (k < s.size() && (std::isalnum(static_cast<unsigned char>(s[k])) || std::string_view("_.@$-/").find(s[k]) != std::string_view::npos || static_cast<unsigned char>(s[k]) >= 0x80)) ++k;
-        const auto* op = k > at ? std::ranges::find_if(kOps, [&](const auto& o) { return s.substr(k).starts_with(o.first); }) : std::end(kOps);
-        if (op != std::end(kOps)) {
-            t.op = op->second, t.key = std::string(s.substr(at, k - at));
-            at = k + op->first.size();
-            t.value = value();
-            if (t.op == LogTerm::kMatch || t.op == LogTerm::kNoMatch) {
-                auto rx = std::make_shared<Regex>(t.value);
-                if (!rx->ok()) return *why = "not a regular expression: " + t.value, false;
-                t.rx = std::move(rx);
-            } else {
-                t.is_number = number_read(t.value, &t.number);
-                t.level = log_level_word(t.value);
-                t.value = str_lower(t.value);
-            }
-        } else {
-            if (s[at] == '!' && at + 1 < s.size() && s[at + 1] != ' ') t.op = LogTerm::kNoText, ++at;
-            t.value = str_lower(value());
-            if (t.value.empty()) continue;
-        }
-        f->terms.push_back(std::move(t));
-    }
-    return true;
+    FilterNames any;
+    return FieldFilter::read(s, any, f, why);
 }
 
 namespace {
 
-bool has_text(const LogEntry& e, const std::string& want) {
-    auto in = [&](const std::string& s) {
-        return !std::ranges::search(s, want, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == static_cast<unsigned char>(b); }).empty();
-    };
-    return in(e.message) || std::ranges::any_of(e.fields, [&](const LogField& f) { return in(f.value); });
-}
-
-bool compared(LogTerm::Op op, int c) {
-    switch (op) {
-        case LogTerm::kEq: return c == 0;
-        case LogTerm::kNe: return c != 0;
-        case LogTerm::kLt: return c < 0;
-        case LogTerm::kLe: return c <= 0;
-        case LogTerm::kGt: return c > 0;
-        case LogTerm::kGe: return c >= 0;
-        default: return false;
-    }
-}
-
-bool holds(const LogTerm& t, const LogEntry& e) {
-    if (t.op == LogTerm::kText) return has_text(e, t.value);
-    if (t.op == LogTerm::kNoText) return !has_text(e, t.value);
+bool holds(const FilterTest& t, const LogEntry& e) {
+    if (t.op == FilterTest::kText) return t.in(e.message) || t.in(e.process) || std::ranges::any_of(e.fields, [&](const LogField& f) { return t.in(f.value); });
     // (level by how serious it is, whatever the logger's word or number for it)
-    if (t.key == "level" && t.level >= 0 && !t.rx) return compared(t.op, t.level - static_cast<int>(e.level));
-    const LogField* f = log_field(e, t.key);
-    const std::string* v = f ? &f->value : t.key == "message" || t.key == "msg" ? &e.message : nullptr;
-    if (!v) return t.op == LogTerm::kNe || t.op == LogTerm::kNoMatch;  // (what an entry has not is not that)
-    if (t.rx) return t.rx->search(*v) == (t.op == LogTerm::kMatch);
-    double n = 0;
-    if (t.is_number && number_read(*v, &n)) return compared(t.op, n < t.number ? -1 : n > t.number ? 1 : 0);
-    return compared(t.op, str_lower(*v).compare(t.value));
+    if (t.name == "level" && t.level >= 0) return t.holds_order(t.level - static_cast<int>(e.level));
+    if (const LogField* f = log_field(e, t.name)) return t.holds(f->value);
+    if (t.name == "message" || t.name == "msg" || t.name == "text") return t.holds(e.message);
+    if (t.name == "level") return t.holds(log_level_name(e.level));
+    if (t.name == "time" && !e.time.empty()) return t.holds(e.time);
+    if (t.name == "process" && !e.process.empty()) return t.holds(e.process);
+    if (t.name == "pid" && e.pid) return t.holds(std::to_string(e.pid));
+    return e.json ? t.holds_without() : filter_line_holds(t, e.message);
 }
 
 }  // namespace
 
 bool log_filter_takes(const LogFilter& f, const LogEntry& e) {
-    return std::ranges::all_of(f.terms, [&](const LogTerm& t) { return holds(t, e); });
+    return f.pass([&](const FilterTest& t) { return holds(t, e); });
 }
 
 // ---------------------------------------------------------------- the table

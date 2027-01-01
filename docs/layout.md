@@ -49,7 +49,9 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
 
 - `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
+- `commonregex.cpp, commonregex.hpp`: Regular expressions as most tools write them, (a|b)+, for a highlight query's #match?, a filter (fieldfilter.hpp) and a task's settings.
 - `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
+- `fieldfilter.cpp, fieldfilter.hpp`: The filter language of every view of rows
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
@@ -109,7 +111,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
-- `commonregex.cpp, commonregex.hpp`: Regular expressions as most tools write them, (a|b)+, for a highlight query's #match?, a log's filter and a task's settings.
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
 - `compiletimes.cpp, compiletimes.hpp`: How long each file took to compile at each commit, kept in the project's state.db (blitstate.hpp's compile_times table) as builds end, and which files take l...
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).
@@ -873,7 +874,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
 - `pcapfields.cpp, pcapfields.hpp`: What is inside a captured packet (pcapfile.hpp)
 - `pcapfile.cpp, pcapfile.hpp`: Network capture files (pcaptabs.hpp shows them)
-- `pcapfilter.cpp, pcapfilter.hpp`: The filter typed in a capture's tab (pcaptabs.hpp)
+- `pcapfilter.cpp, pcapfilter.hpp`: The filter typed in a capture's tab (pcaptabs.hpp), in the language of every filter (fieldfilter.hpp)
 - `pcapstream.cpp, pcapstream.hpp`: A conversation in a capture (pcapfile.hpp) followed
 - `pcaptabs.cpp, pcaptabs.hpp`: The packet capture tabs
 - `pdfpassage.cpp, pdfpassage.hpp`: A passage of a PDF, as a link names it

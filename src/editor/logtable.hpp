@@ -5,14 +5,13 @@
 // a table with the time between its rows (applog.cpp shows it). A line that
 // is not JSON is an entry too, with its text as its message. No window here.
 #include <deque>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
+#include "fieldfilter.hpp"
 #include "logread.hpp"
-#include "commonregex.hpp"
 
 namespace blit {
 
@@ -37,24 +36,13 @@ std::string log_gap(const LogEntry& from, const LogEntry& to);
 // with it ("status" is "res.status"). Null: the entry has none.
 const LogField* log_field(const LogEntry& e, std::string_view name);
 
-// Which rows are shown, as it is typed:
-//   status>=500          a field compared, as numbers where both are (= != < <= > >=)
-//   path~^/api  path!~x  a field that matches a regular expression, or does not
-//   level>=warning       warnings and what is more serious
-//   timeout "two words"  the text anywhere in the entry, any case; !text: nowhere in it
-// Every term must hold.
-struct LogTerm {
-    enum Op : u8 { kText, kNoText, kEq, kNe, kLt, kLe, kGt, kGe, kMatch, kNoMatch } op = kText;
-    std::string key, value;  // (value: in lower case, but for a regular expression)
-    std::shared_ptr<const Regex> rx;
-    double number = 0;
-    bool is_number = false;
-    int level = -1;  // the level that value names, or -1
-};
-struct LogFilter {
-    std::vector<LogTerm> terms;
-};
-// False with why (a regular expression that is not one).
+// Which rows are shown, in the language of every filter (fieldfilter.hpp):
+//   status>=500 and not path~^/api   level>=warning   timeout "two words" !retry
+// A field is named as log_field has it. Every entry has its "level", "time",
+// "message" ("msg", "text"), and in a system's log its "process" and "pid";
+// a line that is not JSON has what it prints as fields, too: "status=503".
+using LogFilter = FieldFilter;
+// False with why.
 bool log_filter_read(std::string_view s, LogFilter* f, std::string* why);
 bool log_filter_takes(const LogFilter& f, const LogEntry& e);
 

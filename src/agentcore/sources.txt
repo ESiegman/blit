@@ -4,7 +4,9 @@
 # src/agent/check.sh (their sources' hash). One file a line; after it,
 # "posix": not on Windows; "linux": only on Linux.
 buffer.cpp
+commonregex.cpp
 encoding.cpp
+fieldfilter.cpp
 finder.cpp
 fuzzy.cpp
 jobqueue.cpp

@@ -1,7 +1,7 @@
 #pragma once
-// The filter typed in a capture's tab (pcaptabs.hpp): tests of the packets'
-// fields (pcapfields.hpp has their names), joined and grouped, in the way
-// Wireshark's display filters are written:
+// The filter typed in a capture's tab (pcaptabs.hpp), in the language of
+// every filter (fieldfilter.hpp): its fields are the packets'
+// (pcapfields.hpp has their names), as Wireshark's display filters have them:
 //
 //     tcp.port == 443 && ip.addr == 10.0.0.0/8
 //     udp and not (port == 53 or port == 5353)
@@ -10,15 +10,17 @@
 //     stream == 12            the conversation packet 12 is of
 //     checksum.wrong          10.0.0.1                  "login"
 //
-// A name alone asks whether a packet has it (a flag: whether it is set). An
-// address alone is any address of the packet, quoted text alone is looked
-// for in all of it. != is "has it, and none of them is".
+// Here a field's name alone asks whether a packet has it (a flag: whether it
+// is set), and an address alone is any address of the packet. Other text
+// alone is looked for in all of it. A field a packet has more than once
+// passes if any of them does; != is what == is not.
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
+#include "fieldfilter.hpp"
 #include "pcapfields.hpp"
 #include "pcapfile.hpp"
 #include "pcapstream.hpp"
@@ -45,23 +47,21 @@ public:
     bool pass(u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const;
 
 private:
-    friend struct PcapFilterReader;
-    enum Op : u8 { kAnd, kOr, kNot, kHas, kSet, kEq, kNe, kLt, kLe, kGt, kGe, kContains };
+    friend class PcapNames;
     enum Of : u8 { kFields, kNumber, kLen, kCaptured, kTime, kAll, kAnyAddress, kStream, kInterface };
-    struct Node {
-        Op op = kHas;
+    // What a test (its `field` is one of these) asks of a packet.
+    struct Asked {
         Of of = kFields;
         std::vector<u16> rows;      // kFields: any of these
-        int a = -1, b = -1;         // kAnd, kOr, kNot
         u64 num = 0;                // the value, as a number
         double real = 0;            // (kTime: seconds)
-        std::string bytes;          // as bytes: an address, or what to look for
+        std::string bytes;          // as bytes: an address, or what to look for as it is
         u8 prefix = 0;              // an address's leading bits that count
         PcapSpan stream;            // kStream
     };
-    bool test(int node, u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const;
-    std::vector<Node> nodes_;
-    int root_ = -1;
+    bool holds(const FilterTest& t, u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const;
+    FieldFilter filter_;
+    std::vector<Asked> asked_;
     bool checks_ = false;
     u64 first_ = 0, last_ = ~0ull;
 };

@@ -99,7 +99,7 @@ rule that fits an event takes it, and what no rule fits is passed over.
 | In a rule | |
 |---|---|
 | `text` | what is written there, anywhere in the line; `$name` is a hole for a word or a number (`${a.b}` for a name with dots, `$$` for the sign itself) |
-| `when` | what its fields are, as in the [log table's](files.md#log-files) filter: `op=take level>=warning host~^lab` |
+| `when` | what its fields are, in the [filter language](files.md#filters): `op=take level>=warning host~^lab`, `op=take or op=put` |
 | `does` | the step, in the specification's language: an action with its arguments |
 | `then` | what must hold after it, or a list of such; alone, with no `does`, what must hold where it was seen |
 | `at` | `"start"` or `"end"` of a trace's span (the start, if not said) |

@@ -1,9 +1,12 @@
 #pragma once
 // Regular expressions as most tools write them, (a|b)+, for a highlight
-// query's #match?, a log's filter and a task's settings. Written over as
+// query's #match?, a filter (fieldfilter.hpp) and a task's settings. Written over as
 // Vim's and run by its engine (agentcore/regex.hpp), blit's only one.
 #include <memory>
+#include <string>
 #include <string_view>
+
+#include "common.hpp"
 
 namespace blit {
 
@@ -15,7 +18,11 @@ namespace blit {
 // thread.
 class Regex {
 public:
-    explicit Regex(std::string_view pattern);
+    // kFilter: a pattern typed to filter by. A capital in it makes case
+    // count, as in a search (else either does), \C makes it count too, and
+    // \< \> are a word's start and end.
+    enum For : u8 { kMatch, kFilter };
+    explicit Regex(std::string_view pattern, For what = kMatch);
     Regex(Regex&&) noexcept;
     ~Regex();
     bool ok() const;  // false: the pattern did not parse, and nothing matches
@@ -25,6 +32,10 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// A filter's pattern for another engine (Python's, Perl's, RE2): what
+// Regex(pattern, kFilter) matches, its case rule said in the pattern.
+std::string regex_filter_elsewhere(std::string_view pattern);
 
 bool regex_match(std::string_view text, std::string_view pattern);
 

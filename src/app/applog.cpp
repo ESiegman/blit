@@ -37,7 +37,6 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
-#include "fuzzy.hpp"
 #include "grid.hpp"
 #include "instance.hpp"
 #include "json.hpp"
@@ -374,7 +373,6 @@ void LogFeature::fill(Doc& d) {
     style.push_back(t.ended && !t.why.empty() ? 3 : 4);
     text += head + "\n";
     t.shown.clear();
-    const RowFilter f = row_filter(t.filter);
     size_t pw = 8;
     for (const LogEntry& e : t.kept) pw = std::max(pw, std::min<size_t>(28, e.process.size() + (e.pid ? std::to_string(e.pid).size() + 2 : 0)));
     // (A log file's: its line numbers, the times its lines start with, the
@@ -387,7 +385,7 @@ void LogFeature::fill(Doc& d) {
     for (size_t i = 0; i < t.kept.size(); ++i) {
         const LogEntry& e = t.kept[i];
         if (e.level > t.least) continue;
-        if (!f.takes({e.process, e.message})) continue;
+        if (!log_filter_takes(t.fields, e)) continue;
         if (file) {
             std::string n = std::to_string(e.line);
             n.insert(0, nw - n.size(), ' ');
@@ -520,6 +518,21 @@ bool LogFeature::table_key(Doc& d, SDL_Keycode key) {
     return true;
 }
 
+// What the entries shown are to have, asked; `wrong`: why the one typed is no filter.
+void LogFeature::filter_ask(u64 id, const std::string& typed, const std::string& wrong) {
+    const Doc* d = docs_.find_doc(id);
+    if (!d || !d->log) return;
+    status_.ask(d->log->json ? "Only entries with (text, or fields: status>=500 and not path~^/api, level>=warning)" : "Only entries with (text, or level>=warning, process=sshd; and, or, not)", typed, [this, id](const std::string& s) {
+        Doc* dd = docs_.find_doc(id);
+        if (!dd || !dd->log) return;
+        LogFilter fields;
+        if (std::string why; !log_filter_read(s, &fields, &why)) return filter_ask(id, s, why);
+        dd->log->filter = s, dd->log->fields = std::move(fields);
+        fill(*dd);
+    });
+    if (!wrong.empty()) status_.find_ask_footer(wrong, true);
+}
+
 bool LogFeature::key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (!d || !d->log || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
@@ -548,15 +561,7 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
             fill(*d);
             return took();
         }
-        const u64 id = d->id;
-        status_.ask(t.json ? "Only entries with (text, or fields: status>=500 path~^/api level>=warning !text)" : "Only entries with (a process's name, or text in the message; !word leaves out)", t.filter, [this, id](const std::string& s) {
-            Doc* dd = docs_.find_doc(id);
-            if (!dd || !dd->log) return;
-            LogFilter fields;
-            if (std::string why; !log_filter_read(s, &fields, &why) && dd->log->json) return status_.notify("The filter: " + why, 1);
-            dd->log->filter = s, dd->log->fields = std::move(fields);
-            fill(*dd);
-        });
+        filter_ask(d->id, t.filter, {});
         return took();
     }
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {

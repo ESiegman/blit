@@ -14,10 +14,6 @@ namespace blit {
 
 namespace {
 
-constexpr int kMostNested = 200;
-
-bool word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == ':' || c == '/' || c == '-'; }
-
 int hex_digit(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
 // "0d:0a", "00-1b-21-3c-9d-f8": bytes in hex.
@@ -93,288 +89,177 @@ const std::vector<PcapPseudo>& pcap_pseudo_fields() {
     return k;
 }
 
-struct PcapFilterReader {
-    std::string_view s;
-    PcapFilter& f;
-    std::string* why;
-    size_t at = 0;
-    int deep = 0;
-    using Node = PcapFilter::Node;
-    using F = PcapFilter;
-
-    void blanks() {
-        while (at < s.size() && kSpace.find(s[at]) != std::string_view::npos) ++at;
-    }
-    int fail(std::string w) { return *why = std::move(w), -1; }
-    int add(Node n) { return f.nodes_.push_back(std::move(n)), static_cast<int>(f.nodes_.size()) - 1; }
-    bool sign(std::string_view t) {
-        blanks();
-        if (!s.substr(at).starts_with(t)) return false;
-        return at += t.size(), true;
-    }
-    std::string_view peek() {
-        blanks();
-        size_t e = at;
-        while (e < s.size() && word_char(s[e])) ++e;
-        return s.substr(at, e - at);
-    }
-    bool word(std::string_view t) {
-        if (str_lower(peek()) != t) return false;
-        return at += t.size(), true;
-    }
-    int join(F::Op op, int a, int b) {
-        Node n;
-        n.op = op, n.a = a, n.b = b;
-        return add(std::move(n));
+// The packets' fields as a filter names them.
+class PcapNames final : public FilterNames {
+public:
+    explicit PcapNames(PcapFilter& f) : f_(f) {}
+    bool any_name() const override { return false; }
+    bool escapes() const override { return true; }
+    bool known(std::string_view name) override {
+        const std::string n = str_lower(name);
+        return pseudo(n) != F::kFields || !pcap_fields_named(n).empty();
     }
 
-    int any() {
-        int a = all();
-        while (a >= 0 && (sign("||") || word("or"))) {
-            const int b = all();
-            a = b < 0 ? -1 : join(F::kOr, a, b);
+    int alone(FilterTest* t, std::string* why) override {
+        Asked a;
+        const std::string word = str_lower(t->value);
+        a.of = pseudo(word);
+        if (a.of != F::kFields) return *why = word + " what? (" + (a.of == F::kAll ? "contains" : "==") + " and a value)", -1;
+        a.rows = pcap_fields_named(word);
+        if (!a.rows.empty()) {
+            t->op = FilterTest::kHas, t->name = word;
+        } else if (address(word, &a.bytes, &a.prefix) || (hex_pairs(word, &a.bytes) && a.bytes.size() == 6)) {  // (any of the packet's)
+            if (a.bytes.size() == 6) a.prefix = 48;
+            a.of = F::kAnyAddress, t->op = FilterTest::kEq, t->name = "addr";
+        } else if (word.find('.') != std::string::npos && !pcap_field_like(word).empty()) {  // (a name misspelt, not a word)
+            return none(word, why), -1;
+        } else {
+            return 0;
         }
-        return a;
-    }
-    int all() {
-        int a = one();
-        while (a >= 0 && (sign("&&") || word("and"))) {
-            const int b = one();
-            a = b < 0 ? -1 : join(F::kAnd, a, b);
-        }
-        return a;
-    }
-    int one() {
-        if (++deep > kMostNested) return fail("Too many brackets and nots");
-        const int n = inner();
-        --deep;
-        return n;
-    }
-    int inner() {
-        blanks();
-        if (!s.substr(at).starts_with("!=") && (sign("!") || word("not"))) {
-            const int a = one();
-            return a < 0 ? -1 : join(F::kNot, a, -1);
-        }
-        if (sign("(")) {
-            const int a = any();
-            if (a < 0) return -1;
-            return sign(")") ? a : fail("A ( with no )");
-        }
-        return test();
+        return put(t, std::move(a)), 1;
     }
 
-    bool quoted(std::string* out) {
-        out->clear();
-        if (!sign("\"")) return false;
-        for (; at < s.size() && s[at] != '"'; ++at) {
-            char c = s[at];
-            if (c == '\\' && at + 1 < s.size()) {
-                c = s[++at];
-                if (c == 'n') c = '\n';
-                else if (c == 'r') c = '\r';
-                else if (c == 't') c = '\t';
-                else if (c == 'x' && at + 2 < s.size() && hex_digit(s[at + 1]) >= 0 && hex_digit(s[at + 2]) >= 0)
-                    c = static_cast<char>(hex_digit(s[at + 1]) << 4 | hex_digit(s[at + 2])), at += 2;
-            }
-            *out += c;
+    bool field(FilterTest* t, std::string* why) override {
+        Asked a;
+        const std::string name = str_lower(t->name), v = str_lower(t->value);
+        a.of = pseudo(name);
+        if (a.of == F::kFields && (a.rows = pcap_fields_named(name)).empty()) return none(name, why);
+        const PcapKind kind = a.of == F::kFields ? pcap_field_defs()[a.rows[0]].kind : PcapKind::kDec;
+        const auto fail = [&](const std::string& w) { return *why = name + w, false; };
+        const auto not_a = [&](const char* what) { return fail(": " + v + " is not " + what); };
+        const bool ordered = t->op != FilterTest::kEq;
+        if (t->op == FilterTest::kContains || t->op == FilterTest::kMatch || t->op == FilterTest::kNull) {
+            if (a.of == F::kStream || a.of == F::kAnyAddress) return fail(" is compared with ==");
+            if (kind == PcapKind::kSays && t->op != FilterTest::kNull) return fail(" has no value: use " + name + " alone");
+            // (Bytes in hex are those bytes; text, in either case.)
+            if (t->op == FilterTest::kContains && !t->quoted && !hex_pairs(t->value, &a.bytes)) a.bytes.clear();
+            return put(t, std::move(a)), true;
         }
-        if (at < s.size()) ++at;  // (left open at the end: closed there)
-        return true;
-    }
-
-    // What a comparison is with.
-    bool op(F::Op* o) {
-        struct Said {
-            const char* sign;
-            const char* word;
-            F::Op op;
-        };
-        static constexpr Said k[] = {{"==", "eq", F::kEq}, {"!=", "ne", F::kNe}, {"<=", "le", F::kLe}, {">=", "ge", F::kGe}, {"<", "lt", F::kLt}, {">", "gt", F::kGt}, {"=", "is", F::kEq}, {"", "contains", F::kContains}};
-        for (const Said& x : k)
-            if ((*x.sign && sign(x.sign)) || word(x.word)) return *o = x.op, true;
-        return false;
-    }
-
-    int test() {
-        Node n;
-        std::string text;
-        if (at < s.size() && s[at] == '"') {
-            (void)quoted(&text);
-            if (text.empty()) return fail("Nothing in the quotes to look for");
-            n.op = F::kContains, n.of = F::kAll, n.bytes = std::move(text);
-            return add(std::move(n));
-        }
-        const std::string name = str_lower(peek());
-        if (name.empty()) return fail(at < s.size() ? "Not expected here: " + std::string(s.substr(at, 12)) : f.nodes_.empty() ? "Nothing to filter by" : "Something is to come at the end");
-        at += name.size();
-        n.of = name == "frame.number" ? F::kNumber : name == "frame.len" ? F::kLen : name == "frame.cap_len" ? F::kCaptured : name == "frame.time_relative" ? F::kTime
-               : name == "frame.interface_id" ? F::kInterface : name == "frame" ? F::kAll : name == "addr" ? F::kAnyAddress : name == "stream" ? F::kStream : F::kFields;
-        if (n.of == F::kFields) {
-            n.rows = pcap_fields_named(name);
-            if (n.rows.empty()) {
-                // An address alone: any of the packet's.
-                if (address(name, &n.bytes, &n.prefix) || (hex_pairs(name, &n.bytes) && n.bytes.size() == 6)) {
-                    if (n.bytes.size() == 6) n.prefix = 48;
-                    n.of = F::kAnyAddress, n.op = F::kEq;
-                    return add(std::move(n));
-                }
-                const std::string like = pcap_field_like(name);
-                return fail("No field is called " + name + (like.empty() ? "" : " (" + like + "?)"));
-            }
-            for (const u16 r : n.rows) f.checks_ = f.checks_ || r == pcap_checksum_wrong();
-        }
-        const PcapKind kind = n.of == F::kFields ? pcap_field_defs()[n.rows[0]].kind : PcapKind::kDec;
-        if (!op(&n.op)) {
-            if (n.of != F::kFields) return fail(name + " what? (" + (n.of == F::kAll ? "contains" : "==") + " and a value)");
-            n.op = kind == PcapKind::kFlag ? F::kSet : F::kHas;
-            return add(std::move(n));
-        }
-        if (n.op == F::kContains) {
-            if (n.of != F::kAll && (n.of != F::kFields || (kind != PcapKind::kBytes && kind != PcapKind::kHead))) return fail(name + " is no run of bytes: contains is for data, frame and whole headers");
-            if (!quoted(&n.bytes)) {
-                const std::string_view v = peek();
-                if (!hex_pairs(v, &n.bytes)) n.bytes = v;
-                at += v.size();
-            }
-            return n.bytes.empty() ? fail(name + " contains what?") : add(std::move(n));
-        }
-        if (n.of == F::kAll) return fail("frame is compared with contains");
-        const std::string v = str_lower(peek());
-        if (v.empty()) return fail(name + ": no value to compare with");
-        at += v.size();
-        const auto not_a = [&](const char* what) { return fail(name + ": " + v + " is not " + what); };
-        const bool ordered = n.op != F::kEq && n.op != F::kNe;
-        if (n.of == F::kTime) {
+        if (a.of == F::kAll) return fail(" is compared with contains");
+        if (a.of == F::kTime) {
             char* end = nullptr;
-            n.real = std::strtod(v.c_str(), &end);
-            return *end || !std::isfinite(n.real) ? not_a("a number of seconds") : add(std::move(n));
+            a.real = std::strtod(v.c_str(), &end);
+            return v.empty() || *end || !std::isfinite(a.real) ? not_a("a number of seconds") : (put(t, std::move(a)), true);
         }
-        if (n.of == F::kAnyAddress || kind == PcapKind::kIp4 || kind == PcapKind::kIp6 || kind == PcapKind::kMac) {
-            if (ordered) return fail(name + ": addresses are compared with == and !=");
-            const bool ip = address(v, &n.bytes, &n.prefix);
+        if (a.of == F::kAnyAddress || kind == PcapKind::kIp4 || kind == PcapKind::kIp6 || kind == PcapKind::kMac) {
+            if (ordered) return fail(": addresses are compared with == and !=");
+            const bool ip = address(v, &a.bytes, &a.prefix);
             const size_t want = kind == PcapKind::kIp4 ? 4 : kind == PcapKind::kIp6 ? 16 : 6;
             if (!ip) {
-                if (v == "broadcast") n.bytes.assign(6, '\xFF');
-                else if (!hex_pairs(v, &n.bytes) || n.bytes.size() != 6) return not_a("an address");
-                n.prefix = 48;
+                if (v == "broadcast") a.bytes.assign(6, '\xFF');
+                else if (!hex_pairs(v, &a.bytes) || a.bytes.size() != 6) return not_a("an address");
+                a.prefix = 48;
             }
-            if (n.of != F::kAnyAddress && n.bytes.size() != want) return not_a(want == 4 ? "an IPv4 address" : want == 16 ? "an IPv6 address" : "a hardware address (00:1b:21:3c:9d:f8)");
-            return add(std::move(n));
+            if (a.of != F::kAnyAddress && a.bytes.size() != want) return not_a(want == 4 ? "an IPv4 address" : want == 16 ? "an IPv6 address" : "a hardware address (00:1b:21:3c:9d:f8)");
+            return put(t, std::move(a)), true;
         }
-        if (kind == PcapKind::kHead || kind == PcapKind::kBytes || kind == PcapKind::kSays) return fail(name + " has no one value: use " + name + " alone" + (kind == PcapKind::kSays ? "" : ", or " + name + " contains"));
-        if (!whole_number(v, &n.num)) {
+        if (kind == PcapKind::kHead || kind == PcapKind::kBytes || kind == PcapKind::kSays) return fail(" has no one value: use " + name + " alone" + (kind == PcapKind::kSays ? "" : ", or " + name + " contains"));
+        if (!whole_number(v, &a.num)) {
             if (v != "true" && v != "false") return not_a("a number");
-            n.num = v == "true";
+            a.num = v == "true";
         }
-        if (n.of == F::kStream && (n.op != F::kEq || !n.num)) return fail("stream == and a packet's number");
-        return add(std::move(n));
+        if (a.of == F::kStream && (ordered || !a.num)) return *why = "stream == and a packet's number", false;
+        return put(t, std::move(a)), true;
     }
+
+private:
+    using F = PcapFilter;
+    using Asked = PcapFilter::Asked;
+    static F::Of pseudo(std::string_view name) {
+        return name == "frame.number" ? F::kNumber : name == "frame.len" ? F::kLen : name == "frame.cap_len" ? F::kCaptured : name == "frame.time_relative" ? F::kTime
+               : name == "frame.interface_id" ? F::kInterface : name == "frame" ? F::kAll : name == "addr" ? F::kAnyAddress : name == "stream" ? F::kStream : F::kFields;
+    }
+    static bool none(const std::string& name, std::string* why) {
+        const std::string like = pcap_field_like(name);
+        return *why = "No field is called " + name + (like.empty() ? "" : " (" + like + "?)"), false;
+    }
+    void put(FilterTest* t, Asked a) {
+        f_.checks_ = f_.checks_ || std::ranges::contains(a.rows, pcap_checksum_wrong());
+        t->field = static_cast<u32>(f_.asked_.size());
+        f_.asked_.push_back(std::move(a));
+    }
+    PcapFilter& f_;
 };
 
 std::shared_ptr<PcapFilter> PcapFilter::read(std::string_view typed, std::string* why) {
     auto f = std::make_shared<PcapFilter>();
-    PcapFilterReader r{typed, *f, why};
-    f->root_ = r.any();
-    if (f->root_ < 0) return nullptr;
-    r.blanks();
-    if (r.at < typed.size()) return *why = "Not expected here: " + std::string(typed.substr(r.at, 24)) + " (join tests with && or ||)", nullptr;
+    PcapNames names(*f);
+    if (!FieldFilter::read(typed, names, &f->filter_, why)) return nullptr;
+    if (f->filter_.empty()) return *why = "Nothing to filter by", nullptr;
     return f;
 }
 
-bool PcapFilter::follows() const { return std::ranges::any_of(nodes_, [](const Node& n) { return n.of == kStream; }); }
+bool PcapFilter::follows() const { return std::ranges::any_of(asked_, [](const Asked& a) { return a.of == kStream; }); }
 
 bool PcapFilter::ready(const PcapFile& file, std::stop_token stop, std::string* why) {
-    for (Node& n : nodes_) {
-        if (n.of != kStream) continue;
+    for (Asked& a : asked_) {
+        if (a.of != kStream) continue;
         PcapStream s;
-        if (!pcap_follow(file, n.num - 1, 0, stop, &s, why)) return false;
-        n.stream = s.span;
+        if (!pcap_follow(file, a.num - 1, 0, stop, &s, why)) return false;
+        a.stream = s.span;
     }
     // (That alone, or with others that must hold too: nothing outside it can pass.)
     first_ = 0, last_ = ~0ull;
-    std::vector<int> must = {root_};
+    std::vector<int> must = {filter_.root()};
     while (!must.empty()) {
-        const Node& n = nodes_[static_cast<size_t>(must.back())];
+        const FieldFilter::Node& n = filter_.nodes()[static_cast<size_t>(must.back())];
         must.pop_back();
-        if (n.op == kAnd) must.push_back(n.a), must.push_back(n.b);
-        else if (n.of == kStream && n.op == kEq) first_ = std::max(first_, n.stream.first), last_ = std::min(last_, n.stream.last);
+        if (n.op == FieldFilter::kAnd) must.push_back(n.a), must.push_back(n.b);
+        if (n.op != FieldFilter::kTest) continue;
+        const FilterTest& t = filter_.tests()[static_cast<size_t>(n.a)];
+        if (t.op == FilterTest::kText) continue;
+        if (const Asked& a = asked_[t.field]; a.of == kStream && t.op == FilterTest::kEq) first_ = std::max(first_, a.stream.first), last_ = std::min(last_, a.stream.last);
     }
     return true;
 }
 
-namespace {
-
-template <typename T>
-bool compared(int order, T a, T b) {  // (order: 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=)
-    switch (order) {
-        case 0: return a == b;
-        case 1: return a != b;
-        case 2: return a < b;
-        case 3: return a <= b;
-        case 4: return a > b;
-        default: return a >= b;
-    }
+bool PcapFilter::pass(u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const {
+    return filter_.pass([&](const FilterTest& t) { return holds(t, number, p, l, start); });
 }
 
-}  // namespace
-
-bool PcapFilter::pass(u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const { return test(root_, number, p, l, start); }
-
-bool PcapFilter::test(int node, u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const {
-    const Node& n = nodes_[static_cast<size_t>(node)];
-    if (n.op == kAnd) return test(n.a, number, p, l, start) && test(n.b, number, p, l, start);
-    if (n.op == kOr) return test(n.a, number, p, l, start) || test(n.b, number, p, l, start);
-    if (n.op == kNot) return !test(n.a, number, p, l, start);
-    const int order = n.op - kEq;
-    switch (n.of) {
-        case kNumber: return compared(order, number + 1, n.num);
-        case kLen: return compared<u64>(order, p.len, n.num);
-        case kCaptured: return compared<u64>(order, p.bytes.size(), n.num);
-        case kInterface: return compared<u64>(order, p.interface, n.num);
-        case kTime: return p.timed && compared(order, static_cast<double>(p.ns - start) / 1e9, n.real);
-        case kAll: return p.bytes.find(n.bytes) != std::string_view::npos;
-        case kStream: return number >= n.stream.first && number <= n.stream.last && n.stream.ends.same(pcap_ends(l, p.bytes));
+bool PcapFilter::holds(const FilterTest& t, u64 number, const PcapPacket& p, const PcapLayers& l, i64 start) const {
+    using T = FilterTest;
+    if (t.op == T::kText) return t.in(p.bytes);
+    const Asked& a = asked_[t.field];
+    // What a pattern or `contains` looks in: bytes as they are, any other value as it is written.
+    const auto looked = [&](std::string_view in) { return t.op == T::kMatch ? t.rx->search(in) : a.bytes.empty() ? t.in(in) : in.find(a.bytes) != std::string_view::npos; };
+    const bool looks = t.op == T::kMatch || t.op == T::kContains;
+    const auto number_is = [&](u64 v) { return looks ? looked(std::to_string(v)) : t.op != T::kNull && t.holds_order(v < a.num ? -1 : v > a.num); };
+    switch (a.of) {
+        case kNumber: return number_is(number + 1);
+        case kLen: return number_is(p.len);
+        case kCaptured: return number_is(p.bytes.size());
+        case kInterface: return number_is(p.interface);
+        case kTime: {
+            if (!p.timed || t.op == T::kNull) return !p.timed && t.op == T::kNull;
+            const double s = static_cast<double>(p.ns - start) / 1e9;
+            return looks ? looked(std::to_string(s)) : t.holds_order(s < a.real ? -1 : s > a.real);
+        }
+        case kAll: return t.op != T::kNull && looked(p.bytes);
+        case kStream: return number >= a.stream.first && number <= a.stream.last && a.stream.ends.same(pcap_ends(l, p.bytes));
         default: break;
     }
-    // (A field a packet has more than once, or one name for several: any of
-    // them, but for !=, which all of them must be.)
-    bool has = false;
+    // (A field a packet has more than once, or one name for several: any of them.)
     const std::span<const PcapFieldDef> defs = pcap_field_defs();
     for (const PcapField& f : l.fields) {
         const PcapKind kind = defs[f.def].kind;
-        if (n.of == kAnyAddress) {
+        if (a.of == kAnyAddress) {
             const size_t size = kind == PcapKind::kIp4 ? 4 : kind == PcapKind::kIp6 ? 16 : kind == PcapKind::kMac ? 6 : 0;
-            if (!size || size != n.bytes.size()) continue;
-        } else if (std::ranges::find(n.rows, f.def) == n.rows.end()) {
+            if (!size || size != a.bytes.size()) continue;
+        } else if (std::ranges::find(a.rows, f.def) == a.rows.end()) {
             continue;
         }
+        const std::string_view from = p.bytes.substr(std::min<size_t>(f.at, p.bytes.size()));
         bool yes = false;
-        switch (n.op) {
-            case kHas: return true;
-            case kSet: yes = f.num != 0; break;
-            case kContains: {
-                // (A header alone; the data, whole.)
-                const std::string_view b = p.bytes.substr(std::min<size_t>(f.at, p.bytes.size()), f.len);
-                yes = b.find(n.bytes) != std::string_view::npos;
-                break;
-            }
-            default:
-                if (!n.bytes.empty()) {
-                    const std::string_view b = p.bytes.substr(std::min<size_t>(f.at, p.bytes.size()), n.bytes.size());
-                    yes = under(b, n.bytes, n.prefix) == (n.op == kEq);
-                } else {
-                    yes = compared(order, f.num, n.num);
-                }
-        }
-        if (n.op == kNe) {
-            if (!yes) return false;
-            has = true;
-        } else if (yes) {
-            return true;
-        }
+        if (t.op == T::kNull) return false;
+        if (t.op == T::kHas) yes = kind != PcapKind::kFlag || f.num;
+        else if (looks && (kind == PcapKind::kBytes || kind == PcapKind::kHead)) yes = looked(from.substr(0, f.len));  // (a header alone; the data, whole)
+        else if (looks) yes = looked(pcap_field_value(f, p.bytes));
+        else if (!a.bytes.empty()) yes = under(from.substr(0, a.bytes.size()), a.bytes, a.prefix);
+        else yes = t.holds_order(f.num < a.num ? -1 : f.num > a.num);
+        if (yes) return true;
     }
-    return has;
+    return t.holds_without();
 }
 
 }  // namespace blit
