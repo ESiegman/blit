@@ -615,6 +615,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Cya", "another layout\xE2\x80\xA6", "Convert the struct to another layout\xE2\x80\xA6");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
+    cmd("C#", "new #includes' cost", "Show what the new #includes cost");
     cmd("Ca", "add #include", "Add the missing #include");
     cmd("Cu", "remove unused #includes", "Remove the unused #includes");
     cmd("Co", "overload candidates", "Show the overload's candidates");

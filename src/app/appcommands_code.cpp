@@ -28,6 +28,7 @@
 #include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appincludecost.hpp"
 #include "appcxxlayout.hpp"
 #include "appdatalayout.hpp"
 #include "appcxxmodules.hpp"
@@ -162,6 +163,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the class's virtual tables", {}, [cxx_layout] { cxx_layout(CxxLayout::kTables); });
     cmds.own("Show what exceptions add to each function", {}, [cxx_layout] { cxx_layout(CxxLayout::kExceptions); });
     cmds.own("Show who includes this file", {}, [this] { clang_tools().includers_show(); });
+    cmds.own("Show what the new #includes cost", {}, [this] { include_costs().show(); });
     cmds.own("Show the file's include tree", {}, [this] { clang_tools().include_tree_show(); });
     cmds.own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
     cmds.own("Apply the compiler's fix", {}, [this] { clang_tools().build_fix_apply(); });

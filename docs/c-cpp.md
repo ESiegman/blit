@@ -175,6 +175,28 @@ translation units a change to it rebuilds. "Show the file's include tree"
 indented by depth, a header met again marked `(above)` and the system's
 headers quieter.
 
+"Show what the new #includes cost" (`\C#`) estimates what the `#include`
+lines you added to the file in front will cost, before you save it. It
+compares the files each translation unit reads now with those it would
+read then, and opens a page that says:
+
+- how many translation units get more to read, each counted once however
+  many ways it reaches the file, and how long compiling them again takes,
+  one at a time and with as many at once as the machine has processors;
+- how many compile again by saving the file, which any edit to it costs;
+- for each new header, how many it is new to, how many more files it
+  brings, and how many a change to it compiles from then on. A header they
+  all read already adds no work.
+
+The times are those of earlier builds by Ninja: the median of the last
+five blit kept for each file, else the last in Ninja's log. A file with no
+time is counted and has none shown. Reading the new headers comes on top
+of these times, and linking is not in them. The page also says whether the
+compile commands use `ccache` or its like. The `#include` lines are read as
+text, so one inside an `#if` counts either way, and the compiler's own
+headers are known by name only. Without a `compile_commands.json`, every
+source in the folder counts as one translation unit.
+
 ### Getters and setters
 
 **Generate getters and setters…** (`\cHg`) lists the fields of the C++ class at

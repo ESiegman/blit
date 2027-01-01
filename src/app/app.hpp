@@ -96,6 +96,7 @@ class SimCompareFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
+class IncludeCostFeature;
 class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
@@ -2373,6 +2374,7 @@ private:
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();
+    IncludeCostFeature& include_costs();
     TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();

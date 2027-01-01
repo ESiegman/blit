@@ -176,6 +176,7 @@ add_executable(blit
   apphwscripts.cpp
   appila.cpp
   appimage.cpp
+  appincludecost.cpp
   appinstall.cpp
   appinstance.cpp
   appioc.cpp

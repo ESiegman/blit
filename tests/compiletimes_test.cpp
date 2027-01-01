@@ -58,6 +58,13 @@ int main() {
     check("every file alike, for good, and one more than the rest",
           growth({{1000, 1000, 1500, 1500}, {500, 500, 750, 750}, {800, 800, 1200, 1200}, {900, 900, 1350, 1350}, {700, 700, 1050, 1050}, {600, 600, 1800, 1800}}), "all 1.50@3 f 900>1800@3");
 
+    {
+        // (Seven builds: the first two too old to count, one of the last five answered by a cache.)
+        std::string got;
+        for (const auto& [out, ms] : compile_times_usual(times({{9000, 9000, 1000, 1100, 5, 1200, 1300}, {400, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0}}))) got += out + " " + std::to_string(static_cast<int>(ms)) + "; ";
+        check("how long each file usually takes", got, "a 1100; b 400; ");
+    }
+
     std::string dir = scratch_name("blit-compiletimes-XXXXXX");
     if (!::mkdtemp(dir.data())) return 1;
     std::string why;
