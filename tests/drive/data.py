@@ -18,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -692,9 +693,9 @@ def test_a_log_file_started_over(t):
 
 
 def test_a_structured_log(t):
-    # JSON lines as a table: the loggers' time, level and message, the other
-    # fields as columns, the time between rows, a line that is not JSON kept;
-    # followed as it grows; v, f on the fields, t, c, o and Enter.
+    # JSON lines in the table tab: the loggers' time, level and message first,
+    # the other fields after them, the time between rows, a line that is not
+    # JSON kept; followed as it grows; v, f on the fields, t, c, o and Enter.
     t.init(INIT)
     lines = ['{"time":"2026-12-03T12:00:00.000Z","level":"info","app":"web","msg":"start","status":200}',
              '{"time":"2026-12-03T12:00:00.250Z","level":"warn","app":"web","msg":"slow","status":200,"took":812.5}',
@@ -702,45 +703,165 @@ def test_a_structured_log(t):
              '{"time":"2026-12-03T12:00:02.250Z","level":"error","app":"web","msg":"failed","status":503,"req":{"path":"/api/v2"}}']
     log = t.write("app.jsonl", "\n".join(lines) + "\n")
     b = t.blit(log, size="1600x700")
-    b("command:Read the file as a log;logwait:4;settle")
-    got = b.one("docdump:20")
-    t.check("the heading: what every row has said once", "in every row: app=web" in got, True)
-    rows = [l.strip("> ").replace("|", "") for l in b("key:Up;docdump:20") if "00Z" in l or "50Z" in l or "Traceback" in l or "since" in l]
-    t.check("the table", [" ".join(r.split()) for r in rows],
-            ["2026-12-03 since level status took req.path message",
-             "1 12:00:00.000Z info 200 start",
-             "2 12:00:00.250Z +250 ms warning 200 812.5 slow",
-             "3 warning Traceback (most recent call last):",
-             "4 12:00:02.250Z +2 s error 503 /api/v2 failed"])
+    b("command:Read the file as a log;logwait:4;settle;frame")
+    table = lambda: dict(zip(("name", "cursor", "cols", "rows"), [p for p in b.last("frame;tabledump").split(" | ") if not p.startswith(("sorted", "filter"))]))
+    got = table()
+    t.check("the table: its rows, the cursor on the last", (got["name"], got["cursor"]), ("Log: app.jsonl 4 rows 8 cols log", "cursor 4,1"))
+    t.check("the rows above it on show too", "start" in got["rows"], True)
+    t.check("the columns: not the one that says the same in every row", got["cols"], "cols timeT since. levelT messageT status# took. req.pathT")
+    t.check("the rows", got["rows"],
+            "rows 1:12:00:00.000Z,,info,start,200,, 2:12:00:00.250Z,+250 ms,warning,slow,200,812.5, "
+            "3:,,warning,Traceback (most recent call last):,,, 4:12:00:02.250Z,+2 s,error,failed,503,,/api/v2")
     with open(log, "a") as f:
         f.write('{"time":1796299205000,"level":50,"app":"web","msg":"again","status":500}\nnot JSON either\n')
     dump = lambda: b.last("logdump")
     b("logwait:6")
     t.check("it follows the file as it grows, whatever the line", dump().split(" | ")[-2:], ["5 error " + TIME_OF(1796299205) + " again app=web status=500", "6 error not JSON either"])
-    b("key:f;text:status>=500 !again;key:Return")
+    t.check("the cursor on the last row still", table()["cursor"], "cursor 6,1")
+    b("key:f;text:status>=500 !again;key:Return;tablewait")
     t.check("f: by a field, and text it has not", dump(), "6 kept | 4 error 2026-12-03T12:00:02.250Z failed app=web status=503 req.path=/api/v2")
-    b("key:f;key:cmd+A;text:path~^/api;key:Return")
+    b("key:f;key:cmd+A;text:path~^/api;key:Return;tablewait")
     t.check("f: a field by the end of its name, by a pattern", dump().count(" | "), 1)
     t.check("f: a pattern that is not one, said under the line", b("key:f;key:cmd+A;text:path~(;key:Return;frame;findfoot")[-1], "not a regular expression: (")
-    b("key:End;text:api);key:Return")
+    b("key:End;text:api);key:Return;tablewait")
     t.check("and the line stays, to be put right", dump().count(" | "), 1)
-    b("key:shift+F;key:v;key:v")
+    b("key:v;key:v;key:v;tablewait;key:shift+F;tablewait")
+    t.check("F: all again, but for the levels v left out", [r.split()[0] for r in dump().split(" | ")[1:]], ["4", "5", "6"])
+    b("key:v;key:v;key:v;tablewait")
     t.check("v: warnings and errors", [r.split()[0] for r in dump().split(" | ")[1:]], ["2", "3", "4", "5", "6"])
-    b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
-    rows = [" ".join(l.strip("> ").replace("|", "").split()) for l in b("docdump:20")]
-    t.check("c: the columns asked for; t: times counted from the row", [r for r in rows if r.startswith(("2026", "1 ", "4 "))],
-            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2 s error failed status=503 req.path=/api/v2"])
+    b("key:v;key:v;tablewait;key:c;key:cmd+A;text:took;key:Return;key:g;key:g;key:Down;key:t;tablewait")
+    got = table()
+    t.check("c: the columns asked for; t: times counted from the row", (got["cols"], got["rows"].split(" 3:")[0], got["rows"].split(" 4:")[1].split(" 5:")[0]),
+            ("cols timeT since. levelT messageT took.", "rows 1:12:00:00.000Z,-250 ms,info,start, 2:12:00:00.250Z,0,warning,slow,812.5", "12:00:02.250Z,+2 s,error,failed,"))
     t.check("o: the entry whole", [l.strip("> |") for l in b("key:o;docdump:20")],
             ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
     b("command:Close the tab")
     t.check("Enter: the line in the file", '> |{"time":"2026-12-03T12:00:00.250Z"' in b.one("settle;key:Return;settle;docdump:0"), True)
     # Rows that come while a filter hides others: Enter is still the entry's own line.
-    b("command:Close the tab;settle;key:shift+F;key:f;text:level>=error and status!=null;key:Return;settle;key:Up")
+    b("command:Close the tab;settle;key:f;text:level>=error and status!=null;key:Return;tablewait;key:g;key:g")
     with open(log, "a") as f:
         f.write('{"time":1796299206000,"level":30,"app":"web","msg":"hidden"}\n{"time":1796299207000,"level":50,"app":"web","msg":"later","status":502}\n')
     b("logwait:8;settle")
     t.check("a row that comes and passes", dump().split(" | ")[-1].split()[0], "8")
+    t.check("the cursor where it was", table()["cursor"].split(",")[0], "cursor 1")
     t.check("Enter after it: the same entry", '"msg":"failed"' in b.one("key:Return;settle;docdump:0"), True)
+
+
+def test_a_structured_log_as_any_table(t):
+    # Sorted, grouped, plotted and saved as any table is, while it is written.
+    t.init(INIT)
+    line = lambda i, level, path, took: '{"time":%d,"level":"%s","msg":"request %d","path":"%s","took":%s}\n' % (1796299200000 + i * 500, level, i, path, took)
+    log = t.write("web.jsonl", "".join(line(i, ("info", "warn", "info", "error")[i % 4], ("/a", "/b", "/a")[i % 3], (i * 7) % 10) for i in range(12)))
+    b = t.blit(log, size="1600x900")
+    shown = lambda: [int(r.split(" request ")[1].split()[0]) for r in b.last("logdump").split(" | ")[1:]]
+    def more(i, *rest):
+        with open(log, "a") as f:
+            f.write(line(i, *rest))
+        b("logwait:%d;tablewait" % (i + 1))
+    b("command:Read the file as a log;logwait:12;settle;frame;key:0;key:l;key:l;key:s;key:s;tablewait")
+    t.check("sorted by level, the most serious first", shown(), [3, 7, 11, 1, 5, 9, 0, 2, 4, 6, 8, 10])
+    b("key:g;key:g")
+    more(12, "fault", "/c", 99)
+    t.check("a row that comes is put where it belongs", shown()[:3], [12, 3, 7])
+    t.check("and the cursor stays on its row", b.last("tabledump").split(" | ")[1], "cursor 2,3")
+    more(13, "error", "/a", 1.5)
+    t.check("after those equal to it", shown()[:6], [12, 3, 7, 11, 13, 1])
+    b("key:f;text:path=/a;key:Return;tablewait")
+    t.check("filtered, in the same order", shown(), [3, 11, 13, 5, 9, 0, 2, 6, 8])
+    more(14, "info", "/b", 1)
+    more(15, "error", "/a", 4)
+    t.check("the rows that come, filtered too", shown(), [3, 11, 13, 15, 5, 9, 0, 2, 6, 8])
+    out = t.path("shown.csv")
+    b("command:Save the rows shown as CSV…;key:cmd+A;text:%s;key:Return;tablewait" % out)
+    with open(out) as f:
+        saved = f.read().splitlines()
+    t.check("saved: the columns and rows on show, the time since in seconds", (saved[0], len(saved), saved[1].split(",")[1:]), ("time,since,level,message,path,took", 11, ["0.5", "error", "request 3", "/a", "1"]))
+    b("key:shift+F;tablewait;key:0;key:l;key:l;key:l;key:l;key:l;key:p;tablewait")
+    plot = b.last("frame;tabledump:plot")
+    t.check("plotted", "took" in plot, True)
+    more(16, "info", "/b", 8)
+    t.check("and again with what comes", b.last("frame;tablewait;frame;tabledump:plot") != plot, True)
+    b("key:p;key:h;key:g;key:b;tablewait")
+    got = b.last("frame;tabledump")
+    t.check("grouped by path, its numbers added up", ("path in Log: web.jsonl" in got, "1:/a," in got, "sum of took" in got), (True, True, True))
+
+
+def test_a_log_of_a_million_lines(t):
+    # A million lines opened, then 1,000 more a second, sorted and filtered
+    # too: none lost, the window never held up. (The bounds are for a
+    # busy machine; what was measured is printed.)
+    t.init(INIT + "blit.opt.diag.slow_ms = 1\n")
+    log = t.path("big.jsonl")
+    levels = ("info", "info", "warn", "info", "debug", "info", "info", "error")
+    line = lambda i: '{"time":%d,"level":"%s","msg":"request %d done","status":%d,"took":%d.5,"path":"/api/v%d","app":"web"}\n' % (1796299200000 + i, levels[i % 8], i, 503 if i % 97 == 0 else 200, i * 7919 % 1000, i % 4)
+    total = 1_000_000 // (t.slowdown if t.slowdown > 1 else 1)
+    with open(log, "w") as f:
+        for at in range(0, total, 10_000):
+            f.write("".join(map(line, range(at, at + 10_000))))
+    b = t.blit(log, size="1600x900")
+    hud = "command:Performance HUD (on or off)"
+
+    def frames(what, events):
+        """The longest the main thread was held at once while the events ran,
+        in ms (a frame, a worker's news: blit's own list of them). Printed
+        beside it: all its work from one frame to the next, of many turns."""
+        b("%s;frame" % hud)
+        began = time.strftime("%H:%M:%S")
+        b(events)
+        lines = b("perfdump")
+        got = [l for l in lines if l.startswith("| frame  last ")][-1]
+        b("%s;frame" % hud)
+        held = re.findall(r"(\d\d:\d\d:\d\d)\S*\s+(\d+) ms  (.*)", "\n".join(b("command:Show blit's own state;settle;docdump:400")))
+        b("command:Close the tab;settle;frame")
+        held = [(int(ms), by) for at, ms, by in held if at >= began]
+        drawn = sorted(ms for ms, by in held if by == "drawing a frame")
+        print("    %s: held at most %s; %d frames of 1 ms or more, %s" % (what, max(held, default=(0, "")), len(drawn), drawn[-8:]))
+        print("    work between frames: " + got[2:])
+        print("    " + [l for l in lines if l.startswith("| memory  resident ")][-1][2:])
+        return max(held, default=(0, ""))[0]
+
+    def follow(seconds):
+        """1,000 lines a second, 50 at a time, on a thread."""
+        def write():
+            nonlocal total
+            began = time.monotonic()
+            with open(log, "a") as f:
+                for step in range(seconds * 20):
+                    f.write("".join(map(line, range(total, total + 50))))
+                    f.flush()
+                    total += 50
+                    time.sleep(max(0, began + (step + 1) / 20 - time.monotonic()))
+        writer = threading.Thread(target=write)
+        writer.start()
+        return writer
+
+    def there(say):
+        end = time.monotonic() + 60
+        while int(b.last("frame;tabledump").split(" rows ")[0].split()[-1]) < total and time.monotonic() < end:
+            b("wait:100")
+        b("tablewait")
+        t.check(say, b.last("frame;tabledump").split(" rows ")[0].split()[-1], str(total))
+
+    began = time.monotonic()
+    opening = frames("opening", "command:Read the file as a log;wait:3000")
+    there("every line of it is there")
+    print("    a million lines (%d MB) read in %.1f s" % (os.path.getsize(log) >> 20, time.monotonic() - began))
+    t.check("the window drew as it was read", opening < 250 * t.slowdown, True)
+    frames("for comparison, paged through and nothing written", ";".join(["key:ctrl+U;wait:100"] * 40) + ";key:shift+G")
+    for what, keys in (("followed", ""), ("sorted by took", "key:0;key:l;key:l;key:l;key:l;key:l;key:s;tablewait"), ("and filtered", "key:f;text:status>=500 or path=/api/v1;key:Return;tablewait")):
+        if keys:
+            b(keys)
+        writer = follow(4)
+        got = frames(what + ", 1,000 lines a second", "wait:4000")
+        writer.join()
+        there(what + ": every line that came")
+        t.check(what + ": no frame held up", got < 100 * t.slowdown, True)
+    b("key:shift+F;tablewait")
+    b("key:s;key:s;tablewait;key:shift+G;key:f;text:path=/api/v3;key:Return;tablewait")
+    rows = b.last("frame;tabledump").split(" | rows ")[1]
+    t.check("filtered with the cursor on the last row: those above it on show too", len(re.findall(r"(?:^| )\d+:\d\d:", rows)), 5)
+    b("key:shift+F;tablewait")
+    t.check("the last line, by its number", b.last("frame;tabledump").split(" | ")[0].split(" rows")[0], "Log: big.jsonl %d" % total)
 
 
 def TIME_OF(s):

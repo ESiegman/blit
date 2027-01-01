@@ -432,21 +432,31 @@ bool TableFilter::pass_row(const std::vector<std::string>& cells) const {
     });
 }
 
-std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop) {
-    std::vector<u32> out;
-    const u64 n = src.rows();
+bool TableSource::number_of(u64 r, u32 c, CellNumber* out) const { return CellNumber::read(cell(r, c), out); }
+
+std::string TableSource::filter_hint() const { return "a text, or columns: score>3 and not city=Rome"; }
+
+bool TableSource::filter_read(std::string_view typed, TableFilter* out, std::string* why) const { return TableFilter::parse_rows(columns(), typed, out, why); }
+
+void TableSource::passing(const std::vector<TableFilter>& filters, u64 from, u64 to, std::vector<u32>* out, const std::stop_token& stop) const {
     std::vector<std::string> cells;
-    for (u64 r = 0; r < n; ++r) {
-        if ((r & 0xFFFF) == 0 && stop.stop_requested()) return {};
+    for (u64 r = from; r < to; ++r) {
+        if ((r & 0xFFFF) == 0 && stop.stop_requested()) return;
         bool ok = true;
         if (filters.size() == 1 && filters[0].col != TableFilter::kRows) {
-            ok = filters[0].pass(src.cell(r, filters[0].col));
+            ok = filters[0].pass(cell(r, filters[0].col));
         } else {
-            src.row(r, cells);
+            row(r, cells);
             ok = std::ranges::all_of(filters, [&](const TableFilter& f) { return f.pass_row(cells); });
         }
-        if (ok) out.push_back(static_cast<u32>(r));
+        if (ok) out->push_back(static_cast<u32>(r));
     }
+}
+
+std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop) {
+    std::vector<u32> out;
+    src.passing(filters, 0, src.rows(), &out, stop);
+    if (stop.stop_requested()) out.clear();
     return out;
 }
 
@@ -455,14 +465,14 @@ namespace {
 // By one column.
 void sort_by(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, const std::stop_token& stop) {
     if (col >= src.columns().size()) return;
-    const bool numeric = src.columns()[col].type != ColType::kText;
+    const bool numeric = src.by(col) != TableSource::By::kText;
     std::vector<u32> pos(rows.size());
     for (u32 i = 0; i < pos.size(); ++i) pos[i] = i;
     if (numeric) {
         std::vector<CellNumber> keys(rows.size());
         for (size_t i = 0; i < rows.size(); ++i) {
             if ((i & 0xFFFF) == 0 && stop.stop_requested()) return;
-            if (!CellNumber::read(src.cell(rows[i], col), &keys[i])) keys[i].v = std::nan("");
+            if (!src.number_of(rows[i], col, &keys[i])) keys[i].v = std::nan("");
         }
         std::ranges::stable_sort(pos, [&](u32 a, u32 b) {
             const CellNumber &x = keys[a], &y = keys[b];
@@ -491,6 +501,74 @@ void sort_by(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascen
 
 void table_sort(const TableSource& src, std::vector<u32>& rows, const TableSort& keys, std::stop_token stop) {
     for (size_t i = keys.size(); i-- > 0 && !stop.stop_requested();) sort_by(src, rows, keys[i].col, keys[i].asc, stop);  // (each stable: the first one last)
+}
+
+namespace {
+
+// Where a row goes by the sort, as sort_by has it: its keys read once.
+struct RowPlace {
+    std::vector<CellNumber> numbers;
+    std::vector<std::string> texts;
+    RowPlace(const TableSource& src, u32 row, const TableSort& keys) : numbers(keys.size()), texts(keys.size()) {
+        for (size_t k = 0; k < keys.size(); ++k) {
+            if (src.by(keys[k].col) == TableSource::By::kText) texts[k] = src.cell(row, keys[k].col);
+            else if (!src.number_of(row, keys[k].col, &numbers[k])) numbers[k].v = std::nan("");
+        }
+    }
+    bool before(const RowPlace& o, const TableSource& src, const TableSort& keys) const {
+        for (size_t k = 0; k < keys.size(); ++k) {
+            int c = 0;
+            if (src.by(keys[k].col) == TableSource::By::kText) {
+                const bool ea = cell_null(texts[k]), eb = cell_null(o.texts[k]);
+                if (ea != eb) return eb;
+                if (!ea) c = texts[k].compare(o.texts[k]);
+            } else {
+                const bool ea = std::isnan(numbers[k].v), eb = std::isnan(o.numbers[k].v);
+                if (ea != eb) return eb;
+                if (!ea) c = numbers[k].compare(o.numbers[k]);
+            }
+            if (c) return keys[k].asc ? c < 0 : c > 0;
+        }
+        return false;
+    }
+};
+
+}  // namespace
+
+void table_extend(const TableSource& src, std::vector<u32>& rows, u64 from, const std::vector<TableFilter>& filters, const TableSort& given, std::stop_token stop) {
+    TableSort keys = given;
+    std::erase_if(keys, [&](const TableSortKey& k) { return k.col >= src.columns().size(); });
+    std::vector<u32> more;
+    if (filters.empty())
+        for (u64 r = from; r < src.rows(); ++r) more.push_back(static_cast<u32>(r));
+    else src.passing(filters, from, src.rows(), &more, stop);
+    if (stop.stop_requested() || more.empty()) return;
+    const size_t had = rows.size();
+    if (keys.empty() || more.size() > had / 8) {  // (as many as that: sorted together in less time)
+        rows.insert(rows.end(), more.begin(), more.end());
+        if (!keys.empty()) std::ranges::sort(rows), table_sort(src, rows, keys, stop);
+        return;
+    }
+    table_sort(src, more, keys, stop);
+    std::vector<size_t> at(more.size());  // (each after those there that are equal: they came before it)
+    for (size_t i = 0; i < more.size(); ++i) {
+        if (stop.stop_requested()) return;
+        const RowPlace one(src, more[i], keys);
+        size_t lo = i ? at[i - 1] : 0, hi = had;
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            if (one.before(RowPlace(src, rows[mid], keys), src, keys)) hi = mid;
+            else lo = mid + 1;
+        }
+        at[i] = lo;
+    }
+    rows.resize(had + more.size());
+    size_t end = had;
+    for (size_t i = more.size(); i-- > 0;) {
+        std::copy_backward(rows.begin() + static_cast<std::ptrdiff_t>(at[i]), rows.begin() + static_cast<std::ptrdiff_t>(end), rows.begin() + static_cast<std::ptrdiff_t>(end + i + 1));
+        rows[at[i] + i] = more[i];
+        end = at[i];
+    }
 }
 
 i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop) {

@@ -1,13 +1,10 @@
 #include "logtable.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <unordered_map>
 #include <utility>
 
 #include "amount.hpp"
@@ -135,17 +132,6 @@ LogField* field_named(LogEntry& e, std::string_view key) {
     return it == e.fields.end() ? nullptr : &*it;
 }
 
-// One line of a value, as a cell has it: no breaks nor control characters.
-std::string one_line(std::string_view s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.remove_suffix(1);
-    const size_t nl = s.find('\n');
-    std::string out(s.substr(0, std::min<size_t>(nl, 2000)));
-    for (char& c : out)
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
-    if (nl != std::string_view::npos || s.size() > 2000) out += " \xE2\x80\xA6";
-    return out;
-}
-
 size_t cells(std::string_view s) {
     size_t n = 0;
     for (size_t at = 0; at < s.size();) {
@@ -153,22 +139,6 @@ size_t cells(std::string_view s) {
         n += cp_width(d.cp), at += d.len;
     }
     return n;
-}
-
-// s in a cell `width` wide: cut with an ellipsis, or filled with spaces (in
-// front for a number).
-std::string fit(std::string s, size_t width, bool right) {
-    const size_t have = cells(s);
-    if (have <= width) return right ? std::string(width - have, ' ') + s : s + std::string(width - have, ' ');
-    size_t n = 0, at = 0;
-    while (at < s.size()) {
-        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at);
-        if (n + cp_width(d.cp) + 1 > width) break;
-        n += cp_width(d.cp), at += d.len;
-    }
-    s.resize(at);
-    s += "\xE2\x80\xA6";
-    return s + std::string(width - n - 1, ' ');
 }
 
 }  // namespace
@@ -256,12 +226,14 @@ bool log_json_line(std::string_view line, LogEntry* e) {
     return true;
 }
 
-std::string log_gap(const LogEntry& a, const LogEntry& b) {
-    if (a.clock == kLogNoClock || a.clock != b.clock) return {};
-    i64 d = b.at - a.at;
-    if (a.clock == kLogDay && d < -kDay / 2) d += kDay;  // (past midnight)
-    return d == 0 ? "0" : (d > 0 ? "+" : "") + time_text(static_cast<double>(d));
+bool log_between(i64 a, LogClock clock, i64 b, LogClock to, i64* ns) {
+    if (clock == kLogNoClock || clock != to) return false;
+    *ns = b - a;
+    if (clock == kLogDay && *ns < -kDay / 2) *ns += kDay;  // (past midnight)
+    return true;
 }
+
+std::string log_gap_text(i64 ns) { return ns == 0 ? "0" : (ns > 0 ? "+" : "") + time_text(static_cast<double>(ns)); }
 
 const LogField* log_field(const LogEntry& e, std::string_view name) {
     const LogField* ends = nullptr;
@@ -300,121 +272,6 @@ bool log_filter_takes(const LogFilter& f, const LogEntry& e) {
     return f.pass([&](const FilterTest& t) { return holds(t, e); });
 }
 
-// ---------------------------------------------------------------- the table
-
-LogColumns log_columns(const std::deque<LogEntry>& entries) {
-    constexpr size_t kMost = 4, kWide = 32;
-    struct Seen {
-        const LogField* first;
-        size_t times = 0, bytes = 0;
-        bool same = true;
-    };
-    std::unordered_map<std::string_view, size_t> by_name;
-    std::vector<Seen> seen;  // (in the order they were first seen)
-    size_t rows = 0;
-    for (const LogEntry& e : entries) {
-        rows += e.json;
-        for (const LogField& f : e.fields) {
-            if (f.taken) continue;
-            const auto [it, fresh] = by_name.try_emplace(f.key, seen.size());
-            if (fresh) seen.push_back({&f});
-            Seen& s = seen[it->second];
-            ++s.times, s.bytes += f.value.size(), s.same = s.same && f.value == s.first->value;
-        }
-    }
-    LogColumns c;
-    std::vector<size_t> fit;
-    for (size_t i = 0; i < seen.size(); ++i) {
-        const Seen& s = seen[i];
-        if (rows > 2 && s.same && s.times == rows) c.same.push_back(*s.first);
-        else if (s.times * 10 >= rows && s.bytes <= s.times * kWide) fit.push_back(i);
-    }
-    if (fit.size() > kMost) {
-        std::ranges::stable_sort(fit, std::greater<>(), [&](size_t i) { return seen[i].times; });
-        fit.resize(kMost);
-        std::ranges::sort(fit);
-    }
-    for (const size_t i : fit) c.names.push_back(seen[i].first->key);
-    return c;
-}
-
-LogTableText log_table(const std::vector<const LogEntry*>& shown, const LogColumns& columns, const LogEntry* zero) {
-    constexpr size_t kCell = 24;
-    struct Column {
-        size_t wide = 0;
-        bool right = true;
-    };
-    std::vector<Column> cols(columns.names.size());
-    size_t lines = 1, times = 0, gaps = 0;
-    for (size_t c = 0; c < cols.size(); ++c) cols[c].wide = std::min(kCell, cells(columns.names[c]));
-    // (each entry's fields in the columns, found once)
-    std::vector<const LogField*> at(shown.size() * cols.size());
-    std::vector<std::string> since(shown.size());
-    const LogEntry* before = nullptr;
-    for (size_t i = 0; i < shown.size(); ++i) {
-        const LogEntry& e = *shown[i];
-        lines = std::max(lines, std::to_string(e.line).size());
-        times = std::max(times, cells(e.time));
-        if (zero ? zero != &e : before != nullptr) since[i] = log_gap(zero ? *zero : *before, e);
-        else if (zero) since[i] = "0";
-        gaps = std::max(gaps, cells(since[i]));
-        if (e.clock != kLogNoClock) before = &e;  // (a line with no time is passed over)
-        for (size_t c = 0; c < cols.size(); ++c)
-            if (const LogField* f = log_field(e, columns.names[c])) {
-                at[i * cols.size() + c] = f;
-                cols[c].wide = std::min(kCell, std::max(cols[c].wide, cells(one_line(f->value))));
-                cols[c].right = cols[c].right && f->number;
-            }
-    }
-    if (times) times = std::max<size_t>(times, 4);
-    if (gaps) gaps = std::max<size_t>(gaps, 5);
-    // (all of one day: the date once, over the column, and the times alone)
-    std::string_view day;
-    bool one_day = true;
-    for (const LogEntry* e : shown) {
-        if (e->time.empty()) continue;
-        const std::string_view date = std::string_view(e->time).substr(0, 10);
-        one_day = one_day && e->clock == kLogEpoch && e->time.size() > 11 && (day.empty() || date == day);
-        day = date;
-    }
-    one_day = one_day && !day.empty();
-    auto time = [&](const LogEntry& e) { return one_day && !e.time.empty() ? e.time.substr(11) : e.time; };
-    if (one_day) {
-        times = 10;
-        for (const LogEntry* e : shown) times = std::max(times, cells(time(*e)));
-    }
-    LogTableText t;
-    auto run = [&](std::string_view s, u8 style) {
-        if (s.empty()) return;
-        if (t.style.empty() || t.style.back() != style) t.off.push_back(static_cast<u32>(t.text.size())), t.style.push_back(style);
-        t.text += s;
-    };
-    run(std::string(lines + 2, ' ') + (times ? fit(one_day ? std::string(day) : "time", times, false) + "  " : "") + (gaps ? fit("since", gaps, true) + "  " : "") + "level    ", 4);
-    for (size_t c = 0; c < cols.size(); ++c) run(fit(columns.names[c], cols[c].wide, cols[c].right) + "  ", 4);
-    run("message\n", 4);
-    for (size_t i = 0; i < shown.size(); ++i) {
-        const LogEntry& e = *shown[i];
-        const u8 ink = e.level <= kLogError ? 5 : e.level == kLogWarning ? 3 : e.level == kLogDebug ? 4 : 0;
-        run(fit(std::to_string(e.line), lines, true) + "  ", 4);
-        if (times) run(fit(time(e), times, false) + "  ", 4);
-        if (gaps) run(fit(since[i], gaps, true) + "  ", 0);
-        run(fit(log_level_name(e.level), 7, false) + "  ", ink ? ink : 4);
-        for (size_t c = 0; c < cols.size(); ++c) {
-            const LogField* f = at[i * cols.size() + c];
-            run(fit(f ? one_line(f->value) : std::string(), cols[c].wide, cols[c].right) + "  ", ink == 4 ? 4 : 0);
-        }
-        run(one_line(e.message), ink);
-        for (const LogField& f : e.fields) {
-            if (f.taken || std::ranges::contains(columns.same, f.key, &LogField::key)) continue;
-            bool column = false;
-            for (size_t c = 0; c < cols.size() && !column; ++c) column = at[i * cols.size() + c] == &f;
-            if (!column) run("  " + f.key + "=" + one_line(std::string_view(f.value).substr(0, 200)), 4);
-        }
-        run("\n", ink);
-    }
-    return t;
-}
-
 std::string log_entry_text(const LogEntry& e) {
     std::string s = "Line " + std::to_string(e.line) + (e.time.empty() ? "" : "  " + e.time) + "  " + log_level_name(e.level) + "\n\n" + e.message + "\n";
     size_t wide = 0;
@@ -426,7 +283,7 @@ std::string log_entry_text(const LogEntry& e) {
         if (f.taken) continue;
         // (a stack, or another text of several lines: under its name)
         const bool block = f.value.find('\n') != std::string::npos;
-        s += block ? f.key : cells(f.key) > wide ? f.key + "  " : fit(f.key, wide, false) + "  ";
+        s += block ? f.key : cells(f.key) > wide ? f.key + "  " : f.key + std::string(wide - cells(f.key) + 2, ' ');
         if (!block) {
             s += f.value + "\n";
             continue;
