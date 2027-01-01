@@ -26,6 +26,7 @@ struct Doc;
 struct Pane;
 struct TermLines;
 struct ImageView;
+struct LogGiven;
 struct PdfPassage;
 struct PictureInfo;
 struct TabLooks;
@@ -173,6 +174,11 @@ public:
     virtual void table_feed(u64 tab, TableFeed feed) = 0;
     virtual TableCursor table_cursor(u64 tab) = 0;
     virtual std::vector<u64> table_shown(u64 tab) = 0;
+
+    // A log a feature has whole (logread.hpp) in a tab of the log view, its
+    // number kept in *id as view_open keeps it: its levels, times and fields as
+    // a structured log file's, sorted, grouped and filtered as that is.
+    virtual Doc* log_show(u64* id, LogGiven log) = 0;
 
     // A web address opened with the system's opener (a test run says it
     // instead): one that blit made.

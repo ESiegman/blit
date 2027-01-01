@@ -770,18 +770,37 @@ repository whose origin is elsewhere, that is said.
 ## CI runs
 
 **CI runs** go through `gh` too (Gitea's and Forgejo's Actions through
-[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the repository's
-latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
-running, ○ waiting, with the workflow and its number, the commit's title,
-the branch, what started it and when. The one chosen opens a tab of its
-jobs and their steps, each marked, the cursor on the first failed job.
-Enter on a job (or one of its steps) opens its log in a tab of its own,
-each step's name before its lines, and reads it as a build's output is
-read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
+[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the latest
+of the branch checked out, the newest first: ✓ passed, ✗ failed, ⊘ cancelled
+or skipped, ● running, ○ waiting, with the workflow and its number, the
+commit's title, the branch, what started it and when. Two keys change what
+is listed, and change it back when pressed again: **Option+A** (Alt+A on
+Linux) lists the runs of all branches, and **Option+F** (Alt+F) only those
+that failed or ran out of time. Both may be on at once, and what is typed
+stays.
+
+The run chosen opens a tab of its jobs and their steps, each marked, with
+how long it took (or has been running), the cursor on the first failed job.
+Where a job took longer than its steps together, the rest is a line of its
+own, *outside its steps*, so that the lines under a job add up to its time.
+
+Enter on a job (or one of its steps) opens its log as [a structured
+log](files.md#structured-logs) is shown: each line with its time (UTC), its
+level, its text and its *step*, the repository's files by their paths in it. All that such a log has works here: `f`
+filters (`step="Set up job"`, `step=Build and level>=warning`), `v` chooses
+the levels shown, `gb` groups by the column, `/` finds and `o` shows a line
+whole. The level is the runner's own mark (`##[error]`) or the line's words.
+Where the server does not say which step wrote a line, its time tells; a
+step's times are known to the second, so a line of its last second may be
+given to the next step.
+
+The log is also read as a build's output is:
+the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
 `/Users/runner/work/…`, Windows's `D:\a\REPO\REPO\`) is taken as the
 repository here, so that a compiler's error on CI is a row of the Problems
 tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
-starts on the first such line. With a run's tab in front, "Run the CI
+starts on the first such line, and Enter on one goes to its place in the
+file. With a run's tab in front, "Run the CI
 run's failed jobs again" and "CI: Cancel the run" do that, each asked first,
 and "CI: Open the run in the browser" (`\ g G u`), or Enter on its address,
 opens its page.
@@ -881,6 +900,8 @@ What differs from GitHub:
 - Runs need Gitea 1.25 or Forgejo 16. To run them again needs Gitea 1.26
   or Forgejo 17, to cancel one Forgejo 16 or the Gitea after 1.26. An
   older one has no such thing in its API, and blit says so.
+- Forgejo does not say when a job or a step ran, so its runs show no times
+  and the lines of its logs no steps.
 - Forgejo has no "failed jobs only": each failed job is run again by
   itself.
 - In a job's log the runner's checkout (`/workspace/OWNER/REPO/`, or

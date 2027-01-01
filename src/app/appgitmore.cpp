@@ -459,7 +459,7 @@ void GitMoreFeature::ci_failed_logs() {
     const std::string branch = st->branch;
     if (forge_.gitlab_origin()) return forge_.gitlab_pipelines();  // (GitLab's: listed, for the one to read)
     if (!forge_.forge_served("CI runs")) return;
-    forge_.forge_server().ci_runs(branch, 1, [this, branch](const ForgeFault& f, const std::vector<CiRun>& runs) {
+    forge_.forge_server().ci_runs({.branch = branch, .most = 1}, [this, branch](const ForgeFault& f, const std::vector<CiRun>& runs) {
         if (!f.ok()) return status_.notify(f.why, f.level);
         if (runs.empty()) return status_.notify("No CI runs on " + branch);
         const i64 run = runs[0].id;

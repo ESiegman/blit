@@ -2155,7 +2155,7 @@ std::shared_ptr<TableView> TableTabs::open_feed(TableFeed feed, u64 doc) {
     v->gpu = &impl_->gpu;
     v->reading = false;
     v->given = v->base = feed.rows;
-    impl_->show(*v, feed.rows, 0);
+    impl_->show(*v, feed.rows, feed.rows->rows() ? std::min(feed.at, feed.rows->rows() - 1) : 0);
     impl_->fed(*v, std::move(feed));
     return v;
 }
@@ -2558,7 +2558,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const CellTone tone = v.src->tone(sr, c);
                     const bool null = null_cell(s);
                     const bool number = v.cols[c].type != ColType::kText && !null;
-                    const std::string shown = fit(trimmed(s), wd);
+                    const std::string shown = fit(v.src->keeps_indent(c) ? std::string_view(s) : trimmed(s), wd);
                     const u32 sw = width_of(shown);
                     u32 ink = null || tone == CellTone::kQuiet ? kInkMuted : tone == CellTone::kBad ? kInkDiagnostic : tone == CellTone::kWarning ? kInkAccent : number ? kInkNumber : 0;
                     if (!v.inks.empty())
