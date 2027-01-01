@@ -29,6 +29,10 @@ FileCompileAsk file_compile_ask(const std::string& path, Workspace& workspace);
 FileCompile file_compile(const FileCompileAsk& ask);
 // The same for a command found already (a header's: that of a source that includes it).
 FileCompile file_compile(const FileCompileAsk& ask, std::vector<std::string> command, std::string dir);
+// One of LLVM's other programs here (llc, llvm-mca): that of a build of your
+// own, else the PATH's (or a versioned one's, the newest), else Homebrew's
+// LLVM's, else ROCm's. "": none is there.
+std::string llvm_program(const OwnCompilers& own, const std::string& name);
 
 // The command that compiles a file, as its build has it: its words with its
 // outputs left out, and the folder it is run in; false: it has none.

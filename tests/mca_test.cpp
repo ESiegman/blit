@@ -56,16 +56,25 @@ int main(int argc, char** argv) {
     check("32-bit Arm Linux", join(mca_flags(std::vector<std::string>{"arm-linux-gnueabihf-g++", "-mcpu=cortex-a72"}, &why)), "-mtriple=arm-linux-gnueabihf -mcpu=cortex-a72");
     check("its version after it, and a level of the architecture", join(mca_flags(std::vector<std::string>{"/usr/bin/arm-linux-gnueabihf-gcc-14", "-march=armv7-a", "-mtune=cortex-a8"}, &why)), "-mtriple=arm-linux-gnueabihf -mcpu=cortex-a8");
     check("PowerPC", join(mca_flags(std::vector<std::string>{"powerpc64le-linux-gnu-gcc", "-mcpu=pwr9"}, &why)), "-mtriple=powerpc64le-linux-gnu -mcpu=pwr9");
-    check("one RISC-V compiler for both", join(mca_flags(std::vector<std::string>{"riscv-none-elf-gcc", "-march=rv64gc", "-mtune=sifive-u74"}, &why)), "-mtriple=riscv64-unknown-elf -mcpu=sifive-u74");
+    check("one RISC-V compiler for both", join(mca_flags(std::vector<std::string>{"riscv-none-elf-gcc", "-march=rv64gc", "-mtune=sifive-u74"}, &why)), "-mtriple=riscv64-unknown-elf -mcpu=sifive-u74 -mattr=+m,+a,+f,+d,+zicsr,+zifencei,+c");
 #if defined(__x86_64__)
     check("this machine's own, named in full", join(mca_flags(std::vector<std::string>{"x86_64-linux-gnu-g++-14"}, &why)), "-mtriple=x86_64-linux-gnu -mcpu=native");
 #endif
+    const auto elsewhere = [](std::vector<std::string> flags) { mca_elsewhere(&flags); return join(flags); };
+    check("another machine's file: not this one's CPU", elsewhere({"-mtriple=x86_64-linux-gnu", "-mcpu=native"}), "-mtriple=x86_64-linux-gnu -mcpu=x86-64");
+    check("its target not named", elsewhere({"-mcpu=native"}), "-mcpu=generic");
+    check("its CPU named", elsewhere({"-mcpu=znver4"}), "-mcpu=znver4");
     check("no triple in a wrapper's name", join(mca_flags(std::vector<std::string>{"my-gcc"}, &why)), "-mcpu=native");
     check("STM32H7: Cortex-M7", join(mca_flags(std::vector<std::string>{"arm-none-eabi-gcc", "-mcpu=cortex-m7", "-mthumb"}, &why)), "-mtriple=thumbv7em-none-eabi -mcpu=cortex-m7");
     check("RP2040: Cortex-M0+", join(mca_flags(std::vector<std::string>{"/opt/arm/bin/arm-none-eabi-gcc", "-mcpu=cortex-m0plus"}, &why)), "-mtriple=thumbv6m-none-eabi -mcpu=cortex-m0plus");
     check("RP2350: Cortex-M33", join(mca_flags(std::vector<std::string>{"arm-none-eabi-gcc", "-mcpu=cortex-m33"}, &why)), "-mtriple=thumbv8m.main-none-eabi -mcpu=cortex-m33");
     check("clang --target", join(mca_flags(std::vector<std::string>{"clang", "--target=aarch64-apple-macos", "-mcpu=apple-m1"}, &why)), "-mtriple=aarch64-apple-macos -mcpu=apple-m1");
-    check("ESP32-C3: RISC-V, no CPU", join(mca_flags(std::vector<std::string>{"riscv32-esp-elf-gcc", "-march=rv32imc_zicsr"}, &why)), "-mtriple=riscv32-unknown-elf");
+    check("ESP32-C3: RISC-V, no CPU", join(mca_flags(std::vector<std::string>{"riscv32-esp-elf-gcc", "-march=rv32imc_zicsr"}, &why)), "-mtriple=riscv32-unknown-elf -mcpu=sifive-e76 -mattr=+m,+c,+zicsr");
+    check("another machine's with no CPU named: one LLVM has times for", join(mca_flags(std::vector<std::string>{"arm-none-eabi-gcc", "-mthumb"}, &why)), "-mtriple=thumbv7m-none-eabi -mcpu=cortex-m3");
+    check("llc's own options", join(mca_flags(std::vector<std::string>{"/opt/llvm/bin/llc", "-O2", "-mtriple=riscv64", "-mattr=+v", "-relocation-model=pic", "-o", "-", "a.ll"}, &why)), "-mtriple=riscv64 -mcpu=sifive-u74 -mattr=+v");
+    check("llc's -march= is an architecture's name", join(mca_flags(std::vector<std::string>{"llc-21", "-march=riscv32", "-mcpu=sifive-e76", "a.ll"}, &why)), "-march=riscv32 -mcpu=sifive-e76");
+    check("llvm-mca's, but for what prints another report", join(mca_flags(std::vector<std::string>{"llvm-mca", "-mtriple=x86_64", "-mcpu=btver2", "-dispatch=2", "-json", "-instruction-tables", "-noalias=false"}, &why)),
+          "-mtriple=x86_64 -mcpu=btver2 -dispatch=2 -noalias=false");
     why.clear();
     check("ESP32: Xtensa, not modelled", join(mca_flags(std::vector<std::string>{"xtensa-esp32-elf-gcc", "-mlongcalls"}, &why)) + "|" + why, "|llvm-mca has no model of Xtensa (an ESP32's or ESP32-S3's core)");
 

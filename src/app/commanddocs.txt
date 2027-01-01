@@ -33,7 +33,7 @@ Align the lines on every match of… -- Lines up every occurrence of a sign in t
 Align the lines on… -- Lines up a sign, such as `=`, in one column over the lines selected or around the cursor.
 Align this tab's time with the shared cursor -- Lines this tab's time up with the shared cursor.
 Allow editing this vendored file -- Lets you change a file of a vendor folder, which opens read only.
-Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`.
+Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`, in the assembly beside a file or in an assembly file.
 Annotate the Cython file (cython -a) -- Shows which lines of the Cython file call into Python, and the C code made of each.
 Answer the cell's input() -- Puts the keyboard in the box where the cell that is running asks for a line.
 Apply the compiler's fix -- Applies the fix the compiler suggested for the problem at the cursor or chosen in Problems.

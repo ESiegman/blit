@@ -997,7 +997,7 @@ are show.
 | Work out the generator expression | `\Cg` |  |  | Works out the CMake `$<...>` expression at the cursor for the active configuration. |
 | Show the CMake targets and their sources | `\CT` |  |  | Lists each CMake target's sources, with its type and what it makes. |
 | Debug the CMake configure | `\CD` |  |  | Runs CMake's configure under its own debugger, with breakpoints in `CMakeLists.txt`. |
-| Analyze the throughput of the selected instructions (llvm-mca) | `\CM` |  |  | Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`. |
+| Analyze the throughput of the selected instructions (llvm-mca) | `\CM` |  |  | Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`, in the assembly beside a file or in an assembly file. |
 | Add this file to a CMake target… | `\CA` |  |  | Adds the file in front to the sources of a CMake target you choose, in the nearest `CMakeLists.txt`. |
 | Install the Conan dependencies | `\Cn` |  |  | Runs `conan install` for the project. |
 | Lay a C struct over the bytes… | `\Cb` |  |  | Reads a hex view's bytes as a C struct, its fields coloured and listed with their values. |

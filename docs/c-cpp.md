@@ -385,8 +385,18 @@ and instructions, each instruction's name and then its operands, its
 comment quieter; the directives, the debug information's sections and
 the compiler's own labels for them are left out. Each time the file is
 saved, it is made again. A file that does not compile shows the
-compiler's errors instead. An LLVM IR file (`.ll`) has its assembly made by
-LLVM's `llc`, for the target the file names.
+compiler's errors instead.
+
+An LLVM IR file (`.ll`) has its assembly made by LLVM's `llc`. A test's `RUN:`
+line gives the target and the options: those of the first that runs `llc` on
+the file, or of the one the cursor is on when you ask (so a test of two targets
+shows either). Left out are its output and what makes something else of the
+file (`-filetype`, `-stop-after`). With only `opt` there, its `-mtriple`,
+`-mcpu` and `-mattr` are used. The heading says all of it: `Assembly: add.ll
+(llc -O2 -mtriple=riscv64 -mattr=+v, RUN line 2)`. An `opt` that a `RUN:` line
+runs before `llc` is not run, and the heading says so. With no `RUN:` line, the
+target is the one the file names. Options set for the file take the place of
+the same ones in the line.
 
 The two are linked: with the cursor in the file, the instructions of its
 line are marked in the assembly, and the first of them is brought into
@@ -678,6 +688,29 @@ the llvm-mca used, and the compiler and options the assembly was made with.
 llvm-mca is looked for in [your own builds](compilers.md#which-build), then
 on the PATH, with its version after its name too (`llvm-mca-21`).
 An ESP32's Xtensa is not one llvm-mca models, and is said so.
+
+In an assembly file (`.s`, `.S`, `.asm`) the same command gives llvm-mca the
+file's own lines, with no tab beside it: those selected, else the block the
+cursor is in (numbered labels, `1:`, start one too), else the first after it
+with instructions. The macros, symbols and `.option` lines above them go with
+them. What it models is, in this order:
+
+- **A `RUN:` line's** target and options, of `llvm-mca`, `llvm-mc` or Clang: the
+  one the cursor is on, else the first.
+- **The file's compile command's.**
+- **What the file itself tells**: its directives, registers and instructions say
+  whether it is x86 (AT&T's syntax, Intel's or NASM's), RISC-V, AArch64 or Arm.
+  The message then says what it was read as, and for which CPU.
+
+With no CPU named, x86 and AArch64 code for this machine's kind of CPU is
+modelled for this one (not that of a file on another machine), and any other for
+LLVM's plain model of its target, or a
+common CPU where LLVM has no such model (a SiFive U74 for 64-bit RISC-V, a
+Cortex-M4 for an Armv7E-M microcontroller).
+"Change the compiler's options for the assembly…" names another, as
+`-mcpu=sifive-u74`, and the target where the file does not tell
+(`-mtriple=powerpc64le-linux-gnu`). An error is given with the file's own line.
+A `.S` file's `#define` and `#include` are not expanded.
 
 ### Loops left slow
 
