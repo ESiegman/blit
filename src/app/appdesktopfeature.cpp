@@ -29,6 +29,7 @@
 #endif
 #include "remote.hpp"
 #include "render.hpp"
+#include "safewrite.hpp"
 #include "strutil.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
@@ -50,7 +51,7 @@ struct DesktopFeature::SavedAsRoot {
     // the local history.
     std::string host;
     i64 stamp = 0;
-    bool moved = false, over = false;
+    bool moved = false, gone = false, over = false;  // (gone: moved, and there is none there now)
     std::string was, now;
 };
 
@@ -283,7 +284,15 @@ void DesktopFeature::write_there(SavedAsRoot* x, std::string text, const std::st
     const std::shared_ptr<Remote> r = remote_for(x->path, &there, kRemoteWaitMs, stop);
     if (!r) return void(x->why = remote_error(x->path));
     if (r->windows()) return void(x->why = "a Windows machine has no sudo blit can use");
-    if (RemoteStat st; x->stamp && r->stat(there, &st) && st.kind == 1 && st.modified_ns != x->stamp) return x->moved = true, void(x->stamp = st.modified_ns);
+    if (!x->over) {
+        // (One that this user may not look at is for root to write: kFailed goes on.)
+        std::string why;
+        i64 now = 0;
+        const int got = r->look(there, x->stamp ? FileWant{FileWant::kVersion, x->stamp} : FileWant{FileWant::kNone, 0}, true, &why, &now);
+        if (got == Remote::kNoAnswer) return void(x->why = why);
+        x->gone = got == SafeWrite::kGone;
+        if (x->gone || got == SafeWrite::kChanged || got == SafeWrite::kExists) return x->moved = true, void(x->stamp = now);
+    }
     if (x->over && text.size() <= kKeepMost) {
         if (r->fetch(there, 0, ~0ull, kKeepMost, &x->was, stop) != 0) x->was.clear();
         x->now = text;
@@ -305,6 +314,7 @@ void DesktopFeature::sudo_done(const SavedAsRoot& x) {
         if (!d || d->ed.path != x.path) return;
         d->disk_stamp = x.stamp;
         d->disk_moved = true;
+        d->gone = x.gone;
         return void(session_.sudo_goes_on(*d, false));
     }
     if (!x.why.empty()) return status_.notify("Not saved as root (" + x.how + "): " + x.why, 1);

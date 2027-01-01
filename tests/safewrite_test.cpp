@@ -5,7 +5,9 @@
 // link at a temporary file's name, and a planted file, never followed nor
 // taken; a read-only file refused, then forced; a hard link and another
 // group's file written in place; a folder that cannot be written in; a
-// FIFO; a failure leaving the original as it was; and Buffer::save_file on
+// FIFO; a failure leaving the original as it was; a save that says what it
+// goes over, and what is there changed, gone, come or read-only, before it
+// begins and as it is written; and Buffer::save_file on
 // top of it, its mapped text kept when written in place (refused with no
 // memory for that), and a pipe read as a file.
 #include <algorithm>
@@ -13,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,6 +31,7 @@
 #include "scratch.hpp"
 #include "buffer.hpp"
 #include "safewrite.hpp"
+#include "vfs.hpp"
 
 // (Memory refused by a limit: Linux counts a private mapping written to in
 // RLIMIT_DATA. Not under a sanitizer, whose own memory it is too.)
@@ -104,6 +109,133 @@ static std::string leftovers() {
 }
 
 static std::string result(int r) { return r == SafeWrite::kOpen ? "written" : r == SafeWrite::kReadOnly ? "read-only" : "failed"; }
+
+static std::string told(int how) {
+    static constexpr const char* kNames[] = {"written", "read-only", "failed", "changed", "gone", "exists"};
+    return how >= 0 && how < 6 ? kNames[how] : "?";
+}
+
+static i64 time_of(const std::string& path) {
+    struct stat st;
+    return ::stat(path.c_str(), &st) == 0 ? mtime_ns(st) : 0;
+}
+
+// Another program's text in its place, as most write it (a new file renamed
+// over it) or where it is, its time well past the one before.
+static void theirs(const std::string& path, const std::string& text, bool in_place) {
+    const i64 was = time_of(path);
+    const std::string to = in_place ? path : path + ".theirs";
+    if (FILE* f = std::fopen(to.c_str(), "wb")) {
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+    }
+    if (!in_place) ::rename(to.c_str(), path.c_str());
+    const i64 then = was + 5'000'000'000;
+    const timespec at_time{static_cast<time_t>(then / 1'000'000'000), static_cast<long>(then % 1'000'000'000)};
+    const timespec both[2] = {at_time, at_time};
+    ::utimensat(AT_FDCWD, path.c_str(), both, 0);
+}
+
+// Saves that say what they go over (FileWant).
+static void wanted(bool root) {
+    const auto version = [](const std::string& path) { return FileWant{FileWant::kVersion, time_of(path)}; };
+    constexpr FileWant kNothing{FileWant::kNone, 0};
+    // What came of a save of "mine", with `meanwhile` done between its text and its commit.
+    const auto save = [](const std::string& path, FileWant want, const std::function<void()>& meanwhile = {}, unsigned flags = 0) {
+        SafeWrite w;
+        if (w.begin(path, flags, want) == SafeWrite::kOpen) {
+            w.add(std::string("mine\n"));
+            if (meanwhile) meanwhile();
+            w.commit();
+        }
+        std::string out = told(w.how()) + " " + read_file(path);
+        if (w.how() == SafeWrite::kOpen || w.how() == SafeWrite::kChanged || w.how() == SafeWrite::kExists) out += w.modified() == time_of(path) ? "its time" : "another time";
+        return out + (leftovers().empty() ? "" : " left " + leftovers());
+    };
+    const std::string f = at("want.txt");
+    const auto put = [&] { write_file(f, "read\n"); };
+
+    put();
+    check("as it was read: written", save(f, version(f)), "written mine\nits time");
+    put();
+    check("changed before: left", save(f, {FileWant::kVersion, time_of(f) - 1}), "changed read\nits time");
+    for (const bool in_place : {false, true}) {
+        put();
+        check("changed as it is written: left", save(f, version(f), [&] { theirs(f, "theirs\n", in_place); }), "changed theirs\nits time");
+    }
+    put();
+    {
+        // (Its time put back, as cp -p and tar do: another file all the same.)
+        const i64 was = time_of(f);
+        check("another file of the same time: left", save(f, version(f), [&] {
+                  theirs(f, "theirs\n", false);
+                  const timespec t{static_cast<time_t>(was / 1'000'000'000), static_cast<long>(was % 1'000'000'000)};
+                  const timespec both[2] = {t, t};
+                  ::utimensat(AT_FDCWD, f.c_str(), both, 0);
+              }), "changed theirs\nits time");
+    }
+    ::unlink(f.c_str());
+    check("gone before: not made again", save(f, {FileWant::kVersion, 1}), "gone (none)");
+    put();
+    check("gone as it is written: not made again", save(f, version(f), [&] { ::unlink(f.c_str()); }), "gone (none)");
+    check("gone with its folder", save(at("no/such/f.txt"), {FileWant::kVersion, 1}), "gone (none)");
+    put();
+    ::chmod(f.c_str(), 0444);
+    check("read-only: left", save(f, version(f)), "read-only read\n");
+    check("read-only, forced", save(f, version(f), {}, SafeWrite::kForce), "written mine\nits time");
+    put();
+    check("made read-only as it is written: left", save(f, version(f), [&] { ::chmod(f.c_str(), 0444); }), "read-only read\n");
+    ::unlink(f.c_str());
+
+    // Where nothing is to be.
+    check("a new file", save(f, kNothing), "written mine\nits time");
+    check("one there: left", save(f, kNothing), "exists mine\nits time");
+    ::unlink(f.c_str());
+    check("one come as it is written: left", save(f, kNothing, [&] { write_file(f, "theirs\n"); }), "exists theirs\nits time");
+    ::unlink(f.c_str());
+    ::symlink("want-made.txt", at("want-link.txt").c_str());
+    check("through a link to none", save(at("want-link.txt"), kNothing) + (mode_of(at("want-link.txt")).starts_with("link") ? " a link" : " no link"), "written mine\nits time a link");
+    put();
+    check("the link led elsewhere as it is written: both left", save(at("want-link.txt"), version(at("want-link.txt")), [&] {
+              ::unlink(at("want-link.txt").c_str());
+              ::symlink("old.txt", at("want-link.txt").c_str());
+          }) + read_file(at("want-made.txt")), "changed new\nits timemine\n");
+
+    // Written where it is (a hard link): none of it before the last look.
+    put();
+    ::link(f.c_str(), at("want-other.txt").c_str());
+    check("in place: written", save(f, version(f)) + read_file(at("want-other.txt")), "written mine\nits timemine\n");
+    check("in place, changed as it is written: left", save(f, version(f), [&] { theirs(f, "theirs\n", true); }), "changed theirs\nits time");
+    {
+        SafeWrite w;
+        w.begin(f, 0, version(f));
+        const std::string big(3u << 20, 'x');
+        w.add(big);
+        w.add(big);
+        const std::string before = read_file(f);
+        const bool ok = w.commit();
+        check("in place, a large text: held until then", before + (ok && read_file(f) == big + big ? "whole" : "not whole"), "theirs\nwhole");
+    }
+
+    // A folder that may not be looked into: not "gone".
+    if (!root) {
+        ::mkdir(at("shut").c_str(), 0755);
+        write_file(at("shut/f.txt"), "read\n");
+        const FileWant was = version(at("shut/f.txt"));
+        SafeWrite w;
+        ::chmod(at("shut").c_str(), 0);
+        const int got = w.begin(at("shut/f.txt"), 0, was);
+        check("a folder shut before", told(got) + " " + w.why(), "failed Permission denied");
+        check("nor is it taken for none there", told(w.begin(at("shut/f.txt"), 0, kNothing)) + " " + w.why(), "failed Permission denied");
+        ::chmod(at("shut").c_str(), 0755);
+        w.begin(at("shut/f.txt"), 0, was);
+        w.add("mine\n");
+        ::chmod(at("shut").c_str(), 0);
+        const bool ok = w.commit();
+        ::chmod(at("shut").c_str(), 0755);
+        check("and as it is written", std::string(ok ? "ok " : "") + told(w.how()) + " " + w.why() + " " + read_file(at("shut/f.txt")), "failed Permission denied read\n");
+    }
+}
 
 int main() {
     std::string tmpl_name = scratch_name("blit-safewrite-XXXXXX");
@@ -287,6 +419,8 @@ int main() {
         ok = ok && w.commit();
         check("pieces large and small", std::string(ok ? "written " : "failed ") + (read_file(at("pieces.txt")) == want ? "same" : "differs"), "written same");
     }
+
+    wanted(root);
 
     // Buffer::save_file: through the helper; a read-only file refused with
     // the path said, then forced; a hard-linked file, mapped, written in

@@ -61,6 +61,9 @@ struct RemoteFeature::Ui {
     // file was written), by document: made again once it is back. The text
     // stays in its tab meanwhile, changed and not saved, to be typed into.
     std::set<u64> queued;
+    // Those whose last save found its file there made read-only: to be asked
+    // about (save_ask), once the box is free.
+    std::set<u64> read_only;
     // Those of tabs closed since (Close without waiting): the saves
     // themselves, with their texts, one for each file.
     std::vector<RemoteFiles::Save> later;
@@ -158,7 +161,7 @@ bool RemoteFeature::busy() const { return (remote_ && (remote_->files.busy() || 
 
 // The text as it is now, written there on the saver's thread. A save of the
 // same document still waiting its turn gives way to this one.
-bool RemoteFeature::save(Doc& d, bool over) {
+bool RemoteFeature::save(Doc& d, bool over, bool read_only) {
     if (!remote_) return false;
     RemoteFiles::Save s;
     // (What is written where it is not the text itself: in the encoding it was
@@ -175,13 +178,15 @@ bool RemoteFeature::save(Doc& d, bool over) {
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.over = over;
+    s.force = read_only;
+    remote_->read_only.erase(d.id);
     s.fresh = s.was && !over && std::exchange(d.save_fresh, false);
-    s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
+    s.known = over || s.was ? 0 : d.disk_stamp;  // (0 and not `keep`: a new file, there only once it is saved)
     s.stamp = s.was ? 0 : d.disk_stamp;
     if (d.nb && !python_.nb_script(d)) s.text = std::make_shared<const std::string>(notebooks_.nb_json(d));  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
-    s.keep = over || s.was;  // (the local history has what it is written over)
+    s.keep = over || s.was;  // (whatever is there, a Save as too: it has been asked about. The local history has what it is written over)
     remote_->files.save(std::move(s));
     session_.remote_news();  // (the status bar says "saving…")
     status_.redraw();
@@ -288,22 +293,24 @@ void RemoteFeature::saved() {
             if (x.offline) {
                 std::erase_if(u.later, [&](const RemoteFiles::Save& s) { return s.path == x.path; });
                 RemoteFiles::Save s;
-                s.id = x.id, s.doc = x.doc, s.path = x.path, s.text = std::move(x.text), s.bytes = std::move(x.bytes), s.point = x.point, s.known = x.known, s.stamp = x.stamp, s.keep = x.kept;
+                s.id = x.id, s.doc = x.doc, s.path = x.path, s.text = std::move(x.text), s.bytes = std::move(x.bytes), s.point = x.point, s.known = x.known, s.stamp = x.stamp, s.keep = x.kept, s.fresh = x.fresh, s.force = x.force;
                 u.later.push_back(std::move(s));
                 status_.notify(host + " cannot be reached: " + name_of(x.path) + " is saved there once it is back (its text is kept meanwhile)", 1);
                 continue;
             }
-            status_.notify(x.moved ? name_of(x.path) + " was not saved: it has changed on " + hop_label(host) + " since it was read. Its tab is opened again" : failed + ". Its tab is opened again, with the text not saved", 1);
-            session_.unwritten_back(x.path, *x.text, x.stamp);
+            status_.notify(x.gone ? name_of(x.path) + " was not saved: it is no longer on " + hop_label(host) + ". Its tab is opened again, with the text not saved"
+                           : x.moved ? name_of(x.path) + " was not saved: it has changed on " + hop_label(host) + " since it was read. Its tab is opened again" : failed + ". Its tab is opened again, with the text not saved", 1);
+            session_.unwritten_back(x.path, *x.text, x.gone ? 0 : x.stamp);  // (gone: put in its tab, a new file's now; nothing is there to hold it against)
             continue;
         }
         if (d->ed.path != x.path) {  // saved under another name since: its tab has the text, but that file does not
-            if (!x.ok) status_.notify(x.moved ? name_of(x.path) + " was not saved: it has changed there since it was read" : failed, 1);
+            if (!x.ok) status_.notify(x.gone ? name_of(x.path) + " was not saved: it is no longer there" : x.moved ? name_of(x.path) + " was not saved: it has changed there since it was read" : failed, 1);
             continue;
         }
-        if (x.moved) {  // changed there since it was read: whether to write over it is asked
-            d->disk_stamp = x.modified;
-            d->disk_moved = true;
+        const bool locked = x.read_only && !x.was;
+        if (x.moved || locked) {  // changed there since it was read, gone, or made read-only: whether to write it all the same is asked
+            if (locked) u.read_only.insert(x.doc);
+            else d->disk_stamp = x.modified, d->disk_moved = true, d->gone = x.gone;
             // (Closing it waited for this save: it waits for the answer now;
             // quitting with Save waited for it: it goes on once this is
             // answered. A box opened meanwhile is not taken from under the
@@ -323,14 +330,14 @@ void RemoteFeature::saved() {
         }
         if (!x.ok) {
             // (Not permitted: saving as root there offered, but not over a box, nor as the tab closes or blit quits.)
-            if (x.was || u.hold != Ui::kHoldNone || !session_.save_denied(*d, x.known == 0, x.error)) status_.notify(failed);
+            if (x.was || u.hold != Ui::kHoldNone || !session_.save_denied(*d, x.kept, x.error)) status_.notify(failed);
             if (x.was) session_.doc_named_back(*d, *x.was);  // (a Save as: the tab keeps the name it had, and its file)
             continue;
         }
         u.queued.erase(x.doc);
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
-        d->disk_moved = false;
+        d->disk_moved = d->gone = false;
         if (x.kept) session_.history_saved_over(*d, std::move(x.there_was), x.text->size() <= RemoteFiles::kKeepMost ? *x.text : std::string());
         session_.doc_written(*d, x.path);  // (what a save here sets going: its server, git, the scripts, the run configurations)
     }
@@ -676,6 +683,7 @@ void RemoteFeature::sync() {
             // (Not if it was written from here since it was asked about: what was read may be from before that.)
             if (x.status != 0 || d->loading || d->read_only || saving(d->id) || d->disk_stamp != x.known) continue;
             d->disk_stamp = x.modified;
+            d->gone = false;
             if (!d->ed.modified()) session_.reread_only(x.doc, x.bytes, true);
             else session_.disk_changed_under(*d);  // (its changes are kept: saving asks first)
             continue;
@@ -787,6 +795,12 @@ bool RemoteFeature::host_rgb(const std::string& host, float rgb[3]) const {
     const float m = light - chroma / 2;
     rgb[0] = r + m, rgb[1] = g + m, rgb[2] = b + m;
     return true;
+}
+
+bool RemoteFeature::read_only_there(u64 doc) const { return remote_ && remote_->read_only.contains(doc); }
+
+void RemoteFeature::read_only_asked(u64 doc) {
+    if (remote_) remote_->read_only.erase(doc);
 }
 
 bool RemoteFeature::save_queued(u64 doc) const { return remote_ && remote_->queued.contains(doc); }

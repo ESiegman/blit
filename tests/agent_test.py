@@ -23,6 +23,10 @@ from windows_agent import COPY, GREP, KEEP, LIST, MKDIR, READ, SPAWN_PTY, STAT, 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
+WRITE_PART = 20
+FIRST, LAST, CHECKED = 1, 2, 4  # (kWritePart's parts)
+VERSION, NONE = 1, 2  # (FileWant's: the file as it was at a time, or no file)
+WRITTEN, READ_ONLY, FAILED, CHANGED, GONE, EXISTS = range(6)  # (SafeWrite's)
 READ_AT, TABLE, WAVE, PING = 25, 29, 31, 33
 EDIT = 107
 ROOT = b"\1"  # (kWatchRoot)
@@ -354,6 +358,91 @@ def test_a_copy_there(t):
     t.is_("one not there", copy("none", "x"), (0, "there is no such file"))
     t.is_("nothing made", [n for n in os.listdir(t.dir) if n == "x" or ".blit-" in n], [])
     a.end()
+
+
+def test_a_save_over_what_it_says(t):
+    # kWritePart's kChecked, in one part and in several: what is there looked at as the
+    # writing begins and again with the last part in hand, and left as it is if it is another's.
+    a = Agent(t)
+    f = os.path.join(t.dir, "notes.txt")
+    numbers = iter(range(1, 1000))
+
+    def put(text="read\n"):
+        if os.path.exists(f):
+            os.remove(f)
+        with open(f, "w") as h:
+            h.write(text)
+        os.chmod(f, 0o644)
+        return os.stat(f).st_mtime_ns
+
+    def theirs():
+        with open(f + ".new", "w") as h:
+            h.write("theirs\n")
+        os.utime(f + ".new", ns=(1, 1700000000123456789))
+        os.rename(f + ".new", f)
+
+    def there():
+        try:
+            with open(f) as h:
+                return h.read()
+        except FileNotFoundError:
+            return None
+
+    def part(n, flags, text, check=b""):
+        return u32(n) + bytes([flags]) + s(f) + check + s(text)
+
+    def save(want, when, meanwhile=None, force=0, parts=1):
+        n = next(numbers)
+        check = struct.pack("<Bq", want, when) + bytes([force])
+        if parts == 1:
+            r = a.ask(WRITE_PART, part(n, FIRST | LAST | CHECKED, "mine\n", check))
+        else:
+            a.send(WRITE_PART, part(n, FIRST | CHECKED, "mi", check))
+            a.ask(WRITE, s(f + ".other") + s(""))  # (in order, so the first part has been taken)
+            if meanwhile:
+                meanwhile()
+            r = a.ask(WRITE_PART, part(n, LAST, "ne\n"))
+        ok, why, when, how = r.u8(), r.str(), r.i64(), r.u8()
+        now = os.stat(f).st_mtime_ns if os.path.exists(f) else 0
+        t.is_("%s: said so, and nothing left beside it" % why, (ok, [n for n in os.listdir(t.dir) if ".blit-" in n]), (1 if how == WRITTEN else 0, []))
+        if how in (WRITTEN, CHANGED, EXISTS):
+            t.is_("the time of what is there", when, now)
+        return how, there()
+
+    for parts in (1, 2):
+        t.is_("as it was read", save(VERSION, put(), parts=parts), (WRITTEN, "mine\n"))
+        t.is_("changed before", save(VERSION, put() - 1, parts=parts), (CHANGED, "read\n"))
+        when = put()
+        os.remove(f)
+        t.is_("gone before", save(VERSION, when, parts=parts), (GONE, None))
+        t.is_("none there, as it is to be", save(NONE, 0, parts=parts), (WRITTEN, "mine\n"))
+        t.is_("one there, where none is to be", save(NONE, 0, parts=parts), (EXISTS, "mine\n"))
+        when = put()
+        os.chmod(f, 0o444)
+        t.is_("read-only", save(VERSION, when, parts=parts), (READ_ONLY, "read\n"))
+        t.is_("read-only, and wanted so", save(VERSION, when, force=1, parts=parts), (WRITTEN, "mine\n"))
+    t.is_("changed between its parts", save(VERSION, put(), theirs, parts=2), (CHANGED, "theirs\n"))
+    t.is_("gone between its parts", save(VERSION, put(), lambda: os.remove(f), parts=2), (GONE, None))
+    t.is_("made read-only between them", save(VERSION, put(), lambda: os.chmod(f, 0o444), parts=2), (READ_ONLY, "read\n"))
+    os.remove(f)
+    t.is_("one come between them", save(NONE, 0, theirs, parts=2), (EXISTS, "theirs\n"))
+    if os.geteuid() != 0:
+        when = put()
+        os.chmod(f, 0o444)
+        os.chmod(t.dir, 0o555)
+        try:
+            r = a.ask(WRITE_PART, part(next(numbers), FIRST | LAST | CHECKED, "mine\n", struct.pack("<Bq", VERSION, when) + b"\0"))
+        finally:
+            os.chmod(t.dir, 0o755)
+        t.is_("read-only where it could not be written anyway: the system's word", (r.u8(), r.str().endswith("Permission denied"), there()), (0, True, "read\n"))
+    a.end()
+    # (More than once: the agent of one connection ends with it, and could before the file half written was let go of.)
+    for _ in range(20):
+        a = Agent(t)
+        a.send(WRITE_PART, part(next(numbers), FIRST | CHECKED, "mi", struct.pack("<Bq", VERSION, put()) + b"\0"))
+        a.ask(WRITE, s(f + ".other") + s(""))
+        a.end()
+        t.is_("the connection gone between its parts: as it was", (there(), [n for n in os.listdir(t.dir) if ".blit-" in n]), ("read\n", []))
 
 
 def test_a_file_that_says_no_size(t):

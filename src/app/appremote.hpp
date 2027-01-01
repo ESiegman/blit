@@ -76,7 +76,9 @@ public:
     void load(const Doc& d, bool reload);
     void compare(const Doc& d);
     void revert(const Doc& d);  // (its text there put in the tab, whatever was changed here)
-    bool save(Doc& d, bool over = false);  // (false: its encoding cannot hold the text, which is said)
+    bool save(Doc& d, bool over = false, bool read_only = false);  // (read_only: a read-only file too. false: its encoding cannot hold the text, which is said)
+    bool read_only_there(u64 doc) const;  // its last save found its file there read-only, which is still to be asked about
+    void read_only_asked(u64 doc);        // (it is being asked)
     bool saving(u64 doc) const;       // a save of it is under way
     bool saving_all(const Doc& d) const;  // and nothing but that has changed it
     void forget(u64 doc);  // its text is about to go: a save of it takes its own copy first

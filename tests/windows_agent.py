@@ -32,6 +32,7 @@ import threading
 import time
 
 HELLO, STAT, READ, WRITE, LIST, MKDIR, CREATE, RENAME, TRASH, REALPATH, WALK, GREP, SPAWN, STDIN, KILL, WHICH, SPAWN_PTY, RESIZE = range(1, 19)
+WRITE_PART = 20
 RESUME, GOODBYE, QUERY, WATCH, SAMPLE, SNAPSHOT, UNTRASH, COPY = 21, 23, 26, 27, 28, 35, 36, 37
 REPLY, OUTPUT, EXIT, PART, CHANGED = 100, 101, 102, 105, 106
 QUIET, KEEP, WORK = 1, 2, 4
@@ -271,6 +272,42 @@ def test_a_read_only_file(t):
         t.is_(h.read(), "changed\n")
     t.is_(os.stat(f).st_mode & 0o222, 0)
     os.chmod(f, 0o666)
+
+
+def test_a_save_over_what_it_says(t):
+    # (kWritePart's kChecked: the file as it was at a time (1), or none (2), and how it went:
+    # 0 written, 1 read-only, 3 changed, 4 gone, 5 one there.)
+    f, name = t.path("save.txt"), os.path.join(t.dir, "save.txt")
+    number = iter(range(1, 100))
+
+    def save(want, when, force=0):
+        r = t.a.ask(WRITE_PART, u32(next(number)) + b"\7" + s(f) + struct.pack("<BqB", want, when, force) + s(b"mine\n"))
+        ok, _, now, how = r.u8(), r.str(), r.i64(), r.u8()
+        t.is_(ok, 1 if how == 0 else 0)
+        return how, now
+
+    how, when = save(2, 0)
+    t.is_(how, 0)
+    t.is_(save(2, 0), (5, when))
+    how, when = save(1, when)
+    t.is_(how, 0)
+    with open(name, "w") as h:
+        h.write("theirs\n")
+    os.utime(name, (1700000000, 1700000000))
+    how, now = save(1, when)
+    t.is_((how, now // 1000000000), (3, 1700000000))
+    with open(name) as h:
+        t.is_(h.read(), "theirs\n")
+    os.chmod(name, 0o444)
+    t.is_(save(1, now)[0], 1)
+    how, when = save(1, now, 1)
+    t.is_(how, 0)
+    with open(name) as h:
+        t.is_(h.read(), "mine\n")
+    os.chmod(name, 0o666)
+    os.remove(name)
+    t.is_(save(1, when)[0], 4)
+    t.is_(os.path.exists(name), False)
 
 
 def test_a_long_path(t):

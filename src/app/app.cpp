@@ -1776,7 +1776,7 @@ bool App::save() {
         history().before_save(*pane_->doc, over);
         const bool known = !over && !pane_->doc->renamed_from;
         if (!autosaving_) (void)autosave_sent(*pane_->doc);  // (asked for: what comes of it is this save's)
-        if (!remote().save(*pane_->doc, over)) return false;
+        if (!remote().save(*pane_->doc, over, force != 0)) return false;
         if (known) history().saved(*pane_->doc, autosaving_);
         return true;
     }
