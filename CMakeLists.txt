@@ -439,6 +439,14 @@ if(BLIT_DEV)
   add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp src/editor/energy.cpp src/editor/omniprobe.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
+  # A test's RUN lines read for the tools they run (tests/runlines_test.cpp).
+  add_executable(blit_runlines_test tests/runlines_test.cpp)
+  target_link_libraries(blit_runlines_test PRIVATE blit_core)
+  add_test(NAME runlines COMMAND blit_runlines_test)
+  # An assembly file read for llvm-mca, and what it is given for one (tests/asmsource_test.cpp).
+  add_executable(blit_asmsource_test tests/asmsource_test.cpp)
+  target_link_libraries(blit_asmsource_test PRIVATE blit_core)
+  add_test(NAME asmsource COMMAND blit_asmsource_test)
   # Recordings read and programs recorded, perf a stand-in (tests/recording_test.cpp).
   add_executable(blit_recording_test tests/recording_test.cpp)
   target_link_libraries(blit_recording_test PRIVATE blit_core)
@@ -2497,6 +2505,8 @@ if(BLIT_DEV)
     blit_drive_test(irlink)
     # One compiler and one set of options for every view that compiles a file, builds of LLVM and GCC of one's own first (appfilecompile.cpp).
     blit_drive_test(ownbuilds)
+    # LLVM IR files through llc as their RUN lines have it, assembly files straight to llvm-mca (appasm.cpp, appmca.cpp).
+    blit_drive_test(llvmfiles)
     # A Triton kernel through its compile, an AMD and an NVIDIA GPU's: a Python line in every stage (apptriton.cpp).
     blit_drive_test(tritonstages)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).

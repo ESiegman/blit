@@ -90,6 +90,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
 - `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
+- `asmsource.cpp, asmsource.hpp`: An assembly file as it is written (by hand, or a compiler's test), read to be given to llvm-mca
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
@@ -175,6 +176,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
 - `runfilter.cpp, runfilter.hpp`: A filter of the Recent Runs feed (fieldfilter.hpp's language)
+- `runlines.cpp, runlines.hpp`: The commands a compiler's test gives in its RUN lines (lit's: "; RUN: llc -mtriple=riscv64 < %s | FileCheck %s")
 - `runresults.cpp, runresults.hpp`: The result files of finished runs (the Recent Runs feed's, runfeed.hpp)
 - `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `settingdocs.cpp, settingdocs.hpp`: What each setting is, in words (settingdocs.cpp), under the headings the settings screen has

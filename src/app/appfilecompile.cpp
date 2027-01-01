@@ -14,6 +14,7 @@
 #include "bazel.hpp"
 #include "cmakeproj.hpp"
 #include "config.hpp"
+#include "engine.hpp"
 #include "fsio.hpp"
 #include "gpucode.hpp"
 #include "ircompilers.hpp"
@@ -105,6 +106,16 @@ FileCompile file_compile(const FileCompileAsk& ask, std::vector<std::string> com
     for (const OwnCompiler& o : c.own.all)
         if (o.first) c.command = own_command(o, c.command);
     return c;
+}
+
+std::string llvm_program(const OwnCompilers& own, const std::string& name) {
+    if (std::string mine = own.tool(name); !mine.empty()) return mine;
+    if (!Engine::which("", name).empty()) return name;
+    for (int v = 24; v >= 14; --v)
+        if (const std::string n = name + "-" + std::to_string(v); !Engine::which("", n).empty()) return n;
+    for (const char* dir : {"/opt/homebrew/opt/llvm/bin/", "/usr/local/opt/llvm/bin/", "/opt/rocm/llvm/bin/", "/usr/lib/llvm/bin/"})
+        if (fs_kind(dir + name) == 1) return dir + name;
+    return {};
 }
 
 // The command that compiles `file`, its outputs left out: its own from a

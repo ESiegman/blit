@@ -1,6 +1,6 @@
 // A file's assembly in a tab beside it ("Show the assembly"): made by its
 // compiler (with the file's command from compile_commands.json, or plainly
-// with cc or c++: appfilecompile.hpp), made again each time the file is saved, and linked to it
+// with cc or c++: appfilecompile.hpp; an LLVM IR file's by llc, as its RUN line has it), made again each time the file is saved, and linked to it
 // line by line: the lines of one that the other's cursor line is of are
 // marked, and brought into view. Its names demangled (or not, asked), more
 // of the compiler's options given it (-O3, -march=native: "Change the
@@ -33,12 +33,14 @@
 #include "build.hpp"
 #include "asmtab.hpp"
 #include "doc.hpp"
+#include "engine.hpp"
 #include "gpucode.hpp"
 #include "gpukit.hpp"
 #include "ir.hpp"
 #include "ircompilers.hpp"
 #include "isa.hpp"
 #include "missing.hpp"
+#include "runlines.hpp"
 #include "fsio.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
@@ -118,17 +120,42 @@ std::string gpu_title(const AsmTab& t) {
     return t.vendor->forms[t.form] + ": " + of.substr(of.find_last_of('/') + 1) + (t.arch.empty() && set.empty() ? "" : " (" + t.arch + (t.arch.empty() || set.empty() ? "" : ", ") + set + ")");
 }
 
-// The command llc makes an LLVM IR file's assembly with, for the target the
-// file names: the one in your own builds, else the PATH's.
-std::vector<std::string> llc_command(const std::string& path, const OwnCompilers& own) {
+// Whether a file is assembly itself, by its language.
+bool is_assembly(BufferAccess& docs, const Doc& d) { return (d.lang.empty() ? docs.doc_language(d) : d.lang) == "asm"; }
+
+// The runs of LLVM's tools that an LLVM IR file's RUN lines tell its target and options by.
+constexpr std::string_view kIrTools[] = {"llc", "opt"};
+
+// The command llc makes an LLVM IR file's assembly with: for the target and
+// with the options one of its RUN lines has (`run`: which, as AsmTab::run),
+// else for the target the file names. The llc in your own builds, else this
+// machine's (the other machine's PATH's, for a file there).
+std::vector<std::string> llc_command(const std::string& path, const OwnCompilers& own, size_t run, std::string* said) {
     std::string text, host, there;
     (void)fs_read(path, &text, 64u << 20);  // (llc says if it cannot be read)
-    const std::string mine = own.tool("llc");
-    std::vector<std::string> argv{mine.empty() ? "llc" : mine, "-O2"};
+    const bool far = split_remote(path, &host, &there);
+    const std::string mine = far ? std::string() : llvm_program(own, "llc");
+    std::vector<std::string> argv{mine.empty() ? "llc" : mine}, options;
+    const std::vector<ToolRun> runs = tool_runs(text, kIrTools);
+    if (const ToolRun* const r = run && run <= runs.size() ? &runs[run - 1] : tool_run_for(runs)) {
+        options = llc_options(*r);
+        *said = r->said() + (r->before.empty() ? "" : " without its " + r->before);
+    }
+    const auto has = [&](std::string_view name) { return std::ranges::any_of(options, [&](const std::string& o) { return llvm_option_name(o) == name; }); };
+    if (!has("-O")) argv.emplace_back("-O2");
     static constexpr std::string_view kTriple = "\ntarget triple = \"";
-    if (const size_t at = text.find(kTriple); at != std::string::npos) argv.push_back("-mtriple=" + text.substr(at + kTriple.size(), text.find('"', at + kTriple.size()) - at - kTriple.size()));
-    argv.push_back(split_remote(path, &host, &there) ? there : path);
+    if (const size_t at = text.find(kTriple); at != std::string::npos && !has("-mtriple")) argv.push_back("-mtriple=" + text.substr(at + kTriple.size(), text.find('"', at + kTriple.size()) - at - kTriple.size()));
+    argv.insert(argv.end(), options.begin(), options.end());
+    argv.push_back(far ? there : path);
     return argv;
+}
+// The run on the line the cursor of an LLVM IR file is on, as AsmTab::run has it (0: none there).
+size_t run_at_cursor(const Doc& d) {
+    const u64 line = d.ed.buf.line_of(d.ed.cursor()), from = d.ed.buf.line_start(line);
+    if (!d.ed.path.ends_with(".ll") || d.ed.buf.text(from, d.ed.line_end(line) - from).find("RUN:") == std::string::npos) return 0;
+    const std::vector<ToolRun> runs = tool_runs(d.ed.buf.text(0, d.ed.buf.size()), kIrTools);
+    const ToolRun* const r = tool_run_for(runs, static_cast<u32>(line + 1));
+    return r && r->line <= line + 1 && line + 1 <= r->last ? static_cast<size_t>(r - runs.data()) + 1 : 0;
 }
 bool is_llc(const std::vector<std::string>& argv) { return !argv.empty() && compiler_name(argv[0]).kind == "llc"; }
 
@@ -226,7 +253,10 @@ u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool 
     layout_.each_tab_split([&](Pane* p, Doc& x, bool) {
         if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && (!ir || x.asmv->form == form) && x.asmv->cc.empty() && !x.asmv->remake) had_in = p, had = &x;
     });
+    // (An LLVM IR file's assembly: as the RUN line the cursor is on has it.)
+    const size_t run = kind == AsmKind::kAssembly ? run_at_cursor(src) : 0;
     if (had) {
+        if (run) had->asmv->run = run;
         Pane* const editing = input_.keys_split();
         layout_.split_lend(had_in);
         docs_.show_doc(had->id);
@@ -250,6 +280,7 @@ u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool 
     d->asmv->ir = ir;
     d->asmv->form = form;
     d->asmv->pick = pick;
+    d->asmv->run = run;
     if (ir) d->lang = ir->lang;
     if (kind == AsmKind::kPreprocessed) d->lang = src.lang.empty() ? docs_.doc_language(src) : src.lang;  // (coloured as its file is)
     const u64 made = d->id;
@@ -474,21 +505,23 @@ void AsmFeature::asm_ask(Doc& d) {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread
         // waits on no machine and no such read.
-        tasks_.job([this, id, kind = t.kind, ask = file_compile_ask(t.path, workspace_), column = Column{t.of, t.path, t.cc, t.extra, file_compile_ask(t.of, workspace_)}](const std::stop_token&) -> std::function<void()> {
+        tasks_.job([this, id, kind = t.kind, run = t.run, ask = file_compile_ask(t.path, workspace_), column = Column{t.of, t.path, t.cc, t.extra, file_compile_ask(t.of, workspace_)}](const std::stop_token&) -> std::function<void()> {
             FileCompile c;
-            std::string text;
+            std::string text, said;
             if (!column.cc.empty()) {
                 c.found = true;
                 column_command(column, &c.command, &c.dir);
             } else {
                 // (The command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
                 c = file_compile(ask);
-                if (!c.found && kind == AsmKind::kAssembly && ask.path.ends_with(".ll")) c.found = true, c.command = llc_command(ask.path, c.own), c.dir = parent_of(c.command.back());
+                if (!c.found && kind == AsmKind::kAssembly && ask.path.ends_with(".ll")) c.found = true, c.command = llc_command(ask.path, c.own, run, &said), c.dir = parent_of(c.command.back());
                 if (kind == AsmKind::kAssembly && gpu_vendor_of(c.command, ask.path)) fs_read(ask.path, &text, 16u << 20);
             }
-            return [this, id, c = std::move(c), text = std::move(text)]() mutable {
-                if (Doc* const tab = docs_.find_doc(id); tab && tab->asmv) asm_run(*tab, std::move(c), std::move(text));
-                else ir_known(id, false);  // (closed meanwhile)
+            return [this, id, c = std::move(c), text = std::move(text), said = std::move(said)]() mutable {
+                Doc* const tab = docs_.find_doc(id);
+                if (!tab || !tab->asmv) return ir_known(id, false);  // (closed meanwhile)
+                tab->asmv->run_said = std::move(said);
+                asm_run(*tab, std::move(c), std::move(text));
             };
         });
     }
@@ -524,7 +557,19 @@ void AsmFeature::asm_run(Doc& d, FileCompile c, std::string text) {
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
     t.vendor = t.kind == AsmKind::kAssembly ? gpu_vendor_of(argv, far ? there : t.path) : nullptr;  // (a HIP file preprocessed: as C++ is)
-    if (!found && !t.vendor) return asm_said(d, "No compiler command for this file.");
+    if (!found && !t.vendor) {
+        const Doc* const src = docs_.find_doc(t.source);
+        const bool is_asm = t.kind == AsmKind::kAssembly && src && is_assembly(docs_, *src);
+        return asm_said(d, is_asm ? "This file is assembly already: analyze the throughput of its instructions (llvm-mca) from the file itself." : "No compiler command for this file.");
+    }
+    if (is_llc(argv)) {
+        if (!far && argv[0] == "llc" && Engine::which("", "llc").empty())
+            return asm_said(d, not_installed("llc", "") + ".\nLLVM's llc makes an LLVM IR file's assembly: in a build that compiler.builds names, on the PATH, Homebrew's llvm, or ROCm's.");
+        const std::string file = std::move(argv.back());
+        argv.pop_back();
+        llvm_options_add(&argv, t.extra);
+        argv.push_back(file);
+    }
     if ((t.ir || !t.vendor) && !argv.empty() && msvc_driver(argv[0])) return asm_said(d, "This file is compiled by cl, or in cl's options: blit asks GCC and Clang for the assembly, the preprocessed text and the IR.");
     if (t.ir) return ir_look(d, std::move(argv), std::move(dir));
     if (t.vendor) {
@@ -541,6 +586,11 @@ void AsmFeature::asm_run(Doc& d, FileCompile c, std::string text) {
         const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
         d.title = head + file + " (" + whose_command(t, argv, t.beside != 0) + ")";
+        if (is_llc(argv)) {  // (its options, those set for the file among them: a target only the file itself names aside; and which RUN line they are of)
+            std::vector<std::string> given(argv.begin() + 1, argv.end() - 1);
+            if (t.run_said.empty()) std::erase_if(given, [&](const std::string& w) { return w.starts_with("-mtriple=") && !std::ranges::contains(t.extra, w); });
+            d.title = head + file + " (" + t.own.called(argv[0]) + " " + options_line(given) + (t.run_said.empty() ? "" : ", " + t.run_said) + ")";
+        }
         if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options, the file's first)
             t.own = own_programs();
             d.title = t.own.called(t.cc);
@@ -549,7 +599,6 @@ void AsmFeature::asm_run(Doc& d, FileCompile c, std::string text) {
         }
     }
     if (is_llc(argv)) {
-        argv.insert(argv.end() - 1, t.extra.begin(), t.extra.end());
         argv.insert(argv.end() - 1, {"-o", "-"});
     } else if (t.cc.empty()) {  // (a comparison's column says all of it already)
         argv = compile_view_command(std::move(argv), t.kind, t.extra);
@@ -941,7 +990,7 @@ void AsmFeature::asm_options(const std::string& of) {
     const u64 column = t && !t->cc.empty() ? front->id : 0;
     std::string path = of;
     if (t) path = t->program.empty() && t->listing.empty() ? t->path : std::string();
-    else if (path.empty() && front && front->has_own_text() && !front->ed.path.empty() && sig_file(front->ed.path)) path = full_path(front->ed.path);
+    else if (path.empty() && front && front->has_own_text() && !front->ed.path.empty() && (sig_file(front->ed.path) || front->ed.path.ends_with(".ll") || is_assembly(docs_, *front))) path = full_path(front->ed.path);
     if (path.empty()) return status_.notify("No file here that a compiler is given options for: go to a C or C++ file, or to a tab made of one");
     status_.ask("The compiler's options (besides its own)", options_line(column ? t->extra : file_options(path)), [this, path, column](const std::string& words) {
         std::vector<std::string> extra;

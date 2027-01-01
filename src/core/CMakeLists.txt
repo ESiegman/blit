@@ -8,6 +8,7 @@ add_library(blit_core STATIC
   amdgpus.cpp
   amdtools.cpp
   armtools.cpp
+  asmsource.cpp
   askhistory.cpp
   boardactions.cpp
   buildgo.cpp
@@ -75,6 +76,7 @@ add_library(blit_core STATIC
   profilematch.cpp
   remarks.cpp
   rtos.cpp
+  runlines.cpp
   rustname.cpp
   sizemap.cpp
   snippet.cpp
