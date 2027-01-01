@@ -319,6 +319,7 @@ class GitCloneFeature;
 class GitRemotesFeature;
 class GitMailFeature;
 class RangeDiffFeature;
+class CompareRunFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
@@ -2645,6 +2646,7 @@ private:
     GitRemotesFeature& git_remotes();
     GitMailFeature& git_mail();
     RangeDiffFeature& range_diff();
+    CompareRunFeature& comparison();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();
@@ -2736,7 +2738,7 @@ private:
     std::string build_root() const;
     bool build_loose_unlisted(const std::string& path);  // (a loose file not among the folder's tasks)
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
-    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what);  // (a simulation's configuration in the folder's .blit: the same)
+    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose = {});  // (a simulation's configuration in the folder's .blit, or of whose it is: the same)
     bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)

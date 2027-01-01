@@ -585,6 +585,42 @@ commit. Each version is compared from where it left the branch both were
 made from (the server's default branch, or `main`), so the commits a rebase
 brought along are not listed. Merges are left out.
 
+## Building two versions in copies
+
+"Git: Build and test two versions in copies…" (`\ g 2 b`) answers whether
+a change broke something without a checkout, a stash or a wait. It asks for
+a base (a commit, a branch or a tag), for what to hold against it (the files
+as they are now, those git does not track too, or another commit), and for
+the two commands. They are proposed from the project's files (CMake as its
+newest build folder is configured, Cargo, Go, Meson, make, pytest), then
+from the last run. In them, `{build}` is the copy's own build folder,
+`{jobs}` how many jobs it may use (half of the machine's), and `{junit}` the
+file a JUnit report goes in. With a report, blit counts the tests and names
+those that fail; without one it goes by the exit status.
+
+Each version is copied into a folder of its own in blit's cache, then built
+and tested there, one after the other. The project is only read: its files,
+its index, its branches and its worktrees stay as they are, and it can be
+worked in meanwhile, as both copies are made first. Each is the commit
+it was as the run began, wherever its branch goes. What runs in a copy can
+write in that copy's folders and nowhere else, and reaches neither the
+network nor a board. So a build that downloads its dependencies has to
+have them already. A folder that is not trusted is asked about before
+anything is copied.
+
+The **Comparison** tab (`\ g 2 s` shows an earlier one) says how each
+version ended: it does not build, tests failed (and which fail only in the
+second), its tests could not be run at all, it took too long (an hour a
+command), or all went well. Enter opens a command's output, `x` stops it,
+`r` runs it again (the files as they are then, where it was made of them),
+and `d` takes its copies away. Nothing is taken away by itself: with eight
+kept, blit asks you to remove some before it makes more. `d` removes only
+what that run made. It leaves, and names, anything else in its folder.
+
+Files that Git LFS or a partial clone has not downloaded are not fetched for
+a copy. Projects on another machine, and Jujutsu repositories with no `.git`,
+cannot be compared this way.
+
 ## Where HEAD has been
 
 "Git: Where HEAD has been (reflog)…" (`\ g L`)

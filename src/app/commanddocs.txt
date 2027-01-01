@@ -364,6 +364,7 @@ Git: Bisect: the commit checked out is bad -- Marks the commit checked out as ha
 Git: Bisect: the commit checked out is good -- Marks the commit checked out as free of the bug, and goes on to the next one to try.
 Git: Blame the line's commit's parent -- Shows who wrote the line before the commit that last changed it.
 Git: Browse the files of a commit… -- Opens a commit, branch or tag as a folder beside the project, with nothing checked out.
+Git: Build and test two versions in copies… -- Builds and tests a commit and the files as they are, or two commits, each in a copy of its own, and says how each went.
 Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one: one chosen from a list, or typed.
 Git: Clone a repository… -- Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it.
 Git: Close the issue… -- Closes the issue, as completed or as not planned.
@@ -435,6 +436,7 @@ Git: Show all the changes -- Shows every change not committed in one diff.
 Git: Show or hide the merge's common ancestor -- Shows or hides the lines as they were before either side of the merge changed them.
 Git: Show the commit of the line -- Opens the commit that last changed the cursor's line.
 Git: Show the old text of the change at the cursor -- Shows, under the change at the cursor, what the last commit had there.
+Git: Show the versions built in copies… -- Shows an earlier build of two versions, which its tab can run again or take away.
 Git: Skip the commit the rebase stopped at -- Goes on with the rebase, cherry-pick or revert under way without the commit it stopped at, after asking.
 Git: Squash the fixups into their commits (autosquash) -- Folds every fixup commit into the commit it fixes.
 Git: Stage all -- Stages every change.

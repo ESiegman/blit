@@ -43,6 +43,7 @@
 #include "appgitclone.hpp"
 #include "appgitmail.hpp"
 #include "appgitremotes.hpp"
+#include "appcomparerun.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appmpi.hpp"
@@ -774,7 +775,7 @@ struct App::Lent final : AppCore {
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
-    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what) override { return app.trusted_to_run(root, name, what); }
+    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose) override { return app.trusted_to_run(root, name, what, whose); }
     bool run_config_trusted() override {
         const BuildTask* c = app.run_config();
         return !c || app.trusted_for(app.build_root(), *c);
@@ -2752,6 +2753,7 @@ struct App::Features {
     GitRemotesFeature git_remotes{core, core, core};
     GitMailFeature git_mail{core, core, core};
     RangeDiffFeature range_diff{core, core, core, core};
+    CompareRunFeature comparison{core, core, core, core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core, core};
@@ -3075,6 +3077,7 @@ GitCloneFeature& App::git_clone() { return features().git_clone; }
 GitRemotesFeature& App::git_remotes() { return features().git_remotes; }
 GitMailFeature& App::git_mail() { return features().git_mail; }
 RangeDiffFeature& App::range_diff() { return features().range_diff; }
+CompareRunFeature& App::comparison() { return features().comparison; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
