@@ -1,11 +1,15 @@
 // Vivado's messages in the app (vivadomsgs.hpp): the one picked in the
 // Problems tab (or at the cursor's line) explained in a tab of its own,
-// with the table of them all; and the project's rules for those it hides
-// (.blit/messages.txt in the working folder), which the build's problems
-// are read through, the run's heading counting what they hid, written for
-// Vivado itself as set_msg_config when asked.
+// with the table of them all; and those the project hides (accepted.hpp's
+// messages, each with its reason), which the build's problems are read
+// through, the run's heading counting what they hid, written for Vivado
+// itself as set_msg_config when asked.
 #include <algorithm>
+#include <memory>
+#include <set>
 
+#include "accepted.hpp"
+#include "appaccepted.hpp"
 #include "appfpgamsg.hpp"
 #include "buildscan.hpp"
 #include "builds.hpp"
@@ -20,22 +24,57 @@ namespace blit {
 
 namespace {
 
-std::string rules_path(const std::string& root) { return root + "/.blit/messages.txt"; }
+AcceptedFinding said(const std::string& id, const std::string& message) { return {Accepted::kMessage, id, {}, message, 0}; }
+std::string tool_of(const std::string& id) { return id.substr(0, id.find(' ')); }  // ("Synth")
 
 }  // namespace
 
-// The build's problems as the project's rules leave them: those hidden
-// taken out, and counted.
+// What the runs of Vivado said, hidden or not: held against the entries
+// once a run has ended.
+struct FpgaMsgFeature::Said {
+    std::string root;
+    std::vector<AcceptedFinding> found;
+    std::set<std::string> tools;  // the parts of Vivado that said anything
+    bool over = false, well = false;
+};
+
+// The build's problems as the project's accepted findings leave them: those
+// hidden taken out, and counted.
 u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
     const std::string* root = workspace_.open_folder();
-    if (!root || is_remote(*root)) return 0;
-    std::string text;
-    if (!fs_read(rules_path(*root), &text, 1 << 20)) return 0;
-    const std::vector<MessageRule> rules = message_rules(text);
-    if (rules.empty()) return 0;
+    if (!root || is_remote(*root) || std::ranges::none_of(*found, [](const BuildProblem& p) { return vivado_id(p.code); })) return 0;
+    if (!said_ || said_->over || said_->root != *root) hear(*root);
+    const AcceptedStore accepted = accepted_load(*root);
     const size_t had = found->size();
-    std::erase_if(*found, [&](const BuildProblem& p) { return message_hidden(rules, p.code, p.message); });
+    std::erase_if(*found, [&](const BuildProblem& p) {
+        if (!vivado_id(p.code)) return false;
+        said_->found.push_back(said(p.code, p.message));
+        said_->tools.insert(tool_of(p.code));
+        return accepted.find(said_->found.back()) != nullptr;
+    });
     return static_cast<u32>(had - found->size());
+}
+
+// A run begun: what it says from here on is its own.
+void FpgaMsgFeature::hear(const std::string& root) {
+    said_ = std::make_shared<Said>();
+    said_->root = root;
+    AcceptedLook look;
+    look.root = root;
+    look.use = [s = said_](const Accepted& a) -> AcceptedUse {
+        if (a.kind != Accepted::kMessage) return {};
+        const i64 n = std::ranges::count_if(s->found, [&](const AcceptedFinding& f) { return accepted_matches(a, f); });
+        if (n) return {n, {}};
+        // (Nothing is known of a part of Vivado that did not run, of a run that
+        // failed on its way, or of what Vivado is told itself not to write.)
+        if (!s->over || !s->well || !s->tools.contains(tool_of(a.what)) || fs_kind(s->root + "/.blit/msg_config.tcl") == 1) return {};
+        return {0, "the last run of Vivado said no " + a.what + (a.words.empty() ? "" : " with \"" + a.words + "\"")};
+    };
+    look.over = [this, s = said_](bool well) {
+        s->over = true, s->well = well;
+        accepted_tell(panels_);
+    };
+    accepted_looks().put("Vivado", std::move(look));
 }
 
 // The problem picked in the Problems tab, else the build's first at the
@@ -99,34 +138,43 @@ void FpgaMsgFeature::explain(bool all) {
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
-// "Hide the picked Vivado message in the project": its ID added to the
-// project's rules (made, if there are none).
+// "Hide the picked Vivado message in the project": an entry of the accepted
+// findings for its ID, with the reason asked for.
 void FpgaMsgFeature::hide_picked() {
     const BuildProblem* p = problem_here(true);
     if (!p) return status_.notify("No Vivado message picked: pick one in the Problems tab", 1);
-    const std::string* root = workspace_.open_folder();
-    if (!root || is_remote(*root)) return status_.notify("Hiding messages needs a working folder on this machine", 1);
-    const std::string path = rules_path(*root), code = p->code;
-    std::string text, err;
-    fs_read(path, &text, 1 << 20);
-    if (std::ranges::any_of(message_rules(text), [&](const MessageRule& r) { return r.id == code && r.words.empty(); })) return status_.notify(code + " is hidden already");
-    if (text.empty()) text = "# Messages hidden from this project's builds' problems: an ID a line, or an ID: words its message has.\n";
-    if (!text.ends_with('\n')) text += '\n';
-    text += code + "\n";
-    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, text, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-    status_.notify("Hidden from the next run on: " + code + " (.blit/messages.txt)");
+    const std::string* open = workspace_.open_folder();
+    if (!open || is_remote(*open)) return status_.notify("Hiding messages needs a working folder on this machine", 1);
+    const std::string root = *open;
+    Accepted a;
+    a.kind = Accepted::kMessage, a.what = p->code;
+    const AcceptedStore accepted = accepted_load(root);
+    if (std::ranges::any_of(accepted.list, [&](const Accepted& x) { return x.kind == a.kind && x.what == a.what && x.words.empty() && !accepted_ended(x, accepted.today); }))
+        return status_.notify(a.what + " is hidden already, from the next run on");
+    const u64 now = said_ ? static_cast<u64>(std::ranges::count_if(said_->found, [&](const AcceptedFinding& f) { return accepted_matches(a, f); })) : 0;
+    accepted_ask(status_, "Why is " + a.what + " hidden?", [this, root, a, now](const std::string& reason, const std::string& until) mutable {
+        a.reason = reason, a.until = until;
+        accepted_keep(status_, root, a, now, [this, a](const std::string& file) {
+            session_.reload_changed();
+            accepted_tell(panels_);
+            status_.notify("Hidden from the next run on: " + a.what + " (" + file + ")");
+        });
+    });
 }
 
-// "Write the hidden messages for Vivado": the rules as set_msg_config, in
+// "Write the hidden messages for Vivado": the entries as set_msg_config, in
 // .blit/msg_config.tcl (for the build's script to source), and sent to the
-// Tcl console's Vivado where one runs.
+// Tcl console's Vivado where one runs. (Not one person's own: the file is
+// the project's.)
 void FpgaMsgFeature::rules_tcl() {
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("Needs a working folder on this machine", 1);
-    std::string text, err;
-    fs_read(rules_path(*root), &text, 1 << 20);
-    const std::vector<MessageRule> rules = message_rules(text);
-    if (rules.empty()) return status_.notify("The project hides no messages (.blit/messages.txt)", 1);
+    const AcceptedStore accepted = accepted_load(*root);
+    std::vector<MessageRule> rules;
+    for (const Accepted& a : accepted.list)
+        if (a.kind == Accepted::kMessage && !a.mine && !accepted_ended(a, accepted.today)) rules.push_back({a.what, a.words});
+    if (rules.empty()) return status_.notify("The project hides no messages (.blit/accepted.txt)", 1);
+    std::string err;
     const std::string tcl = message_rules_tcl(rules), out = *root + "/.blit/msg_config.tcl";
     if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
     if (hdl_tools_.tcl_vivado_running()) hdl_tools_.tcl_send(tcl, [](const TclEvent&) {});

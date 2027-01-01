@@ -284,6 +284,8 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views.
 
 - `a11y.hpp`: What a screen reader is told
+- `accepted.cpp, accepted.hpp`: The findings a project accepts, each with its reason, from every checker
+- `acceptedmarks.cpp, acceptedmarks.hpp`: The marks by which a checker's own files and comments accept a finding, read where the checker reads them (accepted.hpp lists them with blit's)
 - `accessors.cpp, accessors.hpp`: Getters and setters for a C++ class's fields, read and written without a compiler
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archcycles.cpp, archcycles.hpp`: What to cut to break the cycles of a project's dependencies
@@ -390,7 +392,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
-- `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `cellcost.cpp, cellcost.hpp`: What running a cell took, as it is said beside it and in a table
 - `celldebug.cpp, celldebug.hpp`: A notebook's cells as the Debug tab debugs them
 - `celloutline.cpp, celloutline.hpp`: A "# %%" script's cells as an outline, to go to one of them
@@ -715,7 +716,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `linepace.cpp, linepace.hpp`: A file sent to a serial port's device a line at a time, for one that takes them no faster (a bootloader's or a shell's prompt, a G-code sender's machine, a d...
 - `lineplaces.hpp`: The places in the sources that each line of a compiler's output is of (its assembly's in asm.hpp, an IR's in ir.hpp)
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
-- `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
+- `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived, its reason in the comment before the waiver ("// Waived: why": accepted.hpp), without which none is made
 - `literate.cpp, literate.hpp`: Literate code: a note's code blocks written out to source files, and what was edited in those brought back to the blocks.
 - `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
 - `livelook.cpp, livelook.hpp`: What a live tab (the Machine tab's figures, the containers') is kept up to date by
@@ -983,7 +984,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has and where each is, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
-- `rulewaive.cpp, rulewaive.hpp`: Findings of the rule checks (rulecheck.hpp) that a project accepts, each with its reason
+- `rulewaive.cpp, rulewaive.hpp`: A finding of the rule checks (rulecheck.hpp) accepted where it is
 - `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
@@ -1209,6 +1210,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 the editor (blit): App and its features (app*.cpp, one file per feature), and main.cpp.
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
+- `appaccepted.cpp, appaccepted.hpp`: A finding accepted into the project's one store (accepted.hpp), the same way from every checker
 - `appactionrank.cpp`: The likeliest commands first (editor.likeliest_first)
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)

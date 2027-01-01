@@ -42,7 +42,7 @@ struct CdcSourceFile {
 struct CdcFound {
     bool reset = false;    // a reset let go into a clock; else a register fed from another
     bool flagged = false;  // (else recognized as safe)
-    std::string from, to;  // MODULE.SIGNAL each, as a waiver names them (cdcwaive.hpp); a reset's `to`: the clock
+    std::string from, to;  // MODULE.SIGNAL each, as a waiver names them (accepted.hpp); a reset's `to`: the clock
     std::string from_clock, to_clock;
     std::string what;      // why it is safe, or is not, in a few words
     std::string message;   // (flagged) as Problems says it

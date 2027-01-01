@@ -119,7 +119,7 @@ DOMAINS = {
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs asicsiliconcompiler filelist srcplan srcgraph conread constraints pins report reportrows fpgapareto
-        fpgaresults fpgahistory fpgatrenddraw poweractivity saif moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs xsimrun simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
+        fpgaresults fpgahistory fpgatrenddraw poweractivity saif moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs xsimrun simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow queuewaves coretrace irqlatency wavedump waveexport waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlgen apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfloorplan appasicflow appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
@@ -188,8 +188,9 @@ DOMAINS = {
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of
-    # the project's own (semgrep's, ast-grep's), and what it waives.
-    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck appcontracts",
+    # the project's own (semgrep's, ast-grep's); and what a project accepts
+    # of any checker's findings, one store of them.
+    "rules": "accepted acceptedmarks appaccepted misra appmisra rulecheck rulewaive certrules apprulecheck appcontracts",
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
@@ -214,17 +215,17 @@ DOMAINS = {
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
-    "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
+    "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git rules",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
     "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab devices embedded fpga", "runs": "build devices fpga terminal",
     "lsp": "data binary notes", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
-    "requests": "", "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "specs": "", "perf": "python", "matlab": "",
+    "requests": "", "embedded": "python binary", "views": "python", "rules": "", "fpga": "embedded rules", "debug": "python embedded views", "specs": "", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "notes": "", "docs": "python notebook git notes", "pages": "docs notes notebook", "remote": "views", "setup": "python", "runs": "tests perf",
-    "compilers": "", "rules": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
+    "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }
 INC = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)

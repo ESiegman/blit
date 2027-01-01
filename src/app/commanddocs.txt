@@ -641,6 +641,7 @@ Move the lines down -- Moves the selected lines, or the cursor's line, down one 
 Move the lines up -- Moves the selected lines, or the cursor's line, up one line.
 Move the list item down -- Swaps the list item and what is under it with the item below.
 Move the list item up -- Swaps the list item and what is under it with the item above.
+Move the older waiver files into one -- Takes the entries of the older waiver files over into one, asking first.
 Move the side panel tab to a new window -- Gives the side panel's tab a window of its own.
 Move the slider down -- Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again.
 Move the slider up -- Moves the slider on the cursor's line, else the first of its cell, up a step and runs the cell again.
@@ -1111,6 +1112,7 @@ Show the UVM factory overrides -- Shows which UVM types the factory replaces, an
 Show the VIO probes -- Shows the VIO's inputs in the FPGA and sets its outputs.
 Show the Verilog made from this line, or its source -- Goes from a line of Veryl, Amaranth or SpinalHDL to the Verilog made from it, and back.
 Show the Vulkan spec's statement of the picked problem's VUID -- Shows what the Vulkan specification says about the validation error picked in Problems.
+Show the accepted findings -- Lists every finding the project accepts, from every checker, with its reason and whether it still matches.
 Show the agent's messages as a sequence diagram -- Draws the last messages between blit and its agent on the other machine as a sequence diagram.
 Show the architecture's rules -- Lists what breaks the rules of layers.toml, what each layer uses, and the files in no layer.
 Show the array at the cursor as a picture -- Shows the array at the cursor as an image, in the Inspector.

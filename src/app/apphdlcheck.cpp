@@ -27,6 +27,8 @@
 #include <memory>
 #include <set>
 
+#include "acceptedmarks.hpp"
+#include "appaccepted.hpp"
 #include "apphdl.hpp"
 #include "doc.hpp"
 #include "builds.hpp"
@@ -43,6 +45,14 @@
 
 namespace blit {
 
+// A lint by Verilator that was given waivers: the same with none, to see
+// which of them still match something.
+struct LintWaived {
+    std::string file, command, host, prefix, dir, root;  // (dir and root as their machine has them)
+    std::vector<std::string> vlt;                         // the files, as blit names them
+    std::vector<std::string> design;                      // the sources it is given (empty: `file` and what it uses)
+};
+
 struct HdlFeature::HdlCheckUi {
     std::map<std::string, u64> checks;  // blit's checks' heading, by file
     u64 ports = 0;                      // the instances' ports' heading
@@ -51,9 +61,26 @@ struct HdlFeature::HdlCheckUi {
     // A lint runs on a worker: a file saved meanwhile is linted after it.
     bool busy = false;
     std::vector<std::string> again;  // (the files saved while one ran, the last one last)
+    // The project's .vlt files as Verilator was last given them, the source
+    // it was asked about then, and their entries being looked at.
+    std::map<std::string, i64> vlt;
+    std::string linted;
+    std::shared_ptr<LintWaived> waived, waived_next;
 };
 
 namespace {
+
+// (The project's waivers, its .vlt files near a lint's folder, in $vlt, and named in its output.)
+constexpr const char* kFindVlt = "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null | sed 's|^[.]/||'); for f in $vlt; do echo \"blit-vlt: $f\"; done; ";
+constexpr std::string_view kVltSaid = "blit-vlt: ";
+
+// The entries of a project's .vlt files, as last read, taken out (false: there were none).
+bool forget_waivers(const std::string& project) {
+    bool any = false;
+    for (const Accepted& a : accepted_looks().marks(project))
+        if (a.kind == Accepted::kVerilator && !a.beside) accepted_looks().marks(project, a.file, {}), any = true;
+    return any;
+}
 
 // The sources that a co-simulation's bench is run with (appcosim.cpp): the
 // file list naming it, in its run's folder (.blit/cosim/NAME, in the project
@@ -190,7 +217,10 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                 if (std::string of; !e.dir && vhdl_source_name(e.name) && known.insert(beside + "/" + e.name).second && fs_read(beside + "/" + e.name, &of, 16u << 20)) others.emplace_back(beside + "/" + e.name, std::move(of));
         }
     }
-    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, others = std::move(others), bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
+    auto waived = std::make_shared<LintWaived>();
+    if (!list.empty() && with.empty())
+        for (const auto& [source, part] : hdl_design_files()) waived->design.push_back(source);
+    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, open, waived, others = std::move(others), bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         const std::string& root = !open.empty() && there.starts_with(open + "/") ? open : dir;
         // (No file list: the modules it uses found beside it, and in rtl, src
@@ -210,8 +240,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                 // choice made for a testbench's delays, and with --no-timing
                 // calls its "@(posedge clk);" an error; --bbox-sys for a
                 // co-simulation's bench's own $ call, where its simulator has no DPI.)
-                line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); "
-                        "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--";
+                line += kFindVlt;
+                line += "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--";
                 line += bench ? "timing --bbox-sys" : "timing";
                 line += "\"}'); ";
                 line += lint_verilator_sh(root, "--lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt",
@@ -241,6 +271,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                     line += "mkdir -p " + in + " && exec nvc --std=2008 --work=" + in + "/work -a --messages=compact " + first + sh_word(there);
                 }
             }
+            if (prog == "verilator") waived->command = line;
             std::string err;
             int code = 0;
             const bool ran = engine_capture(host, {"/bin/sh", "-c", line}, "", 120'000, stop, out, &err, &code, why);
@@ -266,12 +297,90 @@ void HdlFeature::hdl_source_check(const std::string& path) {
             if (used == "verilator" || used == "slang") lint_vendor(out, dir, &found);
             if (bench) std::erase_if(found, [&](const BuildProblem& b) { return b.path.starts_with(dir + "/"); });  // (blit's own, made again at each run)
             for (BuildProblem& b : found) b.path = prefix + b.path;
+            if (used == "verilator")
+                for (std::string_view l : str_split(out, '\n'))
+                    if (l.starts_with(kVltSaid)) waived->vlt.push_back(prefix + dir + "/" + std::string(l.substr(kVltSaid.size())));
             why.clear();
         } else if (!explicit_tool) {
             why.clear();  // (none installed, and none asked for by name: blit's own checks alone, said by nobody)
         }
-        return [this, full, used, why, found] { hdl_lint_done(full, used, why, found); };
+        waived->file = full, waived->host = host, waived->prefix = prefix, waived->dir = dir, waived->root = root;
+        return [this, full, used, why, found, waived] {
+            hdl_lint_done(full, used, why, found);
+            if (used == "verilator") hdl_waivers_look(waived);
+        };
     });
+}
+
+// The design linted again with the project's .vlt files left out, where
+// they waive anything, after the lint's own problems are told (so that it
+// takes nothing from them): their entries held against what it says.
+void HdlFeature::hdl_waivers_look(std::shared_ptr<LintWaived> ask) {
+    HdlCheckUi& u = *hdlcheck_;
+    u.linted = ask->file;
+    u.vlt.clear();
+    for (const std::string& f : ask->vlt) u.vlt[f] = file_stamp(f);
+    if (u.waived) {
+        u.waived_next = std::move(ask);
+        return;
+    }
+    const std::string* open = workspace_.open_folder();
+    const std::string project = open && ask->file.starts_with(*open + "/") ? *open : ask->prefix + ask->root;
+    if (ask->vlt.empty()) {
+        // (The last of them gone: nothing is left to say of it.)
+        if (forget_waivers(project)) accepted_tell(panels_);
+        return;
+    }
+    u.waived = ask;
+    tasks_.job([this, ask, project](std::stop_token stop) -> std::function<void()> {
+        auto marks = std::make_shared<std::map<std::string, std::vector<Accepted>>>();
+        auto look = std::make_shared<VerilatorLook>();
+        bool any = false;
+        for (const std::string& f : ask->vlt) {
+            std::string text;
+            fs_read(f, &text, 4u << 20);
+            std::vector<Accepted>& of = (*marks)[f] = accepted_marks(f, text);
+            any = any || !of.empty();
+        }
+        bool whole = false;  // (it read the whole design: an error stops it before its warnings are all said)
+        if (any) {
+            std::string command = ask->command, out, err, why;
+            command.replace(command.find(kFindVlt), std::string_view(kFindVlt).size(), "vlt=; ");
+            int code = 0;
+            const bool ran = engine_capture(ask->host, {"/bin/sh", "-c", command}, "", 120'000, stop, &out, &err, &code, &why);
+            out += err;
+            whole = ran && code != 127 && out.find(" error(s)") == std::string::npos;
+            look->root = project, look->dir = ask->prefix + ask->dir;
+            for (const BuildProblem& b : lint_lines(out, ask->dir, true)) look->found.push_back({Accepted::kVerilator, b.code, ask->prefix + b.path, b.message, b.line});
+            look->linted = ask->design.empty() ? std::vector<std::string>{ask->file} : ask->design;
+            for (const AcceptedFinding& f : look->found) look->linted.push_back(f.where);  // (and what it found beside them)
+            look->sources = files_under(project, {".v", ".sv", ".vh", ".svh"}, 12, 20'000);
+        }
+        if (stop.stop_requested()) whole = false;
+        return [this, project, marks, look, whole] {
+            HdlCheckUi& to = *hdlcheck_;
+            to.waived = nullptr;
+            AcceptedLooks& looks = accepted_looks();
+            forget_waivers(project);
+            for (const auto& [file, list] : *marks) looks.marks(project, file, list);
+            AcceptedLook l;
+            l.root = project;
+            if (whole) l.use = [look](const Accepted& a) { return verilator_use(*look, a); };
+            looks.put("Verilator", std::move(l));
+            accepted_tell(panels_);
+            if (to.waived_next) hdl_waivers_look(std::exchange(to.waived_next, nullptr));
+        };
+    });
+}
+
+// A waiver file opened or saved: where it is not as Verilator was given it,
+// the last design linted is linted again, with it.
+void HdlFeature::hdl_waivers_saved(const std::string& path) {
+    if (!hdlcheck_ || hdlcheck_->linted.empty()) return;
+    const std::string full = full_path(path);
+    const auto had = hdlcheck_->vlt.find(full);
+    if (had != hdlcheck_->vlt.end() && !is_remote(full) && had->second == file_stamp(full)) return;
+    hdl_source_check(hdlcheck_->linted);
 }
 
 // The lint `tool` ran for a file has ended (why: it could not run).
