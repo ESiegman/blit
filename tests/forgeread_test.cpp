@@ -22,15 +22,25 @@ static void check(const char* what, const std::string& got, const std::string& w
 
 int main() {
     std::string got;
-    for (const PrInfo& p : pr_list_read(R"([{"number":7,"title":"Fix","author":{"login":"ada"},"headRefName":"fix","baseRefName":"main","isDraft":true,"reviewDecision":"APPROVED","url":"https://x/7"}])"))
-        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.decision + " " + p.url + "|";
-    check("pull requests", got, "7 Fix ada fix>main draft APPROVED https://x/7|");
+    for (const PrInfo& p : pr_list_read(R"([{"number":7,"title":"Fix","author":{"login":"ada"},"headRefName":"fix","baseRefName":"main","isDraft":true,"reviewDecision":"APPROVED","url":"https://x/7"},{"number":5,"title":"Old","author":{"login":"bo"},"headRefName":"old","baseRefName":"main","isDraft":false,"reviewDecision":"","url":"","state":"MERGED"}])"))
+        got += std::to_string(p.number) + " " + p.title + " " + p.author + " " + p.branch + ">" + p.base + (p.draft ? " draft " : " ") + p.decision + " " + p.url + p.state + (p.over() ? "!" : "") + "|";
+    check("pull requests", got, "7 Fix ada fix>main draft APPROVED https://x/7|5 Old bo old>main  merged!|");
     got.clear();
     for (const PrComment& c :
          pr_comments_read(R"([{"id":1,"path":"a.c","user":{"login":"bo"},"body":"Why?","line":3,"side":"RIGHT"},{"id":2,"in_reply_to_id":1,"path":"a.c","user":{"login":"ada"},"body":"So.","line":null,"side":"LEFT"}])"))
         got += std::to_string(c.id) + "<" + std::to_string(c.reply_to) + " " + c.path + ":" + std::to_string(c.line) + " " + c.author + " " + c.body + (c.taken_out ? " out" : "") + "|";
     check("line comments", got, "1<0 a.c:3 bo Why?|2<1 a.c:0 ada So. out|");
     check("not JSON", std::to_string(pr_list_read("gh: not found").size()), "0");
+    std::string branch, repo;
+    check("where a pull request goes", std::string(pr_base_read(R"({"full_name":"ada/poem","default_branch":"trunk"})", &branch, &repo) ? "" : "no ") + branch + " " + repo, "trunk ada/poem");
+    check("no branch said", pr_base_read(R"({"message":"Not Found"})", &branch, &repo) || pr_base_read("<html>", &branch, &repo) ? "yes" : "no", "no");
+    check("a push refused: behind", push_refusal("To https://x/r.git\n ! [rejected]        soft -> soft (fetch first)\nerror: failed to push some refs to 'https://x/r.git'\nhint: Updates were rejected\n"), "the branch there has commits this one does not");
+    check("by a hook, its word", push_refusal("remote: Resolving deltas: 100% (1/1)\rremote: Resolving deltas: 100% (1/1), done.        \nremote: -----\nremote: No loud poems.        \nTo x\n ! [remote rejected] soft -> soft (pre-receive hook declined)\nerror: failed to push some refs to 'x'\n"),
+          "No loud poems. (pre-receive hook declined)");
+    check("with no word of its own", push_refusal("To x\n ! [remote rejected] soft -> soft (permission denied)\nerror: failed to push some refs to 'x'\n"), "permission denied");
+    check("not let in", push_refusal("git@x: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"), "git@x: Permission denied (publickey).");
+    check("no such remote", push_refusal("fatal: 'origin' does not appear to be a git repository\n"), "'origin' does not appear to be a git repository");
+    check("nothing said", push_refusal(""), "git did not say why");
     got.clear();
     for (const CiRun& r : ci_runs_read(R"([{"databaseId":99,"number":12,"status":"completed","conclusion":"failure","workflowName":"CI","displayTitle":"Fix","headBranch":"main","event":"push","createdAt":"2026-01-02T03:04:05Z"}])"))
         got += std::to_string(r.id) + " " + r.workflow + " #" + std::to_string(r.number) + " " + r.status + "/" + r.conclusion + " " + r.title + " " + r.branch + " " + r.event + " " + r.created;

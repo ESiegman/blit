@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fakegitea import TOKEN, Forge
-from git import DOC_END, INIT, fresh, git, lines, path_without, run, setup
+from git import DOC_END, INIT, fresh, git, lines, merged, new_branch_to_merged, path_without, push_refused, run, setup
 
 PRS = "frame;gitwait;command:Git: Pull requests;settle;frame"
 RUNS = "frame;gitwait;command:CI: Show the runs;settle;frame"
@@ -64,7 +64,7 @@ def test_token_for_each_server(t):
                 ["input [http://%s] 0 :" % f.host, "input [%s] 0 :" % ("*" * len(TOKEN)), "blit: The token of http://%s kept in the keychain: blit signs in there with it from now on" % f.host])
         with open(t.path("secrets", kept_as(f))) as s:
             t.check("(in the keychain)", s.read(), TOKEN)
-        t.check("then the open ones", last(t, PRS + ";finddump", poem), "pick [] 2 : >#12  Louder poem  \u00b7 bo, loud #9  WIP: Draft idea  \u00b7 cy, idea  \u00b7 draft")
+        t.check("then the open ones", last(t, PRS + ";finddump", poem), "pick [] 3 : >#12  Louder poem  \u00b7 bo, loud #9  WIP: Draft idea  \u00b7 cy, idea  \u00b7 draft Closed and merged pull requests\u2026")
         t.check("(sent to it)", "token " + TOKEN in f.signed, True)
         # Another server of the same kind gets none.
         t.init(INIT + 'blit.opt.git.forge = "gitea"\n')
@@ -90,7 +90,7 @@ def test_pull_requests(t):
     # pending review; a new one: what posts asked first, naming the server.
     with Forge("forgejo") as f:
         poem = project(t, f, ssh=True)
-        t.check("the open ones (the address said for an ssh origin)", last(t, PRS + ";finddump", poem), "pick [] 2 : >#12  Louder poem  \u00b7 bo, loud #9  WIP: Draft idea  \u00b7 cy, idea  \u00b7 draft")
+        t.check("the open ones (the address said for an ssh origin)", last(t, PRS + ";finddump", poem), "pick [] 3 : >#12  Louder poem  \u00b7 bo, loud #9  WIP: Draft idea  \u00b7 cy, idea  \u00b7 draft Closed and merged pull requests\u2026")
         t.check("the comments on its lines, as threads", last(t, PRS + ";key:Return;frame" + down(2) + ";key:Return;settle;frame;finddump", poem),
                 "pick [] 4 : >poem.txt:2  ada: Why shout?     poem.txt:2  bo: For effect. poem.txt:4  ada: Nice. poem.txt (taken out)  cy: Keep it.")
         t.check("its changes in a tab", last(t, PRS + ";key:Return;frame;key:Down;key:Return;settle;frame;lsptext", poem),
@@ -123,8 +123,25 @@ def test_pull_requests(t):
         out = lines(t, make, poem)
         t.check("a new one, of the branch it would go into: said", ("blit: main is the branch it would go into: make one for the change" in out, f.posts()), (True, []))
         git(t, "ada", "checkout", "-q", "-b", "soft")
-        t.check("of another branch, asked first", last(t, make, poem), "Make a pull request on %s of this branch: \u201cStart\u201d?" % f.host)
+        t.check("of another branch, not pushed, asked first", last(t, make, poem), "Push soft to origin, then make a pull request on %s of it: \u201cStart\u201d?" % f.host)
+        t.check("(pushed)", git(t, None, "--git-dir", t.path("server.git"), "rev-parse", "soft"), git(t, "ada", "rev-parse", "soft"))
         t.check("(told)", f.posts(), ['POST /pulls {"title":"Start","body":"Why","head":"soft","base":"main"}'])
+
+
+def test_from_a_new_branch_to_merged(t):
+    # A branch only here: pushed and its pull request made (one question);
+    # merged from the list; then in the list of those closed and merged.
+    with Forge("gitea", repo=t.path("server.git")) as f:
+        poem = project(t, f)
+        t.check("made, and its tab", *new_branch_to_merged(t, poem, f.host, ";settle;frame"))
+        t.check("(told)", f.posts(), ['POST /pulls {"title":"Softly","body":"Why","head":"soft","base":"main"}', 'POST /pulls/13/merge {"Do":"squash"}'])
+        merged(t, poem, ";settle;frame", "#13  Softly  \u00b7 ada, soft  \u00b7 merged #8  Softer poem  \u00b7 ada, softer  \u00b7 merged #6  In prose  \u00b7 cy, prose  \u00b7 closed")
+
+
+def test_a_push_refused(t):
+    with Forge("forgejo", repo=t.path("server.git")) as f:
+        poem = project(t, f)
+        push_refused(t, poem, ";settle;frame", f.posts)
 
 
 def test_checked_out(t):

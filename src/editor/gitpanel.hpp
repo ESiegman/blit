@@ -105,6 +105,11 @@ enum : u32 {
     kActPushDeleted,   // the bookmarks deleted here deleted on the server
 };
 
+// The remote a branch that follows none is pushed to: remote.pushDefault,
+// the only remote, or origin; "" when there are several and none of those
+// (which, is asked), or none at all.
+std::string push_remote(const GitStatus& st);
+
 // What a diff tab shows: a file's changes not staged yet, what of it is
 // staged (both can be staged or unstaged a hunk or a line at a time), or
 // something else (a commit, a stash), only to read.

@@ -2,10 +2,49 @@
 # A stand-in for GitHub's gh, for tests/drive/git.py: canned answers for the pull
 # request, CI run and issue commands blit runs, each call written to $GH_LOG
 # (its arguments; the token in its environment, if any, to $GH_ENV_LOG).
+# With $GH_SERVER, the bare repository that GitHub has: a pull request made of
+# the branch checked out, if it has been pushed there, is #13, and is listed
+# and merged (kept in the files $GH_LOG.made and $GH_LOG.merged).
 printf '%s\n' "$*" >>"${GH_LOG:-/dev/null}"
 [ -z "$GH_TOKEN" ] || printf 'GH_TOKEN %s\n' "$GH_TOKEN" >>"${GH_ENV_LOG:-/dev/null}"  # (a token blit gave it, from the keychain)
+made13() {  # #13 as JSON, with "$1" more in it
+    state=OPEN
+    [ ! -e "$GH_LOG.merged" ] || state=MERGED
+    printf '{"number":13,"title":"%s","author":{"login":"ada"},"headRefName":"%s","baseRefName":"main","isDraft":false,"reviewDecision":"","state":"%s","url":"https://github.com/o/r/pull/13"%s}' "$(sed -n 1p "$GH_LOG.made")" "$(sed -n 2p "$GH_LOG.made")" "$state" "$1"
+}
+if [ -n "$GH_SERVER" ]; then
+    case "$1 $2" in
+        "pr create")
+            branch=$(git symbolic-ref --short HEAD)
+            head=$(git rev-parse HEAD)
+            if [ "$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")" != "$head" ] || [ "$(git --git-dir "$GH_SERVER" rev-parse --verify --quiet "refs/heads/$branch")" != "$head" ]; then
+                echo "aborted: you must first push the current branch to a remote, or use the --head flag" >&2
+                exit 1
+            fi
+            printf '%s\n' "$4" "$branch" >"$GH_LOG.made"
+            git --git-dir "$GH_SERVER" update-ref refs/pull/13/head "$head"
+            echo 'https://github.com/o/r/pull/13'
+            exit ;;
+        "pr merge")
+            git --git-dir "$GH_SERVER" update-ref refs/heads/main refs/pull/13/head
+            : >"$GH_LOG.merged"
+            exit ;;
+    esac
+    if [ -e "$GH_LOG.made" ]; then
+        case "$*" in
+            "pr view 13 "*) made13 ',"body":"","additions":1,"deletions":1,"files":[{"path":"poem.txt","additions":1,"deletions":1}],"statusCheckRollup":[],"comments":[],"mergeable":"UNKNOWN"'; exit ;;
+            "api repos/{owner}/{repo}/pulls/13/comments "*) echo '[]'; exit ;;
+            "pr list --state closed "*) [ ! -e "$GH_LOG.merged" ] || { printf '['; made13; echo ']'; exit; } ;;
+            "pr list "*) [ -e "$GH_LOG.merged" ] || { printf '['; made13; echo ']'; exit; } ;;
+        esac
+    fi
+fi
 case "$1 $2" in
     "pr list")
+        case "$*" in *"--state closed"*)
+            printf '%s\n' '[{"number":8,"title":"Softer poem","author":{"login":"ada"},"headRefName":"softer","baseRefName":"main","isDraft":false,"reviewDecision":"APPROVED","url":"https://github.com/o/r/pull/8","state":"MERGED"},{"number":6,"title":"In prose","author":{"login":"cy"},"headRefName":"prose","baseRefName":"main","isDraft":false,"reviewDecision":"","url":"https://github.com/o/r/pull/6","state":"CLOSED"}]'
+            exit ;;
+        esac
         printf '%s\n' '[{"number":12,"title":"Louder poem","author":{"login":"bo"},"headRefName":"loud","baseRefName":"main","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","url":"https://github.com/o/r/pull/12"},{"number":9,"title":"Draft idea","author":{"login":"cy"},"headRefName":"idea","baseRefName":"main","isDraft":true,"reviewDecision":"","url":"https://github.com/o/r/pull/9"}]' ;;
     "pr checkout")
         git checkout -q -B "pr-$3" ;;
@@ -21,6 +60,8 @@ case "$1 $2" in
         esac ;;
     "pr create")
         printf '%s\n' 'https://github.com/o/r/pull/12' ;;
+    "api repos/{owner}/{repo}")
+        printf '%s\n' '{"full_name":"o/r","default_branch":"main"}' ;;
     "api -X")
         printf '{}\n' ;;
     "api repos/{owner}/{repo}/pulls/12/comments")
