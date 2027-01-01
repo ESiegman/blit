@@ -107,6 +107,8 @@ in is shown. 64 KB are shown at once.
 | **.**, **,** | the next place they are; the one before |
 | **w** | the whole file, by its offsets, or the section again |
 | **o**, **u** | lay a C struct over the bytes from the cursor on; take it off |
+| **~** | read the bytes in the other byte order: the struct's fields, and the numbers **K** shows |
+| **K** | the numbers and the time that begin at the byte, as in [the hex view](files.md#the-hex-view) |
 | **d** | the instructions at the byte |
 | **e** | the byte in the [hex view](files.md#the-hex-view), to type over |
 
@@ -114,7 +116,9 @@ A struct is laid as in [the hex view](files.md#the-hex-view): by its name,
 looked for in the open files and the project's sources, or typed out, with
 the sizes of the machine that the file is for. Its fields are listed over the bytes with their offsets, types and values, and
 coloured in them. **Go to an offset in the hex view…**, **Find bytes in
-the hex view…**, **Lay a C struct over the bytes…** and **Take the struct off the bytes** do the same here.
+the hex view…**, **Lay a C struct over the bytes…**, **Take the struct off
+the bytes** and **Swap the byte order the bytes are read in** do the same
+here.
 
 ## Symbols
 

@@ -10,6 +10,7 @@
 #include "binfile.hpp"
 #include "buildscan.hpp"
 #include "bininspect.hpp"
+#include "bytevalues.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
 #include "hexrows.hpp"
@@ -193,8 +194,20 @@ void hex() {
     s.w.typed = "struct { uint8_t a; uint8_t b; uint16_t c; } big";
     s.press('o', "80001004  07", false, 13);  // (from the second byte)
     s.want("a struct laid", {"struct at 0x80001005 (4 bytes, big-endian)", "uint8_t", "a=0x01", "c=0x0300"});
+    s.press('~', "80001004  07", false, 13);
+    s.want("~: the other order, laid where it was", {"struct at 0x80001005 (4 bytes)", "a=0x01", "c=0x0003"});
     s.press('u');
     check("and taken off", s.text().find("a=0x01") == std::string::npos);
+    BytesHere here;
+    bool on = false;
+    const u32 row = s.line_of("80001004  07");
+    check("the bytes at a place, in the order last read", s.v.front_tab().bytes_at(row, 13, &here, &on) && on && here.at == 0x80001005 && here.bytes.starts_with("\x01\x02\x03") && !here.big && !here.laid, std::to_string(here.at));
+    check("between two of them, and above them all", s.v.front_tab().bytes_at(row, 12, &here, &on) && !on && !s.v.front_tab().bytes_at(1, 0, &here, &on));
+    // (A struct with an array, bit-fields and padding: bytevalues_test.cpp has its whole list.)
+    s.w.typed = "struct { u8 a; u16 v[2]; u32 m:3; }";
+    s.press('o', "80001004  07", false, 10);
+    s.want("its bit-field and its padding listed", {"  +0x0001    1 byte  (padding)  01\n", "  +0x0006.0  u32:3   m          ", "  a=0x07  v={0x0302, 0x0000}  m="});
+    s.press('u');
     s.w.typed = "counter";
     s.press('a');
     s.want("a symbol gone to", {"80000000  2a 00 00 00"});

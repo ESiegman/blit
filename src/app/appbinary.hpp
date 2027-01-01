@@ -25,6 +25,7 @@
 namespace blit {
 
 class BinView;
+struct BytesHere;  // (bytevalues.hpp)
 class Font;
 class UiPaint;
 struct AbiCommitBuild;
@@ -68,6 +69,8 @@ public:
     bool hex_find(int key);                      // its own "Find bytes…" (f), and the next (.) or the one before (,)
     bool hex_lay();                              // and its struct
     bool hex_unlay();
+    bool hex_swap();                             // and the order it reads them in, the other one
+    bool bytes_at(u64 off, BytesHere* out, bool* on);  // the bytes at a place of it (BinTab::bytes_at)
     bool hex_in_front();
 
     void forget(u64 doc);  // (its tab closed: the file read for it let go of)

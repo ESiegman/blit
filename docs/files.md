@@ -2044,7 +2044,18 @@ of the rows, which `/` does not: `7f 45 4c 46` (or `7f454c46`, `0x7f,
 ?? ?? "WAVE"`). What it finds is lit, and `n` and `N` go to the next and
 the one before (until `/` begins a search of the rows' text again; without
 Vim's keys, "Find the next bytes in the hex view" and "Find the previous
-bytes in the hex view"). "Lay a C struct over the bytes…" takes a struct's
+bytes in the hex view").
+
+**K** (Cmd+I, or the mouse resting on a byte) shows what begins at that
+byte: the byte itself, then the next two, four and eight as hex, as unsigned
+and signed integers and as floating-point numbers, in the order they are
+read in and, beside it, in the other one; and the UTC time they count to, if
+32 or 64 bits are a time from 2001 to 2099. **`~`**, or "Swap the byte order
+the bytes are read in" (`\f/s`), reads them in the other order: these
+numbers, and the struct over the bytes if there is one. The binary
+inspector's Hex tab has the same hover and the same key.
+
+"Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
 (the file's own folder, when no folder is open; `hdr big` reads it
 big-endian, `hdr 32` with a 32-bit machine's sizes), or
@@ -2053,7 +2064,12 @@ and lists in a tab beside it each field's offset, type and value read
 from the byte at the cursor on; `packed` and `big` before the brace
 lay it out without padding or read it big-endian. The fields' types are
 C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
-`char`, arrays of them, pointers). `long`, `size_t` and pointers are as
+`char`, arrays of them, pointers, bit-fields). Padding, between the fields
+or after the last, has a line of its own with the bytes in it, and a field
+that the bytes end before says "(past the end)". A bit-field's place is its
+byte and its first bit there (`+0x0008.3`), the bits counted from the byte's
+lowest, or from its highest when it is read big-endian, as compilers for
+such machines fill them. `long`, `size_t` and pointers are as
 wide as on the machine that the file is for, which an ELF says (4 bytes in
 a 32-bit one), with the alignment that goes with it; in any other file they
 take 8 bytes, or 4 with `32` after the struct. A struct with a field of
@@ -2064,7 +2080,10 @@ turns, every other one on a tint, so where one ends and the next starts
 is seen; and after each row, beside it, the fields that start on that row
 with their values (`magic=0x7f454c46  version=2`), in the same inks. They
 follow the bytes as they are typed over. "Take the struct off the bytes"
-stops drawing it; laying another moves it to the cursor's byte. A file
+stops drawing it; laying another moves it to the cursor's byte. The
+[binary inspector](binaries.md#hex) and the struct decoder of
+[a selection](editing.md#piping-the-selection-to-another-tool) list a
+struct the same way. A file
 of messages, or one a Kaitai Struct description describes, is read as a
 [tree beside its bytes](#binary-messages-as-a-tree).
 

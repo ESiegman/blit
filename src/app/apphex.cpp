@@ -12,6 +12,9 @@
 // fields taking turns, every other one on a tint; and after each row, the
 // fields that start on it with their values, in the same inks, a column
 // beside the rows. "Take the struct off the bytes" stops drawing it.
+// What a struct's fields and the bytes are as values is bytevalues.hpp's,
+// as in the binary inspector: the hover over a byte has the numbers and the
+// time it begins, and ~ reads all of it in the other byte order.
 // Another tab's bytes of it are lit in the same way (hex_light: a message's
 // values, appmessages.cpp).
 #include <map>
@@ -19,8 +22,11 @@
 #include "app.hpp"
 #include "appbinary.hpp"
 #include "appcommands.hpp"
+#include "applsp.hpp"
 #include "appterm.hpp"
+#include "apphex.hpp"
 #include "apphexdiff.hpp"
+#include "bytevalues.hpp"
 #include "scripthooks.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
@@ -50,7 +56,8 @@ struct HexEdit {
     // The struct laid over the bytes (no fields: none), at which byte; and
     // what is drawn of it, worked out for a revision of the text and a font.
     StructLayout laid;
-    u64 laid_at = 0;
+    u64 laid_at = 0, laid_most = ~0ull;  // (and how many bytes from there it reads: a selection's are not the whole file's)
+    bool big = false;                    // the order the bytes are read in (the struct's too)
     u64 laid_rev = ~0ull, laid_font = ~0ull;
     Highlights inks;              // each field's bytes in its ink
     u32 style_bits[4] = {};
@@ -76,15 +83,32 @@ namespace {
 constexpr u64 kHexOpenMost = 64u << 20;
 constexpr u64 kHexAtOnce = 1u << 20;  // (a file of this machine's no larger is read as it is opened: a few milliseconds)
 
-// The byte the cursor is on: its row's first, and in the row by its column.
-u64 hex_cursor_byte(HexEdit& h, const Editor& ed) {
-    const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), col = cur - ed.buf.line_start(line);
+// The byte a place in the text is of: its row's first, and in the row by its
+// column. `on`: it is on the byte's own digits or character.
+u64 hex_byte_at(HexEdit& h, const Editor& ed, u64 off, bool* on = nullptr) {
+    const u64 line = ed.buf.line_of(off), col = off - ed.buf.line_start(line);
     u64 in = 0;
     while (in < 15 && hex_column(static_cast<size_t>(in + 1)) <= col) ++in;
     // (In the text column: the byte its character is of.)
     const std::string row = ed.buf.text(ed.buf.line_start(line), ed.line_end(line) - ed.buf.line_start(line));
-    if (const size_t bar = row.find('|', hex_column(0)); bar != std::string::npos && col > bar) in = std::min<u64>(col - bar - 1, 15);
+    const size_t bar = row.find('|', hex_column(0));
+    const bool text = bar != std::string::npos && col > bar;
+    if (text) in = std::min<u64>(col - bar - 1, 15);
+    if (on) *on = text ? col - bar - 1 == in : col >= hex_column(static_cast<size_t>(in)) && col < hex_column(static_cast<size_t>(in)) + 2;
     return h.rows.first(ed.buf, line) + in;
+}
+u64 hex_cursor_byte(HexEdit& h, const Editor& ed) { return hex_byte_at(h, ed, ed.cursor()); }
+
+// As many of the bytes [at, at + most) as the rows have.
+std::string hex_bytes_from(HexEdit& h, const Editor& ed, u64 at, u64 most) {
+    std::string bytes;
+    u64 line = h.rows.row_of(ed.buf, at);
+    if (line >= ed.buf.line_count()) return bytes;
+    const u64 skip = at - h.rows.first(ed.buf, line);
+    for (; line < ed.buf.line_count() && bytes.size() < skip + most; ++line)
+        if (const u64 start = ed.buf.line_start(line); !hex_parse_row(ed.buf.text(start, ed.line_end(line) - start), &bytes)) break;
+    if (skip >= bytes.size()) return {};
+    return bytes.substr(static_cast<size_t>(skip), static_cast<size_t>(most));
 }
 
 // The cells of a row that its bytes [from, to) are in, in hex and in the text column.
@@ -146,49 +170,35 @@ void hex_lay(HexEdit& h, const Editor& ed, Font& font) {
         rows.push_back({l, ls, base + bytes.size(), row.size(), text.find('|', hex_column(0))});
         bytes += row;
     }
-    // Each field's runs: (start, end, ink) in the text, in order.
+    const std::string_view under = h.laid_at - base > bytes.size() ? std::string_view() : std::string_view(bytes).substr(static_cast<size_t>(h.laid_at - base)).substr(0, static_cast<size_t>(h.laid_most));
+    // The fields' runs: (start, end, ink) in the text; and after a row, what starts on it.
     struct Run {
         u64 from, to;
         u8 style;
     };
     std::vector<Run> runs;
-    for (size_t i = 0; i < h.laid.fields.size(); ++i) {
-        const StructField& f = h.laid.fields[i];
-        const u64 a = h.laid_at + f.offset, b = a + static_cast<u64>(f.size) * f.count;
-        const u8 style = static_cast<u8>(1 + i % 2);
-        for (const Row& r : rows) {
-            const u64 lo = std::max(a, r.first), hi = std::min(b, r.first + r.count);
-            if (lo >= hi) continue;
-            const size_t j0 = static_cast<size_t>(lo - r.first), j1 = static_cast<size_t>(hi - r.first);
-            const u32 c0 = static_cast<u32>(hex_column(j0)), c1 = static_cast<u32>(hex_column(j1 - 1) + 2);
-            runs.push_back({r.start + c0, r.start + c1, style});
-            if (i % 2 == 0) h.tints.push_back({r.line, c0, c1, kDecoMatch});
-            if (r.bar != std::string::npos) {
-                const u32 t0 = static_cast<u32>(r.bar + 1 + j0), t1 = static_cast<u32>(r.bar + 1 + j1);
-                runs.push_back({r.start + t0, r.start + t1, style});
-                if (i % 2 == 0) h.tints.push_back({r.line, t0, t1, kDecoMatch});
-            }
+    for (const Row& r : rows) {
+        const i64 from = static_cast<i64>(r.first) - static_cast<i64>(h.laid_at);
+        if (from >= static_cast<i64>(under.size())) break;
+        const StructRow over = struct_row(h.laid, under, from, static_cast<u32>(std::min<i64>(static_cast<i64>(r.count), static_cast<i64>(under.size()) - from)));
+        for (const StructRow::Run& x : over.runs) {
+            const u8 style = static_cast<u8>(1 + x.field % 2);
+            const auto mark = [&](u32 c0, u32 c1) {
+                runs.push_back({r.start + c0, r.start + c1, style});
+                if (x.field % 2 == 0) h.tints.push_back({r.line, c0, c1, kDecoMatch});
+            };
+            mark(static_cast<u32>(hex_column(x.from)), static_cast<u32>(hex_column(x.to - 1) + 2));
+            if (r.bar != std::string::npos) mark(static_cast<u32>(r.bar + 1 + x.from), static_cast<u32>(r.bar + 1 + x.to));
         }
-        // (Its name and value after the row it starts on.)
-        const auto on = std::ranges::find_if(rows, [&](const Row& r) { return a >= r.first && a < r.first + r.count; });
-        if (on == rows.end()) continue;
-        std::string said = f.name + "=" + (b > base + bytes.size() ? std::string("(past the end)") : struct_value(f, reinterpret_cast<const u8*>(bytes.data()) + (a - base), h.laid.big_endian));
-        // (0x2a, not 0x2a (42): the list beside has both; an array's {0x46, 0x00, …} so too)
-        for (size_t cut = said.find(" ("); cut != std::string::npos; cut = said.find(" (", cut)) {
-            const size_t close = said.find(')', cut);
-            if (close == std::string::npos) break;
-            const std::string_view in = std::string_view(said).substr(cut + 2, close - cut - 2);
-            if (!in.empty() && in.find_first_not_of("-0123456789.e+") == std::string_view::npos) said.erase(cut, close + 1 - cut);
-            else cut = close;
+        if (over.notes.empty()) continue;
+        HexEdit::Note& n = h.notes.emplace_back(HexEdit::Note{r.line, {}, {}});
+        for (const auto& [field, said] : over.notes) {
+            TextBox box;
+            box.resize(static_cast<u32>(said.size()) + (n.cells.empty() ? 0 : 2), 1);
+            box.put(font, 0, n.cells.empty() ? 0 : 2, said, field % 2 == 0 ? kInkAccent : kInkAdded);
+            n.cells.insert(n.cells.end(), box.cells.begin(), box.cells.end());
+            n.text += (n.text.empty() ? "" : "  ") + said;
         }
-        if (h.notes.empty() || h.notes.back().line != on->line) h.notes.push_back({on->line, {}, {}});
-        HexEdit::Note& n = h.notes.back();
-        const u32 ink = i % 2 == 0 ? kInkAccent : kInkAdded;
-        TextBox box;
-        box.resize(static_cast<u32>(said.size()) + (n.cells.empty() ? 0 : 2), 1);
-        box.put(font, 0, n.cells.empty() ? 0 : 2, said, ink);
-        n.cells.insert(n.cells.end(), box.cells.begin(), box.cells.end());
-        n.text += (n.text.empty() ? "" : "  ") + said;
     }
     std::ranges::sort(runs, {}, &Run::from);
     if (runs.empty()) return;
@@ -588,8 +598,15 @@ void App::hex_found(u64 id, bool back, bool fresh) {
 
 // n and N after "Find bytes": the next and the one before, until a search of
 // the text itself is begun (/ ? * #), whose they then are again.
+// And ~, wherever bytes are read as values: the other byte order.
 bool App::hex_key(const SDL_KeyboardEvent& k) {
     const Doc& d = *pane_->doc;
+    if ((k.key == SDLK_TILDE || (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_SHIFT))) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (d.hex || d.fields || binary().hex_in_front()) &&
+        (!cfg_.modal || (vim_->mode() == Vim::kNormal && !vim_->pending() && vim_->showcmd().empty()))) {
+        bytes_swap();
+        terms().drop_text();
+        return true;
+    }
     if (!d.hex || !d.hex->finding || !cfg_.modal || vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty() || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
     if (k.key == SDLK_SLASH || (shift && (k.key == SDLK_8 || k.key == SDLK_3))) return d.hex->finding = false;
@@ -695,69 +712,135 @@ void App::hex_struct(const std::string& spec) {
         });
     }
     d.hex->last_struct = spec;
-    // (The sizes of the machine the file is for, by its first two rows.)
-    std::string head, unread;
-    const Buffer& rows = d.ed.buf;
-    if (d.hex->rows.first(d.ed.buf, 0) != 0 || !hex_parse(rows.text(0, rows.line_count() > 2 ? rows.line_start(2) : rows.size()), &head, &unread)) head.clear();
-    struct_layout(spec, parent_of(d.hex->path), struct_abi(head), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
+    struct_layout(spec, parent_of(d.hex->path), hex_abi(d), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
         if (!s) return notify(why, 1);
         hex_struct_lay(id, at, *s);
     });
 }
 
-// The struct laid over a hex view's bytes from one of them, and its fields in a tab beside.
-void App::hex_struct_lay(u64 doc, u64 at, const StructLayout& s) {
+// The sizes of the machine a hex view's file is for, by its first two rows.
+StructAbi App::hex_abi(const Doc& d) {
+    std::string head, unread;
+    const Buffer& rows = d.ed.buf;
+    if (d.hex->rows.first(rows, 0) != 0 || !hex_parse(rows.text(0, rows.line_count() > 2 ? rows.line_start(2) : rows.size()), &head, &unread)) head.clear();
+    return struct_abi(head);
+}
+
+// The struct laid over a hex view's bytes from one of them (reading no more
+// than `most`), and its fields in a tab beside.
+void App::hex_struct_lay(u64 doc, u64 at, const StructLayout& s, u64 most) {
     Pane* hex_pane = nullptr;
     Doc* const found = find_doc(doc, &hex_pane);
     if (!found || !found->hex) return;  // (closed while the struct was looked for)
     Doc& d = *found;
     std::string bytes, why;
     if (!hex_parse(d.ed.buf.text(0, d.ed.buf.size()), &bytes, &why)) return notify(why, 1);
-    std::string text;
-    char head[160];
-    std::snprintf(head, sizeof head, "%s at 0x%llx (%s)\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), static_cast<unsigned long long>(at), s.said().c_str());
-    text += head;
-    std::vector<u32> off{0};
-    std::vector<u8> style{3};
-    size_t name_w = 4, type_w = 4;
-    for (const StructField& f : s.fields) name_w = std::max(name_w, f.name.size()), type_w = std::max(type_w, f.type.size());
-    for (const StructField& f : s.fields) {
-        const u64 where = at + f.offset, len = static_cast<u64>(f.size) * f.count;
-        std::snprintf(head, sizeof head, "+0x%04llx  %-*s  %-*s  ", static_cast<unsigned long long>(f.offset), static_cast<int>(type_w), f.type.c_str(), static_cast<int>(name_w), f.name.c_str());
-        std::string line = head;
-        if (where + len > bytes.size()) line += "(past the end of the file)";
-        else line += struct_value(f, reinterpret_cast<const u8*>(bytes.data()) + where, s.big_endian);
-        off.push_back(static_cast<u32>(text.size()));
-        style.push_back(4);
-        off.push_back(static_cast<u32>(text.size() + 9));
-        style.push_back(0);
-        text += line + "\n";
-    }
-    // Drawn over the bytes too, from that byte, as the text changes.
+    // Drawn over the bytes, from that byte, as the text changes.
     d.hex->laid = s;
+    d.hex->big = s.big_endian;
     d.hex->laid_at = at;
+    d.hex->laid_most = most;
     d.hex->laid_rev = ~0ull;
     // In a tab beside the hex view: the one it had, or a split to the right.
     const bool front = pane_ == hex_pane;  // (else another pane has been gone to since: it keeps the focus)
-    Doc* tab = d.hex->struct_tab ? find_doc(d.hex->struct_tab) : nullptr;
-    if (!tab) {
+    if (!d.hex->struct_tab || !find_doc(d.hex->struct_tab)) {
         Pane* side = split_pane(hex_pane, kEdgeRight);
         if (!side) side = hex_pane;
         Pane* const keep = pane_;
         pane_ = side;
-        tab = add_doc(side->docs.empty() ? 0 : side->tab + 1);
+        Doc* const tab = add_doc(side->docs.empty() ? 0 : side->tab + 1);
         tab->title = "Struct over " + std::string(base_name(d.hex->path));
         tab->read_only = true;
+        tab->fields = std::make_shared<StructTab>();
+        tab->fields->hex = d.id;
         d.hex->struct_tab = tab->id;
         size_t i = 0;
         find_doc(tab->id, nullptr, &i);
         tab_show(i);
         pane_ = keep;
     }
-    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
+    hex_struct_list(d, 0);
     if (front) focus_pane(hex_pane);
     pick_theme();
     dirty_ = true;
+}
+
+// The fields of the struct laid over a hex view, in their tab if it is open
+// (the cursor on `line` of it; -1: where it is).
+void App::hex_struct_list(Doc& d, i64 line) {
+    HexEdit& h = *d.hex;
+    Doc* const tab = h.struct_tab ? find_doc(h.struct_tab) : nullptr;
+    if (!tab || h.laid.fields.empty()) return;
+    StructPage p = struct_page(h.laid, "at " + hex_u64(h.laid_at), hex_bytes_from(h, d.ed, h.laid_at, std::min(h.laid.size, h.laid_most)));
+    view_tab_fill(*tab, std::move(p.text), std::move(p.off), std::move(p.style), line, 0);
+}
+
+// The bytes selected in a hex view, as they were read from its text at
+// `off`, with a struct over them where they are. False: they are not there
+// as read (the selection began inside a byte, or they have changed).
+bool App::hex_struct_over(u64 doc, u64 off, const std::string& bytes, const StructLayout& s) {
+    Doc* const d = find_doc(doc);
+    if (!d || !d->hex || bytes.empty() || off > d->ed.buf.size()) return false;
+    const u64 at = hex_byte_at(*d->hex, d->ed, off);
+    if (hex_bytes_from(*d->hex, d->ed, at, bytes.size()) != bytes) return false;
+    hex_struct_lay(doc, at, s, bytes.size());
+    return true;
+}
+
+// The other byte order, where bytes are read: the struct over them and its
+// list, and with none the numbers at the cursor, shown.
+void App::bytes_swap() {
+    Doc& d = *pane_->doc;
+    const auto said = [this](bool big) { notify(big ? "Read big-endian" : "Read little-endian"); };
+    BytesHere here;
+    bool on = false;
+    if (binary().hex_swap()) {
+        // (No bytes at the cursor, on the lines above them: the order is swapped all the same.)
+        if (!binary().bytes_at(d.ed.cursor(), &here, &on)) return notify("The byte order is swapped");
+        if (here.laid) lsp().lsp_close(LspFeature::kPopHover);
+        else lsp().show_hover(d.ed.cursor(), true);
+        return said(here.big);
+    }
+    if (d.fields && !d.fields->hex) {  // (a selection's own bytes)
+        d.fields->layout.big_endian = !d.fields->layout.big_endian;
+        pipe_struct_list(d, -1);
+        return said(d.fields->layout.big_endian);
+    }
+    Doc* const of = d.hex ? &d : d.fields ? find_doc(d.fields->hex) : nullptr;
+    if (!of || !of->hex) return notify("Swap the byte order: no bytes are in front (Open the file as hex)");
+    HexEdit& h = *of->hex;
+    h.big = !h.big;
+    if (!h.laid.fields.empty()) {
+        h.laid.big_endian = h.big;
+        h.laid_rev = ~0ull;
+        hex_struct_list(*of, -1);
+        lsp().lsp_close(LspFeature::kPopHover);
+    } else if (of == &d) {
+        lsp().show_hover(d.ed.cursor(), true);
+    }
+    said(h.big);
+    dirty_ = true;
+}
+
+// The hover over a byte, in the hex view and the binary inspector's: the
+// numbers and the time that begin there. False: the tab in front shows none.
+bool App::bytes_hover(u64 off, bool mouse, ValueHover* out) {
+    const Doc& d = *pane_->doc;
+    BytesHere here;
+    bool on = false;
+    if (d.hex) {
+        HexEdit& h = *d.hex;
+        here.at = hex_byte_at(h, d.ed, off, &on);
+        here.bytes = hex_bytes_from(h, d.ed, here.at, 8);
+        here.big = h.big;
+    } else if (!binary().hex_in_front()) {
+        return false;
+    } else if (!binary().bytes_at(off, &here, &on)) {
+        return true;
+    }
+    if (mouse && !on) return true;  // (beside the bytes: the offsets, the notes)
+    for (ValueRow& r : byte_values(here)) out->rows.push_back({std::move(r.text), -2, r.muted});
+    return true;
 }
 
 BLIT_COMMANDS(Hex, 560) {
@@ -784,6 +867,7 @@ BLIT_COMMANDS(Hex, 560) {
     cmds.own("Take the struct off the bytes", {}, [this] {
         if (!binary().hex_unlay()) hex_unlay();
     }).needs |= kNeedHex;
+    cmds.own("Swap the byte order the bytes are read in", {}, [this] { bytes_swap(); }).needs |= kNeedHex;
 }
 
 }  // namespace blit

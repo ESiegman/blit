@@ -118,19 +118,19 @@ int main() {
     const bool parsed = struct_parse("struct hdr { u32 magic; u16 ver; u8 flags[2]; }", &s, &why);
     check("struct parsed", std::to_string(parsed) + why, "1");
     const std::string bytes("\x7f\x45\x4c\x46\x02\x00\x01\x02\x09", 9);
-    const std::string t = pipe_struct_text(s, bytes);
-    check("header", t.substr(0, t.find('\n')), "struct hdr (8 bytes) over 9 bytes selected");
+    const std::string t = pipe_struct_page(s, bytes).text;
+    check("header", t.substr(0, t.find('\n')), "struct hdr over 9 bytes selected (8 bytes)");
     check("magic", std::to_string(t.find("+0x0000  u32    magic  0x464c457f (1179403647)") != std::string::npos), "1");
     check("ver", std::to_string(t.find("+0x0004  u16    ver    0x0002 (2)") != std::string::npos), "1");
-    check("after it", std::to_string(t.find("(1 bytes after it)") != std::string::npos), "1");
-    const std::string short_t = pipe_struct_text(s, bytes.substr(0, 5));
-    check("past the end", std::to_string(short_t.find("ver    (past the end of the bytes)") != std::string::npos), "1");
+    check("after it", std::to_string(t.find("(1 byte after it)") != std::string::npos), "1");
+    const std::string short_t = pipe_struct_page(s, std::string_view(bytes).substr(0, 5)).text;
+    check("past the end", std::to_string(short_t.find("ver    (past the end)") != std::string::npos), "1");
     StructLayout big;
     struct_parse("struct { u16 a; } big", &big, &why);
     struct_parse("struct { long a; } 32", &big, &why);
-    check("a 32-bit machine's long", pipe_struct_text(big, std::string(4, '\1')).substr(0, 33), "struct (4 bytes, 32-bit) over 4 b");
+    check("a 32-bit machine's long", pipe_struct_page(big, std::string(4, '\1')).text.substr(0, 48), "struct over 4 bytes selected (4 bytes, 32-bit)\n+");
     struct_parse("struct { u16 a; } big", &big, &why);
-    check("big-endian", std::to_string(pipe_struct_text(big, std::string("\x01\x02", 2)).find("big-endian") != std::string::npos), "1");
+    check("big-endian", std::to_string(pipe_struct_page(big, std::string("\x01\x02", 2)).text.find("big-endian") != std::string::npos), "1");
 
     if (failed) return 1;
     std::printf("selpipe: ok\n");

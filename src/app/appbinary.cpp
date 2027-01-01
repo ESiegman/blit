@@ -546,6 +546,21 @@ bool BinaryFeature::hex_lay() {
 
 bool BinaryFeature::hex_unlay() { return hex_in_front() && front()->view->key({'u', false, 0, 0}); }
 
+bool BinaryFeature::hex_swap() {
+    if (!hex_in_front()) return false;
+    const Doc& d = *docs_.front_doc();
+    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
+    return front()->view->key({'~', false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
+}
+
+bool BinaryFeature::bytes_at(u64 off, BytesHere* out, bool* on) {
+    if (!hex_in_front()) return false;
+    const Buffer& buf = docs_.front_doc()->ed.buf;
+    const u64 line = buf.line_of(off);
+    // (The strip of tabs and the keys are above the tab's own lines, in the page's count too.)
+    return front()->view->front_tab().bytes_at(static_cast<u32>(line), static_cast<u32>(off - buf.line_start(line)), out, on);
+}
+
 // ---------------------------------------------------------------- keys and the mouse
 
 bool BinaryFeature::key(const SDL_KeyboardEvent& k) {

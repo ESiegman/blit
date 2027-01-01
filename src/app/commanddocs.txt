@@ -567,6 +567,7 @@ Keep a secret for requests… -- Saves a password or token that request files na
 Keep a token in the keychain… -- Keeps a server's token in the system's keychain, for the tools that need it.
 Keep the recording of the hardware calls… -- Copies the last run's hardware calls into the project, to replay later.
 Lay a C struct over the bytes… -- Reads a hex view's bytes as a C struct, its fields coloured and listed with their values.
+Swap the byte order the bytes are read in -- Reads the struct over the bytes, or the numbers at the cursor, big-endian or little-endian again (`~` in the view).
 Leave one caret -- Takes away all carets but one.
 Light the function's exits (on or off) -- Highlights every return, throw and other way out of the function at the cursor.
 Line the carets up -- Puts blanks before the carets until all are in one column.

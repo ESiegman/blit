@@ -171,6 +171,7 @@ struct Doc {
     // as it is saved; and a hex view's (apphex.cpp): its file's bytes as rows to edit.
     u8 encoding = 0;
     std::shared_ptr<struct HexEdit> hex;
+    std::shared_ptr<struct StructTab> fields;  // a list of a struct's fields over bytes: whose they are (apphex.hpp)
     // A file too large to highlight: said once (big_noted), and highlighted
     // anyway once asked (syntax_forced).
     bool big_noted = false, syntax_forced = false;

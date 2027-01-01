@@ -929,10 +929,13 @@ under `\E>` in the command menu:
   selected (`de ad be ef`, `0xde, 0xad`, a C array's `{ 0x7f, 0x45 }`,
   `\x7f\x45`, a run like `DEADBEEF`, or a hex view's rows) with a struct
   laid over them from their start, in a tab beside: each field's offset,
-  type, name and value. Type the struct as for **Lay a C struct over the
-  bytes…** in a hex view: `struct { u32 magic; u16 ver; }`, or a name that
-  the tabs open or the project's sources declare, with `big` after it to
-  read it big-endian and `32` for a 32-bit machine's `long`, `size_t` and
+  type, name and value, and the padding, as the hex view lists them. In a
+  hex view the struct is laid over the bytes selected there, reading no
+  further than the last of them. `~` in the list swaps the byte order.
+  Type the struct as for **Lay a C struct over the bytes…** in a hex
+  view: `struct { u32 magic; u16 ver; }`, or a name that the tabs open
+  or the project's sources declare, with `big` after it to read it
+  big-endian and `32` for a 32-bit machine's `long`, `size_t` and
   pointers.
 - **Send the selection to a Python scratch tab** (`\E>y`) and **Send the
   selection to a MATLAB scratch tab** (`\E>m`): the text added at the end

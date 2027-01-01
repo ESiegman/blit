@@ -7,11 +7,10 @@
 #include <string_view>
 #include <vector>
 
+#include "bytevalues.hpp"
 #include "common.hpp"
 
 namespace blit {
-
-struct StructLayout;
 
 // The numbers in the text, as columns: each row a line of numbers apart by
 // commas, tabs, semicolons or spaces (the one most lines have), a cell
@@ -40,9 +39,8 @@ bool pipe_number(std::string_view cell, double* out);
 // that is not hex.
 bool pipe_hex_bytes(std::string_view text, std::string* bytes, std::string* why);
 
-// A struct laid over the bytes from their start, a line a field
-// ("+0x0004  u16  ver  2"), after a line naming it; a field past their end
-// says so.
-std::string pipe_struct_text(const StructLayout& s, std::string_view bytes);
+// A struct laid over the bytes from their start, listed as every view of
+// bytes lists one (bytevalues.hpp); then how many bytes are left after it.
+StructPage pipe_struct_page(const StructLayout& s, std::string_view bytes);
 
 }  // namespace blit
