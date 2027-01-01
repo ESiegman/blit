@@ -1,15 +1,13 @@
 // The binary inspector's Compare tab (bininspect.hpp): this file against
 // another, an earlier build or a board's flash read back: the sections,
-// symbols and libraries that came, went or changed size, and the bytes in
-// memory that differ, each to be opened where it is.
+// symbols and libraries that came, went or changed (bindiff.hpp), and the
+// bytes in memory that differ, each to be opened where it is.
 #include <algorithm>
 #include <cstdlib>
-#include <map>
-#include <set>
 
 #include "amount.hpp"
+#include "bindiff.hpp"
 #include "bininspect.hpp"
-#include "elfdiff.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
 #include "strutil.hpp"
@@ -22,83 +20,43 @@ constexpr size_t kMost = 20'000;                // (rows of a kind)
 constexpr u64 kMostBytes = u64{64} << 20;       // (compared byte by byte)
 constexpr u64 kShown = u64{4} << 10;            // (of a difference, both files' bytes)
 
-struct Change {
-    enum Kind : u8 { kSection, kSymbol, kLibrary } kind = kSection;
-    std::string name;
-    u64 before = 0, now = 0;
-    u32 index = ~0u;  // the section or the symbol in this file (~0u: it is gone)
-};
-
 struct Compared {
     std::string name;  // the other's
     std::shared_ptr<const BinFile> other;
-    std::vector<Change> changes;
+    std::vector<BinChange> changes;  // (those shown, the largest change of each kind first)
     i64 in_memory = 0;  // (how much more this one takes)
     bool bytes = false;
     FwImage a, b;       // (this one's bytes in memory, the other's)
     std::vector<FwDiff> diffs;
 };
 
-// By name (one more than once added up): what each has, and where in f.
-struct Sized {
-    u64 size = 0;
-    u32 index = ~0u;
-};
-std::map<std::string, Sized, std::less<>> sizes_of(const BinFile& f, bool sections) {
-    std::map<std::string, Sized, std::less<>> out;
-    const auto put = [&](std::string name, u64 size, size_t i) {
-        Sized& s = out[std::move(name)];
-        s.size += size;
-        if (s.index == ~0u) s.index = static_cast<u32>(i);
-    };
-    if (sections) {
-        for (size_t i = 0; i < f.sections.size(); ++i)
-            if (f.sections[i].loaded && f.sections[i].size) put(bin_section_name(f, f.sections[i]), f.sections[i].size, i);
-    } else {
-        for (size_t i = 0; i < f.symbols.size(); ++i)
-            if (const BinSymbol& s = f.symbols[i]; !s.needed && s.kind != BinSymbol::kLabel && s.size && !s.name.empty())
-                put(symbol_key(f.name_of(i), s.bind == BinSymbol::kLocal ? std::string_view(f.places[s.source]) : std::string_view()), s.size, i);
-    }
-    return out;
-}
+// Of a symbol, its name as a person writes it.
+const std::string& name_of(const BinChange& c) { return c.shown.empty() ? c.name : c.shown; }
 
-std::shared_ptr<Compared> compare(const BinFile& f, std::string name, std::shared_ptr<const BinFile> other) {
+std::shared_ptr<Compared> compare(const BinFile& f, std::string name, std::shared_ptr<const BinFile> other, std::stop_token stop) {
     auto c = std::make_shared<Compared>();
     c->name = std::move(name);
     // (Of an image, and of a program with no symbols, there is less to say:
     // what both have is set against each other.)
     const bool named = !f.ranges && !other->ranges;
     if (f.ranges == other->ranges) c->in_memory = static_cast<i64>(f.loaded()) - static_cast<i64>(other->loaded());
-    for (const bool sections : {true, false}) {
-        if (!named) break;
-        const auto now = sizes_of(f, sections), was = sizes_of(*other, sections);
-        if (now.empty() || was.empty()) continue;
-        std::set<std::string_view> names;
-        for (const auto& [n, _] : now) names.insert(n);
-        for (const auto& [n, _] : was) names.insert(n);
-        const size_t from = c->changes.size();
-        for (const std::string_view n : names) {
-            const auto a = now.find(n), b = was.find(n);
-            const u64 q = a == now.end() ? 0 : a->second.size, p = b == was.end() ? 0 : b->second.size;
-            if (p != q) c->changes.push_back({sections ? Change::kSection : Change::kSymbol, std::string(n), p, q, a == now.end() ? ~0u : a->second.index});
-        }
-        std::ranges::stable_sort(c->changes.begin() + static_cast<std::ptrdiff_t>(from), c->changes.end(), std::greater<>(), [](const Change& x) { return x.now > x.before ? x.now - x.before : x.before - x.now; });
-    }
-    std::set<std::string_view> a, b;
-    if (named) {
-        for (const BinLibrary& l : f.needs) a.insert(l.name);
-        for (const BinLibrary& l : other->needs) b.insert(l.name);
-    }
-    for (const std::string_view l : a)
-        if (!b.contains(l)) c->changes.push_back({Change::kLibrary, std::string(l), 0, 1, 0});
-    for (const std::string_view l : b)
-        if (!a.contains(l)) c->changes.push_back({Change::kLibrary, std::string(l), 1, 0, 0});
     // The bytes each puts in memory (an archive's or an object's are not placed yet).
     const auto placed = [](const BinFile& x) { return x.parts.empty() && x.kind != "object" && x.loaded() <= kMostBytes; };
     if (placed(f) && placed(*other)) {
         c->a = bin_image(f), c->b = bin_image(*other);
         c->bytes = !c->a.ranges.empty() && !c->b.ranges.empty();
         if (c->bytes) c->diffs = fw_compare(c->a, c->b);
+    }
+    if (named) {
+        BinDiff d = bin_diff(*other, f, stop);
+        // (One without a list of symbols says nothing of them.)
+        const bool symbols = d.symbols_before.count && d.symbols_now.count;
+        for (BinChange& x : d.changes) {
+            if (x.of == BinChange::kSection && (!x.loaded || (x.how == BinChange::kBytes && c->bytes))) continue;  // (where its bytes differ is below)
+            if (x.of == BinChange::kSymbol && (!symbols || x.kind == BinSymbol::kLabel || (!x.before && !x.now))) continue;
+            c->changes.push_back(std::move(x));
+        }
+        std::ranges::stable_sort(c->changes, [](const BinChange& x, const BinChange& y) { return x.of != y.of ? x.of < y.of : std::abs(x.grown()) > std::abs(y.grown()); });
     }
     c->other = std::move(other);
     return c;
@@ -152,25 +110,25 @@ public:
         for (int kind = 0; kind < 3; ++kind) {
             std::vector<u32> in;
             for (u32 i = 0; i < c.changes.size(); ++i)
-                if (c.changes[i].kind == kind && bin_has(c.changes[i].name, filter_)) in.push_back(i);
+                if (c.changes[i].of == kind && bin_has(name_of(c.changes[i]), filter_)) in.push_back(i);
             if (in.empty()) continue;
             p.end();
             const std::string count = "  " + std::to_string(in.size()) + (filter_.empty() ? "" : " \xC2\xB7 \"" + filter_ + "\"") + (in.size() > kMost ? ", the first " + std::to_string(kMost) : "");
             size_t w = 8;
             if (in.size() > kMost) in.resize(kMost);
-            for (const u32 i : in) w = std::max(w, std::min<size_t>(c.changes[i].name.size(), 56));
+            for (const u32 i : in) w = std::max(w, std::min<size_t>(name_of(c.changes[i]).size(), 56));
             const std::string_view title = kTitles[kind];
-            p.add(title, kBinName), p.add(kind == Change::kLibrary ? count : bin_pad(count, std::max(w + 4 - title.size(), count.size() + 1)) + bin_right("Before", 10) + "  " + bin_right("Now", 10) + "  " + bin_right("Change", 11), kBinMuted), p.end();
+            p.add(title, kBinName), p.add(kind == BinChange::kLibrary ? count : bin_pad(count, std::max(w + 4 - title.size(), count.size() + 1)) + bin_right("Before", 10) + "  " + bin_right("Now", 10) + "  " + bin_right("Change", 11), kBinMuted), p.end();
             for (const u32 i : in) {
-                const Change& x = c.changes[i];
-                const bool more = x.now > x.before;
-                p.add("  " + bin_pad(x.name, w + 2));
-                if (x.kind == Change::kLibrary) {
+                const BinChange& x = c.changes[i];
+                p.add("  " + bin_pad(name_of(x), w + 2));
+                if (x.of == BinChange::kLibrary) {
+                    const bool more = x.how == BinChange::kNew;
                     p.add(more ? "needed now" : "not needed any more", more ? kBinAccent : kBinMuted);
                 } else {
                     p.add(bin_right(x.before ? size_text(x.before) : "-", 10) + "  " + bin_right(x.now ? size_text(x.now) : "-", 10), kBinMuted);
-                    p.add("  " + bin_right(bin_change(static_cast<i64>(x.now) - static_cast<i64>(x.before)), 11), more ? kBinAccent : kBinPlain);
-                    if (!x.before || !x.now) p.add(x.now ? "  new" : "  gone", kBinMuted);
+                    p.add("  " + bin_right(x.how == BinChange::kBytes ? "other bytes" : bin_change(x.grown()), 11), x.now > x.before || x.how == BinChange::kBytes ? kBinAccent : kBinPlain);
+                    if (x.how == BinChange::kNew || x.how == BinChange::kGone) p.add(x.how == BinChange::kNew ? "  new" : "  gone", kBinMuted);
                 }
                 rows_.push_back({false, i});
                 p.end(static_cast<u32>(rows_.size() - 1));
@@ -223,11 +181,11 @@ public:
             open_ = open_ == r.index ? ~0u : r.index;
             return v_.refresh(), true;
         }
-        const Change& x = c_->changes[r.index];
-        if (x.kind == Change::kLibrary) return true;
-        if (x.index == ~0u) return v_.host.say(x.name + " is only in " + c_->name, 1), true;
-        const BinGoal goal{x.kind == Change::kSection ? BinGoal::kSection : BinGoal::kSymbol, x.index, 0, 0};
-        v_.show(k.key == 'd' ? "Instructions" : k.key == 'x' ? "Hex" : x.kind == Change::kSection ? "Sections" : "Symbols", goal);
+        const BinChange& x = c_->changes[r.index];
+        if (x.of == BinChange::kLibrary) return true;
+        if (x.at == ~0u) return v_.host.say(name_of(x) + " is only in " + c_->name, 1), true;
+        const BinGoal goal{x.of == BinChange::kSection ? BinGoal::kSection : BinGoal::kSymbol, x.at, 0, 0};
+        v_.show(k.key == 'd' ? "Instructions" : k.key == 'x' ? "Hex" : x.of == BinChange::kSection ? "Sections" : "Symbols", goal);
         return true;
     }
 
@@ -252,7 +210,7 @@ private:
                 if (fs_read_whole(path, &bytes, &why, u64{4} << 30, stop)) in.bytes = std::make_shared<const std::string>(std::move(bytes)), other = bin_read(std::move(in), &why);
             }
             std::shared_ptr<const Compared> c;
-            if (other) c = compare(*file, name, std::move(other));
+            if (other) c = compare(*file, name, std::move(other), stop);
             return [this, asked, c, why = name + ": " + why] {
                 if (asked != asked_) return;
                 reading_.clear();
@@ -278,13 +236,17 @@ private:
     }
 
     void as_table() const {
-        std::string t = "Kind\tName\tBefore\tAfter\tChange\n";
+        std::string t = "Kind\tName\tBefore\tAfter\tChange\tHow\n";
         static constexpr const char* kKinds[] = {"section", "symbol", "library"};
-        for (const Change& x : c_->changes) {
-            const i64 d = static_cast<i64>(x.now) - static_cast<i64>(x.before);
-            t += std::string(kKinds[x.kind]) + "\t" + bin_cell(x.name) + "\t" + (x.before ? std::to_string(x.before) : "-") + "\t" + (x.now ? std::to_string(x.now) : "-") + "\t" + (d > 0 ? "+" : "") + std::to_string(d) + "\n";
+        static constexpr const char* kHows[] = {"new", "gone", "size", "other bytes"};
+        for (const BinChange& x : c_->changes) {
+            // (A library is one or none.)
+            const bool library = x.of == BinChange::kLibrary;
+            const u64 was = library ? x.how == BinChange::kGone : x.before, now = library ? x.how == BinChange::kNew : x.now;
+            const i64 d = static_cast<i64>(now) - static_cast<i64>(was);
+            t += std::string(kKinds[x.of]) + "\t" + bin_cell(name_of(x)) + "\t" + (was ? std::to_string(was) : "-") + "\t" + (now ? std::to_string(now) : "-") + "\t" + (d > 0 ? "+" : "") + std::to_string(d) + "\t" + kHows[x.how] + "\n";
         }
-        for (const FwDiff& d : c_->diffs) t += "bytes\t" + bin_span(d.addr, d.len) + "\t" + (d.kind == 1 ? "-" : std::to_string(d.len)) + "\t" + (d.kind == 2 ? "-" : std::to_string(d.len)) + "\t\n";
+        for (const FwDiff& d : c_->diffs) t += "bytes\t" + bin_span(d.addr, d.len) + "\t" + (d.kind == 1 ? "-" : std::to_string(d.len)) + "\t" + (d.kind == 2 ? "-" : std::to_string(d.len)) + "\t\t" + (d.kind == 0 ? "other bytes" : d.kind == 1 ? "new" : "gone") + "\n";
         v_.host.table(c_->name + " \xE2\x86\x92 " + v_.name, std::move(t));
     }
 

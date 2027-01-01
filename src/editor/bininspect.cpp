@@ -330,8 +330,6 @@ std::string bin_spark(const std::vector<u8>& heat, size_t cells) {
     return out;
 }
 
-std::string bin_section_name(const BinFile& f, const BinSection& s) { return s.part < f.parts.size() ? f.parts[s.part].name + " " + s.name : s.name; }
-
 u32 bin_section_at(const BinFile& f, u64 addr, u32 prefer) {
     const auto in = [&](u32 i) { return i < f.sections.size() && f.sections[i].loaded && addr >= f.sections[i].addr && addr - f.sections[i].addr < f.sections[i].size; };
     if (in(prefer)) return prefer;

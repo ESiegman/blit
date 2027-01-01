@@ -480,7 +480,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_nest_test PRIVATE blit_archive blit_sign blit_core)
   add_test(NAME nest COMMAND blit_nest_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/bindiff.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binmoved.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/objcode.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -512,7 +512,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_datalayout_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME datalayout_parse COMMAND blit_datalayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/datalayout)
   # Coroutines' frames, virtual tables and what exceptions add, read from the objects of two compilers for four processors (tests/cxxlayout_test.cpp).
-  add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/objcode.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
+  add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cxxlayout_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME cxxlayout_parse COMMAND blit_cxxlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cxxlayout)
   # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
@@ -1786,9 +1786,14 @@ if(BLIT_DEV)
   add_test(NAME fsio COMMAND blit_fsio_test)
   # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
   # test (tests/elfdiff_test.cpp).
-  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp src/editor/hexdiff.cpp)
-  target_link_libraries(blit_elfdiff_test PRIVATE blit_core)
+  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp src/editor/elfdiff.cpp src/editor/hexdiff.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_elfdiff_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME elfdiff COMMAND blit_elfdiff_test)
+  # The symbols that changed between two builds and those that only moved,
+  # in real programs for seven processors (tests/bindiff_test.cpp).
+  add_executable(blit_bindiff_test tests/bindiff_test.cpp src/editor/elfdiff.cpp src/editor/hexdiff.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_bindiff_test PRIVATE blit_core blit_view blit_archive blit_sign)
+  add_test(NAME bindiff COMMAND blit_bindiff_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   # What docker and podman say of their containers, read (tests/containers_test.cpp).
   add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
   target_link_libraries(blit_containers_test PRIVATE blit_core)

@@ -31,6 +31,7 @@ bool ar_read(const BinInput& in, BinFile* f, std::string* why) {
     f->kind = thin ? "static library, its members beside it (thin)" : "static library";
     std::string_view long_names;
     auto members = std::make_shared<std::vector<std::shared_ptr<BinFile>>>();
+    std::vector<std::pair<std::shared_ptr<const BinFile>, u32>> objects;  // (those that refer to places, each with the number its first section has here)
     for (u64 at = kMagic.size(); at + 60 <= b.size();) {
         const std::string_view head = b.substr(static_cast<size_t>(at), 60);
         if (head.substr(58) != "`\n") return *why = "damaged at byte " + std::to_string(at) + ": no member starts there", false;
@@ -90,6 +91,7 @@ bool ar_read(const BinInput& in, BinFile* f, std::string* why) {
                         s.from = from;  // (one needed: who needs it, until what gives it is known)
                         f->symbols.push_back(s);
                     }
+                    if (m->refs) objects.emplace_back(m, first);
                     members->push_back(std::move(m));
                 } else {
                     p.what = no;
@@ -125,6 +127,17 @@ bool ar_read(const BinInput& in, BinFile* f, std::string* why) {
         s.from = it == gives.end() ? 0 : it->second;
     }
     f->symbols = std::move(kept);
+    if (!objects.empty())
+        f->refs = [objects = std::move(objects)] {
+            std::vector<BinRef> out;
+            for (const auto& [m, first] : objects)
+                for (BinRef r : m->refs()) {
+                    r.section += first;
+                    if (r.target != ~0u) r.target += first;
+                    out.push_back(r);
+                }
+            return out;
+        };
     f->facts.push_back(std::to_string(f->parts.size()) + (f->parts.size() == 1 ? " member" : " members"));
     f->held = std::move(members);
     return true;
