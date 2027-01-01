@@ -1112,8 +1112,10 @@ that can only read the repository's administration). A machine that is busy
 with one run is waited for, 15 minutes at most: a run there takes about 10
 minutes, one on GitHub's machines 30 or more. Where another run waits for it
 already, or it is asleep or cannot be asked, GitHub's machines run the jobs,
-as they do for a fork's pull request: only a push to main, a run by hand, or
-a pull request from the repository's own branches goes to the owner's.
+as they do for a fork's pull request and for main's own run after a merge
+(the same files passed as the pull request, and the next pull request would
+wait for it): only a run by hand or a pull request from the repository's own
+branches goes to the owner's.
 
 `.github/ci/runner.sh` sets a machine up, and is not only for blit: one
 account (`_gitrunner` on macOS, `gitrunner` on Linux) runs the jobs of every

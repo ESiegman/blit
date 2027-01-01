@@ -9,6 +9,11 @@ offline, or cannot be asked: hosted. It waits here, in a job of GitHub's, and
 not in the machine's own queue: a job queued for a machine that has gone to
 sleep would stay there for a day.
 
+A push to main is GitHub's always: what was merged passed as the pull
+request a moment before, and the next pull request would wait for it here.
+Its build also leaves the compiler cache that pull requests start from on
+GitHub's machines.
+
 The tests workflow's jobs "mac machine" and "arch machine" run this, with
 RUNNERS_TOKEN (may list the runners), GH_TOKEN (may list the runs), OWN
 ("true" but for a fork's pull request) and OFF (the variable RUNNERS_OFF).
@@ -112,7 +117,9 @@ def main(argv):
         runs = api("repos/%s/actions/workflows/tests.yml/runs?status=in_progress&per_page=50" % repo, own)["workflow_runs"]
         return len(waiting({r["id"]: api("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, r["id"]), own)["jobs"] for r in runs if r["id"] < me}, me, label + " machine"))
 
-    if label in off or "all" in off:
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        choice, why = "hosted", "main's own run: the machine is the pull requests'"
+    elif label in off or "all" in off:
         choice, why = "hosted", "turned off by hand (RUNNERS_OFF)"
     elif os.environ.get("OWN") != "true" or not token:
         choice, why = "hosted", "not a run of this repository's own"
