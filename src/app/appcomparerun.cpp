@@ -187,7 +187,7 @@ void CompareRunFeature::begin(const std::shared_ptr<Asked>& a) {
     if (!free()) return;
     std::string runs;
     for (const SideStep& s : a->ask.steps) runs += (runs.empty() ? "" : "\n") + s.command;
-    if (!build_.trusted_to_run(a->top, "What builds and tests it", runs)) return;
+    if (!build_.trusted_to_run(a->top, "What builds and tests it", runs, "this project's own code")) return;
     Data& d = *d_;
     const std::string what = a->was + " and " + a->now;
     a->ask.blit = program_path();

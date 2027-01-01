@@ -774,7 +774,7 @@ struct App::Lent final : AppCore {
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
-    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what) override { return app.trusted_to_run(root, name, what); }
+    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose) override { return app.trusted_to_run(root, name, what, whose); }
     bool run_config_trusted() override {
         const BuildTask* c = app.run_config();
         return !c || app.trusted_for(app.build_root(), *c);

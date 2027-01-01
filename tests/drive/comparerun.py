@@ -131,4 +131,6 @@ def test_stopped_and_cleaned(t):
 def test_a_folder_not_trusted(t):
     setup(t)
     out = run(t, "answer:no;" + asked() + "settle;asked;comparisondump", env={"BLIT_TRUST_PROJECTS": None})
+    said = "What builds and tests it is this project's own code, and you have not trusted the folder yet"
+    t.check("whose the commands are", any(said in l for l in out), True)
     t.check("asked first, and not run", ("sh build.sh {build}" in "\n".join(out), out[-1], runs(t)), (True, "no comparison tab", []))
