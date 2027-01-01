@@ -2062,6 +2062,7 @@ if(BLIT_DEV)
   # What the Tests tab lists, in what order, and what of a row fits (tests/testrows_test.cpp).
   add_executable(blit_testrows_test tests/testrows_test.cpp)
   target_link_libraries(blit_testrows_test PRIVATE blit_core)
+  target_include_directories(blit_testrows_test PRIVATE src/editor)
   add_test(NAME testrows COMMAND blit_testrows_test)
   # unittest's tests listed where pytest is not installed (tests/unittests_test.cpp).
   add_executable(blit_unittests_test tests/unittests_test.cpp src/editor/unittests.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
