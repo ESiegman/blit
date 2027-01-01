@@ -15,8 +15,11 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "specrun.hpp"
 #include "strutil.hpp"
 #include "syntax.hpp"
@@ -105,7 +108,13 @@ struct SpecRunFeature::Data {
 };
 
 SpecRunFeature::SpecRunFeature(SpecFeature& specs, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, PerfAccess& perf, ViewAccess& views)
-    : specs_(specs), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), perf_(perf), views_(views), d_(std::make_unique<Data>()) {}
+    : specs_(specs), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), perf_(perf), views_(views), d_(std::make_unique<Data>()) {
+    finished_runs().maker("specrun", {.again = [this](const FeedRun& r) {
+        json::Doc ask;
+        if (!ask.parse(r.ask) || ask.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was made was kept by another blit: start it from the specification", 1);
+        begin({std::string(ask.root()["steps"].str()), std::string(ask.root()["spec"].str()), {}, {}}, std::string(ask.root()["run"].str()));
+    }});
+}
 SpecRunFeature::~SpecRunFeature() = default;
 
 // ---- which run, and which steps file
@@ -312,7 +321,10 @@ void SpecRunFeature::begin(const Steps& steps, const std::string& run) {
 void SpecRunFeature::follow(const Asked& asked) {
     if (!specs_.free()) return;
     const std::string checker = asked.checker->name;
-    specs_.work("Checking " + leaf(asked.run) + " against " + leaf(asked.steps.spec) + " with " + checker + "\xE2\x80\xA6", asked.host, [this, a = asked, checker](std::stop_token stop, const SpecFeature::Doing& doing) -> std::function<void()> {
+    FeedRun kept;
+    kept.maker = "specrun", kept.name = leaf(asked.run) + " against " + leaf(asked.steps.spec) + " (" + checker + ")", kept.cmd = asked.ask.run + " " + sh_word(asked.ask.file);
+    kept.ask = "{\"v\":1,\"steps\":" + json::quoted(asked.steps.path) + ",\"spec\":" + json::quoted(asked.steps.spec) + ",\"run\":" + json::quoted(asked.run) + "}";
+    specs_.work("Checking " + leaf(asked.run) + " against " + leaf(asked.steps.spec) + " with " + checker + "\xE2\x80\xA6", asked.host, parent_of(asked.steps.path), std::move(kept), [this, a = asked, checker](std::stop_token stop, const SpecFeature::Doing& doing) -> std::function<void()> {
         doing("reading " + leaf(a.run));
         const auto report = std::make_shared<SpecReport>();
         SpecRecorded got;
@@ -352,7 +364,7 @@ void SpecRunFeature::follow(const Asked& asked) {
                     if (out.size() < (size_t{64} << 20)) out.append(line).push_back('\n');
                 }, &why);
                 if (stop.stop_requested()) return {};
-                if (!ran) return [this, why, checker] { status_.notify(checker + " could not be run: " + why, 1); };
+                if (!ran) return [this, why, checker] { specs_.could_not(checker + " could not be run: " + why); };
                 r.followed->heard(out);
             }
             const bool faults = !r.followed->checked();

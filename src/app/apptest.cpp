@@ -58,7 +58,9 @@
 #include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "jsproject.hpp"
 #include "jstests.hpp"
 #include "cmakeproj.hpp"
@@ -590,6 +592,21 @@ TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& ta
             if (std::ranges::find(testui_->reviewed, testui_->tests[i].id) != testui_->reviewed.end()) which.push_back(i);
         run(which);
     };
+    // (Hardware tests from Recent runs, as they are listed now: looked for first, where they have not been.)
+    finished_runs().maker("hardware tests", {.again = [this](const FeedRun& r) {
+        TestUi& u = *testui_;
+        json::Doc ask;
+        std::vector<std::string> keys;
+        if (ask.parse(r.ask) && ask.root()["v"].integer() == 1)
+            for (const json::Value k : ask.root()["tests"]) keys.emplace_back(k.str());
+        if (keys.empty()) return status_.notify("Which tests " + r.name + " were was kept by another blit: run them from the Tests tab", 1);
+        const u32 times = static_cast<u32>(std::clamp<i64>(ask.root()["times"].integer(), 1, 1'000'000));
+        if (!tests_unready()) return run_keys(keys, times, false, nullptr, nullptr);
+        u.pending = std::move(keys), u.pending_repeat = times, u.pending_coverage = false;
+        u.pending_trial = nullptr, u.pending_replay = nullptr;
+        find();
+        status_.notify("Looking for the tests\xE2\x80\xA6");
+    }});
 }
 
 TestsFeature::~TestsFeature() = default;

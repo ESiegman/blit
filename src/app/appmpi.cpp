@@ -21,7 +21,9 @@
 #include "build.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "mpilaunch.hpp"
 #include "mpioutput.hpp"
 #include "mpiwait.hpp"
@@ -67,12 +69,25 @@ std::string read_waits(const std::string& host, const std::string& dir, const st
     return {};
 }
 
+// The lines as a launcher labels them, so that what is kept can be told
+// apart again (split_front's words for it: mpi_labelled).
+std::string labelled(const MpiOutput& out) {
+    std::string s;
+    if (out.dropped()) s += "(the first " + std::to_string(out.dropped()) + " lines are not here: there were too many)\n";
+    for (const MpiLine& l : out.lines()) {
+        if (l.rank >= 0) s += "[1," + std::to_string(l.rank) + "]<" + (l.error ? "stderr" : "stdout") + ">:";
+        s += l.text + "\n";
+    }
+    return s;
+}
+
 }  // namespace
 
 // What is to be run, and where.
 struct MpiFeature::Asked {
     std::string command, host, dir, state;  // (folders as that machine has them)
     bool record = false;
+    std::string root;  // the project's folder, as blit names it
 };
 
 struct MpiFeature::Data {
@@ -96,10 +111,13 @@ struct MpiFeature::Data {
     };
     std::shared_ptr<Inbox> inbox = std::make_shared<Inbox>();
     std::stop_source job;
+    RunHandle kept;  // (the run under way, for Recent runs)
 };
 
 MpiFeature::MpiFeature(MpiMapFeature& map, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug)
-    : map_(map), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), d_(std::make_unique<Data>()) {}
+    : map_(map), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), d_(std::make_unique<Data>()) {
+    finished_runs().maker("mpi", {.again = [this](const FeedRun& r) { rerun(r); }, .open = [this](const FeedRun& r, const RunFile& f) { reopen(r, f.path); }});
+}
 MpiFeature::~MpiFeature() = default;
 
 bool MpiFeature::busy() const { return d_->busy; }
@@ -129,7 +147,7 @@ void MpiFeature::run(bool record) {
         if (text.empty() || !build_.run_config_trusted()) return {};
         if (!mpi_command(text).found()) return "The command starts no MPI launcher (mpirun, mpiexec or srun): " + std::string(text);
         Asked a;
-        a.command = text, a.record = record, a.dir = cwd, a.state = project_state(root, "mpi");
+        a.command = text, a.record = record, a.dir = cwd, a.root = root, a.state = project_state(root, "mpi");
         std::string there;
         if (split_remote(cwd, &a.host, &there)) a.dir = there;
         if (std::string h; split_remote(a.state, &h, &there)) a.state = there;
@@ -146,6 +164,18 @@ void MpiFeature::again(bool record) {
     build_.build_first("the MPI program", [this, a] { begin(a); });
 }
 
+void MpiFeature::rerun(const FeedRun& r) {
+    if (d_->busy) return run(false);  // (which says so)
+    json::Doc ask;
+    Asked a;
+    if (!ask.parse(r.ask) || ask.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was run was kept by another blit: start it with \"Run an MPI program\"", 1);
+    a.command = r.cmd, a.dir = r.dir, a.record = ask.root()["record"].boolean(), a.root = ask.root()["root"].str(), a.state = project_state(a.root, "mpi");
+    std::string there;
+    if (split_remote(r.dir, &a.host, &there)) a.dir = there;
+    if (std::string h; split_remote(a.state, &h, &there)) a.state = there;
+    build_.build_first("the MPI program", [this, a] { begin(a); });
+}
+
 void MpiFeature::begin(const Asked& a) {
     Data& d = *d_;
     if (d.busy) return;
@@ -155,6 +185,10 @@ void MpiFeature::begin(const Asked& a) {
     d.inbox = std::make_shared<Data::Inbox>();
     d.said = a.record ? "Recording where the MPI ranks wait\xE2\x80\xA6" : std::string();
     if (a.record) status_.notify(d.said);
+    FeedRun run;
+    run.kind = run.maker = "mpi", run.name = run.cmd = a.command, run.dir = a.host.empty() ? a.dir : remote_path(a.host, a.dir);
+    run.ask = std::string("{\"v\":1,\"record\":") + (a.record ? "true" : "false") + ",\"root\":" + json::quoted(a.root) + "}";
+    d.kept = finished_runs().begin(a.root, std::move(run));
     show();
     d.job = tasks_.telling_job([this, a](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         work(a, tell, stop);
@@ -164,7 +198,7 @@ void MpiFeature::begin(const Asked& a) {
 
 // (On a worker.)
 void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::stop_token& stop) {
-    const auto end = [&](const std::string& how, bool failed) { tell([this, how, failed] { ended(how, failed); }); };
+    const auto end = [&](const std::string& how, int status, bool stopped = false) { tell([this, how, status, stopped] { ended(how, status, stopped); }); };
     const auto state = [&](const std::string& s) {
         tell([this, s] {
             d_->state = s, d_->filled = ~u64{0};
@@ -179,21 +213,21 @@ void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::s
     const MpiCommand at = mpi_command(a.command);
     const std::string where = a.host.empty() ? std::string() : " on " + a.host;
     const EngineSaid asked = engine_say(spec_of(mpi_probe(at.launcher)), stop);
-    if (stop.stop_requested()) return end("stopped", false);
-    if (!asked.ran()) return end("not run: " + asked.why(), true);
+    if (stop.stop_requested()) return end("stopped", -1, true);
+    if (!asked.ran()) return end("not run: " + asked.why(), -1);
     const MpiFound found = mpi_found(asked.out);
-    if (found.version.empty() && !found.launcher) return end("not run: " + at.launcher + " is not installed" + where, true);
+    if (found.version.empty() && !found.launcher) return end("not run: " + at.launcher + " is not installed" + where, -1);
 
     std::string recorder;
     if (a.record) {
-        if (!found.launcher) return end("not run: blit cannot record under this " + at.launcher + " (" + found.version + ")", true);
-        if (found.cc.empty()) return end("not run: mpicc is not installed" + where + ", and " + found.launcher->name + "'s builds blit's recorder", true);
+        if (!found.launcher) return end("not run: blit cannot record under this " + at.launcher + " (" + found.version + ")", -1);
+        if (found.cc.empty()) return end("not run: mpicc is not installed" + where + ", and " + found.launcher->name + "'s builds blit's recorder", -1);
         state("building the recorder");
         EngineSpec spec = spec_of(mpi_recorder_script(a.state, found));
         spec.input = mpi_recorder_source();
         const EngineSaid made = engine_say(std::move(spec), stop);
-        if (stop.stop_requested()) return end("stopped", false);
-        if (!made.ran() || made.exit.code != 0) return end("not run: blit's recorder could not be built with " + found.cc + ": " + made.why(), true);
+        if (stop.stop_requested()) return end("stopped", -1, true);
+        if (!made.ran() || made.exit.code != 0) return end("not run: blit's recorder could not be built with " + found.cc + ": " + made.why(), -1);
         recorder = str_trim(made.out);
         if (const size_t nl = recorder.rfind('\n'); nl != std::string::npos) recorder.erase(0, nl + 1);
     }
@@ -236,11 +270,11 @@ void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::s
         e->cancel();
     }
     std::string how;
-    bool failed = false;
+    int status = 0;
     {
         const std::lock_guard lock(mu);
         const std::string took = " after " + time_text(static_cast<double>(now_ns() - from));
-        failed = !stopped && (!exit.started || exit.code != 0);
+        status = !exit.started || stopped ? -1 : exit.code;
         how = !exit.started ? "not run: " + exit.error : stopped ? "stopped" + took : exit.code == 0 ? "ended well" + took : "ended with status " + std::to_string(exit.code) + took;
     }
     if (a.record) {
@@ -257,11 +291,23 @@ void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::s
             status_.notify_act(said, 0, "Show where the ranks wait", [this] { map_.show(); });
         });
     }
-    end(how, failed);
+    end(how, status, stopped);
 }
 
-void MpiFeature::ended(const std::string& how, bool failed) {
+void MpiFeature::ended(const std::string& how, int status, bool stopped) {
     Data& d = *d_;
+    const bool failed = status != 0 && !stopped;
+    if (const RunHandle kept = std::exchange(d.kept, nullptr)) {
+        kept->run.status = status, kept->run.stopped = stopped;
+        if (how.starts_with("not run")) kept->run.summary = how;
+        if (std::string text = labelled(d.out); !text.empty()) {
+            kept->run.log = text.size() > kFeedLogBytes * 2 ? text.substr(text.size() - kFeedLogBytes * 2) : text;
+            kept->results.push_back({"output.txt", {}, std::move(text)});
+        } else {
+            kept->run.log = how + "\n";
+        }
+        finished_runs().end(kept);
+    }
     d.busy = false, d.state = how, d.filled = ~u64{0};
     if (!d.said.empty()) status_.unnotify(d.said);
     if (failed) status_.notify_act("The MPI program " + (how.starts_with("not run") ? "was " + how : how), 1, "Show its output", [this] { show(); });
@@ -286,11 +332,29 @@ void MpiFeature::split_front() {
     if (TermLines lines; panels_.term_lines(*front, &lines)) text = std::move(lines.text);
     else text = docs_.front_text();
     if (!mpi_labelled(text)) return status_.notify("No line of this tab says which rank printed it: run the program with mpirun --tag-output (Open MPI), -prepend-rank (MPICH) or srun --label", 1);
+    split(text, front->title.empty() ? std::string(path_base(front->ed.path)) : front->title, "split by rank");
+}
+
+void MpiFeature::split(const std::string& given, const std::string& title, const std::string& state) {
+    Data& d = *d_;
+    std::string text = given;
     d.out.clear(), d.own_lines.clear();
     while (text.ends_with('\n') || text.ends_with('\r')) text.pop_back();  // (no empty line of the launcher's at the end)
     for (const std::string_view line : str_split(text, '\n')) d.out.add(line.ends_with('\r') ? line.substr(0, line.size() - 1) : line, false);
-    d.split = true, d.title = front->title.empty() ? std::string(path_base(front->ed.path)) : front->title, d.state = "split by rank", d.shown = {};
+    d.split = true, d.title = title, d.state = state, d.shown = {};
     show();
+}
+
+void MpiFeature::reopen(const FeedRun& r, const std::string& path) {
+    tasks_.job([this, r, path](std::stop_token) -> std::function<void()> {
+        std::string text;
+        const bool ok = fs_read(path, &text, kMostRecords);
+        return [this, r, path, ok, text = std::move(text)] {
+            if (!ok) return status_.notify("The output kept with " + r.name + " could not be read: " + path, 1);
+            if (d_->busy) return (void)docs_.open_file(path);  // (the tab is the run's under way)
+            split(text, r.cmd, r.summary + ", as it was kept");
+        };
+    });
 }
 
 // ---- the output's tab

@@ -220,18 +220,21 @@ def test_waived_in_the_projects_file(t):
     p = project(t)
     b = t.blit(p + "/src/store.c", size="1600x900", cwd=p)
     b("workdir:" + p + ";" + RULES + ";open:" + p + "/src/store.c;" + at(8) + "frame")
-    b(WAIVE + "key:Down;key:Return;frame;text:Only ever our own text;key:Return;settle;frame")
-    with open(p + "/.blit/rule-waivers.txt") as f:
-        t.check("a line with its reason", [l for l in f.read().split("\n") if l and not l.startswith("#")], ["no-atoi src/store.c: Only ever our own text"])
+    b(WAIVE + "key:Down;key:Return;frame;text:Only ever our own text;key:Return;frame")
+    t.check("what will be written, and how much it is for now, before it is", has(b.one("finddump"), "For the project, in .blit/accepted.txt: 1 finding now", "For me alone, on this machine: 1 finding now"), [])
+    b("key:Return;settle;frame")
+    with open(p + "/.blit/accepted.txt") as f:
+        t.check("a line with its reason", [l for l in f.read().split("\n") if l and not l.startswith("#")], ["rule no-atoi src/store.c: Only ever our own text"])
     t.check("gone at once", [l for l in problems(b)], ["Rules 2", "file src/parse.c", "E 6:12 no-atoi: not atoi here", "file src/store.c", "W 4:12 no-malloc: take it from the pool"])
     said = " / ".join(b(RULES))
     page = "\n".join(b("docdump:60"))
     t.check("counted, with the reason on the page", has(said + page, "Rules: 2 findings, in Problems (1 waived)", "1 more is waived.", "| no-atoi | src/store.c | 1 | Only ever our own text |"), [])
-    # One that waives nothing any more, one without a reason.
+    # One that waives nothing any more, one without a reason; in an older blit's file.
+    os.remove(p + "/.blit/accepted.txt")
     t.write("p/.blit/rule-waivers.txt", "no-atoi src/gone.c: It was moved\nno-atoi src/store.c\nERR34-C src/*.c: Not looked for in this check\n")
     b(RULES)
     left = " | ".join(problems(b))
-    t.check("told in the waivers' own file", has(left, "1 This waives nothing: no-atoi finds nothing there now", "2 This waiver has no reason, so it waives nothing"), [])
+    t.check("told in the waivers' own file", has(left, "1 This waives nothing: no-atoi finds nothing there now", "2:1 This waiver has no reason, so it waives nothing"), [])
     t.check("a rule this check did not look for: nothing said of its waiver", "ERR34-C" in left, False)
     t.write("p/.blit/rule-waivers.txt", "no-atoi src/*.c: The numbers are ours\n")
     b(RULES)

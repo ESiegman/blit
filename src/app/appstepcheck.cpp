@@ -10,7 +10,9 @@
 
 #include "arraycmp.hpp"
 #include "engine.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "remote.hpp"
 #include "stepcheck.hpp"
 #include "strutil.hpp"
@@ -29,10 +31,13 @@ struct StepCheckFeature::Data {
     std::shared_ptr<StepsReport> report;
     u64 problems = 0, tab = 0;
     std::vector<StepsRow> rows;
+    RunHandle kept;  // (the runs under way, for Recent runs)
 };
 
 StepCheckFeature::StepCheckFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), d_(std::make_unique<Data>()) {}
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), d_(std::make_unique<Data>()) {
+    finished_runs().maker("steps", {.again = [this](const FeedRun& r) { rerun(r); }});
+}
 StepCheckFeature::~StepCheckFeature() = default;
 
 bool StepCheckFeature::busy() const { return d_->busy; }
@@ -55,21 +60,32 @@ void StepCheckFeature::find() {
             std::string why;
             if (!steps_runs_parse(runs, &ask.runs, &why)) return why;
             d_->command = ask.command, d_->runs = runs;
-            build_.build_first("the runs", [this, ask] {
-                std::string host;
-                d_->root = workspace_.build_root();
-                if (std::string there; !split_remote(d_->root, &host, &there)) host.clear();
-                begin(host, ask);
-            });
+            build_.build_first("the runs", [this, ask] { begin(workspace_.build_root(), ask); });
             return {};
         });
     });
 }
 
-void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
+void StepCheckFeature::rerun(const FeedRun& r) {
+    if (d_->busy) return find();  // (which says so)
+    json::Doc asked;
+    StepsAsk ask{r.cmd, 0};
+    std::string why;
+    if (!asked.parse(r.ask) || asked.root()["v"].integer() != 1 || !steps_runs_parse(std::to_string(asked.root()["runs"].integer()), &ask.runs, &why))
+        return status_.notify("How " + r.name + " was made was kept by another blit: start it with \"Find the first step whose result changes\"", 1);
+    build_.build_first("the runs", [this, ask, root = r.dir] { begin(root, ask); });
+}
+
+void StepCheckFeature::begin(const std::string& root, const StepsAsk& ask) {
     Data& d = *d_;
     if (d.busy) return;
-    d.busy = true, d.doing = "starting";
+    d.busy = true, d.doing = "starting", d.root = root;
+    std::string host;
+    if (std::string t; !split_remote(root, &host, &t)) host.clear();
+    FeedRun run;
+    run.kind = "check", run.maker = "steps", run.name = "Steps of " + ask.command, run.cmd = ask.command;
+    run.ask = "{\"v\":1,\"runs\":" + std::to_string(ask.runs) + "}";
+    d.kept = finished_runs().begin(root, std::move(run));
     d.started = "Running the command " + std::to_string(ask.runs) + " times, each step's result compared\xE2\x80\xA6";
     status_.notify(d.started);
     std::string there = d.root;
@@ -94,6 +110,11 @@ void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
             d_->busy = false;
             status_.unnotify(d_->started);
             if (!ran) {
+                if (const RunHandle kept = std::exchange(d_->kept, nullptr)) {
+                    kept->run.stopped = why.empty(), kept->run.status = -1, kept->run.log = why;
+                    if (!why.empty()) kept->run.summary = "not run: " + why;
+                    finished_runs().end(kept);
+                }
                 status_.notify(why.empty() ? "The runs were stopped" : why, why.empty() ? 0 : 1);
                 if (d_->tab && panels_.tab_open(d_->tab)) fill();
                 return;
@@ -117,6 +138,13 @@ void StepCheckFeature::take(StepsReport report) {
     Data& d = *d_;
     const std::string said = steps_headline(report);
     const bool bad = !report.error.empty() || report.what != StepsReport::kSame;
+    if (const RunHandle kept = std::exchange(d.kept, nullptr)) {
+        ViewText t;
+        std::vector<StepsRow> rows;
+        steps_text(&t, &rows, report, d.root);
+        kept->run.status = bad ? 1 : 0, kept->run.summary = said, kept->run.log = std::move(t.text);
+        finished_runs().end(kept);
+    }
     panels_.problems(&d.problems, "Repeatability", steps_problems(report, d.root));
     d.report = std::make_shared<StepsReport>(std::move(report));
     if (d.tab && panels_.tab_open(d.tab)) fill();

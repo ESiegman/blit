@@ -28,6 +28,10 @@ struct TableColumn {
 
 struct TableFilter;
 struct TableStats;
+struct CellNumber;
+
+// What a cell is drawn as, where its source says more of it than its text.
+enum class CellTone : u8 { kPlain, kBad, kWarning, kQuiet };
 
 // What rows are sorted by: the first column, then the next among the rows
 // the ones before it leave equal. None: the source's own order.
@@ -77,6 +81,32 @@ public:
     // struct's field: matfile.hpp), and what to call where it went ("s"),
     // for Enter; null for one that does not. Backspace comes back.
     virtual std::shared_ptr<TableSource> open_row(u64 /*r*/, std::string* /*where*/) const { return nullptr; }
+
+    // For a feature's rows that go on coming (rowtable.hpp): a row's ID, which
+    // the feature gets back; how many rows there were before its first.
+    virtual u64 id(u64 r) const { return r; }
+    virtual u64 gone() const { return 0; }
+    // A cell as it is drawn, where that is not its text as it is saved,
+    // copied and plotted ("+250 ms" for 0.25).
+    virtual std::string shown(u64 r, u32 c) const { return cell(r, c); }
+    virtual CellTone tone(u64 /*r*/, u32 /*c*/) const { return CellTone::kPlain; }
+    virtual bool keeps_width(u32 /*c*/) const { return false; }  // (a column not cut where there is too little room for all)
+    // What a column is sorted by: its cells' text, their numbers, or (text
+    // on show) a time in nanoseconds, or another number: number_of's.
+    enum class By : u8 { kText, kNumber, kTime };
+    virtual By by(u32 c) const { return columns()[c].type == ColType::kText ? By::kText : By::kNumber; }
+    virtual bool number_of(u64 r, u32 c, CellNumber* out) const;  // (false: it is none)
+    // The filter of whole rows, as its language has the names: f asks for
+    // this one where whole_rows() says so.
+    virtual bool whole_rows() const { return false; }
+    virtual std::string filter_hint() const;
+    virtual bool filter_read(std::string_view typed, TableFilter* out, std::string* why) const;
+    // The rows from `from` up to `to` that pass every filter, put after those in `out`.
+    virtual void passing(const std::vector<TableFilter>& filters, u64 from, u64 to, std::vector<u32>* out, const std::stop_token& stop) const;
+    // Cells that go by the row before among those that pass the filters (a
+    // log's time since): the source for these rows, in its own order.
+    virtual bool by_neighbours() const { return false; }
+    virtual std::shared_ptr<TableSource> among(std::shared_ptr<const std::vector<u32>> /*rows*/) const { return nullptr; }
 };
 
 // Comma or tab separated values (RFC 4180: quoted fields may hold the
@@ -143,6 +173,7 @@ struct TableFilter {
     u32 col = 0;       // (kRows: of whole rows)
     std::string text;  // (as typed: shown on the bottom row)
     std::shared_ptr<const FieldFilter> tree;  // (its tests' field: a column)
+    bool kept = false;  // (its feature's own, a log's levels: not one to clear, or to write again)
     static bool parse(u32 col, std::string_view typed, TableFilter* out, std::string* why);
     // One of whole rows. False, and why: no filter, or no such column.
     static bool parse_rows(const std::vector<TableColumn>& columns, std::string_view typed, TableFilter* out, std::string* why);
@@ -167,6 +198,10 @@ struct TableStats {
 std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop);
 // `rows` sorted by `keys` (numbers as numbers, empty cells last), stably.
 void table_sort(const TableSource& src, std::vector<u32>& rows, const TableSort& keys, std::stop_token stop);
+// `rows` as they are in that order, with the source's rows from `from` on
+// put in: those that pass, each where it belongs. What is there is not
+// sorted again.
+void table_extend(const TableSource& src, std::vector<u32>& rows, u64 from, const std::vector<TableFilter>& filters, const TableSort& keys, std::stop_token stop);
 // The next row (in `rows`' order, or the source's when it is empty) after
 // `from` (before it, going back) with a cell holding `needle` (any column,
 // or column col), wrapping round; -1 for none. Smart case: a capital in it

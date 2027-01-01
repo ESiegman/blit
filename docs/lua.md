@@ -6,7 +6,7 @@ Every function and value scripts have, area by area. [Settings and plugins](plug
 says how scripts are loaded and shows them at work. A type ending in `?` may be nil, and an argument ending
 in `?` may be left out; `A[]` is a list of A.
 
-On this page: [blit](#blit) · [blit.ui](#blitui) · [blit.fs](#blitfs) · [blit.build](#blitbuild) · [blit.project](#blitproject) · [blit.tests](#blittests) · [blit.panel](#blitpanel) · [blit.toolbar](#blittoolbar) · [blit.status](#blitstatus) · [blit.menu](#blitmenu) · [blit.theme](#blittheme) · [blit.plugin](#blitplugin) · [blit.tree](#blittree) · [blit.doc](#blitdoc) · [blit.marks](#blitmarks) · [blit.complete](#blitcomplete) · [blit.hover](#blithover) · [blit.layout](#blitlayout) · [blit.perspective](#blitperspective) · [blit.workspace](#blitworkspace) · [blit.profile](#blitprofile) · [blit.quickfix](#blitquickfix) · [blit.secret](#blitsecret) · [blit.serial](#blitserial) · [blit.debug](#blitdebug) · [blit.vivado](#blitvivado) · [blit.pane](#blitpane) · [blit.share](#blitshare) · [blit.git](#blitgit) · [blit.json](#blitjson) · [blit.clipboard](#blitclipboard) · [blit.lsp](#blitlsp) · [blit.diagnostics](#blitdiagnostics) · [blit.hardware](#blithardware) · [blit.async](#blitasync) · [blit.http](#blithttp) · [blit.tcp](#blittcp) · [blit.store](#blitstore) · [blit.db](#blitdb) · [blit.buffer](#blitbuffer) · [blit.pipe](#blitpipe) · [blit.waves](#blitwaves)
+On this page: [blit](#blit) · [blit.ui](#blitui) · [blit.fs](#blitfs) · [blit.build](#blitbuild) · [blit.project](#blitproject) · [blit.tests](#blittests) · [blit.panel](#blitpanel) · [blit.toolbar](#blittoolbar) · [blit.status](#blitstatus) · [blit.menu](#blitmenu) · [blit.theme](#blittheme) · [blit.plugin](#blitplugin) · [blit.tree](#blittree) · [blit.doc](#blitdoc) · [blit.marks](#blitmarks) · [blit.complete](#blitcomplete) · [blit.hover](#blithover) · [blit.layout](#blitlayout) · [blit.perspective](#blitperspective) · [blit.workspace](#blitworkspace) · [blit.profile](#blitprofile) · [blit.quickfix](#blitquickfix) · [blit.secret](#blitsecret) · [blit.serial](#blitserial) · [blit.debug](#blitdebug) · [blit.vivado](#blitvivado) · [blit.pane](#blitpane) · [blit.share](#blitshare) · [blit.git](#blitgit) · [blit.json](#blitjson) · [blit.clipboard](#blitclipboard) · [blit.lsp](#blitlsp) · [blit.diagnostics](#blitdiagnostics) · [blit.hardware](#blithardware) · [blit.async](#blitasync) · [blit.http](#blithttp) · [blit.tcp](#blittcp) · [blit.setup](#blitsetup) · [blit.store](#blitstore) · [blit.db](#blitdb) · [blit.buffer](#blitbuffer) · [blit.pipe](#blitpipe) · [blit.waves](#blitwaves)
 
 ## blit
 
@@ -30,7 +30,7 @@ blit's own functions and values, in the table `blit`. Lines are numbered from 1 
 - `blit.count(): integer`: The count typed before the mapping that is running.
 - `blit.map(modes: string, lhs: string, rhs: string|fun(), opts?: { desc?: string, remap?: boolean, context?: string, buffer?: boolean|integer })`: Maps keys to other keys or to a function, in the modes named (`n`, `i`, `v`, `x`, `o`, `c`; `""` for n, v and o). `context` is where it holds (`terminal`, `files`, `git`, a panel's id: [Keys in one place](plugins.md#keys-in-one-place-contexts)); `buffer` keeps it to one document, over everyone's, until that is shut.
 - `blit.unmap(modes: string, lhs: string, opts?: { context?: string, buffer?: boolean|integer })`: Takes a mapping away. A `context` or a `buffer` is given as it was to `blit.map`.
-- `blit.maps(): { mode: string, lhs: string, rhs: string, desc: string, context: string, plugin: string }[]`: Every mapping there is, and whose it is.
+- `blit.maps(): { mode: string, lhs: string, rhs: string, desc: string, context: string, plugin?: string, setup?: string }[]`: Every mapping there is, and whose it is: a plugin's, a [setup](plugins.md#setups)'s (a project's file, say), or your own.
 - `blit.snippet(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })`: Adds a snippet: Tab after `trigger` puts `body` in, a text or a function that gives it. `lang` is a language or several (none: every one), and `fill` has functions that work out a stop's text ([Snippets that Lua fills in](plugins.md#snippets-that-lua-fills-in)).
 - `blit.postfix(name: string, body: string, opts?: { lang?: string|string[], desc?: string, takes?: "value"|"statement"|"whole" })`: Adds a postfix template: `expr.name` becomes `body`, a snippet with `$EXPR` or `$OPERAND` in it. See [Postfix templates](code.md#postfix-templates).
 - `blit.command(name: string, run: string|fun(args: { args: string, fargs: string[], bang: boolean, line1: integer, line2: integer }), opts?: { nargs?: string|integer, bang?: boolean, range?: boolean, desc?: string, title?: string })`: Adds a command, `:Name`, that runs a command line or a function. `nargs` is `0`, `1`, `?`, `+` or `*`; `title` is its name in the command search, which `blit.run` and the command menu find it by.
@@ -172,7 +172,7 @@ A plugin's own view: a tab of the side panel, or a tool window on the right ([Pa
 - `blit.panel.selected(id: string): any, integer?`: The row chosen, as it was given, and its number; nil when there is none.
 - `blit.panel.badge(id: string, text?: string, ink?: string)`: Shows a few characters on the panel's button; `""` or nil takes them away.
 - `blit.panel.remove(id: string): boolean`: Takes a panel away. False when it was not there.
-- `blit.panel.list(): { id: string, title: string, side: string, shown: boolean, plugin: string }[]`: Every panel of the plugins'.
+- `blit.panel.list(): { id: string, title: string, side: string, shown: boolean, plugin?: string, setup?: string }[]`: Every panel scripts made, and the plugin or the [setup](plugins.md#setups) it is of.
 
 ## blit.toolbar
 
@@ -589,6 +589,13 @@ TCP connections ([TCP connections](plugins.md#tcp-connections)).
 - `:read(what?: integer|"line"|"all", opts?: { timeout?: integer }): string?, string?`: Gives what has come, so many bytes, a line, or everything until the other end closes.
 - `:write(bytes: string): boolean?, string?`: Sends bytes, and in a task waits until they have gone.
 - `:close()`: Closes the connection.
+
+## blit.setup
+
+What the files of a project, of a machine and a temporary session set up, each taken out whole ([Setups](plugins.md#setups)).
+
+- `blit.setup.list(): { name: string, kind: "machine"|"host"|"project"|"private"|"session", path?: string, keys: integer, commands: integer, handlers: integer, settings: integer }[]`: The setups in effect, the lowest first, and how much each has made.
+- `blit.setup.on_leave(fn: fun())`: Calls a function before the calling setup is taken out, as its project is left or its file is run again.
 
 ## blit.store
 

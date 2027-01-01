@@ -11,7 +11,9 @@
 #include "buildaccess.hpp"
 #include "doc.hpp"
 #include "escapes.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
 #include "scripthooks.hpp"
@@ -19,6 +21,7 @@
 #include "status.hpp"
 #include "strutil.hpp"
 #include "testaccess.hpp"
+#include "testresults.hpp"
 #include "trust.hpp"
 #include "workspace.hpp"
 
@@ -161,6 +164,21 @@ void TestHardware::run(std::vector<TestCase>* tests, Asked asked) {
         if (std::ranges::count_if(*list_, [&](const TestCase& t) { return t.runner == TestCase::kHardware && t.source == r.path && t.target == r.board; }) == static_cast<std::ptrdiff_t>(r.names.size())) r.names.clear();
     build_.forget_problems(problems_);
     bad_.clear();
+    FeedRun feed;
+    feed.kind = "test", feed.maker = "hardware tests";
+    std::string on;
+    for (const HwTestRun& r : runs_) {
+        const auto f = std::ranges::find(files_, r.path, &File::path);
+        on += (on.empty() ? "" : ", ") + r.board;
+        feed.cmd += (feed.cmd.empty() ? "" : "; ") + (f == files_.end() ? r.path : f->shown) + " on " + r.board;
+        for (const std::string& n : r.names) feed.cmd += (&n == r.names.data() ? ": " : ", ") + n;
+    }
+    feed.name = "Hardware tests on " + on;
+    feed.ask = "{\"v\":1,\"times\":" + std::to_string(asked_.times) + ",\"tests\":[";
+    for (const std::string& id : asked_.ids)
+        if (const TestCase* const t = test(id)) feed.ask += (feed.ask.ends_with('[') ? "" : ",") + json::quoted(test_result_key(*t));
+    feed.ask += "]}";
+    kept_ = finished_runs().begin(workspace_.build_root(), std::move(feed));
     go();
 }
 
@@ -278,6 +296,20 @@ void TestHardware::over(const std::string& why) {
     if (skipped_ && !stopped_ && why.empty()) said += ", " + std::to_string(skipped_) + " skipped";
     if (asked_.times > 1 && why.empty() && !stopped_)
         said = failed_ ? said + " on run " + std::to_string(round_) + " of " + std::to_string(asked_.times) + (round_ > 1 ? " (flaky: the runs before passed)" : "") : "Passed " + std::to_string(round_) + " runs";
+    if (const RunHandle kept = std::exchange(kept_, nullptr)) {
+        FeedRun& k = kept->run;
+        k.stopped = stopped_, k.status = stopped_ ? -1 : failed_ || !why.empty() || !passed_ ? 1 : 0;
+        k.summary = stopped_ ? "stopped" : said;
+        for (const std::string& id : asked_.ids) {
+            const auto r = ran_.find(id);
+            if (r == ran_.end() || r->second.last.result == TestCase::kNotRun) continue;
+            const TestCase& t = r->second.last;
+            k.log += std::string(t.result == TestCase::kPassed ? "passed" : t.result == TestCase::kFailed ? "failed" : "skipped") + "  " + id + "  " + took_text(t.seconds) + "\n";
+            for (const std::string_view l : str_split(t.result == TestCase::kFailed ? t.failure_output : t.result == TestCase::kSkipped ? t.stats : r->second.log, '\n'))
+                if (!str_trim(l).empty()) k.log += "    " + without_escapes(l) + "\n";
+        }
+        finished_runs().end(kept);
+    }
     if (page_ && !fill()) page_ = 0;
     const auto done = std::exchange(asked_.over, nullptr);
     asked_.changed();

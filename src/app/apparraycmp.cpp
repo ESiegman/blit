@@ -15,7 +15,9 @@
 #include "arrayformats.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "npy.hpp"
 #include "pyarrays.hpp"
 #include "remote.hpp"
@@ -83,11 +85,20 @@ struct ArrayCmpFeature::Runs {
     std::stop_source run;
     bool busy = false;
     std::string said;  // (its message, gone at the end)
+    RunHandle kept;    // (the runs under way, for Recent runs)
     std::string files, command, result = "out-{format}.npy", formats = "f32 f16 bf16 e4m3";  // (what was typed last)
 };
 
 ArrayCmpFeature::ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), runs_(std::make_unique<Runs>()) {}
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), runs_(std::make_unique<Runs>()) {
+    finished_runs().maker("formats", {.again = [this](const FeedRun& r) {
+                                          json::Doc ask;
+                                          if (!ask.parse(r.ask) || ask.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was made was kept by another blit: \"Run a command in each number format\" makes one", 1);
+                                          if (runs_->busy) return formats_run_ask();  // (which says so)
+                                          formats_run(r.dir, r.cmd, std::string(ask.root()["result"].str()), std::string(ask.root()["formats"].str()));
+                                      },
+                                      .open = [this](const FeedRun&, const RunFile& f) { panels_.open_report(f.path, nullptr); }});
+}
 ArrayCmpFeature::~ArrayCmpFeature() = default;
 
 void ArrayCmpFeature::compare_ask() {
@@ -226,23 +237,27 @@ void ArrayCmpFeature::formats_run_ask() {
     status_.ask("The command, with {format} where it is told the number format (./sim --type {format} -o out-{format}.npy)", runs_->command, [this](const std::string& command) {
         if (str_trim(command).empty()) return;
         status_.ask("The file its result is written to", runs_->result, [this, command](const std::string& result) {
-            status_.ask("The formats, the full one first (bf16=NAME: what the command calls it)", runs_->formats, [this, command, result](const std::string& formats) { formats_run(command, result, formats); });
+            status_.ask("The formats, the full one first (bf16=NAME: what the command calls it)", runs_->formats, [this, command, result](const std::string& formats) { formats_run(workspace_.build_root(), command, result, formats); });
         });
     });
 }
 
-void ArrayCmpFeature::formats_run(const std::string& command, const std::string& result, const std::string& formats) {
+void ArrayCmpFeature::formats_run(const std::string& root, const std::string& command, const std::string& result, const std::string& formats) {
     Runs& r = *runs_;
     if (r.busy) return;
     FormatRunAsk ask;
     std::string why;
     if (!format_run_parse(command, result, formats, &ask, &why)) return status_.refuse(why);
     r.command = command, r.result = result, r.formats = formats;
-    std::string host, there = workspace_.build_root();
+    std::string host, there = root;
     if (std::string h, t; split_remote(there, &h, &t)) host = h, there = t;
     r.busy = true;
     r.said = "Running the command in " + std::to_string(ask.formats.size()) + " number formats\xE2\x80\xA6";
     status_.notify(r.said);
+    FeedRun feed;
+    feed.kind = "check", feed.maker = "formats", feed.name = "Number formats of " + ask.command, feed.cmd = ask.command;
+    feed.ask = "{\"v\":1,\"result\":" + json::quoted(result) + ",\"formats\":" + json::quoted(formats) + "}";
+    r.kept = finished_runs().begin(root, std::move(feed));
     r.run = tasks_.job(JobFacts{.name = "Runs in " + std::to_string(ask.formats.size()) + " number formats", .kind = "check", .machine = host, .note = r.said, .waits = {"runs in each number format"}}, [this, ask, host, there](std::stop_token stop) -> std::function<void()> {
         FormatRunSaid said;
         std::string why_not, md, full;
@@ -260,6 +275,13 @@ void ArrayCmpFeature::formats_run(const std::string& command, const std::string&
         return [this, ran, why_not, md = std::move(md), command = ask.command] {
             runs_->busy = false;
             status_.unnotify(runs_->said);
+            if (const RunHandle kept = std::exchange(runs_->kept, nullptr)) {
+                FeedRun& k = kept->run;
+                k.stopped = why_not.empty() && !ran, k.status = k.stopped ? -1 : why_not.empty() ? 0 : 1;
+                if (k.status == 1) k.summary = why_not, k.log = why_not + "\n";
+                if (k.status == 0) k.log = md, kept->results.push_back({"precisions.md", {}, md, {}});
+                finished_runs().end(kept);
+            }
             if (!why_not.empty()) return status_.notify(why_not, 1);
             if (!ran) return status_.notify("The runs were stopped");
             panels_.open_page("Precisions: " + command, md);

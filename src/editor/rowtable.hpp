@@ -36,6 +36,35 @@ struct TableRows {
     std::function<void(u64 id, u32 col, const std::vector<std::string>& cells)> enter;
 };
 
+// Rows a feature goes on giving, from a source of its own (a log's,
+// logrows.hpp), while their tab is open: each time the source as it is now.
+// What the tab is sorted and filtered by, its columns as they were left and
+// its cursor's row stay.
+struct TableFeed {
+    std::string title, path;  // (path: the file they are of: what is saved is offered beside it)
+    // The same rows with others after them, and perhaps fewer at the front
+    // (TableSource::gone) and more columns at the end; `again`: its cells
+    // are others than before.
+    std::shared_ptr<TableSource> rows;
+    bool again = false;
+    std::vector<TableFilter> filters;  // the feature's own (TableFilter::kept)
+    std::vector<bool> hidden;          // the columns not on show, until one is hidden or shown in the tab (`hide`: whatever was)
+    bool hide = false;
+    std::string note;  // said on the bottom row, after the filters
+    // While the cursor is on the last row and no column is sorted by, it
+    // goes on to the last of those that come; to_end: to it now.
+    bool follow = false, to_end = false;
+    std::function<void(u64 id, u32 col, const std::vector<std::string>& cells)> enter;  // (as TableRows's, when it opens)
+};
+
+// Where such a tab is.
+struct TableCursor {
+    bool open = false;       // (it is a table's tab)
+    i64 id = -1;             // the cursor's row's ID (-1: none)
+    bool key_waits = false;  // what is typed next goes with what was (g)
+    bool busy = false;       // something is being worked out
+};
+
 // The rows as the table tab reads them. One never changes, so a worker can
 // sort it as rows come: with() gives another, which shares the rows it has.
 class RowTable final : public TableSource {
@@ -46,7 +75,7 @@ public:
     u64 rows() const override { return count_; }
     void row(u64 r, std::vector<std::string>& out) const override;
     std::string cell(u64 r, u32 c) const override;
-    u64 id(u64 r) const { return at(r).id; }
+    u64 id(u64 r) const override { return at(r).id; }
 
 private:
     struct Part {

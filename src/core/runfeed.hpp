@@ -1,12 +1,13 @@
 #pragma once
 // The Recent Runs feed (appruns.cpp shows it): every build, flash,
-// simulation, benchmark and test run from blit kept in the project's
+// simulation, benchmark and test run from blit, and every sweep, MPI run,
+// regression, check and profile (finishedruns.hpp), kept in the project's
 // state.db (blitstate.hpp's feed table) with its commit and branch, its
 // times, how it ended and the end of its output; the numbers measured at
 // each commit (telemetry: a build's time and warnings, the program's size,
 // a firmware's regions, an FPGA's resources and timing, benchmarks); and
-// "what changed": one commit's numbers and runs set against another's, as
-// a pure function. The commit is read from git's own files, no git run.
+// "what changed": one commit's numbers and runs set against another's, as a
+// pure function. The commit is read from git's own files, no git run.
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,7 +20,8 @@ namespace blit {
 class StateDb;
 
 // A run as the feed keeps it. `kind`: "build", "flash", "sim", "bench",
-// "test" or "run" (feed_kind). `log`: the end of its output (feed_get only).
+// "test" or "run" (feed_kind), "sweep", "mpi", "check" or "profile". `log`:
+// the end of its output (feed_get only).
 struct FeedRun {
     i64 id = 0;
     std::string kind, name, cmd, dir, commit, branch, summary, log;
@@ -28,6 +30,12 @@ struct FeedRun {
     bool stopped = false;
     u32 errors = 0, warnings = 0;
     double seconds = 0;  // (how long it ran, measured: finer than ended - started)
+    // One that is no command in a terminal: what sort of it runs it again
+    // (RunMaker's name: "" a command), and what that is told, as JSON.
+    std::string maker, ask;
+    bool pinned = false;   // never dropped, nor its files
+    u32 files = 0;         // the files kept with it (runresults.hpp), and their bytes
+    u64 bytes = 0;
 };
 
 // A number measured at a commit: "build time: app" 12.5 "s".
@@ -99,6 +107,40 @@ void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m
 // folder on another machine: *plugins is that one, to be written again
 // ("" none).
 std::string feed_command_again(std::string cmd, const std::string& tmp, std::string* plugins);
+
+// The environment a run configuration sets may have a secret in it: a run is
+// kept with whose environment it had and the names of its variables, never
+// their values, which are the configuration's as it is when the run is
+// started again.
+struct KeptEnv {
+    std::string config;             // the run configuration's (a task's) name
+    std::vector<std::string> vars;  // its variables' names, in order
+};
+KeptEnv kept_env(const std::string& config, const std::vector<std::string>& env);  // (env: "NAME=value")
+std::string kept_env_json(const KeptEnv& k);                   // `"config":"app","vars":["A","B"]`, for a run's `ask`
+KeptEnv kept_env_read(const std::string& ask);
+// The values now: `env` is the configuration's (null: it is gone). False and
+// why where one is no longer there; true, and in *said what has changed,
+// where it sets others too.
+bool kept_env_now(const KeptEnv& k, const std::vector<std::string>* env, std::vector<std::string>* now, std::string* said);
+// The environment of the one of that name that sets them all, else of the
+// first of that name (null: none has it). Any build tasks: theirs is a layer above.
+template <class Tasks>
+const std::vector<std::string>* kept_env_of(const Tasks& tasks, const KeptEnv& k) {
+    const std::vector<std::string>* first = nullptr;
+    std::vector<std::string> now;
+    std::string said;
+    for (const auto& t : tasks) {
+        if (t.name != k.config) continue;
+        if (kept_env_now(k, &t.env, &now, &said)) return &t.env;
+        if (!first) first = &t.env;
+    }
+    return first;
+}
+// A command that gives such variables to `env`, each value of `env`'s taken
+// out of it ('TOKEN=\u2026'); "" where one is in it in another way too. And put back.
+std::string command_without_values(std::string cmd, const std::vector<std::string>& env);
+std::string command_with_values(const std::string& cmd, const std::vector<std::string>& env);
 
 // "What changed" from `base` to `commit`.
 struct FeedDelta {

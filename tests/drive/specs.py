@@ -121,6 +121,22 @@ def test_one_bug_three_languages(t):
         t.check(front + ": drawn, the last state marked", ("tab Run: " + name in flat, "| " + "    s4 -->" in flat, "    style s5 fill:" in flat), (True, True, True))
 
 
+def test_among_the_recent_runs(t):
+    """A check is kept as a run: listed by a blit started later, checked again from the list, its output opened."""
+    b = project(t, "bank.qnt")
+    runs = lambda out: [l for l in out if l.startswith("runs: ")][-1][6:].split(" | ")
+    b(CHECK + "runsended")
+    b.close()
+    b = project_as_it_is(t, "bank.qnt")
+    rows = runs(b("command:Show the recent runs;runswait;frame;runsdump"))
+    t.check("listed, with what it found", (len(rows), rows[0].startswith("check "), "bank.qnt" in rows[0]), (1, True, True))
+    t.write("asked", "")
+    b("key:shift+R;settle;embwait:spec=o: what the checker;settle;frame;runsended")
+    t.check("checked again", [l.split()[0] for l in open(t.path("asked")) if l.startswith("quint run")], ["quint"])
+    again = runs(b("command:Show the recent runs;runswait;frame;runsdump"))
+    t.check("and kept again", again, rows * 2)
+
+
 def test_steps_and_source(t):
     """Enter goes to a step's action; a shows every variable; o what the checker printed; d draws it."""
     b = project(t, "bank.qnt")

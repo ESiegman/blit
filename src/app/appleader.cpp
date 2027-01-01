@@ -28,6 +28,7 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "render.hpp"
+#include "scripthooks.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -185,6 +186,10 @@ std::vector<Leaf> leader_tree() {
     group("fY", "settings' overrides / profiles");
     cmd("fYo", "overrides.conf", "Open the settings screen's overrides (overrides.conf)");
     cmd("fYp", "active profiles", "Show active profiles");
+    cmd("fYm", "this machine's settings", "Open this machine's own settings (machines/NAME.lua)");
+    cmd("fYt", "start temporary session", "Start a temporary session");
+    cmd("fYe", "end temporary session", "End the temporary session");
+    cmd("fYw", "what each file set up", "Show what each file set up");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
     cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
@@ -718,6 +723,8 @@ std::vector<Leaf> leader_tree() {
     cmd("rd", "build document (LaTeX, Typst)", "Build the document (LaTeX or Typst)");
     cmd("rP", "place in the PDF (SyncTeX)", "Show the place in the PDF (SyncTeX)");
     cmd("ri", "recent runs", "Show the recent runs");
+    cmd("r/", "filter recent runs\xE2\x80\xA6", "Filter the recent runs\xE2\x80\xA6");
+    cmd("r-", "clean up runs' files\xE2\x80\xA6", "Clean up the files of finished runs\xE2\x80\xA6");
     cmd("rD", "what changed", "What changed since the last commit");
     cmd("rG", "what changed since\xE2\x80\xA6", "What changed since a commit\xE2\x80\xA6");
 
@@ -1557,6 +1564,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xK", "contracts, thread rules", "Show the contracts and thread rules");
     cmd("xi", "contracts, this file", "Show this file's contracts and thread rules");
     cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
+    cmd("xA", "accepted findings", "Show the accepted findings");
+    cmd("xO", "older waivers into one", "Move the older waiver files into one");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
@@ -2096,7 +2105,7 @@ std::string LeaderFeature::conflicts() {
     // (A mapping that starts with the menu's key never runs: the menu opens first.)
     if (!key.empty() && workspace_.config().key_leader != key)
         for (const auto& [lhs, owner] : input_.maps_led_by(key))
-                out += "  " + lhs + " (" + (owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
+                out += "  " + lhs + " (" + (ScriptUi::is_setup(owner) ? ScriptUi::owner_said(owner) : owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
                        " first, so this mapping never runs (editor.leader sets the menu's key)\n";
     return out;
 }

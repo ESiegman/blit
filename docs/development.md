@@ -729,6 +729,7 @@ python3 tests/drive/run.py lua build-debug/blit  # scripts: settings, mappings, 
 python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
+python3 tests/drive/run.py remotesaves build-debug/blit  # a save there whose file was changed, deleted or made read-only meanwhile, or whose connection went (BLIT_AGENT_LEVEL=19: with an agent that cannot look for itself)
 python3 tests/drive/run.py windowsmachine build-debug/blit  # a Windows machine (tests/fake-windows.py behind tests/fake-ssh.sh, a folder its C:), its PowerShell terminal, MSVC's errors, and its WSL distributions
 python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol, sacct and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
@@ -1112,8 +1113,10 @@ that can only read the repository's administration). A machine that is busy
 with one run is waited for, 15 minutes at most: a run there takes about 10
 minutes, one on GitHub's machines 30 or more. Where another run waits for it
 already, or it is asleep or cannot be asked, GitHub's machines run the jobs,
-as they do for a fork's pull request: only a push to main, a run by hand, or
-a pull request from the repository's own branches goes to the owner's.
+as they do for a fork's pull request and for main's own run after a merge
+(the same files passed as the pull request, and the next pull request would
+wait for it): only a run by hand or a pull request from the repository's own
+branches goes to the owner's.
 
 `.github/ci/runner.sh` sets a machine up, and is not only for blit: one
 account (`_gitrunner` on macOS, `gitrunner` on Linux) runs the jobs of every

@@ -49,9 +49,10 @@ jobs:
   # on the machine), the Arch box every Linux one. A machine busy with one
   # run is waited for, 15 minutes at most; with another waiting already, or
   # when it is asleep or the check fails, GitHub's own run them
-  # (.github/ci/pick.py). Only for a push to main, a run by hand, or a pull
-  # request from this repository's own branches, never a fork's (whose code
-  # would run on those machines).
+  # (.github/ci/pick.py). Only for a run by hand or a pull request
+  # from this repository's own branches, never a fork's (whose code would
+  # run on those machines), nor main's own run after a merge, which would
+  # keep the next pull request waiting.
   # (GitHub's token cannot see the runners: RUNNERS_TOKEN is a fine-grained
   # token that can read this repository's administration, nothing more.
   # The repository variable RUNNERS_OFF turns them off by hand, from

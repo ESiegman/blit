@@ -38,6 +38,7 @@
 #include "appflashlayout.hpp"
 #include "appartifacts.hpp"
 #include "appruns.hpp"
+#include "sweepagain.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
 #include "appcrash.hpp"
@@ -148,7 +149,7 @@ struct App::BuildUi final : Builds::Host {
         const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
         const std::string name = t.config && (t.system == "CMake" || t.system == "Cargo") && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target, Cargo's program)
         app.dbg().debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
-        app.profiling().prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
+        app.profiling().prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto(), t.name);  // (blit's default leaves a program given to the Profile tab)
     }
     bool python_for(const std::string& dir, std::string* python, std::function<void()> then) override {
         if (const std::optional<PyFound> f = app.python().known(dir)) return *python = f->command, true;
@@ -187,13 +188,15 @@ struct App::BuildUi final : Builds::Host {
 #endif
     }
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
-        app.variants().prov_ended(dir, cmd, name, status, started_at);
+        app.variants().prov_ended(dir, cmd, name, status, started_at, app.builds().env_values());
         app.fuzz().ended(dir, name, status);
         app.coz().ended(dir, name, status);
         app.omniprobe().ended(dir, name, status);
     }
     void run_over(const RunOver& o) override {
-        app.runs().over(o);
+        std::string whose;
+        const std::vector<std::string> env = app.builds().env_values(o.name, &whose);
+        app.runs().over(o, env, whose);
         if (!o.stopped) app.flash_layout().built(o.kind, o.log, o.status, o.started_at);
         if (o.kind == "synthesis" || (o.kind.empty() && !fpga_tool(o.cmd).empty())) app.flashing().synthesis_over(o.name, o.status == 0 && !o.stopped);
         if (o.status == 0 && !o.stopped) app.artifacts().built(o.name, o.kind, o.dir);
@@ -560,10 +563,22 @@ BLIT_COMMANDS(Build, 1200) {
     cmds.own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     cmds.own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
     cmds.own("Where did this file come from?", {}, [this] { variants().prov_where(); });
+    finished_runs().maker("sweep", {.again = [this](const FeedRun& r) {
+        if (const std::string why = sweep_again(assembly(), r); !why.empty()) notify(why, 1);
+    }});
+    finished_runs().maker("clean", {.again = [this](const FeedRun& r) {
+        if (!builds().run_clean_again(r.name)) notify("No task is called " + r.name.substr(0, r.name.rfind(" (")) + " now: it cannot be run again in a clean environment", 1);
+    }});
     cmds.own("Show the recent runs", {}, [this] {
         panel_show_named("Runs");
         runs().refresh();
     });
+    cmds.own("Filter the recent runs\xE2\x80\xA6", {}, [this] {
+        panel_show_named("Runs");
+        runs().refresh();
+        runs().filter_ask();
+    });
+    cmds.own("Clean up the files of finished runs\xE2\x80\xA6", {}, [this] { runs().clean_pick(); });
     cmds.own("What changed since the last commit", {}, [this] { runs().digest(); });
     cmds.own("What changed since a commit\xE2\x80\xA6", {}, [this] { runs().digest_pick(); });
     cmds.own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
@@ -609,7 +624,7 @@ BLIT_PANEL(Runs, 900) {
         runs().panel_click(row, col, b);
         return true;
     };
-    tab.draw = [this](PanelDraw& d) { runs().panel_draw(d.box, d.focus); };
+    tab.draw = [this](PanelDraw& d) { runs().panel_draw(d.box, d.focus, d.ui_names, d.name_at); };
 }
 
 }  // namespace blit

@@ -19,6 +19,7 @@
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
 #include "runfeed.hpp"
+#include "shell.hpp"
 #include "sizemap.hpp"
 #include "statedb.hpp"
 
@@ -66,7 +67,7 @@ static void test_store(const std::string& dir) {
     std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
     check("opens", db != nullptr);
     if (!db) return;
-    check("version", db->version(), 4);
+    check("version", db->version(), 5);
     check("runs kept", db->one("SELECT count(*) FROM runs")->integer(), 1);
 
     FeedRun a = run("build", "app", "aaaa", 100, 0, 12.5, 3);
@@ -346,6 +347,34 @@ static void test_again() {
     check("on another machine: as it is there", feed_command_again("PYTHONPATH='/home/a b/.cache/blit/blit-pytest-9' python3", "", &plugins), "PYTHONPATH='/home/a b/.cache/blit/blit-pytest-9' python3");
 }
 
+// A run configuration's environment: its names are kept, its values never.
+static void test_environment() {
+    const std::string dots = "\xE2\x80\xA6", secret = "hunter2's horse";
+    const std::vector<std::string> env = {"TOKEN=" + secret, "MODE=1"};
+    const std::string cmd = "env " + sh_word(env[0]) + " " + sh_word(env[1]) + " ./app --fast";
+    const std::string kept = command_without_values(cmd, env);
+    check("the values are taken out", kept, "env 'TOKEN=" + dots + "' 'MODE=" + dots + "' ./app --fast");
+    check("and put back, as they are now", command_with_values(kept, {"MODE=2", "TOKEN=new"}), "env 'TOKEN=new' 'MODE=2' ./app --fast");
+    check("as they were", command_with_values(kept, env), cmd);
+    check("a command without any", command_without_values("make -j8", env), "make -j8");
+    check("the same name with another value is not the configuration's", command_without_values("env 'MODE=3' ./app", env), "env 'MODE=3' ./app");
+    check("one that names the file in front", command_without_values("env 'FILE=/w/a b.c' ./app", {"FILE=${file}"}), "env 'FILE=" + dots + "' ./app");
+    check("a value somewhere else in it: none of it is kept", command_without_values("sh -c 'x=sw0rdfish ./app'", {"KEY=sw0rdfish"}), "");
+    check("a name set twice: each in its turn", command_with_values(command_without_values("env 'A=one' 'A=two' ./app", {"A=one", "A=two"}), {"A=1", "A=2"}), "env 'A=1' 'A=2' ./app");
+
+    const std::string ask = "{\"v\":1," + kept_env_json(kept_env("app", env)) + "}";
+    check("what is kept of them", ask, "{\"v\":1,\"config\":\"app\",\"vars\":[\"TOKEN\",\"MODE\"]}");
+    const KeptEnv k = kept_env_read(ask);
+    std::vector<std::string> now;
+    std::string said;
+    check("the configuration as it is now", kept_env_now(k, &env, &now, &said) && now == env && said.empty());
+    check("gone", !kept_env_now(k, nullptr, &now, &said) && said.find("\"app\" is gone") != std::string::npos && said.find("TOKEN, MODE") != std::string::npos);
+    const std::vector<std::string> fewer = {"MODE=1"}, more = {"TOKEN=b", "MODE=2", "NEW=3"}, with = {"TOKEN=b", "MODE=2"};
+    check("one it no longer sets", !kept_env_now(k, &fewer, &now, &said) && said.find("no longer sets TOKEN") != std::string::npos);
+    check("one it sets now too", kept_env_now(k, &more, &now, &said) && now == with && said.find("it sets NEW too") != std::string::npos);
+    check("none was set", kept_env_now({}, nullptr, &now, &said) && now.empty() && said.empty());
+}
+
 // The runs of a project on another machine, kept on this one.
 static void test_elsewhere(const std::string& dir) {
     ::setenv("BLIT_STATE_DIR", (dir + "/state").c_str(), 1);
@@ -376,6 +405,7 @@ int main() {
     test_summary();
     test_digest();
     test_again();
+    test_environment();
     test_elsewhere(dir);
     test_fpga();
     test_size();

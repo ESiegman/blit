@@ -3,10 +3,13 @@
 // vendor folders and builds left out, as a build is: each finding in the
 // Problems tab. Once it ends, a page of the findings by rule.
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <thread>
 
+#include "acceptedmarks.hpp"
+#include "appaccepted.hpp"
 #include "appmisra.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -44,7 +47,7 @@ void MisraFeature::check() {
     if (!fs_mkdirs(dir, &err)) return status_.notify("MISRA C: cannot make " + dir + ": " + err, 1);
     in->addon_json = dir + "/misra.json";
     in->out = dir + "/findings.txt";
-    if ((!in->rule_texts.empty() && !fs_write(in->addon_json, misra_addon_json(in->rule_texts), &err)) || !fs_write(in->out, "", &err))
+    if ((!in->rule_texts.empty() && !fs_write(in->addon_json, misra_addon_json(in->rule_texts), &err)) || !fs_write(in->out, "", &err) || !fs_write(in->out + ".info", "", &err))
         return status_.notify("MISRA C: cannot write in " + dir + ": " + err, 1);
     in->jobs = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
     tasks_.run_command(root, misra_command(*in), "MISRA C (cppcheck)", [this, in](int status) {
@@ -58,6 +61,26 @@ void MisraFeature::check() {
             status_.notify("cppcheck failed, so the code is not checked against MISRA C" + (in->failure.empty() ? std::string(" (its terminal says why)") : ": " + in->failure), 2);
         }
         panels_.open_page("MISRA C", misra_markdown(misra_tally(text, in->root), *in));
+        if (!status) unused(in->root, in->out + ".info");
+    });
+}
+
+// The suppressions cppcheck said matched nothing (misra.cpp keeps what it
+// says besides its findings in a file), told where they are written.
+void MisraFeature::unused(const std::string& root, const std::string& info) {
+    tasks_.job([this, root, info](std::stop_token stop) -> std::function<void()> {
+        std::string text;
+        fs_read(info, &text, 64u << 20);
+        std::vector<CppcheckUnused> said = cppcheck_unused(text);
+        const bool any = std::ranges::any_of(said, [](const CppcheckUnused& u) { return u.id.starts_with("misra-"); });
+        bool all = true;
+        std::vector<Accepted> marks;
+        if (any) marks = accepted_marks_under(root, stop, &all);
+        return [this, root, any, said = std::move(said), marks = std::move(marks)]() mutable {
+            if (any) accepted_looks().every_mark(root, std::move(marks));
+            accepted_looks().put("MISRA C", cppcheck_look(root, std::move(said), true));
+            accepted_tell(panels_);
+        };
     });
 }
 

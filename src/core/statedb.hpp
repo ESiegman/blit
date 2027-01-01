@@ -66,10 +66,12 @@ struct StateMigration {
 // A table kept small: its oldest rows (by `oldest`, then rowid) dropped
 // while it has more than `rows` or their sizes (`size`, an expression of a
 // row's columns, in bytes) add up to more than `bytes`. 0: no such limit.
-// The table must have a rowid.
+// The table must have a rowid. `spare`: an expression true of the rows that
+// stay whatever comes (they count for no limit).
 struct StateCap {
     std::string table, oldest, size;
     u64 rows = 0, bytes = 0;
+    std::string spare = {};
 };
 
 struct StateSchema {

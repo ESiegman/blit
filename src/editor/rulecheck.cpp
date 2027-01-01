@@ -406,7 +406,7 @@ std::string rule_page(const RulePage& p) {
     }
     md += p.after;
     if (!rows.empty())
-        md += "Each finding is in the Problems tab. \"Waive the rule's finding\xE2\x80\xA6\" waives the one picked there, in the source or, for a whole file, in `.blit/rule-waivers.txt`.\n";
+        md += "Each finding is in the Problems tab. \"Waive the rule's finding\xE2\x80\xA6\" waives the one picked there, in the source or, for a whole file, in `.blit/accepted.txt`.\n";
     return md;
 }
 

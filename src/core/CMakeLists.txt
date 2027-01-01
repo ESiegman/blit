@@ -112,7 +112,10 @@ if(NOT WIN32)
     remote.cpp
     remotewatch.cpp
     blitstate.cpp
+    finishedruns.cpp
     runfeed.cpp
+    runfilter.cpp
+    runresults.cpp
     statedb.cpp
     keptoutput.cpp
     term.cpp

@@ -3,6 +3,7 @@
 // of a script's (applua.cpp). This is the table of them and the question
 // asked of every key typed, "does a mapping start with this?"; it knows
 // nothing of windows, of Vim or of Lua.
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,7 +44,7 @@ public:
         std::string keys;   // what is typed in its place, in the notation above
         bool remap = false; // and whether those keys may be mappings themselves
         std::string desc;
-        std::string owner;  // the plugin that made it ("": the user's own)
+        std::string owner;  // the plugin or the setup that made it ("": the user's own)
         std::string where;  // the file and line that made it ("init.lua:12"; "": not known)
         u64 buf = 0;        // only in that buffer (0: in all of them)
         // Only where this has the keyboard ("": the text, as always): a
@@ -64,6 +65,23 @@ public:
         std::string was_desc;
         std::string was_where, now_where;
     };
+    // Who sets or takes out a mapping, where some own more than others (a
+    // project's setup over init.lua, scriptsetup.hpp): what ranks above 0
+    // covers those below it, which are there again once its owner is
+    // cleared (clear_owned).
+    struct Who {
+        std::string owner;
+        int rank = 0;
+        bool typed = false;  // the user's own, just now: over whatever there is
+        std::string via;     // a plugin's function did it, asked by `owner`: its own are its to change
+        std::function<int(std::string_view owner)> rank_of;
+    };
+    // A mapping covered by another owner's (in the modes it has here).
+    struct Under {
+        Map map;
+        std::string by;
+        size_t at = 0;  // (where it was in the list)
+    };
     enum Match : u8 {
         kNone,    // no mapping starts with the keys typed
         kPrefix,  // some do, and need more keys
@@ -78,13 +96,15 @@ public:
     // Puts a mapping in, in place of whatever the same keys were in those
     // modes. Returns the functions of mappings that went (for the script
     // engine to let go of).
-    std::vector<int> set(Map m);
-    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs, u64 buf = 0, std::string_view context = {});  // (buf: that buffer's own)
+    std::vector<int> set(Map m, const Who* who = nullptr);
+    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs, u64 buf = 0, std::string_view context = {}, const Who* who = nullptr);  // (buf: that buffer's own)
     std::vector<int> clear();
-    std::vector<int> clear_owned(std::string_view owner);  // a plugin's alone
+    // A plugin's or a setup's alone; what it covered is there again.
+    std::vector<int> clear_owned(std::string_view owner, const std::function<int(std::string_view)>& rank_of = {});
     std::vector<int> clear_buf(u64 buf);                   // a buffer's own (it has gone)
     bool empty() const { return maps_.empty(); }
     const std::vector<Map>& all() const { return maps_; }
+    const std::vector<Under>& covered() const { return under_; }
 
     // In buffer `buf`: its own mappings and everyone's (its own first).
     // With a context, only the mappings of that context (their modes not
@@ -104,8 +124,13 @@ public:
 private:
     static int mode_index(u8 mode) { return mode & kNormal ? 0 : mode & kInsert ? 1 : mode & kVisual ? 2 : mode & kPending ? 3 : 4; }
     void index();
+    // The modes `mine` has in `modes` taken out (or covered, for a `who`
+    // that covers); those left alone, being a higher owner's (*over says whose).
+    u8 take_out(u8 modes, std::span<const MapKey> lhs, u64 buf, std::string_view context, const Who* who, bool removing, std::vector<int>* fns, std::string* over);
+    std::vector<int> unused(std::vector<int> fns) const;  // those no mapping has any more
 
     std::vector<Map> maps_;
+    std::vector<Under> under_;
     std::vector<Replaced> replaced_;  // (the last 100)
     size_t contexts_ = 0;    // mappings with a context
     u64 first_[5][2] = {};   // per mode: the plain characters mappings start with

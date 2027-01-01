@@ -2641,20 +2641,12 @@ std::vector<RemoteFrame> Remote::frames() const {
     return {impl_->trail.begin(), impl_->trail.end()};
 }
 
-bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
+// A file's text sent to be written there, and what the agent said of it
+// (false: no connection). check: what goes with a kChecked first part (agent
+// 20), null for a write that minds nothing.
+bool Remote::send_file(const std::string& path, std::string data, const std::string* check, std::string* answer) {
     Impl& m = *impl_;
-    if (m.is_tree) {
-        if (err) *err = m.refused_there();
-        return false;
-    }
-    std::string a;
-    bool answered;
-    u32 level;
-    {
-        std::lock_guard lock(m.mu);
-        level = m.agent_level;
-    }
-    if (level >= 3 && data.size() > kSavePart) {
+    if (check || (agent_level() >= 3 && data.size() > kSavePart)) {
         // In parts, each behind what else is waiting to go (a key to a
         // terminal there waits for a part at most, not the whole file); the
         // last is answered.
@@ -2663,23 +2655,31 @@ bool Remote::write(const std::string& path, std::string data, std::string* err, 
             std::lock_guard lock(m.out_mu);
             number = m.next_write++;
         }
-        answered = false;
-        for (size_t at = 0; at < data.size();) {
+        for (size_t at = 0;;) {
             const size_t n = std::min(kSavePart, data.size() - at);
-            const u8 part = (at == 0 ? kFirst : 0) | (at + n == data.size() ? kLast : 0);
+            const bool first = at == 0, last = at + n == data.size();
             Writer w;
-            w.u32(number).u8(part).str(path).u32(static_cast<u32>(n));
+            w.u32(number).u8((first ? kFirst : 0) | (last ? kLast : 0) | (first && check ? kChecked : 0)).str(path);
+            if (first && check) w.b += *check;
+            w.u32(static_cast<u32>(n));
             std::string piece = data.substr(at, n);
             at += n;
-            if (part & kLast) answered = m.call(kWritePart, w.b, &a, 300'000, std::move(piece), true);
-            else if (!m.enqueue(frame_head(kWritePart, 0, w.b, n), std::move(piece), true, true)) break;
+            if (last) return m.call(kWritePart, w.b, answer, 300'000, std::move(piece), true);
+            if (!m.enqueue(frame_head(kWritePart, 0, w.b, n), std::move(piece), true, true)) return false;
         }
-    } else {
-        Writer w;
-        w.str(path).u32(static_cast<u32>(data.size()));  // (the text itself follows, as it is)
-        answered = m.call(kWrite, w.b, &a, 300'000, std::move(data), true);
     }
-    if (!answered) {
+    Writer w;
+    w.str(path).u32(static_cast<u32>(data.size()));  // (the text itself follows, as it is)
+    return m.call(kWrite, w.b, answer, 300'000, std::move(data), true);
+}
+
+bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
+    if (impl_->is_tree) {
+        if (err) *err = impl_->refused_there();
+        return false;
+    }
+    std::string a;
+    if (!send_file(path, std::move(data), nullptr, &a)) {
         if (err) *err = std::format("no connection to {}", hop_label(host_));
         return false;
     }
@@ -2690,6 +2690,48 @@ bool Remote::write(const std::string& path, std::string data, std::string* err, 
     if (!ok && err) *err = e;
     if (modified_ns) *modified_ns = when;
     return ok;
+}
+
+int Remote::look(const std::string& path, FileWant want, bool force, std::string* err, i64* modified_ns) {
+    const auto none = [&] { return *err = std::format("no connection to {}", hop_label(host_)), kNoAnswer; };
+    *modified_ns = 0;
+    RemoteStat st;
+    if (!stat(path, &st)) return none();
+    if (st.kind == 0) {
+        // (A stat says no more than that it failed: reading it says whether
+        // there is none, or it, or its folder, may not be looked at.)
+        std::string head;
+        const int got = read(path, 0, &head);
+        if (got == 5) return none();
+        if (got == 0 || got == 2 || got == 3) return *err = "it came back as it was looked at", SafeWrite::kChanged;
+        if (got != 1) return *err = "what is there cannot be looked at", SafeWrite::kFailed;
+        return want.kind != FileWant::kVersion ? SafeWrite::kOpen : (*err = "it is no longer there", SafeWrite::kGone);
+    }
+    *modified_ns = st.modified_ns;
+    if (want.kind == FileWant::kNone) return *err = "a file of that name is there", SafeWrite::kExists;
+    if (want.kind == FileWant::kVersion && (st.kind != 1 || st.modified_ns != want.modified)) return *err = "it has changed since it was read", SafeWrite::kChanged;
+    if (!force && st.kind == 1 && (st.mode & 0222) == 0) return *err = "it is read-only", SafeWrite::kReadOnly;
+    return SafeWrite::kOpen;
+}
+
+int Remote::write_over(const std::string& path, std::string data, FileWant want, bool force, std::string* err, i64* modified_ns) {
+    if (impl_->is_tree) return *err = impl_->refused_there(), SafeWrite::kFailed;
+    const bool checks = agent_level() >= 20;
+    // (A large one is not sent for nothing.)
+    if (!checks || data.size() > kSavePart)
+        if (const int got = look(path, want, force || checks, err, modified_ns); got != SafeWrite::kOpen) return got;
+    if (!checks) return write(path, std::move(data), err, modified_ns) ? int{SafeWrite::kOpen} : state() == kReady ? int{SafeWrite::kFailed} : kNoAnswer;
+    Writer check;
+    check.u8(want.kind).i64(want.modified).u8(force);
+    std::string a;
+    if (!send_file(path, std::move(data), &check.b, &a)) return *err = std::format("no connection to {}", hop_label(host_)), kNoAnswer;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    *err = r.str();
+    *modified_ns = r.i64();
+    const int how = r.u8();
+    if (!r.ok) return *err = "blit's agent on " + hop_label(host_) + " answered what blit cannot read", SafeWrite::kFailed;
+    return ok ? SafeWrite::kOpen : how == SafeWrite::kOpen ? SafeWrite::kFailed : how;
 }
 
 bool Remote::write_parts(const std::string& path, const std::function<bool(std::string* part, bool* last)>& next, std::string* err) {

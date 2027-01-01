@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "acceptedmarks.hpp"
 #include "buildscan.hpp"
 #include "common.hpp"
 
@@ -60,6 +61,7 @@ struct RuleHit {
 struct RuleReport {
     std::vector<RuleHit> hits;
     std::vector<std::string> troubles;  // what a tool said went wrong, a line each
+    std::vector<CppcheckUnused> unused;  // suppressions of cppcheck's that matched nothing
     std::map<std::pair<std::string, u32>, std::vector<size_t>> at;  // the findings at a file's line (rule_hit_add's)
 };
 

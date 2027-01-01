@@ -16,7 +16,9 @@ struct ScriptApi::Area<EmbeddedLua> : ScriptApi {
     // blit.vivado.explain(id, says, why): a Vivado message explained (vivadomsgs.hpp), or one of blit's said another way.
     static int vivado_explain(lua_State* L) {
         if (!is_str(L, 1) || !is_str(L, 2) || !is_str(L, 3)) return fail("blit.vivado.explain: an ID (\"Synth 8-327\"), what the message says, and what it means are wanted");
-        vivado_message_add(std::string(str_at(L, 1)), std::string(str_at(L, 2)), std::string(str_at(L, 3)));
+        App::ScriptUi& s = ui(L);
+        setups::put(s.vivado_said, who(L), ScriptUi::VivadoSaid{std::string(str_at(L, 1)), std::string(str_at(L, 2)), std::string(str_at(L, 3)), {}});
+        s.vivado_sync();
         return 0;
     }
 
@@ -44,13 +46,7 @@ struct ScriptApi::Area<EmbeddedLua> : ScriptApi {
         const std::string name(str_at(L, 1));
         lua_pushvalue(L, 2);
         const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
-        for (ScriptUi::SerialDecoder& d : s.serial_decoders)
-            if (d.name == name) {
-                s.unref(d.fn);
-                d.fn = fn, d.owner = owner(L);
-                return 0;
-            }
-        s.serial_decoders.push_back({name, fn, owner(L)});
+        setups::put(s.serial_decoders, who(L), ScriptUi::SerialDecoder{name, fn, {}});
         return 0;
     }
 

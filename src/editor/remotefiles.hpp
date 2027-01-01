@@ -47,7 +47,9 @@ public:
     // A save asked for: the text as it was (its pieces, which stay as they
     // are while the document is open; or a copy), the document's place in
     // its history, the name it had (Save as), and the time of the file
-    // there it was read from (0: written whatever is there). `text` is
+    // there it was read from (0: there was none). What is there then is
+    // looked at as it is written (Remote::write_over): a file that has
+    // changed, gone or been made read-only since is left as it is. `text` is
     // held until it is written, or the app has it back (Saved::text).
     struct Save {
         u64 id = 0;  // (given by save())
@@ -61,12 +63,15 @@ public:
         i64 known = 0;
         i64 stamp = 0;  // (the time of the file there as the tab had it, whether it is minded or not; 0: none, or not read)
         u64 revision = 0;  // (the document's, when it was asked for)
-        bool keep = false;  // (it goes over a text nobody read here: that is wanted, see Saved)
+        bool keep = false;  // (written whatever is there, a text nobody read here: that is wanted, see Saved)
         bool fresh = false;  // (a new name: not written if a file of that name is there)
         bool over = false;   // (asked for whatever is there: :w!)
+        bool force = false;  // (a read-only file too: :w!, Save anyway)
+        bool after = false;  // (save()'s: a save of the same file was under way, whose time `known` is from before)
         u64 since = 0;       // (the saver's: when its machine was first waited for)
     };
-    // A save written, or not (moved: the file there changed since it was read).
+    // A save written, or not (moved: the file there changed since it was
+    // read; gone: and is no longer there; read_only: made so).
     struct Saved {
         u64 id = 0, doc = 0;
         std::string path;
@@ -75,7 +80,8 @@ public:
         std::string error;
         i64 modified = 0;
         std::optional<std::string> was;
-        bool moved = false;
+        bool moved = false, gone = false, read_only = false;
+        bool fresh = false, force = false;  // (as the Save had them)
         bool kept = false;  // (Save::keep) what was there before it
         std::string there_was;
         std::shared_ptr<const std::string> text, bytes;  // what was to be written

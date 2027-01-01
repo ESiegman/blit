@@ -1,4 +1,4 @@
-// The rule checks (rulecheck.hpp, certrules.hpp) and their waivers
+// The rule checks (rulecheck.hpp, certrules.hpp) and their waivers in the source
 // (rulewaive.hpp): what each tool wrote, recorded from the real ones
 // (semgrep 1.190, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13) on the
 // sources in tests/rulecheck, read into findings; the scripts that run
@@ -199,19 +199,7 @@ int main(int argc, char** argv) {
     has("not looked for", s.substr(s.find("## Not looked for")), "| CON43-C |");
     check("a problem says which check", rule_problems(by_tidy.hits, true).at(0).message, "ERR34-C: 'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead (clang-tidy cert-err34-c)");
 
-    // ---- waivers
-    const RuleWaivers w = rule_waivers("# c\n\nERR33-C src/log.c: nowhere: to say it\nno-malloc tools/**: on the desk\nno-atoi src/a.c:\nnonsense\nno-atoi: x\n");
-    check("a waiver's reason", w.list.at(0).reason, "nowhere: to say it");
-    check("its rule and file", w.find("ERR33-C", "src/log.c") ? "yes" : "no", "yes");
-    check("not another rule", w.find("ERR34-C", "src/log.c") ? "yes" : "no", "no");
-    check("any folder", w.find("no-malloc", "tools/a/b.c") ? "yes" : "no", "yes");
-    check("one with no reason waives nothing", w.find("no-atoi", "src/a.c") ? "yes" : "no", "no");
-    std::string wrong;
-    for (const auto& [line, why] : w.wrong) wrong += std::to_string(line) + " ";
-    check("the lines that are none", wrong, "5 6 7 ");
-    s = rule_waiver_added("", {"ERR33-C", "src/my log.c", "two\nlines", 0});
-    check("one added is read again", rule_waivers(s).find("ERR33-C", "src/my log.c") ? rule_waivers(s).list[0].reason : "none", "two lines");
-
+    // ---- waived in the source
     const std::string src = "int f(void) {\n    return atoi(s) + b[2];\n#define M \\\n    atoi(s)\n}\n";
     std::string why;
     RuleHit two = hit("ERR34-C", "/p/a.c", 2, tidy, "cert-err34-c");

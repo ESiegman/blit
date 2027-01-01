@@ -23,6 +23,7 @@
 #include "json.hpp"
 #include "provlog.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "shell.hpp"
 
 namespace blit {
@@ -66,7 +67,7 @@ std::string when(i64 t) {
 }  // namespace
 
 // A run has ended (Builds' run_ended): kept, on a thread, if it wrote any of the project's files.
-void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started) {
+void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started, const std::vector<std::string>& env) {
     if (!workspace_.config().provenance || dir.empty() || is_remote(dir) || started <= 0) return;
     const std::string* top = workspace_.open_folder();
     const std::string root = top && (dir == *top || dir.starts_with(*top + "/")) ? *top : dir;
@@ -87,7 +88,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
         if (const std::string v = variants_active(named.back()); !v.empty()) variants += (variants.empty() ? "" : "; ") + v;
     }
     const i64 ended = static_cast<i64>(std::time(nullptr));
-    tasks_.job([root, dir, cmd, name, status, started, ended, named, outputs, variants](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([root, dir, cmd = command_without_values(cmd, env), name, status, started, ended, named, outputs, variants](std::stop_token stop) -> std::function<void()> {
         ProvRun r;
         r.name = name, r.cmd = cmd, r.dir = dir, r.status = status, r.started = started, r.ended = ended, r.variants = variants;
         const std::vector<std::string> written = changed_since(root, started, ended + 1);

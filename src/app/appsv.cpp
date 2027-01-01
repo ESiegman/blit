@@ -52,7 +52,9 @@
 #include "scripthooks.hpp"
 #include "engine.hpp"
 #include "filelist.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "grid.hpp"
 #include "hdlindex.hpp"
 #include "hexdiff.hpp"
@@ -593,6 +595,10 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     r->timeout = timeout;
     r->started_ns = SDL_GetTicksNS();
     u.reg = r;
+    FeedRun feed;
+    feed.kind = "sim", feed.maker = "regression", feed.name = "Regression " + name, feed.cmd = runs;
+    feed.ask = "{\"v\":1,\"name\":" + json::quoted(name) + ",\"file\":" + json::quoted(file) + ",\"run\":" + json::quoted(r->json) + ",\"workers\":" + std::to_string(r->workers) + ",\"timeout\":" + std::to_string(timeout) + ",\"submit\":" + json::quoted(submit) + "}";
+    r->kept = finished_runs().begin(r->root, std::move(feed));
     running_jobs().begin({.name = "Regression " + name, .kind = "regression", .key = "regression", .progress = [w = std::weak_ptr(r)] {
         const auto run = w.lock();
         if (!run) return std::string();
@@ -779,6 +785,14 @@ void SvFeature::regress_next() {
         (void)fs_write(r.json, regress_run_json(r.run), &err);  // (the run's record, for the regressions' history: its results are shown either way)
         u32 passed = 0, failed = 0;
         for (const RegressJob& j : r.run.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
+        if (const RunHandle kept = std::exchange(r.kept, nullptr)) {
+            FeedRun& k = kept->run;
+            k.stopped = r.stopped, k.status = r.stopped ? -1 : failed ? 1 : 0;
+            k.summary = std::to_string(passed) + " passed, " + std::to_string(failed) + " failed" + (r.stopped ? ", stopped" : "");
+            for (const RegressJob& j : r.run.jobs) k.log += std::string(job_state_name(j.state)) + "  " + j.id + "  " + time_text(j.seconds * 1e9) + (j.error.empty() ? std::string() : "  " + j.error) + "\n";
+            kept->results.push_back({"regression.json", {}, regress_run_json(r.run), {}});
+            finished_runs().end(kept);
+        }
         status_.notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + time_text(r.run.seconds * 1e9) + ")",
                failed ? 1 : 0);
         // (init.lua's: blit.on("User", { pattern = "RegressionDone" }, ...), what it came to as its data)
@@ -897,17 +911,36 @@ void SvFeature::regress_runs() {
     }
     if (read.empty()) return status_.notify("None of the kept runs in " + *root + "/.blit/regress could be read", 1);
     status_.choose("A kept regression run", items, [this, runs = std::move(read)](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= runs.size()) return;
-        std::string text;
-        RegressRun r;
-        if (!fs_read(runs[static_cast<size_t>(i)], &text, 16u << 20) || !regress_run_read(text, &r)) return status_.notify("Could not read " + runs[static_cast<size_t>(i)], 1);
-        // (In a tab of its own: the one of a regression going on goes on.)
-        Doc* d = show_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress, &ui().kept_doc);
-        d->sv->live = false;
-        d->sv->kept = runs[static_cast<size_t>(i)];
-        d->sv->run = std::move(r);
-        regress_fill(*d);
+        if (i >= 0 && static_cast<size_t>(i) < runs.size()) regress_kept(runs[static_cast<size_t>(i)]);
     });
+}
+
+void SvFeature::regress_kept(const std::string& path) {
+    std::string text;
+    RegressRun r;
+    if (!fs_read(path, &text, 16u << 20) || !regress_run_read(text, &r)) return status_.notify("Could not read " + path, 1);
+    // (In a tab of its own: the one of a regression going on goes on.)
+    Doc* d = show_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress, &ui().kept_doc);
+    d->sv->live = false;
+    d->sv->kept = path;
+    d->sv->run = std::move(r);
+    regress_fill(*d);
+}
+
+// Again from Recent runs: the same jobs, with their seeds, as the
+// configurations there are now run them.
+void SvFeature::runs_listed() {
+    finished_runs().maker("regression", {.again = [this](const FeedRun& r) {
+                                             json::Doc doc;
+                                             if (!doc.parse(r.ask) || doc.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was run was kept by another blit: run it from its file", 1);
+                                             const json::Value ask = doc.root();
+                                             const std::string from(ask["run"].str());
+                                             std::string text;
+                                             RegressRun was;
+                                             if (!fs_read(from, &text, 16u << 20) || !regress_run_read(text, &was)) return status_.notify("The jobs of " + r.name + " were in " + from + ", which cannot be read now: run it from its file", 1);
+                                             regress_launch(std::move(was.jobs), std::string(ask["name"].str()), std::string(ask["file"].str()), static_cast<u32>(ask["workers"].integer()), static_cast<u32>(ask["timeout"].integer()), std::string(ask["submit"].str()));
+                                         },
+                                         .open = [this](const FeedRun&, const RunFile& f) { regress_kept(f.path); }});
 }
 
 void SvFeature::regress_compare_with(u64 doc, const std::string& kept) {

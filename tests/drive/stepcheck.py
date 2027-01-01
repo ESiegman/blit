@@ -149,6 +149,13 @@ def test_formats(t):
     t.check("the results are not left in the project", sorted(os.listdir(t.path("p"))), ["out-f16.bin", "series.py"])
     out = b(run + KEYS % "f32 f16=broken" + "buildwait;settle:90000;frame")
     t.check("a format it does not know", any("The command failed with broken (status 1): no such type" in l for l in out), True)
+    # Each of them among the recent runs, and the first run again from there.
+    runs = lambda out: [l for l in out if l.startswith("runs: ")][-1][6:].split(" | ")
+    rows = runs(b("runsended;command:Show the recent runs;runswait;frame;runsdump"))
+    t.check("both are kept", ([r.startswith("check ") for r in rows], "broken" in rows[0]), ([True, True], True))
+    b("key:Home;key:Down;key:shift+R;settle;buildwait;settle:90000;frame;vim:gg;docdump:80")
+    again = runs(b("runsended;command:Show the recent runs;runswait;frame;runsdump"))
+    t.check("run again from the list", (len(again), again[0]), (3, rows[1]))
 
 
 def test_lower(t):

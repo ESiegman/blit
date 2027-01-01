@@ -30,6 +30,7 @@
 
 #include "common.hpp"
 #include "hops.hpp"
+#include "safewrite.hpp"
 
 namespace blit {
 
@@ -338,6 +339,20 @@ public:
     static void transfer_end(u64 id);
     // (The text is moved into the request as it is: a big file is not copied again.)
     bool write(const std::string& path, std::string data, std::string* err, i64* modified_ns = nullptr);
+    // A file saved there over what it is known to be (safewrite.hpp's
+    // FileWant), a read-only one only with force: SafeWrite's kOpen once it is
+    // written, or what was there instead, the file left as it is
+    // (*modified_ns is then that one's time); kNoAnswer: no connection, and
+    // whether it was written is not known. The agent there looks as it begins
+    // and again with the whole text in hand. (One before level 20 cannot: it
+    // is asked what is there first, and a change between that and the
+    // writing, two messages apart, is not seen.)
+    static constexpr int kNoAnswer = -1;
+    int write_over(const std::string& path, std::string data, FileWant want, bool force, std::string* err, i64* modified_ns);
+    // What is there held against what is wanted to be: as write_over, nothing
+    // written (kOpen: it is that). A file that cannot be looked at is kFailed,
+    // never taken for one that has gone.
+    int look(const std::string& path, FileWant want, bool force, std::string* err, i64* modified_ns);
     // A file written there a part at a time, as next gives them (false: it
     // cannot, and the file there is left as it was; *last with the last),
     // with no more than about a MB of it waiting here to go at once: a
@@ -466,6 +481,7 @@ public:
 
 private:
     explicit Remote(std::string host);
+    bool send_file(const std::string& path, std::string data, const std::string* check, std::string* answer);
     std::string host_;
     std::unique_ptr<Impl> impl_;
 };

@@ -555,6 +555,10 @@ are show.
 | Choose a theme… | `\ft` |  |  | Lists the colour themes and shows each as you move through them. |
 | Open the settings screen's overrides (overrides.conf) | `\fYo` |  |  | Opens the file where the settings screen keeps what you change. |
 | Show active profiles | `\fYp` |  |  | Lists the setting profiles and whether each applies now. |
+| Open this machine's own settings (machines/NAME.lua) | `\fYm` |  |  | Opens your settings for the machine the working folder is on, made if there are none. |
+| Start a temporary session | `\fYt` |  |  | Makes what you map, set and make with : from now on temporary, over everything else. |
+| End the temporary session | `\fYe` |  |  | Takes out all that was mapped, set and made since the temporary session started. |
+| Show what each file set up | `\fYw` |  |  | Lists what the project's files, this machine's own and a temporary session set up, and what each is over or under. |
 | Compare the bytes with another file… | `\fx` |  |  | Compares the file with another one byte by byte. |
 | Compare two folders… | `\fF` |  |  | Lists the files that two folders do not share, or that differ between them. |
 | Reveal in the file manager | `\fr` |  |  | Shows the file in the system's file manager. |
@@ -1079,7 +1083,9 @@ are show.
 | Reduce this failure… | `\rz` |  |  | Makes the file as small as it can be while a command still fails the same way. |
 | Build the document (LaTeX or Typst) | `\rd` |  |  | Builds the LaTeX or Typst document and lists its errors. |
 | Show the place in the PDF (SyncTeX) | `\rP` |  |  | Shows the cursor's line in the finished PDF. |
-| Show the recent runs | `\ri` |  |  | Lists the last builds, tests and runs and how each ended. |
+| Show the recent runs | `\ri` |  |  | Lists the last builds, tests, sweeps, checks and other runs, and how each ended. |
+| Filter the recent runs… | `\r/` |  |  | Lists only the runs that match a line such as `status == failed and commit == HEAD`. |
+| Clean up the files of finished runs… | `\r-` |  |  | Shows what the files of finished runs take, and deletes those you choose; the runs stay listed. |
 | What changed since the last commit | `\rD` |  |  | Compares tests, benchmarks and sizes with the last commit's. |
 | What changed since a commit… | `\rG` |  |  | Compares tests, benchmarks and sizes with those of a commit you choose. |
 
@@ -1897,6 +1903,8 @@ are show.
 | Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |
 | Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
+| Show the accepted findings | `\xA` |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
+| Move the older waiver files into one | `\xO` |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |
 | Show the messages | `\xm` |  |  | Lists the last messages blit showed. |

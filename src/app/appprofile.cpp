@@ -27,6 +27,8 @@
 #include "builds.hpp"
 #include "cxxtext.hpp"
 #include "debugger.hpp"
+#include "finishedruns.hpp"
+#include "json.hpp"
 #include "doc.hpp"
 #include "fnv.hpp"
 #include "hops.hpp"
@@ -328,6 +330,7 @@ struct ProfileFeature::ProfUi {
     // What the next recording is of.
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's)
+    std::string config;            // (its name)
     // (Each set by hand: a run configuration blit chose by itself leaves it.)
     std::string input;  // the file the program reads as its stdin ("": none)
     bool program_given = false, args_given = false, cwd_given = false;
@@ -356,6 +359,7 @@ struct ProfileFeature::ProfUi {
     std::unique_ptr<ProfileJob> job;
     bool finding_python = false;  // (Record pressed, the project's Python still being looked for)
     u64 job_started_ns = 0;  // (for the system's notification when it ends behind another window: job_notify)
+    RunHandle run;            // (the recording under way, for Recent runs)
     std::string job_folder;  // where what it records is kept: the project's it was started in
     SDL_TimerID timer = 0;
     std::string error;
@@ -409,7 +413,7 @@ void ProfileFeature::prof_start() { profui_ = std::make_shared<ProfUi>(); }
 // A run configuration chosen: what it runs is what is recorded. One blit
 // chose by itself (`chosen` false: the folder's default, as its tasks are
 // read) leaves a program given by hand as it is.
-void ProfileFeature::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen) {
+void ProfileFeature::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen, const std::string& config) {
     ProfUi& u = *profui_;
     if (u.program_given && !chosen) return;
     if (chosen) u.program_given = u.args_given = u.cwd_given = false, u.input.clear();
@@ -417,7 +421,7 @@ void ProfileFeature::prof_take(const std::string& program, const std::string& ar
     u.matlab = matlab;
     if (!u.args_given) u.args = args;
     if (!u.cwd_given) u.cwd = cwd;
-    u.env = env;
+    u.env = env, u.config = config;
     status_.redraw();
 }
 
@@ -441,6 +445,7 @@ std::string ProfileFeature::prof_target() const {
 namespace {
 
 std::string unoptimised_build(const std::string& program);  // (below: ProfileRequest::check)
+const char* kind_word(ProfileRequest::Kind k);                // (below)
 
 // A Python program: a .py, a module (-m NAME), or a script whose first line
 // runs Python, as uv's and pip's console scripts in .venv/bin are. (One of
@@ -738,18 +743,33 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
     return true;
 }
 
-void ProfileFeature::measure(const std::string& doing, const std::string& what, std::function<std::function<void()>(std::stop_token)> work) {
+void ProfileFeature::measure(const std::string& doing, const std::string& what, const MeasureRun& run, const std::shared_ptr<MeasureKept>& kept, std::function<std::function<void()>(std::stop_token)> work) {
     // (One at a time: two would share the CPU's counters, and Stop would end the later one only.)
     if (profui_->measuring && !profui_->measuring->stop_requested()) return status_.notify("Something is being measured already: Stop in the Profile tab ends it", 1);
     status_.notify(doing);
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
     perf_.profile_changed();
-    tasks_.job([this, what, measuring, work = std::move(work)](std::stop_token quit) -> std::function<void()> {
+    FeedRun feed;
+    feed.kind = "profile", feed.maker = kept->maker, feed.name = run.name + ", " + kept->name, feed.dir = run.dir;
+    feed.cmd = sh_word(run.there) + (run.args.empty() ? "" : " " + run.args);
+    feed.ask = "{" + target_kept(run.program) + kept->more + "}";
+    const std::string root = workspace_.build_root();
+    const RunHandle listed = finished_runs().begin(root.empty() ? run.dir : root, std::move(feed));
+    tasks_.job([this, what, measuring, kept, listed, work = std::move(work)](std::stop_token quit) -> std::function<void()> {
         std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::function<void()> then = work(measuring->get_token());
-        if (measure_ended(*measuring)) return [this, what] { status_.notify("Stopped " + what); };
-        return then;
+        return [this, what, kept, listed, stopped = measure_ended(*measuring), then = std::move(then)] {
+            FeedRun& r = listed->run;
+            r.stopped = stopped, r.status = stopped ? -1 : kept->failed ? 1 : 0;
+            if (!stopped) {
+                r.summary = kept->summary, r.log = kept->log;
+                if (!kept->file.empty()) listed->results.push_back({kept->file, {}, kept->text, {}});
+            }
+            finished_runs().end(listed);
+            if (stopped) status_.notify("Stopped " + what);
+            else if (then) then();
+        };
     });
 }
 
@@ -762,15 +782,20 @@ void ProfileFeature::prof_stat() {
     std::string cmd = "f=$(mktemp) && perf stat -j -o \"$f\" -- " + sh_word(r.there);
     if (!r.args.empty()) cmd += " " + r.args;
     cmd += " >/dev/null 2>&1; cat \"$f\"; rm -f \"$f\"";
-    measure("Counting " + r.name + "'s events (perf stat)\xE2\x80\xA6", "counting " + r.name + "'s events", [this, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "stat", .name = "perf stat"});
+    measure("Counting " + r.name + "'s events (perf stat)\xE2\x80\xA6", "counting " + r.name + "'s events", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
         std::string out;
         fs_run(dir, cmd, &out, 600'000, stop);
         if (stop.stop_requested()) return {};
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
             const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + ", or it counted nothing" : out.substr(0, out.find('\n'));
+            kept->no(why);
             return [this, why] { status_.notify("perf stat: " + why); };
         }
+        const auto events = std::ranges::count(tsv, '\n') - 1;  // (after the row of its columns' names)
+        kept->summary = std::to_string(events) + (events == 1 ? " event counted" : " events counted");
+        kept->file = "events.tsv", kept->text = kept->log = tsv;
         const std::string folder = cache_dir() + "/perf-stat";
         std::string err;
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
@@ -791,11 +816,13 @@ void ProfileFeature::prof_topdown() {
     if (r.host.empty()) return status_.notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
 #endif
     const std::string cmd = topdown_script(sh_word(r.there), r.args);
-    measure("Running " + r.name + " under perf stat for its top-down breakdown\xE2\x80\xA6", "the top-down breakdown of " + r.name, [this, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "topdown", .name = "top-down"});
+    measure("Running " + r.name + " under perf stat for its top-down breakdown\xE2\x80\xA6", "the top-down breakdown of " + r.name, r, kept, [this, kept, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
         std::string out;
         fs_run(dir, cmd, &out, 600'000, stop);
         if (stop.stop_requested()) return {};
         const std::string where = host.empty() ? std::string("this machine") : host;
+        kept->no(out.empty() ? "perf said nothing on " + where : out);  // (until it is read)
         if (out.starts_with("blit: no perf")) return [this, where] { status_.notify("Top-down: perf is not installed on " + where, 1); };
         if (out.find("blit: no top-down metrics") != std::string::npos)
             return [this, where] { status_.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
@@ -813,6 +840,7 @@ void ProfileFeature::prof_topdown() {
                 "(mispredicted branches, pipeline restarts). Retiring: useful work. The counters are shared between groups in turns,\n"
                 "so each share is a sample of the run.\n";
         const std::string summary = topdown_summary(shares);
+        kept->failed = false, kept->summary = summary, kept->file = "top-down.txt", kept->text = kept->log = text;
         const std::string folder = cache_dir() + "/topdown";
         std::string err;
         (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
@@ -924,6 +952,86 @@ void ProfileFeature::job_listed() {
     std::string host, there;
     if (!split_remote(r.program, &host, &there)) host.clear();
     running_jobs().begin({.name = "Profile of " + std::string(path_base(r.program)), .kind = "recording", .machine = host, .key = "profile", .progress = [this] { return profui_->job ? profui_->job->status() : std::string(); }, .live = [this] { return profui_ && profui_->job; }, .stop = [this] { prof_stop(); }, .waits = {"profile"}});
+    // (What it takes to record it again: nothing does a process that was running already.)
+    FeedRun run;
+    run.kind = run.maker = "profile", run.dir = r.cwd.empty() ? parent_of(r.program) : r.cwd;
+    run.name = std::string(path_base(r.program)) + ", " + kind_word(r.kind);
+    if (r.pid > 0) {
+        run.cmd = r.program + " (process " + std::to_string(r.pid) + ")";
+    } else {
+        const ProfUi& u = *profui_;
+        run.cmd = r.matlab.empty() ? sh_word(there.empty() ? r.program : there) + (u.args.empty() ? "" : " " + u.args) : r.matlab;
+        run.ask = "{" + target_kept(r.program) + ",\"kind\":" + json::quoted(kind_word(r.kind)) + ",\"dwarf\":" + (u.dwarf ? "true" : "false") + ",\"frequency\":" + std::to_string(u.frequency) + "}";
+    }
+    const std::string root = workspace_.build_root();
+    profui_->run = finished_runs().begin(root.empty() ? run.dir : root, std::move(run));
+}
+
+std::string ProfileFeature::target_kept(const std::string& program) const {
+    const ProfUi& u = *profui_;
+    return "\"v\":1,\"program\":" + json::quoted(program) + ",\"args\":" + json::quoted(u.args) + ",\"cwd\":" + json::quoted(u.cwd) + ",\"input\":" + json::quoted(u.input) + ",\"matlab\":" + json::quoted(u.matlab) + "," +
+           kept_env_json(kept_env(u.config, u.env));
+}
+
+bool ProfileFeature::target_again(const FeedRun& r) {
+    ProfUi& u = *profui_;
+    json::Doc doc;
+    if (!doc.parse(r.ask) || doc.root()["v"].integer() != 1) return status_.notify("How " + r.name + " was made was kept by another blit: start it from the Profile tab", 1), false;
+    const json::Value ask = doc.root();
+    const KeptEnv had = kept_env_read(r.ask);
+    std::vector<std::string> now;
+    std::string said;
+    const std::vector<BuildTask> tasks = had.vars.empty() ? std::vector<BuildTask>() : build_.build_tasks();
+    const bool whole = kept_env_now(had, kept_env_of(tasks, had), &now, &said);
+    if (!said.empty()) status_.notify((whole ? r.name + ": " : r.name + " cannot be run again as it was: ") + said, whole ? 0 : 1);
+    if (!whole) return false;
+    u.program = ask["program"].str(), u.args = ask["args"].str(), u.cwd = ask["cwd"].str(), u.input = ask["input"].str(), u.matlab = ask["matlab"].str();
+    u.program_given = u.args_given = u.cwd_given = true;
+    u.env = std::move(now), u.config = had.config;
+    perf_.panel_show_profile();
+    return true;
+}
+
+void ProfileFeature::job_kept(int status, const std::string& summary, const std::string& log, std::vector<RunResult> files) {
+    const RunHandle run = std::exchange(profui_->run, nullptr);
+    if (!run) return;
+    run->run.status = status, run->run.summary = summary, run->run.log = log, run->results = std::move(files);
+    finished_runs().end(run);
+}
+
+void ProfileFeature::runs_listed() {
+    finished_runs().maker("profile", {.again = [this](const FeedRun& r) { rerun(r); },
+                                      .open = [this](const FeedRun&, const RunFile& f) {
+                                          if (f.name == "counters.db") return views_.open_table_file(f.path);
+                                          if (f.name == "calls.json") return trace_open(f.path);
+                                          if (f.name.ends_with(".md")) return (void)panels_.open_report(f.path, nullptr);
+                                          prof_open_kept(f.path);
+                                      }});
+    // (The Profile tab set to what was measured, and the measurement made again.)
+    const auto measured = [this](const char* maker, void (ProfileFeature::*again)(), void (*open)(ProfileFeature&, const std::string&)) {
+        finished_runs().maker(maker, {.again = [this, again](const FeedRun& r) {
+                                          if (target_again(r)) (this->*again)();
+                                      },
+                                      .open = [this, open](const FeedRun&, const RunFile& f) { open(*this, f.path); }});
+    };
+    measured("stat", &ProfileFeature::prof_stat, [](ProfileFeature& p, const std::string& path) { p.views_.open_table_file(path); });
+    measured("topdown", &ProfileFeature::prof_topdown, [](ProfileFeature& p, const std::string& path) { p.docs_.open_file(path.c_str()); });
+    measured("energy", &ProfileFeature::prof_energy, [](ProfileFeature& p, const std::string& path) { p.panels_.open_report(path, nullptr); });
+}
+
+// A kept profile's program recorded again as it was: the Profile tab is
+// then set to it, as it is to what was recorded last.
+void ProfileFeature::rerun(const FeedRun& r) {
+    ProfUi& u = *profui_;
+    if (u.job || u.finding_python) return status_.notify("A recording is under way: Stop in the Profile tab ends it", 1);
+    json::Doc doc;
+    if (!target_again(r) || !doc.parse(r.ask)) return;
+    const json::Value ask = doc.root();
+    u.kind_chosen = true;
+    u.dwarf = ask["dwarf"].boolean(), u.frequency = static_cast<u32>(std::clamp<i64>(ask["frequency"].integer(), 1, 100'000));
+    for (u8 k = 0; k < ProfileRequest::kKinds; ++k)
+        if (ask["kind"].str() == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);
+    prof_record(false);
 }
 
 void ProfileFeature::prof_stop() {
@@ -1179,6 +1287,31 @@ void ProfileFeature::prof_open_kept(const std::string& path) {
     });
 }
 
+namespace {
+
+// What blit's runner said of a Python program, as a page ("" : it cannot be read).
+std::string python_page(const std::string& said, const std::string& program) {
+    std::string host, there;
+    const std::string prefix = split_remote(program, &host, &there) ? remote_prefix(host) : std::string(), name = short_path(program);
+    const std::string md = pyrun_waits_markdown(said, name, prefix);
+    return md.empty() ? pyrun_objects_markdown(said, name, prefix) : md;
+}
+
+// The functions that took the most by themselves, then what the program
+// printed: what Recent runs says of a profile whose file has gone.
+std::string profile_digest(const Profile& p) {
+    std::vector<const ProfileFunc*> by;
+    for (const ProfileFunc& f : p.funcs)
+        if (f.self) by.push_back(&f);
+    std::ranges::stable_sort(by, [](const ProfileFunc* a, const ProfileFunc* b) { return a->self > b->self; });
+    std::string out;
+    for (size_t i = 0; i < by.size() && i < 20; ++i) out += percent(by[i]->self, p.weight) + "  " + by[i]->name + "\n";
+    if (!p.note.empty()) out += "\n" + p.note + "\n";
+    return out + (p.output.empty() ? std::string() : "\n" + p.output);
+}
+
+}  // namespace
+
 // The recording has news: it has finished (its tab opens), or failed.
 void ProfileFeature::prof_sync() {
     ProfUi& u = *profui_;
@@ -1198,6 +1331,7 @@ void ProfileFeature::prof_sync() {
         if (u.error.find("lockKPerf") != std::string::npos || u.error.find("could not lock kperf") != std::string::npos)
             u.error = "Another Instruments or xctrace recording holds the CPU profiler (kperf): record again once it ends";
         u.job.reset();
+        job_kept(-1, "not recorded: " + u.error, u.error + "\n", {});
         session_.tell(2, "Profiling failed: " + u.error);
         return;
     }
@@ -1208,8 +1342,19 @@ void ProfileFeature::prof_sync() {
     const std::string folder = u.job_folder;  // (another project may be open by now)
     const u64 job_started = u.job_started_ns;
     u.job.reset();
-    if (!trace.empty()) return trace_open(trace);  // (VizTracer's)
+    // (Recent runs: what it made, where that is on this machine; another's stays there, and is named.)
+    const auto made = [&](const char* name, const std::string& path, const char* summary) {
+        std::vector<RunResult> files;
+        if (!is_remote(path)) files.push_back({name, path});
+        job_kept(0, summary, path + "\n", std::move(files));
+    };
+    if (!trace.empty()) {
+        made("calls.json", trace, "every call, on a timeline");
+        return trace_open(trace);  // (VizTracer's)
+    }
     if (!p) {
+        if (!db.empty() && report.empty()) made("counters.db", db, "the GPU's counters");
+        else job_kept(report.empty() ? -1 : 0, report.empty() ? "nothing was recorded" : pyrun_summary(report), report.empty() ? std::string() : python_page(report, ran), report.empty() ? std::vector<RunResult>() : std::vector<RunResult>{{"objects.md", {}, python_page(report, ran)}});
         if (!report.empty()) {
             prof_python_report(report, ran, {}, folder);
             return session_.job_notify("Objects kept", short_path(ran), docs_.front_doc()->id, job_started);
@@ -1221,6 +1366,12 @@ void ProfileFeature::prof_sync() {
         u.add(held, prof_keep(held, folder));
         prof_open(held);
     }
+    {
+        std::vector<RunResult> files = {{"profile.blitprofile", {}, {}, [p] { return p->to_json(); }}};
+        if (held) files.push_back({"held.blitprofile", {}, {}, [held] { return held->to_json(); }});
+        if (!report.empty()) files.push_back({"waits.md", {}, python_page(report, ran)});
+        job_kept(0, std::to_string(p->samples) + (p->samples == 1 ? " sample" : " samples") + (p->seconds > 0 ? " in " + time_text(p->seconds * 1e9) : std::string()), profile_digest(*p), std::move(files));
+    }
     const std::string file = prof_keep(p, folder);
     u.add(p, file);
     prof_open(p);
@@ -1231,11 +1382,8 @@ void ProfileFeature::prof_sync() {
 // What blit's runner said of a Python program's waits or its objects, as a
 // page kept beside its profiles (by the name of the profile it is of, if any).
 void ProfileFeature::prof_python_report(const std::string& said, const std::string& program, const std::string& profile, const std::string& folder) {
-    std::string host, there;
-    const std::string prefix = split_remote(program, &host, &there) ? remote_prefix(host) : std::string();
     const std::string name = short_path(program);
-    std::string md = pyrun_waits_markdown(said, name, prefix);
-    if (md.empty()) md = pyrun_objects_markdown(said, name, prefix);
+    const std::string md = python_page(said, program);
     if (md.empty()) return session_.tell(2, "Profiling failed: what was recorded of " + name + " could not be read");
     std::string file = profile;
     if (file.empty()) {
@@ -3256,7 +3404,8 @@ void ProfileFeature::prof_energy() {
     const std::string cmd = r.reads ? rapl_script("/bin/sh -c " + sh_word("exec " + sh_word(r.there) + " " + r.args), {}, kRuns) : rapl_script(sh_word(r.there), r.args, kRuns);
     const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(r.program)) + ".json";
     const std::string doing = "Measuring " + r.name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6";
-    measure(doing, "measuring " + r.name + "'s energy", [this, cmd, dir = r.dir, name = r.name, last, doing](std::stop_token stop) -> std::function<void()> {
+    const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "energy", .name = "energy"});
+    measure(doing, "measuring " + r.name + "'s energy", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, last, doing](std::stop_token stop) -> std::function<void()> {
         std::string out, before_text, err;
         fs_run(dir, cmd, &out, 1'800'000, stop);
         if (stop.stop_requested()) return {};
@@ -3271,6 +3420,8 @@ void ProfileFeature::prof_energy() {
             if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
         }
         const std::string why = rapl_why(m);
+        if (why.empty()) kept->file = "energy.md", kept->text = kept->log = md;
+        else kept->no(why);
         return [this, md, name, why, doing] {
             status_.unnotify(doing);
             panels_.open_page("Energy: " + name, md);

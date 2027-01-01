@@ -38,6 +38,7 @@
 #include "strutil.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
+#include "vivadomsgs.hpp"
 
 namespace blit {
 
@@ -125,6 +126,7 @@ bool PluginsFeature::plugin_load_dir(const std::string& name, const std::string&
         if (p->real == p->dir) p->real.clear();
         p->shown = chunk_dir(dir, s.config_dir, s.data_dir);
         p->by_path = by_path;
+        if (!s.setup_now.empty() || s.depth > 0) p->by = s.setup_now;  // (loaded by a setup: it goes with that one)
         p->loaded = true;
         p->stamp = newest_lua(dir);
     }
@@ -143,7 +145,30 @@ bool PluginsFeature::plugin_load_dir(const std::string& name, const std::string&
         }
         lua_pop(L, 1);
     }
+    // (What it is made from kept, should a later run of it fail.)
+    ScriptUi::Texts texts;
+    ScriptUi::Texts* const outer = std::exchange(s.reading, &texts);
+    const std::string by = std::exchange(s.setup_now, {});
+    const u32 fails = s.load_fails;
     scripts_.script_run_dir(dir + "/plugin");
+    s.setup_now = by;
+    s.reading = outer;
+    if (script_ui() && script_ui()->L && s.load_fails == fails && !s.serving) {
+        if (outer) outer->insert(texts.begin(), texts.end());
+        else if (const auto all = s.good.find(""); all != s.good.end())
+            for (const auto& [path, text] : texts) all->second[path] = text;
+        s.good[name] = std::move(texts);
+    } else if (script_ui() && script_ui()->L && !s.serving && s.depth == 0 && s.good.contains(name)) {
+        // (One that fails gives way to what it was when it last ran whole.)
+        plugin_stop(name);
+        if (!script_ui() || !script_ui()->L) return false;
+        const ScriptUi::Texts was = s.good[name];
+        s.serving = &was;
+        plugin_load_dir(name, dir, by_path);
+        s.serving = nullptr;
+        status_.notify(name + ": what it had set up stays, as it was before this change", kWarn);
+        return script_ui() && script_ui()->L;
+    }
     if (script_ui() && script_ui()->L) scripts_.script_hook(kEvPluginLoad, 0, {}, name);
     return true;
 }
@@ -162,7 +187,14 @@ std::string PluginsFeature::plugin_of_path(const std::string& path) const {
 
 // ---------------------------------------------------------------- taking out
 
-// Everything one plugin made goes ("" is the user's own: init.lua's).
+void ScriptUi::vivado_sync() const {
+    std::vector<VivadoOwn> own;
+    for (const VivadoSaid& m : vivado_said) own.push_back({m.id, m.says, m.why});
+    vivado_messages_own(own);
+}
+
+// Everything one plugin or setup made goes ("" is the user's own:
+// init.lua's), and what a setup covered of another's is there again.
 void PluginsFeature::plugin_teardown(const std::string& owner) {
     if (!script_ui()) return;
     ScriptUi& s = *script_ui();
@@ -170,29 +202,19 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
     // their <close> variables are closed while the rest is still there.
     scripts_.script_tasks_cancel(owner);
     if (!script_ui() || !script_ui()->L) return;
+    const SetupWho who = s.who(owner);
     auto gone = [&](int& ref) { s.unref(ref); };
     // Keys, commands, snippets, handlers, timers.
-    for (int fn : s.maps.clear_owned(owner)) s.unref(fn);
-    std::erase_if(s.command_asks, [&](const CommandAsk& a) { return a.owner == owner; });
+    for (int fn : s.maps.clear_owned(owner, who.rank_of)) s.unref(fn);
+    if (std::erase_if(s.command_asks, [&](const CommandAsk& a) { return a.owner == owner; })) s.setups_changed = true;  // (blit.keys: those left given again)
     s.pending.clear();
     s.has_exact = false;
     scripts_.script_keys_set(!s.maps.empty());
-    std::erase_if(s.commands, [&](ScriptUi::Command& c) {
-        if (c.native || c.owner != owner) return false;
-        gone(c.fn);
-        return true;
-    });
-    std::erase_if(s.snippets, [&](ScriptUi::OwnSnippet& x) {
-        if (x.owner != owner) return false;
-        s.snippet_unref(x);
-        return true;
-    });
-    std::erase_if(s.postfixes, [&](const ScriptUi::OwnPostfix& x) { return x.owner == owner; });
-    std::erase_if(s.handlers, [&](ScriptUi::Handler& h) {
-        if (h.owner != owner) return false;
-        gone(h.fn);
-        return true;
-    });
+    setups::drop_owner(s.declared, who);
+    setups::drop_owner(s.commands, who);
+    setups::drop_owner(s.snippets, who);
+    setups::drop_owner(s.postfixes, who);
+    setups::drop_owner(s.handlers, who);
     scripts_.script_mask();
     std::erase_if(s.timers, [&](ScriptUi::Timer& t) {
         if (t.owner != owner) return false;
@@ -228,11 +250,7 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         return true;
     });
     // Its steps in pipes, and the pipes it offers. (What it keeps on disk stays.)
-    std::erase_if(s.pipe_steps, [&](ScriptUi::PipeStep& p) {
-        if (p.owner != owner) return false;
-        gone(p.step);
-        return true;
-    });
+    if (setups::drop_owner(s.pipe_steps, who)) std::ranges::stable_sort(s.pipe_steps, {}, &ScriptUi::PipeStep::order);
     std::erase_if(s.pipe_offers, [&](const ScriptUi::PipeOffer& p) { return p.owner == owner; });
     // Boxes, a picker of its own, the status text, marks.
     std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.owner == owner; });
@@ -254,102 +272,66 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
     }
     // What gives marks for the lines on show, and the documents of an
     // address (those stay open, as they are: appscriptdocs.cpp).
-    std::erase_if(s.mark_sources, [&](ScriptUi::MarkSource& m) {
-        if (m.owner != owner) return false;
-        gone(m.fn);
-        return true;
-    });
-    std::erase_if(s.doc_sources, [&](ScriptUi::DocSource& d) {
-        if (d.owner != owner) return false;
-        gone(d.load), gone(d.save), gone(d.refresh);
-        return true;
-    });
+    setups::drop_owner(s.mark_sources, who);
+    setups::drop_owner(s.doc_sources, who);
     // The Build tab's systems and patterns, the Tests tab's runners, the New project tab's kinds.
-    bool builds = false;
-    std::erase_if(s.build_hooks, [&](ScriptUi::BuildHook& h) {
-        if (h.owner != owner) return false;
-        gone(h.detect), gone(h.tasks_fn);
-        builds = true;
-        return true;
-    });
-    std::erase_if(s.serial_decoders, [&](ScriptUi::SerialDecoder& d) {
-        if (d.owner != owner) return false;
-        gone(d.fn);
-        return true;
-    });
-    std::erase_if(s.wave_translators, [&](ScriptUi::WaveTranslator& t) {
-        if (t.owner != owner) return false;
-        gone(t.fn);
-        return true;
-    });
-    std::erase_if(s.debug_views, [&](ScriptUi::DebugView& d) {
-        if (d.owner != owner) return false;
-        gone(d.fn);
-        return true;
-    });
-    std::erase_if(s.build_matchers, [&](const BuildMatcher& m) {
-        const auto o = s.matcher_owners.find(m.name);
-        return o != s.matcher_owners.end() && o->second == owner;
-    });
-    const size_t runners = s.test_runners.size();
-    std::erase_if(s.test_runners, [&](const TestRunner& r) {
-        const auto o = s.runner_owners.find(r.name);
-        return o != s.runner_owners.end() && o->second == owner;
-    });
-    std::erase_if(s.project_hooks, [&](ScriptUi::ProjectHook& h) {
-        if (h.owner != owner) return false;
-        gone(h.create);
-        return true;
-    });
-    // Panels (the one on show gives way to Files, or shuts), buttons, items, menu keys.
-    for (ScriptUi::Panel& p : s.panels) {
+    bool builds = setups::drop_owner(s.build_hooks, who);
+    builds = setups::drop_owner(s.build_hidden, who) || builds;
+    bool runners = setups::drop_owner(s.test_runners, who);
+    runners = setups::drop_owner(s.test_hidden, who) || runners;
+    setups::drop_owner(s.build_matchers, who);
+    setups::drop_owner(s.project_hooks, who);
+    setups::drop_owner(s.project_hidden, who);
+    setups::drop_owner(s.serial_decoders, who);
+    setups::drop_owner(s.wave_translators, who);
+    setups::drop_owner(s.debug_views, who);
+    if (setups::drop_owner(s.vivado_said, who)) s.vivado_sync();
+    // Panels (the one on show gives way to Files, or shuts; where it covered
+    // another's, that one is shown in its place), buttons, items, menu keys.
+    std::string again;
+    for (const ScriptUi::Panel& p : s.panels) {
         if (p.owner != owner) continue;
+        if (std::ranges::any_of(s.panels.under, [&](const auto& u) { return u.by == owner && u.item.id == p.id && u.item.owner != owner; }) && script_panel_shown(p.id)) again = p.id;
         if (scripts_.panel_script_id() == p.id) scripts_.panel_close_script(p.id, false);
         if (scripts_.right_script_id() == p.id) scripts_.right_script_close();
-        for (int* r : {&p.render, &p.open, &p.select, &p.menu, &p.on_show, &p.on_hide, &p.rows_ref}) gone(*r);
-        for (ScriptUi::Panel::Key& k : p.keys) gone(k.fn);
-        for (ScriptUi::Panel::Action& a : p.actions) gone(a.fn);
     }
-    if (std::erase_if(s.panels, [&](const ScriptUi::Panel& p) { return p.owner == owner; })) ++s.panels_gen, script_plots_sweep();
-    std::erase_if(s.toolbar, [&](ScriptUi::ToolButton& b) {
-        if (b.owner != owner) return false;
-        gone(b.fn);
+    if (setups::drop_owner(s.panels, who)) {
+        for (ScriptUi::Panel& p : s.panels)
+            if (p.shown && !script_panel_shown(p.id)) p.shown = p.rendered = false;
+        ++s.panels_gen;
+        script_plots_sweep();
+    }
+    setups::drop_owner(s.toolbar, who);
+    if (setups::drop_owner(s.status_items, who)) ++s.status_gen;
+    if (setups::drop_owner(s.menu_keys, who)) ++s.menu_gen;
+    const size_t decos = s.tree_decos.size() + s.tree_under.size();
+    std::erase_if(s.tree_decos, [&](const auto& kv) { return kv.second.owner == owner; });
+    std::erase_if(s.tree_under, [&](ScriptUi::DecoUnder& u) {
+        if (u.deco.owner == owner) return true;
+        if (u.by != owner) return false;
+        if (const auto there = s.tree_decos.find(u.path); there == s.tree_decos.end()) {
+            s.tree_decos[u.path] = std::move(u.deco);
+        } else if (s.rank(there->second.owner) > s.rank(u.deco.owner)) {
+            u.by = there->second.owner;
+            return false;
+        }
         return true;
     });
-    if (std::erase_if(s.status_items, [&](ScriptUi::StatusItem& i) {
-            if (i.owner != owner) return false;
-            gone(i.fn);
-            return true;
-        }))
-        ++s.status_gen;
-    if (std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& m) {
-            if (m.owner != owner) return false;
-            gone(m.fn);
-            return true;
-        }))
-        ++s.menu_gen;
-    if (std::erase_if(s.tree_decos, [&](const auto& kv) { return kv.second.owner == owner; })) ++s.tree_gen;
-    std::erase_if(s.sources, [&](ScriptUi::Source& x) {
-        if (x.owner != owner) return false;
-        gone(x.fn);
-        return true;
-    });
-    for (const auto& [id, who] : std::vector(s.docs))  // (its documents shut: they were its to fill)
-        if (who == owner) layout_.doc_close_forced(id);
+    if (decos != s.tree_decos.size() + s.tree_under.size()) ++s.tree_gen;
+    setups::drop_owner(s.sources, who);
+    for (const auto& [id, by] : std::vector(s.docs))  // (its documents shut: they were its to fill)
+        if (by == owner) layout_.doc_close_forced(id);
     std::erase_if(s.docs, [&](const auto& d) { return d.second == owner; });
-    std::erase_if(s.context_items, [&](ScriptUi::ContextItem& c) {
-        if (c.owner != owner) return false;
-        gone(c.fn), gone(c.when);
-        return true;
-    });
+    setups::drop_owner(s.context_items, who);
     // Its settings: what is left is put into effect.
     std::vector<std::string> keys;
-    for (const auto& [key, who] : s.setting_owners)
-        if (who == owner) keys.push_back(key);
+    for (const auto& [key, by] : s.setting_owners)
+        if (by == owner) keys.push_back(key);
     for (const std::string& k : keys) s.setting_owners.erase(k);
     if (!keys.empty()) scripts_.script_settings_forget(keys);
     if (builds) build_.build_changed();
-    if (s.test_runners.size() != runners) tests_.tests_changed();
+    if (runners) tests_.tests_changed();
+    if (!again.empty() && s.panel(again)) script_panel_show(again, false);
     status_.redraw();
 }
 
@@ -445,6 +427,17 @@ bool PluginsFeature::plugin_reload(std::string name, bool announce) {
     const std::string dir = p->dir;
     const bool by_path = p->by_path;
     const u32 errors = s.errors;
+    // One that does not parse changes nothing.
+    if (p->loaded && s.good.contains(name))
+        for (const FsEntry& e : fs_list(dir + "/plugin", FsLinks::kWorking)) {
+            if (e.dir || !e.name.ends_with(".lua")) continue;
+            if (const std::string wrong = s.parse_wrong(dir + "/plugin/" + e.name); !wrong.empty()) {
+                s.plugin(name)->stamp = newest_lua(dir);
+                status_.notify(wrong, kError);
+                status_.notify(name + ": what it had set up stays", kWarn);
+                return true;
+            }
+        }
     // What of it is on show, to show again.
     std::string left, right;
     bool left_focus = false;
@@ -520,7 +513,10 @@ void PluginsFeature::plugin_commands() {
         const std::string what = std::string(str_trim(arg, " "));
         if (what.empty() || !script_ui()) return;
         std::string err;
+        ScriptUi& now = *script_ui();
+        std::string by = std::exchange(now.setup_now, now.depth == 0 && now.session() ? std::string(ScriptUi::kSession) : now.setup_now);  // (typed in a temporary session: that one's)
         if (!plugin_load_named(what, {}, &err)) status_.notify(err, kError);
+        now.setup_now = std::move(by);
     });
 }
 

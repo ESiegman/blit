@@ -133,6 +133,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
+- `finishedruns.cpp, finishedruns.hpp`: Work that is no task's (a sweep, an MPI run, a check, a profile) handed to the Recent Runs feed as it ends
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
@@ -174,6 +175,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
+- `runfilter.cpp, runfilter.hpp`: A filter of the Recent Runs feed (fieldfilter.hpp's language)
+- `runresults.cpp, runresults.hpp`: The result files of finished runs (the Recent Runs feed's, runfeed.hpp)
 - `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `settingdocs.cpp, settingdocs.hpp`: What each setting is, in words (settingdocs.cpp), under the headings the settings screen has
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
@@ -282,6 +285,8 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views.
 
 - `a11y.hpp`: What a screen reader is told
+- `accepted.cpp, accepted.hpp`: The findings a project accepts, each with its reason, from every checker
+- `acceptedmarks.cpp, acceptedmarks.hpp`: The marks by which a checker's own files and comments accept a finding, read where the checker reads them (accepted.hpp lists them with blit's)
 - `accessors.cpp, accessors.hpp`: Getters and setters for a C++ class's fields, read and written without a compiler
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archcycles.cpp, archcycles.hpp`: What to cut to break the cycles of a project's dependencies
@@ -388,7 +393,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
-- `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `cellcost.cpp, cellcost.hpp`: What running a cell took, as it is said beside it and in a table
 - `celldebug.cpp, celldebug.hpp`: A notebook's cells as the Debug tab debugs them
 - `celloutline.cpp, celloutline.hpp`: A "# %%" script's cells as an outline, to go to one of them
@@ -713,7 +717,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `linepace.cpp, linepace.hpp`: A file sent to a serial port's device a line at a time, for one that takes them no faster (a bootloader's or a shell's prompt, a G-code sender's machine, a d...
 - `lineplaces.hpp`: The places in the sources that each line of a compiler's output is of (its assembly's in asm.hpp, an IR's in ir.hpp)
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
-- `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
+- `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived, its reason in the comment before the waiver ("// Waived: why": accepted.hpp), without which none is made
 - `literate.cpp, literate.hpp`: Literate code: a note's code blocks written out to source files, and what was edited in those brought back to the blocks.
 - `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
 - `livelook.cpp, livelook.hpp`: What a live tab (the Machine tab's figures, the containers') is kept up to date by
@@ -723,7 +727,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logpoints.cpp, logpoints.hpp`: What the program's logpoints said, each line known by the logpoint that said it
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
-- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the filter...
+- `logrows.cpp, logrows.hpp`: A structured log's rows as a table (logtable.hpp reads its lines)
+- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the time b...
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `loopreport.cpp, loopreport.hpp`: What a compiler made of each loop in a file
@@ -745,6 +750,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
 - `luaapi_pipe.cpp`: blit.pipe: text or data through a chain of steps, each a function or a program.
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
+- `luaapi_setup.cpp`: blit.setup: the setups (scriptsetup.hpp) as scripts see them, and whose a function is
 - `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
 - `luaapi_store.cpp`: blit.store and blit.db
 - `luaapi_test.cpp`: `ui` in the tests of `blit --lua-test` (appheadless.cpp)
@@ -980,7 +986,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has and where each is, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
-- `rulewaive.cpp, rulewaive.hpp`: Findings of the rule checks (rulecheck.hpp) that a project accepts, each with its reason
+- `rulewaive.cpp, rulewaive.hpp`: A finding of the rule checks (rulecheck.hpp) accepted where it is
 - `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
@@ -989,6 +995,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `scriptdoc.cpp, scriptdoc.hpp`: The address of a document a script provides (blit.doc.provide)
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
+- `scriptsetup.hpp`: Setups: what a file of the user's or of a project's sets up in Lua, kept as one thing that can go again.
 - `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
 - `scripttrace.cpp, scripttrace.hpp`: What the scripts were called for, and what each call cost
 - `sdkfind.hpp`: What the finders of firmware's build systems share (buildsdk.cpp: ESP-IDF, PlatformIO, Arduino, MicroPython; buildzephyr.cpp: Zephyr)
@@ -1205,6 +1212,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 the editor (blit): App and its features (app*.cpp, one file per feature), and main.cpp.
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
+- `appaccepted.cpp, appaccepted.hpp`: A finding accepted into the project's one store (accepted.hpp), the same way from every checker
 - `appactionrank.cpp`: The likeliest commands first (editor.likeliest_first)
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
@@ -1533,6 +1541,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings settingdocs.cpp groups them by, each with its value, where it was set (init.lua's line, overr...
+- `appsetups.cpp`: The Lua files in effect for a time (setups, scriptsetup.hpp), each run, run again and taken out as one
 - `appshader.cpp, appshader.hpp`: A shader run live in a tab of its own (appshader.cpp)
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
@@ -1643,6 +1652,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `secretlook.cpp, secretlook.hpp`: The changes looked at for keys and tokens (secretscan.hpp), for a commit about to be made and for "Git
 - `sessionaccess.hpp`: SessionAccess: the session's files and window
 - `status.hpp`: Status: what the user is told and asked.
+- `sweepagain.hpp`: A sweep of Recent runs started once more
 - `taskrunner.hpp`: TaskRunner: work done apart from the frame.
 - `termaccess.hpp`: TermAccess: the terminals
 - `testaccess.hpp`: TestAccess: the tests

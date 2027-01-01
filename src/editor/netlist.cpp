@@ -1,6 +1,8 @@
 #include "netlist.hpp"
 
+#include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 #include "json.hpp"
 
@@ -135,7 +137,7 @@ bool netlist_parse(std::string json_text, Netlist* out, std::string* why) {
             c.name = cv.key();
             c.type = cv["type"].str();
             c.hidden = cv["hide_name"].integer() != 0 || c.name.starts_with('$');
-            c.src = cv["attributes"]["src"].str();
+            c.src = netlist_statement(cv["attributes"]["src"].str());
             for (const json::Value a : cv["attributes"])
                 if (a.key() != "src") c.attrs[std::string(a.key())] = text_of(a);
             for (const json::Value pv : cv["parameters"]) c.params.emplace_back(std::string(pv.key()), text_of(pv));
@@ -165,6 +167,22 @@ bool netlist_parse(std::string json_text, Netlist* out, std::string* why) {
     for (NlModule& m : nl.modules)
         for (NlCell& c : m.cells) c.submodule = nl.find(c.type) != nullptr;
     return true;
+}
+
+std::string_view netlist_statement(std::string_view src) {
+    std::string_view best;
+    std::pair<long, long> most{-1, -1};  // lines, then columns
+    for (std::string_view rest = src; !rest.empty();) {
+        const size_t bar = rest.find('|');
+        const std::string_view one = rest.substr(0, bar);
+        rest = bar == std::string_view::npos ? std::string_view() : rest.substr(bar + 1);
+        const std::string at(one.substr(one.rfind(':') + 1));
+        long line = 0, col = 0, line_end = 0, col_end = 0;
+        const int n = std::sscanf(at.c_str(), "%ld.%ld-%ld.%ld", &line, &col, &line_end, &col_end);
+        const std::pair<long, long> covers = n == 4 ? std::pair{line_end - line, line_end == line ? col_end - col : 0} : std::pair{0L, 0L};
+        if (covers > most) most = covers, best = one;
+    }
+    return best;
 }
 
 bool netlist_src(std::string_view src, std::string* file, u32* line, u32* col) {

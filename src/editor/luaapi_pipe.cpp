@@ -40,7 +40,7 @@ struct ScriptApi::Area<PipeLua> : ScriptApi {
         if (!int_at(L, 1, &id)) return fail("blit.pipe.remove: a step's number is wanted (what blit.pipe.add gave)");
         const auto it = std::ranges::find(s.pipe_steps, static_cast<u64>(id), &ScriptUi::PipeStep::id);
         lua_pushboolean(L, it != s.pipe_steps.end());
-        if (it != s.pipe_steps.end()) s.unref(it->step), s.pipe_steps.erase(it);
+        setups::take_out(s.pipe_steps, who(L), [&](const ScriptUi::PipeStep& p) { return p.id == static_cast<u64>(id); }, true);
         return 1;
     }
 

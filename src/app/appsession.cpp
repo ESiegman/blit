@@ -79,6 +79,7 @@
 #include "threadstart.hpp"
 #include "treehost.hpp"
 #include "scriptdoc.hpp"
+#include "luaapi.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
@@ -1835,9 +1836,8 @@ void App::untrust_here() {
     project_env_forget(top);
     project_env_forget(root);
     if (cfg_.lsp) lsp().lsp_restart();  // (started with its environment, and its compilers to ask)
-    if (cfg_.trust_projects && !project_lua_.empty()) {  // (its settings, and what else its init.lua set up in blit's Lua, until that starts again)
-        project_settings_.clear();
-        project_lua_.clear();
+    if (cfg_.trust_projects && !project_lua_.empty()) {  // (what its files set up, and what else they did in blit's Lua, until that starts again)
+        ScriptApi::setups_follow(*this, root);
         script_restart();
     }
     build_changed();

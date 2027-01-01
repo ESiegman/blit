@@ -34,7 +34,7 @@ public:
     SvFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, LspAccess& code,
               ScriptAccess& scripts, TermAccess& terms, ViewAccess& views, TestAccess& tests)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), code_(code), scripts_(scripts),
-          terms_(terms), views_(views), tests_(tests) {}
+          terms_(terms), views_(views), tests_(tests) { runs_listed(); }
     std::shared_ptr<const struct FileList> project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
     void config_pick();
     void config_edit();
@@ -79,6 +79,8 @@ private:
     void regress_start(const std::string& file);
     void regress_launch(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
     void regress_prepare();
+    void regress_kept(const std::string& path);  // (a kept run's dashboard, in a tab of its own)
+    void runs_listed();                          // (what runs a kept regression again, and opens it)
     void regress_compile(const std::string& config);
     void regress_next();
     std::shared_ptr<class Engine> compile_ways(const struct SimConfig& c, const struct FileList& fl, const std::string& root, const std::string& flat, const std::string& prepare,

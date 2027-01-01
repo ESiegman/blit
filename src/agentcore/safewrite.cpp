@@ -1,5 +1,7 @@
 #include "safewrite.hpp"
 
+#include "vfs.hpp"
+
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -178,14 +180,46 @@ bool read_only_writable(std::string_view path) {
 
 SafeWrite::~SafeWrite() { abort(); }
 
-int SafeWrite::begin(std::string_view path, unsigned flags) {
+int SafeWrite::refuse(int how, const char* why) {
+    why_ = why;
+    failed_ = true;
+    return how_ = how;
+}
+
+// Whether what is there is what was wanted (kOpen), or what it is instead.
+// again: nor changed since the writing began, in a way its time does not
+// show. By the name as it was asked for: a link led elsewhere since leads to
+// another file.
+int SafeWrite::look(bool again) {
+    struct stat st;
+    const bool there = ::stat(asked_.c_str(), &st) == 0;
+    if (!there && errno != ENOENT && errno != ENOTDIR) return fail(), kFailed;  // (not "there is none": it cannot be looked at)
+    if (there) modified_ = mtime_ns(st);
+    if (want_.kind == FileWant::kNone) return there ? refuse(kExists, "a file of that name is there") : kOpen;
+    if (!there) return refuse(kGone, "it is no longer there");
+    const auto dev = static_cast<unsigned long long>(st.st_dev), ino = static_cast<unsigned long long>(st.st_ino);
+    const auto size = static_cast<long long>(st.st_size);
+    if (modified_ != want_.modified || (again && (dev != was_.dev || ino != was_.ino || size != was_.size))) return refuse(kChanged, "it has changed since it was read");
+    was_ = {dev, ino, size};
+    if (read_only(st) && !(flags_ & kForce)) return refuse(kReadOnly, "it is read-only");
+    return kOpen;
+}
+
+int SafeWrite::begin(std::string_view path, unsigned flags, FileWant want) {
     abort();
     why_.clear();
     buf_.clear();
     failed_ = in_place_ = false;
     plain_ = true;
     written_ = 0;
-    path_ = resolved(std::string(path));
+    modified_ = 0;
+    how_ = kOpen;
+    flags_ = flags;
+    want_ = want;
+    asked_ = path;
+    path_ = resolved(asked_);
+    if (want_.kind != FileWant::kAny)
+        if (const int got = look(false); got != kOpen) return got;
     struct stat st;
     const bool had = ::stat(path_.c_str(), &st) == 0;
     if (had && S_ISDIR(st.st_mode)) {
@@ -194,10 +228,7 @@ int SafeWrite::begin(std::string_view path, unsigned flags) {
     }
     plain_ = !had || S_ISREG(st.st_mode);
     const bool writable = had && ::access(path_.c_str(), W_OK) == 0;
-    if (had && read_only(st) && !(flags & kForce)) {
-        why_ = "it is read-only";
-        return kReadOnly;
-    }
+    if (had && read_only(st) && !(flags & kForce)) return refuse(kReadOnly, "it is read-only");
     const uid_t me = geteuid();
     in_place_ = had && (!plain_ || st.st_nlink > 1 || (me != 0 && st.st_uid != me));
     if (!in_place_) {
@@ -240,6 +271,7 @@ int SafeWrite::begin(std::string_view path, unsigned flags) {
 bool SafeWrite::fail() {
     if (why_.empty()) why_ = std::strerror(errno);
     failed_ = true;
+    how_ = kFailed;
     return false;
 }
 
@@ -265,6 +297,9 @@ bool SafeWrite::flush() {
 
 bool SafeWrite::add(std::string_view data) {
     if (fd_ < 0 || failed_) return false;
+    // (Written where it is, a file looked at once more first: none of it
+    // before that, so all of it is held.)
+    if (in_place_ && want_.kind != FileWant::kAny) return buf_.append(data), true;
     if (buf_.size() + data.size() <= kChunk) {
         buf_.append(data);
         return buf_.size() < kChunk || flush();
@@ -277,29 +312,57 @@ bool SafeWrite::add(std::string_view data) {
     return put(data);  // (a large piece: written as it is, from where it is)
 }
 
+// The new file in the place of the one it is for.
+bool SafeWrite::take_place() {
+    if (want_.kind != FileWant::kAny && look(true) != kOpen) return false;
+#if defined(_WIN32)
+    return ::replace_file(tmp_.c_str(), path_.c_str()) == 0 || fail();
+#else
+    // (Made where nothing is to be: a second name for it fails if one has come there.)
+    if (want_.kind == FileWant::kNone) {
+        if (::link(tmp_.c_str(), path_.c_str()) == 0) return ::unlink(tmp_.c_str()), true;
+        struct stat st;
+        if (errno == EEXIST) return modified_ = ::stat(path_.c_str(), &st) == 0 ? mtime_ns(st) : 0, refuse(kExists, "a file of that name is there"), false;
+        // (No hard links on this file system: renamed, a moment after the look.)
+    }
+    return ::rename(tmp_.c_str(), path_.c_str()) == 0 || fail();
+#endif
+}
+
 bool SafeWrite::commit() {
-    if (fd_ < 0) return failed_ ? false : (why_ = "nothing to write", false);
-    bool ok = !failed_ && flush();
+    if (fd_ < 0) {
+        if (!failed_) refuse(kFailed, "nothing to write");
+        return false;
+    }
+    bool ok = !failed_;
+    if (ok && in_place_ && want_.kind != FileWant::kAny) ok = look(true) == kOpen;
+    ok = ok && flush();
     if (ok && in_place_ && plain_) ok = ::ftruncate(fd_, static_cast<off_t>(written_)) == 0 || fail();
     // (The data on disk before the rename, or a crash could leave an empty
     // file where the original was.)
     if (ok && plain_) ok = ::fsync(fd_) == 0 || fail();
+    struct stat mine{};
+    const bool stated = ok && ::fstat(fd_, &mine) == 0;
     const int e = errno;
     if (::close(fd_) != 0 && ok) ok = fail();
     else errno = e;
     fd_ = -1;
-    if (in_place_) return ok;
-#if defined(_WIN32)
-    if (ok && ::replace_file(tmp_.c_str(), path_.c_str()) != 0) ok = fail();
-#else
-    if (ok && ::rename(tmp_.c_str(), path_.c_str()) != 0) ok = fail();
-#endif
-    if (!ok) {
-        ::unlink(tmp_.c_str());
+    if (!in_place_) {
+        ok = ok && take_place();
+        if (!ok) ::unlink(tmp_.c_str());
         tmp_.clear();
-        return false;
     }
-    tmp_.clear();
+    if (!ok) return false;
+    // (Its time, as the system settled it; not another program's that has
+    // written there already: the next save would take that for this one's.)
+    struct stat now{};
+    const bool there = ::stat(path_.c_str(), &now) == 0;
+#if defined(_WIN32)
+    modified_ = there ? mtime_ns(now) : stated ? mtime_ns(mine) : 0;
+#else
+    modified_ = there && stated && now.st_dev == mine.st_dev && now.st_ino == mine.st_ino && now.st_size == mine.st_size ? mtime_ns(now) : stated ? mtime_ns(mine) : 0;
+#endif
+    if (in_place_) return true;
     // (The rename itself made durable: not worth failing the save for.)
     if (const int dfd = ::open(parent_dir(path_).c_str(), O_RDONLY | O_CLOEXEC); dfd >= 0) {
         (void)::fsync(dfd);

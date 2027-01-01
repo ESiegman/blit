@@ -1,6 +1,6 @@
 // Clock-domain and reset crossings read from the sources (cdcsource.hpp),
-// each kind with a good and a bad example in SystemVerilog and in VHDL; the
-// waivers (cdcwaive.hpp); each signal's width (rtlwidth.hpp) and domain.
+// each kind with a good and a bad example in SystemVerilog and in VHDL;
+// each signal's width (rtlwidth.hpp) and domain.
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "cdcsource.hpp"
-#include "cdcwaive.hpp"
 #include "rtlwidth.hpp"
 
 using namespace blit;
@@ -200,22 +199,6 @@ static void signals() {
     check("vhdl: widths and domains", shown(v, "e"), "clk: 1 bit, clock | d: 8 bits | m: 4 \xC3\x97 8 bits | n: 4 bits, clk | p: 5 bits | q: 1 bit, clk");
 }
 
-static void waivers() {
-    const CdcWaivers w = cdc_waivers("# accepted\ncrossing cfg.mode -> f.*: written before clk_b runs\r\n\nreset top.rst_n in clk_b: the board's: in step\ncrossing a.b -> c.d\nwhat\ncrossing a.b: c\nreset a.b in c:  \n");
-    auto why = [&](const CdcWaiver* x) { return x ? std::to_string(x->line) + " " + x->reason : "none"; };
-    check("waivers: a crossing's, by a pattern", why(w.find(false, "cfg.mode", "f.mode_b")), "2 written before clk_b runs");
-    check("waivers: not another", why(w.find(false, "cfg.mode2", "f.mode_b")), "none");
-    check("waivers: a reset's, a colon in its reason", why(w.find(true, "top.rst_n", "clk_b")), "4 the board's: in step");
-    check("waivers: a reset's is no crossing's", why(w.find(false, "top.rst_n", "clk_b")), "none");
-    std::string wrong;
-    for (const auto& [line, what] : w.wrong) wrong += (wrong.empty() ? "" : " | ") + std::to_string(line) + " " + what.substr(0, what.find(','));
-    check("waivers: with no reason, and none", wrong, "5 This waiver has no reason | 6 Not a waiver: \"crossing FROM -> TO: reason\" or \"reset NAME in CLOCK: reason\" | 7 A crossing's waiver is \"crossing FROM -> TO: reason\" | 8 This waiver has no reason");
-    const std::string one = cdc_waiver_added("", {false, "a.x", "b.y", "static\nafter boot", 0});
-    check("waivers: the first added", one.substr(one.rfind("\n", one.size() - 2) + 1), "crossing a.x -> b.y: static after boot\n");
-    const std::string two = cdc_waiver_added(one, {true, "a.r", "u_pll.clk", "slow", 0});
-    check("waivers: read back", why(cdc_waivers(two).find(true, "a.r", "u_pll.clk")) + ", " + std::to_string(cdc_waivers(two).list.size()) + ", " + std::to_string(cdc_waivers(two).wrong.size()), "5 slow, 2, 0");
-}
-
 // A module's inputs as a top's: what each has bits of, by its parameters' defaults.
 static void port_bits() {
     const HdlIndex ix = hdl_index({{"/p/m.sv", R"(module m #(parameter int W = 8, parameter D = 1 << 4, localparam A = $clog2(D)) (
@@ -238,7 +221,6 @@ int main() {
     clocks();
     resets();
     signals();
-    waivers();
     if (!failed) std::printf("cdcsource: all passed\n");
     return failed != 0;
 }

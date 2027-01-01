@@ -3063,11 +3063,14 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
         } else if (verb == "runswait") {  // the Recent Runs feed's work done (a run kept, a page made: 10 s at most)
             settle_until([&] { return runs().idle(); }, 10'000);
+        } else if (verb == "runsended") {  // every sweep, MPI run, check and recording begun has ended, and is kept (90 s at most)
+            settle_until([&] { return !finished_runs().under_way(); }, 90'000);
+            settle_until([&] { return runs().idle(); }, 10'000);
         } else if (verb == "runsdump") {  // the Recent Runs feed's rows, once the runs that ended are kept (kind name summary | ...)
             settle_until([&] { return runs().idle(); }, 10'000);
             runs().refresh();
             settle_until([&] { return runs().idle(); }, 10'000);
-            std::fprintf(stderr, "runs: %s\n", runs().dump().c_str());
+            std::fprintf(stderr, "runs: %s\n", runs().dump(arg).c_str());  // (runsdump:panel: what is said above and under them)
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
             if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());

@@ -30,8 +30,9 @@ public:
 private:
     struct LogUi;
     void fill(Doc& d);
-    void fill_table(Doc& d, std::string head);
+    void fill_table(Doc& d);
     bool table_key(Doc& d, SDL_Keycode key);
+    void columns_ask(Doc& d);
     const LogEntry* entry_here(const Doc& d) const;
     void filter_ask(u64 id, const std::string& typed);
     BufferAccess& docs_;

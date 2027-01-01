@@ -24,7 +24,7 @@ struct MeasureRun;
 class CountersFeature {
 public:
     CountersFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, LayoutAccess& layout, ProfileFeature& profile, SpeedFeature& speed)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), layout_(layout), profile_(profile), speed_(speed) {}
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), layout_(layout), profile_(profile), speed_(speed) { runs_listed(); }
     void groups();
     void roofline(bool again = false);  // (again: the machine's ceilings measured anew)
     void contention();
@@ -34,6 +34,7 @@ public:
 
 private:
     struct Roof;
+    void runs_listed();  // (what makes a kept measurement again, and opens its page)
     bool runs(MeasureRun* run);  // (what to run; false, and said: nothing, or a Mac's)
     void count(const CounterGroup& group);
     void roof_shown(std::shared_ptr<Roof> r);

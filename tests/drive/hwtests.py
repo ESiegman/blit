@@ -255,6 +255,12 @@ def test_one_script_on_two_boards(t, h):
     page = b("command:Show what the hardware tests measured;frame;docdump:40")
     text = "\n".join(page)
     t.check("the figures side by side, a board a column", [bool(re.search(p, text)) for p in (r"tests/bench\.hw\.lua +nucleo +feather", r"sleeps +✓ passed in .* +✓ passed in ", r"asleep +1\.[0-9]+ mA \(at most 2 mA\) +1\.2 mA \(at most 1\.5 mA\)", r"supply +3\.301 V \(3\.2 V to 3\.4 V\)")], [True] * 4)
+    runs = lambda out: [l for l in out if l.startswith("runs: ")][-1][6:].split(" | ")
+    rows = runs(b("runsended;command:Show the recent runs;runswait;frame;runsdump"))
+    t.check("one of the recent runs, as what it flashed is", rows, ["test Hardware tests on nucleo, feather All 11 passed, 1 skipped", "flash Flash feather ok", "flash Flash nucleo ok"])
+    b("key:Home;key:shift+R;settle;runsended")
+    t.check("run again from the list", runs(b("command:Show the recent runs;runswait;frame;runsdump")), rows * 2)
+    h.heard()
     b.close()
     t.check("nothing said to any of it after", [l for l in h.heard() if not l.startswith("supply heard MEAS") and l not in ("stop",) and not l.startswith("DUT power")], [])
 

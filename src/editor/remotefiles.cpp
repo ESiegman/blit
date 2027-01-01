@@ -14,6 +14,7 @@
 #include <mutex>
 
 #include "qos.hpp"
+#include "safewrite.hpp"
 #include "table.hpp"
 #include "threadstart.hpp"
 #include "wake.hpp"
@@ -50,6 +51,43 @@ std::shared_ptr<Remote> connection(const std::string& path, std::string* there, 
     std::shared_ptr<Remote> r;
     for (int waited = 0; !r && waited < kRemoteWaitMs && !stop.stop_requested() && !enough(); waited += 200) r = remote_for(path, there, 200);
     return r;
+}
+
+// A save written, or why not (d). What it is to find there is said with it
+// (Remote::write_over), so that no file is written over, or made again, that
+// is not the one the tab had: `known`, its time.
+void write_save(Remote& r, const std::string& there, const RemoteFiles::Save& s, i64 known, std::stop_token stop, RemoteFiles::Saved& d) {
+    const std::string& bytes = s.bytes ? *s.bytes : *s.text;
+    int how = SafeWrite::kFailed;
+    if (s.keep && !s.fresh) {
+        // (Whatever is there; but what that is, is kept, and it is that it
+        // goes over: one written between the two is read, and kept, instead.)
+        constexpr int kTries = 5;
+        for (int i = 0; i < kTries; ++i) {
+            FileWant want;
+            if (s.text->size() <= RemoteFiles::kKeepMost) {
+                const int got = r.fetch(there, 0, ~0ull, RemoteFiles::kKeepMost, &d.there_was, stop, {}, &want.modified);
+                if (got == 0 || got == 1) want.kind = got == 0 ? FileWant::kVersion : FileWant::kNone;
+                if (got != 0) d.there_was.clear();
+            }
+            how = r.write_over(there, bytes, want, s.force, &d.error, &d.modified);
+            if (how != SafeWrite::kChanged && how != SafeWrite::kGone && how != SafeWrite::kExists) break;
+        }
+    } else {
+        how = r.write_over(there, bytes, known && !s.fresh ? FileWant{FileWant::kVersion, known} : FileWant{FileWant::kNone, 0}, s.force, &d.error, &d.modified);
+        // (Changed, but to this very text: a save whose answer was lost with
+        // the connection, say. Nothing to ask about.)
+        if (std::string now; (how == SafeWrite::kChanged || how == SafeWrite::kExists) && !s.fresh && bytes.size() <= RemoteFiles::kKeepMost &&
+                             r.fetch(there, 0, ~0ull, bytes.size(), &now, stop, {}, &d.modified) == 0 && now == bytes)
+            how = SafeWrite::kOpen;
+    }
+    d.ok = how == SafeWrite::kOpen;
+    if (d.ok) return d.error.clear();
+    if (how == SafeWrite::kExists && s.fresh) d.error = "a file of that name is there already (:w! NAME writes over it)";
+    else if (!d.was) d.moved = how == SafeWrite::kChanged || how == SafeWrite::kGone || how == SafeWrite::kExists;  // (asked about first; a Save as has its old name back)
+    d.gone = d.moved && how == SafeWrite::kGone;
+    d.read_only = how == SafeWrite::kReadOnly;
+    if (r.state() != Remote::kReady) d.offline = true;  // (the connection went as it was written)
 }
 
 std::string host_of(const std::string& path) {
@@ -233,8 +271,8 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
     u->saver = jthread_start([u](std::stop_token stop) {
         thread_soon(Soon::kWaitedFor);
         // The time of this thread's last write of each file: a second save
-        // asked for before the first was written knows the time from before
-        // it (the file has not changed there for having been written here).
+        // asked for before the first was written (Save::after) knows the
+        // time from before it, and goes over what the first wrote.
         std::map<std::string, i64> written;
         for (;;) {
             Save s;
@@ -260,18 +298,14 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             if (!s.text) s.text = std::make_shared<const std::string>();  // (an empty file)
             d.id = s.id, d.doc = s.doc, d.path = s.path, d.point = s.point, d.was = std::move(s.was);
             d.text = s.text, d.bytes = s.bytes, d.known = s.known, d.stamp = s.stamp;
+            d.kept = s.keep, d.fresh = s.fresh, d.force = s.force;
+            if (!s.after) written.erase(s.path);
             std::string there;
-            RemoteStat st;
             if (const std::shared_ptr<Remote> r = remote_for(s.path, &there); !r) d.error = remote_error(s.path), d.offline = true;
-            else if (s.fresh && r->stat(there, &st) && st.kind)
-                d.error = "a file of that name is there already (:w! NAME writes over it)";
-            else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
-                d.moved = true, d.modified = st.modified_ns;  // (asked about first)
             else {
-                if (s.keep && s.text->size() <= kKeepMost && (!r->stat(there, &st) || st.kind != 1 || r->fetch(there, 0, ~0ull, kKeepMost, &d.there_was, stop) != 0)) d.there_was.clear();
-                d.kept = s.keep;
-                if ((d.ok = r->write(there, s.bytes ? *s.bytes : *s.text, &d.error, &d.modified))) written[s.path] = d.modified;
-                else if (r->state() != Remote::kReady) d.offline = true;  // (the connection went as it was written)
+                const auto before = written.find(s.path);
+                write_save(*r, there, s, before == written.end() ? s.known : before->second, stop, d);
+                if (d.ok) written[s.path] = d.modified;
             }
             {
                 std::lock_guard lock(u->mu);
@@ -389,15 +423,20 @@ void RemoteFiles::save(Save s) {
                 if (q.was) s.was = std::move(q.was), s.stamp = q.stamp;
                 if (!q.known) s.known = 0;
                 s.keep |= q.keep;
+                s.force |= q.force;
+                s.after = q.after;
                 s.fresh = !s.over && (s.fresh || q.fresh);
                 s.since = q.since;
                 q = std::move(s);
                 instead = true;
                 break;
             }
-        if (!instead) u.saves.push_back(std::move(s));
-        ++u.posted;
         Impl::Saving* x = u.saving_of(doc);
+        if (!instead) {
+            s.after = x && x->path == path;
+            u.saves.push_back(std::move(s));
+        }
+        ++u.posted;
         if (!x) x = &u.saving.emplace_back(Impl::Saving{doc, 0, 0, {}});
         if (!instead) ++x->count;
         x->revision = revision;

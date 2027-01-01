@@ -290,6 +290,25 @@ bool TableFeature::add_rows(u64 doc, std::vector<TableRow> more) {
     return true;
 }
 
+void TableFeature::feed(u64 doc, TableFeed feed) {
+    Doc* d = docs_.find_doc(doc);
+    if (!d) return;
+    Tables& t = made();
+    if (d->table) t.tabs.feed(*d->table, std::move(feed));
+    else d->table = t.tabs.open_feed(std::move(feed), doc);
+    status_.redraw();
+}
+
+TableCursor TableFeature::cursor(u64 doc) {
+    Doc* d = docs_.find_doc(doc);
+    return d && d->table ? made().tabs.cursor(*d->table) : TableCursor{};
+}
+
+std::vector<u64> TableFeature::shown_ids(u64 doc) {
+    Doc* d = docs_.find_doc(doc);
+    return d && d->table ? TableTabs::shown_ids(*d->table) : std::vector<u64>();
+}
+
 u64 TableFeature::plot_numbers(const std::string& title, std::unique_ptr<NumTable> numbers, i64 x, bool markers, u64 in_doc) {
     Tables& t = made();
     std::vector<u32> ys;
