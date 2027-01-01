@@ -49,8 +49,8 @@ int main() {
     check("failed", names({.only = TestShown::kFailed}), "sync");
     check("not run", names({.only = TestShown::kNotRun}), "later never");
     check("by the id", names({.text = "test_cart.py::test_t"}), "tax total");
-    check("what is shown, in words", TestShown{.text = "cart", .only = TestShown::kFlaky, .slowest = true}.said(), " \"cart\" flaky, slowest first");
-    check("the order alone", TestShown{.slowest = true}.said(), " slowest first");
+    check("what is shown, in words", TestShown{.text = "cart", .only = TestShown::kFlaky, .slowest = true}.said(), " \"cart\" flaky");
+    check("the order alone: its heading says it", TestShown{.slowest = true}.said(), "");
     check("nothing filtered", TestShown{}.filtered() ? "filtered" : "all", "all");
 
     check("room for all of it", cells(98, 20, 30, 7), "20 30 7");

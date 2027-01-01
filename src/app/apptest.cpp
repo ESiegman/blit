@@ -3787,7 +3787,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     std::string head = std::to_string(u.tests.size()) + (u.tests.size() == 1 ? " test" : " tests");
     if (passed + failed) head += " \xC2\xB7 " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed";
     if (u.running) head += " \xC2\xB7 running\xE2\x80\xA6";
-    if (u.shown.filtered()) head += " \xC2\xB7 showing" + u.shown.said() + " (Esc: all)";  // (what is shown, as filtered)
+    if (u.shown.filtered()) head += u.shown.said().empty() ? " \xC2\xB7 Esc: by file" : " \xC2\xB7 showing" + u.shown.said() + " (Esc: all)";  // (what is shown, as filtered)
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);

@@ -21,7 +21,7 @@ struct TestShown {
 
     bool filtered() const { return !text.empty() || only != kAll || slowest; }
     bool has(const TestCase& t) const;
-    std::string said() const;  // (" \"cart\" flaky, slowest first")
+    std::string said() const;  // (" \"cart\" flaky"; the order is its heading's to say)
 };
 // The tests shown, those that took longest first; those with no time as listed, last.
 std::vector<size_t> slowest_first(const std::vector<TestCase>& tests, const TestShown& shown);
@@ -54,7 +54,6 @@ inline std::string TestShown::said() const {
     static constexpr const char* kSaid[] = {"", " failed", " not run", " passed", " flaky"};
     std::string out = text.empty() ? std::string() : " \"" + text + "\"";
     out += kSaid[only];
-    if (slowest) out += out.empty() ? " slowest first" : ", slowest first";
     return out;
 }
 
