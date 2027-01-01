@@ -4,6 +4,8 @@
 # Dockerfile):
 #
 #   .github/ci/linux.sh build [CMAKE_FLAG...]        configure and build build-debug, the grammars installed
+#   .github/ci/linux.sh pin PARTS                    the tests split over PARTS machines, kept in build-debug for
+#                                                    every one of them (.github/ci/part.py --pin)
 #   .github/ci/linux.sh test PART PARTS [LABEL] [CTEST_ARG...]
 #                                                    part PART of PARTS of the tests (.github/ci/part.py)
 #
@@ -32,6 +34,9 @@ build)
     "$build"/blit --install-grammar all || { sleep 60; "$build"/blit --install-grammar all; }
     "$build"/blit --grammars
     ;;
+pin)
+    python3 .github/ci/part.py --pin "$build" "${2:?parts}"
+    ;;
 test)
     part=${2:?part}
     parts=${3:?parts}
@@ -44,7 +49,7 @@ test)
     python3 .github/ci/ctest.py "$build" "$tests" "$label $part/$parts" -j "${BLIT_CI_JOBS:-$(nproc)}" "$@"
     ;;
 *)
-    echo "usage: .github/ci/linux.sh build [CMAKE_FLAG...] | test PART PARTS [LABEL] [CTEST_ARG...]" >&2
+    echo "usage: .github/ci/linux.sh build [CMAKE_FLAG...] | pin PARTS | test PART PARTS [LABEL] [CTEST_ARG...]" >&2
     exit 2
     ;;
 esac

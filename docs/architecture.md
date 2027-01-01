@@ -670,7 +670,8 @@ macOS (4 parts: GitHub runs at most five Macs at once) and Linux (the container,
 once, and a pass on retry is a "flaky" warning, not red. A case skipped
 for a tool the Linux image has is red (`BLIT_CI_EXPECT`), and so is a test
 that never started. The `macos` and `linux` checks add up what the machines
-ran: a test that no machine ran, or two did, is red
+ran: a test that no machine ran, or two did, is red, and so are parts of
+different splits, by tests, times or number of parts
 (`.github/ci/whole.py`), and the run's summary names those skipped.
 
 ### When something is taken away on purpose

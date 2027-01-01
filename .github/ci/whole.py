@@ -5,8 +5,12 @@ FOLDER has a folder for each machine that ran a part of the tests, with its
 ci-results.json (.github/ci/ctest.py): every test its build has, the ones
 it was asked to run, and what came of each. (Where one machine ran them all,
 GitHub's download-artifact puts the file in FOLDER itself.) Red when a test was asked of no
-machine or of two (parts split by different times), when one that was asked
-for has no result, when one failed, and when there are no results to look at.
+machine or of two, when one that was asked
+for has no result, when one failed, and when there are no results to look at;
+and when the machines did not go by one split of the tests (.github/ci/part.py:
+the same tests, times and number of parts, each part there once, and what
+was run is what the split gives that part). The suites that run programs
+under a debugger may be a split of their own, on a machine of their own.
 A skip is not a pass: the tests that ran nowhere here are named in the
 summary, with how many cases inside suites skipped themselves.
 """
@@ -17,6 +21,30 @@ import json
 import os
 import sys
 import tempfile
+
+
+def one_split(docs):
+    """What is wrong with how the tests were split over the machines."""
+    bad, groups = [], collections.defaultdict(list)
+    for d in docs:
+        s = d.get("split")
+        if not s or s.get("version") != 1:
+            bad.append("%s: its results do not say which split of the tests it had a part of" % d.get("label", "?"))
+            continue
+        groups[s["which"]].append((d["label"], s))
+        if sorted(s["tests"]) != sorted(d.get("asked", [])):
+            bad.append("%s: it ran other tests than its part of the split" % d["label"])
+    for which, had in sorted(groups.items()):
+        name = which or "all the tests"
+        first = had[0][1]
+        differ = [what for what in ("parts", "inventory", "weights", "digest") if len({s[what] for _, s in had}) > 1]
+        if differ:
+            bad.append("%s: split differently (%s): %s" % (name, ", ".join(differ), "; ".join(
+                "%s by split %s (%d parts, inventory %s, weights %s)" % (at, s["digest"], s["parts"], s["inventory"], s["weights"]) for at, s in had)))
+            continue
+        there = collections.Counter(s["part"] for _, s in had)
+        bad += ["%s: part %d of %d: results of %d machines" % (name, i, first["parts"], there[i]) for i in range(1, first["parts"] + 1) if there[i] != 1]
+    return bad
 
 
 def judge(docs):
@@ -42,11 +70,14 @@ def judge(docs):
                     bad.append("%s: %s: %s" % (label, n, r))
     bad += ["%s: run by no machine" % n for n in sorted(known - set(asked))]
     bad += ["%s: run %d times (%s)" % (n, len(at), ", ".join(at)) for n, at in sorted(asked.items()) if len(at) > 1]
+    bad += one_split(docs)
     n = collections.Counter(came.values())
     skipped = sorted(t for t, r in came.items() if r == "skip")
     cases = sum(len(r.get("skipped", [])) for d in docs for r in d.get("tests", {}).values())
     said = ["%d tests on %d machines: %d passed, %d only when run again, %d failed, %d skipped whole, and %d cases skipped inside suites." % (
         len(known), len(docs), n["pass"], n["flaky"], n["fail"], n["skip"], cases)]
+    splits = {(s["which"], s["digest"], s["parts"], s["inventory"], s["weights"]) for s in (d.get("split") or {} for d in docs) if s.get("version") == 1}
+    said += ["Split%s `%s`: %d parts, inventory `%s`, weights `%s`." % (" (%s)" % w if w else "", i, p, inv, wt) for w, i, p, inv, wt in sorted(splits)]
     if skipped:
         said.append("Not tested here (skipped whole): " + ", ".join("`%s`" % t for t in skipped))
     return bad, said
@@ -79,8 +110,9 @@ def main(argv):
 
 
 def test():
-    def d(label, asked, known="abcd", **results):
-        return {"label": label, "known": list(known), "asked": list(asked), "tests": {n: {"result": results.get(n, "pass"), "skipped": []} for n in asked if results.get(n) != "none"}}
+    def d(label, asked, known="abcd", split=(), **results):
+        s = {"version": 1, "which": "", "parts": 2, "part": int(label), "inventory": "i", "weights": "w", "digest": "s", "tests": list(asked)}
+        return {"label": label, "split": dict(s, **dict(split)), "known": list(known), "asked": list(asked), "tests": {n: {"result": results.get(n, "pass"), "skipped": []} for n in asked if results.get(n) != "none"}}
 
     old = {"label": "1", "tests": {"a": {"result": "pass"}}}
     failed = 0
@@ -88,18 +120,23 @@ def test():
         ("all, once", [d("1", "ab"), d("2", "cd", c="flaky", d="skip")], []),
         ("one nowhere", [d("1", "ab"), d("2", "c")], ["d: run by no machine"]),
         ("one twice", [d("1", "abc"), d("2", "cd")], ["c: run 2 times (1, 2)"]),
-        ("a machine's results lost", [d("1", "ab")], ["c: run by no machine", "d: run by no machine"]),
+        ("a machine's results lost", [d("1", "ab")], ["c: run by no machine", "d: run by no machine", "all the tests: part 2 of 2: results of 0 machines"]),
         ("no results", [], ["no results"]),
         ("one without a result", [d("1", "ab", b="none"), d("2", "cd")], ["1: b was to run, and has no result"]),
         ("one that failed", [d("1", "ab", b="fail"), d("2", "cd")], ["1: b: fail"]),
         ("only the second build has it", [d("1", "ab", "ab"), d("2", "cd", "abcde")], ["e: run by no machine"]),
-        ("results that say too little", [old], ["1: its results do not say"]),
+        ("results that say too little", [old], ["1: its results do not say", "1: its results do not say which split"]),
+        ("times that differ", [d("1", "ab"), d("2", "cd", split={"weights": "v", "digest": "t"})], ["all the tests: split differently (weights, digest)"]),
+        ("another number of parts", [d("1", "ab"), d("2", "cd", split={"parts": 3, "digest": "t"})], ["all the tests: split differently (parts, digest)"]),
+        ("other tests than its part", [d("1", "ab"), d("2", "cd", split={"tests": ["c"]})], ["2: it ran other tests"]),
+        ("results without a split", [d("1", "ab"), dict(d("2", "cd"), split=None)], ["2: its results do not say which split", "all the tests: part 2 of 2"]),
+        ("the debugger's apart", [d("1", "abc", split={"which": "nodebugger", "parts": 1}), d("1", "d", split={"which": "debugger", "parts": 1, "weights": "v", "digest": "t"})], []),
     ):
         got = judge(docs)[0]
         if len(got) != len(want) or any(not g.startswith(w) for g, w in zip(got, want)):
             print("whole.py: %s: expected %r, got %r" % (what, want, got), file=sys.stderr)
             failed = 1
-    said = " ".join(judge([d("1", "abcd", d="skip")])[1])
+    said = " ".join(judge([d("1", "abcd", d="skip", split={"parts": 1})])[1])
     if "3 passed" not in said or "`d`" not in said:
         print("whole.py: a skip is not said: " + said, file=sys.stderr)
         failed = 1

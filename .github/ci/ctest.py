@@ -21,7 +21,9 @@ skip; its seconds; the cases it skipped), which the run keeps
 the summary to $GITHUB_STEP_SUMMARY when there is one. A test that never
 started (its program is not there), is disabled, or has no result at all
 has failed. The results also name every test the build has and those asked
-for here, for .github/ci/whole.py to add up the machines. Exit 1 when a
+for here, and which split of the tests that is (BUILD_DIR/test-part.json,
+.github/ci/part.py's, when it is there), for .github/ci/whole.py to add up
+the machines. Exit 1 when a
 test failed both times.
 """
 
@@ -91,6 +93,15 @@ def names(build, args=()):
     return sorted(t["name"] for t in shown["tests"])
 
 
+def split_of(build):
+    """Which split of the tests this machine's part is of, as part.py wrote it, or None."""
+    try:
+        with open(os.path.join(build, "test-part.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
 def main(argv):
     args = argv[1:]
     if args == ["--test"]:
@@ -150,6 +161,7 @@ def main(argv):
         "run": os.environ.get("GITHUB_RUN_ID", ""),
         "known": known,
         "asked": asked,
+        "split": split_of(build),
         "tests": results,
     }
     with open(os.path.join(build, "ci-results.json"), "w") as f:
