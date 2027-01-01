@@ -100,6 +100,39 @@ def test_a_stop_saved_here_opens_there(t):
     t.check("still stopped: nothing runs", "stopped" in [l for l in got if "stack:" in l][-1], True)
 
 
+def test_a_clean_demo_from_a_fresh_profile(t):
+    # The demo of docs/media, on a machine where blit never ran: nothing of the
+    # machine in what is saved, no link out of it, and nothing to look at.
+    demo = t.path("demo")
+    shutil.copytree(os.path.join(os.path.dirname(t.here), "docs/media/demo"), demo)
+    src = t.path("demo/src/main.cpp")
+    with open(src, "a") as o:
+        o.write("// (the end)\n")
+    t.write("demo/.blit/run.json", '{"configurations": [{"name": "demo", "program": "src/main.cpp", "debug": {"adapter": "%s %s %s"}}]}\n' % (sys.executable, os.path.join(t.here, "fakestop.py"), src))
+    dest = t.path("out/demo.blitbundle")
+    got = there(t, "workdir:%s;key:F5;debugwait:stopped;debugwait:answers;command:Save the debug state as a bundle to share…;key:Return;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state;settle;embdump:bundle" % (demo, dest), src)
+    t.check("a fresh profile", os.path.exists(t.path("other/.config/blit/init.lua")), False)
+    if not os.path.exists(dest):
+        t.check("the file", got, "written")
+        return
+    f = files_of(dest)
+    t.check("the demo in it", ("sources/src/main.cpp" in f, "stop.json" in f), (True, True))
+    t.check("nothing of the machine", [(n, i) for n, b in f.items() for i, p in enumerate([t.dir, "robin"]) if p.encode() in n.encode() + b"\n" + b], [])
+    t.check("no link out of it", [n for n, b in f.items() if re.search(rb"https?://", b)], [])
+    t.check("nothing to look at", "Look at these" in page(got), False)
+
+
+def test_what_cleaning_leaves_is_pointed_at(t):
+    # The user's name in capitals in a source: the file and the line said, the name not.
+    src = project(t)
+    with open(src, "a") as o:
+        o.write("#define CASEY_BOARD 1\n")
+    got = save(t, t.path("odd.blitbundle"))
+    t.check("its place and kind", re.search(r"Look at these before you share it\W+sources/src/main\.c:%d +a user's name" % (MAIN.count("\n") + 1), page(got)) is not None, True)
+    t.check("not itself", "CASEY" in page(got), False)
+    t.check("and said", any("the page lists what still seems private" in l for l in got), True)
+
+
 def test_the_page_opens_files(t):
     project(t)
     dest = t.path("pump.blitbundle")

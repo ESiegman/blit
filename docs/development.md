@@ -1004,7 +1004,10 @@ The workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
   the suites split across four Macs at once, each part about as long as the
-  others (`.github/ci/part.py`, from the last runs' times). Linux builds and
+  others (`.github/ci/part.py`, from the last runs' times). The build job
+  works the split out once and sends it with the build
+  (`test-split.json`), so every part goes by the same one, and so does a
+  part run again. Linux builds and
   runs them in a container made from `.github/ci/linux.Dockerfile`, with the
   real tools in it (Icarus, Verilator, yosys, QEMU, gdb, perf, rr, GHDL
   and more; a case skipped for want of one of them is red,
@@ -1013,7 +1016,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   tried on both. A pull request's new push cancels its last run. A test
   that fails is run again, a driven suite only its cases that failed, and
   one that passes then is flaky: a warning, not red. The `macos` and `linux`
-  checks are red too when a test was run by no machine, or never started
+  checks are red too when a test was run by no machine, or never started, or
+  when the machines did not go by the same split
   (`.github/ci/whole.py`), and the `suites` check holds a pull request
   against main (`.github/ci/change.py`: what is gone and no commit says is
   meant, and what must not be public).

@@ -63,6 +63,14 @@ struct BundlePage {
     std::vector<u8> style;
     std::vector<Row> rows;  // a line each
 };
-BundlePage bundle_page(const Bundle& b, const StopRecord* stop);
+// A place in a bundle just made that its maker should look at before sharing
+// it: what it seems to be, not the thing itself. Shown to who made it, and
+// never written in the bundle.
+struct BundleLook {
+    std::string file;  // in the bundle
+    u32 line = 0;      // from 1 (0: none)
+    std::string what;
+};
+BundlePage bundle_page(const Bundle& b, const StopRecord* stop, const std::vector<BundleLook>& look = {});
 
 }  // namespace blit

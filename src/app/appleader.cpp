@@ -458,6 +458,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
+    cmd("gGN", "PR by number\xE2\x80\xA6", "Git: Open a pull request by number\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
     cmd("gGr", "CI runs", "CI: Show the runs");
     cmd("gGw", "check workflows (actionlint)", "CI: Check the workflows (actionlint)");

@@ -658,7 +658,7 @@ The rest need the build, and belong at the end, once, with the full suite:
 | Script | Checks | Run when |
 |---|---|---|
 | `.github/ci/layers.py build-debug` | includes respect the library layers; files in the right folder | you add an include or move a file |
-| `.github/ci/change.py` (fast) | against main: no command, key, setting or its default, Lua function, command-line option or test is gone that no commit says is meant; no link to a chat session, credential or home folder in a line or a commit message; no space at a line's end | before you push |
+| `.github/ci/change.py` (fast) | against main: no command, key, setting or its default, Lua function, command-line option or test is gone that no commit says is meant; no link to a chat session, credential, home folder or word of your own list (below) in a line or a commit message; no link out of the demos; no new or changed picture or binary file that no commit says was looked at; no space at a line's end | before you push |
 | `.github/ci/domains.py` (fast) | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
 | `.github/ci/greps.py` (fast) | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit, no test folder made in /tmp itself, no `TODO:` comment or `#if 0` left in src/ | always cheap, just run it |
 | `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
@@ -673,7 +673,8 @@ macOS (4 parts: GitHub runs at most five Macs at once) and Linux (the container,
 once, and a pass on retry is a "flaky" warning, not red. A case skipped
 for a tool the Linux image has is red (`BLIT_CI_EXPECT`), and so is a test
 that never started. The `macos` and `linux` checks add up what the machines
-ran: a test that no machine ran, or two did, is red
+ran: a test that no machine ran, or two did, is red, and so are parts of
+different splits, by tests, times or number of parts
 (`.github/ci/whole.py`), and the run's summary names those skipped.
 
 ### When something is taken away on purpose
@@ -686,6 +687,32 @@ anything):
 On-purpose: command Show the old thing: Show the new thing does it all
 On-purpose: test find:*: the suite is now two, findfile and findtext
 ```
+
+### What must not be public
+
+`change.py` says the file and line of what it finds and the rule, never the
+thing itself: its output goes into a public log. What only you know is
+private (your machines' names, people, other projects) it takes from
+`.git/info/private-words` in your clone, a word a line, `#` before a
+remark. Git never commits that file, and CI has none: run the script before
+you push. A home folder in a test or a page is a made-up one that says so by
+its name (`/home/me`, `/home/ann`, `/Users/casey`; `MADE_UP_HOMES`).
+
+No script can tell what is to be seen in a screenshot or is in a recording,
+a capture or a memory dump, so a new or changed one fails until a commit of
+the branch says that somebody looked at it, and what it shows. A link or a
+home folder that is meant is said the same way:
+
+```
+On-purpose: picture docs/media/a.png: looked at, the demo project only
+On-purpose: binary file tests/captures/can.pcap: made by hand, its addresses made up
+On-purpose: link in docs/media/demo/README.md: the project's own page
+On-purpose: home folder in tests/paths_test.cpp: made up
+```
+
+A credential, a link to a session, your home folder and the words of your
+list cannot be meant. The pictures of a pull request are not in its files at
+the end, so the script does not ask about them: look at each yourself.
 
 ### What no script can tell
 

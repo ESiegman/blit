@@ -30,8 +30,9 @@ struct BundleSource {
     BundleCleaner clean;  // the names and words to leave out; the project's secrets are added
 };
 
-// The bundle's bytes ("" and why).
-std::string bundle_make(BundleSource s, std::string* why);
+// The bundle's bytes ("" and why). `look`: the places in it that still seem
+// to have something private, for who made it to look at.
+std::string bundle_make(BundleSource s, std::string* why, std::vector<BundleLook>* look = nullptr);
 
 // Its parts, for the tests. The values the project's files give to what is
 // named a secret (false: too many files, not all were looked through);
