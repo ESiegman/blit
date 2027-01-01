@@ -3048,8 +3048,15 @@ driver.)
 A row marked `!` breaks a rule of the bus, which is said below it: a UART
 more than 2 % off, I2C's SCL low or high for less than its specification
 asks, a CAN bit of under 8 quanta. For CAN each row also has its sample point
-and how far off each node's clock may be. SPI and I2C are never faster than
-asked.
+and how far off each node's clock may be.
+
+SPI's rate is a ceiling, the most the device takes: only dividers that keep
+to it are listed, the fastest of them first, however much nearer a faster one
+comes (`80MHz 70M` on an ESP32 gives 40 MHz, not 80). Where none is slow
+enough there is no row, and the closest rate is said with its dividers.
+I2C's dividers are rounded to the slower side too, but one that has run out
+is still listed, with its error. A UART's and CAN's come near from either
+side.
 
 More can be said after the rate: `sample=80` (CAN's sample point in percent;
 otherwise 87.5, 80 above 500 kbit/s and 75 above 800), `rise=250 fall=30`
@@ -3057,7 +3064,8 @@ otherwise 87.5, 80 above 500 kbit/s and 75 above 800), `rise=250 fall=30`
 with that in its name). Dividers a project already has are checked by saying
 them: `n=8.6875` (a UART's or SPI's; with `pre=` where there are two),
 `pre=12 low=20 high=16` (I2C), `pre=5 seg1=9 seg2=6` (CAN, in quanta; `seg1`
-is everything from the first quantum to the sample point).
+is everything from the first quantum to the sample point). An SPI's that are
+faster than the rate said are shown, marked `!`.
 
 A peripheral that is not listed is described in `.blit/bus-timing.json`:
 

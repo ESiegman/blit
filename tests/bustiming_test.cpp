@@ -2,9 +2,11 @@
 // reference manuals: a UART's from Microchip's ATmega and ST's STM32F4,
 // I2C's from ST's TIMINGR and CCR examples, CAN's from Microchip's MCP2515
 // and what Espressif's driver ships for the ESP32.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "bustiming.hpp"
 
@@ -114,7 +116,74 @@ static void test_spi() {
     check("two dividers", reg(pl, "SSPCPSR") + " * " + reg(pl, "SCR") + " " + timing_hz(pl.rate), "2 * 62 992.063 kHz");
     const TimingWay esp = first(solved("ESP32", TimedBus::kSpi, "80M 80M"), "ESP32");
     check("the clock itself", reg(esp, "SPI_CLK_EQU_SYSCLK"), "1");
-    has("slower than it can", pct(first(solved("ATmega", TimedBus::kSpi, "16M 1k"), "slow").error), "12400.0");
+}
+
+// SPI's rate is the most its device takes: where a divider runs out, the next
+// that is slow enough is the answer, never a nearer one that is too fast.
+static void test_spi_ceiling() {
+    const TimingWay esp = first(solved("ESP32 SPI", TimedBus::kSpi, "80M 70M"), "80 MHz to 70");
+    check("80 MHz to 70: not the clock itself", timing_hz(esp.rate) + " " + reg(esp, "SPI_CLKDIV_PRE") + " " + reg(esp, "SPI_CLKCNT_N"), "40 MHz 0 1");
+    check("the S3's too", timing_hz(first(solved("ESP32-S3", TimedBus::kSpi, "80M 70M"), "S3").rate), "40 MHz");
+    const TimingWay avr = first(solved("ATmega", TimedBus::kSpi, "16M 450k"), "16 MHz to 450 k");
+    check("16 MHz to 450 k: not SPI2X's last, 500 k", timing_hz(avr.rate) + " " + reg(avr, "SPI2X") + " " + reg(avr, "SPR"), "250 kHz 0 2");
+    const TimingWay pl = first(solved("RP2040", TimedBus::kSpi, "125M 244k"), "125 MHz to 244 k");
+    check("125 MHz to 244 k: not 2 * 256", timing_hz(pl.rate) + " " + reg(pl, "SSPCPSR") + " " + reg(pl, "SCR"), "242.248 kHz 4 128");
+
+    // Nothing slow enough: no way at all, and the closest said with its dividers.
+    const TimingAnswer slow = solved("ATmega", TimedBus::kSpi, "16M 1k");
+    check("none chosen", std::to_string(slow.ways.size()), "0");
+    check("why", slow.why, "no dividers of it keep to 1 kbit/s out of 16 MHz\nclosest: 125 kbit/s (n = 128), too fast: not chosen");
+    const TimingAnswer two = solved("RP2040", TimedBus::kSpi, "125M 1k");
+    check("with two dividers", std::to_string(two.ways.size()) + " " + two.why, "0 no dividers of it keep to 1 kbit/s out of 125 MHz\nclosest: 1.92237 kbit/s (pre = 254, n = 256), too fast: not chosen");
+    const TimingAnswer st = solved("STM32", TimedBus::kSpi, "84M 300k");
+    check("an STM32's", std::to_string(st.ways.size()) + " " + st.why, "0 no dividers of it keep to 300 kbit/s out of 84 MHz\nclosest: 328.125 kbit/s (n = 256), too fast: not chosen");
+    const TimingAnswer mode = solved("ATmega", TimedBus::kSpi, "16M 450k mode==1");
+    check("only the mode asked for", std::to_string(mode.ways.size()) + " " + mode.why, "0 no dividers of \"SPI2X = 1\" keep to 450 kbit/s out of 16 MHz\nclosest: 500 kbit/s (n = 32), too fast: not chosen");
+    std::string page;
+    for (const TimingLine& l : timing_page(unit("ATmega", TimedBus::kSpi), asked("16M 1k"), slow, 0, 0)) {
+        page += l.text + "\n";
+        yes("no row to choose", l.way < 0);
+    }
+    has("the page says it is a ceiling", page, "at most 1 kbit/s from 16 MHz");
+    has("the page says why", page, "! no dividers of it keep to 1 kbit/s");
+    has("and the closest, on a line of its own", page, "\n  closest: 125 kbit/s (n = 128), too fast: not chosen\n");
+    yes("and offers no row", page.find("Enter") == std::string::npos);
+
+    // Dividers said already are shown as they are, and marked where they are too fast.
+    const TimingWay said = first(solved("ESP32 SPI", TimedBus::kSpi, "80M 70M n=1"), "checked");
+    check("checked: too fast", timing_hz(said.rate) + ": " + (said.wrong.empty() ? "" : said.wrong[0]), "80 MHz: faster than the 70 Mbit/s asked for");
+    check("checked: slow enough", std::to_string(first(solved("ESP32 SPI", TimedBus::kSpi, "80M 70M pre=1 n=2"), "checked").wrong.size()), "0");
+
+    // Every SPI built in, and one with a fraction, against all its dividers tried one by one.
+    std::vector<std::string> errors;
+    std::vector<TimingUnit> units = timing_units_read(R"({"units": [{"name": "fractional", "bus": "spi", "hz": 100000000,
+      "modes": [{"times": 2, "pre": {"values": [1, 3, 10]}, "n": {"from": 1.5, "to": 9, "step": 0.25}, "set": {"N": "n * 4"}}]}]})", &errors);
+    check("read", std::to_string(errors.size()), "0");
+    for (const TimingUnit& u : timing_units())
+        if (u.bus == TimedBus::kSpi) units.push_back(u);
+    check("the SPIs", std::to_string(units.size()), "6");
+    for (const TimingUnit& u : units) {
+        std::vector<double> made;
+        for (const TimingMode& m : u.modes)
+            for (size_t i = 0; i < m.pre.size(); ++i)
+                for (size_t k = 0; k < m.n.size(); ++k) made.push_back(u.hz / (m.times * m.pre.at(i) * m.n.at(k)));
+        const double slowest = *std::ranges::min_element(made), fastest = *std::ranges::max_element(made);
+        std::vector<double> rates = {slowest * 0.5, slowest * 0.999, slowest, fastest, fastest * 3};
+        for (double r = slowest; r < fastest * 1.2; r *= 1.37) rates.push_back(r);
+        for (size_t i = 0; i < made.size(); i += 1 + made.size() / 40) rates.push_back(made[i]);  // (exact ones)
+        for (const double r : rates) {
+            double best = 0;
+            for (const double x : made)
+                if (x <= r * (1 + 1e-9)) best = std::max(best, x);
+            TimingAsk a;
+            a.clock = u.hz, a.rate = r;
+            const TimingAnswer got = timing_solve(u, a);
+            const std::string what = u.name + " at most " + std::to_string(r);
+            check(what, got.ways.empty() ? "none" : timing_hz(got.ways[0].rate), best > 0 ? timing_hz(best) : "none");
+            yes(what + ": says why, or has a way", got.ways.empty() != got.why.empty());
+            for (const TimingWay& w : got.ways) yes(what + ": each way under it", w.rate <= r * (1 + 1e-8) && w.wrong.empty());
+        }
+    }
 }
 
 // Which units are a board's chip's: the closest name of each bus.
@@ -248,6 +317,7 @@ int main() {
     test_stm32_uart();
     test_other_uarts();
     test_spi();
+    test_spi_ceiling();
     test_i2c();
     test_chips();
     test_can();

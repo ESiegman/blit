@@ -156,6 +156,8 @@ const char* bus_name(TimedBus b) {
     return "";
 }
 
+bool timing_ceiling(TimedBus b) { return b == TimedBus::kSpi; }
+
 size_t TimingRange::size() const { return values.empty() ? static_cast<size_t>(std::floor((to - from) / step + 1e-9)) + 1 : values.size(); }
 double TimingRange::at(size_t i) const { return values.empty() ? from + static_cast<double>(i) * step : values[i]; }
 bool TimingRange::has(double v) const { return std::fabs(clamp_near(v) - v) < 1e-9 * std::max(1.0, std::fabs(v)); }
@@ -334,6 +336,9 @@ double sample_wanted(const TimingAsk& ask, double rate) {
     return rate > 800e3 ? 0.75 : rate > 500e3 ? 0.8 : 0.875;  // (CiA 601-3's)
 }
 
+// SPI's rate is the most its device takes (beyond it: no more than a double's rounding).
+bool over_ceiling(const TimingUnit& u, double rate, double most) { return timing_ceiling(u.bus) && rate > most * (1 + 2e-9); }
+
 // The rate, the error and the bus's own rules, of a way whose dividers are chosen.
 void finish(const TimingUnit& u, const TimingAsk& ask, double wanted, bool data, TimingWay* w) {
     const TimingMode& m = *w->mode;
@@ -375,6 +380,7 @@ void finish(const TimingUnit& u, const TimingAsk& ask, double wanted, bool data,
         }
     }
     w->error = w->rate / wanted - 1;
+    if (over_ceiling(u, w->rate, wanted)) w->wrong.push_back("faster than the " + timing_rate(wanted) + " asked for");
     if (u.bus == TimedBus::kUart) {
         // (A frame's last bit, 9.5 bits after its start's edge, drifts by the two ends' difference.)
         const double e = std::fabs(w->error);
@@ -419,7 +425,9 @@ void solve_count(const TimingUnit& u, const TimingAsk& ask, const TimingMode& m,
             if (slower.n > w.n) out->push_back(slower);
         } else {
             const double n = ask.clock / (m.times * w.pre * ask.rate);
-            w.n = u.bus == TimedBus::kSpi ? m.n.clamp_up(n) : m.n.clamp_near(n);
+            // (A ceiling's: the least that is slow enough. Where there is none
+            // this is the range's last, too fast, and solve() leaves it out.)
+            w.n = timing_ceiling(u.bus) ? m.n.clamp_up(n) : m.n.clamp_near(n);
         }
         if (w.n <= 0 && u.bus != TimedBus::kI2c) continue;
         out->push_back(w);
@@ -460,6 +468,17 @@ void solve_can(const TimingAsk& ask, const TimingMode& m, double rate, std::vect
             out->push_back(w);
         }
     }
+}
+
+// The ways over a ceiling left out; where that is all of them, why, with the
+// closest (the slowest) and its dividers.
+std::string keep_to_ceiling(const TimingUnit& u, const TimingAsk& ask, std::vector<TimingWay>* all) {
+    const auto over = [&](const TimingWay& w) { return over_ceiling(u, w.rate, ask.rate); };
+    if (all->empty() || !std::ranges::all_of(*all, over)) return std::erase_if(*all, over), std::string();
+    const TimingWay w = *std::ranges::min_element(*all, {}, &TimingWay::rate);
+    all->clear();
+    return "no dividers of " + (ask.mode.empty() || w.mode->name.empty() ? "it" : "\"" + w.mode->name + "\"") + " keep to " + timing_rate(ask.rate) + " out of " + timing_hz(ask.clock) + "\nclosest: " + timing_rate(w.rate) + " (" +
+           (w.mode->pre.size() > 1 ? "pre = " + fmt("%g", w.pre) + ", " : "") + "n = " + fmt("%.8g", w.n) + "), too fast: not chosen";
 }
 
 // Those said already: checked as they are.
@@ -520,12 +539,14 @@ std::vector<TimingWay> solve(const TimingUnit& u, const std::vector<TimingMode>&
         return all;
     }
     *why = {};
-    // The nearest rate first; of those alike, CAN's best sample point and its
-    // most quanta, and the finest steps (the least prescaling) of the others.
+    if (!a.checks()) *why = keep_to_ceiling(u, a, &all);  // (dividers said already are shown, and marked)
+    // The nearest rate first (a ceiling's are all under it); of those alike,
+    // CAN's best sample point and its most quanta, and the finest steps (the
+    // least prescaling) of the others.
     const double at = sample_wanted(a, rate);
     const auto worse = [&](const TimingWay& w) { return std::round(std::fabs(w.error) * 1e7) / 1e7; };
     std::ranges::stable_sort(all, [&](const TimingWay& x, const TimingWay& y) {
-        if (u.bus == TimedBus::kI2c && x.wrong.empty() != y.wrong.empty()) return x.wrong.empty();
+        if ((u.bus == TimedBus::kI2c || timing_ceiling(u.bus)) && x.wrong.empty() != y.wrong.empty()) return x.wrong.empty();
         if (worse(x) != worse(y)) return worse(x) < worse(y);
         if (u.bus == TimedBus::kCan) {
             const double dx = std::round(std::fabs(x.sample - at) * 1e4), dy = std::round(std::fabs(y.sample - at) * 1e4);
@@ -565,8 +586,8 @@ std::vector<TimingLine> timing_page(const TimingUnit& u, const TimingAsk& ask, c
         while (static_cast<int>(std::ranges::count_if(s, [](char c) { return (c & 0xC0) != 0x80; })) < n) s += ' ';
         return s + "  ";
     };
-    put(u.name + "  \xC2\xB7 " + bus_name(u.bus) + "  \xC2\xB7 " + timing_rate(ask.rate) + (ask.data ? " and " + timing_rate(ask.data) : "") + " from " + timing_hz(ask.clock) + " (" + u.clock + ")", 3);
-    put("Enter a row's registers     r clock and rate     o peripheral", 4);
+    put(u.name + "  \xC2\xB7 " + bus_name(u.bus) + "  \xC2\xB7 " + (timing_ceiling(u.bus) ? "at most " : "") + timing_rate(ask.rate) + (ask.data ? " and " + timing_rate(ask.data) : "") + " from " + timing_hz(ask.clock) + " (" + u.clock + ")", 3);
+    put(std::string(a.ways.empty() ? "" : "Enter a row's registers     ") + "r clock and rate     o peripheral", 4);
     put("");
     const auto table = [&](const std::vector<TimingWay>& ways, size_t at, bool data) {
         if (ways.empty()) return;
@@ -602,7 +623,11 @@ std::vector<TimingLine> timing_page(const TimingUnit& u, const TimingAsk& ask, c
     };
     table(a.ways, chosen, false);
     table(a.data, chosen_data, true);
-    if (!a.why.empty()) put("! " + a.why, 3);
+    for (size_t at = 0; at < a.why.size();) {
+        const size_t end = std::min(a.why.find('\n', at), a.why.size());
+        put((at ? "  " : "! ") + a.why.substr(at, end - at), 3);
+        at = end + 1;
+    }
     if (!u.note.empty()) put(u.note, 4);
     return out;
 }
