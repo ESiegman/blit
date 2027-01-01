@@ -79,21 +79,21 @@ void CxxLayoutFeature::show(CxxLayout what, const Compile& compile) {
     if (what == CxxLayout::kTables) ask.type = class_at(d->ed.buf.text(0, d->ed.buf.size()), static_cast<size_t>(cursor));
     busy_ = true;
     status_.notify(std::string(doing(what)) + " in " + leaf(path) + "\xE2\x80\xA6");
-    compile(path, [this, ask = std::move(ask), host, line, id = ++asked_](bool found, std::vector<std::string> argv, std::string dir, const std::string& source) mutable {
+    compile(path, [this, ask = std::move(ask), host, line, id = ++asked_](FileCompile c) mutable {
         if (id != asked_) return;
-        ask.source = source.empty() ? ask.file : source;
-        // (A header no source is known to include: compiled by itself.)
-        if (!found) argv = {"c++", "-std=c++20", "-x", "c++"}, dir = ask.file.substr(0, ask.file.find_last_of('/'));
-        ask.command = std::move(argv);
-        compiled(std::move(ask), host, dir, line);
+        ask.source = c.source.empty() ? ask.file : c.source;
+        const std::string note = c.command.empty() ? std::string() : c.note(c.command[0]);
+        ask.command = std::move(c.command);
+        ask.command.insert(ask.command.end(), c.extra.begin(), c.extra.end());
+        compiled(std::move(ask), host, c.dir, line, note);
     });
 }
 
-void CxxLayoutFeature::compiled(CxxAsk ask, const std::string& host, const std::string& dir, u32 line) {
+void CxxLayoutFeature::compiled(CxxAsk ask, const std::string& host, const std::string& dir, u32 line, const std::string& note) {
     std::vector<std::string> command = cxx_object_command(ask);
     const std::vector<std::string> words = without_launcher(ask.command);
     if (command.empty() || words.empty()) return busy_ = false, status_.notify("No compiler command for " + leaf(ask.file), 1);
-    tasks_.host_run(host, std::move(command), dir, [this, ask = std::move(ask), host, line, compiler = words[0], id = asked_](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run(host, std::move(command), dir, [this, ask = std::move(ask), host, line, note, compiler = words[0], id = asked_](int code, const std::string& out, const std::string& err) {
         if (id != asked_) return;
         const CxxObject object = cxx_object_read(out);
         if (object.bytes.empty() && (code < 0 || !shell_not_found(object.errors).empty())) {
@@ -101,30 +101,31 @@ void CxxLayoutFeature::compiled(CxxAsk ask, const std::string& host, const std::
             last_ = code < 0 ? "The compiler could not be run" : not_installed(compiler, host);
             return status_.notify(last_, 1, code < 0 ? err : object.errors);
         }
-        tasks_.job([this, ask, object, host, line, id](std::stop_token stop) -> std::function<void()> {
+        tasks_.job([this, ask, object, host, line, note, id](std::stop_token stop) -> std::function<void()> {
             auto shown = std::make_shared<const CxxShown>(cxx_layout(ask, object, line, stop));
-            return [this, shown, host, id, errors = object.errors] {
+            return [this, shown, host, note, id, errors = object.errors] {
                 if (id != asked_) return;
                 busy_ = false;
                 if (!shown->table.none.empty()) return last_ = shown->table.none, status_.notify(last_, 1, errors);
-                open(shown, shown->table, host);
+                open(shown, shown->table, host, note);
             };
         });
     }, true);
 }
 
-void CxxLayoutFeature::open(const std::shared_ptr<const CxxShown>& shown, const CxxTable& t, const std::string& host) {
-    last_ = t.title + "\n" + t.said + "\n" + t.tsv;
+void CxxLayoutFeature::open(const std::shared_ptr<const CxxShown>& shown, const CxxTable& t, const std::string& host, const std::string& note) {
+    const std::string title = t.title + (note.empty() ? "" : " (" + note + ")");
+    last_ = title + "\n" + t.said + "\n" + t.tsv;
     const bool list = &t == &shown->table && !shown->each.empty() && std::ranges::find(shown->each, t.title, &CxxTable::title) == shown->each.end();
     views_.open_table(
-        t.title,
+        title,
         [tsv = t.tsv](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> { return CsvSource::from_bytes(tsv, "layout.tsv", stop, [](u64, u64) {}, why); },
-        [this, shown, host, list, go = t.go](const std::string& cell) {
+        [this, shown, host, note, list, go = t.go](const std::string& cell) {
             const auto row = std::ranges::find(go, cell, &CxxTable::Go::cell);
             if (row == go.end()) return;
             if (list)
                 for (const CxxTable& e : shown->each)
-                    if (e.title.ends_with(": " + cell)) return open(shown, e, host);
+                    if (e.title.ends_with(": " + cell)) return open(shown, e, host, note);
             if (!row->line || row->path.empty()) return status_.notify("The compiler's own: no line of the source has it");
             docs_.go_to(host.empty() ? row->path : remote_path(host, row->path), row->line, 1);
         });

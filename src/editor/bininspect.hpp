@@ -26,6 +26,7 @@ namespace blit {
 
 class AddrSource;
 struct Archive;
+struct BytesHere;  // (bytevalues.hpp)
 struct BuildProblem;
 class DebugInfo;
 struct StructLayout;
@@ -132,6 +133,9 @@ public:
     virtual void block(u32 ref) { (void)ref; }          // a block of its strip clicked
     virtual void node(u32 n) { (void)n; }               // a box of its treemap clicked
     virtual void show(const BinGoal& g) { (void)g; }    // what to show, before it is
+    // The bytes at a place on its page, where it shows bytes (false: none
+    // there); `on`: the place is one of the byte's own columns, not beside them.
+    virtual bool bytes_at(u32 line, u32 col, BytesHere* out, bool* on) const { return (void)line, (void)col, (void)out, (void)on, false; }
     // The file read again: what this one was asked to show, its filter and
     // order, by names and addresses (`was` is of the same kind).
     virtual void carry(const BinTab& was) { (void)was; }

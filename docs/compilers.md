@@ -92,6 +92,22 @@ blit.opt.compiler.builds = { "~/build/llvm", "../gcc-riscv" }
 A relative folder is the open folder's. The Tests tab lists the
 [test suites](compiler-tests.md#which-suites) of these builds too.
 
+Their compilers and programs are used elsewhere as well, before those on the
+`PATH`: to compile your C and C++ files for
+[every view made of them](c-cpp.md#how-a-file-is-compiled), and in
+"Compare compilers' assembly…". The folder can be a build or an installed
+compiler:
+
+| What it has | What is used |
+|---|---|
+| `bin/clang`, `bin/clang++` | Clang, for the targets `CMakeCache.txt` says it was built for |
+| `bin/llc`, `bin/opt`, `bin/mlir-opt`, `bin/llvm-mca` | each for its own view, also from an LLVM built without Clang |
+| `gcc/xgcc`, `gcc/xg++` | GCC as `make` leaves it, with the C++ headers of its own libstdc++ once that is configured |
+| `bin/gcc`, `bin/g++` | an installed GCC for this machine, also one with its version in the name (`g++-16`) |
+
+blit does not build them: after a change to the compiler, build it yourself,
+then save the file or ask for the view again.
+
 ## What is missing
 
 - The files are read on this machine: a tree on another machine over ssh is

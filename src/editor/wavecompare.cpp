@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <mutex>
+#include <shared_mutex>
+#include <utility>
+#include <vector>
+
+#include "wave.hpp"
 
 namespace blit {
 
@@ -50,6 +56,19 @@ bool same_value(const Lane& a, u64 i, const Lane& b, u64 j, const WaveFormat& f)
         }
         case LaneKind::kText: return a.text(i) == b.text(j);
         case LaneKind::kEvent: return true;
+    }
+    return true;
+}
+
+// Whether each signal a line names is in `w`, its changes read (`where`
+// said before what is wrong): by its whole path, not one that ends as it does.
+bool has_signals(const Wave& w, const WaveLine& l, const std::string& where, std::string* why) {
+    for (const std::string_view key : {"out", "clk", "out_valid"}) {
+        const std::string path = l.get(key);
+        if (path.empty()) continue;
+        std::vector<u32> vars;
+        if (!wave_line_vars(w, l, key, &vars, why) || vars.size() != 1 || w.path(vars[0]) != path) return *why = path + " is not in " + where, false;
+        if (const u32 lane = w.vars[vars[0]].lane; lane < w.absent.size() && w.absent[lane]) return *why = path + " has not been read in " + where + ": show its row there first", false;
     }
     return true;
 }
@@ -154,6 +173,41 @@ bool wave_next_difference(const Lane& a, const Lane& b, i64 offset, const WaveFo
     }
     if (back && from > lo && lo <= hi && starts(lo)) return *out = lo, true;
     return false;
+}
+
+bool wave_run_compare(const Wave& w, const Wave& kept, const std::string& kept_name, const WaveLine& l, WaveRunCompared* out, std::string* why, const std::stop_token& stop) {
+    *out = {};
+    WaveModelTaken& t = out->taken;
+    WaveModelTaken ref;
+    u32 width = 0;  // (the wider of the two: 0, both reals)
+    const auto wider = [&](const Wave& of, u32 var) {
+        if (const Lane& lane = of.lanes[of.vars[var].lane]; lane.kind() == LaneKind::kBits) width = std::max(width, lane.width());
+    };
+    {
+        std::shared_lock lock(w.mu);
+        if (!has_signals(w, l, "this run", why) || !wave_model_take(w, l, &t, why, stop)) return false;
+        wider(w, t.out_var);
+    }
+    {
+        // (As many bits, or others: the same point and sign. Where this
+        // run's is a real, the kept one's bits are read as the line says.)
+        std::shared_lock lock(kept.mu);
+        if (!has_signals(kept, l, kept_name, why)) return false;
+        if (!wave_model_take(kept, l, &ref, why, stop, width ? &t.format : nullptr)) return *why = "in " + kept_name + ": " + *why, false;
+        wider(kept, ref.out_var);
+    }
+    t.run = true, t.script = kept_name, t.cut |= ref.cut;
+    if (!wave_model_compare(w, t, ref.out, l, &out->got, why, stop)) return false;
+    if (width > 53 && t.format.radix != WaveRadix::kFloat) out->got.said += "; read to 53 bits of " + std::to_string(width);
+    t.out = {}, t.from = {};
+    return true;
+}
+
+WaveLine wave_run_guess(const Wave& w, i64 var, const WaveFormat& row) {
+    WaveLine l = wave_model_guess(w, "kept", var, row);
+    l.kind = WaveLine::kRun;
+    std::erase_if(l.args, [](const auto& a) { return a.first == "in" || a.first == "in_valid" || a.first == "in_format"; });
+    return l;
 }
 
 }  // namespace blit

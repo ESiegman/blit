@@ -24,6 +24,7 @@ struct GitBranch;
 struct GitStash;
 class Git;       // (git.hpp)
 class Vcs;       // (vcs.hpp)
+struct RevisionAsk;  // (apprevision.hpp)
 
 // What the status bar says of the repository (appgit.cpp).
 struct GitSummary {
@@ -44,6 +45,10 @@ public:
     virtual GitSummary git_summary() = 0;
     virtual const Vcs& git_vcs() = 0;  // the words it is asked in, Git's or Jujutsu's (vcs.hpp)
     virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
+
+    // A commit, a branch or a tag asked of the user, in the one list every
+    // such question has.
+    virtual void git_choose(RevisionAsk ask) = 0;
 
     // Several git commands one after another for a feature (`steps`, on git's
     // thread: it touches nothing of the window's), then what it said;

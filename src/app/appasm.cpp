@@ -1,6 +1,6 @@
 // A file's assembly in a tab beside it ("Show the assembly"): made by its
 // compiler (with the file's command from compile_commands.json, or plainly
-// with cc or c++), made again each time the file is saved, and linked to it
+// with cc or c++: appfilecompile.hpp), made again each time the file is saved, and linked to it
 // line by line: the lines of one that the other's cursor line is of are
 // marked, and brought into view. Its names demangled (or not, asked), more
 // of the compiler's options given it (-O3, -march=native: "Change the
@@ -23,32 +23,27 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
-#include <unordered_set>
 #include <utility>
-
-#include <sys/stat.h>
-
 
 #include "addrsrc.hpp"
 #include "appasm.hpp"
+#include "appfilecompile.hpp"
 #include "builds.hpp"
-#include "cmakeproj.hpp"
-#include "bazel.hpp"
 #include "asm.hpp"
 #include "build.hpp"
 #include "asmtab.hpp"
 #include "doc.hpp"
 #include "gpucode.hpp"
 #include "gpukit.hpp"
-#include "shell.hpp"
 #include "ir.hpp"
+#include "ircompilers.hpp"
 #include "isa.hpp"
 #include "missing.hpp"
 #include "fsio.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
+#include "signatures.hpp"
 #include "strutil.hpp"
 #include "triton.hpp"
 
@@ -68,142 +63,23 @@ struct AsmMade {
 
 namespace {
 
-// Whether a compilation database on this machine has a command for `file`
-// (its name as the database has it): 1 yes, 0 no, -1 it cannot be read.
-// The files of the last few databases are kept, by when they were written,
-// so that each file opened does not have all of a large one read again;
-// asked for by several threads at once, it is read by one.
-int database_has(const std::string& db, const std::string& file) {
-    struct Kept {
-        std::string db;
-        i64 stamp = 0;
-        u64 size = 0;
-        std::shared_ptr<const std::unordered_set<std::string>> files;
-    };
-    static std::mutex mu;
-    static std::vector<Kept> kept;  // (the one used last first)
-    struct stat st{};
-    if (::stat(db.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return -1;
-    const i64 stamp = file_stamp(db);
-    const u64 size = static_cast<u64>(st.st_size);
-    std::lock_guard lock(mu);
-    if (const auto it = std::ranges::find(kept, db, &Kept::db); it != kept.end()) {
-        std::rotate(kept.begin(), it, it + 1);
-        if (kept[0].stamp == stamp && kept[0].size == size) return kept[0].files->contains(file);
-        kept.erase(kept.begin());
-    }
-    std::string text;
-    if (!fs_read(db, &text, 256u << 20)) return -1;
-    auto files = std::make_shared<std::unordered_set<std::string>>();
-    for (CompileCommand& c : compile_commands_read(text))
-        if (!c.words.empty()) files->insert(std::move(c.file));
-    const bool has = files->contains(file);
-    kept.insert(kept.begin(), {db, stamp, size, std::move(files)});
-    if (kept.size() > 8) kept.pop_back();
-    return has;
-}
-
-// The command that makes `file`'s assembly: its own from a
-// compile_commands.json in its folder or one above it (or in a build folder
-// of one, or one level into that: a preset's build/debug; the one its
-// .clangd names first), else the plain compiler for its kind. False: not a
-// file that has one. (db_seen: only whether a database has it is asked, not
-// its command, and this is the one that has it, or with false the first there is; from: the
-// build folder it is of.)
-bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr,
-                 AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}, std::string* from = nullptr) {
-    // (Another machine's: its databases read there, and named by its own paths.)
-    std::string host, there;
-    const bool far = split_remote(file, &host, &there);
-    const std::string& named = far ? there : file;
-    // (True: it has the file's command, `argv`, unless only that is asked.)
-    const auto has_command = [&](const std::string& db) {
-        if (!is_remote(db)) {
-            const int has = database_has(db, named);
-            if (has >= 0 && db_seen && db_seen->empty()) *db_seen = db;
-            if (has != 1) return false;
-            if (db_seen) return true;
-        }
-        std::string text;
-        if (!fs_read(db, &text, 256u << 20)) return false;
-        if (db_seen && db_seen->empty()) *db_seen = db;
-        return asm_command(text, named, argv, dir, kind, extra);
-    };
-    const auto found_in = [&](const std::string& db, const std::string& build) {
-        if (db_seen) *db_seen = db;
-        if (from) *from = build;
-        return true;
-    };
-    // (The active CMake configuration's first: its own database, else the one written from CMake's answer.)
-    if (!root.empty() && !is_remote(root)) {
-        const std::string build = cmake_active_build(root);
-        for (const std::string& db : {build + "/compile_commands.json", cache_dir() + "/cmake/" + std::to_string(std::hash<std::string>{}(build)) + "/compile_commands.json"}) {
-            if (!build.empty() && has_command(db)) return found_in(db, build);
-        }
-        // (Then the one made of what Bazel said: appbazel.cpp.)
-        if (const std::string made = bazel_db_made(root); build.empty() && !made.empty())
-            if (has_command(made + "/compile_commands.json")) return found_in(made + "/compile_commands.json", made);
-    }
-    for (std::string at = parent_of(file); !at.empty();) {
-        std::vector<std::string> dbs{at + "/compile_commands.json"};
-        if (std::string clangd; fs_read(at + "/.clangd", &clangd, 64u << 10))
-            if (const size_t key = clangd.find("CompilationDatabase:"); key != std::string::npos) {
-                std::string db = clangd.substr(key + 20, clangd.find('\n', key) - key - 20);
-                std::erase_if(db, [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '"' || c == '\''; });
-                if (!db.empty()) dbs.insert(dbs.begin(), (db.starts_with('/') ? db : at + "/" + db) + "/compile_commands.json");
-            }
-        for (const FsEntry& e : fs_list(at)) {
-            if (!e.dir || !e.name.starts_with("build")) continue;
-            dbs.push_back(at + "/" + e.name + "/compile_commands.json");
-            for (const FsEntry& in : fs_list(at + "/" + e.name))
-                if (in.dir) dbs.push_back(at + "/" + e.name + "/" + in.name + "/compile_commands.json");
-        }
-        for (const std::string& db : dbs) {
-            if (has_command(db)) return found_in(db, parent_of(db));
-        }
-        if (at == root || at == "/") break;
-        const std::string up = parent_of(at);
-        if (up == at) break;
-        at = up;
-    }
-    if (db_seen) return false;  // (asked only whether a database has it)
-    const std::string ext = file.substr(std::min(file.size(), file.find_last_of('.') + 1));
-    const bool c = ext == "c", cpp = ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "c++" || ext == "mm";
-    *dir = parent_of(named);
-    if (from) from->clear();  // (no build's: the plain compiler's)
-    if (ext == "hip") {  // (ROCm's compiler driver: its own include paths and libraries)
-        if (kind == AsmKind::kIr) return *argv = {"hipcc", "-x", "hip", "-O2", named}, true;
-        if (kind == AsmKind::kPreprocessed) *argv = {"hipcc", "-x", "hip", "-E", "-o", "-", named};
-        else *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
-        argv->insert(argv->end() - 1, extra.begin(), extra.end());
-        return true;
-    }
-    if (!c && !cpp && ext != "m") return false;
-    if (kind == AsmKind::kIr) *argv = {c || ext == "m" ? "cc" : "c++", "-O2", named};
-    else if (kind == AsmKind::kPreprocessed) *argv = {c || ext == "m" ? "cc" : "c++", "-E", "-o", "-", named};
-    else *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
-    if (cpp) argv->insert(argv->begin() + 1, "-std=c++20");
-    if (kind == AsmKind::kIr) return true;  // (what is asked for besides: put last by ir_make_command)
-    argv->insert(argv->end() - 1, extra.begin(), extra.end());
-    return true;
-}
-
 // A comparison's column's command: the file's own options that say what
 // its code is (-I, -D, -std, -O, -m, -f; from its database, else the plain
 // compiler's), the column's compiler in place of its own, the column's
 // options after them (so its -O3 is the one that counts), compiling the
-// copy of the file's text. Run in the database's folder (its -I are from
-// there), the file's own folder searched for its "" headers. (A worker's
-// call: it reads the database.)
+// copy of the file's text. The options set for the file count as its own.
+// Run in the database's folder (its -I are from there), the file's own folder
+// searched for its "" headers. (A worker's call: it reads the database.)
 struct Column {
     std::string of, path, cc;  // the file compared, the copy of its text, the compiler
     std::vector<std::string> extra;
+    FileCompileAsk file;       // (the file's own, for what is set for it and the builds `cc` may be in)
 };
-void column_command(const Column& t, const std::string& root, std::vector<std::string>* argv, std::string* dir) {
+void column_command(const Column& t, std::vector<std::string>* argv, std::string* dir) {
     std::vector<std::string> own, flags;
     std::string at;
     *dir = parent_of(t.path);
-    if (!t.of.empty() && !is_remote(t.of) && command_for(t.of, root, &own, &at)) {
+    if (!t.of.empty() && !is_remote(t.of) && command_for(t.of, t.file.root, &own, &at)) {
         *dir = at;
         for (size_t i = 1; i < own.size(); ++i) {
             const std::string& w = own[i];
@@ -215,12 +91,15 @@ void column_command(const Column& t, const std::string& root, std::vector<std::s
             }
         }
     }
-    const bool clang = t.cc.find("clang") != std::string::npos;
+    const bool clang = path_base(t.cc).find("clang") != std::string_view::npos;
     argv->assign({t.cc});
+    for (const OwnCompiler& o : every_own_compiler(compiler_builds(t.file.builds, t.file.root)).all)
+        if (o.words[0] == t.cc) *argv = o.words;
     for (const std::string& f : flags)
         if (!(clang && (f.starts_with("-fconcepts-diagnostics") || f == "-fno-fat-lto-objects"))) argv->push_back(f);
     if (std::ranges::none_of(flags, [](const std::string& f) { return f.starts_with("-O"); })) argv->emplace_back("-O2");
     if (!t.of.empty()) argv->push_back("-iquote"), argv->push_back(parent_of(t.of));
+    argv->insert(argv->end(), t.file.extra.begin(), t.file.extra.end());
     argv->insert(argv->end(), t.extra.begin(), t.extra.end());
     for (const char* w : {"-S", "-g", "-o", "-", "-fno-asynchronous-unwind-tables", "-w"}) argv->emplace_back(w);
     if (!clang) argv->emplace_back("-fno-dwarf2-cfi-asm");
@@ -235,8 +114,23 @@ std::string code_heading(const std::string& path) {
 // The same once it is made: its form, its file and its architecture.
 std::string gpu_title(const AsmTab& t) {
     const std::string& of = t.program.empty() ? t.path : t.program;
-    return t.vendor->forms[t.form] + ": " + of.substr(of.find_last_of('/') + 1) + (t.arch.empty() ? "" : " (" + t.arch + ")");
+    const std::string set = t.program.empty() && t.listing.empty() ? options_line(t.extra) : std::string();
+    return t.vendor->forms[t.form] + ": " + of.substr(of.find_last_of('/') + 1) + (t.arch.empty() && set.empty() ? "" : " (" + t.arch + (t.arch.empty() || set.empty() ? "" : ", ") + set + ")");
 }
+
+// The command llc makes an LLVM IR file's assembly with, for the target the
+// file names: the one in your own builds, else the PATH's.
+std::vector<std::string> llc_command(const std::string& path, const OwnCompilers& own) {
+    std::string text, host, there;
+    (void)fs_read(path, &text, 64u << 20);  // (llc says if it cannot be read)
+    const std::string mine = own.tool("llc");
+    std::vector<std::string> argv{mine.empty() ? "llc" : mine, "-O2"};
+    static constexpr std::string_view kTriple = "\ntarget triple = \"";
+    if (const size_t at = text.find(kTriple); at != std::string::npos) argv.push_back("-mtriple=" + text.substr(at + kTriple.size(), text.find('"', at + kTriple.size()) - at - kTriple.size()));
+    argv.push_back(split_remote(path, &host, &there) ? there : path);
+    return argv;
+}
+bool is_llc(const std::vector<std::string>& argv) { return !argv.empty() && compiler_name(argv[0]).kind == "llc"; }
 
 // What is said while a tab waits for its compiler, and taken down once it is done.
 std::string compiling(const AsmTab& t) {
@@ -304,38 +198,7 @@ Linked linked(const Doc& front, const std::vector<Doc*>& on_show) {
     return l;
 }
 
-// The compile_commands.json clangd would find for a file (as command_for
-// looks), and its text; empty: none has it.
-std::string database_for(const std::string& file, const std::string& root, std::string* text) {
-    std::string seen;
-    std::vector<std::string> argv;
-    std::string dir;
-    if (!command_for(file, root, &argv, &dir, &seen) || seen.empty() || !fs_read(seen, text, 256u << 20)) return {};
-    return seen;
-}
-
 }  // namespace
-
-// Whether a compile_commands.json clangd would find has a command for the
-// file (as command_for looks): 1 yes, 0 one is there without it (*db which), -1 none is there.
-int compile_command_known(const std::string& file, const std::string& root, std::string* db) {
-    std::vector<std::string> argv;
-    std::string dir, seen;
-    // (A file named from the current folder, "./build/...": whole, as the database's entries are.)
-    const std::string whole = is_remote(file) ? file : full_path(file);
-    if (command_for(whole, root.empty() || is_remote(root) ? root : full_path(root), &argv, &dir, &seen)) return 1;
-    if (db) *db = seen;
-    return seen.empty() ? -1 : 0;
-}
-
-// The compile_commands.json clangd would find for a file (as command_for
-// looks), whether it has the file or not: "" for none (appclang.cpp).
-std::string compile_database_path(const std::string& file, const std::string& root) {
-    std::vector<std::string> argv;
-    std::string dir, seen;
-    command_for(file, root, &argv, &dir, &seen);
-    return seen;
-}
 
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
@@ -479,7 +342,7 @@ void AsmFeature::panes_open() {
     if (ir)
         if (Doc* const d = pane(&code, 0.5f); d && d->title.empty()) d->title = code_heading(path) + name;
     if (!ir || !code) status_.notify("No room for three splits side by side: close one first", 1);
-    if (Doc* const d = code ? docs_.find_doc(code) : nullptr; d && ir) d->asmv->beside = ir, d->asmv->extra = docs_.find_doc(ir)->asmv->extra;
+    if (Doc* const d = code ? docs_.find_doc(code) : nullptr; d && ir) d->asmv->beside = ir;
     for (const u64 t : {ir, code})
         if (Doc* const d = t ? docs_.find_doc(t) : nullptr) asm_ask(*d);
 }
@@ -551,26 +414,28 @@ void AsmFeature::ir_debug_info() {
 
 // A file's compile command, found as a tab's is, without what goes before
 // its compiler (a HIP file's: its GPU code's).
-void AsmFeature::compile_command(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then) {
-    tasks_.job([this, path, root = workspace_.build_root(), then = std::move(then)](std::stop_token) -> std::function<void()> {
-        std::vector<std::string> argv;
-        std::string dir, from;
-        const bool ok = command_for(path, root, &argv, &dir, nullptr, AsmKind::kIr, {}, &from);
-        return [this, path, then, ok, argv = without_launcher(std::move(argv)), dir = std::move(dir), from = std::move(from)]() mutable {
+void AsmFeature::compile_command(const std::string& path, std::function<void(FileCompile)> then) {
+    tasks_.job([this, ask = file_compile_ask(path, workspace_), then = std::move(then)](std::stop_token) -> std::function<void()> {
+        return [this, path = ask.path, then, c = file_compile(ask)]() mutable {
             std::string host, there, arch;
             std::vector<std::string> archs;
-            if (ok && hip_command(argv, split_remote(path, &host, &there) ? there : path)) {
+            if (c.found && hip_command(c.command, split_remote(path, &host, &there) ? there : path)) {
                 const std::string& set = workspace_.config().gpu_arch;
-                hip_device_command(&argv, !set.empty() ? set : gpu_project_arch(), &archs, &arch);
+                hip_device_command(&c.command, !set.empty() ? set : gpu_project_arch(), &archs, &arch);
             }
-            then(ok, std::move(argv), std::move(dir), std::move(from));
+            then(std::move(c));
         };
     });
+}
+
+FileCompile AsmFeature::compile_of(const std::string& path, std::vector<std::string> command, std::string dir) {
+    return file_compile(file_compile_ask(path, workspace_), compile_view_command(std::move(command), AsmKind::kIr), std::move(dir));
 }
 
 // An assembly tab's text asked for (again), from its file as it is saved.
 void AsmFeature::asm_ask(Doc& d) {
     AsmTab& t = *d.asmv;
+    if (t.cc.empty()) t.extra = file_options(t.path);  // (a comparison's column has its own)
     if (t.remake) return t.remake();
     if (t.asking) {
         t.again = true;
@@ -593,8 +458,9 @@ void AsmFeature::asm_ask(Doc& d) {
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
         status_.notify(compiling(t));
     if (ir && ir->asmv && !ir->asmv->by.empty()) {
-        t.from = ir->asmv->from;
-        return asm_run(d, true, ir->asmv->by, ir->asmv->by_dir);
+        FileCompile c;
+        c.found = true, c.command = ir->asmv->by, c.dir = ir->asmv->by_dir, c.from = ir->asmv->from, c.own = ir->asmv->own;
+        return asm_run(d, std::move(c));
     }
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
@@ -608,22 +474,20 @@ void AsmFeature::asm_ask(Doc& d) {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread
         // waits on no machine and no such read.
-        tasks_.job([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra, column = Column{t.of, t.path, t.cc, t.extra}](const std::stop_token&) -> std::function<void()> {
-            std::vector<std::string> argv;
-            std::string dir, from, text;
+        tasks_.job([this, id, kind = t.kind, ask = file_compile_ask(t.path, workspace_), column = Column{t.of, t.path, t.cc, t.extra, file_compile_ask(t.of, workspace_)}](const std::stop_token&) -> std::function<void()> {
+            FileCompile c;
+            std::string text;
             if (!column.cc.empty()) {
-                column_command(column, root, &argv, &dir);
-                return [this, id, argv = std::move(argv), dir = std::move(dir)]() mutable {
-                    if (Doc* const tab = docs_.find_doc(id); tab && tab->asmv) asm_run(*tab, true, std::move(argv), std::move(dir));
-                };
+                c.found = true;
+                column_command(column, &c.command, &c.dir);
+            } else {
+                // (The command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
+                c = file_compile(ask);
+                if (!c.found && kind == AsmKind::kAssembly && ask.path.ends_with(".ll")) c.found = true, c.command = llc_command(ask.path, c.own), c.dir = parent_of(c.command.back());
+                if (kind == AsmKind::kAssembly && gpu_vendor_of(c.command, ask.path)) fs_read(ask.path, &text, 16u << 20);
             }
-            // (An assembly's: the command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
-            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind == AsmKind::kAssembly ? AsmKind::kIr : kind, extra, &from);
-            if (kind == AsmKind::kAssembly && gpu_vendor_of(argv, path)) fs_read(path, &text, 16u << 20);
-            return [this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from), text = std::move(text)]() mutable {
-                Doc* const tab = docs_.find_doc(id);
-                if (tab && tab->asmv) tab->asmv->from = std::move(from);
-                if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir), std::move(text));
+            return [this, id, c = std::move(c), text = std::move(text)]() mutable {
+                if (Doc* const tab = docs_.find_doc(id); tab && tab->asmv) asm_run(*tab, std::move(c), std::move(text));
                 else ir_known(id, false);  // (closed meanwhile)
             };
         });
@@ -651,8 +515,12 @@ void AsmFeature::asm_said(Doc& d, const std::string& why) {
 // one that writes what the tab shows, and run on the file's machine. A GPU
 // file's is its vendor's to make (gpucode.hpp), with a compiler of its own
 // where the file has no command (`text`: the file).
-void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir, std::string text) {
+void AsmFeature::asm_run(Doc& d, FileCompile c, std::string text) {
     AsmTab& t = *d.asmv;
+    const bool found = c.found;
+    std::vector<std::string> argv = std::move(c.command);
+    std::string dir = std::move(c.dir);
+    t.from = std::move(c.from), t.own = std::move(c.own);
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
     t.vendor = t.kind == AsmKind::kAssembly ? gpu_vendor_of(argv, far ? there : t.path) : nullptr;  // (a HIP file preprocessed: as C++ is)
@@ -670,35 +538,44 @@ void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std:
         return asm_compile(d, with_tools(t.vendor->path, std::move(make.argv)), std::move(dir));
     }
     {
-        const std::string file = t.path.substr(t.path.find_last_of('/') + 1), whose = whose_command(t, argv);
+        const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
-        // (One an IR's compiler makes: which that is, as the IR's own heading says.)
-        const std::string by = t.beside && !t.from.empty() ? ", " + argv[0].substr(argv[0].find_last_of('/') + 1) : std::string();
-        d.title = head + file + (whose.empty() ? std::string() : " (" + whose + by + ")");
-        if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options)
-            d.title = t.cc;
+        d.title = head + file + " (" + whose_command(t, argv, t.beside != 0) + ")";
+        if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options, the file's first)
+            t.own = own_programs();
+            d.title = t.own.called(t.cc);
+            for (const std::string& w : file_options(t.of)) d.title += " " + w;
             for (const std::string& w : t.extra) d.title += " " + w;
         }
     }
-    if (t.kind == AsmKind::kAssembly && t.cc.empty()) argv = compile_view_command(std::move(argv), t.kind, t.extra);  // (a comparison's column says all of it already)
+    if (is_llc(argv)) {
+        argv.insert(argv.end() - 1, t.extra.begin(), t.extra.end());
+        argv.insert(argv.end() - 1, {"-o", "-"});
+    } else if (t.cc.empty()) {  // (a comparison's column says all of it already)
+        argv = compile_view_command(std::move(argv), t.kind, t.extra);
+    }
     asm_compile(d, std::move(argv), std::move(dir));
 }
 
 // Whose command a tab was made with, for its heading: the build folder whose
 // compile_commands.json had the file (an ASan build's assembly is full of
-// its checks), or the plain compiler's, with its -O.
-std::string AsmFeature::whose_command(const AsmTab& t, const std::vector<std::string>& argv) {
+// its checks), with the compiler where another than that build's own may have
+// made it (`by`, or one in a build of your own), or the plain compiler's, with
+// its -O; then the options set for the file.
+std::string AsmFeature::whose_command(const AsmTab& t, const std::vector<std::string>& argv, bool by) {
     std::string whose = t.from;
+    const std::string compiler = argv.empty() ? std::string() : t.own.called(argv[0]);
     if (!whose.empty()) {
         const std::string root = workspace_.build_root();
-        if (!root.empty() && whose.starts_with(root + "/")) return whose.substr(root.size() + 1);
-        return whose.substr(whose.find_last_of('/') + 1);
+        whose = !root.empty() && whose.starts_with(root + "/") ? whose.substr(root.size() + 1) : whose.substr(whose.find_last_of('/') + 1);
+        if (!argv.empty() && (by || t.own.has(argv[0]))) whose += ", " + compiler;
+    } else {
+        whose = compiler;
+        for (const std::string& a : argv)
+            if (a.starts_with("-O")) whose += " " + a;
     }
-    if (argv.empty()) return whose;
-    whose = argv[0].substr(argv[0].find_last_of('/') + 1);
-    for (const std::string& a : argv)
-        if (a.starts_with("-O")) whose += " " + a;
-    return whose;
+    const std::string set = options_line(t.extra);
+    return whose + (whose.empty() || set.empty() ? "" : t.from.empty() ? " " : ", ") + set;
 }
 
 // An IR's: which compiler of the file's machine makes it, asked there, then
@@ -714,7 +591,7 @@ void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir)
         const std::string& set = workspace_.config().gpu_arch;
         hip_device_command(&argv, !t.arch.empty() ? t.arch : !set.empty() ? set : gpu_project_arch(), &t.archs, &t.arch);
     }
-    std::vector<std::string> look = t.pick ? ir_look_command(argv) : ir_look_command(*t.ir, argv);
+    std::vector<std::string> look = t.pick ? ir_look_command(argv, t.own) : ir_look_command(*t.ir, argv, t.own);
     if (hip) look = with_rocm_path(std::move(look));
     const u64 id = d.id;
     tasks_.host_run(host, std::move(look), dir, [this, id, host, hip, argv = std::move(argv), dir](int code, const std::string& out, const std::string& err) {
@@ -725,22 +602,21 @@ void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir)
         if (a.pick) {
             status_.unnotify(compiling(a));
             a.pick = false;
-            if (const IrChoice c = ir_between(argv, out); c.ir) a.ir = c.ir, a.form = c.form;
+            if (const IrChoice c = ir_between(argv, out, a.own); c.ir) a.ir = c.ir, a.form = c.form;
             if (tab->ed.buf.size() == 0) status_.notify(compiling(a));
         }
         const IrChoice what{a.ir, a.form};
-        const std::vector<std::string> had = std::exchange(a.by, ir_compiler(*a.ir, argv, out));
+        const std::vector<std::string> had = std::exchange(a.by, ir_compiler(*a.ir, argv, out, a.own));
         const bool another = had != a.by;
         a.by_dir = dir;
-        std::vector<std::string> make = ir_make_command(what, argv, out, a.extra);
+        std::vector<std::string> make = ir_make_command(what, argv, out, a.extra, a.own);
         if (make.empty()) {
-            const std::string target = compile_target(argv);
+            const std::string target = compile_target(a.own.was.empty() ? argv : a.own.was);
             // (The offer to install it is of one for the file's machine itself.)
             return asm_said(*tab, (target.empty() ? not_installed(a.ir->maker, host) : not_installed_quiet(a.ir->maker, host) + " for " + target) + ".\n" + a.ir->name + " is what " + a.ir->maker +
                                       " makes of a file: with one there, saving the file (or asking for its " + a.ir->name + " again) shows it here.");
         }
-        const std::string by = make[0].substr(make[0].find_last_of('/') + 1), whose = whose_command(a, argv);
-        tab->title = what.name() + ": " + a.path.substr(a.path.find_last_of('/') + 1) + " (" + (a.from.empty() ? whose_command(a, make) : whose + ", " + by) + ")";
+        tab->title = what.name() + ": " + a.path.substr(a.path.find_last_of('/') + 1) + " (" + whose_command(a, a.by, true) + ")";
         status_.redraw();
         asm_compile(*tab, hip ? with_rocm_path(std::move(make)) : std::move(make), dir);
         ir_known(id, another);
@@ -1053,17 +929,21 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
     return "no assembly";
 }
 
-// "Change the compiler's options…": more of them given to the front file's
-// assembly (or preprocessed) tab, or the one beside the front file, and it
-// made again with them.
-void AsmFeature::asm_options() {
-    Doc* tab = asm_tab_of(docs_.front_doc());
-    if (!tab) return status_.notify("No assembly or IR beside this file: Show the assembly beside the file first");
-    std::string now;
-    for (const std::string& w : tab->asmv->extra) now += (now.empty() ? "" : " ") + w;
-    status_.ask("The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
-        Doc* t = docs_.find_doc(id);
-        if (!t || !t->asmv) return;
+// "Change the compiler's options for the assembly…": more of them given to
+// every view that compiles the file in front (or the file the tab in front
+// is made of, or `of`), and those open made again with them: its tabs here,
+// and the marks that look for a change themselves (appspeed.cpp). In a
+// comparison's column, that column's alone.
+void AsmFeature::asm_options(const std::string& of) {
+    Doc* const front = docs_.front_doc();
+    const Doc* const tab = asm_tab_of(front);
+    const AsmTab* const t = front && front->asmv ? front->asmv.get() : tab && tab->asmv->cc.empty() ? tab->asmv.get() : nullptr;
+    const u64 column = t && !t->cc.empty() ? front->id : 0;
+    std::string path = of;
+    if (t) path = t->program.empty() && t->listing.empty() ? t->path : std::string();
+    else if (path.empty() && front && front->has_own_text() && !front->ed.path.empty() && sig_file(front->ed.path)) path = full_path(front->ed.path);
+    if (path.empty()) return status_.notify("No file here that a compiler is given options for: go to a C or C++ file, or to a tab made of one");
+    status_.ask("The compiler's options (besides its own)", options_line(column ? t->extra : file_options(path)), [this, path, column](const std::string& words) {
         std::vector<std::string> extra;
         std::string w;
         for (const char c : words + " ")
@@ -1073,14 +953,17 @@ void AsmFeature::asm_options() {
             } else {
                 w += c;
             }
-        // (An IR's and the assembly's beside it: both, so that they stay of one compile.)
-        const u64 pair = t->asmv->beside ? t->asmv->beside : t->id;
-        std::vector<Doc*> of{t};
+        if (column) {
+            if (Doc* const d = docs_.find_doc(column); d && d->asmv) d->asmv->extra = std::move(extra), asm_ask(*d);
+            return;
+        }
+        file_options_set(path, std::move(extra));
+        std::vector<Doc*> made;
         layout_.each_tab([&](Doc& d, bool) {
-            if (d.asmv && &d != t && (d.id == pair || d.asmv->beside == pair)) of.push_back(&d);
+            if (d.asmv && !d.asmv->kernel && d.asmv->program.empty() && d.asmv->listing.empty() && (d.asmv->path == path || d.asmv->of == path)) made.push_back(&d);
         });
-        for (Doc* d : of) d->asmv->extra = extra;
-        for (Doc* d : of) asm_ask(*d);
+        for (Doc* d : made) asm_ask(*d);
+        status_.redraw();
     });
 }
 
@@ -1167,14 +1050,22 @@ void AsmFeature::analyze(bool whole) {
 
 // ---------------------------------------------------------------- compilers compared
 
-// The C and C++ compilers on the PATH, versioned ones too (g++-14, clang++-18).
-std::vector<std::string> AsmFeature::compilers_found() {
+// Those in your own builds (compiler.builds).
+OwnCompilers AsmFeature::own_programs() { return every_own_compiler(compiler_builds(workspace_.config().compiler_builds, workspace_.build_root())); }
+
+// The C and C++ compilers to choose from: those in your own builds, by their
+// whole paths, then the PATH's, versioned ones too (g++-14, clang++-18). And
+// what each is called in a list.
+std::vector<std::string> AsmFeature::compilers_found(std::vector<std::string>* called) {
     std::vector<std::string> found;
+    const OwnCompilers own = own_programs();
+    for (const OwnCompiler& o : own.all) found.push_back(o.words[0]);
     for (const char* base : {"g++", "clang++", "gcc", "clang", "c++", "cc"}) {
         if (!program_on_path(base).empty()) found.emplace_back(base);
         for (int v = 30; v >= 9; --v)
             if (!program_on_path(std::string(base) + "-" + std::to_string(v)).empty()) found.push_back(std::string(base) + "-" + std::to_string(v));
     }
+    for (const std::string& f : found) called->push_back(own.called(f));
     return found;
 }
 
@@ -1188,15 +1079,16 @@ std::vector<std::string> AsmFeature::compilers_found() {
 void AsmFeature::compilers_compare() {
     Doc& d = *docs_.front_doc();
     if (d.term || d.read_only || d.asmv) return status_.notify("Compare compilers: in a C or C++ file (or a scratch buffer)", 1);
-    const std::vector<std::string> found = compilers_found();
-    if (found.size() < 2) return status_.notify("Fewer than two compilers on the PATH (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
-    status_.choose("The first compiler", found, [this, found](int i) {
+    std::vector<std::string> called;
+    const std::vector<std::string> found = compilers_found(&called);
+    if (found.size() < 2) return status_.notify("Fewer than two compilers on the PATH and in compiler.builds (one compiler with two sets of options: Add a compiler to the comparison\xE2\x80\xA6)", 1);
+    status_.choose("The first compiler", called, [this, found, called](int i) {
         if (i < 0) return;
         const std::string first = found[static_cast<size_t>(i)];
-        std::vector<std::string> rest;
-        for (const std::string& c : found)
-            if (c != first) rest.push_back(c);
-        status_.choose("Beside " + first + ", the compiler", rest, [this, first, rest](int k) {
+        std::vector<std::string> rest, names;
+        for (size_t k = 0; k < found.size(); ++k)
+            if (k != static_cast<size_t>(i)) rest.push_back(found[k]), names.push_back(called[k]);
+        status_.choose("Beside " + called[static_cast<size_t>(i)] + ", the compiler", names, [this, first, rest](int k) {
             if (k < 0) return;
             compilers_compare_with({first, rest[static_cast<size_t>(k)]});
         });
@@ -1217,7 +1109,7 @@ Doc* AsmFeature::compilers_column(Doc& src, const std::string& cc, const std::ve
     if (!into) into = left;
     layout_.split_lend(into);
     Doc* tab = docs_.new_doc();
-    tab->title = cc;
+    tab->title = own_programs().called(cc);
     tab->read_only = true;
     tab->asmv = std::make_shared<AsmTab>();
     AsmTab& t = *tab->asmv;
@@ -1247,7 +1139,8 @@ void AsmFeature::compilers_compare_with(const std::vector<std::string>& compiler
     }
     input_.keys_back(editing);
     std::string names;
-    for (size_t i = 0; i < compilers.size(); ++i) names += (i == 0 ? "" : i + 1 == compilers.size() ? " and " : ", ") + compilers[i];
+    const OwnCompilers own = own_programs();
+    for (size_t i = 0; i < compilers.size(); ++i) names += (i == 0 ? "" : i + 1 == compilers.size() ? " and " : ", ") + own.called(compilers[i]);
     status_.notify("The assembly of " + names + ", side by side (made again when the file is saved; Add a compiler to the comparison\xE2\x80\xA6 for more)");
 }
 
@@ -1259,12 +1152,13 @@ void AsmFeature::compilers_add(const std::string& cc, const std::string& options
     if (!src || src->term || src->asmv) return status_.notify("Add a compiler to the comparison: in a C or C++ file, or one of its columns", 1);
     if (is_remote(src->ed.path)) return status_.notify("Compare compilers: a file on this machine (its compilers are this machine's)", 1);
     if (cc.empty()) {
-        const std::vector<std::string> found = compilers_found();
-        if (found.empty()) return status_.notify("No C or C++ compiler on the PATH", 1);
-        return status_.choose("The compiler to add", found, [this, found, id = src->id](int i) {
+        std::vector<std::string> called;
+        const std::vector<std::string> found = compilers_found(&called);
+        if (found.empty()) return status_.notify("No C or C++ compiler on the PATH or in compiler.builds", 1);
+        return status_.choose("The compiler to add", called, [this, found, called, id = src->id](int i) {
             if (i < 0) return;
             const std::string pick = found[static_cast<size_t>(i)];
-            status_.ask(pick + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
+            status_.ask(called[static_cast<size_t>(i)] + "'s options (besides the file's own; none: as they are)", {}, [this, pick, id](const std::string& typed) {
                 Doc* s = docs_.find_doc(id);
                 if (!s) return;
                 if (Pane* p = layout_.tab_split(id)) input_.keys_back(p);

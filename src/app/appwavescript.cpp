@@ -4,7 +4,8 @@
 // (blit.waves.translator) on the main thread, a few milliseconds at each
 // look, so that a long one holds nothing up. A model is run the same way in
 // Python, or by MATLAB (else Octave) with its samples in a file; a file of
-// numbers and a simulator's log are read. On a project on another machine
+// numbers and a simulator's log are read, and a run is compared with the one
+// kept (wavecompare.hpp), on a worker. On a project on another machine
 // the scripts run there, with its Python and its MATLAB.
 //
 // A script inside a project that is not trusted is not run as a dump is
@@ -34,6 +35,7 @@
 #include "trust.hpp"
 #include "vfs.hpp"
 #include "wake.hpp"
+#include "wavecompare.hpp"
 #include "waveline.hpp"
 #include "waveview.hpp"
 
@@ -260,6 +262,16 @@ void WaveScriptFeature::tick() {
 void WaveScriptFeature::begin(const std::shared_ptr<WaveLineJob>& job, bool python_sought) {
     const WaveLine& l = job->ask.line;
     if (lua_one(scripts_, l)) return void(lua_.push_back({job}));
+    if (l.kind == WaveLine::kRun) {
+        tasks_.job([job](std::stop_token closing) -> std::function<void()> {
+            const std::stop_callback with(closing, [job] { job->stop.request_stop(); });
+            auto c = std::make_shared<WaveRunCompared>();
+            if (wave_run_compare(*job->wave, *job->kept, job->kept_name, job->ask.line, c.get(), &job->answer.why, job->stop.get_token())) job->answer.compared = std::move(c);
+            answered(job);
+            return {};
+        });
+        return;
+    }
     const std::string root = job->place.root, file = file_of(l, job->place, scripts_);
     const WaveModelKind kind = l.kind == WaveLine::kModel ? wave_model_kind(file) : WaveModelKind::kNone;
     if (l.kind == WaveLine::kModel && kind == WaveModelKind::kNone) return failed(job, leaf(file) + " is no model: a .py or .m function, or a .txt, .csv or .hex of numbers");

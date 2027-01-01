@@ -122,21 +122,21 @@ void ExpandFeature::ask(Shown& s) {
     s.again = false;
     if (Doc* const d = docs_.find_doc(s.tab); d && d->asmv) d->asmv->asking = true;
     status_.notify(writing(s.path));
-    s.compile(s.path, [this, id = s.tab](bool found, std::vector<std::string> argv, std::string dir, const std::string&) {
+    s.compile(s.path, [this, id = s.tab](FileCompile c) {
         Shown* const x = of(id);
         if (!x) return;
-        if (!found || argv.empty()) return failed(*x, "No compiler command for this file.");
-        look(*x, std::move(argv), std::move(dir));
+        if (!c.found || c.command.empty()) return failed(*x, "No compiler command for this file.");
+        look(*x, std::move(c));
     });
 }
 
 // Which of the compilers that can be read are on the file's machine.
-void ExpandFeature::look(Shown& s, std::vector<std::string> argv, std::string dir) {
+void ExpandFeature::look(Shown& s, FileCompile c) {
     std::string host, there;
     const std::string file = split_remote(s.path, &host, &there) ? there : s.path;
-    if (const Doc* const d = docs_.find_doc(s.tab); d && d->asmv) argv.insert(argv.end(), d->asmv->extra.begin(), d->asmv->extra.end());
-    std::vector<std::string> command = ir_look_command(trees(), argv);
-    tasks_.host_run(host, std::move(command), dir, [this, id = s.tab, host, file, argv, dir](int code, const std::string& out, const std::string& err) {
+    std::vector<std::string> command = ir_look_command(trees(), c.command, c.own);
+    const std::string dir = c.dir;
+    tasks_.host_run(host, std::move(command), dir, [this, id = s.tab, host, file, c = std::move(c)](int code, const std::string& out, const std::string& err) {
         Shown* const x = of(id);
         if (!x) return;
         if (code < 0) return failed(*x, err.empty() ? "The compiler could not be run." : err);
@@ -146,16 +146,19 @@ void ExpandFeature::look(Shown& s, std::vector<std::string> argv, std::string di
         for (const CxxReader* r : cxx_readers()) {
             const IrAdapter& ir = *ir_adapter(r->ir);
             makers += (makers.empty() ? "" : " or ") + ir.maker;
-            const std::vector<std::string> words = ir_compiler(ir, argv, out);
+            const std::vector<std::string> words = ir_compiler(ir, c.command, out, c.own);
             if (words.empty()) continue;
             x->can.push_back(r);
-            if (!own && words[0] == argv[0]) own = r;
+            if (!own && words[0] == c.command[0]) own = r;
         }
         if (x->can.empty()) return failed(*x, not_installed(makers, host) + ".\nThe file is written out as one of them reads it: with one there, saving the file shows it here.");
         if (!std::ranges::contains(x->can, x->by)) x->by = own ? own : x->can.front();
         auto w = std::make_shared<Work>();
-        w->tab = id, w->by = x->by, w->path = x->path, w->host = host, w->file = file, w->dir = dir;
-        w->compile = ir_compiler(*ir_adapter(x->by->ir), argv, out);
+        w->tab = id, w->by = x->by, w->path = x->path, w->host = host, w->file = file, w->dir = c.dir;
+        w->compile = ir_compiler(*ir_adapter(x->by->ir), c.command, out, c.own);
+        const std::string note = c.note(w->compile[0]);
+        if (Doc* const tab = docs_.find_doc(id)) tab->title = "Written out: " + leaf(x->path) + (note.empty() ? "" : " (" + note + ")");
+        w->compile.insert(w->compile.end(), c.extra.begin(), c.extra.end());
         dump(*x, std::move(w));
     });
 }

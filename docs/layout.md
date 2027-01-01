@@ -369,6 +369,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bundlemake.cpp, bundlemake.hpp`: A debug bundle made: what blit gathered of a stop (appbundle.cpp), its program, the sources its stacks name and the project's run configurations read, all of...
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
+- `bytevalues.cpp, bytevalues.hpp`: Bytes as values, the same in every view of bytes (the hex view, the binary inspector's Hex tab, the struct decoder of a selection)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `cacheshare.cpp, cacheshare.hpp`: Fields of a struct that different threads use, and that lie on one cache line
 - `calcpage.cpp, calcpage.hpp`: The engineering scratchpad
@@ -966,6 +967,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `reportrows.cpp, reportrows.hpp`: A report's table (report.hpp) as rows for the table tab (rowtable.hpp)
 - `reqtrace.cpp, reqtrace.hpp`: Requirements traced: each a block of a note named with capitals and a number ("... ^REQ-7", notemd.hpp), and the comments and strings of the project's code a...
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
+- `revisions.cpp, revisions.hpp`: The list every Git question for a commit, a branch or a tag asks with
 - `rgpfile.cpp, rgpfile.hpp`: AMD's Radeon GPU Profiler files (.rgp, rgpfile.cpp), as its drivers, Mesa's and RenderDoc write them
 - `rowtable.cpp, rowtable.hpp`: Rows a feature hands to the table tab
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
@@ -1318,6 +1320,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appexpand.cpp, appexpand.hpp`: "Show the C++ written out plainly beside the file" (appexpand.cpp)
 - `appexport.cpp, appexport.hpp`: "Export to PDF" (appexport.cpp, over docpdf.hpp)
 - `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
+- `appfilecompile.cpp, appfilecompile.hpp`: How a file is compiled
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfilter.cpp, appfilter.hpp`: "Quantize a filter from MATLAB…" and "Quantize a filter from SciPy…" (appfilter.cpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)
@@ -1369,7 +1372,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appheadless.cpp`: blit with no window (blit --headless, --lua, --lua-test)
 - `appheapmap.cpp, appheapmap.hpp`: A heap as a live map (appheapmap.cpp)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
-- `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
+- `apphex.cpp, apphex.hpp`: The hex editor (App's: apphex.cpp), what of it others need
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphighlight.cpp, apphighlight.hpp`: Passages of PDFs in notes (apphighlight.cpp, over pdfpassage.hpp)
 - `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)
@@ -1510,6 +1513,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)
 - `appreqtrace.cpp, appreqtrace.hpp`: "Show the requirements and their tests", "Go to the requirement named here" and "Show the code that cites this requirement" (appreqtrace.cpp, over reqtrace.h...
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
+- `apprevision.cpp, apprevision.hpp`: The one list that every Git question for a commit, a branch or a tag asks with (apprevision.cpp)
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)

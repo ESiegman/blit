@@ -54,6 +54,11 @@ public:
     const char* branch_said() const override { return "branch"; }
 
     VcsWords show(const std::string& rev) const override { return {"show", "--stat", "--patch", "--no-ext-diff", rev}; }
+    // (No file's text is read for it: names, and a rename only where the file is the same.)
+    VcsWords brief(const std::string& rev) const override {
+        return {"-c", "core.quotePath=false", "log", "-1", "-m", "--first-parent", "--no-color", "--no-show-signature", "--no-ext-diff", "--name-status", "--find-renames=100%",
+                "--format=%h%x1f%an%x1f%ar%x1f%D%x1f%B%x1e", rev, "--"};
+    }
     VcsWords show_stash(const std::string& stash) const override { return {"stash", "show", "-p", "--no-ext-diff", stash}; }
     // (The prefixes are spelt out: a patch of it goes back to git apply,
     // whatever the user's settings for diffs.)
@@ -234,6 +239,12 @@ public:
         return words;
     }
     VcsWords show(const std::string& rev) const override { return reads({"show", "--stat", "--git", "-T", jj_heading(false), jj_rev(rev)}); }
+    VcsWords brief(const std::string& rev) const override {
+        return reads({"show", "--summary", "-T",
+                      "change_id.shortest(8) ++ \" \" ++ commit_id.shortest(8) ++ \"\\x1f\" ++ author.name() ++ \"\\x1f\" ++ author.timestamp().ago() ++ \"\\x1f\" ++ "
+                      "separate(\", \", local_bookmarks.map(|b| b.name()).join(\", \"), tags.map(|t| \"tag: \" ++ t.name()).join(\", \")) ++ \"\\x1f\" ++ description ++ \"\\x1e\"",
+                      jj_rev(rev)});
+    }
     VcsWords show_stash(const std::string& stash) const override { return show(stash); }
     VcsWords file_diff(const std::string& rel, bool) const override { return reads({"diff", "--git", "-r", "@", jj_file(rel)}); }
     VcsWords file_since(const std::string& rev, const std::string& rel) const override {

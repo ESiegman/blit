@@ -36,6 +36,8 @@
 namespace blit {
 
 class Git;
+class RevisionChooser;
+struct RevisionAsk;
 struct GitResult;
 struct GitCode;
 struct GitDiff;
@@ -188,6 +190,11 @@ public:
     void blame_commit();
     void blame_back();
     void blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame = true);
+    // A commit, a branch or a tag asked for (GitAccess::git_choose); what a
+    // bisect starts with, a bad commit and then a good one; a commit to copy.
+    void choose_revision(RevisionAsk ask);
+    void bisect_start_pick();
+    void cherry_pick_pick();
     // What git bisect run runs: a task of the folder's or a command typed,
     // decided by its exit status or by the benchmark results it writes
     // compared with a run kept (blit --bisect-bench).
@@ -301,6 +308,7 @@ private:
     int merge_base_ = -1;  // the merge tabs' common ancestor: shown (1), not (0), or where there is room (-1)
     u64 hunk_sent_ = 0;    // the hunk's tab whose patch git has now
     std::map<u64, PicDiff> pic_diffs_;  // (a picture's diff tab, by its document: what git show is still to give it)
+    std::unique_ptr<RevisionChooser> chooser_;
     std::shared_ptr<Ui> ui_;  // (last: the Git tab, which holds gen_ and git_; its colouring threads joined as it goes)
 };
 

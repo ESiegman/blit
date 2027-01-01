@@ -584,6 +584,7 @@ are show.
 | Find bytes in the hex view… | `\f//` |  |  | Finds a sequence of bytes, or a text in quotes, wherever the rows break. |
 | Find the next bytes in the hex view | `\f/n` |  |  | Goes to the next place the bytes last looked for are. |
 | Find the previous bytes in the hex view | `\f/p` |  |  | Goes to the place before where the bytes last looked for are. |
+| Swap the byte order the bytes are read in | `\f/s` |  |  | Reads the struct over the bytes, or the numbers at the cursor, big-endian or little-endian again (`~` in the view). |
 | Show the CSV or TSV file as a table, or as text | `\fV` |  |  | Switches a CSV or TSV file between a table and its text. |
 | Copy the picture | `\f;` |  |  | Copies the picture in front to the clipboard as a PNG. |
 | Compare the picture with another… | `\fI` |  |  | Shows two pictures side by side with their differences. |
@@ -744,7 +745,7 @@ are show.
 | Git: Save commits as patches… | `\gO` |  |  | Writes commits as patch files that can be mailed. |
 | Git: Apply a patch or a mailbox… | `\gI` |  |  | Applies a patch file, or commits the patches of a mailbox. |
 | Git: Show all the changes | `\gd` |  |  | Shows every change not committed in one diff. |
-| Git: Compare the file with… | `\gD` |  |  | Shows the file against the index, the last commit or one you choose. |
+| Git: Compare the file with… | `\gD` |  |  | Shows the file against the last commit, or a branch, tag or commit you choose. |
 | Git: Merge the file's conflicts | `\gm` |  |  | Opens the merge view on the file's conflicts. |
 | Git: Merge another branch… | `\gM` |  |  | Merges another branch into the current one. |
 | Git: Stash | `\gz` |  |  | Puts the changes aside and leaves the files as last committed. |
@@ -772,7 +773,7 @@ are show.
 | Git: New tag… | `\gt` |  |  | Makes a tag at the current commit. |
 | Git: New worktree… | `\gw` |  |  | Checks another branch out in a folder of its own. |
 | Git: Re-stage the hook's fixes and commit again | `\gk` |  |  | Stages what the commit hook changed and commits again with the same message. |
-| Git: Cherry-pick a commit… | `\gi` |  |  | Copies a commit from another branch onto this one. |
+| Git: Cherry-pick a commit… | `\gi` |  |  | Copies a commit from another branch onto this one: one chosen from a list, or typed. |
 | Git: Rebase onto branch… | `\gE` |  |  | Moves the branch's commits onto another branch. |
 | Git: Continue the rebase or cherry-pick | `\ge` |  |  | Goes on with the rebase or cherry-pick once its conflicts are resolved. |
 | Git: Update the submodules | `\gT` |  |  | Checks the submodules out at the commits the repository wants. |
@@ -795,7 +796,7 @@ are show.
 | Unlock the file (Git LFS) | `\gKu` |  |  | Gives up the lock on the file. |
 | Show the merge requests (GitLab) | `\gGg` |  |  | Lists the project's open GitLab merge requests. |
 | Show the pipelines (GitLab) | `\gGP` |  |  | Lists the project's latest GitLab pipelines and opens one by its jobs. |
-| Git: Bisect: start | `\gvs` |  |  | Starts a search for the commit that brought a bug in, between a good and a bad one. |
+| Git: Bisect: start | `\gvs` |  |  | Starts a search for the commit that brought a bug in: asks for a bad commit, then a good one. |
 | Git: Bisect: the commit checked out is good | `\gvg` |  |  | Marks the commit checked out as free of the bug, and goes on to the next one to try. |
 | Git: Bisect: the commit checked out is bad | `\gvb` |  |  | Marks the commit checked out as having the bug, and goes on to the next one to try. |
 | Git: Bisect: skip the commit checked out | `\gvk` |  |  | Leaves out a commit that cannot be tried. |
@@ -996,7 +997,7 @@ are show.
 | Install the Conan dependencies | `\Cn` |  |  | Runs `conan install` for the project. |
 | Lay a C struct over the bytes… | `\Cb` |  |  | Reads a hex view's bytes as a C struct, its fields coloured and listed with their values. |
 | Take the struct off the bytes | `\CB` |  |  | Takes away the struct laid over a hex view's bytes. |
-| Change the compiler's options for the assembly… | `\Cq` |  |  | Changes the compiler options the assembly tab adds after the file's own. |
+| Change the compiler's options for the assembly… | `\Cq` |  |  | Changes the options added to the file's own in every view that compiles it: assembly, IR, passes, loops, layouts. |
 | Show the assembly's names mangled or demangled | `\Cz` |  |  | Switches the assembly tab between mangled and demangled C++ names. |
 | Show the IR's debug information (on or off) | `\CZ` |  |  | Shows or hides the debug information in the compiler's IR. |
 | Run the static analyzer on the project | `\CS` |  |  | Runs the compiler's static analyzer on every file of the compile database. |
@@ -2032,7 +2033,7 @@ are show.
 | Waves: add a signal from an expression… | `\WE` | `E` | `E` | Adds a row worked out from an expression over the dump's signals. |
 | Waves: why the signal has its value at the cursor | `\Ww` | `W` | `W` | Explains the signal's value at the cursor from the line of the design that sets it. |
 | Waves: translate with a script… | `\WI` |  |  | Adds a row under the signal with each value as a script writes it, such as an instruction's name. |
-| Waves: compare with a model… | `\WM` |  |  | Runs a golden model on the design's inputs and draws its output behind the design's own. |
+| Waves: compare with a model… | `\WM` |  |  | Draws a golden model's output, or the kept run's, behind the design's own, and the error between them. |
 | Waves: mark timing violations from a log… | `\WX` |  |  | Reads timing violations from a simulator's log and marks them on the signals. |
 | Waves: next timing violation | `\W)` |  |  | Goes to the timing violation after the cursor. |
 | Waves: previous timing violation | `\W(` |  |  | Goes to the timing violation before the cursor. |

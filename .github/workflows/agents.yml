@@ -15,7 +15,7 @@ name: agents
 #   the ones built here are kept with the run (the "agents" artifact).
 # - On main (and by hand): when agents.cmake names a release built from
 #   other sources than main's, the ones built here published as
-#   agents-HASH (src/agent/publish.sh) and a pull request that names them in
+#   agents-HASH (src/agent/publish.sh) and a branch that names them in
 #   agents.cmake.
 on:
   push:
@@ -206,19 +206,18 @@ jobs:
       - name: agents.cmake, against these sources
         if: steps.kept.outputs.stale == 'true' && github.event_name == 'pull_request'
         run: |
-          echo "::notice title=Agents::src/agent/agents.cmake names agents built from other sources: once this lands, the agents workflow on main publishes these sources' agents and opens a pull request that names them"
+          echo "::notice title=Agents::src/agent/agents.cmake names agents built from other sources: once this lands, the agents workflow on main publishes these sources' agents and pushes a branch that names them, to open a pull request from"
     outputs:
       stale: ${{ steps.kept.outputs.stale }}
 
   # On main: the agents built from main's sources, published as a release,
-  # and a pull request that names them.
+  # and a branch that names them, for a pull request.
   publish:
     needs: agents
     if: needs.agents.outputs.stale == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -233,14 +232,12 @@ jobs:
           chmod +x agents/bin/*
           src/agent/publish.sh
           src/agent/publish.sh --write
-      - name: A pull request naming it
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: A branch naming it, for a pull request
         run: |
           tag="agents-$(src/agent/check.sh --hash)"
           branch="$tag"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "$branch is there already (its pull request)"; exit 0
+            echo "$branch is there already"; exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -248,5 +245,5 @@ jobs:
           git add src/agent/agents.cmake
           git commit -qm "Agents: $tag, built from ${GITHUB_SHA:0:7}'s sources"
           git push -q origin "$branch"
-          gh pr create --head "$branch" --title "Agents: $tag" \
-            --body "src/agent/agents.cmake now names the $tag release: the agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."
+          # (Actions may not open pull requests here: whoever reads this does.)
+          echo "::notice title=New agents to merge::open https://github.com/$GITHUB_REPOSITORY/compare/$branch?expand=1"

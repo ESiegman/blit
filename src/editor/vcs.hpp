@@ -63,6 +63,7 @@ public:
 
     // Words that read. `rev`: a commit, a branch, a tag, or what was typed.
     virtual VcsWords show(const std::string& rev) const = 0;                          // a commit: its message, its files, its diff
+    virtual VcsWords brief(const std::string& rev) const = 0;                         // a commit: its message and its files' names, for revision_preview (revisions.hpp)
     virtual VcsWords show_stash(const std::string& stash) const = 0;
     virtual VcsWords file_diff(const std::string& rel, bool staged) const = 0;        // what is changed of a file (or staged)
     virtual VcsWords file_since(const std::string& rev, const std::string& rel) const = 0;  // a file now against a commit's

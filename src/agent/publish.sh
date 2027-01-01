@@ -2,7 +2,7 @@
 # Publishes the agents build.sh built, Linux's, Windows's and the Macs', as the assets of a GitHub
 # release named for the hash of their sources (agents-HASH: check.sh
 # --hash), and prints the src/agent/agents.cmake that names them, for a
-# pull request (the agents workflow does both, on main).
+# pull request (the agents workflow makes the release and a branch, on main).
 #
 #   src/agent/publish.sh [DIR]            DIR: agents/bin by default
 #   src/agent/publish.sh --print [DIR]    the new agents.cmake alone, no release

@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "appclang.hpp"
+#include "appfilecompile.hpp"
 #include "asm.hpp"
 #include "binfile.hpp"
 #include "cacheshare.hpp"
@@ -97,19 +98,20 @@ std::string code_error(const std::string& said) {
     return last;
 }
 
-CodeCommand code_command(ClangFeature& compile, const std::string& path) {
+CodeCommand code_command(ClangFeature& compile, Workspace& workspace, const std::string& path) {
     ClangFeature::CppCommand c;
     std::string why;
     if (!compile.cpp_command(path, &c, &why, false)) {  // (no database: the plain compiler's)
         c = {};
-        c.words = {path.ends_with(".c") ? "cc" : "c++"};
-        if (sig_header(path)) c.words.insert(c.words.end(), {"-x", "c++"});
-        c.words.push_back(path);
-        c.dir = up(path);
+        // (As the file's other views have it; a header has no command of its own.)
+        if (!command_for(path, workspace.build_root(), &c.words, &c.dir)) c.words = {"c++", "-std=c++20", "-O2", "-x", "c++", path}, c.dir = up(path);
         c.source = path;
     }
     for (const std::string& w : compile.define_flags()) c.words.push_back(w);
-    CodeCommand out{compile_view_command(std::move(c.words), AsmKind::kIr), std::move(c.dir), std::move(c.source), std::move(c.db)};
+    FileCompile f = file_compile(file_compile_ask(path, workspace), compile_view_command(std::move(c.words), AsmKind::kIr), std::move(c.dir));
+    CodeCommand out{std::move(f.command), std::move(f.dir), std::move(c.source), std::move(c.db), {}};
+    if (!out.words.empty()) out.note = f.note(out.words[0]);
+    out.words.insert(out.words.end(), f.extra.begin(), f.extra.end());
     std::erase(out.words, "--");  // (what is added comes after its file)
     return out;
 }
@@ -255,9 +257,11 @@ void SpeedFeature::ask(File& f, Kind k) {
     f.stamp = d->disk_stamp;
     if (d->ed.modified()) return status_.notify(leaf(f.path) + " is marked once it is saved: its compiler reads it from the disk");
     f.revision = d->ed.revision();
-    if (f.command.empty() || (!f.db.empty() && file_stamp(f.db) != f.database)) {
-        CodeCommand c = code_command(compile_, f.path);
-        f.command = std::move(c.words);
+    const std::vector<std::string>&options = file_options(f.path), &builds = workspace_.config().compiler_builds;
+    if (f.command.empty() || (!f.db.empty() && file_stamp(f.db) != f.database) || f.options != options || f.builds != builds) {
+        f.options = options, f.builds = builds;
+        CodeCommand c = code_command(compile_, workspace_, f.path);
+        f.command = std::move(c.words), f.note = std::move(c.note);
         f.dir = c.dir, f.source = c.source, f.db = c.db;
         f.database = c.db.empty() ? 0 : file_stamp(c.db);
     }
@@ -291,9 +295,9 @@ void SpeedFeature::run_loops(File& f, const LoopReporter& by) {
     const Key key{kLoops, f.path};
     tasks_.host_run(
         "", by.command(std::move(words)), f.dir,
-        [this, key, by = &by, level, dir = f.dir](int code, const std::string& out, const std::string& err) {
+        [this, key, by = &by, level, dir = f.dir, note = f.note.empty() ? "" : ", " + f.note](int code, const std::string& out, const std::string& err) {
             if (code != 0) return failed(key, code_error(err));
-            tasks_.job([this, key, by, level, dir, out](std::stop_token) -> std::function<void()> {
+            tasks_.job([this, key, by, level, dir, note, out](std::stop_token) -> std::function<void()> {
                 std::vector<SourceLoop> loops = by->read(out);
                 std::erase_if(loops, [&](const SourceLoop& l) { return path_plain(l.file.starts_with('/') ? l.file : dir + "/" + l.file) != key.second; });
                 std::string text;
@@ -305,8 +309,8 @@ void SpeedFeature::run_loops(File& f, const LoopReporter& by) {
                 };
                 const std::string held = of(" not vectorized", [](const SourceLoop& l) { return l.slow > 0; }) + of(" with a tail", [](const SourceLoop& l) { return l.tail == SourceLoop::kSome; }) +
                                          of(" with unaligned accesses", [](const SourceLoop& l) { return l.unaligned > 0; });
-                const std::string said = loops.empty() ? leaf(key.second) + " has no loop " + by->name + " says anything of"
-                                                       : counted(loops.size(), "loop", "loops") + (held.empty() ? ", vectorized whole" : held) + " (" + by->name + (level.empty() ? "" : ", with " + level + ": its build does not optimise") + ")";
+                const std::string said = loops.empty() ? leaf(key.second) + " has no loop " + by->name + " says anything of" + (note.empty() ? "" : " (" + note.substr(2) + ")")
+                                                       : counted(loops.size(), "loop", "loops") + (held.empty() ? ", vectorized whole" : held) + " (" + by->name + note + (level.empty() ? "" : ", with " + level + ": its build does not optimise") + ")";
                 return [this, key, marks = std::move(marks), said]() mutable { took(key, std::move(marks), said); };
             });
         },
@@ -317,9 +321,9 @@ void SpeedFeature::run_sharing(File& f, const std::string& version) {
     const Key key{kSharing, f.path};
     const std::string object = code_object(f.path);
     const int set = workspace_.config().perf_cache_line;
-    tasks_.host_run("", share_command(f.command, version, object), f.dir, [this, key, object, set, project = code_project(docs_, workspace_)](int code, const std::string&, const std::string& said) mutable {
+    tasks_.host_run("", share_command(f.command, version, object), f.dir, [this, key, object, set, note = f.note.empty() ? "" : " (" + f.note + ")", project = code_project(docs_, workspace_)](int code, const std::string&, const std::string& said) mutable {
         if (code != 0) return failed(key, code_error(said));
-        tasks_.job([this, key, object, set, project = std::move(project), store = store_](std::stop_token stop) -> std::function<void()> {
+        tasks_.job([this, key, object, set, note, project = std::move(project), store = store_](std::stop_token stop) -> std::function<void()> {
             std::string why;
             const std::shared_ptr<const DebugInfo> info = code_debug_info(object, stop, &why);
             if (!info) return [this, key, why] { failed(key, why); };
@@ -341,7 +345,7 @@ void SpeedFeature::run_sharing(File& f, const std::string& version) {
             const std::string text = records.empty() ? leaf(key.second) + " declares no struct" + (info->types().empty() ? ": its compiler wrote no debug information" : "")
                                      : all.empty()   ? "No field in " + leaf(key.second) + " is seen to share a " + bytes_of + " between threads"
                                                      : counted(all.size(), "field shares a ", "fields share a ") + bytes_of + " between threads: alignas(" + std::to_string(line) + ") parts them";
-            return [this, key, all = std::move(all), text]() mutable { took(key, std::move(all), text); };
+            return [this, key, all = std::move(all), text = text + note]() mutable { took(key, std::move(all), text); };
         });
     });
 }
@@ -469,7 +473,7 @@ void SpeedFeature::marks(FrameDesc& fd) {
     for (auto& [key, f] : files_) {
         if (!f.ours || !f.doc || f.asking) continue;
         const Doc* const d = docs_.find_doc(f.doc);
-        if (d && !d->ed.modified() && !d->loading && d->disk_stamp != f.stamp) ask(f, key.first);  // (saved, or read again)
+        if (d && !d->ed.modified() && !d->loading && (d->disk_stamp != f.stamp || (!f.command.empty() && f.options != file_options(f.path)))) ask(f, key.first);  // (saved, or read again, or its options set)
     }
     if (notes_.size() > 500) notes_.clear();
     note_views_.resize(kMaxViews);

@@ -442,6 +442,10 @@ if(BLIT_DEV)
   add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # Builds of LLVM and GCC of one's own, and the compiler a file is given from them (tests/ircompilers_test.cpp).
+  add_executable(blit_ircompilers_test tests/ircompilers_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp)
+  target_link_libraries(blit_ircompilers_test PRIVATE blit_syntax)
+  add_test(NAME ircompilers COMMAND blit_ircompilers_test)
   # Functions' blocks, dominators and calls out of each IR, and their graphs, laid out (tests/irgraph_test.cpp).
   add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
@@ -463,7 +467,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_nest_test PRIVATE blit_archive blit_sign blit_core)
   add_test(NAME nest COMMAND blit_nest_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -1410,7 +1414,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_package_test PRIVATE blit_core)
   add_test(NAME package COMMAND blit_package_test)
   # What "Pipe the selection to…" reads from a selection (tests/selpipe_test.cpp).
-  add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
+  add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
   add_test(NAME selpipe COMMAND blit_selpipe_test)
   # A shell pipeline read, what only reads, and its steps run (tests/pipechain_test.cpp).
@@ -1692,6 +1696,10 @@ if(BLIT_DEV)
   add_executable(blit_valuedecode_test tests/valuedecode_test.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_valuedecode_test PRIVATE blit_core)
   add_test(NAME valuedecode COMMAND blit_valuedecode_test)
+  # Bytes as numbers and times, and a C struct's fields over them (tests/bytevalues_test.cpp).
+  add_executable(blit_bytevalues_test tests/bytevalues_test.cpp src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_bytevalues_test PRIVATE blit_core)
+  add_test(NAME bytevalues COMMAND blit_bytevalues_test)
   # The keys shown while presenting (tests/keyshow_test.cpp).
   add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
   target_link_libraries(blit_keyshow_test PRIVATE blit_core)
@@ -2063,6 +2071,10 @@ if(BLIT_DEV)
   add_executable(blit_jjread_test tests/jjread_test.cpp src/editor/jj.cpp src/editor/vcs.cpp src/editor/git.cpp src/editor/conflictread.cpp)
   target_link_libraries(blit_jjread_test PRIVATE blit_core)
   add_test(NAME jjread COMMAND blit_jjread_test)
+  # The list every Git question for a commit, a branch or a tag asks with (tests/revisions_test.cpp).
+  add_executable(blit_revisions_test tests/revisions_test.cpp src/editor/revisions.cpp src/editor/vcs.cpp src/editor/jj.cpp src/editor/git.cpp src/editor/conflictread.cpp)
+  target_link_libraries(blit_revisions_test PRIVATE blit_core)
+  add_test(NAME revisions COMMAND blit_revisions_test)
   # Binary messages as trees: CBOR, MessagePack, Protocol Buffers, Kaitai's descriptions (tests/msgtree_test.cpp), YAML (tests/yaml_test.cpp).
   add_executable(blit_msgtree_test tests/msgtree_test.cpp src/editor/msgtree.cpp src/editor/msgcbor.cpp src/editor/msgpack.cpp src/editor/msgproto.cpp src/editor/protofile.cpp
     src/editor/ksyexpr.cpp src/editor/ksyfile.cpp src/editor/ksyread.cpp)
@@ -2470,6 +2482,8 @@ if(BLIT_DEV)
     blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
     blit_drive_test(irlink)
+    # One compiler and one set of options for every view that compiles a file, builds of LLVM and GCC of one's own first (appfilecompile.cpp).
+    blit_drive_test(ownbuilds)
     # A Triton kernel through its compile, an AMD and an NVIDIA GPU's: a Python line in every stage (apptriton.cpp).
     blit_drive_test(tritonstages)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).

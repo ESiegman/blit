@@ -1057,8 +1057,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   releases build), `BLIT_AGENTS_URL`). Ones built here by
   `src/agent/build.sh`, in `agents/bin`, are taken over them. On main, when
   agents.cmake names agents built from other sources, the ones built are
-  published as that release (`src/agent/publish.sh`) and a pull request that
-  names them in agents.cmake is opened. A fetch that fails leaves blit
+  published as that release (`src/agent/publish.sh`) and a branch that
+  names them in agents.cmake is pushed, for a pull request. A fetch that fails leaves blit
   without that agent (a warning); a sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
   AppImage, the tarball and the Linux packages, with the installer, on the

@@ -1127,12 +1127,80 @@ def test_compare_with_a_revision(t):
     poem = t.write("ada/poem.txt", "one\nTWO\nthree\nfour\nfive\nsix\n")
     got = run(t, poem, "frame;gitwait;command:Git: Compare the file with;frame;finddump")
     got = re.sub(r"ada, (just now|now|[0-9]+ [a-z]+ ago)", "ada", re.sub(r"[0-9a-f]{7,}", "H", got))
-    check(t, "the branches, the tags, the commits", got, "pick [] 5 : >origin/main  · remote branch v1  · tag H  Six  · ada H  Start  · ada HEAD  · the last commit")
+    check(t, "the branches, the tags, the commits", got, "pick [] 5 : >origin/main  · the branch it follows v1  · tag HEAD  · the last commit H  Six  · ada H  Start  · ada")
     check(t, "one chosen: the file now against it", view(t, poem, "frame;gitwait;command:Git: Compare the file with;frame;text:v1;key:Return;gitwait;gitview"), "other poem.txt, one column: 1 hunks, cursor in 1 / diff --git a/poem.txt b/poem.txt / index b2f931a..9642008 100644 / --- a/poem.txt / +++ b/poem.txt / @@ -1,5 +1,6 @@ /  one / [--two-] / {++TWO+} /  three /  four /  five / {++six+}")
     check(t, "a revision typed that is none of the rows: compared with as it is", view(t, poem, "frame;gitwait;command:Git: Compare the file with;frame;text:HEAD~1;key:Return;gitwait;gitview"), "other poem.txt, one column: 1 hunks, cursor in 1 / diff --git a/poem.txt b/poem.txt / index b2f931a..9642008 100644 / --- a/poem.txt / +++ b/poem.txt / @@ -1,5 +1,6 @@ /  one / [--two-] / {++TWO+} /  three /  four /  five / {++six+}")
     check(t, "(the next list of blit's own: Enter with no row that matches does nothing)", run(t, poem, "frame;gitwait;command:Git: Compare the file with;frame;key:Escape;command:Choose a theme;frame;text:HEAD~1;key:Return;frame;finddump"), "pick [HEAD~1] 0 :")
     for c in ("Compare the file with", "The file's history", "Merge the file's conflicts"):
         check(t, "%s, from a new file not saved: said" % c, run(t, poem, "frame;gitwait;command:New file;command:Git: %s;frame" % c), "blit: Not a file in the repository")
+
+
+CHOOSERS = ("Compare the file with…", "Compare the file by its syntax with a commit…", "Compare the project with…", "Compare the branch with…",
+            "Browse the files of a commit…", "Fix up a commit with what is staged…", "Revert a commit…", "Rebase interactively onto…", "Rebase onto branch…",
+            "Merge another branch…", "Switch branch…", "Delete a branch…", "Cherry-pick a commit…", "Bisect: start", "Save commits as patches…",
+            "Review the changes in call order…", "Search in files at a revision…")
+
+
+def previewed(got):
+    """A findpreview's line, without what differs from run to run: hashes, times, where it is drawn."""
+    got = re.sub(r"[0-9a-f]{7,40}", "H", got)
+    return re.sub(r"ada, (just now|now|[0-9]+ [a-z]+ ago|in the future)", "ada", got)
+
+
+def test_every_question_for_a_commit_has_a_preview(t):
+    # Each of Git's questions for a commit, a branch or a tag is the one list,
+    # and beside it are the message and the files of the row the choice is on.
+    setup(t)
+    long_and_code(t)
+    git(t, "ada", "checkout", "-q", ".")
+    git(t, "ada", "branch", "other", "HEAD~1")
+    git(t, "ada", "tag", "v1", "HEAD~1")
+    code = t.write("ada/code.c", CODE.replace("return n;", "return n + 1;"))
+    git(t, "ada", "add", "code.c")
+    for c in CHOOSERS:
+        got = run(t, code, "frame;gitwait;command:Git: %s;gitwait;findwait;findpreview" % c, size="1600x800")
+        t.check(c + ": the commit's author and its files, beside the list", bool(re.search(r"ada, .*\b[0-9]+ files?\b", got)) or got, True)
+    # Arrows held faster than git answers: what comes late for a row that was
+    # left is never shown, and the rows between are not asked of git at all.
+    log = t.path("asked")
+    t.write("slow/git", '#!/bin/sh\ncase "$*" in *--name-status*) echo "$*" >> "%s"; sleep 0.4;; esac\nexec "%s" "$@"\n' % (log, shutil.which("git")), 0o755)
+    slow = {"PATH": t.path("slow") + os.pathsep + t.env["PATH"]}
+    got = lines(t, "frame;gitwait;command:Git: Revert a commit…;frame;key:Down;key:Down;frame;findpreview;gitwait;findpreview;key:Up;gitwait;findpreview", code, env=slow, size="1600x800")
+    subjects_at = [git(t, "ada", "log", "-1", "--format=%s", "HEAD~%d" % n).strip() for n in range(3)]
+    t.check("no row's preview but its own", [[s for s in subjects_at if " " + s + " " in l + " "] for l in got[-2:]], [[subjects_at[2]], [subjects_at[1]]])
+    first, last = (git(t, "ada", "rev-parse", r).strip() for r in ("HEAD", "HEAD~2"))
+    asked = [a for l in read(log).splitlines() for a in l.split() if re.fullmatch("[0-9a-f]{40}", a)]
+    t.check("git asked of the first and of the one stopped at", asked[:2], [first, last])
+
+
+def test_a_revision_typed(t):
+    # HEAD~1 is itself, whatever rows have its letters, with its preview; one
+    # git does not know says so; the last one chosen is offered first.
+    setup(t)
+    fresh(t)
+    poem = t.write("ada/poem.txt", POEM + "six\n")
+    git(t, "ada", "commit", "-q", "-am", "HEAD~1 is named here")
+    compare = "frame;gitwait;command:Git: Compare the file with…;frame;"
+    got = previewed(run(t, poem, compare + "text:HEAD~1;gitwait;findwait;findpreview", size="1600x800"))
+    t.check("its preview", "Start" in got and "named here" not in got.split(": ", 1)[-1] or got, True)
+    t.check("taken as it is typed", "+six" in view(t, poem, compare + "text:HEAD~1;key:Return;gitwait;gitview"), True)
+    got = run(t, poem, compare + "text:nothere;gitwait;findwait;findpreview", size="1600x800")
+    t.check("one that is not there", "No revision nothere here" in got or got, True)
+    got = run(t, poem, compare + "text:--output=x;key:Return;gitwait;tabsdump")
+    t.check("an option is no revision", got, "poem.txt")
+    got = run(t, poem, compare + "key:Down;key:Return;gitwait;command:Git: Compare the project with…;frame;finddump")
+    t.check("the last chosen first, in the next question too", re.sub(r".*: >(\S+).*", r"\1", got), "HEAD")
+
+
+def test_bisect_asks_for_both_commits(t):
+    setup(t)
+    six_commits_one_bad(t)
+    poem = t.path("ada/poem.txt")
+    got = run(t, poem, "frame;gitwait;command:Git: Bisect: start;frame;key:Return;gitwait;findwait;text:HEAD~5;key:Return;gitwait;gitwait;gitdump")
+    t.check("the bad one (the last commit offered), then a good one", re.sub(r".*(\| bisect.*?) \| commits.*", r"\1", got), '| bisect bad "C6" good "C1" left 5')
+    git(t, "ada", "bisect", "reset")
+    got = run(t, poem, "frame;gitwait;command:Git: Bisect: start;frame;text:nothere;key:Return;gitwait;gitdump")
+    t.check("one that is not there starts none", "bisect" in got.split("| note")[0], False)
 
 
 def test_project_and_branch_diff(t):
@@ -2332,7 +2400,7 @@ def test_call_order_of_a_large_change(t):
     git(t, "ada", "commit", "-q", "-am", "Faster")
     f = t.path("ada/use.c")
     ask = "frame;gitwait;command:Git: Review the changes in call order…;settle;gitwait;"
-    t.check("trunk offered", lines(t, ask + "finddump", f)[-1].split(" ")[:2], ["input", "[trunk]"])
+    t.check("trunk offered", re.sub(r".*>(\S+).*", r"\1", lines(t, ask + "finddump", f)[-1]), "trunk")
     out = lines(t, ask + "key:Return;messagewait:Review in call order;mdwait;docdump:2000", f, size="1600x900")
     body = "\n".join(re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out)
     found = [re.search(r"\*\*%s\*\*[^\n]*\n([^\n]*)" % n.replace("_", r"\\_"), body) for n in ("fn_000", "fn_228", "fn_229")]

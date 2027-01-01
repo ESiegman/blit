@@ -95,7 +95,9 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Merge another branch\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git().branch_pick("Merge branch", "merge");
     });
-    cmds.git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
+    cmds.own("Git: Cherry-pick a commit\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git().cherry_pick_pick();
+    });
     cmds.git_action("Git: Continue the rebase or cherry-pick", "continue");
     cmds.own("Git: Revert a commit\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().revert_pick();
@@ -119,7 +121,9 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.git_action("Git: Update the submodules", "submodules");
     // (A bisect: started, the commit checked out marked, run by a command
     // or a task, ended; in History, g, b and s mark the commit picked.)
-    cmds.git_action("Git: Bisect: start", "bisect");
+    cmds.own("Git: Bisect: start", {}, [this] {
+        if (Commands::git_ready(*this)) git().bisect_start_pick();
+    });
     // (Of the commit checked out, as they say: not of the one picked in
     // History, which g, b and s there are for.)
     for (const auto& [title, verb] : {std::pair{"Git: Bisect: the commit checked out is good", "good"}, std::pair{"Git: Bisect: the commit checked out is bad", "bad"},

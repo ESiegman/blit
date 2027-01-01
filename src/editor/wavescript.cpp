@@ -19,6 +19,7 @@ constexpr std::pair<std::string_view, WaveLine::Kind> kKinds[] = {
     {"translate", WaveLine::kTranslate},
     {"model", WaveLine::kModel},
     {"timing", WaveLine::kTiming},
+    {"run", WaveLine::kRun},
 };
 // The words each kind takes, and which of them name signals (a '+': any number of them).
 struct Word {
@@ -38,6 +39,12 @@ constexpr Word kWords[] = {
     {WaveLine::kModel, "in_format", false, false},
     {WaveLine::kModel, "delay", false, false},
     {WaveLine::kModel, "tol", false, false},
+    {WaveLine::kRun, "out", true, true},
+    {WaveLine::kRun, "clk", true, false},
+    {WaveLine::kRun, "out_valid", true, false},
+    {WaveLine::kRun, "format", false, false},
+    {WaveLine::kRun, "delay", false, false},
+    {WaveLine::kRun, "tol", false, false},
 };
 
 std::string quoted_word(const std::string& s) {
@@ -139,11 +146,12 @@ bool wave_line_parse(std::string_view text, WaveLine* out, std::string* why) {
     size_t i = 0;
     const std::string first = word(text, &i);
     const auto kind = std::ranges::find(kKinds, first, [](const auto& k) { return std::string(k.first); });
-    if (kind == std::end(kKinds)) return *why = "translate, model or timing first, not \"" + first + "\"", false;
+    if (kind == std::end(kKinds)) return *why = "translate, model, timing or run first, not \"" + first + "\"", false;
     out->kind = kind->second;
     out->what = word(text, &i);
     if (out->what.empty() || out->what.find('=') != std::string::npos)
         return *why = out->kind == WaveLine::kTiming ? "timing, then the log's path" : first + ", then the script that is run (its name, or its path)", false;
+    if (out->kind == WaveLine::kRun && out->what != "kept") return *why = "run kept, then key=value: the run it is compared with is the one kept", false;
     for (std::string w = word(text, &i); !w.empty(); w = word(text, &i)) {
         const size_t eq = w.find('=');
         const std::string key = w.substr(0, eq);
@@ -157,7 +165,7 @@ bool wave_line_parse(std::string_view text, WaveLine* out, std::string* why) {
         out->set(key, w.substr(eq + 1));
     }
     for (const Word& k : kWords)
-        if (k.kind == out->kind && k.must && out->get(k.key).empty()) return *why = std::string(k.key) + "= is missing: the signal " + (k.key == "sig" ? "it reads" : "the model is compared with"), false;
+        if (k.kind == out->kind && k.must && out->get(k.key).empty()) return *why = std::string(k.key) + "= is missing: the signal " + (k.key == "sig" ? "it reads" : k.kind == WaveLine::kRun ? "compared in the two runs" : "the model is compared with"), false;
     return true;
 }
 

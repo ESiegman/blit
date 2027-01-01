@@ -259,14 +259,15 @@ one, each change at its line of source, by libabigail or
 abi-compliance-checker ([ABI](binaries.md#abi)).
 
 "Compare compilers' assembly…" (`\Cx`) asks for two compilers from
-those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
+those in [your own builds](compilers.md#which-build), then those on the
+PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
 assembly each makes of the text in front (saved or not, a scratch buffer
 too), side by side in splits to its right, with the file's own `-I`, `-D`,
 `-std`, `-O`, `-m` and `-f` flags (`-O2` without one). "Add a compiler to
 the comparison…" (`\CX`) adds a column: a compiler, then options of its
 own after the file's (`-O3 -march=native`); the same compiler again with
 other options compares those (`g++ -O0` beside `g++ -O3`). "Change the
-compiler's options for the assembly…" in a column changes its options,
+compiler's options for the assembly…" in a column changes that column's options,
 and "Remove the compiler from the comparison" (`\CR`) takes the column in
 front out (with the file in front, one chosen). Each column is an
 assembly tab of the file, as "Show the assembly" makes: made again when
@@ -317,6 +318,36 @@ the directory's, a target's properties) are read as a program's are, and
 it is stepped and continued as one is. cmake's own output goes to the
 Debug console as it configures.
 
+## How a file is compiled
+
+Every view that compiles a file does it the same way: its assembly, IR,
+passes, syntax tree, C++ written out, loops, shared cache lines and
+layouts, and llvm-mca on its assembly. That is the command in the project's
+`compile_commands.json`, else the plain `cc` or `c++`, with two things of
+your own:
+
+- **The compiler.** With a build of LLVM or GCC named in
+  `blit.opt.compiler.builds` ([Which build](compilers.md#which-build)), its
+  compiler takes the place of the file's own. The first folder named that
+  compiles for the file's target is used. One of the other family is given
+  the options both take (`-I`, `-D`, `-std`, `-O`, `-m`). LLVM's other programs
+  (`llc`, `opt`, `mlir-opt`, `llvm-mca`) come from the first of those builds
+  that has them, then from the `PATH`.
+- **The options.** "Change the compiler's options for the assembly…", in the
+  file or in any tab made of it, gives the file more options, after its own.
+  Every view of it uses them: those open are made again, except the layouts
+  and the failed concept, which are made with them the next time you ask.
+  blit keeps the options until it is closed. None typed takes them away.
+
+A view says both in its heading, where there is something to say:
+`Assembly: sum.cpp (build, llvm's clang++, -O3)`.
+
+A file on another machine keeps its own compiler, and so does a GPU's code.
+A cross GCC's file is given to a GCC you built for the same target, not to
+a Clang, which does not have that compiler's headers. The views that only
+Clang makes (LLVM IR) still use yours for it. A cross GCC of your own is
+used only for files whose command names that target.
+
 ## The assembly beside the file
 
 "Show the assembly beside the file" opens a read-only tab in a split to
@@ -332,7 +363,8 @@ and instructions, each instruction's name and then its operands, its
 comment quieter; the directives, the debug information's sections and
 the compiler's own labels for them are left out. Each time the file is
 saved, it is made again. A file that does not compile shows the
-compiler's errors instead.
+compiler's errors instead. An LLVM IR file (`.ll`) has its assembly made by
+LLVM's `llc`, for the target the file names.
 
 The two are linked: with the cursor in the file, the instructions of its
 line are marked in the assembly, and the first of them is brought into
@@ -353,7 +385,8 @@ gives it.
 C++'s names are demangled as the source writes them ("Show the
 assembly's names mangled or demangled" switches). "Change the compiler's
 options for the assembly…" adds options of your own after the file's
-(`-O3 -march=native`), kept for the file until changed. "Show the file
+(`-O3 -march=native`), here and in
+[every other view of the file](#how-a-file-is-compiled). "Show the file
 preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
@@ -382,7 +415,7 @@ itself (`clang++`, `g++`, or one with a version, `g++-16`), for the same
 target, given the options that say what the code is (`-I`, `-D`, `-std`,
 `-O`, `-m`) and not the first one's own. The tab's heading says whose
 command it was and which compiler. With none there, the tab names what is
-missing. "Change the compiler's options for the assembly…" works here too.
+missing. The [options set for the file](#how-a-file-is-compiled) apply here too.
 The command again, from the tab, puts another form in it.
 
 The places the compiler wrote for the debugger are read for the link and
@@ -429,8 +462,7 @@ The IR is the one the file's own compiler makes, in the form nearest the
 assembly: LLVM IR for Clang, optimized GIMPLE for GCC. "Show the compiler's
 IR beside the file…" in the IR's tab puts another there. The assembly is
 always made by the compiler that made the IR, for the same target, so it is
-what that IR became. Options given with "Change the compiler's options for
-the assembly…" go to both. An IR or an assembly already open for the file is
+what that IR became. An IR or an assembly already open for the file is
 kept, and given a split of its own if it shared one.
 
 ### Control flow, dominators and calls
@@ -490,7 +522,8 @@ stays on the same pass.
 An IR's own file has its passes too: in a `.ll` or `.mlir` file the same
 command asks for the command to run, and offers the file's `RUN:` line, or
 `opt` or `mlir-opt` (any program whose name ends in `-opt` prints passes the
-same way). A log of `-print-changed`, `-print-after-all` or
+same way). One given by its name alone is looked for in
+[your own builds](compilers.md#which-build) first. A log of `-print-changed`, `-print-after-all` or
 `--mlir-print-ir-after-all`, and one of GCC's dump files (with the others
 beside it), open as they are, with no compiler.
 
@@ -618,15 +651,17 @@ iterations of them. What it comes to is said (cycles an iteration, the
 best it could be, instructions a cycle, and what holds it back most: a
 dependency on a register or memory, or a busy unit), and its whole
 report opens in a tab: the resources each instruction uses, its
-bottlenecks, and a timeline of the first iterations. llvm-mca is looked
-for on the PATH, with its version after its name too (`llvm-mca-21`).
+bottlenecks, and a timeline of the first iterations. The report begins with
+the llvm-mca used, and the compiler and options the assembly was made with.
+llvm-mca is looked for in [your own builds](compilers.md#which-build), then
+on the PATH, with its version after its name too (`llvm-mca-21`).
 An ESP32's Xtensa is not one llvm-mca models, and is said so.
 
 ### Loops left slow
 
 "Explain the file's loops (on or off)" (`\` C j) compiles the file in front
-with its own command, asks its compiler, GCC or Clang, what became of each
-loop, and says so after the loop's line:
+[as every view does](#how-a-file-is-compiled), asks its compiler, GCC or
+Clang, what became of each loop, and says so after the loop's line:
 
 - `8 at a time, then 4, the last one alone`: vectorized, with a tail. Of
   what the vectors leave over, some goes in a second, narrower loop, and

@@ -811,7 +811,7 @@ def test_hex_view(t):
         t.check("a digit typed over, saved as bytes", f.read()[:2], b"\xffE")
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t a;\n};\n")
     out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;cppwait;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
-    t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic  0xff454c46 (4282731590) / +0x0004  uint16_t  a      0x0000 (0)")
+    t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic      0xff454c46 (4282731590) / +0x0004  uint16_t  a          0x0000 (0) / +0x0006  2 bytes   (padding)  00 00")
     # A 32-bit ELF's own sizes: a pointer and a long of 4 bytes there, of 8 in a file that says nothing.
     t.write("node.h", "struct node {\n    uint8_t tag;\n    char *next;\n    long n;\n    size_t used;\n};\n")
     with open(t.path("fw.elf"), "wb") as f:
@@ -821,7 +821,7 @@ def test_hex_view(t):
                                      ("32 after its name: a 32-bit machine's", "b.bin", "node 32", ("16 bytes, 32-bit", ["0", "4", "8", "c"]))):
         out = not_told(t.once(lay % struct, t.path(file), size="1000x600"))
         got = out[-1] if out else ""
-        t.check(name, (got[got.find("(") + 1:got.find(")")], ["%x" % int(l.split()[0], 16) for l in got.split(" / ")[1:]]), want)
+        t.check(name, (got[got.find("(") + 1:got.find(")")], ["%x" % int(l.split()[0], 16) for l in got.split(" / ")[1:] if "(padding)" not in l]), want)
     # And drawn over the bytes: each field's digits and characters in its
     # ink, every other one on a tint, its value after the row it starts on;
     # following a digit typed over. (A field across two rows: on both.)
@@ -840,6 +840,36 @@ def test_hex_view(t):
     t.check("a struct from the text column's character, its numbers whole", out[-2] if len(out) > 1 else out, fields)
     # (at the same offset still, so at the byte before: 00 18 2d 44 54 fb 21 09, 40 cd cc cc)
     t.check("and as a byte is put in above it", out[-1] if out else "", "201: 1@19-43* 2@44-55 1@64-72* 2@72-76 :: pi=1.1153364239638998e-264  tenth=-107375104")
+
+
+def test_hex_bytes_as_values(t):
+    """The bytes at the hex view's cursor as numbers and a time, in the hover;
+    ~ reads them in the other order; a struct over a part that is selected."""
+    setup(t)
+    with open(t.path("v.bin"), "wb") as f:
+        f.write(b"\x65\x53\xf1\x00\x00\x00\x80\x3f" + bytes(range(24)))
+    hexed = "frame;command:Open the file as hex;frame;"
+    swap = "key:shift+`;frame;"
+    vim = {"BLIT_INIT": t.path("vim.lua")}
+    out = not_told(t.once(hexed + "vim:11|;text:K;frame;hoverdump:text;" + swap + "hoverdump:text;toastdump;key:Escape;vim:23|;text:K;frame;hoverdump:text", t.path("v.bin"), size="1200x700", env=vim))
+    little, big, toast, real = [l.split(" / ") for l in out[-4:]]
+    t.check("K on a byte: what begins there, in both orders", [" ".join(l.split()) for l in little if l.startswith(("at", "byte", "16-bit", "u32", "time"))],
+            ["at 0x0, read little-endian (~ swaps the order)", "byte 0x65 101 'e'", "16-bit 0x5365 0x6553", "u32 %d %d" % (0x00f15365, 0x6553f100), "time 2023-11-14 22:13:20 UTC (u32, big-endian)"])
+    t.check("~: the other order, first", [" ".join(l.split()) for l in big if l.startswith(("at", "16-bit", "time"))], ["at 0x0, read big-endian (~ swaps the order)", "16-bit 0x6553 0x5365", "time 2023-11-14 22:13:20 UTC (u32, big-endian)"])
+    t.check("and said", "Read big-endian" in toast[0], True)
+    t.check("a float, still in that order", [" ".join(l.split()) for l in real if l.startswith(("at", "f32"))], ["at 0x4, read big-endian (~ swaps the order)", "f32 4.6006e-41 1"])
+    out = not_told(t.once(hexed + "mouse:@0,11;wait:900;frame;hoverdump:text;mouse:@0,3;wait:900;frame;hoverdump:text;key:cmd+I;frame;hoverdump:text;key:Escape;command:Swap the byte order the bytes are read in;frame;hoverdump:text;lsptext", t.path("v.bin"), size="1200x700"))
+    t.check("the mouse on a byte, on its row's offset, and Cmd+I", (out[-5].startswith("at 0x0, read little"), out[-4], out[-3].startswith("at 0x0, read little")), (True, "no hover", True))
+    t.check("the command; the bytes as they were", (out[-2].startswith("at 0x0, read big"), out[-1].startswith("00000000  65 53 f1 00 ")), (True, True))
+    out = not_told(t.once(hexed + "key:shift+`;text:~;frame;lsptext", t.path("v.bin"), size="1200x700"))
+    t.check("typed without Vim's keys: no text of the rows", "~" in out[-1].split("|")[0], False)
+    t.write("part.h", "struct part {\n    u16 a;\n    u8 b;\n    u32 c;\n} __attribute__((packed));\n")
+    # Four bytes of the rows selected (53 f1 00 00): a struct there, reading no more than them.
+    lay = hexed + "vim:14|v24|;command:Decode the selected bytes as a C struct\u2026;text:part;key:Return;cppwait;frame;hexoverlay;tabsdump;command:Go to the split on the right;lsptext;" + swap + "lsptext;command:Go to the split on the left;hexoverlay"
+    out = not_told(t.once(lay, t.path("v.bin"), size="1400x700", env=vim))
+    t.check("a struct over a hex view's selection: marked there, and listed beside", (out[-5], out[-3]),
+            ("1: 1@13-18* 2@19-21 1@22-24* 1@62-64* 2@64-65 1@65-66* :: a=0xf153  b=0x00  c=(past the end)", "struct part at 0x1 (7 bytes, packed) / +0x0000  u16   a     0xf153 (61779) / +0x0002  u8    b     0x00 (0) / +0x0003  u32   c     (past the end)"))
+    t.check("~ in the list: there and over the bytes", (out[-2], out[-1].split(" :: ")[1]), ("struct part at 0x1 (7 bytes, packed, big-endian) / +0x0000  u16   a     0x53f1 (21489) / +0x0002  u8    b     0x00 (0) / +0x0003  u32   c     (past the end)", "a=0x53f1  b=0x00  c=(past the end)"))
 
 
 def test_hex_find_bytes(t):
@@ -877,7 +907,7 @@ def test_hex_struct_on_another_machine(t):
     lay = "workdir:%s;remotewait;frame;command:Open the file as hex;cppwait;remotewait;frame;command:Lay a C struct over the bytes\u2026;text:%%s;clock;key:Return;frame;within:200;cppwait;frame;" % there
     out = not_told(t.once(lay % "hdr" + "command:Go to the split on the right;lsptext", there + "/b.bin", size="1000x600", env=env))
     t.check("the struct found there, without waiting for it", out[-2:],
-            ["within 200 ms", "struct hdr at 0x0 (8 bytes) / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)"])
+            ["within 200 ms", "struct hdr at 0x0 (8 bytes) / +0x0000  uint32_t  magic      0x464c457f (1179403647) / +0x0004  uint16_t  ver        0x0002 (2) / +0x0006  2 bytes   (padding)  (past the end)"])
 
 
 def test_hex_view_of_a_large_file(t):
@@ -1281,7 +1311,7 @@ def test_pipe_selection(t):
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t ver;\n};\n")
     out = not_told(t.once("frame;command:Select all;command:Decode the selected bytes as a C struct\u2026;text:hdr;key:Return;cppwait;frame;dump;lsptext", t.path("b.txt"), size="1000x600"))
     t.check("the bytes with a struct (found in the project) over them, in a tab beside", " ;; ".join(out[-2:]),
-            ">[b.txt Struct over the selection*] ;; struct hdr (8 bytes) over 7 bytes selected / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)")
+            ">[b.txt Struct over the selection*] ;; struct hdr over 7 bytes selected (8 bytes) / +0x0000  uint32_t  magic      0x464c457f (1179403647) / +0x0004  uint16_t  ver        0x0002 (2) / +0x0006  2 bytes   (padding)  (past the end)")
     t.write("p.txt", "x = 1\ny = 2\n")
     out = not_told(t.once("frame;command:Select all;command:Send the selection to a Python scratch tab;frame;command:Go to the previous tab;command:Select all;command:Send the selection to a Python scratch tab;frame;dump;lsptext;statusdump", t.path("p.txt"), size="1000x600"))
     t.check("a Python scratch tab, the same one added to the second time", " ;; ".join(out[-3:]),

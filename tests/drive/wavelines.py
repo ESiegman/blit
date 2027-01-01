@@ -2,7 +2,8 @@
 wavemodel.cpp, timinglog.cpp, waveline.cpp; src/app/appwavescript.cpp):
 "Waves: translate with a script…" in Python and in Lua (one that fails, one
 edited while its row is on show, one in a folder not trusted, a new one
-made); "Waves: compare with a model…", a filter in fixed point against its
+made); a run against one kept or another tab's in a model's
+place, lined up; "Waves: compare with a model…", a filter in fixed point against its
 model in Python, in MATLAB (tests/fake-m.py stands in for it, and for
 Octave) and as a file of numbers, with the error between them; "Waves:
 mark timing violations from a log…", from four simulators' logs and from
@@ -64,8 +65,8 @@ def vcd(signals, changes):
 COEF = (4096, 8192, 8192, 4096)  # (Q1.15: 1/8, 1/4, 1/4, 1/8)
 
 
-def fir_vcd(samples=64, wrong_at=None):
-    """A filter of four taps in Q1.15, its input a slow triangle and its output registered twice."""
+def fir_vcd(samples=64, wrong_at=None, late=0):
+    """A filter of four taps in Q1.15, its input a slow triangle (from cycle `late` on) and its output registered twice."""
     ch, x, taps, pipe = [], 0, [0, 0, 0, 0], 0
     ch += [(0, "tb.clk", 0), (0, "tb.x", 0), (0, "tb.y", 0)]
     for n in range(samples):
@@ -74,7 +75,7 @@ def fir_vcd(samples=64, wrong_at=None):
         y, pipe = pipe, sum(c * t for c, t in zip(COEF, taps)) >> 15
         if n == wrong_at:
             y += 1200
-        x = 20001 - abs(n % 32 - 16) * 2403
+        x = 20001 - abs((n - late) % 32 - 16) * 2403 if n >= late else 0
         ch += [(rise, "tb.clk", 1), (rise + 1, "tb.x", x), (rise + 1, "tb.y", y), (rise + 5, "tb.clk", 0)]
     ch += [(10 * samples + 5, "tb.clk", 1), (10 * samples + 10, "tb.clk", 0)]
     return vcd([("tb.clk", 1), ("tb.x", 16), ("tb.y", 16)], ch)
@@ -338,6 +339,64 @@ def test_model_numbers(t):
         shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
         lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", name, "model %s out=tb.y clk=tb.clk format=Q1.15" % name))
         t.check(name, notes(lines), ["tb.y against %s: 63 samples, 2 samples behind it, no difference" % name])
+
+
+RUN = "run kept out=tb.y clk=tb.clk format=Q1.15"
+
+
+def rerun(t, P, name):
+    """The dump on show written again, as a run done again writes it."""
+    return "lua:os.execute('cp %s %s/fir.vcd');focus;" % (t.path(name), P) + SETTLE
+
+
+def test_run_kept(t):
+    # A run against the one kept: as before, each row is marked where its
+    # values are not the same; asked within a tolerance, the two are lined
+    # up (the new run five cycles behind), the kept run drawn behind the
+    # signal's plot, the error in a row of its own. Run again, compared
+    # again. With none kept the rows wait, and nothing pops up.
+    P = fresh(t)
+    t.write("late.vcd", fir_vcd(late=5))
+    t.write("wrong.vcd", fir_vcd(late=5, wrong_at=40))
+    lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", "another", RUN) + "wavedump;command:Waves: keep this run to compare;" + SETTLE + "wavedump")
+    t.check("none kept: said", notes(lines), ["Not compared: no run is kept to compare with", "Kept this run to compare"])
+    t.check("the one kept this one: its row says so", [l for l in lines if "y_kept" in l][-1], ">compared.y_kept = ! the run kept is this one: run the design again in keyword")
+    shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+    keep = "command:Waves: keep this run to compare;frame;" + rerun(t, P, "late.vcd")
+    lines = run(t, P, "fir.vcd", TO_Y + keep + "wavedump")
+    t.check("exactly, unless asked: the row differs, and none is added", [row(lines, r"tb\.y").endswith(" differs"), row(lines, r"compared\.")], [True, "no row"])
+    t.write("proj/fir.vcd", fir_vcd())
+    line = pick("compare with a model", "the run kept", RUN + " tol=1")
+    lines = run(t, P, "fir.vcd", TO_Y + keep + line + "wavedump;" + rerun(t, P, "wrong.vcd") + "wavedump;command:Waves: stop comparing;" + SETTLE + "wavedump")
+    t.check("equal, once lined up", [n for n in notes(lines) if "against" in n], ["tb.y against the run kept: 60 samples, 5 samples behind it, no difference; none beyond 3.052e-05 (1 LSB)"])
+    at = [i for i, l in enumerate(lines) if l.startswith("fir.vcd: read")]
+    first, second, last = lines[at[0]:at[1]], lines[at[1]:at[2]], lines[at[2]:]
+    t.check("the kept run behind the signal's plot", re.search(r"(?<=to 0\.411926, ).*", row(first, r"tb\.y")).group(0), "the run kept behind it differs")
+    t.check("under the signal", [re.sub(r" = .*", "", l) for l in first if re.match(r"^[ >]\w+\.", l)], [" tb.clk", " tb.x[15:0]", " tb.y[15:0]", ">compared.y_kept", " compared.y_error"])
+    t.check("the marks are exact still", "differs" in row(first, r"tb\.y"), True)
+    t.check("the error is a plot", "a plot 4 rows tall" in row(first, r"compared\.y_error"), True)
+    t.check("run again: compared again", re.search(r" to (0\.03\d+)", row(second, r"compared\.y_error")) is not None, True)
+    t.check("stop comparing: the rows say so", row(last, r"compared\.y_kept"), " compared.y_kept = ! no run is kept to compare with in keyword")
+    lines = run(t, P, "fir.vcd", "wavedump")
+    t.check("opened again: they wait for a run", row(lines, r"compared\.y_kept"), " compared.y_kept = ! no run is kept to compare with in keyword")
+    t.check("and nothing is said", notes(lines), [])
+
+
+def test_run_in_another_tab(t):
+    # Another tab's run in the kept one's place, its clock in other units; a
+    # signal it has not got; the line offered, as it is.
+    P = fresh(t)
+    t.write("proj/late.vcd", fir_vcd(late=5).replace("$timescale 1ns", "$timescale 10ps"))
+    t.write("proj/other.vcd", fir_vcd().replace(" y [", " z ["))
+    def tab(name, line=None):
+        script = "open:%s/fir.vcd;frame;wavewait;settle;command:Waves: compare with another wave tab…;findwait;key:Return;frame;" % P
+        return run(t, P, name, script + TO_Y + pick("compare with a model", "the run kept", line) + "wavedump")
+    t.check("lined up with it", [n for n in notes(tab("late.vcd", RUN)) if "against" in n],
+            ["tb.y against the run kept (late.vcd): 60 samples, 5 samples ahead of it, no difference; compared up to 596 ns, where the run kept (late.vcd) ends"])
+    shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+    lines = tab("other.vcd")  # (the line as it is offered)
+    t.check("a signal the other has not got", [n for n in notes(lines) if "ompared" in n], ["Not compared: tb.y is not in the run kept (other.vcd)"])
+    t.check("said in the row", row(lines, r"compared\.y_kept"), ">compared.y_kept = ! tb.y is not in the run kept (other.vcd) in keyword")
 
 
 def test_timing_logs(t):

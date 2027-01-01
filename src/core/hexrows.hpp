@@ -34,10 +34,16 @@ struct HexLit {
 // A C struct: its fields, each at its offset.
 struct StructField {
     std::string name, type;
-    u64 offset = 0;
+    u64 offset = 0;   // (a bit-field's: the byte its first bit is in)
     u32 size = 1;     // of one element
     u32 count = 1;    // an array's elements
     char kind = 'u';  // 'u' unsigned, 'i' signed, 'f' floating, 'c' a character, 'p' a pointer
+    // A bit-field's: how many bits (0: it is none), and which of its first
+    // byte's they begin at, counted as the compiler fills them: from the
+    // lowest on a little-endian machine, from the highest on a big-endian one.
+    u32 bits = 0, bit = 0;
+    // The bytes it is in.
+    u64 bytes() const { return bits ? (u64{bit} + bits + 7) / 8 : u64{size} * count; }
 };
 struct StructLayout {
     std::string name;
@@ -59,7 +65,7 @@ StructAbi struct_abi(std::string_view head);
 // "struct { u32 magic; u16 ver; }" (or a struct's whole declaration from
 // a header, typedef'd or not): its fields at C's offsets (each aligned to
 // its size, unless "packed" is in it: __attribute__((packed)), or the word
-// alone). After it, "big" reads the values big-endian, and "32" or "64" lays
+// alone; bit-fields side by side as GCC and clang put them). After it, "big" reads the values big-endian, and "32" or "64" lays
 // it out for a machine of so many bits, whatever `abi` is.
 bool struct_parse(std::string_view text, StructLayout* out, std::string* why, StructAbi abi = {});
 // A struct's name with those words after it ("hdr 32 big"): taken off the

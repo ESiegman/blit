@@ -673,6 +673,7 @@ target_sources(blit PRIVATE
   colourvalue.cpp
   symbolnames.cpp
   valuedecode.cpp
+  bytevalues.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp
@@ -680,6 +681,7 @@ target_sources(blit PRIVATE
   reportrows.cpp
   rowtable.cpp
   reqtrace.cpp
+  revisions.cpp
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp

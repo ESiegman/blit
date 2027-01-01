@@ -34,6 +34,7 @@
 #include <set>
 
 #include "appclang.hpp"
+#include "appfilecompile.hpp"
 #include "builds.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
@@ -56,7 +57,6 @@
 
 namespace blit {
 
-std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
 
 // The include index: each file's #include lines and what each names (a
 // file of the project's, or "" for one that is not: the system's), the
@@ -818,7 +818,7 @@ std::string tsv_cell(std::string s) {
 // wrote, and the first error that is not the probe's own. False (why in
 // *why): nothing could be asked. `tag` keeps two askers' probes apart.
 bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
-                            std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why) {
+                            std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why, std::string* note) {
     if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return *why = "A struct's layout: in a C or C++ file on this machine", false;
     const std::string path = full_path(d.ed.path);
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
@@ -829,7 +829,12 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
         c.dir = parent_of(path);
     }
     c.words = without_launcher(std::move(c.words));  // (ccache is no compiler, and clang none's option)
-    std::string clang = !c.words.empty() && leaf(c.words[0]).find("clang") != std::string::npos ? c.words[0] : std::string();
+    // (The compiler the file's other views have, if it is Clang; else the Clang there is in a build of your own.)
+    const FileCompile f = file_compile(file_compile_ask(path, workspace_), c.words, c.dir);
+    std::vector<std::string> mine;
+    for (const OwnCompiler& o : f.own.all)
+        if (o.clang && (mine.empty() || o.first)) mine = o.words;
+    std::string clang = !f.command.empty() && leaf(f.command[0]).find("clang") != std::string::npos ? f.command[0] : mine.empty() ? std::string() : mine[0];
     const bool is_c = ext_of(path) == "c" || (c.header && ext_of(c.source) == "c");
     if (clang.empty()) clang = program_on_path(is_c ? "clang" : "clang++");
     if (clang.empty())
@@ -848,7 +853,9 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
     for (size_t i = 0; i < types.size(); ++i)
         body += "struct __blit_layout_of" + std::to_string(i) + " { " + types[i] + " __blit_v; };\ntypedef char __blit_layout_probe_v" + std::to_string(i) + "[sizeof(struct __blit_layout_of" + std::to_string(i) + ")];\n";
     if (!fs_write(probe, body, &err)) return *why = "Cannot write " + probe + ": " + err, false;
+    if (note) *note = f.note(clang);
     std::vector<std::string> words{clang};
+    if (!mine.empty() && mine[0] == clang) words = mine;
     for (size_t i = 1; i < c.words.size(); ++i) {
         const std::string& w = c.words[i];
         if (const u32 n = output_option(c.words, i)) {
@@ -863,7 +870,9 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
         }
         words.push_back(w);
     }
-    for (const std::string& f : define_flags()) words.push_back(f);
+    for (const std::string& w : define_flags()) words.push_back(w);
+    for (const std::string& w : f.extra)
+        if (!gcc_only(w)) words.push_back(w);
     for (const char* w : {"-fsyntax-only", "-w", "-Wno-error", "-Xclang", "-fdump-record-layouts", "-iquote"}) words.emplace_back(w);
     words.push_back(parent_of(path));
     words.push_back(probe);
@@ -904,7 +913,8 @@ void ClangFeature::struct_layout_show() {
     for (const std::string& n : {word, inside})
         if (!n.empty() && std::ranges::find(names, n) == names.end()) names.push_back(n);
     std::string why;
-    const bool asked = struct_layout_ask(d, names, {}, "", [this, names](std::vector<RecordLayout> all, std::string first) {
+    const auto by = std::make_shared<std::string>();  // (whose compiler, and the options set for the file)
+    const bool asked = struct_layout_ask(d, names, {}, "", [this, names, by](std::vector<RecordLayout> all, std::string first) {
         const RecordLayout* r = nullptr;
         for (const std::string& n : names) {
             for (const RecordLayout& x : all)
@@ -923,13 +933,13 @@ void ClangFeature::struct_layout_show() {
             tsv += off + "\t" + size + "\t" + (row.padding ? std::string("(padding)") : indent + tsv_cell(row.name)) + "\t" + tsv_cell(row.type) + "\t" + note + "\n";
         }
         const u64 pad = r->padding();
-        const std::string title = "Layout: " + r->name;
+        const std::string title = "Layout: " + r->name + (by->empty() ? "" : " (" + *by + ")");
         ui().last_said = r->kind + " " + r->name + ": " + std::to_string(r->size) + " bytes, align " + std::to_string(r->align) + ", " + std::to_string(pad) + " of padding";
         views_.open_table(title, [tsv](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(tsv, "layout.tsv", stop, [](u64, u64) {}, no);
         }, {});
         status_.notify(ui().last_said);
-    }, &why);
+    }, &why, by.get());
     if (!asked) return status_.notify(why, 1);
     status_.notify("Laying out " + (names.size() == 1 ? names[0] : names[0] + " (or " + names[1] + ")") + "\xE2\x80\xA6");
 }

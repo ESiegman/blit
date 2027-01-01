@@ -18,6 +18,8 @@
 
 namespace blit {
 
+struct ListPreview;  // (findbox.hpp)
+
 
 class Status {
 public:
@@ -74,6 +76,10 @@ public:
     // A list to choose from, at item `at`, `moved` called as each is passed
     // over (to show it), `chose` with the one chosen, `cancelled` if none.
     virtual void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) = 0;
+
+    // That list with a preview beside its rows, and what it shows now (findbox.hpp).
+    virtual void find_preview_own() = 0;
+    virtual void find_preview_given(ListPreview p) = 0;
 
     // A muted word or two at the right of each row of the list just opened.
     virtual void find_notes(std::vector<std::string> notes) = 0;

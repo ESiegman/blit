@@ -770,6 +770,11 @@ def main(args):
         return diff(r, args)
     if name == "show":
         i = r.one([a for k, a in enumerate(args) if not a.startswith("-") and args[k - 1] != "-T"][-1])
+        if flag(args, "--summary"):  # (revision_preview's)
+            c = r.v["commits"][i]
+            refs = [n for n in sorted(r.v["bookmarks"]) if r.v["bookmarks"][n] == i] + ["tag: " + n for n in sorted(r.v["tags"]) if r.v["tags"][n] == i]
+            files = "".join("%s %s\n" % (k, p if was == p else "{%s => %s}" % (was, p)) for k, was, p in changed(r.parent_tree(i), r.tree(i)))
+            return SEP.join([r.short(i) + " " + i[:8], c["author"], "a moment ago", ", ".join(refs), c["desc"]]) + REC + files
         return heading(r, i) + stat(r.parent_tree(i), r.tree(i)) + git_diff(r.parent_tree(i), r.tree(i))
     if name == "file" and args[0] == "show":
         i, path = r.one(option(args, "-r") or "@"), paths_of(args)[0]

@@ -14,7 +14,11 @@
 //   delay=      how many samples the design is behind the model (left out: the delay that fits best)
 //   tol=        how large an error may be, in the last bit's worth (a real's: as it is)
 //
+// Another run of the design can be what it is compared with in a model's
+// place (wavecompare.hpp).
+//
 // Knows no window and starts nothing (appwavescript.cpp does).
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,7 +42,8 @@ std::string wave_format_name(const WaveFormat& f, u32 width);
 // Whether two formats read the same number from the same bits.
 bool wave_same_numbers(const WaveFormat& a, const WaveFormat& b);
 
-// The samples of a line's signals. Hold the wave's lock shared.
+// The samples of a line's signals. Hold the wave's lock shared. `as`: how
+// out's bits are read, whatever its width (null: as the line says).
 struct WaveModelTaken {
     std::vector<std::vector<double>> inputs;  // one each, as numbers (NaN: x or z)
     bool whole = false;                       // (whole numbers all)
@@ -46,22 +51,30 @@ struct WaveModelTaken {
     std::vector<u64> from;  // when each of out's began to hold (as it changed, else the clock's edge before the one it was taken at)
     u64 end = 0;            // when the last one ends
     u32 out_var = 0;
-    std::string out_path, script;
+    std::string out_path, script;  // (script: what it is compared with, in words)
     WaveFormat format;
     double step = 0;        // the last bit's worth (0: a real, or a float)
+    bool cut = false;       // (there were more edges than are looked at)
+    // Compared with another run's samples, not a model's: that run may be
+    // the one behind (a delay below 0), and a sample known in one of the
+    // two only is counted, and said.
+    bool run = false;
 };
-bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std::string* why);
+bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std::string* why, const std::stop_token& stop = {}, const WaveFormat* as = nullptr);
 
-// A model's numbers against those samples.
+// A model's numbers against those samples. (Of the wave only its unit of
+// time is read: no lock is needed once it has its header.)
 struct WaveModelGot {
     Lane model{LaneKind::kReal, 64}, error{LaneKind::kReal, 64};
-    u64 delay = 0, compared = 0, over = 0;
+    i64 delay = 0;     // samples the design is behind it (below 0: ahead, of a run)
+    u64 compared = 0, over = 0;
+    u64 unknown = 0;   // (known in one of two runs only)
     double worst = 0, rms = 0, snr = 0;
-    u64 worst_at = 0, over_at = 0;
+    u64 worst_at = 0, over_at = 0, unknown_at = 0;
     double lo = 0, hi = 0;  // the model's own lowest and highest
     std::string said;  // in words
 };
-bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vector<double>& model, const WaveLine& l, WaveModelGot* out, std::string* why);
+bool wave_model_compare(const Wave& w, const WaveModelTaken& t, const std::vector<double>& model, const WaveLine& l, WaveModelGot* out, std::string* why, const std::stop_token& stop = {});
 
 // A first line for a model, its signals guessed from the row chosen (`var`:
 // the output) and its scope's names. Hold the wave's lock shared.

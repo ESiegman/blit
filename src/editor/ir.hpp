@@ -195,6 +195,39 @@ inline std::vector<std::string> without_launcher(std::vector<std::string> comman
     return command;
 }
 
+// A compiler in a build of LLVM or GCC of your own (compiler.builds), for the target of a file's command.
+struct OwnCompiler {
+    std::vector<std::string> words;  // the program, and the options it takes to run where it was built
+    std::string name;                // its build, as a heading calls it ("llvm")
+    bool clang = false;              // (else GCC)
+    bool first = false;              // the file is compiled by it, in place of the compiler its build names
+};
+struct OwnCompilers {
+    std::vector<OwnCompiler> all;    // in the setting's order
+    std::vector<std::string> bins;   // the folders with those builds' other programs (opt, llc, llvm-mca)
+    std::vector<std::string> was;    // the file's command as its build has it, where one of `all` took its compiler's place
+    // A program of theirs by its name, its whole path ("": none has it).
+    std::string tool(const std::string& program) const;
+    // A compiler or a program as a heading calls it: "llvm's clang++"; one that is not theirs, by its name alone.
+    std::string called(const std::string& program) const;
+    bool has(const std::string& program) const;
+};
+// Options as they are typed, a space between them.
+std::string options_line(const std::vector<std::string>& options);
+// How a file is compiled, as every view made of it is told (file_compile, appfilecompile.hpp).
+struct FileCompile {
+    bool found = false;
+    std::vector<std::string> command;  // its compiler and the file's options, its outputs and what goes before its compiler left out
+    std::vector<std::string> extra;    // the options set for the file, which go last so that they win
+    std::string dir;                   // the folder it is run in
+    std::string from;                  // the build whose database has the command ("": the plain compiler's)
+    std::string source;                // the file it compiles, for a header's ("": the file itself)
+    OwnCompilers own;
+    // What a heading says of it, for a compiler made of `command`: whose it
+    // is, if it is one of your own, and the options set ("": nothing to say).
+    std::string note(const std::string& program) const;
+};
+
 struct IrAdapter {
     std::string lang;                // its language's id ("llvm-ir")
     std::string name;                // its name ("LLVM IR")
@@ -233,18 +266,19 @@ std::vector<IrChoice> ir_choices(bool trees);  // every one of the IRs, or of th
 // Which compilers there are is asked of the file's machine at once: a
 // command for sh that prints the version of each that is there (the file's
 // own first), its answer read, and the command that makes the IR with the
-// first that can. Empty: none can.
-std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command);
-std::vector<std::string> ir_look_command(const std::vector<std::string>& command);  // (for any of the IRs)
-std::vector<std::string> ir_look_command(const std::vector<const IrAdapter*>& irs, const std::vector<std::string>& command);  // (for these)
+// first that can. Empty: none can. (own: those in builds of your own, looked
+// for after the file's and before the rest.)
+std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command, const OwnCompilers& own = {});
+std::vector<std::string> ir_look_command(const std::vector<std::string>& command, const OwnCompilers& own = {});  // (for any of the IRs)
+std::vector<std::string> ir_look_command(const std::vector<const IrAdapter*>& irs, const std::vector<std::string>& command, const OwnCompilers& own = {});  // (for these)
 // The compiler that makes it, with the file's options (all of them, the
 // file's own; another, those it takes), not asked for anything yet: what
 // ir_make_command asks for the IR, and what makes the assembly beside it.
-std::vector<std::string> ir_compiler(const IrAdapter& ir, const std::vector<std::string>& command, std::string_view looked);
+std::vector<std::string> ir_compiler(const IrAdapter& ir, const std::vector<std::string>& command, std::string_view looked, const OwnCompilers& own = {});
 // The IR to show between a file and its assembly: the one its own compiler
 // makes, in the form nearest the assembly; else one some compiler there makes.
-IrChoice ir_between(const std::vector<std::string>& command, std::string_view looked);
-std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra);
+IrChoice ir_between(const std::vector<std::string>& command, std::string_view looked, const OwnCompilers& own = {});
+std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra, const OwnCompilers& own = {});
 
 struct IrAdded {
     IrAdded(int order, IrAdapter ir);
