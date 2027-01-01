@@ -109,6 +109,7 @@ in is shown. 64 KB are shown at once.
 | **o**, **u** | lay a C struct over the bytes from the cursor on; take it off |
 | **~** | read the bytes in the other byte order: the struct's fields, and the numbers **K** shows |
 | **K** | the numbers and the time that begin at the byte, as in [the hex view](files.md#the-hex-view) |
+| `\c%` | the floating-point number that begins there, [bit by bit](files.md#values-decoded) |
 | **d** | the instructions at the byte |
 | **e** | the byte in the [hex view](files.md#the-hex-view), to type over |
 

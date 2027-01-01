@@ -58,6 +58,7 @@
 #include "commonregex.hpp"
 #include "missing.hpp"
 #include "notify.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "windowshost.hpp"
 #include "render.hpp"
@@ -3846,6 +3847,8 @@ void Builds::build_layout(int w, int bar, FrameDesc& fd) {
     q.border_px = 0;
     q.bg = tl.theme->bg;
     q.pill = std::max(2.0f, tl.look.pill);
+    paint_sites(q, u.box);
+    paint_hit(fd, PaintPart::kRunButton, {u.bx0, u.by0, u.bx1, u.by1}, "button");
 }
 
 bool Builds::build_mouse_down(const SDL_MouseButtonEvent& b, int px, int py) {

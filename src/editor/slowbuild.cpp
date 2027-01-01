@@ -653,8 +653,12 @@ std::string saves(const SlowBuild& b, double s) {
     return t;
 }
 
-// The page's tables with their columns lined up: it is read as it is written.
-std::string lined_up(std::string_view page) {
+// Worth doing: half a second, and a twentieth of the time the target takes to compile.
+template <typename Advice> bool worth(const Advice& a) { return a.saved >= 0.5 && a.saved * 20 >= a.seconds; }
+
+}  // namespace
+
+std::string page_lined_up(std::string_view page) {
     using Row = std::vector<std::string>;
     const auto columns = [](std::string_view s) { return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; })); };
     std::string out;
@@ -703,11 +707,6 @@ std::string lined_up(std::string_view page) {
     put();
     return out;
 }
-
-// Worth doing: half a second, and a twentieth of the time the target takes to compile.
-template <typename Advice> bool worth(const Advice& a) { return a.saved >= 0.5 && a.saved * 20 >= a.seconds; }
-
-}  // namespace
 
 std::string slow_build_markdown(const SlowBuild& b, i64 now) {
     std::string t = "# What makes the build slow\n\n";
@@ -842,7 +841,7 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
         }
         t += "The two save the same reading of headers, so their savings do not add up. In a unity build a change to one file compiles its whole batch again, and two files of a batch cannot each have a `static` of the same name.\n";
     }
-    return lined_up(t);
+    return page_lined_up(t);
 }
 
 }  // namespace blit

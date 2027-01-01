@@ -46,7 +46,7 @@ appcommands_docs appcommands_edit appcommands_embedded appcommands_git appcomman
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit appmanual
 appfiletx appfind.cpp appheadless applua.cpp appluaask appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
 appperfhud appprofiles appreference appresults appright appsession appsettings appsetups appworkspaces appshape appsoak appsource appsplit appstart appstatus apptabs
-apppipe apptargets appterm.cpp apptermdock apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
+apppipe apptargets appterm.cpp apptermdock apptimebus appuiinspect appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main windowmake""".split()
 
 # Files in src/editor that are App's own: they include app.hpp or a
@@ -82,7 +82,7 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc celloutput keptlist consoletab fencewords frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
+    "ui": """doc celloutput keptlist consoletab fencewords frame look paintnote paintsite render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake livelook trust hwgate loginpath engine childlink watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
         viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
@@ -91,7 +91,7 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw queuemodel queuesim queuepage queuemeasure treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mdcontents mathdraw htmldoc matfile datafile arraystore arrayvalue arrowtable arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable blocktable pyvalue pysite viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode bytevalues datagen filterquant filterread filterwrite mdtable rowtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages protowire calcpage calcparts calcsyntax units
+        markdown mdparse mdcontents mathdraw htmldoc matfile datafile arraystore arrayvalue arrowtable arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable blocktable pyvalue pysite viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode floatscope bytevalues datagen filterquant filterread filterwrite mdtable rowtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages protowire calcpage calcparts calcsyntax units
         logread logtable logrows""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "gpuuse gputimeline gpuplace gpucopies tracecalls gpulinks traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
@@ -156,7 +156,7 @@ DOMAINS = {
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuflow gpuamd gpuamdflow gpumetal gpunvidia gpunvidiaflow gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
         appgpukit sweepagain appisa appkernelcheck apptriton appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames proflanes countergroups cpuroof cpuroofbench memplace importtime coz pgo profread profwrite proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz toolreport apppgo
+    "perf": """profnames proflanes countergroups cpuroof cpuroofbench memplace importtime coz pgo profread profwrite proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild includecost cmdbench cmdbenchrun appcmdbench appcoz toolreport apppgo
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
@@ -194,9 +194,9 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appfilecompile appspeed appdatalayout appcounters",
+    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appincludecost appcpp appruns appfilecompile appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptsetup scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
-    "lsp": "refactorplan headermove doclinks signatures signatureedit accessors cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove doclinks signatures signatureedit accessors cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appfloats appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
@@ -249,7 +249,7 @@ def domain_table():
 # What only the Debug build has (src/app/CMakeLists.txt's `if(BLIT_DEV)`): a
 # file put there by mistake is missing from every release, and the Debug build
 # that the tests take links all the same.
-DEV_ONLY = {"appbench.cpp", "appdrive.cpp", "appmanual.cpp", "appsoak.cpp"}
+DEV_ONLY = {"appbench.cpp", "appdrive.cpp", "appmanual.cpp", "appsoak.cpp", "appuiinspect.cpp"}
 
 
 def main(argv):

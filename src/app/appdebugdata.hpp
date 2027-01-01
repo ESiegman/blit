@@ -13,6 +13,7 @@
 #include "bufferaccess.hpp"
 #include "debugaccess.hpp"
 #include "layoutaccess.hpp"
+#include "lspaccess.hpp"
 #include "panelhost.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
@@ -22,6 +23,7 @@ namespace blit {
 
 class DebugFeature;
 class TableFeature;
+struct FloatLook;
 
 class DebugDataFeature {
 public:
@@ -39,6 +41,10 @@ public:
     // The log points' tab, their plot and the locks' page, each in front of its
     // split: still to be read once the program has ended (layout_debug_follow).
     std::vector<u64> on_show() const;
+    // The vector register's lane at a place in their tab: what the hover over
+    // it says, and its bytes to look at. False: none is there.
+    bool lane_hover(u64 off, ValueHover* out) const;
+    bool lane_look(u64 off, FloatLook* out) const;
     std::string dump(const std::string& what);  // (the tests: "vectors", "logs", "logplot" or "locks")
 
 private:

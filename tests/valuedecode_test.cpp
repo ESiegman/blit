@@ -66,17 +66,24 @@ static std::string typed(std::string line, const std::string& name, const std::s
 static void floats() {
     check("f32's bits, its parts and bytes swapped", rows("x = ^0x3FC00000;"),
           "hex 0x3fc0_0000   dec 1,069,547,520   oct 0o7760000000 | bin 0b11_1111_1100_0000_0000_0000_0000_0000   (30 bits) | "
-          "f32 1.5: sign 0, exponent 127 (2^0), fraction 0x400000 (\xC3\x97""1.5) | bytes swapped: 0x0000c03f");
-    check("half precision", rows("x = ^0x3C00;").substr(rows("x = ^0x3C00;").find("f16")), "f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\xC3\x97""1) | bytes swapped: 0x003c");
+          "f32 1.5: sign 0, exponent 127 (2^0), fraction 0x400000 (\xC3\x97""1.5) | next to it in f32: 1.4999999 and 1.5000001 | bytes swapped: 0x0000c03f");
+    check("half precision", rows("x = ^0x3C00;").substr(rows("x = ^0x3C00;").find("f16")), "f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\xC3\x97""1) | next to it in f16: 0.9995 and 1.001 | bytes swapped: 0x003c");
     check("Verilog's size", rows("16'h^C000").contains("f16 -2: sign 1, exponent 16 (2^1), fraction 0x000") ? "yes" : rows("16'h^C000"), "yes");
     check("next to nothing: not said", rows("^0x00000010").contains("f32") ? "said" : "not", "not");
     check("infinite", rows("^0x7F800000").contains("f32 inf: sign 0, exponent 255, fraction 0x000000 |") ? "yes" : rows("^0x7F800000"), "yes");
     check("a float's", rows("float x = ^1.5f;"),
           "double 1.5 | bits: f32 0x3fc00000  f16 0x3e00 | f32 1.5: sign 0, exponent 127 (2^0), fraction 0x400000 (\xC3\x97""1.5) | "
-          "f16 1.5: sign 0, exponent 15 (2^0), fraction 0x200 (\xC3\x97""1.5) | bytes swapped: f32 0x0000c03f  f16 0x003e");
+          "f16 1.5: sign 0, exponent 15 (2^0), fraction 0x200 (\xC3\x97""1.5) | next to it in f32: 1.4999999 and 1.5000001 | bytes swapped: f32 0x0000c03f  f16 0x003e");
     check("its sign with it", form("x = -^2.0;", "f32 bits"), "0xc0000000");
     check("no sign of its own", form("x = a-^2.0;", "f32 bits"), "0x40000000");
     check("a double has all three", rows("^0.1").contains("f64 0.1: sign 0, exponent 1019 (2^-4), fraction 0x999999999999a") ? "yes" : rows("^0.1"), "yes");
+    check("a NaN: which, and no neighbours", rows("^0x7FC00123").contains("f32 nan: sign 0, exponent 255, fraction 0x400123 (quiet NaN, payload 0x123) | bytes swapped") ? "yes" : rows("^0x7FC00123"), "yes");
+    check("one that signals", rows("^0xFF800001").contains("(signaling NaN, payload 0x1)") ? "yes" : rows("^0xFF800001"), "yes");
+    check("a subnormal is said to be one", rows("^1e-40f").contains("(\xC3\x97""0.00850701) (subnormal) |") ? "yes" : rows("^1e-40f"), "yes");
+    check("next to the largest: infinity", rows("^0x7F7FFFFF").contains(" and inf |") ? "yes" : rows("^0x7F7FFFFF"), "yes");
+    // (By way of a double it would be rounded twice: to a tie, and that to 1.)
+    check("a literal rounded once", form("x = ^1.00000005960464477539062500000000000000000001f;", "f32 bits"), "0x3f800001");
+    check("and one typed", typed("x = ^0x3FC00000;", "f32", "1.00000005960464477539062500000000000000000001"), "x = 0x3F800001;");
     check("too large for f16: left out", rows("^1e6f").contains("f16") ? "said" : "not", "not");
     check("a small number: nothing to say", rows("x = ^7;"), "");
     check("a name's digits: none", rows("x8^6 = 1"), "none");

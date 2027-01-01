@@ -67,6 +67,7 @@
 #include "hops.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paintnote.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
@@ -825,6 +826,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     p.cols = u.box.cols;
     p.rows = 1;
     p.cells = u.box.cells.data();
+    paint_sites(p, u.box);
+    paint_ground(fd, PaintPart::kStatus, {0, h - tall, w, h}, "status bar");
+    for (const StatusUi::Spot& s : u.spots) paint_hit(fd, PaintPart::kStatus, {pad_x + static_cast<int>(s.c0) * cw, h - tall, pad_x + static_cast<int>(s.c1) * cw, h}, "part", s.text);
     p.border_px = 0;
     if (u.host_tone[3] > 0) {  // (the machine's colour behind its name)
         for (int i = 0; i < 3; ++i) u.tones[kToneHost][i] = theme_.popup_bg[i] + (u.host_tone[i] - theme_.popup_bg[i]) * 0.5f;

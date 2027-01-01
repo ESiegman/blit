@@ -21,6 +21,7 @@
 #include "appimage.hpp"
 #include "doc.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "perfhud.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
@@ -167,10 +168,9 @@ void App::perf_layout(int w, int h, FrameDesc& fd) {
     u32 cols = 0;
     for (const PerfLine& l : lines) cols = std::max(cols, width_of(l.text));
     const u32 rows = static_cast<u32>(lines.size());
-    TextBox box;
+    TextBox& box = perf_text_;
     box.resize(cols, rows);
     for (u32 r = 0; r < rows; ++r) box.put(*font_, r, 0, lines[r].text, lines[r].ink, lines[r].style);
-    perf_cells_ = std::move(box.cells);
     const int cw = font_->cell_w(), ch = font_->cell_h(), pad = std::max(cw, pt(8));
     const int bw = static_cast<int>(cols) * cw + 2 * pad, bh = static_cast<int>(rows) * ch + 2 * pad;
     const int bx = std::max(0, w - bw - pt(12) - right_px()), by = std::max(0, std::min(h - status_px() - bh - pt(8), toolbar_px() + pt(44)));
@@ -179,7 +179,8 @@ void App::perf_layout(int w, int h, FrameDesc& fd) {
     q.x = bx, q.y = by, q.w = bw, q.h = bh;
     q.pad_x = q.pad_y = pad;
     q.cols = cols, q.rows = rows;
-    q.cells = perf_cells_.data();
+    q.cells = box.cells.data();
+    paint_sites(q, box);
     q.border_px = static_cast<float>(std::max(1, pt(1)));
     q.radius = std::min(look().box, static_cast<float>(pt(6)));
     q.shadow = look().shadow > 0 ? static_cast<float>(pt(8)) : 0;

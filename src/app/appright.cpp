@@ -36,6 +36,7 @@
 #include "git.hpp"
 #include "history.hpp"
 #include "lsp.hpp"
+#include "paintnote.hpp"
 #include "symbolfilter.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
@@ -414,6 +415,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     ui.rect(x0, y0, width, y1 - y0, c.chrome);
     ui.rect(x0, y0, std::max(1, pt(1)), y1 - y0, r.focus ? c.accent : c.line);
     r.spots.clear();
+    paint_ground(fd, PaintPart::kRight, {x0, y0, x0 + width, y1}, "tool window");
     const int hh = head_px();
     auto hot = [&](int kind, int arg) {
         return r.hover >= 0 && static_cast<size_t>(r.hover) < r.spots.size() && r.spots[static_cast<size_t>(r.hover)].kind == kind && r.spots[static_cast<size_t>(r.hover)].arg == arg;
@@ -434,6 +436,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         if (!of.empty()) ui.text(x0 + pt(14) + tw + pt(8), y0, hh, of, 11.5f, c.muted, false, width - tw - pt(70));
         const int b = pt(22), bx = x0 + width - pt(8) - b, by = y0 + (hh - b) / 2;
         r.spots.push_back({bx, by, bx + b, by + b, 1, 0});
+        paint_hit(fd, PaintPart::kRight, {bx, by, bx + b, by + b}, "button", "Hide");
         if (hot(1, 0)) ui.rect(bx, by, b, b, c.hover, static_cast<float>(pt(3)));
         ui.icon(UiIcon::kMinus, bx + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
         // A plugin's own buttons, left of that one.
@@ -442,6 +445,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
                 ax -= static_cast<size_t>(b + pt(2));
                 const int axi = static_cast<int>(ax);
                 r.spots.push_back({axi, by, axi + b, by + b, 11, static_cast<int>(i)});
+                paint_hit(fd, PaintPart::kRight, {axi, by, axi + b, by + b}, "button", sp->actions[i].icon);
                 if (hot(11, static_cast<int>(i))) ui.rect(axi, by, b, b, c.hover, static_cast<float>(pt(3)));
                 const int icon = ui_icon_named(sp->actions[i].icon);
                 if (icon >= 0) ui.icon(static_cast<UiIcon>(icon), axi + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
@@ -452,12 +456,13 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     const int lx = x0 + pt(10), lr = x0 + width - pt(10);
     int top = y0 + hh;
     // A row of small buttons under the header (Messages' levels; History's actions).
-    auto chip = [&](int& x, int y, const std::string& label, bool on, int kind, int arg) {
+    auto chip = [&](int& x, int y, const std::string& label, bool on, int kind, int arg, PaintSite at = PaintSite::current()) {
         const int bw = ui.text_w(label, 11, on) + pt(14), bh = pt(20);
         r.spots.push_back({x, y, x + bw, y + bh, kind, arg});
+        paint_hit(fd, PaintPart::kRight, {x, y, x + bw, y + bh}, "button", label, {}, at);
         if (on) ui.rect(x, y, bw, bh, c.accent, static_cast<float>(pt(3)));
         else ui.frame(x, y, bw, bh, c.line, hot(kind, arg) ? c.hover : c.chrome, static_cast<float>(pt(3)), std::max(1, pt(1)));
-        ui.text_mid(x + bw / 2, y, bh, label, 11, on ? c.on_accent : c.text, on);
+        ui.text_mid(x + bw / 2, y, bh, label, 11, on ? c.on_accent : c.text, on, at);
         x += bw + pt(5);
     };
     if (r.tool == kRightMessages) {
@@ -495,9 +500,9 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         // they are on show (two rows of them where the strip is narrow).
         const SymbolFilter& f = lsp().outline_filter();
         int x = lx, y = top + pt(8);
-        auto one = [&](const char* label, bool lit, int kind, int bit) {
+        auto one = [&](const char* label, bool lit, int kind, int bit, PaintSite at = PaintSite::current()) {
             if (x > lx && x + ui.text_w(label, 11, lit) + pt(14) > lr) x = lx, y += pt(20) + pt(5);
-            chip(x, y, label, lit, kind, bit);
+            chip(x, y, label, lit, kind, bit, at);
         };
         one("Types", f.groups & kGroupTypes, 14, kGroupTypes);
         one("Functions", f.groups & kGroupFunctions, 14, kGroupFunctions);
@@ -521,11 +526,12 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     r.row_at.clear();
     ui.clip(x0 + pt(1), r.list_y0, x0 + width, r.list_y1);
     auto plot_alone = [&](int i) { return static_cast<size_t>(i) < sp->rows.size() && !sp->rows[static_cast<size_t>(i)].text_lines(); };
-    auto row_box = [&](int i, int y, bool chosen) {
+    auto row_box = [&](int i, int y, bool chosen, PaintSite at = PaintSite::current()) {
         const int rx = x0 + pt(4), rw = width - pt(8);
         const int tall = r.tall(i);
         const bool plot = sp && tall > r.row_h && plot_alone(i);
         r.spots.push_back({rx, y, rx + rw, y + tall, 0, i});
+        paint_hit(fd, PaintPart::kRight, {rx, y, rx + rw, y + tall}, "row", {}, {}, at);
         if (chosen) {
             // (A plot is not laid on a chosen row's colour, which its lines would be hard to read on.)
             ui.rect(rx, y, rw, plot ? tall : r.row_h, plot ? c.hover : c.sel, static_cast<float>(pt(3)));
@@ -565,6 +571,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
                 const int cs = pt(12), cx = ix - pt(15), cy = y + (r.row_h - cs) / 2;
                 r.spots.push_back({cx - pt(2), y, cx + cs + pt(2), y + r.row_h, 6, i});  // (before the row's: found first)
                 std::rotate(r.spots.rbegin(), r.spots.rbegin() + 1, r.spots.rend());
+                paint_hit(fd, PaintPart::kRightFirst, {cx - pt(2), y, cx + cs + pt(2), y + r.row_h}, "fold", s.name);
                 ui.icon(shut ? UiIcon::kChevronRight : UiIcon::kChevronDown, cx, cy, cs, hot(6, i) ? c.text : c.muted);
             }
             const KindLook kl = kind_look(s.kind);

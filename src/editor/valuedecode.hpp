@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "numformat.hpp"
 
 namespace blit {
 
@@ -50,5 +51,29 @@ bool value_decode(std::string_view line, size_t at, const ValueAsk& ask, Decoded
 // What to write in place of the line's [start, end) for one of its forms
 // typed anew; false with why.
 bool value_encode(std::string_view line, const DecodedValue& v, size_t form, std::string_view typed, const ValueAsk& ask, std::string* text, std::string* why);
+
+// ---- a floating-point number by its bits, for every view that has some
+// (the hover, bytes, a register's lane, a wave: floatscope.hpp has all of it)
+
+// The formats a value's bits may be in: f16, bf16, f32, f64.
+std::vector<NumFormat> value_floats();
+// The shortest number that reads back as these bits ("nan", "-inf").
+std::string value_float_text(u64 raw, const NumFormat& f);
+// What kind it is: "normal", "subnormal", "quiet NaN, payload 0x1".
+std::string value_float_kind(u64 raw, const NumFormat& f);
+// The hover's rows of it: its parts, and the numbers next to it.
+std::vector<ValueRow> value_float_rows(u64 raw, const NumFormat& f);
+// A value typed or written: 0x… is its bits, else a number, rounded once.
+bool value_float_bits(std::string_view typed, const NumFormat& f, u64* raw, std::string* why);
+
+// The number at a place in a line: bits where it is in hexadecimal, binary
+// or Verilog's way, else what it is written as, to be rounded to a format.
+struct FloatHere {
+    std::string written;  // "0.1" ("": bits)
+    u64 raw = 0;
+    u32 bits = 0;
+    NumFormat format;  // what it is taken to be at first
+};
+bool value_float_at(std::string_view line, size_t at, bool c_octal, FloatHere* out);
 
 }  // namespace blit

@@ -142,7 +142,8 @@ int main() {
     std::map<std::string, std::string> before;
     for (const VecReg& v : r.regs) before[v.name] = v.bytes;
     before["xmm1"][5] ^= 1;
-    vec_text(&t, r, vec_banks(r)[1], *lane_type("f32"), before, "thread 1, grow");
+    std::vector<VecCell> cells;
+    vec_text(&t, r, vec_banks(r)[1], *lane_type("f32"), before, "thread 1, grow", &cells);
     std::string marked;
     for (size_t i = 0; i < t.off.size(); ++i) {
         const std::string run = t.text.substr(t.off[i], (i + 1 < t.off.size() ? t.off[i + 1] : t.text.size()) - t.off[i]);
@@ -152,6 +153,11 @@ int main() {
           "Vector registers xmm0\xE2\x80\x93xmm2 \xC2\xB7 128 bits, f32 \xC2\xB7 4 lanes, floats \xC2\xB7 thread 1, grow\n"
           "t: the lanes' type \xC2\xB7 b: other registers \xC2\xB7 in the accent: changed since the last stop");
     check("what changed", marked.find("0.25") != std::string::npos ? "0.25" : marked, "0.25");
+    // (Where each lane is in the text: what a place in it is of.)
+    std::string where;
+    for (const VecCell& c : cells)
+        if (const std::string v = t.text.substr(c.from, c.to - c.from); v == "0.25") where += r.regs[c.reg].name + " lane " + std::to_string(c.lane) + ";";
+    check("a lane's place", where, "xmm1 lane 1;");
     check("what did not", marked.find("0.5") == std::string::npos ? "" : marked, "");
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("ok\n");

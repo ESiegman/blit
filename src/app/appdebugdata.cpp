@@ -19,10 +19,14 @@
 #include "apptable.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
+#include "floatscope.hpp"
 #include "fsio.hpp"
 #include "lockorder.hpp"
 #include "logpoints.hpp"
 #include "numbuf.hpp"
+#include "numformat.hpp"
+#include "strutil.hpp"
+#include "valuedecode.hpp"
 #include "vecregs.hpp"
 
 namespace blit {
@@ -41,11 +45,13 @@ struct DebugDataFeature::Data {
     bool vec_asked = false;
     VecRegs regs;
     std::string regs_why, regs_where, lanes = "f32", bank;
+    size_t lane_size = 0;  // (bytes, as the tab has them)
     struct Seen {
         u64 stop = 0;
         std::map<std::string, std::string> now, before;  // (by register: at the stop last seen, and at the one before)
     };
     std::map<std::string, Seen> seen;  // (by thread and frame)
+    std::vector<VecCell> cells;          // (where each lane is in the tab's text)
     std::string regs_call, regs_marked;  // (the frame they are of; what the tab has in the accent: the tests')
 
     // The log points.
@@ -124,6 +130,7 @@ void DebugDataFeature::vectors_fill() {
     Data& d = *d_;
     ViewText t;
     const std::vector<VecBank> banks = vec_banks(d.regs);
+    d.cells.clear();
     if (banks.empty()) {
         t.put("Vector registers", 3), t.end(), t.end();
         t.put(!d.regs_why.empty() ? d.regs_why : "They are read when a native program stops in the debugger", 4), t.end();
@@ -132,7 +139,8 @@ void DebugDataFeature::vectors_fill() {
         const VecBank& b = at == banks.end() ? banks.front() : *at;
         const std::vector<const LaneType*> fit = lane_types_for(b.size);
         const auto chosen = std::ranges::find_if(fit, [&](const LaneType* l) { return l->name == d.lanes; });
-        vec_text(&t, d.regs, b, chosen == fit.end() ? *fit.front() : **chosen, d.seen[d.regs_call].before, d.regs_where);
+        vec_text(&t, d.regs, b, chosen == fit.end() ? *fit.front() : **chosen, d.seen[d.regs_call].before, d.regs_where, &d.cells);
+        d.lane_size = (chosen == fit.end() ? *fit.front() : **chosen).size;
     }
     d.regs_marked.clear();
     for (size_t i = 0; i < t.off.size(); ++i)
@@ -153,6 +161,34 @@ void DebugDataFeature::lanes_choose() {
         d_->lanes = names[static_cast<size_t>(i)];
         vectors_fill();
     });
+}
+
+bool DebugDataFeature::lane_look(u64 off, FloatLook* out) const {
+    const Data& d = *d_;
+    if (!d.vec_tab || !panels_.tab_in_front(d.vec_tab)) return false;
+    const auto c = std::ranges::find_if(d.cells, [&](const VecCell& x) { return off >= x.from && off < x.to; });
+    if (c == d.cells.end()) return false;
+    const VecReg& r = d.regs.regs[c->reg];
+    *out = {};
+    out->bytes = r.bytes.substr(c->lane * d.lane_size, d.lane_size);
+    out->big = d.regs.big, out->memory = true;
+    out->from = r.name + " lane " + std::to_string(c->lane) + (d.regs_where.empty() ? "" : " \xC2\xB7 " + d.regs_where);
+    // (A lane shown as a float is that one; another, the one as wide as it is.)
+    const std::vector<NumFormat> all = value_floats();
+    if (const auto same = std::ranges::find(all, d.lanes, &NumFormat::text); same != all.end() && same->bits / 8 == d.lane_size) out->format = *same;
+    else if (const auto f = std::ranges::find(all, d.lane_size * 8, &NumFormat::bits); f != all.end()) out->format = *f;
+    else out->format.bits = 0;
+    return true;
+}
+
+bool DebugDataFeature::lane_hover(u64 off, ValueHover* out) const {
+    FloatLook l;
+    u64 raw = 0;
+    std::string why;
+    if (!lane_look(off, &l) || !l.format.bits || !float_look_bits(l, &raw, &why)) return false;
+    out->rows.push_back({l.from + ": " + hex_u64(raw, static_cast<int>(l.format.bits / 4)), -2, false});
+    for (ValueRow& r : value_float_rows(raw, l.format)) out->rows.push_back({std::move(r.text), -2, r.muted});
+    return true;
 }
 
 void DebugDataFeature::bank_choose() {

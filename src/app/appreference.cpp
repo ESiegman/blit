@@ -25,6 +25,7 @@
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "appterm.hpp"
+#include "paintnote.hpp"
 #include "refslot.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -147,6 +148,7 @@ void App::tool_layout(FrameDesc& fd, bool drawer) {
         pp.rows = rows;
         pp.cells = v.box.cells.data() + cols;  // (from row 1: row 0 is the panel's tab bar)
         pp.border_px = 0;
+        paint_rows(fd, &p == drawer_pane() ? PaintPart::kDrawer : PaintPart::kContent, pp, ch, "row");
         panel_tool_look(*t, pp, v.tones, v.values);
     }
 }
