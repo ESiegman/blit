@@ -1066,6 +1066,40 @@ x and z included. Where both runs have marker `a`, the kept run is
 lined up with this one at it (two traces that start at different times,
 lined up at the same event). "Waves: stop comparing" lets the kept run go.
 
+That comparison is exact. For a delay and a tolerance, choose the
+signal's row, then **Waves: compare with a model…** (`\ WM`) and **The
+run kept**, first on its list. It is lined up with this run as
+[a model](#a-model-beside-the-design) is with a design: the kept run is
+drawn behind the signal's own plot, with its row (`compared.y_kept`) and
+a plot of the error between the two (`compared.y_error`) under it.
+blit offers a line to change:
+
+```
+run kept out=tb.y clk=tb.clk format=Q1.15 tol=1
+```
+
+`out=`, `clk=`, `out_valid=`, `format=`, `delay=` and `tol=` are a
+model's. Each run is sampled at its own clock, so a run with more cycles
+of reset, another clock period or another unit of time lines up all the
+same; marker `a` is not used.
+
+- **Delay**: the one that fits best, up to 4096 samples either way. A
+  `delay=` below 0 says that this run is ahead of the kept one.
+- **What is said**: `tb.y against the run kept: 95 samples, 5 samples
+  behind it, no difference`, or the largest error and when, its rms, and
+  how many samples are beyond `tol=`. Where the kept run ends sooner, it
+  says up to when the two were compared.
+- **x and z** are not numbers: the error has a gap there, and samples
+  known in only one of the runs are counted.
+- **Widths** may differ, and one may be a real: the numbers are compared.
+  A bus of more than 53 bits is read to the nearest double, which is said.
+- The signal has to be in both runs, and be a bus or a real. One bit has
+  no numbers: `≠` and `]c` are for those.
+
+The rows are worked out again when the dump is, and with each run you
+keep. The line is kept with the view but the other run is not: opened
+again, the rows wait until a run is kept. `≠`, `]c` and `[c` stay exact.
+
 ### A value again
 
 `*` moves the cursor to the next time the row has
@@ -1366,7 +1400,7 @@ model models/fir.py in=tb.x out=tb.y clk=tb.clk format=Q1.15
 | `delay=` | how many samples the design is behind the model; left out, the delay that fits best |
 | `tol=` | how large an error may be, in units of the last bit; the first one beyond it is said |
 
-The model is one of:
+The model is one of these, or [the run kept](#two-runs-compared):
 
 - **Python**: a function `model` (or one named as the file is, or
   `FILE.py:function`). It is given a numpy array for each input, or a

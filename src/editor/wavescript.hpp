@@ -2,7 +2,8 @@
 // Rows of a wave tab that a script makes: a signal's values said by a
 // function in Python or Lua ("Waves: translate with a script…"), and what
 // it shares with the other rows made from a file (a model's, wavemodel.hpp;
-// a timing simulation's log, timinglog.hpp). Each is a line of text kept
+// a timing simulation's log, timinglog.hpp) or from another run of the
+// design (wavecompare.hpp). Each is a line of text kept
 // with the view, as a protocol decoder's is (wavedecode.hpp): the kind,
 // what is run or read, then key=value words.
 //
@@ -10,6 +11,7 @@
 //   translate tools/packets.py:header sig=tb.valid,tb.data
 //   model models/fir.py in=tb.x out=tb.y clk=tb.clk format=Q1.15
 //   timing sim/timing.log
+//   run kept out=tb.y clk=tb.clk format=Q1.15
 //
 // A translator is asked once for each value a signal takes, however often
 // it takes it. What is here knows no window and starts nothing: it says
@@ -30,10 +32,11 @@
 namespace blit {
 
 struct Wave;
+struct WaveRunCompared;
 
 struct WaveLine {
-    enum Kind : u8 { kTranslate, kModel, kTiming } kind = kTranslate;
-    std::string what;  // a script's name or path ("fir.py", ":function" after it), a log's
+    enum Kind : u8 { kTranslate, kModel, kTiming, kRun } kind = kTranslate;
+    std::string what;  // a script's name or path ("fir.py", ":function" after it), a log's; "kept": the run kept to compare
     std::vector<std::pair<std::string, std::string>> args;
     std::string get(std::string_view key) const;
     void set(std::string_view key, std::string value);
@@ -100,6 +103,7 @@ struct WaveScriptAnswer {
     std::string warning;             // (some keys failed: the first one's error)
     std::vector<double> samples;     // (a model's)
     std::shared_ptr<const std::vector<TimingViolation>> violations;
+    std::shared_ptr<WaveRunCompared> compared;  // (with the run kept)
 };
 
 // The program Python is given (python3 -c TEXT), its arguments (the script's

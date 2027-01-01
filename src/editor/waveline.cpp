@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "wave.hpp"
+#include "wavecompare.hpp"
 
 namespace blit {
 
@@ -18,11 +19,13 @@ std::string count_of(size_t n, std::string_view what) { return std::to_string(n)
 
 WaveLineRun::WaveLineRun(std::string_view text) { wave_line_parse(text, &line_, &why_); }
 
-const char* WaveLineRun::scope() const { return line_.kind == WaveLine::kTranslate ? "translated" : line_.kind == WaveLine::kModel ? "model" : "timing"; }
+const char* WaveLineRun::scope() const { return line_.kind == WaveLine::kTranslate ? "translated" : line_.kind == WaveLine::kModel ? "model" : line_.kind == WaveLine::kRun ? "compared" : "timing"; }
 
-// A script's function, or its file's name with no folder and no extension.
+// A script's function, or its file's name with no folder and no extension;
+// the signal's own name, for one compared with the run kept.
 std::string WaveLineRun::name() const {
     if (line_.kind == WaveLine::kTiming) return "violations";
+    if (line_.kind == WaveLine::kRun) return std::string(leaf_of(line_.get("out"), '.'));
     if (const std::string f = line_.function(); !f.empty()) return f;
     const std::string file = line_.file();
     const std::string_view leaf = leaf_of(file, '/');
@@ -32,7 +35,7 @@ std::string WaveLineRun::name() const {
 i64 WaveLineRun::beside(const Wave& w) const {
     std::vector<u32> vars;
     std::string why;
-    if (line_.kind == WaveLine::kTiming || !wave_line_vars(w, line_, line_.kind == WaveLine::kModel ? "out" : "sig", &vars, &why) || vars.empty()) return -1;
+    if (line_.kind == WaveLine::kTiming || !wave_line_vars(w, line_, line_.kind == WaveLine::kTranslate ? "sig" : "out", &vars, &why) || vars.empty()) return -1;
     return vars.back();
 }
 
@@ -72,6 +75,7 @@ std::shared_ptr<WaveLineJob> WaveLineRun::ask(const Wave& w, std::string* why) {
             a.width = w.vars[taken_.out_var].width;
             return job;
         case WaveLine::kTiming: return violations_ ? nullptr : job;
+        case WaveLine::kRun: return about("out") ? job : nullptr;
     }
     return nullptr;
 }
@@ -85,12 +89,15 @@ bool WaveLineRun::take(WaveScriptAnswer&& a, std::string* why) {
             break;
         case WaveLine::kModel: samples_ = std::move(a.samples); break;
         case WaveLine::kTiming: violations_ = std::move(a.violations); break;
+        case WaveLine::kRun:
+            if (a.compared) taken_ = std::move(a.compared->taken), got_ = std::move(a.compared->got);
+            break;
     }
     return true;
 }
 
 std::vector<WaveLineRow> WaveLineRun::rows(const Wave& w, std::string* failed) {
-    std::vector<WaveLineRow> out(line_.kind == WaveLine::kModel ? 2 : 1);
+    std::vector<WaveLineRow> out(line_.kind == WaveLine::kModel || line_.kind == WaveLine::kRun ? 2 : 1);
     out[0].made.name = name();
     std::string& why = *failed;
     said_.clear();
@@ -114,10 +121,13 @@ std::vector<WaveLineRow> WaveLineRun::rows(const Wave& w, std::string* failed) {
             break;
         }
         case WaveLine::kModel:
+        case WaveLine::kRun:
             out[1].made.name = out[0].made.name + "_error";
+            if (line_.kind == WaveLine::kRun) out[0].made.name += "_kept";
             out[0].colour = 5, out[1].colour = 1, out[1].plot = kWavePlotRows;
-            if (why.empty() && !wave_model_compare(w, taken_, samples_, line_, &got_, &why)) got_ = {};
+            if (line_.kind == WaveLine::kModel && why.empty() && !wave_model_compare(w, taken_, samples_, line_, &got_, &why)) got_ = {};
             if (!why.empty()) {
+                if (line_.kind == WaveLine::kRun) taken_ = {}, got_ = {};
                 out[1].made.lane = Lane(LaneKind::kReal, 64);
                 break;
             }

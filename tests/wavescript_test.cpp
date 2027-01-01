@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "wave.hpp"
@@ -51,6 +53,10 @@ static void lines() {
     check("a model", line("model fir.py in=x out=y clk=c format=Q1.7 delay=3 tol=1"), "model fir.py in=x out=y clk=c format=Q1.7 delay=3 tol=1");
     check("no signal", line("translate riscv"), "no: sig= is missing: the signal it reads");
     check("nothing to run", line("translate sig=a"), "no: translate, then the script that is run (its name, or its path)");
+    check("a run", line("run kept  out=y clk=c delay=-3 tol=0.5"), "run kept out=y clk=c delay=-3 tol=0.5");
+    check("another run", line("run old.vcd out=y"), "no: run kept, then key=value: the run it is compared with is the one kept");
+    check("a run of no signal", line("run kept clk=c"), "no: out= is missing: the signal compared in the two runs");
+    check("a run has no inputs", line("run kept out=y in=x"), "no: No in= here (out, clk, out_valid, format, delay, tol)");
     check("no such word", line("model a.py out=y colour=red"), "no: No colour= here (in, out, clk, in_valid, out_valid, format, in_format, delay, tol)");
     check("none at all", line("timing a.log x=1"), "no: No x= here");
     check("what it is", std::string(wave_line_is("model a out=b") ? "1" : "0") + (wave_line_is("modelled") ? "1" : "0") + (wave_line_is("i2c scl=a") ? "1" : "0"), "100");
@@ -234,6 +240,134 @@ static void compared() {
     check("events before the stretch both runs reach are not of it", differ(1, 15, 50), "0");
 }
 
+// A run of a design whose output takes `values` (text of bits, or a real's),
+// one a clock from cycle `late` on, `cycles` of them in all, 0 before; a
+// cycle is `period` of the dump's own units.
+struct Ran {
+    std::vector<std::string> values;
+    int late = 0, cycles = 100, width = 8, period = 10;
+    const char* unit = "1ns";
+    const char* name = "y";
+};
+static std::unique_ptr<Wave> ran(const Ran& r) {
+    const bool real = r.width == 0;
+    std::string v = std::string("$timescale ") + r.unit + " $end\n$scope module tb $end\n$var wire 1 c clk $end\n$var " + (real ? "real 64" : "wire " + std::to_string(r.width)) + " y " + r.name + " $end\n$var wire 1 v valid $end\n$upscope $end\n$enddefinitions $end\n#0\n0c\n0v\n" + (real ? "r0 y\n" : "b0 y\n");
+    for (int i = 0; i < r.cycles; ++i) {
+        v += "#" + std::to_string(r.period * i + r.period / 2) + "\n1c\n";
+        if (i >= r.late && static_cast<size_t>(i - r.late) < r.values.size()) v += (real ? "r" : "b") + r.values[static_cast<size_t>(i - r.late)] + " y\n" + (i % 2 ? "1v\n" : "0v\n");
+        v += "#" + std::to_string(r.period * (i + 1)) + "\n0c\n";
+    }
+    return dump(v);
+}
+
+// Values that repeat nowhere within a hundred.
+static std::vector<std::string> noise(int n, int width, int wrong = -1, int by = 0) {
+    std::vector<std::string> out;
+    unsigned x = 1;
+    for (int i = 0; i < n; ++i) {
+        x = x * 1103515245u + 12345u;
+        out.push_back(bits((static_cast<int>(x >> 16 & 127) - 64 + (i == wrong ? by : 0)) & ((1 << width) - 1), width).substr(1));
+    }
+    return out;
+}
+
+// Two runs compared within a tolerance, lined up by a delay.
+static void within() {
+    const std::string line = "run kept out=tb.y clk=tb.clk format=signed";
+    const auto against = [&](const Wave& a, const Wave& b, const std::string& text, WaveRunCompared* got = nullptr) {
+        WaveLine l;
+        std::string why;
+        WaveRunCompared c;
+        const bool ok = wave_line_parse(text, &l, &why) && wave_run_compare(a, b, "the run kept", l, &c, &why);
+        if (got) *got = std::move(c);
+        return ok ? got ? got->got.said : c.got.said : "no: " + why;
+    };
+    const auto kept = ran({.values = noise(90, 8)}), late = ran({.values = noise(90, 8), .late = 5});
+    const Lane &a = late->lanes[1], &b = kept->lanes[1];
+    WaveFormat sgn;
+    sgn.radix = WaveRadix::kSigned;
+    check("exactly, a run shifted by five cycles is another", std::to_string(wave_lanes_differ(a, b, 0, sgn, 0, 1000)), "1");
+    WaveRunCompared got;
+    check("shifted by five cycles: equal once the delay is found", against(*late, *kept, line, &got), "tb.y against the run kept: 95 samples, 5 samples behind it, no difference");
+    check("its two rows", std::to_string(got.got.model.size()) + " " + std::to_string(got.got.error.size()) + " " + std::to_string(got.taken.out.size()), "92 2 0");  // (a value again is no change)
+    check("the kept one the later: ahead of it", against(*kept, *late, line), "tb.y against the run kept: 95 samples, 5 samples ahead of it, no difference; compared up to 945 ns, where the run kept ends");
+    check("that delay given", against(*kept, *late, line + " delay=-5").substr(27, 33), "95 samples, 5 samples ahead of it");
+    check("the same run", against(*kept, *kept, line), "tb.y against the run kept: 100 samples, 0 samples behind it, no difference");
+    check("a model is never behind", compared(*design(false), "model fir.py in=tb.x out=tb.y clk=tb.clk delay=-1", [](const std::vector<double>& x) { return x; }), "no: delay=-1 is no number of samples");
+
+    // The tolerance, and the figures.
+    const auto off = ran({.values = noise(90, 8, 20, 3), .late = 5});
+    check("one value 3 off", against(*off, *kept, line + " tol=2"), "tb.y against the run kept: 95 samples, 5 samples behind it; largest error 3 at 255 ns, rms 0.3078, signal to error 42.2 dB; 1 beyond 2, the first at 255 ns");
+    check("within it", against(*off, *kept, line + " tol=3").substr(99), "signal to error 42.2 dB; none beyond 3");
+    check("in the last bit's worth", against(*off, *kept, "run kept out=tb.y clk=tb.clk format=Q1.7 tol=2").substr(60, 45), "largest error 0.02344 (3 LSB) at 255 ns, rms ");
+
+    // A delay past the end, either way.
+    check("past the end", against(*late, *kept, line + " delay=100"), "no: delay=100: there are only 100 samples of tb.y");
+    check("past the kept one's", against(*late, *kept, line + " delay=-100"), "no: delay=-100: there are only 100 samples in the run kept");
+    check("no number", against(*late, *kept, line + " delay=5ns"), "no: delay=5ns is no number of samples");
+
+    // A signal that repeats: the shorter way round.
+    std::vector<std::string> wave8;
+    for (int i = 0; i < 100; ++i) wave8.push_back(bits(1 << i % 7, 8).substr(1));
+    const auto round = ran({.values = wave8}), round_late = ran({.values = wave8, .late = 2});
+    check("repeating, two later", against(*round_late, *round, line).substr(27, 32), "98 samples, 2 samples behind it,");
+    check("repeating, two sooner", against(*round, *round_late, line).substr(27, 32), "98 samples, 2 samples ahead of i");
+
+    // Runs of other lengths and other units of time.
+    const auto shorter = ran({.values = noise(90, 8), .cycles = 40});
+    check("the kept run ended sooner", against(*kept, *shorter, line), "tb.y against the run kept: 40 samples, 0 samples behind it, no difference; compared up to 395 ns, where the run kept ends");
+    check("this one did", against(*shorter, *kept, line), "tb.y against the run kept: 40 samples, 0 samples behind it, no difference");
+    const auto ps = ran({.values = noise(90, 8), .late = 5, .period = 4000, .unit = "1ps"});
+    check("in picoseconds, at another clock", against(*ps, *kept, line), "tb.y against the run kept: 95 samples, 5 samples behind it, no difference");
+
+    // Of other widths: the same numbers. A real too.
+    const auto wide = ran({.values = noise(90, 12), .width = 12});
+    check("12 bits against 8", against(*wide, *kept, line), "tb.y against the run kept: 100 samples, 0 samples behind it, no difference");
+    check("8 against 12, in fixed point", against(*kept, *wide, "run kept out=tb.y clk=tb.clk format=Q1.7 tol=0"), "tb.y against the run kept: 100 samples, 0 samples behind it, no difference; none beyond 0 (0 LSB)");
+    check("read with no sign, they are others", std::to_string(against(*wide, *kept, "run kept out=tb.y clk=tb.clk format=unsigned").find("largest error 3840") != std::string::npos), "1");
+    std::vector<std::string> reals;
+    for (const std::string& s : noise(90, 8)) reals.push_back(std::to_string((std::stoi(s, nullptr, 2) ^ 128) - 128 + 0.25));
+    const auto real = ran({.values = reals, .width = 0});
+    check("a real against bits", against(*real, *kept, line + " tol=0.25").substr(27, 70), "100 samples, 0 samples behind it; largest error 0.25 at 5 ns, rms 0.24");
+    check("two reals", against(*real, *real, line), "tb.y against the run kept: 100 samples, 0 samples behind it, no difference");
+    std::vector<std::string> big(90, "1" + std::string(63, '0'));
+    const auto wide64 = ran({.values = big, .width = 64});
+    check("64 bits: said that they are not all read", against(*wide64, *wide64, line), "tb.y against the run kept: 100 samples, 0 samples behind it, no difference; read to 53 bits of 64");
+
+    // x and z: no number, so no error, and never taken for the same.
+    std::vector<std::string> some = noise(90, 8);
+    some[10] = "x", some[11] = "1z000000";
+    const auto unknown = ran({.values = some});
+    check("unknown in this run", against(*unknown, *kept, line), "tb.y against the run kept: 98 samples, 0 samples behind it, no difference; 2 known in one of the two only, the first at 105 ns");
+    check("in the kept one", against(*kept, *unknown, line), "tb.y against the run kept: 98 samples, 0 samples behind it, no difference; 2 known in one of the two only, the first at 105 ns");
+    check("in both: as it was", against(*unknown, *unknown, line), "tb.y against the run kept: 98 samples, 0 samples behind it, no difference");
+    const auto never = ran({.values = std::vector<std::string>(100, "x")});
+    check("never known but at reset", against(*never, *kept, line + " delay=0").substr(27, 9), "1 sample,");
+
+    // Where only some samples count.
+    check("valid ones", against(*late, *late, line + " out_valid=tb.valid").substr(27, 46), "45 samples, 0 samples behind it, no difference");
+
+    // In one dump only, and what has no numbers.
+    const auto other = ran({.values = noise(90, 8), .name = "why"});
+    check("not in the kept run", against(*kept, *other, line), "no: tb.y is not in the run kept");
+    check("not in this one", against(*other, *kept, line), "no: tb.y is not in this run");
+    check("one bit", against(*kept, *kept, "run kept out=tb.valid clk=tb.clk"), "no: tb.valid has no numbers (a real or a bus is wanted)");
+    check("no clock", against(*kept, *kept, "run kept out=tb.y"), "no: clk= is missing: the clock the samples are taken at");
+    other->absent = {0, 1, 0};
+    check("not read yet", against(*other, *kept, "run kept out=tb.why clk=tb.clk"), "no: tb.why has not been read in this run: show its row there first");
+
+    // Stopped part way; and a first line.
+    WaveLine l;
+    std::string why;
+    wave_line_parse(line, &l, &why);
+    std::stop_source stop;
+    stop.request_stop();
+    WaveRunCompared c;
+    check("stopped", (wave_run_compare(*late, *kept, "the run kept", l, &c, &why, stop.get_token()) ? "done " : "") + why, "stopped");
+    check("a first line", wave_line_text(wave_run_guess(*kept, 1, sgn)), "run kept out=tb.y clk=tb.clk format=signed");
+    check("of no row", wave_line_text(wave_run_guess(*kept, -1, sgn)), "run kept out=\"\" clk=\"\"");
+}
+
 // Vivado's own _TRIGGER, _WINDOW and _GAP of an ILA's capture are drawn as
 // marks: not rows, neither at first nor of a scope added.
 static void scope_rows() {
@@ -256,6 +390,7 @@ static void scope_rows() {
 int main() {
     lines();
     compared();
+    within();
     scope_rows();
     values();
     python();

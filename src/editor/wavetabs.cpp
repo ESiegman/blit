@@ -339,6 +339,7 @@ struct WaveView {
         // lines_run, not by decode.)
         std::shared_ptr<WaveLineRun> line;
         u64 stamp = 0;                     // what it names, as last asked
+        u64 kept = 0;                      // (and the run kept it was asked of: kept_gen)
         std::shared_ptr<WaveLineJob> job;  // the question under way (stopped as this is let go of)
         std::string failed;                // (why it had no answer)
         bool ready = false;                // its rows to be made (again)
@@ -400,6 +401,7 @@ struct WaveView {
     std::string kept_name;
     u64 kept_a = 0;
     bool kept_has_a = false;
+    u64 kept_gen = 1;  // (another number each time it is another run, or none)
     struct Counterpart {
         i64 var = -1;
         bool found = false;  // (var looked for)
@@ -1473,6 +1475,54 @@ void line_items(WaveView& v, WaveView::Decoder& d, const std::vector<WaveLineRow
     v.show_sel(v.lane_rows);
 }
 
+// What a line names as it is now: a script's file, or the run kept (none
+// other, and read no further, since it was asked).
+u64 stamp_of(const WaveView& v, const WaveView::Decoder& d, WaveTabs::Host& host) {
+    if (d.line->line().kind != WaveLine::kRun) return host.line_stamp(d.line->line(), {v.root, v.path});
+    u64 h = fnv1a_step(kFnvStart, v.kept_gen);
+    if (v.kept && v.kept != v.wave) {
+        std::shared_lock lock(v.kept->mu, std::try_to_lock);
+        if (!lock.owns_lock()) return d.stamp;  // (being read: at the next look)
+        h = fnv1a_step(fnv1a_step(h, v.kept->reached), v.kept->done || v.kept->settled ? 1 : 0);
+        h = fnv1a_step(h, static_cast<u64>(std::ranges::count(v.kept->absent, u8{1})));
+    }
+    return h;
+}
+
+// Why a line has no run to be compared with ("" it has one).
+std::string no_run_kept(const WaveView& v, const WaveView::Decoder& d) {
+    if (d.line->line().kind != WaveLine::kRun) return {};
+    return !v.kept ? "no run is kept to compare with" : v.kept == v.wave ? "the run kept is this one: run the design again" : "";
+}
+
+// Whether a line compared with the run kept has to wait: for that run to be
+// read, for its signals in this one (asked for: a large dump's, or another
+// machine's, come as they are wanted), or for its last answer where a run
+// has only grown since (else one growing fast would never have any).
+bool run_waits(WaveView& v, const WaveView::Decoder& d) {
+    if (d.line->line().kind != WaveLine::kRun || !no_run_kept(v, d).empty()) return false;
+    if (d.job && d.on == v.wave.get() && d.kept == v.kept_gen) return true;
+    {
+        std::shared_lock lock(v.kept->mu, std::try_to_lock);
+        if (!lock.owns_lock() || !(v.kept->done || v.kept->settled)) return true;
+    }
+    std::vector<u32> lanes;
+    {
+        std::shared_lock lock(v.wave->mu, std::try_to_lock);
+        if (!lock.owns_lock()) return true;
+        for (const std::string_view key : {"out", "clk", "out_valid"}) {
+            std::vector<u32> vars;
+            std::string why;
+            if (wave_line_vars(*v.wave, d.line->line(), key, &vars, &why))
+                for (const u32 var : vars)
+                    if (const u32 lane = v.wave->vars[var].lane; lane < v.wave->absent.size() && v.wave->absent[lane]) lanes.push_back(lane);
+        }
+    }
+    if (lanes.empty()) return false;
+    WaveTabs::want(v, std::move(lanes));
+    return true;
+}
+
 // The lines that a script, a model or a log answers: each asked as the dump
 // is read to its end (as far as it is written, followed), and again as the
 // dump or what the line names changes; its rows made once the answer is
@@ -1486,17 +1536,19 @@ void lines_run(WaveView& v, WaveTabs::Host& host) {
     for (size_t k = 0; k < v.decoders.size(); ++k) {
         WaveView::Decoder& d = v.decoders[k];
         if (!d.line) continue;
-        if (waits && (d.text.find("=translated.") != std::string::npos || d.text.find("=model.") != std::string::npos || d.text.find("=timing.") != std::string::npos)) return;
-        const u64 stamp = host.line_stamp(d.line->line(), {v.root, v.path});
+        if (waits && (d.text.find("=translated.") != std::string::npos || d.text.find("=model.") != std::string::npos || d.text.find("=timing.") != std::string::npos || d.text.find("=compared.") != std::string::npos)) return;
+        const u64 stamp = stamp_of(v, d, host);
         std::string why;
-        if (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || d.made != v.made || d.stamp != stamp) {
+        if ((d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || d.made != v.made || d.stamp != stamp) && !run_waits(v, d)) {
             std::shared_lock lock(v.wave->mu, std::try_to_lock);
             if (!lock.owns_lock()) return;
             if (d.stamp != stamp) d.line->forget();
             if (d.on != v.wave.get()) d.vars.clear(), d.rows = false;
-            d.on = v.wave.get(), d.upto = v.now.reached, d.here = here, d.made = v.made, d.stamp = stamp;
+            d.on = v.wave.get(), d.upto = v.now.reached, d.here = here, d.made = v.made, d.stamp = stamp, d.kept = v.kept_gen;
             d.job = nullptr;
-            if (const std::shared_ptr<WaveLineJob> job = d.line->ask(*v.wave, &why)) {
+            why = no_run_kept(v, d);
+            if (const std::shared_ptr<WaveLineJob> job = why.empty() ? d.line->ask(*v.wave, &why) : nullptr) {
+                if (d.line->line().kind == WaveLine::kRun) job->wave = v.wave, job->kept = v.kept, job->kept_name = v.kept_name == leaf_of(v.path) ? "the run kept" : "the run kept (" + v.kept_name + ")";
                 struct Stops {
                     std::shared_ptr<WaveLineJob> job;
                     ~Stops() { job->stop.request_stop(); }
@@ -1537,7 +1589,9 @@ void lines_run(WaveView& v, WaveTabs::Host& host) {
         d.rows = true;
         v.decoded = d.line->said();
         const std::string& warning = d.line->warning();
-        if (!d.failed.empty()) {
+        if (!d.failed.empty() && d.line->line().kind == WaveLine::kRun) {
+            if (d.failed != d.error && (d.fresh || no_run_kept(v, d).empty())) host.notify("Not compared: " + d.failed, 1);  // (opened again with none kept, its row says so, and waits)
+        } else if (!d.failed.empty()) {
             if (d.failed != d.error) host.notify(d.failed.starts_with(leaf_of(d.line->line().file()) + ":") || d.failed.starts_with(leaf_of(d.line->line().file()) + " ") ? d.failed : d.line->line().what + ": " + d.failed, 1);
         } else if (!warning.empty()) {
             if (warning != d.error) host.notify("Some values were not translated: " + warning, 1);
@@ -1546,6 +1600,7 @@ void lines_run(WaveView& v, WaveTabs::Host& host) {
         }
         d.error = !d.failed.empty() ? d.failed : warning;
         d.fresh = false;
+        if (d.line->line().kind == WaveLine::kRun) wake();  // (a run may have grown while it was compared: looked at again)
         ++v.gen;
         host.redraw();
     }
@@ -1748,6 +1803,11 @@ void compare_work(WaveView::Comparing& c, std::stop_token st) {
     }
 }
 
+// Whether a row says how this run and the one kept differ: itself of neither.
+bool says_difference(const WaveView& v, u32 var) {
+    return std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.line->line().kind == WaveLine::kRun && d.on == v.wave.get() && std::ranges::find(d.vars, var) != d.vars.end(); });
+}
+
 // A row's signal in the kept run (both runs' locks held, shared), and whether
 // the two differ anywhere both runs reach: null where the kept run has no
 // signal of its path. Worked out on the comparing thread once both runs are
@@ -1756,6 +1816,7 @@ void compare_work(WaveView::Comparing& c, std::stop_token st) {
 const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const Lane** a, const Lane** b, bool now = false) {
     const WaveSignal* s = wave_row_signal(v.items, row);
     if (!v.kept || !s || s->var >= v.wave->vars.size() || !v.kept->header) return nullptr;
+    if (says_difference(v, s->var)) return nullptr;
     const Wave& w = *v.wave;
     const Wave& k = *v.kept;
     const WaveFormat f = wave_row_format(v.items, row);
@@ -1835,6 +1896,7 @@ bool comparing(const WaveView& v) {
 // The comparing thread's questions dropped (the kept run, or this one, has changed).
 void compare_forget(WaveView& v) {
     v.counterparts.clear();
+    ++v.kept_gen;
     if (!v.comparing) return;
     std::lock_guard l(v.comparing->mu);
     v.comparing->jobs.clear();
@@ -1880,7 +1942,7 @@ void put_in_place(WaveView& v) {
 void WaveTabs::recheck(std::span<WaveView* const> all) {
     for (WaveView* const vp : all) {
         WaveView& v = *vp;
-        if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}); })) wake();
+        if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.stamp != stamp_of(v, d, impl_->host); })) wake();
         if (is_remote(v.path)) {  // (asked there, on the views' thread: sync hears)
             impl_->post({v.doc, v.path, {}, false, true});
             continue;
@@ -2182,7 +2244,8 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 // (What a script, a model or a log is being asked; and what came of the one whose row is chosen.)
                 const WaveSignal* on = v.sel < v.rows.size() ? wave_row_signal(v.items, v.rows[v.sel]) : nullptr;
                 for (const WaveView::Decoder& d : v.decoders) {
-                    if (d.line && d.job) part((d.line->line().kind == WaveLine::kTiming ? "Reading " : "Running ") + leaf_of(d.line->line().what) + "\xE2\x80\xA6", ink::kAccent);
+                    if (d.line && d.job && d.line->line().kind == WaveLine::kRun) part("Comparing with " + v.kept_name + "\xE2\x80\xA6", ink::kAccent);
+                    else if (d.line && d.job) part((d.line->line().kind == WaveLine::kTiming ? "Reading " : "Running ") + leaf_of(d.line->line().what) + "\xE2\x80\xA6", ink::kAccent);
                     else if (on && d.line && !d.line->said().empty() && std::ranges::find(d.vars, on->var) != d.vars.end())
                         c = put(v.box, font, bottom, c + 3, fit_text(d.line->said(), room), d.failed.empty() ? ink::kText : ink::kError);
                 }
@@ -3125,11 +3188,13 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.kept_name = leaf_of(v.path);
             v.kept_has_a = (v.marked & 1u) != 0, v.kept_a = v.marks[0];
             compare_forget(v);
+            wake();
             host.notify("Kept this run to compare");
             break;
         case kWaveUnkeep:
             v.kept.reset();
             compare_forget(v);
+            wake();
             break;
         case kWaveDiffNext: case kWaveDiffPrev: difference(v, act == kWaveDiffPrev); break;
         case kWaveFailNext: case kWaveFailPrev: {
@@ -3307,12 +3372,21 @@ void WaveTabs::Impl::choose_line(WaveView& v, const WaveLine& like, i64 var, con
     const std::vector<WaveLineChoice> all = host.line_choices(like, {v.root, v.path});
     std::vector<std::string> titles;
     for (const WaveLineChoice& c : all) titles.push_back(c.title);
+    // (A run kept can be compared with as a model is: first, in its place.)
+    const size_t run = like.kind == WaveLine::kModel && v.kept && v.kept != v.wave ? 1 : 0;
+    if (run) titles.insert(titles.begin(), "The run kept, " + v.kept_name + "  lined up, within a tolerance");
     titles.emplace_back(like.kind == WaveLine::kTranslate ? "Another script\xE2\x80\xA6" : like.kind == WaveLine::kModel ? "Another model\xE2\x80\xA6" : "Another log\xE2\x80\xA6");
     const char* title = like.kind == WaveLine::kTranslate ? "Translate with" : like.kind == WaveLine::kModel ? "Compare with (Python, MATLAB, or a file of numbers)" : "Mark the timing violations of";
-    host.ask_choice(v.doc, title, std::move(titles), {}, [this, like, var, f, all](WaveView& d, int i) {
-        if (i < 0) return;
-        const bool listed = static_cast<size_t>(i) < all.size();  // (else its name is typed)
-        if (!listed || !all[static_cast<size_t>(i)].what.empty()) return type_line(d, like, listed ? all[static_cast<size_t>(i)].what : std::string(), var, f);
+    host.ask_choice(v.doc, title, std::move(titles), {}, [this, like, var, f, all, run](WaveView& d, int chosen) {
+        if (chosen < 0) return;
+        if (run && chosen == 0) {
+            WaveLine kept = like;
+            kept.kind = WaveLine::kRun;
+            return type_line(d, kept, "kept", var, f);
+        }
+        const size_t i = static_cast<size_t>(chosen) - run;
+        const bool listed = i < all.size();  // (else its name is typed)
+        if (!listed || !all[i].what.empty()) return type_line(d, like, listed ? all[i].what : std::string(), var, f);
         host.ask_text(d.doc, "Name of the new translator (Python)", {}, [this, like, var, f](WaveView& e, const std::string& name) {
             std::string what, why;
             if (!host.line_make(name, {e.root, e.path}, &what, &why)) return host.notify("Not made: " + why, 1);
@@ -3334,6 +3408,7 @@ void WaveTabs::Impl::type_line(WaveView& v, const WaveLine& like, const std::str
             at.resize(at.rfind('.') == std::string::npos ? 0 : at.rfind('.'));
         }
         if (l.kind == WaveLine::kModel) l = wave_model_guess(w, what, var, f);
+        else if (l.kind == WaveLine::kRun) l = wave_run_guess(w, var, f);
         else if (l.kind == WaveLine::kTranslate) l.set("sig", var >= 0 ? w.path(static_cast<u32>(var)) : std::string());
     }
     const auto add = [this, at](WaveView& d, const std::string& text) {
@@ -3360,6 +3435,7 @@ void WaveTabs::Impl::type_line(WaveView& v, const WaveLine& like, const std::str
     if (what.empty()) text = text.replace(text.find("\"\""), 2, "");
     host.ask_text(v.doc,
                   l.kind == WaveLine::kModel       ? "Compare (model FILE, then key=value: in= out= clk= format=, delay= tol= in_valid= out_valid=)"
+                  : l.kind == WaveLine::kRun       ? "Compare in both runs (also: delay= tol= out_valid=)"
                   : l.kind == WaveLine::kTranslate ? "Translate (translate SCRIPT, or SCRIPT:function, then sig= and the signals)"
                                                    : "Mark timing violations (timing, then the log's path)",
                   text, add);
@@ -3753,7 +3829,7 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
         if (v.decoding && decode_busy(v)) return true;
         if (v.started && (v.now.done || v.now.settled))
             for (const WaveView::Decoder& d : v.decoders)
-                if (d.on != v.wave.get() || d.upto != v.now.reached || d.job || d.ready || (d.line && d.made != v.made) || (d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}))) return true;
+                if (d.on != v.wave.get() || d.upto != v.now.reached || d.job || d.ready || (d.line && d.made != v.made) || (d.line && d.stamp != stamp_of(v, d, impl_->host))) return true;
     }
     for (const WaveView* const v : on_show)
         if (v->changed || (v->started && v->missing) || comparing(*v)) return true;
@@ -4211,10 +4287,10 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
             double lo, hi;
             plot_scale(v, w.vars[s->var].lane, f, &lo, &hi);
             out += ", a plot " + std::to_string(f.analog) + " rows tall from " + plot_label(lo) + " to " + plot_label(hi);
-            if (const WaveView::Decoder* d = model_behind(v, w.vars[s->var].lane, f)) out += ", " + d->line->line().what + " behind it";
+            if (const WaveView::Decoder* d = model_behind(v, w.vars[s->var].lane, f)) out += ", " + (d->line->line().kind == WaveLine::kRun ? "the run kept" : d->line->line().what) + " behind it";
         }
         if (colour) out += " in " + std::string(wave_colour_name(colour));
-        if (v.kept && v.kept != v.wave) {  // (and the kept run's value, where it differs)
+        if (v.kept && v.kept != v.wave && !says_difference(v, s->var)) {  // (and the kept run's value, where it differs)
             std::shared_lock klock(v.kept->mu);
             const Lane *la = nullptr, *lb = nullptr;
             if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb, true)) {
@@ -4254,6 +4330,7 @@ void WaveTabs::compare(WaveView& v, const WaveView& other) {
     v.kept_name = leaf_of(other.path);
     v.kept_has_a = (other.marked & 1u) != 0, v.kept_a = other.marks[0];
     compare_forget(v);
+    wake();
     ++v.gen;
 }
 

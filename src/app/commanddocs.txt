@@ -1431,7 +1431,7 @@ Waves: add a signal… -- Adds rows for signals of the dump, found by name.
 Waves: choose a stretch of time from the cursor -- Starts choosing a stretch of time at the cursor, to zoom to, measure or copy.
 Waves: choose rows -- Starts choosing several rows, to group, move or remove them together.
 Waves: colour the rows… -- Colours the chosen rows, or gives them their own colour back.
-Waves: compare with a model… -- Runs a golden model on the design's inputs and draws its output behind the design's own.
+Waves: compare with a model… -- Draws a golden model's output, or the kept run's, behind the design's own, and the error between them.
 Waves: compare with another wave tab… -- Marks where the signals differ from those of another wave tab.
 Waves: copy the signal's path -- Copies the signal's full path in the design.
 Waves: copy the value at the cursor -- Copies the row's value at the cursor.

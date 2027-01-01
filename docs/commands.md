@@ -2029,7 +2029,7 @@ are show.
 | Waves: add a signal from an expression… | `\WE` | `E` | `E` | Adds a row worked out from an expression over the dump's signals. |
 | Waves: why the signal has its value at the cursor | `\Ww` | `W` | `W` | Explains the signal's value at the cursor from the line of the design that sets it. |
 | Waves: translate with a script… | `\WI` |  |  | Adds a row under the signal with each value as a script writes it, such as an instruction's name. |
-| Waves: compare with a model… | `\WM` |  |  | Runs a golden model on the design's inputs and draws its output behind the design's own. |
+| Waves: compare with a model… | `\WM` |  |  | Draws a golden model's output, or the kept run's, behind the design's own, and the error between them. |
 | Waves: mark timing violations from a log… | `\WX` |  |  | Reads timing violations from a simulator's log and marks them on the signals. |
 | Waves: next timing violation | `\W)` |  |  | Goes to the timing violation after the cursor. |
 | Waves: previous timing violation | `\W(` |  |  | Goes to the timing violation before the cursor. |
