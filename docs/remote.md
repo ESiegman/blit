@@ -4,7 +4,7 @@ A folder on another machine (`ssh://`), in a container (`docker://`, `podman://`
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Windows machines](#windows-machines) · [A WSL distribution](#a-wsl-distribution) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [What a save there finds](#what-a-save-there-finds) · [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Windows machines](#windows-machines) · [A WSL distribution](#a-wsl-distribution) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -74,7 +74,7 @@ over the one ssh connection:
   A file changed there (a `git pull` in a terminal on
   that machine) is read again when blit's window comes back to the front,
   as a local one is; under unsaved changes it is left alone, as a local
-  one is, and saving asks first. The agent there watches the working
+  one is, and saving asks first ([What a save there finds](#what-a-save-there-finds)). The agent there watches the working
   folder for what changes in it (see [Side panel](code.md#side-panel)),
   so a file another program writes there is read again a moment later.
   "Save a copy on this machine…" saves the file in front, as it is on
@@ -168,6 +168,48 @@ opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
 
+### What a save there finds
+
+Every save says what it goes over: the file as it was when it was last read
+or written. The agent there looks as the writing begins, and again when it
+has the whole text and is about to put it in the file's place. What is there
+is left as it is, and your changes stay in the tab, if the file
+
+- **has changed**: a list asks whether to save over it, compare the two, or
+  revert to what is there. What is saved over is kept in the
+  [local history](editing.md#local-history) (up to 16 MB). A file that
+  changed to the very text being saved is taken for saved.
+- **is no longer there** (deleted, renamed, or its folder is): it is not made
+  again until you choose *Make it again there*.
+- **was made read-only**: *Save anyway* writes it, and it stays read-only.
+  One you could not write even so can be saved with that machine's sudo.
+- **cannot be looked at**, its folder shut to you, say: the save fails and
+  says why. That is never taken for a deleted file.
+- **is there, where there was none** when its tab was opened: asked about as
+  a changed one is.
+
+With `blit.opt.editor.autosave` nothing is asked: the bottom line says it once, and
+the next save you make yourself asks.
+
+What this cannot see:
+
+- Another program that writes the file in the moment between the last look
+  and the new text taking its place. No system has a "replace it only if it
+  is still that file". A new file is safe from this (it is made only if there
+  is none), but not on Windows, nor on a file system with no hard links.
+- A change made before the save began that leaves the file's time as it was.
+  The time is as fine as the file system keeps it: two seconds on FAT, a
+  second over some network mounts.
+- A file with more than one name (a hard link), or one that belongs to
+  someone else, is written where it is, not replaced. A program that reads it
+  in that moment can see part of the text, and a full disk or a lost machine
+  can leave part of it.
+- An agent from before this (level 19 or older, which blit meets only until
+  its own is rebuilt) is asked what is there first, and then told to write:
+  a change between those two messages is not seen.
+- *Save with sudo* looks just before the password is asked for, not again
+  after it, and cannot tell that a file in a folder shut to you has gone.
+
 ### Saved while the machine is away
 
 A save that cannot be made because
@@ -176,8 +218,9 @@ line says *box cannot be reached: notes.txt is saved there once it is back
 (its changes stay here meanwhile)*, the status bar says *saved once box is
 back*, and the tab keeps its changes. When the connection is back it is
 saved then (*box is back: saving notes.txt*), looking first, as every save
-there does, whether the file there changed since it was read: if it did,
-blit asks (save over it, or compare) rather than writing over it. A tab
+there does, whether the file there is still the one that was read: if not,
+blit asks ([above](#what-a-save-there-finds)) rather than writing over it or
+making it again. A tab
 closed meanwhile is saved then too, and one whose file there changed is
 opened again, its changes to be
 [looked over](editing.md#recovered-text-looked-over).

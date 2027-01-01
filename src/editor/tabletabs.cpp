@@ -203,7 +203,11 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         c.y.title = "rows";
         rows.clear();
     } else if (!buffers) {
-        const bool names = j.x >= 0 && j.cols[static_cast<size_t>(j.x)].type == ColType::kText;
+        // (Times: the seconds from the first of them.)
+        const bool times = j.x >= 0 && j.src->by(static_cast<u32>(j.x)) == TableSource::By::kTime;
+        bool timed = false;
+        CellNumber start, at;
+        const bool names = j.x >= 0 && !times && j.cols[static_cast<size_t>(j.x)].type == ColType::kText;
         if (names && rows.size() > kPlotNamesMost) {
             *why = "Too many rows to name along the plot (" + commas(rows.size()) + "): plot a block of " + std::to_string(kPlotNamesMost) + " or fewer";
             return;
@@ -217,6 +221,11 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
             if ((i & 0xffff) == 0 && stop.stop_requested()) return;
             if (!j.src->row_waited(rows[i], cells, stop)) return void(*why = kRowsNotHere);
             if (j.x < 0) xs.push_back(static_cast<double>(j.first_place + i));
+            else if (times) {
+                const bool has = j.src->number_of(rows[i], static_cast<u32>(j.x), &at);
+                if (has && !timed) start = at, timed = true;
+                xs.push_back(has ? ((at.v - start.v) + static_cast<double>(at.rest - start.rest)) / 1e9 : NAN);
+            }
             else if (names) {
                 xs.push_back(static_cast<double>(i));
                 c.x.names.emplace_back(trimmed(static_cast<size_t>(j.x) < cells.size() ? cells[static_cast<size_t>(j.x)] : std::string()));
@@ -235,6 +244,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
     }
     if (!j.counts) {
         c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
+        if (j.x >= 0 && !j.nums && j.src->by(static_cast<u32>(j.x)) == TableSource::By::kTime) c.x.title += ", s from the first";
         if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
     }
     chart_picture(c, j, j.w, j.h, stop, frame, rgba, why);
@@ -250,6 +260,7 @@ struct TableDone {
     std::shared_ptr<TableSource> src;
     std::string why;
     std::vector<u32> order;
+    std::shared_ptr<const std::vector<u32>> passing;  // (kOrder: TableView's; `src` the source for them)
     bool all = true;
     TableSort sort;  // (kRead: what `order` is by, where the rows come sorted)
     i64 keep = -1;  // (the row the cursor was on, where it is now in the order)
@@ -438,12 +449,22 @@ struct TableView {
     bool message_bad = false;
     std::string clip, opened;
     std::function<void(const std::string&)> on_enter;  // (rows from elsewhere: Enter on one, given its first cell)
-    // Rows a feature handed over (rowtable.hpp), those added since included:
-    // `src` is these, or fewer of them until grow() has taken the rest in.
-    std::shared_ptr<RowTable> given;
+    // Rows a feature handed over (rowtable.hpp), those added since included,
+    // and as many of them as grow() has taken in: `src` is that, or what it
+    // makes of it for the rows that pass the filters (TableSource::among),
+    // `passing`.
+    std::shared_ptr<TableSource> given, base;
+    std::shared_ptr<RowTable> handed;  // (`given`, where add_rows() adds to it)
+    std::shared_ptr<const std::vector<u32>> passing;
+    bool again = false;  // (given's cells are others than base's)
+    bool follow = false, at_end = false;  // (TableFeed's; the cursor was on the last row as the rows were asked for in another order)
+    bool in_order = true;                 // (the rows on show are in their source's order)
+    std::vector<bool> hidden_given, hidden_next;  // (the columns the feature last had hidden here; and as it says now, those to come too)
+    std::string note;
     std::function<void(u64, u32, const std::vector<std::string>&)> on_row;  // (Enter on one: its ID, the column, its cells)
     bool growing = false;  // (the rows are being put in order for those added)
     u64 rows_gen = 0;  // (counts up as the rows shown change)
+    u64 grown_gen = 0;  // (and as rows are added to them)
     std::unordered_map<u64, u32> inks;  // cells' own inks, by (source row << 20 | column): cell_inks()
 
     // A rocprof-compute analysis database: shown as the Compute tab
@@ -480,6 +501,7 @@ struct TableView {
     bool plot_markers = false;  // (asked for as a scatter: TableTabs::plot_when_read)
     u64 plot_r0 = 0, plot_r1 = ~0ull;  // (the rows on show plotted, from and to)
     u64 plot_asked = 0, plot_have = 0;
+    u64 plot_of = 0;  // (what was asked for, whatever rows have been added)
     TableThread plotter;
     Renderer* gpu = nullptr;
     u32 device_gen = 0;  // (the renderer's device its pictures are on)
@@ -1045,7 +1067,7 @@ struct TableTabs::Impl {
         ++v.rows_gen;
         if (v.plot) plot_off(v);
         v.order.clear();
-        v.all = true;
+        v.all = v.in_order = true;
         v.filters.clear();
         v.sort.clear();
         v.stats.reset();
@@ -1322,8 +1344,12 @@ struct TableTabs::Impl {
             v.ordering = true;
             return;
         }
+        v.at_end = v.follow && v.sort.empty() && at_last(v);
+        if (v.base) v.src = v.base, v.passing.reset();
         if (v.filters.empty() && v.sort.empty()) {
             if (!v.all && v.row < v.order.size()) v.row = v.order[v.row];
+            if (std::exchange(v.at_end, false) && v.src->rows()) v.row = v.src->rows() - 1;
+            v.in_order = true;
             v.all = true;
             v.order.clear();
             job_off(v);
@@ -1347,8 +1373,12 @@ struct TableTabs::Impl {
             } else {
                 d.order = table_filter(*src, filters, stop);
             }
-            table_sort(*src, d.order, sort, stop);
             d.all = false;
+            if (!filters.empty() && held->by_neighbours()) {  // (cells that go by which rows pass: the source for those is the one on show)
+                d.passing = std::make_shared<const std::vector<u32>>(d.order);
+                d.src = held->among(d.passing);
+            }
+            table_sort(d.src ? *d.src : *src, d.order, sort, stop);
             if (keep >= 0)
                 for (size_t i = 0; i < d.order.size(); ++i)
                     if (d.order[i] == static_cast<u32>(keep)) {
@@ -1361,37 +1391,161 @@ struct TableTabs::Impl {
         v.ordering = true;
     }
 
+    // The cursor on the last of the rows, which are in their source's order
+    // (with none yet, too): what is followed.
+    static bool at_last(const TableView& v) { return v.in_order && v.row + 1 >= v.shown(); }
+
     // The rows added since taken in: at the end, or where the sort and the
     // filters put them. Not while a job is at work on the rows (it would be
     // stopped, and rows that keep coming would never let one end) nor while a
-    // block is being chosen, whose ends are places on show.
+    // block is being chosen, whose ends are places on show. Some rows are put
+    // in place here at once, more of them on the worker.
     void grow(TableView& v) {
-        if (!v.given || !v.src || v.reading || v.visual || !v.job_what.empty() || v.src == v.given) return;
-        const bool few = v.src->rows() < 200;  // (as many as widths() reads)
-        v.src = v.given;
-        if (few) {
+        constexpr u64 kAtOnce = 500;
+        if (!v.given || !v.src || v.reading || v.visual || !v.job_what.empty() || v.base == v.given) return;
+        const std::shared_ptr<TableSource> was = v.base ? v.base : v.src;
+        const bool end = v.follow && at_last(v);
+        v.base = v.given;
+        bool anew = std::exchange(v.again, false);
+        if (const u64 went = v.base->gone() - was->gone()) lose(v, std::min(went, was->rows()));
+        const u64 had = was->rows() - std::min(was->rows(), v.base->gone() - was->gone());  // (of those before it, still there)
+        v.src = v.passing && v.base->by_neighbours() ? v.base->among(v.passing) : v.base;
+        if (had < 200) {  // (as many as widths() reads)
             const std::vector<bool> hidden = v.hidden;
             widths(v);
-            v.hidden = hidden;
+            for (size_t c = 0; c < v.hidden.size(); ++c) v.hidden[c] = c < hidden.size() ? hidden[c] : c < v.hidden_next.size() && v.hidden_next[c];
+            anew = anew || !v.sort.empty();
+        } else {
+            for (u32 c = 0; anew && c < v.cols.size(); ++c)  // (their text is another: as wide as it asks for)
+                if (v.base->keeps_width(c) && v.base->rows())
+                    if (const u32 wide = width_of(v.base->shown(v.base->rows() - 1, c)); wide > v.full[c]) v.full[c] = std::min(wide, kFullMost), v.cols[c].width = std::min(wide, kWidthMost);
+            for (const TableSortKey& k : v.sort) anew = anew || v.base->columns()[k.col].type != v.cols[k.col].type;
+            more_columns(v);
         }
-        ++v.rows_gen;
+        ++v.grown_gen;
         ++v.gen;
-        if (!v.sort.empty() || !v.filters.empty()) reorder(v), v.growing = true;
+        if (anew) ++v.rows_gen;
+        if (v.sort.empty() && v.filters.empty()) {
+            if (end && v.src->rows()) v.row = v.src->rows() - 1, show_row(v);
+        } else if (anew || v.all) {
+            reorder(v), v.growing = true, v.at_end = end;
+        } else if (v.base->rows() - had > kAtOnce) {
+            job(v, v.filters.empty() ? "sorting" : "filtering", [held = v.base, filters = v.filters, sort = v.sort, order = v.order, passing = v.passing, had](std::stop_token stop, TableDone& d) mutable {
+                d.kind = TableDone::kOrder;
+                d.all = false;
+                d.order = std::move(order), d.passing = std::move(passing);
+                d.src = extended(held, filters, sort, had, d.order, d.passing, stop);
+            });
+            v.ordering = v.growing = true, v.at_end = end;
+        } else {
+            std::vector<u32> order = std::exchange(v.order, {});
+            const i64 on = v.row < order.size() ? static_cast<i64>(order[v.row]) : -1;
+            v.src = extended(v.base, v.filters, v.sort, had, order, v.passing, {});
+            grown(v, std::move(order), on, end);
+            show_row(v);
+        }
         if (v.info) count(v);
+    }
+
+    // `order` with the rows from `had` on put in, and the source they are then shown by.
+    static std::shared_ptr<TableSource> extended(const std::shared_ptr<TableSource>& held, const std::vector<TableFilter>& filters, const TableSort& sort, u64 had,
+                                                 std::vector<u32>& order, std::shared_ptr<const std::vector<u32>>& passing, const std::stop_token& stop) {
+        if (!held->by_neighbours() || filters.empty()) {
+            table_extend(*held, order, had, filters, sort, stop);
+            return held;
+        }
+        auto now = std::make_shared<std::vector<u32>>(passing ? *passing : std::vector<u32>());
+        table_extend(*held, *now, had, filters, {}, stop);
+        passing = std::move(now);
+        std::shared_ptr<TableSource> src = held->among(passing);
+        table_extend(*src, order, had, filters, sort, stop);
+        return src;
+    }
+
+    // The source's first rows gone: those shown from among them too, and the rest by their places now.
+    static void lose(TableView& v, u64 went) {
+        ++v.rows_gen;
+        v.stats.reset();
+        if (v.all) {
+            v.row -= std::min(v.row, went), v.top -= std::min(v.top, went);
+            return;
+        }
+        u64 row = v.row, top = v.top;
+        for (u64 i = 0; i < v.order.size() && i < v.row; ++i)
+            if (v.order[i] < went) --row, top -= i < v.top;
+        v.row = row, v.top = std::min(top, row);
+        const auto off = [went](std::vector<u32>& rows) {
+            std::erase_if(rows, [went](u32 r) { return r < went; });
+            for (u32& r : rows) r -= static_cast<u32>(went);
+        };
+        off(v.order);
+        if (!v.passing) return;
+        std::vector<u32> passing = *v.passing;
+        off(passing);
+        v.passing = std::make_shared<const std::vector<u32>>(std::move(passing));
+    }
+
+    // The columns the rows that have come brought, after those there, and
+    // the kinds of the others now; each as wide as its last rows ask for.
+    void more_columns(TableView& v) {
+        const std::vector<TableColumn>& now = v.base->columns();
+        const size_t had = v.cols.size();
+        for (size_t c = 0; c < had && c < now.size(); ++c) v.cols[c].name = now[c].name, v.cols[c].type = now[c].type;
+        for (size_t c = had; c < now.size(); ++c) {
+            u32 wide = std::max(kWidthLeast, width_of(now[c].name) + 2);
+            for (u64 r = v.base->rows() - std::min<u64>(v.base->rows(), 200); r < v.base->rows(); ++r) wide = std::max(wide, width_of(v.base->shown(r, static_cast<u32>(c))));
+            v.cols.push_back(now[c]);
+            v.cols.back().width = std::min(wide, kWidthMost);
+            v.full.push_back(std::min(wide, kFullMost));
+            v.hidden.push_back(c < v.hidden_next.size() && v.hidden_next[c]);
+        }
+    }
+
+    // What a feature says of its rows now.
+    void fed(TableView& v, TableFeed f) {
+        v.name = f.title, v.path = f.path;
+        v.again = v.again || f.again;
+        v.given = std::move(f.rows);
+        v.follow = f.follow;
+        v.hidden_next = f.hidden;
+        if (v.note != f.note) v.note = std::move(f.note), ++v.gen;
+        grow(v);
+        const bool left = f.hide || v.hidden_given.empty() || (v.hidden_given.size() <= v.hidden.size() && std::equal(v.hidden_given.begin(), v.hidden_given.end(), v.hidden.begin()));
+        // (Those hidden or shown in the tab stay so; a column that is new is as the feature has it.)
+        for (size_t c = 0; c < v.hidden.size() && c < f.hidden.size(); ++c)
+            if (const bool to = f.hidden[c]; (left || c >= v.hidden_given.size()) && v.hidden[c] != to) v.hidden[c] = to, ++v.gen;
+        if (left || f.hidden.size() > v.hidden_given.size()) v.hidden_given = v.hidden;
+        if (!v.cols.empty() && v.hidden[v.col]) v.col = step_col(v, v.col, 1) == v.col ? step_col(v, v.col, -1) : step_col(v, v.col, 1);
+        std::vector<TableFilter> filters;
+        for (TableFilter& own : f.filters) filters.push_back(std::move(own));
+        for (const TableFilter& t : v.filters)
+            if (!t.kept) filters.push_back(t);
+        if (!std::ranges::equal(filters, v.filters, [](const TableFilter& a, const TableFilter& b) { return a.col == b.col && a.text == b.text && a.kept == b.kept; })) {
+            v.filters = std::move(filters);
+            refilter(v);
+        }
+        if (f.to_end) {
+            if (v.ordering) v.at_end = v.sort.empty();
+            else if (v.in_order && v.shown()) v.row = v.shown() - 1, show_row(v), ++v.gen;
+        }
     }
 
     // The rows in their new order for those added: the cursor on the row it
     // is on now (it may have moved since they were asked for), as far down
     // the window as it was.
-    static void grown(TableView& v, std::vector<u32> order) {
+    static void grown(TableView& v, std::vector<u32> order, i64 on, bool end) {
         const u64 down = v.row - std::min(v.top, v.row);
-        const i64 on = v.shown() ? static_cast<i64>(v.source_row(std::min(v.row, v.shown() - 1))) : -1;
-        v.order = std::move(order);
         v.all = false;
-        const auto at = std::ranges::find(v.order, on, [](u32 r) { return static_cast<i64>(r); });
-        v.row = at == v.order.end() ? 0 : static_cast<u64>(at - v.order.begin());
-        // (no rows left above for want of room that there is below)
-        v.top = std::min(v.row - std::min(down, v.row), v.shown() - std::min<u64>(v.shown(), v.data_rows()));
+        if (v.in_order && on >= 0 && v.row < order.size() && order[v.row] == static_cast<u32>(on)) {  // (they are all after it)
+            v.order = std::move(order);
+        } else {
+            v.order = std::move(order);
+            const auto at = std::ranges::find(v.order, on, [](u32 r) { return static_cast<i64>(r); });
+            v.row = at == v.order.end() ? 0 : static_cast<u64>(at - v.order.begin());
+            // (no rows left above for want of room that there is below)
+            v.top = std::min(v.row - std::min(down, v.row), v.shown() - std::min<u64>(v.shown(), v.data_rows()));
+        }
+        if (end && v.in_order && v.shown()) v.row = v.shown() - 1;
     }
 
     // A job whose rows could not all be read has no answer, but why.
@@ -1443,7 +1597,7 @@ struct TableTabs::Impl {
         for (u32 c = 0; c < v.cols.size() && !parts; ++c) v.cols[c].width = std::max(kWidthLeast, width_of(v.cols[c].name) + 2);
         for (u64 r = 0; r < n; ++r) {
             v.src->row(r, cells);
-            for (u32 c = 0; c < v.cols.size() && c < cells.size(); ++c) v.cols[c].width = std::max(v.cols[c].width, width_of(cells[c]));
+            for (u32 c = 0; c < v.cols.size() && c < cells.size(); ++c) v.cols[c].width = std::max(v.cols[c].width, width_of(v.base ? v.src->shown(r, c) : cells[c]));
         }
         v.full.clear();
         for (TableColumn& c : v.cols) v.full.push_back(std::min(c.width, kFullMost)), c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
@@ -1509,9 +1663,9 @@ struct TableTabs::Impl {
 
     // A row's cells, for the columns on show (of a table read as it is shown, only those are asked for).
     static void cells_on_show(const TableView& v, u64 row, std::vector<std::string>& cells) {
-        if (!part_source(v.src.get())) return v.src->row(row, cells);
+        if (!v.base && !part_source(v.src.get())) return v.src->row(row, cells);
         cells.assign(v.cols.size(), std::string());
-        for (const u32 c : v.col_of) cells[c] = v.src->cell(row, c);
+        for (const u32 c : v.col_of) cells[c] = v.src->shown(row, c);
     }
 
     std::string cell(const TableView& v, u64 r, u32 c) const { return v.src && r < v.shown() ? v.src->cell(v.source_row(r), c) : std::string(); }
@@ -1650,10 +1804,9 @@ struct TableTabs::Impl {
         if (v.src && v.src->orders_itself() && v.row < v.shown() && !v.src->here(v.source_row(v.row))) return say(v, "The row is still being read");
         if (v.on_row) {
             if (v.row >= v.shown()) return;
-            const auto& rows = static_cast<const RowTable&>(*v.src);
-            const u64 r = v.source_row(v.row), id = rows.id(r);
+            const u64 r = v.source_row(v.row), id = v.src->id(r);
             std::vector<std::string> cells;
-            rows.row(r, cells);
+            v.src->row(r, cells);
             v.opened = "row id " + std::to_string(id);
             return v.on_row(id, v.col, cells);
         }
@@ -1729,7 +1882,7 @@ struct TableTabs::Impl {
     }
 
     static bool filtered(const TableView& v, u32 col) {
-        return std::ranges::any_of(v.filters, [&](const TableFilter& f) { return f.col == col; });
+        return std::ranges::any_of(v.filters, [&](const TableFilter& f) { return f.col == col && !f.kept; });
     }
 
     // A filter as it is said: with its column's name, or of the whole row.
@@ -1739,15 +1892,21 @@ struct TableTabs::Impl {
     // `wrong`: why the one typed is no filter.
     void filter_ask(TableView& v, u32 col, const std::string& typed, const std::string& wrong) {
         const bool rows = col == TableFilter::kRows;
-        host.ask_text(v.doc, rows ? "Only rows with (a text, or columns: score>3 and not city=Rome)" : "Filter " + v.cols[col].name + (filtered(v, col) ? " (empty: off; " : " (") + "> 3, ~ regex, == x, null, !null)",
+        host.ask_text(v.doc, rows ? "Only rows with (" + v.src->filter_hint() + ")" : "Filter " + v.cols[col].name + (filtered(v, col) ? " (empty: off; " : " (") + "> 3, ~ regex, == x, null, !null)",
                       [this, col](TableView& t, const std::string& s) { filter_typed(t, col, s); }, typed, wrong);
+    }
+
+    // (the rows' filter there is, to be written again)
+    void rows_filter_ask(TableView& v) {
+        const auto now = std::ranges::find(v.filters, TableFilter::kRows, &TableFilter::col);
+        filter_ask(v, TableFilter::kRows, now == v.filters.end() ? std::string() : now->text, {});
     }
 
     void filter_typed(TableView& v, u32 col, const std::string& typed) {
         const bool rows = col == TableFilter::kRows;
         if (!rows && col >= v.cols.size()) return;  // (another table by now)
         if (typed.find_first_not_of(" \t") == std::string::npos && filtered(v, col)) {  // (nothing: the column's own taken off, the others kept)
-            std::erase_if(v.filters, [&](const TableFilter& f) { return f.col == col; });
+            std::erase_if(v.filters, [&](const TableFilter& f) { return f.col == col && !f.kept; });
             refilter(v);
             say(v, rows ? "The rows' filter removed" : "Filter on " + v.cols[col].name + " removed");
             return host.redraw();
@@ -1755,7 +1914,7 @@ struct TableTabs::Impl {
         TableFilter f;
         std::string why;
         if (typed.find_first_not_of(" \t") == std::string::npos) return say(v, "Filter: nothing to filter by", true), host.redraw();
-        if (!(rows ? TableFilter::parse_rows(v.cols, typed, &f, &why) : TableFilter::parse(col, typed, &f, &why))) return filter_ask(v, col, typed, why);
+        if (!(rows ? v.src->filter_read(typed, &f, &why) : TableFilter::parse(col, typed, &f, &why))) return filter_ask(v, col, typed, why);
         if (rows) std::erase_if(v.filters, [](const TableFilter& of) { return of.col == TableFilter::kRows; });  // (the one before it was in the line)
         v.filters.push_back(std::move(f));
         refilter(v);
@@ -1970,7 +2129,7 @@ std::shared_ptr<TableView> TableTabs::open_rows(TableRows rows, u64 doc) {
     v->doc = doc;
     v->gpu = &impl_->gpu;
     v->name = std::move(rows.title);
-    v->given = std::make_shared<RowTable>(std::move(rows.columns), std::move(rows.rows));
+    v->given = v->base = v->handed = std::make_shared<RowTable>(std::move(rows.columns), std::move(rows.rows));
     impl_->read(*v, [src = v->given, sort = std::move(rows.sort)](std::stop_token stop, TableDone& d) {
         d.src = src;
         if (sort.empty()) return;
@@ -1983,10 +2142,39 @@ std::shared_ptr<TableView> TableTabs::open_rows(TableRows rows, u64 doc) {
 }
 
 void TableTabs::add_rows(TableView& v, std::vector<TableRow> more) {
-    if (!v.given || more.empty()) return;
-    v.given = v.given->with(std::move(more));
+    if (!v.handed || more.empty()) return;
+    v.given = v.handed = v.handed->with(std::move(more));
     impl_->grow(v);
     impl_->host.redraw();
+}
+
+std::shared_ptr<TableView> TableTabs::open_feed(TableFeed feed, u64 doc) {
+    auto v = std::make_shared<TableView>();
+    v->on_row = std::move(feed.enter);
+    v->doc = doc;
+    v->gpu = &impl_->gpu;
+    v->reading = false;
+    v->given = v->base = feed.rows;
+    impl_->show(*v, feed.rows, 0);
+    impl_->fed(*v, std::move(feed));
+    return v;
+}
+
+void TableTabs::feed(TableView& v, TableFeed feed) {
+    impl_->fed(v, std::move(feed));
+    impl_->host.redraw();
+}
+
+TableCursor TableTabs::cursor(const TableView& v) const {
+    TableCursor c{.open = true, .key_waits = v.g, .busy = !v.job_what.empty() || v.reading || (v.given && v.base != v.given)};
+    if (v.src && v.row < v.shown()) c.id = static_cast<i64>(v.src->id(v.source_row(v.row)));
+    return c;
+}
+
+std::vector<u64> TableTabs::shown_ids(const TableView& v) {
+    std::vector<u64> out;
+    for (u64 r = 0; r < v.shown(); ++r) out.push_back(v.src->id(v.source_row(r)));
+    return out;
 }
 
 void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers) {
@@ -2062,7 +2250,8 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     if (!d.table.empty() || !v.members) v.table = d.table;
                 }
                 m.show(v, src, std::min(d.row, src->rows() ? src->rows() - 1 : 0));
-                if (!d.sort.empty()) v.sort = std::move(d.sort), v.order = std::move(d.order), v.all = false;
+                if (v.given) v.base = src;
+                if (!d.sort.empty()) v.sort = std::move(d.sort), v.order = std::move(d.order), v.all = v.in_order = false;
                 if (d.col) v.col = d.col, v.left = d.left, m.show_col(v);
                 v.stored = d.stored;
                 if (d.compute) {
@@ -2165,13 +2354,20 @@ void TableTabs::sync(std::span<TableView* const> all) {
             const bool growing = std::exchange(v.growing, false);
             const std::function<void()> after = std::exchange(v.after, {});
             if (d.kind == TableDone::kOrder) {
-                ++v.rows_gen;
+                ++(growing ? v.grown_gen : v.rows_gen);
+                const i64 on = v.shown() ? static_cast<i64>(v.source_row(std::min(v.row, v.shown() - 1))) : -1;
+                if (d.src) v.src = std::move(d.src);
+                else if (v.base) v.src = v.base;
+                v.passing = std::move(d.passing);
+                v.in_order = v.sort.empty();
+                const bool end = std::exchange(v.at_end, false);
                 if (growing) {
-                    Impl::grown(v, std::move(d.order));
+                    Impl::grown(v, std::move(d.order), on, end);
                 } else {
                     v.order = std::move(d.order);
                     v.all = d.all;
-                    v.row = d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
+                    v.row = end && v.shown() ? v.shown() - 1 : d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
+                    v.top = std::min(v.top, v.shown() - std::min<u64>(v.shown(), v.data_rows()));  // (no room left empty under the last row that there are rows above for)
                 }
                 if (!d.why.empty()) m.say(v, d.why, true);
                 else if ((v.order.empty() && !v.all) || (v.src && v.src->orders_itself() && !v.src->rows() && !v.filters.empty())) m.say(v, "No row passes the filter");
@@ -2192,7 +2388,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 m.say(v, d.why.empty() ? d.text : d.why, !d.why.empty());
                 m.host.saved(d.why.empty() ? d.text : d.why, d.why.empty() ? d.table : std::string());
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
-                if (d.reset) v.all = true, v.order.clear(), v.sort.clear(), v.filters.clear(), v.stats.reset(), ++v.rows_gen;
+                if (d.reset) v.all = v.in_order = true, v.order.clear(), v.sort.clear(), v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
             }
             if (after) after();
@@ -2226,7 +2422,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         v.x = p.x, v.y = p.y, v.w = p.w, v.h = p.h;
         v.pad_x = (p.w - static_cast<int>(cols) * cw) / 2;
         v.pad_y = (p.h - static_cast<int>(rows) * ch) / 2;
-        const bool resized = cols != v.grid_cols || rows != v.grid_rows;
+        const bool resized = cols != v.grid_cols || rows != v.grid_rows, first = !v.grid_rows;
         v.grid_cols = cols, v.grid_rows = rows;
         double progress = 0;
         u64 fetched = 0;
@@ -2236,7 +2432,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             progress = v.sh->progress, fetched = v.sh->fetched, working = v.reader.running() || v.worker.running();
         }
         const u64 rows_n = v.shown();
-        v.gutter = static_cast<u32>(commas(v.src ? std::max<u64>(1, v.src->total()) : 1).size()) + 2;  // (a cell either side of the numbers)
+        u64 most = v.src ? std::max<u64>(1, v.src->total()) : 1;
+        if (v.base && v.base->rows()) most = std::max(most, v.base->number(v.base->rows() - 1) + 1);
+        v.gutter = static_cast<u32>(commas(most).size()) + 2;  // (a cell either side of the numbers)
+        if (first) v.top = std::min(v.top, rows_n - std::min<u64>(rows_n, v.data_rows()));  // (the cursor on the last row before it was known how many there is room for)
         if (resized) m.show_row(v), m.show_col(v);
         // The plot's place: under the rows (after a rule), left of the column's figures.
         const u32 plot_row = v.data_rows() + 2;
@@ -2250,8 +2449,11 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             pmix(static_cast<u64>(v.cw)), pmix(static_cast<u64>(v.ch)), pmix(lk.theme_gen), pmix(static_cast<u64>(lk.density * 100)), pmix(font.generation());
             pmix(v.rows_gen), pmix(static_cast<u64>(v.plot_x + 1)), pmix(v.plot_counts), pmix(v.plot_r0), pmix(v.plot_r1);
             for (const u32 c : v.plot_ys) pmix(c);
+            const u64 of = pk;
+            pmix(v.grown_gen);
             pk |= 1;  // (never 0: none asked)
-            if (pk != v.plot_asked && v.cw >= cw * 16 && v.ch >= ch * 4) m.plot_ask(v, lk, pk);
+            // (For rows added alone, once the one under way is drawn: they may come faster than it is.)
+            if (pk != v.plot_asked && (of != v.plot_of || !v.plot_asked || !v.plotter.running()) && v.cw >= cw * 16 && v.ch >= ch * 4) v.plot_of = of, m.plot_ask(v, lk, pk);
         }
         u64 key = kFnvStart;
         auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
@@ -2297,16 +2499,17 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             // read whole and its names are cut.)
             std::vector<u32> want(v.cols.size());
             u32 need = v.gutter, text = 0;
+            const auto gives = [&](u32 c) { return v.cols[c].type == ColType::kText && want[c] > 12 && !(v.src && v.src->keeps_width(c)); };
             for (u32 c = v.left; c < v.cols.size(); ++c) {
                 want[c] = v.cols[c].width;
                 if (v.hidden[c]) continue;
                 need += want[c] + kGap;
-                if (v.cols[c].type == ColType::kText && want[c] > 12) text += want[c] - 12;
+                if (gives(c)) text += want[c] - 12;
             }
             if (need > v.info_at && text && !array_tree(v.src.get())) {  // (a tree's names and shapes are its point: its last columns are gone to)
                 const u32 over = std::min(need - v.info_at, text);
                 for (u32 c = v.left; c < v.cols.size(); ++c)
-                    if (!v.hidden[c] && v.cols[c].type == ColType::kText && want[c] > 12)
+                    if (!v.hidden[c] && gives(c))
                         want[c] -= static_cast<u32>((static_cast<u64>(want[c] - 12) * over + text - 1) / text);
             }
             // (Room to spare: to the columns that are cut.)
@@ -2352,11 +2555,12 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const u32 c = v.col_of[k];
                     const auto [cx, wd] = v.col_at[k];
                     const std::string& s = c < cells.size() ? cells[c] : std::string();
+                    const CellTone tone = v.src->tone(sr, c);
                     const bool null = null_cell(s);
                     const bool number = v.cols[c].type != ColType::kText && !null;
                     const std::string shown = fit(trimmed(s), wd);
                     const u32 sw = width_of(shown);
-                    u32 ink = null ? kInkMuted : number ? kInkNumber : 0;
+                    u32 ink = null || tone == CellTone::kQuiet ? kInkMuted : tone == CellTone::kBad ? kInkDiagnostic : tone == CellTone::kWarning ? kInkAccent : number ? kInkNumber : 0;
                     if (!v.inks.empty())
                         if (const auto it = v.inks.find(sr << 20 | c); it != v.inks.end()) ink = it->second;
                     put(gr, number && sw < wd ? cx + wd - sw : cx, shown, ink);
@@ -2430,6 +2634,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             for (size_t i = 0; i < v.sort.size(); ++i) where += (i ? ", " : " \xC2\xB7 sorted by ") + v.cols[v.sort[i].col].name + (v.sort[i].asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
             for (const TableFilter& f : v.filters) where += " \xC2\xB7 " + Impl::filter_said(v, f);
+            if (!v.note.empty()) where += " \xC2\xB7 " + v.note;
             const std::string lost = v.src->lost();
             if (!lost.empty()) where = lost;
             const u32 e = put(rows - 1, 1, fit(where, cols > 2 ? cols - 2 : 1), lost.empty() ? kInkMuted : kInkDiagnostic);
@@ -2648,8 +2853,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         }
         if (k.key == SDLK_F && !shift) {  // (f, of the whole row)
-            const auto now = std::ranges::find(v.filters, TableFilter::kRows, &TableFilter::col);
-            m.filter_ask(v, TableFilter::kRows, now == v.filters.end() ? std::string() : now->text, {});
+            m.rows_filter_ask(v);
             return done();
         }
         if (k.key == SDLK_Y && !shift) {
@@ -2718,12 +2922,13 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         case SDLK_F:
             if (shift) {
-                v.filters.clear();
+                std::erase_if(v.filters, [](const TableFilter& f) { return !f.kept; });
                 m.refilter(v);
                 m.say(v, "Filters cleared");
                 return done();
             }
-            m.filter_ask(v, v.col, {}, {});
+            if (v.src->whole_rows()) m.rows_filter_ask(v);
+            else m.filter_ask(v, v.col, {}, {});
             return done();
         case SDLK_I:
             if (shift) return done();

@@ -29,6 +29,8 @@ struct ImageView;
 struct PdfPassage;
 struct PictureInfo;
 struct TabLooks;
+struct TableCursor;
+struct TableFeed;
 struct TableRow;
 struct TableRows;
 
@@ -165,6 +167,12 @@ public:
     // given back; and rows added to it while it is open (false: it is closed).
     virtual u64 table_show_rows(TableRows rows) = 0;
     virtual bool table_add_rows(u64 tab, std::vector<TableRow> more) = 0;
+    // Rows a feature goes on giving (rowtable.hpp) in the tab `tab` of its
+    // own, a table's from then on; where that is; and (the tests') the IDs
+    // of its rows on show, in their order.
+    virtual void table_feed(u64 tab, TableFeed feed) = 0;
+    virtual TableCursor table_cursor(u64 tab) = 0;
+    virtual std::vector<u64> table_shown(u64 tab) = 0;
 
     // A web address opened with the system's opener (a test run says it
     // instead): one that blit made.

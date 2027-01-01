@@ -62,9 +62,15 @@ enum Op : uint8_t {
                  //   in pixels too, from blit 3: an older agent reads no further than the columns)
     kFlow,       // u32 process, u8 paused -> nothing (from agent 2: while paused, its output is not read, so
                  //   that it waits for blit to take what it has; an older agent answers "unknown request")
-    kWritePart,  // u32 write, u8 part (kFirst, kLast), str path, bytes -> (the last part only) as kWrite
+    kWritePart,  // u32 write, u8 part (kFirst, kLast, kChecked), str path, [u8 want, i64 modified, u8 force], bytes
+                 //   -> (the last part only) as kWrite, [u8 how]
                  //   (from agent 3: a file written a part at a time, so that what else is sent goes between the
-                 //   parts; the parts of one write come in order, and only the last is answered)
+                 //   parts; the parts of one write come in order, and only the last is answered. From agent 20,
+                 //   kChecked with kFirst, for a save: what is to be there (safewrite.hpp's FileWant, its kind and
+                 //   its time), looked at as the writing begins and again as the last part is in, and whether a
+                 //   read-only file is written all the same. Anything else there is left as it is, and how says
+                 //   what it was (SafeWrite's kOpen: written, kReadOnly, kFailed, kChanged, kGone, kExists; i64
+                 //   modified is then the time of what is there))
     kResume,     // u32 n, n * (u32 process, u64 output had, u64 errors had) -> u32 n, n * (u32 process, u8 there)
                  //   (from agent 4, once kHello has named the session again: the programs kept running while
                  //   blit was away; what each wrote that blit has not had follows, then its end if it has ended.
@@ -191,7 +197,7 @@ enum : uint8_t { kWaveRead = 1, kWaveDone, kWaveOpen, kWaveLanes, kWaveClose };
 enum : uint8_t { kWatchStop = 0, kWatchRoot = 1, kWatchDir = 2, kWatchFile = 3 };
 enum : uint8_t { kChangedLost = 1, kChangedAll = 2, kChangedPolled = 4 };
 // kWritePart's parts.
-enum : uint8_t { kFirst = 1, kLast = 2 };
+enum : uint8_t { kFirst = 1, kLast = 2, kChecked = 4 };
 // The most of a reply one frame carries (to a blit of level 5): a larger
 // one goes in kPart frames of this much, so that no frame the agent sends
 // is larger than a few MB (and what else it sends waits behind a piece of a
@@ -221,13 +227,14 @@ constexpr size_t kQueryMost = 256u << 20;
 // kUntrash; 15: `--kernel`, `--kernels`, `--kernel-end`, kernels that
 // outlive blit and the agent: kernelkeep.hpp; 16: kCopy; 17: kGrep's flags, UTF-16 files and letters past
 // ASCII in either case searched; 18: kTableGroup, and kTableOrder by several columns;
-// 19: kTableOrder's filters of whole rows, and every filter in the one language, fieldfilter.hpp), so that
+// 19: kTableOrder's filters of whole rows, and every filter in the one language, fieldfilter.hpp;
+// 20: kWritePart's kChecked, a save that says what it goes over), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 19;
+constexpr uint32_t kAgentLevel = 20;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

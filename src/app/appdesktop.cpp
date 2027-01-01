@@ -390,9 +390,13 @@ void App::a11y_say(const std::string& text, bool urgent) {
 // A file changed on disk (or on its machine) under a tab with changes of
 // its own: the tab keeps them, a notice says so, and the next save asks
 // first whether to write over what is there now.
+// (Another machine's, found by a save of blit's own, may have gone.)
 void App::disk_changed_under(Doc& d) {
+    const std::string name = base_name(file_of(d));
     d.disk_moved = true;
-    notify(base_name(file_of(d)) + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
+    if (std::string host, there; d.gone && split_remote(d.ed.path, &host, &there))
+        return notify(name + " is no longer on " + hop_label(host) + ": its changes here are kept, and saving asks first", 1);
+    notify(name + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
 }
 
 // Saving a file that changed on disk under it: asked in the box (its footer
@@ -401,7 +405,9 @@ void App::disk_changed_under(Doc& d) {
 // the second file of Save all waits for the first's answer.) Closing its
 // tab, or quitting, that saved it goes on once it is saved over it, and is
 // called off by anything else (Compare with disk, Revert to disk, Esc, or
-// another box).
+// another box). One no longer on its machine is asked about the same way:
+// there is nothing to compare, and it is not made again unasked. One made
+// read-only there: save_ask_read_only, once the box is free.
 void App::save_ask(u64 doc, bool wait, bool sudo) {
     const Doc* d = find_doc(doc);
     if (!d) return;
@@ -409,17 +415,24 @@ void App::save_ask(u64 doc, bool wait, bool sudo) {
         if (std::ranges::find(save_waiting_, doc) == save_waiting_.end()) save_waiting_.push_back(doc);
         return;
     }
+    if (remote().read_only_there(doc)) {
+        remote().read_only_asked(doc);
+        return save_ask_read_only(doc);
+    }
     const std::string name = base_name(file_of(*d));
     auto off = [this, doc] {
         if (close_after_ask_ == doc) close_after_ask_ = 0;
         quit_after_ask_ = false;
     };
-    find_preview_item("Save " + name, {"Save over it", "Compare with disk", "Revert to disk"}, 0, nullptr, [this, doc, off, sudo](int i) {
+    std::string host, there;
+    const bool gone = d->gone && split_remote(d->ed.path, &host, &there);
+    const std::vector<std::string> ways = gone ? std::vector<std::string>{"Make it again there", "Leave it unsaved"} : std::vector<std::string>{"Save over it", "Compare with disk", "Revert to disk"};
+    find_preview_item("Save " + name, ways, 0, nullptr, [this, doc, off, sudo, gone](int i) {
         Pane* where = nullptr;
         size_t at = 0;
         Doc* const now = find_doc(doc, &where, &at);
         if (!now || i != 0) off();
-        if (!now || i < 0) return;
+        if (!now || i < 0 || (gone && i > 0)) return;
         focus_pane(where);
         tab_show(at);
         if (i == 1) return disk_compare();
@@ -439,7 +452,7 @@ void App::save_ask(u64 doc, bool wait, bool sudo) {
             request_quit();
         }
     }, off);
-    find_ask_footer(name + " changed on disk since it was read here");
+    find_ask_footer(name + (gone ? " is no longer on " + hop_label(host) : std::string(" changed on disk since it was read here")));
 }
 
 // Saving a file made read-only (no write permission for its owner, or for
@@ -471,7 +484,12 @@ void App::save_ask_read_only(u64 doc) {
             focus_pane(where);
             tab_close(at);
         }
-        if (!saved) quit_after_ask_ = false;
+        if (!saved) {
+            quit_after_ask_ = false;
+        } else if (quit_after_ask_ && !save_asks_waiting()) {  // (another machine's, found as a quit waited for it)
+            quit_after_ask_ = false;
+            request_quit();
+        }
     }, off);
     find_ask_footer(name + " is read-only");
 }
@@ -480,7 +498,7 @@ void App::save_ask_read_only(u64 doc) {
 bool App::save_asks_waiting() {
     return std::ranges::any_of(save_waiting_, [this](u64 doc) {
         const Doc* d = find_doc(doc);
-        return d && d->disk_moved && d->ed.modified();
+        return d && (d->disk_moved || remote().read_only_there(doc)) && d->ed.modified();
     });
 }
 
@@ -491,7 +509,7 @@ void App::save_ask_next() {
     while (!save_waiting_.empty() && !find_is_open()) {
         const u64 doc = save_waiting_.front();
         save_waiting_.erase(save_waiting_.begin());
-        if (const Doc* d = find_doc(doc); d && d->disk_moved && d->ed.modified()) save_ask(doc);
+        if (const Doc* d = find_doc(doc); d && (d->disk_moved || remote().read_only_there(doc)) && d->ed.modified()) save_ask(doc);
     }
     if (quit_after_ask_ && save_waiting_.empty() && !find_is_open()) {
         quit_after_ask_ = false;

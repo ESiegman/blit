@@ -90,6 +90,11 @@ bool netlist_parse(std::string json, Netlist* out, std::string* why);
 // place's file, line and column (from 1).
 bool netlist_src(std::string_view src, std::string* file, u32* line, u32* col);
 
+// A cell's src attribute with its statement's place alone: of several joined
+// by |, the one that covers the most, and of equals the first. yosys after
+// 0.72 puts where a register was declared before the block that sets it.
+std::string_view netlist_statement(std::string_view src);
+
 // A parameter's value as written in the source: yosys writes a 32-bit
 // binary string for an integer ("00000000000000000000000000001000" is 8).
 std::string netlist_param_text(std::string_view value);

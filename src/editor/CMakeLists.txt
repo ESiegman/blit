@@ -409,6 +409,7 @@ target_sources(blit PRIVATE
   loginpath.cpp
   logread.cpp
   logtable.cpp
+  logrows.cpp
   matrixedit.cpp
   mdtable.cpp
   memimage.cpp

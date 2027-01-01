@@ -1783,8 +1783,8 @@ if(BLIT_DEV)
   add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logread_test PRIVATE blit_core)
   add_test(NAME logread COMMAND blit_logread_test)
-  # JSON lines as a table: loggers' fields, the filter, the time between rows (tests/logtable_test.cpp).
-  add_executable(blit_logtable_test tests/logtable_test.cpp src/editor/logtable.cpp)
+  # JSON lines as a table: loggers' fields, the filter, the time between rows, rows that go on coming (tests/logtable_test.cpp).
+  add_executable(blit_logtable_test tests/logtable_test.cpp src/editor/logtable.cpp src/editor/logrows.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logtable_test PRIVATE blit_core)
   add_test(NAME logtable COMMAND blit_logtable_test)
   # The toolchains on PATH, the versions that disagree, what PATH's and the library paths' folders hide (tests/toolchains_test.cpp).
@@ -2632,6 +2632,8 @@ if(BLIT_DEV)
     blit_drive_test(notebook)
     blit_drive_test(images)
     blit_drive_test(remote PARTS 2)
+    # A save there, its file changed, deleted or made read-only meanwhile, or the connection gone.
+    blit_drive_test(remotesaves)
     blit_drive_test(agent)
     blit_drive_test(profile)
     blit_drive_test(profviews)

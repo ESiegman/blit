@@ -26,6 +26,8 @@ namespace blit {
 class NumTable;
 struct ComputeModel;
 struct FrameDesc;
+struct TableCursor;
+struct TableFeed;
 struct TableRow;
 struct TableRows;
 struct TableView;
@@ -57,6 +59,10 @@ public:
     // number given back; and rows added to it (false: it is closed).
     u64 show_rows(TableRows rows);
     bool add_rows(u64 doc, std::vector<TableRow> more);
+    // Rows a feature goes on giving, in its tab `doc`, which shows them as a table's from then on.
+    void feed(u64 doc, TableFeed feed);
+    TableCursor cursor(u64 doc);
+    std::vector<u64> shown_ids(u64 doc);
     bool open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
     // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
     void cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
