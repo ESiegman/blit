@@ -103,14 +103,16 @@ struct ScriptApi {
 
     static App::ScriptUi& ui(lua_State* L) { return *app_of(L)->script_; }
 
-    // Whose call this is: the plugin the first file of Lua on the stack is
-    // from ("" for init.lua and the user's own files, and for :lua).
-    static std::string owner(lua_State* L) {
+    // The plugin whose call this is: the one the first file of Lua on the
+    // stack is from ("" for init.lua and the user's own files, a project's,
+    // and for :lua). What a plugin keeps (its store, secrets, state) is by
+    // this; what it registers, by owner().
+    static std::string plugin_of(lua_State* L) {
         App::ScriptUi& s = ui(L);
         if (s.plugins.empty()) return {};
         const auto task = [&](lua_State* co) {
             const auto it = s.tasks.find(co);
-            return it == s.tasks.end() ? std::string() : it->second;
+            return it == s.tasks.end() || ScriptUi::is_setup(it->second) ? std::string() : it->second;
         };
         if (s.acting) return task(s.acting);  // (what a task waits for is the task's: it ends with it)
         lua_Debug ar;
@@ -121,6 +123,86 @@ struct ScriptApi {
         if (s.task) return task(s.task);  // (a task's last call, whose own frame has gone: return blit.system(...))
         return s.called.starts_with('@') ? s.owner_of_source(s.called.c_str()) : std::string();
     }
+
+    // Whose what this call registers is: a setup's (ScriptUi::Setup: a
+    // project's file, a machine's, a temporary session), whichever file's
+    // function does it for it; else the plugin's; "" for init.lua and the
+    // user's own. The functions a setup gives blit are marked its own
+    // (setup_marks), so what they register later is too.
+    static std::string owner(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        if (s.plugins.empty() && s.setups.empty() && s.setup_now.empty()) return {};
+        std::string who = owner_asked(L);
+        if (ScriptUi::is_setup(who)) {
+            if (!s.setup(who)) s.strays.insert(who);
+            setup_marks(L, who);
+        }
+        return who;
+    }
+    static std::string owner_asked(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        const auto task = [&](lua_State* co) {
+            const auto it = s.tasks.find(co);
+            return it == s.tasks.end() ? std::string() : it->second;
+        };
+        if (s.acting) return task(s.acting);
+        if (s.task)
+            if (std::string who = task(s.task); ScriptUi::is_setup(who)) return who;
+        if (!s.setup_now.empty()) return s.setup_now;
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (!ar.source || ar.source[0] != '@') continue;
+            std::string who = s.owner_of_source(ar.source);
+            return who.empty() ? s.setup_of_source(ar.source) : who;
+        }
+        if (s.task) return task(s.task);
+        std::string who = s.owner_of_source(s.called);
+        return who.empty() ? s.setup_of_source(s.called) : who;
+    }
+    // (luaapi_setup.cpp) The functions among the call's arguments, and in
+    // the tables of options among them, marked the setup's.
+    static void setup_marks(lua_State* L, const std::string& who);
+    // Whose the function at `i` is, as marked or by the file it is from: a setup's name, or "".
+    static std::string setup_of_fn(lua_State* L, int i);
+
+    // The setup a setting made here is in the layer of: the caller, or the one that loaded the plugin it is ("" none).
+    static std::string setting_setup(lua_State* L) {
+        const std::string by = owner(L);
+        if (ScriptUi::is_setup(by)) return by;
+        const ScriptUi::PluginInfo* p = ui(L).plugin(by);
+        return p ? p->by : std::string();
+    }
+
+    // The caller, as the lists of what scripts register take it (scriptsetup.hpp).
+    static SetupWho who(lua_State* L) {
+        const std::string by = owner(L);
+        return ui(L).who(by, ScriptUi::is_setup(by) ? plugin_of(L) : std::string());
+    }
+    static Keymaps::Who map_who(lua_State* L) {
+        const std::string by = owner(L);
+        return ui(L).map_who(by, ScriptUi::is_setup(by) ? plugin_of(L) : std::string());
+    }
+
+    // What the setups do as the window goes on (src/app/appsetups.cpp).
+    static void setups_machine(App& a);                                   // this machine's own file run (init.lua has just been)
+    static void setups_follow(App& a, const std::string& dir, bool again = false);  // the working folder is `dir`: the last one's out, its own in (again: also where they are in effect)
+    static void setups_tick(App& a);                                      // what waited for the script running to end
+    static bool setups_waiting(const ScriptUi& s);                        // whether anything does
+    static bool setups_saved(App& a, const std::string& path);            // a file saved in blit: one of theirs (run again)?
+    static void setups_again(App& a, bool machine);                       // the machine's run again, or the folder's
+    static void setups_folder_out(App& a);                                // the folder's taken out
+    static bool call(App& a, int nargs, int nres, const char* what);      // App::script_call
+    static void machine_open(App& a);                                     // the machine's own file, made if it is not there, opened
+    static void setups_disk(App& a);                                      // theirs changed on disk: run again
+    static void setups_apply(App& a);                                     // settings, profiles and blit.keys that came or went: in effect
+    static bool setup_run(App& a, ScriptUi::Setup::Kind kind, const std::string& path, std::string name);
+    static void setup_leave(App& a, const std::string& name);
+    static std::vector<const std::vector<ConfigSetting>*> settings_layers(const App& a);  // every layer of the settings, the lowest first (applua.cpp)
+    static void session_start(App& a);
+    static void session_end(App& a);
+    static std::string setups_said(App& a);  // what each set up, and what that is over
+    static std::string machine_file(App& a, const std::string& host);  // machines/HOST.lua beside init.lua ("" host: this machine), whether or not it is there
 
     // The project whose own .blit/init.lua, or a file that one loaded, the call is from: its folder, or "".
     static std::string project_of(lua_State* L) {
@@ -382,6 +464,7 @@ struct ScriptApi {
 
 namespace script {
 extern const char* const kAsyncLua;  // blit.async's tasks, in Lua (luaapi_async.cpp)
+extern const char* const kSetupLua;  // what a setup's file changes of Lua's own tables (luaapi_setup.cpp)
 extern const char* const kStoreLua;  // blit.db.transaction (luaapi_store.cpp)
 extern const char* const kPipeLua;   // blit.pipe (luaapi_pipe.cpp)
 extern const char* const kHardwareLua;  // blit.hardware (luaapi_hardware.cpp)

@@ -149,10 +149,12 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where) {
         std::string why;
         const bool ok = opt_each(L, key, value, &why, [&](const std::string& name, int, const std::string& text) {
+            const std::string by = owner(L);
+            ui(L).setting_by = setting_setup(L);
             why = app(L).script_set(name, text, where);
             if (why.ends_with('\n')) why.pop_back();
             if (why.starts_with(where + ": ")) why.erase(0, where.size() + 2);  // (the error is raised with its place)
-            if (why.empty()) ui(L).setting_owners[name] = owner(L);
+            if (why.empty() && !ScriptUi::is_setup(by)) ui(L).setting_owners[name] = by;
             return why.empty();
         });
         return ok ? 0 : fail("%s", why.c_str());
@@ -691,7 +693,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         // blit.async and the rest that is in Lua: with no line numbers, so that an error is said to be where the script called it.
         script::open_buffers(L);
-        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua, kWavesLua}) {
+        for (const char* const lua : {kSetupLua, kAsyncLua, kStoreLua, kPipeLua, kHardwareLua, kWavesLua}) {
             std::string code;
             const auto put = [](lua_State*, const void* p, size_t n, void* to) {
                 if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
@@ -718,7 +720,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     // _loads(path): a file about to be loaded by dofile, loadfile or
     // require, in the caller's name: a project's if the caller is (what of
     // the user's own it asks for, beside init.lua or a plugin's, stays the
-    // user's, whoever asks first).
+    // user's, whoever asks first). -> its text, where what was last run
+    // whole is run again in place of what failed (ScriptUi::serving).
     static int loads(lua_State* L) {
         if (!is_str(L, 1)) return 0;
         App::ScriptUi& s = ui(L);
@@ -728,6 +731,17 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         const auto under = [&](const std::string& dir) { return !dir.empty() && whole.starts_with(full_path(dir) + "/"); };
         if (project.empty() || (!here && (under(s.config_dir) || under(s.data_dir) || !s.owner_of_source("@" + path).empty()))) s.project_files.erase(path);
         else s.project_files[path] = project;
+        if (const std::string by = owner(L); ScriptUi::is_setup(by)) {
+            if (s.owner_of_source("@" + path).empty()) s.setup_files[path] = by;
+        } else {
+            s.setup_files.erase(path);
+        }
+        if (s.serving)
+            if (const auto had = s.serving->find(path); had != s.serving->end()) {
+                lua_pushlstring(L, had->second.data(), had->second.size());
+                return 1;
+            }
+        if (std::string text; s.reading && fs_read(path, &text, 4u << 20)) (*s.reading)[path] = std::move(text);
         return 0;
     }
 
@@ -764,7 +778,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             return fail("blit.plug: \"%s\" is not a plugin's name (one folder's name: no / or ..)", name.c_str());
         if (url.starts_with("-") || rev.starts_with("-")) return fail("blit.plug: a URL or rev that starts with - is not taken");
         // (Named again, as :Reload runs init.lua again: the last one counts.)
-        std::vector<ScriptUi::Plugin>& all = ui(L).declared;
+        Layered<ScriptUi::Plugin>& all = ui(L).declared;
         const auto had = std::ranges::find(all, name, &ScriptUi::Plugin::name);
         // (Another's of the same name: they would share one folder, and one's code be taken for the other's.)
         const auto same = [](std::string_view u) {
@@ -774,8 +788,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         };
         if (had != all.end() && same(had->url) != same(url))
             return fail("blit.plug: %s and %s are both called \"%s\": give one a name of its own, { \"%s\", name = \"...\" }", had->url.c_str(), url.c_str(), name.c_str(), src.c_str());
-        if (had != all.end()) *had = {name, url, rev};
-        else all.push_back({name, url, rev});
+        setups::put(all, who(L), ScriptUi::Plugin{name, url, rev});
         lua_pushlstring(L, name.data(), name.size());
         return 1;
     }
@@ -907,7 +920,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             if (!d) return s.unref(m.fn), fail("blit.map: no such buffer");
             m.buf = d->id;
         }
-        for (int gone : s.maps.set(std::move(m))) s.unref(gone);
+        const Keymaps::Who by = map_who(L);
+        for (int gone : s.maps.set(std::move(m), &by)) s.unref(gone);
         a.script_keys_ = true;
         return 0;
     }
@@ -929,7 +943,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         std::string context;
         if (!context_of(L, 4, &context)) return fail("blit.unmap: a context is a name");
-        for (int gone : s.maps.remove(modes, lhs, buf, context)) s.unref(gone);
+        const Keymaps::Who by = map_who(L);
+        for (int gone : s.maps.remove(modes, lhs, buf, context, &by)) s.unref(gone);
         a.script_keys_ = !s.maps.empty() || !s.pending.empty();
         return 0;
     }
@@ -960,7 +975,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             }
             if (!m.owner.empty()) {
                 lua_pushlstring(L, m.owner.data(), m.owner.size());
-                lua_setfield(L, -2, "plugin");
+                lua_setfield(L, -2, ScriptUi::is_setup(m.owner) ? "setup" : "plugin");
             }
             lua_rawseti(L, -2, ++i);
         }
@@ -999,13 +1014,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             c.title += " (" + (c.owner.empty() ? std::string("plugin") : c.owner) + ")";
             app(L).notify("blit.command: \"" + was + "\" is blit's own command's title: the plugin's is \"" + c.title + "\"", 1);
         }
-        for (ScriptUi::Command& have : s.commands)
-            if (have.name == c.name) {
-                s.unref(have.fn);
-                have = std::move(c);
-                return 0;
-            }
-        s.commands.push_back(std::move(c));
+        setups::put(s.commands, who(L), std::move(c));
         return 0;
     }
 
@@ -1071,13 +1080,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
                 s.fills.emplace_back(stop, luaL_ref(L, LUA_REGISTRYINDEX));  // (the value taken: the key is left for lua_next)
             }
         lua_pop(L, 1);
-        for (ScriptUi::OwnSnippet& have : u.snippets)
-            if (have.trigger == s.trigger && have.langs == s.langs) {
-                u.snippet_unref(have);
-                have = std::move(s);
-                return 0;
-            }
-        u.snippets.push_back(std::move(s));
+        setups::put(u.snippets, who(L), std::move(s));
         return 0;
     }
 
@@ -1107,12 +1110,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         lua_pop(L, 1);
         App::ScriptUi& u = ui(L);
-        for (ScriptUi::OwnPostfix& have : u.postfixes)
-            if (have.what.name == p.what.name && have.what.langs == p.what.langs) {
-                have = std::move(p);
-                return 0;
-            }
-        u.postfixes.push_back(std::move(p));
+        setups::put(u.postfixes, who(L), std::move(p));
         return 0;
     }
 
@@ -1120,12 +1118,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.delcommand: a name is wanted");
         App::ScriptUi& s = ui(L);
         const std::string_view name = str_at(L, 1);
-        for (size_t i = 0; i < s.commands.size(); ++i)
-            if (s.commands[i].name == name) {
-                s.unref(s.commands[i].fn);
-                s.commands.erase(s.commands.begin() + static_cast<std::ptrdiff_t>(i));
-                return 0;
-            }
+        setups::take_out(s.commands, who(L), [&](const ScriptUi::Command& c) { return c.name == name; }, true);
         return 0;
     }
 
@@ -1173,14 +1166,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         // ("" is no group's name: it is what a handler in none has.)
         if (!by_id && (!is_str(L, 1) || str_at(L, 1).empty())) return fail("blit.off: a handler's number or a group's name is wanted");
         const std::string group = by_id ? std::string() : std::string(str_at(L, 1));
-        for (size_t i = 0; i < s.handlers.size();) {
-            if (by_id ? s.handlers[i].id == static_cast<u64>(id) : s.handlers[i].group == group) {
-                s.unref(s.handlers[i].fn);
-                s.handlers.erase(s.handlers.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
+        setups::take_out(s.handlers, who(L), [&](const ScriptUi::Handler& h) { return by_id ? h.id == static_cast<u64>(id) : h.group == group; }, true);
         a.script_mask();
         return 0;
     }
@@ -2081,8 +2067,8 @@ const LuaDocs kTopDocs{
          R"lua(Maps keys to other keys or to a function, in the modes named (`n`, `i`, `v`, `x`, `o`, `c`; `""` for n, v and o). `context` is where it holds (`terminal`, `files`, `git`, a panel's id: [Keys in one place](plugins.md#keys-in-one-place-contexts)); `buffer` keeps it to one document, over everyone's, until that is shut.)lua"},
         {"unmap", "fun(modes: string, lhs: string, opts?: { context?: string, buffer?: boolean|integer })",
          "Takes a mapping away. A `context` or a `buffer` is given as it was to `blit.map`."},
-        {"maps", "fun(): { mode: string, lhs: string, rhs: string, desc: string, context: string, plugin: string }[]",
-         "Every mapping there is, and whose it is."},
+        {"maps", "fun(): { mode: string, lhs: string, rhs: string, desc: string, context: string, plugin?: string, setup?: string }[]",
+         "Every mapping there is, and whose it is: a plugin's, a [setup](plugins.md#setups)'s (a project's file, say), or your own."},
         {"snippet", "fun(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })",
          "Adds a snippet: Tab after `trigger` puts `body` in, a text or a function that gives it. `lang` is a language or several (none: every one), and `fill` has functions that work out a stop's text ([Snippets that Lua fills in](plugins.md#snippets-that-lua-fills-in))."},
         {"postfix", R"lua(fun(name: string, body: string, opts?: { lang?: string|string[], desc?: string, takes?: "value"|"statement"|"whole" }))lua",
@@ -2303,16 +2289,19 @@ do
   local loads, dofile_, loadfile_, find = blit._loads, dofile, loadfile, package.searchers[2]
   blit._loads = nil
   dofile = function(...)
-    if type((...)) == "string" then loads((...)) end
+    local text = type((...)) == "string" and loads((...))
+    if text then return assert(load(text, "@" .. (...)))() end
     return dofile_(...)
   end
   loadfile = function(...)
-    if type((...)) == "string" then loads((...)) end
+    local text = type((...)) == "string" and loads((...))
+    if text then return load(text, "@" .. (...), select(2, ...)) end
     return loadfile_(...)
   end
   package.searchers[2] = function(name)
     local f, path = find(name)
-    if type(f) == "function" and type(path) == "string" then loads(path) end
+    local text = type(f) == "function" and type(path) == "string" and loads(path)
+    if text then f = assert(load(text, "@" .. path)) end
     return f, path
   end
 end

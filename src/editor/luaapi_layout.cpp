@@ -164,23 +164,16 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         }
         d.owner = owner(L);
         d.serial = s.next_source++;
-        doc_unprovided(s, d.name);
-        s.doc_sources.push_back(std::move(d));
+        setups::put(s.doc_sources, who(L), std::move(d), true);
         post_wake(Wake::kScript);  // (its documents already open are asked for)
         return 0;
-    }
-    static bool doc_unprovided(App::ScriptUi& s, std::string_view name) {
-        return std::erase_if(s.doc_sources, [&](ScriptUi::DocSource& d) {
-            if (d.name != name) return false;
-            s.unref(d.load), s.unref(d.save), s.unref(d.refresh);
-            return true;
-        }) > 0;
     }
 
     // blit.doc.unprovide(name) -> whether there was one
     static int doc_unprovide(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.doc.unprovide: a name is wanted");
-        lua_pushboolean(L, doc_unprovided(ui(L), str_at(L, 1)));
+        const std::string_view name = str_at(L, 1);
+        lua_pushboolean(L, setups::take_out(ui(L).doc_sources, who(L), [&](const ScriptUi::DocSource& d) { return d.name == name; }, true));
         return 1;
     }
 
@@ -496,6 +489,7 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         walk(walk, "", set, 0);
         lua_pop(L, 1);
         if (!bad.empty()) return fail("blit.profile: %s", bad.c_str());
+        ui(L).setting_by = setting_setup(L);
         if (const std::string wrong = app(L).profile_add(std::move(p)); !wrong.empty()) return fail("blit.profile: %s", wrong.c_str());
         return 0;
     }
@@ -549,12 +543,25 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         return path;
     }
 
+    // A path's decoration about to go for one of `by`'s, or for none: a lower
+    // owner's is kept under a setup's. False: a higher setup's, left there.
+    static bool deco_take(App::ScriptUi& s, const std::string& path, const std::string& by) {
+        const int mine = s.rank(by);
+        std::erase_if(s.tree_under, [&](const ScriptUi::DecoUnder& u) { return u.path == path && u.deco.owner == by; });
+        const auto it = s.tree_decos.find(path);
+        if (it == s.tree_decos.end() || it->second.owner == by) return true;
+        if (s.rank(it->second.owner) > mine) return false;
+        if (mine > 0) s.tree_under.push_back({path, by, it->second});
+        return true;
+    }
+
     // blit.tree.decorate(path, {text =, ink =, name_ink =}), or (path, nil) to take it away
     static int tree_decorate(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.tree.decorate: a path is wanted");
         App::ScriptUi& s = ui(L);
         const std::string path = tree_path(L, 1);
         if (lua_isnoneornil(L, 2)) {
+            if (!deco_take(s, path, owner(L))) return 0;
             if (s.tree_decos.erase(path)) ++s.tree_gen, app(L).dirty_ = true;
             return 0;
         }
@@ -569,6 +576,11 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
             d.name = true;
             std::tie(d.name_ink, d.name_style) = ink_style_named(name_ink);
             if (!d.name_ink && !d.name_style && name_ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", name_ink.c_str());
+        }
+        if (!deco_take(s, path, d.owner)) {  // (a higher setup's is there: under it)
+            const std::string by = s.tree_decos[path].owner;
+            s.tree_under.push_back({path, by, std::move(d)});
+            return 0;
         }
         s.tree_decos[path] = std::move(d);
         ++s.tree_gen;

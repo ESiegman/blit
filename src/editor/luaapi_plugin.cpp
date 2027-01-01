@@ -35,7 +35,7 @@ struct ScriptApi::Area<PluginLua> : ScriptApi {
     // The plugin named, or (no name) the one calling.
     static std::string plugin_named(lua_State* L, int i, const char* what, bool* ok) {
         *ok = true;
-        std::string name = is_str(L, i) ? std::string(str_at(L, i)) : owner(L);
+        std::string name = is_str(L, i) ? std::string(str_at(L, i)) : plugin_of(L);
         if (name.empty()) {
             *ok = false;
             fail("%s: a plugin's name is wanted (this is not called from one)", what);
@@ -66,7 +66,11 @@ struct ScriptApi::Area<PluginLua> : ScriptApi {
         std::string err;
         const std::string what(str_at(L, 1));
         const std::string as = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
-        if (!app(L).plugins().plugin_load_named(what, as, &err)) {
+        App::ScriptUi& s = ui(L);
+        std::string by = std::exchange(s.setup_now, setting_setup(L));  // (loaded by a setup: it goes with it)
+        const bool ok = app(L).plugins().plugin_load_named(what, as, &err);
+        s.setup_now = std::move(by);
+        if (!ok) {
             lua_pushnil(L);
             lua_pushlstring(L, err.data(), err.size());
             return 2;
@@ -76,7 +80,7 @@ struct ScriptApi::Area<PluginLua> : ScriptApi {
     }
 
     static int plugin_name(lua_State* L) {
-        const std::string name = owner(L);
+        const std::string name = plugin_of(L);
         if (name.empty()) return 0;
         lua_pushlstring(L, name.data(), name.size());
         return 1;
@@ -95,7 +99,7 @@ struct ScriptApi::Area<PluginLua> : ScriptApi {
     // blit.plugin.state(defaults?) -> the calling plugin's table, kept across its reloads
     static int plugin_state(lua_State* L) {
         App::ScriptUi& s = ui(L);
-        const std::string name = owner(L);
+        const std::string name = plugin_of(L);
         ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
         if (!p) return fail("blit.plugin.state: only a plugin has state kept across reloads");
         if (p->state == LUA_NOREF) {
@@ -126,7 +130,7 @@ struct ScriptApi::Area<PluginLua> : ScriptApi {
     static int plugin_on_unload(lua_State* L) {
         if (!lua_isfunction(L, 1)) return fail("blit.plugin.on_unload: a function is wanted");
         App::ScriptUi& s = ui(L);
-        const std::string name = owner(L);
+        const std::string name = plugin_of(L);
         ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
         if (!p) return fail("blit.plugin.on_unload: only a plugin is unloaded");
         lua_pushvalue(L, 1);

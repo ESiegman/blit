@@ -18,9 +18,12 @@ struct VivadoMessage {
 };
 // The table, in the order of its IDs' tools.
 const std::vector<VivadoMessage>& vivado_messages();
-// One added (init.lua's blit.vivado.explain), or one of the table's said
-// another way.
-void vivado_message_add(const std::string& id, const std::string& says, const std::string& why);
+// The scripts' own (blit.vivado.explain), in place of those given last time:
+// each added, or one of the table's said another way.
+struct VivadoOwn {
+    std::string id, says, why;
+};
+void vivado_messages_own(const std::vector<VivadoOwn>& own);
 // The one with this ID (as a problem's code has it: "Synth 8-327"), or null.
 const VivadoMessage* vivado_message(std::string_view id);
 // Whether a problem's code is an ID as Vivado writes them, a tool and a

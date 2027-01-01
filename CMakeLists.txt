@@ -400,6 +400,11 @@ if(BLIT_DEV)
   add_executable(blit_profilematch_test tests/profilematch_test.cpp)
   target_link_libraries(blit_profilematch_test PRIVATE blit_core)
   add_test(NAME profilematch COMMAND blit_profilematch_test)
+  # Who covers whom among what scripts register, and what is there again after (src/editor/scriptsetup.hpp, src/core/keymap.hpp).
+  add_executable(blit_setuprules_test tests/setuprules_test.cpp)
+  target_include_directories(blit_setuprules_test PRIVATE src/editor)
+  target_link_libraries(blit_setuprules_test PRIVATE blit_core)
+  add_test(NAME setuprules COMMAND blit_setuprules_test)
   add_executable(blit_workspacefile_test tests/workspacefile_test.cpp)
   target_link_libraries(blit_workspacefile_test PRIVATE blit_core)
   add_test(NAME workspacefile COMMAND blit_workspacefile_test)
@@ -2541,6 +2546,8 @@ if(BLIT_DEV)
     blit_drive_test(settings)
     blit_drive_test(profiles)
     blit_drive_test(workspaces)
+    # What a project's files, a machine's and a temporary session set up, taken out whole when they are left (the other machine is tests/fake-ssh.sh).
+    blit_drive_test(setups)
     # Updates, against a release made in a scratch folder (file:// URLs).
     blit_drive_test(update)
     # Dev containers, with a stand-in for docker.

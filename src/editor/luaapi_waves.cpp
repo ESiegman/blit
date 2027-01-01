@@ -28,15 +28,12 @@ struct ScriptApi::Area<WavesLua> : ScriptApi {
         t.owner = owner(L);
         t.id = s.next_wave_translator++;
         if (lua_istable(L, 3)) t.takes_x = field(L, 3, "x") != LUA_TNIL && lua_toboolean(L, -1), lua_pop(L, 1);
-        std::erase_if(s.wave_translators, [&](ScriptUi::WaveTranslator& had) {
-            if (had.name != t.name) return false;
-            s.unref(had.fn);
-            return true;
-        });
         if (lua_isfunction(L, 2)) {
             lua_pushvalue(L, 2);
             t.fn = luaL_ref(L, LUA_REGISTRYINDEX);
-            s.wave_translators.push_back(std::move(t));
+            setups::put(s.wave_translators, who(L), std::move(t), true);
+        } else {
+            setups::take_out(s.wave_translators, who(L), [&](const ScriptUi::WaveTranslator& had) { return had.same(t); }, true);
         }
         post_wake(Wake::kWave);  // (rows of its on show: asked again)
         return 0;

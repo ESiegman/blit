@@ -34,24 +34,16 @@ struct ScriptApi::Area<MarksLua> : ScriptApi {
         if (m.fn == LUA_NOREF) return fail("blit.marks.add: what gives them is a function, or {provide = fn}");
         m.owner = owner(L);
         m.serial = s.next_source++;
-        gone(s, m.id);
-        s.mark_sources.push_back(std::move(m));
+        setups::put(s.mark_sources, who(L), std::move(m), true);
         app(L).dirty_ = true;  // (what is on show is known once it is drawn)
         return 0;
-    }
-
-    static bool gone(App::ScriptUi& s, std::string_view id) {
-        return std::erase_if(s.mark_sources, [&](ScriptUi::MarkSource& m) {
-            if (m.id != id) return false;
-            s.unref(m.fn);
-            return true;
-        }) > 0;
     }
 
     // blit.marks.remove(id) -> whether there was one
     static int remove(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.marks.remove: an id is wanted");
-        const bool was = gone(ui(L), str_at(L, 1));
+        const std::string_view id = str_at(L, 1);
+        const bool was = setups::take_out(ui(L).mark_sources, who(L), [&](const ScriptUi::MarkSource& m) { return m.id == id; }, true);
         if (was) app(L).dirty_ = true;
         lua_pushboolean(L, was);
         return 1;

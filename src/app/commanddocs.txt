@@ -259,6 +259,7 @@ Edit this note's properties… -- Shows what the note's front matter says as fie
 Embed a live result… -- Puts a build, test run, plot or waveform in the note, which shows the newest run.
 Enable or disable the breakpoint -- Turns the breakpoint on the cursor's line off without removing it, or on again.
 End the Tcl session -- Ends the FPGA tool's Tcl shell.
+End the temporary session -- Takes out all that was mapped, set and made since the temporary session started.
 Estimate power from activity -- Works out a design's power in Vivado or OpenSTA from what a simulation's waves did.
 Evaluate an expression while stopped… -- Works out an expression in the stopped program.
 Expand the macro here -- Expands the macro at the cursor one step at a time, in a box.
@@ -727,6 +728,7 @@ Open the request scratchpad -- Opens a file of blit's own to write and send HTTP
 Open the routed checkpoint in the Tcl console -- Opens the finished design in Vivado's Tcl shell, to ask questions about it.
 Open the settings screen's overrides (overrides.conf) -- Opens the file where the settings screen keeps what you change.
 Open the terminal's lines as text -- Opens all the terminal's lines as a file of text.
+Open this machine's own settings (machines/NAME.lua) -- Opens your settings for the machine the working folder is on, made if there are none.
 Open today's note -- Opens the daily note for today, and makes it the first time.
 Open with the system's app -- Opens the file with the program the system has for its kind.
 Open workspace… -- Opens a workspace: its folders, settings and arrangement.
@@ -1285,6 +1287,7 @@ Show vcpkg's state -- Lists the packages `vcpkg.json` asks for beside what each 
 Show what a Python program keeps, and its reference cycles -- Runs the program and lists what is still held in memory when it ends.
 Show what a Python program's threads wait for (the interpreter lock) -- Runs the program and shows how long each thread waited, and for what.
 Show what differed between the simulator and the board -- Shows the last comparison again, with nothing run.
+Show what each file set up -- Lists what the project's files, this machine's own and a temporary session set up, and what each is over or under.
 Show what each module shows to the others -- Lists the files and names of each module that others use, and those only it uses.
 Show what exceptions add to each function -- Lists the code and tables that exceptions add to each function of the file.
 Show what is in the wheel -- Shows the files and metadata in a built Python package.
@@ -1324,6 +1327,7 @@ Split the list onto a line each, or join it -- Puts each item of the list or cal
 Split the selection by a pattern… -- Splits the selection at each match of a pattern, with a caret on each part.
 Split this output by MPI rank -- Splits the labelled output in this tab by the rank that printed it.
 Split to the right -- Splits the view and shows the file in front on the right as well.
+Start a temporary session -- Makes what you map, set and make with : from now on temporary, over everything else.
 Start another debugging session -- Starts a second debugging session beside the one under way.
 Start or continue debugging -- Starts the program in the debugger, or lets a stopped one run on.
 Start or continue the runbook -- Begins a run of the checklist in front as a note of its own, or goes on with one at its next step.

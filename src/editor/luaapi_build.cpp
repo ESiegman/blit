@@ -57,6 +57,11 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         }
     }
 
+    // A built-in (or another's) of that name looked for again: what hid it goes.
+    static void shown_again(Layered<ScriptUi::Hidden>& list, const SetupWho& by, const std::string& name) {
+        setups::take_out(list, by, [&](const ScriptUi::Hidden& h) { return h.name == name; }, false);
+    }
+
     // blit.build.add(name, {detect = file(s) | function(root, files), tasks = list | function(root, files), first = bool})
     static int build_add(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.build.add: a name and a table are wanted");
@@ -88,17 +93,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
             s.unref(h.tasks_fn);
             return fail("%s", wrong);
         }
-        std::erase(s.build_hidden, h.name);
-        bool replaced = false;
-        for (ScriptUi::BuildHook& have : s.build_hooks)
-            if (have.name == h.name) {
-                s.unref(have.detect);
-                s.unref(have.tasks_fn);
-                have = std::move(h);
-                replaced = true;
-                break;
-            }
-        if (!replaced) s.build_hooks.push_back(std::move(h));
+        shown_again(s.build_hidden, who(L), h.name);
+        setups::put(s.build_hooks, who(L), std::move(h));
         app(L).build_changed();
         return 0;
     }
@@ -107,7 +103,7 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
     static int tests_add(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.tests.add: a name and a table are wanted");
         App::ScriptUi& s = ui(L);
-        TestRunner r;
+        ScriptUi::OwnRunner r;
         r.name = std::string(str_at(L, 1));
         const int dt = field(L, 2, "detect");
         if (dt == LUA_TSTRING) r.detect.emplace_back(str_at(L, -1));
@@ -121,10 +117,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         if (r.detect.empty()) return fail("blit.tests.add: detect is a file's name (or a glob), or a list of them");
         if (r.list.empty() || r.run.empty()) return fail("blit.tests.add: list and run are commands");
         if (r.junit.empty() && r.run.find("{junit}") == std::string::npos) return fail("blit.tests.add: run writes a JUnit report to {junit}, or junit names the one it writes");
-        std::erase(s.test_hidden, r.name);
-        std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == r.name; });
-        s.runner_owners[r.name] = owner(L);
-        s.test_runners.push_back(std::move(r));
+        shown_again(s.test_hidden, who(L), r.name);
+        setups::put(s.test_runners, who(L), std::move(r), true);
         app(L).testing().tests_changed();
         return 0;
     }
@@ -134,8 +128,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.tests.remove: a name is wanted");
         App::ScriptUi& s = ui(L);
         const std::string name(str_at(L, 1));
-        std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == name; });
-        if (std::ranges::find(s.test_hidden, name) == s.test_hidden.end()) s.test_hidden.push_back(name);
+        setups::take_out(s.test_runners, who(L), [&](const ScriptUi::OwnRunner& have) { return have.name == name; }, true);
+        setups::put(s.test_hidden, who(L), ScriptUi::Hidden{name, {}});
         app(L).testing().tests_changed();
         return 0;
     }
@@ -153,14 +147,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.build.remove: a name is wanted");
         App::ScriptUi& s = ui(L);
         const std::string name(str_at(L, 1));
-        for (size_t i = 0; i < s.build_hooks.size(); ++i)
-            if (s.build_hooks[i].name == name) {
-                s.unref(s.build_hooks[i].detect);
-                s.unref(s.build_hooks[i].tasks_fn);
-                s.build_hooks.erase(s.build_hooks.begin() + static_cast<std::ptrdiff_t>(i));
-                break;
-            }
-        if (std::find(s.build_hidden.begin(), s.build_hidden.end(), name) == s.build_hidden.end()) s.build_hidden.push_back(name);
+        setups::take_out(s.build_hooks, who(L), [&](const ScriptUi::BuildHook& h) { return h.name == name; }, true);
+        setups::put(s.build_hidden, who(L), ScriptUi::Hidden{name, {}});
         app(L).build_changed();
         return 0;
     }
@@ -173,7 +161,7 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         for (const ScriptUi::BuildHook& h : s.build_hooks)
             if (h.first) lua_pushlstring(L, h.name.data(), h.name.size()), lua_rawseti(L, -2, ++i);
         for (const std::string& n : build_systems())
-            if (std::find(s.build_hidden.begin(), s.build_hidden.end(), n) == s.build_hidden.end()) lua_pushlstring(L, n.data(), n.size()), lua_rawseti(L, -2, ++i);
+            if (!ScriptUi::hides(s.build_hidden, n)) lua_pushlstring(L, n.data(), n.size()), lua_rawseti(L, -2, ++i);
         for (const ScriptUi::BuildHook& h : s.build_hooks)
             if (!h.first) lua_pushlstring(L, h.name.data(), h.name.size()), lua_rawseti(L, -2, ++i);
         return 1;
@@ -254,7 +242,7 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
     // blit.build.matcher(name, {pattern =, file =, line =, col =, severity =, message =, code =, next = {...}})
     static int build_matcher(lua_State* L) {
         if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.build.matcher: a name and a table are wanted");
-        BuildMatcher m;
+        ScriptUi::OwnMatcher m;
         m.name = std::string(str_at(L, 1));
         std::string why;
         bool ok = pattern_at(L, 2, &m.first, &m, &why);
@@ -264,11 +252,7 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         }
         if (ok && !m.first.file && !m.next.file && m.file.empty()) ok = false, why = "file is a capture's number, or a file's name";
         if (!ok) return fail("blit.build.matcher(\"%s\"): %s", m.name.c_str(), why.c_str());
-        ui(L).matcher_owners[m.name] = owner(L);
-        std::vector<BuildMatcher>& list = ui(L).build_matchers;
-        const auto have = std::ranges::find_if(list, [&](const BuildMatcher& b) { return b.name == m.name; });
-        if (have != list.end()) *have = std::move(m);
-        else list.push_back(std::move(m));
+        setups::put(ui(L).build_matchers, who(L), std::move(m));
         return 0;
     }
 
@@ -337,14 +321,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         }
         h.create = luaL_ref(L, LUA_REGISTRYINDEX);
         h.owner = owner(L);
-        std::erase(s.project_hidden, h.name);
-        for (ScriptUi::ProjectHook& have : s.project_hooks)
-            if (have.name == h.name) {
-                s.unref(have.create);
-                have = std::move(h);
-                return 0;
-            }
-        s.project_hooks.push_back(std::move(h));
+        shown_again(s.project_hidden, who(L), h.name);
+        setups::put(s.project_hooks, who(L), std::move(h));
         return 0;
     }
 
@@ -353,13 +331,8 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.project.remove: a name is wanted");
         App::ScriptUi& s = ui(L);
         const std::string name(str_at(L, 1));
-        for (size_t i = 0; i < s.project_hooks.size(); ++i)
-            if (s.project_hooks[i].name == name) {
-                s.unref(s.project_hooks[i].create);
-                s.project_hooks.erase(s.project_hooks.begin() + static_cast<std::ptrdiff_t>(i));
-                break;
-            }
-        if (std::find(s.project_hidden.begin(), s.project_hidden.end(), name) == s.project_hidden.end()) s.project_hidden.push_back(name);
+        setups::take_out(s.project_hooks, who(L), [&](const ScriptUi::ProjectHook& h) { return h.name == name; }, true);
+        setups::put(s.project_hidden, who(L), ScriptUi::Hidden{name, {}});
         return 0;
     }
 };

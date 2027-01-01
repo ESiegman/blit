@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <deque>
+#include <set>
 
 namespace blit {
 
@@ -68,15 +68,17 @@ std::vector<VivadoMessage>& table() {
 
 const std::vector<VivadoMessage>& vivado_messages() { return table(); }
 
-void vivado_message_add(const std::string& id, const std::string& says, const std::string& why) {
-    static std::deque<std::string> kept;  // (the texts the table points into: a deque's stay where they are)
-    auto keep = [](const std::string& s) { return kept.emplace_back(s).c_str(); };
-    for (VivadoMessage& m : table())
-        if (id == m.id) {
-            m.says = keep(says), m.why = keep(why);
-            return;
-        }
-    table().push_back({keep(id), keep(says), keep(why)});
+void vivado_messages_own(const std::vector<VivadoOwn>& own) {
+    static const std::vector<VivadoMessage> blits = table();
+    static std::set<std::string> kept;  // (the texts the table points into: each once, for good)
+    auto keep = [](const std::string& s) { return kept.insert(s).first->c_str(); };
+    std::vector<VivadoMessage> all = blits;
+    for (const VivadoOwn& o : own) {
+        const auto had = std::ranges::find_if(all, [&](const VivadoMessage& m) { return o.id == m.id; });
+        if (had != all.end()) had->says = keep(o.says), had->why = keep(o.why);
+        else all.push_back({keep(o.id), keep(o.says), keep(o.why)});
+    }
+    table() = std::move(all);
 }
 
 const VivadoMessage* vivado_message(std::string_view id) {

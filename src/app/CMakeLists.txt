@@ -278,6 +278,7 @@ add_executable(blit
   appregs.cpp
   appplots.cpp
   appplugin.cpp
+  appsetups.cpp
   apppower.cpp
   appscriptdocs.cpp
   appscriptmarks.cpp
