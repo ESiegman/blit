@@ -19,9 +19,9 @@ static void check(const char* what, const std::string& got, const std::string& w
 }
 static void check(const char* what, bool got) { check(what, got ? "true" : "false", "true"); }
 
-static std::string lines(const std::vector<std::string>& v) {
+static std::string lines(const std::vector<KeyConflict>& v) {
     std::string s;
-    for (const std::string& x : v) s += x + "\n";
+    for (const KeyConflict& x : v) s += x.line() + "\n";
     return s;
 }
 
@@ -65,6 +65,33 @@ static void test_asks() {
     check("shadowed", lines(f.shadowed), "init.lua:3: <C-S-b> for \"Build the project\" is Vim's in Normal mode\n");
 }
 
+static void test_problems() {
+    const std::vector<KeyConflict> conflicts = {
+        {"init.lua:10: ", "blit.keys: no command is called \"X\"", "init.lua:10", false, {}, {}},
+        {"", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)", "init.lua:4", false, "plugins/t/plugin/t.lua:7", "gxy is mapped here"},
+        {"", "w (Normal mode, init.lua: b) over Vim's own w", "init.lua:6", true, {}, {}},
+        {"", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)", "init.lua:4", false, {}, {}},
+        {"", "Q (n)  init.lua over plugin demo", "", false, {}, {}},
+        {"", "typed", "(:lua)", false, {}, {}},
+        {"", "of a file that is gone", "gone.lua:3", false, {}, {}},
+    };
+    const auto file = [](const std::string& name) { return name == "gone.lua" ? std::string() : "/c/" + name; };
+    auto said = [&](bool meant) {
+        std::string s;
+        for (const BuildProblem& p : key_problems(conflicts, meant, file)) {
+            s += p.path + ":" + std::to_string(p.line) + " " + std::to_string(p.severity) + " " + p.message + "\n";
+            for (const BuildNote& n : p.notes) s += "  " + n.path + ":" + std::to_string(n.line) + " " + n.message + "\n";
+        }
+        return s;
+    };
+    const std::string faults =
+        "/c/init.lua:4 2 gx (n, init.lua) waits 1000 ms for gxy (init.lua)\n"
+        "  /c/plugins/t/plugin/t.lua:7 gxy is mapped here\n";
+    const std::string last = "/c/init.lua:10 2 blit.keys: no command is called \"X\"\n";
+    check("at their lines, each once, those with none left out", said(false), faults + last);
+    check("with those that are meant", said(true), faults + "/c/init.lua:6 3 w (Normal mode, init.lua: b) over Vim's own w\n" + last);
+}
+
 static void test_table() {
     check("clean", command_table_check(kNames), "");
     check("faults", command_table_check({{"A b", "A b", "a B", " C", "D...", ""}, {{"A b", "a B"}, {"Was", "Gone"}}}),
@@ -81,6 +108,7 @@ int main() {
     test_names();
     test_chords();
     test_asks();
+    test_problems();
     test_table();
     if (!failed) std::printf("commandcheck: ok\n");
     return failed ? 1 : 0;

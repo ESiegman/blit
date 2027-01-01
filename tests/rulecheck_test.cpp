@@ -91,6 +91,9 @@ int main(int argc, char** argv) {
     has("no way to the network", s, "https_proxy=http://127.0.0.1:9");
     has("in the project's folder", s, "\ncd /p || exit 1\n");
     has("its end marked last", s.substr(s.size() - 18), ": > /c/run/done\n");
+    in.only = "/p/src/parse.c";
+    has("semgrep's line for one file", semgrep.script(in), " --config /c/run/semgrep/rules ./src/parse.c > /c/run/semgrep.json\n");
+    in.only.clear();
     in.program_name = "opengrep";
     has("Opengrep, which has no metrics to turn off", semgrep.script(in), "--metrics", false);
     in.program_name = "semgrep";
@@ -106,6 +109,11 @@ int main(int argc, char** argv) {
     in.program = "ast-grep", in.program_name = "ast-grep", in.rules = "/c/run/ast-grep", in.config = "/p/sgconfig.yml";
     s = ast_grep.script(in);
     has("ast-grep, the rules gathered", s, "ast-grep scan --config /c/run/ast-grep/sgconfig.yml --json=stream --globs '!third_party/**' --globs '!build/**' . >> /c/run/ast-grep.json 2>> /c/run/ast-grep.err\n");
+    in.only = "/p/src/parse.c";
+    has("ast-grep's for one file", ast_grep.script(in), "ast-grep scan --config /p/sgconfig.yml --json=stream ./src/parse.c >> ");
+    in.only = "/elsewhere/a b.c";
+    has("a file that is not in the project", ast_grep.script(in), " --json=stream '/elsewhere/a b.c' >> ");
+    in.only.clear();
     has("and its project file's", s, "ast-grep scan --config /p/sgconfig.yml ");
     r = {};
     ast_grep.read(in, out, &r);

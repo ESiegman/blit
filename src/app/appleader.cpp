@@ -25,6 +25,7 @@
 
 #include "addrsrc.hpp"
 #include "appleader.hpp"
+#include "commandcheck.hpp"
 #include "config.hpp"
 #include "doc.hpp"
 #include "render.hpp"
@@ -1559,6 +1560,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
     cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
+    cmd("xI", "MISRA C, this file", "Check this file against MISRA C (cppcheck)");
+    cmd("xP", "the rules, this file", "Check this file against the project's rules (semgrep, ast-grep)");
     cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
     cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
     cmd("xK", "contracts, thread rules", "Show the contracts and thread rules");
@@ -2090,23 +2093,23 @@ void LeaderFeature::take(const std::string& key) {
 
 // For the keys' conflict report: each key of the plugins' (blit.menu.add)
 // that is over one of blit's own, and what the menu's key itself shadows.
-std::string LeaderFeature::conflicts() {
-    std::string out;
+std::vector<KeyConflict> LeaderFeature::conflicts() {
+    std::vector<KeyConflict> out;
     tree_sync(scripts_);
     const std::vector<Leaf> own = own_tree();
     const std::string key = leader_char(workspace_.config().leader);
     const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
     for (const ScriptMenuKey& m : scripts_.script_menu_keys())
         for (const Leaf& l : own)
-            if (l.keys == m.keys) out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"\n";
+            if (l.keys == m.keys) out.push_back({{}, shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"", m.where, true, {}, {}});
     for (const ScriptMenuKey& m : scripts_.script_menu_keys())
         if (const Leaf* l = command_before(m); l && !m.group)
-            out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" can never run: " + shown + " " + l->keys + " is already \"" + l->label + "\"\n";
+            out.push_back({{}, shown + " " + m.keys + "  a plugin's \"" + m.label + "\" can never run: " + shown + " " + l->keys + " is already \"" + l->label + "\"", m.where, false, {}, {}});
     // (A mapping that starts with the menu's key never runs: the menu opens first.)
     if (!key.empty() && workspace_.config().key_leader != key)
-        for (const auto& [lhs, owner] : input_.maps_led_by(key))
-                out += "  " + lhs + " (" + (ScriptUi::is_setup(owner) ? ScriptUi::owner_said(owner) : owner.empty() ? std::string("init.lua") : "plugin " + owner) + "): the menu opens on " + shown +
-                       " first, so this mapping never runs (editor.leader sets the menu's key)\n";
+        for (const LedMap& m : input_.maps_led_by(key))
+            out.push_back({{}, m.lhs + " (" + (ScriptUi::is_setup(m.owner) ? ScriptUi::owner_said(m.owner) : m.owner.empty() ? std::string("init.lua") : "plugin " + m.owner) + "): the menu opens on " + shown +
+                                   " first, so this mapping never runs (editor.leader sets the menu's key)", m.where, false, {}, {}});
     return out;
 }
 

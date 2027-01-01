@@ -23,6 +23,10 @@ def after(flag):
     return next((args[i + 1] for i, a in enumerate(args) if a == flag), "")
 
 def sources():
+    alone = args[-1] if args and args[-1].endswith((".c", ".h")) else ""
+    if alone and name in ("semgrep", "ast-grep"):
+        yield os.path.relpath(alone, ".")
+        return
     for folder, dirs, files in sorted(os.walk(".")):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for f in sorted(files):
@@ -135,6 +139,7 @@ def has(text, *words):
 
 
 RULES = "command:Check the code against its rules (semgrep, ast-grep);settle;buildwait;settle;frame"
+RULES_HERE = "command:Check this file against the project's rules (semgrep, ast-grep);settle;buildwait;settle;frame"
 CERT = "command:Check the code against CERT C and C++;settle;buildwait;settle;frame"
 TOP = "key:cmd+Up;" if sys.platform == "darwin" else "key:ctrl+Home;"
 WAIVE = "command:Waive the rule's finding\u2026;frame;"
@@ -166,6 +171,22 @@ def test_the_projects_rules(t):
     t.check("semgrep is told to send nothing, and neither has a proxy to send it by", ("--metrics=off" in runs[0][1], "--disable-version-check" in runs[0][1], {r[2] for r in runs}), (True, True, {"http://127.0.0.1:9"}))
     t.check("both run in the project", {os.path.realpath(r[3]) for r in runs}, {os.path.realpath(p)})
     t.check("the project's files are as they were", sorted(os.listdir(p)), [".blit", ".semgrep", "build", "src", "vendor"])
+
+
+def test_the_rules_on_one_file(t):
+    p = project(t)
+    b = t.blit(p + "/src/store.c", size="1600x900", cwd=p)
+    b("workdir:" + p + ";" + RULES)
+    whole = problems(b)
+    b("open:" + p + "/src/store.c;" + RULES_HERE)
+    here = problems(b)
+    t.check("what the project's run finds in it, and no more", here, ["Rules 2"] + whole[whole.index("file src/store.c"):])
+    t.check("both engines are given the file", [r[1][-1] for r in log(t) if r[0] in ("semgrep", "ast-grep")][-2:], ["./src/store.c"] * 2)
+    page = "\n".join(b("docdump:60"))
+    t.check("the page is the file's", has(page, "The project's rules: store.c", "2 findings of 2 rules in 1 file, by semgrep and ast-grep."), [])
+    b("open:" + p + "/src/store.c;" + at(8) + "frame;" + WAIVE + "key:Down;key:Return;frame;text:Our own text;key:Return;frame;key:Return;settle;frame")
+    b("open:" + p + "/src/store.c;" + RULES_HERE)
+    t.check("what is waived is left out here too", problems(b), ["Rules 1", "file src/store.c", "W 4:12 no-malloc: take it from the pool"])
 
 
 def test_what_is_missing(t):

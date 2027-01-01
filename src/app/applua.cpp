@@ -2425,10 +2425,10 @@ void App::script_saved(const std::string& path) {
     if (path.ends_with(".lua") && script_ && script_->L)
         if (const std::string name = plugins().plugin_of_path(path); !name.empty()) {
             plugins().plugin_reload(name);
-            return;
+            return keys_changed();
         }
     // A project's file, or a machine's: that one again.
-    if (ScriptApi::setups_saved(*this, full)) return;
+    if (ScriptApi::setups_saved(*this, full)) return keys_changed();
     // overrides.conf saved here: read again (no script runs for it).
     if (full_path(path) == full_path(overrides_path())) {
         overrides_check();
@@ -2441,6 +2441,7 @@ void App::script_saved(const std::string& path) {
     if (!script_) script_ = std::make_shared<ScriptUi>();
     script_->announce = true;
     script_restart();
+    keys_changed();
 }
 
 // What the commands outside Vim's own do: :lua, :=, :set, :map, a script's.

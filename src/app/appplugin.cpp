@@ -1161,7 +1161,7 @@ u64 PluginsFeature::script_status_gen() const { return script_ui() ? script_ui()
 std::vector<ScriptMenuKey> PluginsFeature::script_menu_keys() const {
     std::vector<ScriptMenuKey> out;
     if (!script_ui()) return out;
-    for (const ScriptUi::MenuKey& m : script_ui()->menu_keys) out.push_back({m.keys, m.label, m.command, m.vim, m.group, m.fn != LUA_NOREF});
+    for (const ScriptUi::MenuKey& m : script_ui()->menu_keys) out.push_back({m.keys, m.label, m.command, m.vim, m.group, m.fn != LUA_NOREF, m.where});
     return out;
 }
 u64 PluginsFeature::script_menu_gen() const { return script_ui() ? script_ui()->menu_gen : 0; }

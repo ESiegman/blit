@@ -106,7 +106,7 @@ Check the file's GPU kernels (divergence, barriers, spills) -- Finds barriers th
 Check the notes for problems -- Lists broken links, notes nothing links to and the like, with what would fix each.
 Check the packages for known vulnerabilities -- Looks the project's packages up in the list of known security problems.
 Check the probe and serial port permissions -- Says whether you may use the probes and serial ports plugged in, and what to change if not.
-Check the project's types -- Runs the project's type checker (ty, mypy or pyright) over all of it, its errors in Problems.
+Check the project's types -- Runs each type checker the project is set up for (ty, mypy, pyright) over all of it, its errors in Problems.
 Check the registers against the RTL and the firmware -- Lists where the register map, the RTL and the firmware's header differ.
 Check the restarted simulation against a full run -- Runs the restarted simulation from the start and says whether the waves agree.
 Check the schematic against the CubeMX pins (KiCad) -- Compares the pins of the KiCad schematic with those of the CubeMX project.
@@ -114,6 +114,8 @@ Check the specification -- Saves the Quint, TLA+ or Alloy file in front and chec
 Check the specification with… -- Asks which checker is to check the specification, and what it is to do, then runs it.
 Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
+Check this file against MISRA C (cppcheck) -- Checks the file in front against the MISRA C rules with `cppcheck`.
+Check this file against the project's rules (semgrep, ast-grep) -- Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`.
 Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.

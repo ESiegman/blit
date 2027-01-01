@@ -203,8 +203,10 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
     cmds.own("Explain the file's loops (on or off)", {}, [this] { speed().loops(); }).state = [this] { return speed().loops_on() ? 1 : 0; };
     cmds.own("Mark the fields threads share a cache line on (on or off)", {}, [this] { speed().sharing(); }).state = [this] { return speed().sharing_on() ? 1 : 0; };
-    cmds.own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
-    cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(); });
+    cmds.own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(true); });
+    cmds.own("Check this file against MISRA C (cppcheck)", {}, [this] { misra().check(false); });
+    cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(true); });
+    cmds.own("Check this file against the project's rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(false); });
     cmds.own("Check the code against CERT C and C++", {}, [this] { rule_checks().check_cert(true); });
     cmds.own("Check this file against CERT C and C++", {}, [this] { rule_checks().check_cert(false); });
     cmds.own("Show the contracts and thread rules", {}, [this] { contracts().show(false); });

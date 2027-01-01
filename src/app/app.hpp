@@ -2265,8 +2265,13 @@ private:
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
     // The keys' conflicts (appcommands.cpp).
-    std::string keys_conflict_text();
+    std::vector<std::pair<const char*, std::vector<KeyConflict>>> key_conflicts(bool scripts);
+    static std::string keys_conflict_text(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found);
     void keys_conflicts();
+    void keys_problems(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found);  // in the Problems tab
+    void keys_changed();        // a script was saved: those in the Problems tab as they are now
+    bool keys_listed_ = false;  // the report was asked for
+    u64 keys_set_ = 0;          // their set of problems (0: none yet)
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
     // Messages muted by kind (notify.muted, applua.cpp): a kind is the message's first
     // line with its numbers, paths and quoted words made general.

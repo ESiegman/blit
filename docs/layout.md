@@ -1435,7 +1435,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmessages.cpp, appmessages.hpp`: Binary messages read as a tree beside their bytes (appmessages.cpp)
 - `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
-- `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
+- `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)", and the file in front alone (appmisra.cpp)
 - `appmlapp.cpp`: An App Designer app (.mlapp) in the editor (mlapp.hpp)
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmpi.cpp, appmpi.hpp`: MPI programs (appmpi.cpp)

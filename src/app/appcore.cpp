@@ -2027,12 +2027,12 @@ struct App::Lent final : AppCore {
     std::vector<ScriptMenuKey> script_menu_keys() override { return app.plugins().script_menu_keys(); }
     u64 script_menu_gen() override { return app.plugins().script_menu_gen(); }
     void script_menu_run(const std::string& keys) override { app.plugins().script_menu_run(keys); }
-    std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) override {
-        std::vector<std::pair<std::string, std::string>> out;
+    std::vector<LedMap> maps_led_by(const std::string& key) override {
+        std::vector<LedMap> out;
         std::vector<MapKey> lead;
         if (!app.script_ || !parse_keys(key == "\\" ? "<Bslash>" : key == " " ? "<Space>" : key, "\\", &lead) || lead.size() != 1) return out;
         for (const Keymaps::Map& m : app.script_->maps.all())
-            if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front()) out.emplace_back(key_notation(m.lhs), m.owner);
+            if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front()) out.push_back({key_notation(m.lhs), m.owner, m.where});
         return out;
     }
 
@@ -2532,7 +2532,7 @@ struct App::Features {
     SimCompareFeature sim_compare{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
-    SpeedFeature speed{core, core, core, core, core, clang_tools};
+    SpeedFeature speed{core, core, core, core, core, core, clang_tools};
     DataLayoutFeature data_layouts{core, core, core, core, core, core, core, clang_tools};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2711,7 +2711,7 @@ struct App::Features {
     TodosFeature todos{core, core, core, core};
     KanbanFeature kanban{notes, core, core, core, core, core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
-    MisraFeature misra{core, core, core, core};
+    MisraFeature misra{core, core, core, core, core};
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
     ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};

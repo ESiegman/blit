@@ -4,18 +4,34 @@
 // names a command had before, keys that cannot be read or can never come,
 // the same chord given twice, titles two commands have. Text in, lines out:
 // src/app/appcommands.cpp gathers what is asked for and shows the lines in
-// the "Key conflicts" tab; the tests hold blit's own list to the same.
+// the "Key conflicts" tab and as problems; the tests hold blit's own list to the same.
 #include <functional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "buildscan.hpp"
 #include "common.hpp"
 
 namespace blit {
 
 struct MapKey;
+
+// A line of the "Key conflicts" report, and where it was made.
+struct KeyConflict {
+    std::string who;     // said before it: "init.lua:12: ", "init.lua:12 (plugin tools): " ("": its text says whose it is)
+    std::string text;
+    std::string where;   // the line that made it: "init.lua:12" ("": not known, or blit's own)
+    bool meant = false;  // as good as always done on purpose: a mapping over a key of Vim's or a command's
+    std::string other_where, other;  // the line of the one it is in conflict with, and what is said of that
+    std::string line() const { return who + text; }
+};
+
+// Conflicts as problems at the lines that made them, in their order, each once; those with no
+// line are left out, and the ones that are meant unless `meant`. file: the
+// path of a file as a script's errors name it ("": none).
+std::vector<BuildProblem> key_problems(std::span<const KeyConflict> conflicts, bool meant, const std::function<std::string(const std::string&)>& file);
 
 // One thing a script asked for by a command's name or a chord: a key given
 // (blit.keys), a menu's or a button's command, blit.run's.
@@ -48,10 +64,10 @@ std::string chord_never(std::string_view notation, bool mac);
 std::string chord_same(std::string_view notation, bool mac);
 
 struct CommandFindings {
-    std::vector<std::string> names;    // names that are no command, or an old one
-    std::vector<std::string> chords;   // chords that cannot be read, or never come
-    std::vector<std::string> twice;    // one chord given twice
-    std::vector<std::string> shadowed; // chords given that something else has first somewhere
+    std::vector<KeyConflict> names;    // names that are no command, or an old one
+    std::vector<KeyConflict> chords;   // chords that cannot be read, or never come
+    std::vector<KeyConflict> twice;    // one chord given twice
+    std::vector<KeyConflict> shadowed; // chords given that something else has first somewhere
 };
 // Everything wrong with what scripts asked for. shadow: whose a chord is
 // before the command's in some place ("Vim's in Normal mode"; "": nobody's).

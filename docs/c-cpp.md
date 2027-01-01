@@ -683,6 +683,10 @@ vectorized whole is only said, in grey. A loop compiled in several places
 vectors' length is the machine's own (Arm's SVE, RISC-V's V), it is `4 or
 more at a time`.
 
+Each loop marked in the gutter is also in the Problems tab, under "Slow
+loops", so F8 and Shift+F8 go from one to the next. Turning the marks off,
+or closing the file's tab, takes them out of the list.
+
 A build that does not optimise (`-O0`, `-Og`, `-O1`) vectorizes nothing, so
 its file is compiled with `-O3`, and the message says so. The file is read
 as it is saved, and again each time it is; what is past an edit has no
@@ -859,6 +863,24 @@ how many, where the first is, in how many files, and what the rule
 says. If cppcheck itself fails (a database it can't read, say), the page
 says that first, with its reason.
 
+**Check this file against MISRA C (cppcheck)** (`\ x I`) does the same for
+the file in front, and lists only what is found in it: all that the
+project's check finds there, the rules that hold the project's files
+against each other too (an unused type or macro, a name two files give to
+different things, a function only one file uses). So the project is read,
+but cppcheck keeps what it has read in a folder of the project's own in
+blit's cache. The first check takes as long as the project's, and a later
+one, of any file, reads only the files that changed, or whose headers did.
+All are read again after a check that did not finish, and when
+compile_commands.json, the rule texts, the suppressions, cppcheck itself or
+the list of headers has changed. The project's check always reads them all,
+which also makes the kept ones new. Two checks of one project take turns.
+
+A file that the project's check does not read is read alone: one with no
+command in compile_commands.json, one of a project that has none, or a
+source in a vendor folder. Its page says so, and that the rules across
+files could not be judged for it.
+
 cppcheck can't print a rule's words without MISRA's own rule texts,
 which come with the MISRA C PDF and can't be shipped with blit. Put them
 in `misra.txt` (or `misra_rules.txt`, `.misra.txt`) in the project, as
@@ -924,6 +946,9 @@ rules:
     languages: [c, cpp]
     severity: ERROR
 ```
+
+**Check this file against the project's rules (semgrep, ast-grep)**
+(`\ x P`) runs the same rules over the file in front alone.
 
 Each finding is a problem under the rule's id, and a page lists them by
 rule with the file each rule is from, and names a rule file that could not
