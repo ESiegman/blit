@@ -22,7 +22,20 @@ struct VulnHit {
     std::vector<std::string> aliases;  // its other names (CVE-...)
     std::string summary;               // a line of it
     std::vector<std::string> fixed;    // the versions that fix it ("" none known)
-    std::string severity;              // osv-scanner's group's max severity (a CVSS score), else ""
+    std::string severity;              // osv-scanner's group's max severity (a CVSS score), else the advisory's own word ("high"), else ""
+};
+// A severity as a CVSS score (a word's: the least it stands for), 0 where
+// there is none; and whether it is high or critical (7 and up), which makes
+// it an error in Problems.
+double vuln_score(const VulnHit& h);
+bool vuln_high(const VulnHit& h);
+// An advisory as its row in Problems says it: the package, the advisory (and
+// its CVE), its severity, a line of it, what fixes it.
+std::string vuln_message(const VulnHit& h);
+// An advisory the project accepts (accepted.hpp), as the page has it.
+struct VulnAccepted {
+    VulnHit hit;
+    std::string reason, until;
 };
 // osv-scanner's JSON (`osv-scanner scan source --format json`): each
 // group of advisories that are one (its ids) one hit, under the first id.
@@ -30,6 +43,9 @@ std::vector<VulnHit> vuln_osv(std::string_view json);
 // pip-audit's JSON (`pip-audit -f json`: {"dependencies": [...]}, or the
 // bare list older ones print), for SOURCE (the file it was given).
 std::vector<VulnHit> vuln_pip_audit(std::string_view json, const std::string& source);
+// The packages pip-audit looked at, each name as it gives it (osv-scanner
+// names only those with an advisory).
+std::vector<std::string> vuln_pip_packages(std::string_view json);
 // Which line (from 1) of a lockfile or requirements file names each package
 // (its name as PyPI compares them: case and -_. alike), 0 if none: the file
 // read once, however many advisories are of it. Of several copies of one (npm
@@ -50,7 +66,8 @@ private:
     std::unordered_map<std::string, std::vector<Entry>> named_;
 };
 // A page: the packages and their advisories, the highest severity first,
-// what fixes each, and how to read one (osv.dev's page for it).
-std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources);
+// what fixes each, and how to read one (osv.dev's page for it); the accepted
+// ones apart, after them.
+std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources, const std::vector<VulnAccepted>& accepted = {});
 
 }  // namespace blit

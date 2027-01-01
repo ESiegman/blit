@@ -1904,6 +1904,7 @@ are show.
 | Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
 | Show the accepted findings | `\xA` |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
+| Accept the secret or the advisory… | `\xa` |  |  | Accepts what looks like a secret, or a package's known vulnerability, with the reason written in the project. |
 | Move the older waiver files into one | `\xO` |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |

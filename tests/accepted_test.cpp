@@ -4,6 +4,7 @@
 // and which entries match nothing any more.
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -73,7 +74,7 @@ static void readers() {
           "4 A crossing's waiver is \"crossing FROM -> TO: reason\"\n"
           "5 A reset's waiver is \"reset NAME in CLOCK: reason\"\n"
           "6 A message's entry is \"message ID: reason\", or \"message ID \"WORDS\": reason\"\n"
-          "7 Not an entry: it begins with rule, crossing, reset or message, as the file's first lines show\n"
+          "7 Not an entry: it begins with rule, crossing, reset, message, secret or advisory, as the file's first lines show\n"
           "8 There is no such day: an end date is \"until 2027-06-30\", before the colon\n");
     const AcceptedText later = accepted_read("# blit accepted findings, version 2\nrule a b: c\ngroup a b: c\n", AcceptedForm::kAll);
     check("a later blit's: what is known is read, and it is said once", shown(later.list) + std::to_string(later.wrong.size()) + (later.newer ? " newer" : ""), "2 Rule checks a|b||c|\n1 newer");
@@ -122,6 +123,43 @@ static void matches() {
                                                           (accepted_matches(a, {Accepted::kRule, "r", "src/a1b.c", {}, 1}) ? ", another" : ""), "itself");
 }
 
+// A possible secret, by a hash and never its text; an advisory, by any of its names and until a day.
+static void secrets_and_advisories() {
+    const std::string hash = "0123456789abcdef0123456789abcdef", other = "1123456789abcdef0123456789abcdef";
+    const AcceptedText t = accepted_read("secret aws-key tests/my keys.py " + hash + ": made up\nsecret generic tests/** " + hash + " until 2027-06-30: r: s\n"
+                                         "advisory GHSA-1 Jinja_2 until 2026-12-31: no template is a user's\nadvisory CVE-3 org.x:y until 2027-06-30: not called\n",
+                                         AcceptedForm::kAll);
+    check("their entries", shown(t.list) + wrong(t),
+          "1 Secrets aws-key|tests/my keys.py|" + hash + "|made up|\n2 Secrets generic|tests/**|" + hash + "|r: s|2027-06-30\n"
+          "3 Packages GHSA-1|Jinja_2||no template is a user's|2026-12-31\n4 Packages CVE-3|org.x:y||not called|2027-06-30\n");
+    const std::string form = "A secret's entry is \"secret RULE PATH HASH: reason\", its hash as blit writes it, never the secret itself\n";
+    check("lines that are none", wrong(accepted_read("secret aws-key tests/k.py: r\nsecret aws-key tests/k.py hunter2: r\nsecret aws-key tests/k.py " + hash + ":\nadvisory GHSA-1 jinja2: r\nadvisory GHSA-1: r\nadvisory GHSA-1 x until 2027-02-30: r\n", AcceptedForm::kAll)),
+          "1 " + form + "2 " + form + "3 This waiver has no reason, so it waives nothing: write one after a colon\n"
+          "4 An advisory is accepted until a day, so this accepts nothing: write \"until 2027-06-30\" before the colon\n"
+          "5 An advisory's entry is \"advisory ID PACKAGE until 2027-06-30: reason\"\n6 There is no such day: an end date is \"until 2027-06-30\", before the colon\n");
+    AcceptedStore s;
+    s.list = t.list, s.today = "2026-12-31";
+    check("a secret, on any line", by(s, {Accepted::kSecret, "aws-key", "tests/my keys.py", hash, 900}), "1 made up");
+    check("another secret, rule or file is not it", by(s, {Accepted::kSecret, "aws-key", "tests/my keys.py", other, 1}) + by(s, {Accepted::kSecret, "gcp-key", "tests/my keys.py", hash, 1}) + by(s, {Accepted::kSecret, "aws-key", "src/my keys.py", hash, 1}), "nonenonenone");
+    check("one with no hash is none's", by(s, {Accepted::kSecret, "aws-key", "tests/my keys.py", "", 1}), "none");
+    check("an advisory on its last day", by(s, {Accepted::kAdvisory, "GHSA-1", "jinja-2", {}, 0}), "3 no template is a user's");
+    check("by another of its names", by(s, {Accepted::kAdvisory, "PYSEC-9", "jinja-2", {}, 0, {"CVE-1", "GHSA-1"}}), "3 no template is a user's");
+    check("not of another package, nor another advisory", by(s, {Accepted::kAdvisory, "GHSA-1", "lodash", {}, 0}) + by(s, {Accepted::kAdvisory, "GHSA-2", "jinja-2", {}, 0, {"CVE-1"}}), "nonenone");
+    s.today = "2027-01-01";
+    check("past its date: listed again", by(s, {Accepted::kAdvisory, "GHSA-1", "jinja-2", {}, 0}), "none");
+
+    std::string why, file;
+    for (const Accepted& a : t.list) file = accepted_added(file, a, &why);
+    check("written and read again", shown(accepted_read(file, AcceptedForm::kAll).list).substr(file.empty() ? 0 : 3), shown([&] {
+                                                                                                                         std::vector<Accepted> l = t.list;
+                                                                                                                         for (Accepted& a : l) a.line += static_cast<u32>(std::count(file.begin(), file.end(), '\n')) - 4;
+                                                                                                                         return l;
+                                                                                                                     }()).substr(3));
+    Accepted a = t.list.at(2);
+    a.until.clear();
+    check("none without a day", accepted_added("", a, &why) + why, "an advisory is accepted until a day");
+    check("days", std::string(accepted_day("2028-02-29") ? "y" : "n") + (accepted_day("2027-02-29") ? "y" : "n") + (accepted_day("soon") ? "y" : "n") + (accepted_day(accepted_in_days(90)) ? "y" : "n") + (accepted_in_days(90) > accepted_today() ? "y" : "n"), "ynnyy");
+}
 static void added() {
     std::string why, until;
     Accepted a;
@@ -289,6 +327,7 @@ int main() {
     added();
     moved();
     marks();
+    secrets_and_advisories();
     cppcheck();
     verilator();
     project();

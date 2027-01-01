@@ -223,7 +223,7 @@ LOGIC_USES = {
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
     "requests": "", "embedded": "python binary", "views": "python", "rules": "", "fpga": "embedded rules", "debug": "python embedded views", "specs": "", "perf": "python", "matlab": "",
-    "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
+    "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge rules",
     "notes": "", "docs": "python notebook git notes", "pages": "docs notes notebook", "remote": "views", "setup": "python", "runs": "tests perf",
     "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
