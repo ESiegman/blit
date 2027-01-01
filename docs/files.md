@@ -2099,8 +2099,9 @@ and signed integers and as floating-point numbers, in the order they are
 read in and, beside it, in the other one; and the UTC time they count to, if
 32 or 64 bits are a time from 2001 to 2099. **`~`**, or "Swap the byte order
 the bytes are read in" (`\f/s`), reads them in the other order: these
-numbers, and the struct over the bytes if there is one. The binary
-inspector's Hex tab has the same hover and the same key.
+numbers, and the struct over the bytes if there is one. Beside a
+floating-point number it says when it is subnormal, or a NaN's kind and payload.
+The binary inspector's Hex tab has the same hover and the same key.
 
 "Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
@@ -2296,7 +2297,7 @@ server or without one:
 
 | On | It shows |
 |---|---|
-| `1.5f`, `0.1` | its bits as f32, f16 and (with no `f`) f64, each split into sign, exponent and fraction, and with its bytes swapped |
+| `1.5f`, `0.1` | its bits as f32, f16 and (with no `f`) f64, each split into sign, exponent and fraction, the numbers next to it, and with its bytes swapped |
 | `0x3C00`, `0x3FC00000`, `16'hC000` | written with all 16, 32 or 64 bits: the half, single or double precision number they are, split the same way, and the bytes swapped |
 | `1700000000`, `1700000000123` | a decimal number that counts seconds, milliseconds, microseconds or nanoseconds since 1970 to a time from 2001 to 2099: that time, in UTC and as local time |
 | `"aGVsbG8gd29ybGQ="` | Base64, its usual alphabet or the one for URLs: its text, or its bytes in hexadecimal |
@@ -2317,6 +2318,35 @@ and padding are kept. Numbers are worked out as the calculator does
 (`1/3.0`); a time is `2026-01-31 12:00:00`, with `Z` or `+01:00` after it if
 wanted; text has `\n`, `\t`, `\\` and `\x1b` for what a line cannot show. What
 does not fit is not written, and blit says why.
+
+**A floating-point value bit by bit.** The hover also names the two numbers
+next to a float, and says when it is subnormal or which NaN it is (quiet or
+signaling, and its payload). "Show the floating-point value here bit by bit"
+(`\c%`) opens a tab with all of it, for
+
+- a literal, or a number's bits in hexadecimal or binary, in any text;
+- the bytes at the cursor in a [hex view](#the-hex-view) or the binary
+  inspector's Hex tab;
+- a lane of the [vector registers](debug-and-profile.md#vector-registers);
+- the row chosen in a [wave tab](hdl.md#values), at its cursor (16, 32 or 64
+  bits, or a real).
+
+It has the sign, exponent and fraction, the kind of number, its exact decimal
+value, the next number above and below with the size of one step there (a ULP),
+where a value a quarter, half or three quarters of the way to the next one is
+rounded, and what it becomes in each smaller format. It is worked out from the
+bits themselves, and a literal from its digits, so nothing is rounded twice and
+a NaN's payload stays as it is.
+
+| Key | |
+|---|---|
+| **t** | look at it as another format: `f16`, `bf16`, `f32`, `f64` |
+| **r** | round another way: to nearest (a tie to even, or away from zero), toward zero, up, down |
+| **d** | how many steps it is from another value: type a number, or its bits as `0x3f800000` |
+| **~** | read its bytes in the other order |
+
+With the cursor on one of the tab's own numbers, a neighbour say, the command
+looks at that one.
 
 All of it is worked out by blit itself: a token is sent nowhere, what is typed
 for a JWT or a Base64 text is not kept among a question's earlier answers, and

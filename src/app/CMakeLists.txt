@@ -258,6 +258,7 @@ add_executable(blit
   appnotetasks.cpp
   appkanban.cpp
   appnumber.cpp
+  appfloats.cpp
   apptransform.cpp
   appcolour.cpp
   appsymbols.cpp

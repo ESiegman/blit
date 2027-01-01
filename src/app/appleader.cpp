@@ -525,6 +525,7 @@ std::vector<Leaf> leader_tree() {
     cmd("c.", "answer into the code\xE2\x80\xA6", "Put the scratchpad line's answer in the code\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("c#", "value, any form\xE2\x80\xA6", "Change the value here in any form\xE2\x80\xA6");
+    cmd("c%", "float, bit by bit", "Show the floating-point value here bit by bit");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cS", "restart this file's server", "Restart this file's language server");

@@ -185,6 +185,7 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class FloatsFeature;
 class ColourFeature;
 class SymbolsFeature;
 class ColumnsFeature;
@@ -1581,6 +1582,8 @@ private:
     static StructAbi hex_abi(const Doc& d);
     void bytes_swap();  // "Swap the byte order the bytes are read in"
     bool bytes_hover(u64 off, bool mouse, struct ValueHover* out);
+    bool bytes_here(u64 off, struct BytesHere* out, bool* on);
+    void float_look();  // "Show the floating-point value here bit by bit"
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch
     // tab, or a comparison (with the clipboard, or with a selection marked).
@@ -2464,6 +2467,7 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    FloatsFeature& floats();
     ColourFeature& colours();
     SymbolsFeature& symbols();
     ColumnsFeature& column_tools();

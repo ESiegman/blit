@@ -197,6 +197,7 @@
 #include "apppacks.hpp"
 #include "appcolour.hpp"
 #include "appnumber.hpp"
+#include "appfloats.hpp"
 #include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
@@ -2346,6 +2347,7 @@ struct App::Lent final : AppCore {
         // (A secret masked on screen is not read out by the mouse resting on it.)
         if (mouse && app.masked_at(off)) return {off, off, {{"Hidden on screen: decoded once the cursor is on its line", -2, true}}};
         if (ValueHover bytes{off, off, {}}; app.bytes_hover(off, mouse, &bytes)) return bytes;  // (a hex view's: what they are, not what their digits would be)
+        if (ValueHover lane{off, off, {}}; app.debug_data().lane_hover(off, &lane)) return lane;  // (a vector register's: by its bits, not its digits)
         ValueHover h = app.number_tools().hover(off);
         if (h.rows.empty()) h.from = h.to = off;
         std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)
@@ -2613,6 +2615,7 @@ struct App::Features {
     FwLibsFeature fw_libs{core, core, core, core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
+    FloatsFeature floats{core, core, core};
     ColourFeature colours{core, core, core, core, core};
     SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
@@ -2920,6 +2923,7 @@ ArchiveFeature& App::archives() { return features().archives; }
 FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
+FloatsFeature& App::floats() { return features().floats; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
 FilterFeature& App::filters() { return features().filters; }
