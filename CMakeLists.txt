@@ -1626,7 +1626,7 @@ if(BLIT_DEV)
   target_include_directories(blit_numbuf_test PRIVATE src/editor)
   add_test(NAME numbuf COMMAND blit_numbuf_test)
   # The one filter language, the same filters over the same rows in every view that has it (tests/fieldfilter_test.cpp).
-  add_executable(blit_fieldfilter_test tests/fieldfilter_test.cpp src/editor/logtable.cpp src/editor/logread.cpp src/editor/mpioutput.cpp
+  add_executable(blit_fieldfilter_test tests/fieldfilter_test.cpp src/editor/rowtable.cpp src/editor/logtable.cpp src/editor/logread.cpp src/editor/mpioutput.cpp
     src/editor/pcapfile.cpp src/editor/pcapfields.cpp src/editor/pcapfilter.cpp src/editor/pcapstream.cpp src/editor/termblocks.cpp
     src/editor/specrun.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp src/editor/specview.cpp src/editor/specpath.cpp
     src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp

@@ -15,6 +15,7 @@
 #include "pcapfields.hpp"
 #include "pcapfile.hpp"
 #include "pcapfilter.hpp"
+#include "rowtable.hpp"
 #include "specrun.hpp"
 #include "table.hpp"
 #include "termblocks.hpp"
@@ -91,6 +92,21 @@ static std::string in_table(const std::string& typed) {
     return out;
 }
 
+// As a feature hands them to the table tab (rowtable.hpp), some added later:
+// the rows that pass, by their IDs.
+static std::string in_given_rows(const std::string& typed) {
+    std::vector<TableColumn> cols;
+    for (size_t i = 0; i < kNames.size(); ++i) cols.push_back({kNames[i], i && i < 4 ? ColType::kInt : ColType::kText, 0});
+    std::vector<TableRow> first, more;
+    for (size_t i = 0; i < kRows.size(); ++i) (i < 5 ? first : more).push_back({100 + i, values(kRows[i])});
+    const auto t = RowTable(cols, std::move(first)).with(std::move(more));
+    TableFilter f;
+    std::string why, out;
+    if (!TableFilter::parse_rows(t->columns(), typed, &f, &why)) return "error: " + why;
+    for (const u32 r : table_filter(*t, {f}, {})) put(&out, t->id(r) - 99);
+    return out;
+}
+
 static std::string json_line(const Row& r) {
     std::string s = "{\"msg\":\"seen\"";
     const std::vector<std::string> v = values(r);
@@ -161,7 +177,7 @@ static std::string in_run(const std::string& typed) { return recorded(typed, tru
 static std::string in_printed_run(const std::string& typed) { return recorded(typed, false); }
 
 static const std::vector<std::pair<const char*, View>> kViews = {
-    {"a table", in_table}, {"a log", in_log}, {"a capture", in_capture}, {"rank output", in_ranks}, {"a recorded run", in_run}, {"a recorded run's plain lines", in_printed_run}};
+    {"a table", in_table}, {"rows a feature gives", in_given_rows}, {"a log", in_log}, {"a capture", in_capture}, {"rank output", in_ranks}, {"a recorded run", in_run}, {"a recorded run's plain lines", in_printed_run}};
 
 static void same_rows() {
     const std::vector<std::pair<const char*, const char*>> twenty = {
