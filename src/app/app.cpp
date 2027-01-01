@@ -222,6 +222,7 @@
 #include "mlx.hpp"
 #include "netlog.hpp"
 #include "notebook.hpp"
+#include "paintnote.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "threadstart.hpp"
@@ -259,7 +260,6 @@
 #include "windowmake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
-#include "paintnote.hpp"
 #endif
 #endif
 
