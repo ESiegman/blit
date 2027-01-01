@@ -1892,6 +1892,8 @@ are show.
 | Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |
 | Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
+| Show the accepted findings | `\xA` |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
+| Move the older waiver files into one | `\xO` |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |
 | Show the messages | `\xm` |  |  | Lists the last messages blit showed. |
@@ -2139,8 +2141,6 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
-| Show the accepted findings |  |  |  | Lists every finding the project accepts, from every checker, with its reason and whether it still matches. |
-| Move the older waiver files into one |  |  |  | Takes the entries of the older waiver files over into one, asking first. |
 | Open the command menu |  | `Cmd+;` | `Ctrl+;` | Opens the menu of keys that leads to every command, and shuts it again. |
 
 <!-- The end of what docs/generate.py writes. -->
