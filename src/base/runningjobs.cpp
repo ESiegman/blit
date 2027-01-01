@@ -34,7 +34,8 @@ void RunningJobs::drop(const std::function<bool(const Row&)>& which) {
     });
 }
 
-u64 RunningJobs::begin(JobFacts facts) {
+u64 RunningJobs::begin(JobFacts facts, const char* wait) {
+    if (wait) facts.waits.emplace_back(wait);
     drop([&](const Row& r) {
         return (!facts.key.empty() && r.facts.key == facts.key) || (r.sort == Row::kNote && !facts.note.empty() && r.facts.note == facts.note);
     });

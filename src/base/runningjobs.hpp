@@ -55,8 +55,9 @@ class RunningJobs {
 public:
     explicit RunningJobs(std::function<u64()> clock = {});  // (the tests' clock)
 
-    // Work that begins, its row's number given back; and its end.
-    u64 begin(JobFacts facts);
+    // Work that begins, its row's number given back; and its end. (`wait`:
+    // one more word the tests' waits know it by.)
+    u64 begin(JobFacts facts, const char* wait = nullptr);
     void end(u64 id);
     void set_stop(u64 id, std::function<void()> stop);  // (known only once it runs: a thread's)
     // That one asked to stop: false if it has ended, or cannot be.

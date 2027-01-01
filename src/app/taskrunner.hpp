@@ -70,8 +70,7 @@ public:
     // gives back is then run, stopped or not, and has to say so itself.
     std::stop_source telling_job(JobFacts facts, std::function<std::function<void()>(std::stop_token, const Tell& tell)> work) {
         const bool own_stop = facts.stop != nullptr;
-        facts.waits.push_back(kThreads);
-        const u64 id = running_jobs().begin(std::move(facts));
+        const u64 id = running_jobs().begin(std::move(facts), kThreads);
         std::stop_source source = telling_job([id, work = std::move(work)](std::stop_token stop, const Tell& tell) -> std::function<void()> {
             return [id, then = work(std::move(stop), tell)] {
                 running_jobs().end(id);
