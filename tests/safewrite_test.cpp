@@ -194,17 +194,20 @@ static void wanted(bool root) {
     check("one come as it is written: left", save(f, kNothing, [&] { write_file(f, "theirs\n"); }), "exists theirs\nits time");
     ::unlink(f.c_str());
     ::symlink("want-made.txt", at("want-link.txt").c_str());
-    check("through a link to none", save(at("want-link.txt"), kNothing) + (mode_of(at("want-link.txt")).starts_with("link") ? " a link" : " no link"), "written mine\nits time a link");
+    std::string got = save(at("want-link.txt"), kNothing);  // (on its own: which side of a + is done first is the compiler's choice)
+    check("through a link to none", got + (mode_of(at("want-link.txt")).starts_with("link") ? " a link" : " no link"), "written mine\nits time a link");
     put();
-    check("the link led elsewhere as it is written: both left", save(at("want-link.txt"), version(at("want-link.txt")), [&] {
-              ::unlink(at("want-link.txt").c_str());
-              ::symlink("old.txt", at("want-link.txt").c_str());
-          }) + read_file(at("want-made.txt")), "changed new\nits timemine\n");
+    got = save(at("want-link.txt"), version(at("want-link.txt")), [&] {
+        ::unlink(at("want-link.txt").c_str());
+        ::symlink("old.txt", at("want-link.txt").c_str());
+    });
+    check("the link led elsewhere as it is written: both left", got + read_file(at("want-made.txt")), "changed new\nits timemine\n");
 
     // Written where it is (a hard link): none of it before the last look.
     put();
     ::link(f.c_str(), at("want-other.txt").c_str());
-    check("in place: written", save(f, version(f)) + read_file(at("want-other.txt")), "written mine\nits timemine\n");
+    got = save(f, version(f));
+    check("in place: written", got + read_file(at("want-other.txt")), "written mine\nits timemine\n");
     check("in place, changed as it is written: left", save(f, version(f), [&] { theirs(f, "theirs\n", true); }), "changed theirs\nits time");
     {
         SafeWrite w;
