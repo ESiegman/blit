@@ -1,6 +1,7 @@
 #pragma once
-// A tab that lists a struct's fields over bytes (App's: apphex.cpp,
-// apppipe.cpp): what it is a list of, for its byte order to be swapped there.
+// The hex editor (App's: apphex.cpp), what of it others need: a tab that lists
+// a struct's fields over bytes, a hex view's or a selection's (apppipe.cpp),
+// and what it is a list of, for its byte order to be swapped there.
 #include <string>
 
 #include "common.hpp"
