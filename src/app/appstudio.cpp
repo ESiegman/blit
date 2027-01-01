@@ -40,6 +40,7 @@
 #include "keymap.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "strutil.hpp"
@@ -292,6 +293,15 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
         ui.after(i + 1);
         ui.clip(std::max(p.x, 0), std::max(p.y, 0), p.x + p.w, p.y + p.h);
         u32 code = p.cols;  // (this row's)
+        // (The line that wrote a cell, for the inspector: its words are that one's, not this one's.)
+        auto by = [&]([[maybe_unused]] size_t cell) {
+#if BLIT_DEV
+            if (p.sites && p.sites[cell].line()) return p.sites[cell];
+            return fd.popups.site(i);
+#else
+            return PaintSite::current();
+#endif
+        };
         // A cell's character for the UI face; 0: it stays a glyph; ' ': blank.
         auto take = [&](u32 cell, bool* bold, u32 at) -> u32 {
             if (blank(cell)) return ' ';
@@ -377,7 +387,7 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
                 for (size_t j = a; j < e && pen < limit; ++j) {
                     const Run& run = runs[j];
                     if (j > a) pen += run.gap ? space : 0;
-                    pen += ui.text(pen, y, ch, run.text, size, inks + static_cast<size_t>(run.ink) * 4, run.bold, std::max(limit - pen, cw));
+                    pen += ui.text(pen, y, ch, run.text, size, inks + static_cast<size_t>(run.ink) * 4, run.bold, std::max(limit - pen, cw), by(static_cast<size_t>(r) * p.cols + run.c0));
                 }
                 for (size_t j = a; j < e; ++j)
                     for (u32 c = runs[j].c0; c <= runs[j].last + 1 && c < p.cols; ++c)
@@ -392,13 +402,18 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
 
 // The toolbar, the strips and the side panel's header (after the panel is laid out).
 void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
-    (void)fd;
     if (!frame_.studio_on() || !studio_ || !studio_->ui.ok()) return;
     Studio& s = *studio_;
     UiPaint& ui = s.ui;
     const UiChrome& c = s.ink;
     const int tb = frame_.toolbar_px(), sw = frame_.strip_px(), rw = frame_.rstrip_px(), bottom = h - frame_.status_px();
-    auto spot = [&](int x0, int y0, int x1, int y1, Hit hit, int arg = 0, std::string tip = {}) { s.spots.push_back({x0, y0, x1, y1, hit, arg, std::move(tip)}); };
+    auto spot = [&](int x0, int y0, int x1, int y1, Hit hit, int arg = 0, std::string tip = {}, PaintSite at = PaintSite::current()) {
+        paint_hit(fd, PaintPart::kFrame, {x0, y0, x1, y1}, "button", tip, {}, at);
+        s.spots.push_back({x0, y0, x1, y1, hit, arg, std::move(tip)});
+    };
+    paint_ground(fd, PaintPart::kFrame, {0, 0, w, tb}, "toolbar");
+    paint_ground(fd, PaintPart::kFrame, {0, tb, sw, bottom}, "left strip");
+    paint_ground(fd, PaintPart::kFrame, {w - rw, tb, w, bottom}, "right strip");
     auto hovered = [&](Hit hit, int arg = 0) { return s.hover == hit && (s.hover_arg == arg || arg < 0); };
 
     // Project folder and its targets.
@@ -488,14 +503,14 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
 
     // From the right: settings, the layout's switches, the search field.
     int r = w - frame_.pt(10);
-    auto button = [&](UiIcon icon, Hit hit, const float* ink, bool lit, bool enabled, const std::string& tip, int size = 16) {
+    auto button = [&](UiIcon icon, Hit hit, const float* ink, bool lit, bool enabled, const std::string& tip, int size = 16, PaintSite at = PaintSite::current()) {
         const int bw = frame_.pt(28);
         r -= bw;
         if (lit) ui.rect(r, by, bw, bh, c.wash, frame_.pt(6));
         else if (hovered(hit) && enabled) ui.rect(r, by, bw, bh, c.hover, frame_.pt(6));
         const float dim[4] = {ink[0], ink[1], ink[2], 0.35f};
-        ui.icon(icon, r + (bw - frame_.pt(static_cast<float>(size))) / 2, by + (bh - frame_.pt(static_cast<float>(size))) / 2, frame_.pt(static_cast<float>(size)), enabled ? ink : dim);
-        if (enabled) spot(r, by, r + bw, by + bh, hit, 0, tip);
+        ui.icon(icon, r + (bw - frame_.pt(static_cast<float>(size))) / 2, by + (bh - frame_.pt(static_cast<float>(size))) / 2, frame_.pt(static_cast<float>(size)), enabled ? ink : dim, at);
+        if (enabled) spot(r, by, r + bw, by + bh, hit, 0, tip, at);
         r -= frame_.pt(2);
     };
     button(UiIcon::kGear, kHSettings, c.muted, false, true, "Settings  " + input_.command_keys_shown("Settings"));
@@ -774,6 +789,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         const int hx = frame_.panel_x0(), hy = tb, hh = frame_.head_px();
         ui.over_popups();
         ui.rect(hx, hy, pw, hh, c.chrome);
+        paint_ground(fd, PaintPart::kFrame, {hx, hy, hx + pw, hy + hh}, "side panel's header");
         ui.rect(hx + pw - std::max(1, frame_.look().hair), hy, std::max(1, frame_.look().hair), hh, c.line);  // (the panel's edge, as under it)
         const u32 tab = layout_.panel_tab();
         const std::string name = layout_.panel_tab_name(tab);
@@ -781,13 +797,13 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         const std::string head = own ? scripts_.script_panel_title(scripts_.panel_script_id()) : name;
         ui.text(hx + frame_.pt(12), hy, hh, head, 12.5f, c.text, true, pw - frame_.pt(110));
         int ax = hx + pw - frame_.pt(8);
-        auto act = [&](UiIcon icon, Hit hit, const std::string& tip) {
+        auto act = [&](UiIcon icon, Hit hit, const std::string& tip, PaintSite at = PaintSite::current()) {
             const int b = frame_.pt(22);
             ax -= b;
             const int ay = hy + (hh - b) / 2;
             if (hovered(hit)) ui.rect(ax, ay, b, b, c.hover, frame_.pt(5));
-            ui.icon(icon, ax + (b - frame_.pt(14)) / 2, ay + (b - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
-            spot(ax, ay, ax + b, ay + b, hit, 0, tip);
+            ui.icon(icon, ax + (b - frame_.pt(14)) / 2, ay + (b - frame_.pt(14)) / 2, frame_.pt(14), c.muted, at);
+            spot(ax, ay, ax + b, ay + b, hit, 0, tip, at);
             ax -= frame_.pt(2);
         };
         act(UiIcon::kMinus, kHHeadHide, "Hide  " + input_.command_keys_shown("Show or hide the side panel"));
@@ -816,11 +832,11 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         ui.over_popups();
         const int b = frame_.pt(22), ay = dy0 + (tabs - b) / 2;
         int ax = dx1 - frame_.pt(8) - b;
-        auto act = [&](UiIcon icon, Hit hit, const std::string& tip) {
+        auto act = [&](UiIcon icon, Hit hit, const std::string& tip, PaintSite at = PaintSite::current()) {
             ui.rect(ax - frame_.pt(4), dy0 + frame_.pt(2), b + frame_.pt(6), tabs - frame_.pt(4), c.chrome);
             if (hovered(hit)) ui.rect(ax, ay, b, b, c.hover, frame_.pt(5));
-            ui.icon(icon, ax + (b - frame_.pt(14)) / 2, ay + (b - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
-            spot(ax, ay, ax + b, ay + b, hit, 0, tip);
+            ui.icon(icon, ax + (b - frame_.pt(14)) / 2, ay + (b - frame_.pt(14)) / 2, frame_.pt(14), c.muted, at);
+            spot(ax, ay, ax + b, ay + b, hit, 0, tip, at);
             ax -= b + frame_.pt(2);
         };
         act(UiIcon::kChevronDown, kHDockHide, "Hide  " + input_.command_keys_shown("Show or hide the terminal"));
@@ -864,6 +880,7 @@ void StudioFeature::studio_end_layout(int w, int h, FrameDesc& fd) {
         // (Anything else the click lands on closes it: under the menu's
         // rows, which are looked for first, as the last laid out are.)
         s.spots.push_back({0, 0, w, h, kHMenuBack, 0, {}});
+        paint_ground(fd, PaintPart::kChooser, {0, 0, w, h}, "closes it");
         int y = my + pad;
         for (size_t i = 0; i < s.rows.size(); ++i) {
             const Studio::Row& r = s.rows[i];
@@ -879,6 +896,7 @@ void StudioFeature::studio_end_layout(int w, int h, FrameDesc& fd) {
             if (!r.detail.empty()) ui.text(mx + frame_.pt(42) + tw + frame_.pt(10), y, rh, r.detail, small_pt, c.muted, false, mw - frame_.pt(70) - tw - frame_.pt(16));
             if (r.current) ui.icon(UiIcon::kCheck, mx + mw - frame_.pt(30), y + (rh - frame_.pt(13)) / 2, frame_.pt(13), c.accent);
             s.spots.push_back({mx, y, mx + mw, y + rh, kHMenuRow, static_cast<int>(i), {}});
+            paint_hit(fd, PaintPart::kChooser, {mx, y, mx + mw, y + rh}, "row", r.title);
             y += rh;
         }
         if (foot) {
@@ -888,6 +906,7 @@ void StudioFeature::studio_end_layout(int w, int h, FrameDesc& fd) {
             ui.icon(UiIcon::kGear, mx + frame_.pt(16), y + frame_.pt(8) + (frame_.pt(26) - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
             ui.text(mx + frame_.pt(42), y + frame_.pt(8), frame_.pt(26), s.menu == 1 ? "Edit the run configurations\xE2\x80\xA6" : "Look for targets again", 12.5f, c.text);
             s.spots.push_back({mx, y + frame_.pt(8), mx + mw, y + frame_.pt(34), kHMenuFoot, 0, {}});
+            paint_hit(fd, PaintPart::kChooser, {mx, y + frame_.pt(8), mx + mw, y + frame_.pt(34)}, "foot");
         }
         ui.unclip();
     }

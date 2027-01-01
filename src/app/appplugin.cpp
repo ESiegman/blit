@@ -34,6 +34,7 @@
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paintnote.hpp"
 #include "paths.hpp"
 #include "strutil.hpp"
 #include "uipaint.hpp"
@@ -1541,6 +1542,7 @@ void PluginsFeature::context_layout(int w, int h, FrameDesc& fd) {
     p.cols = m.box.cols;
     p.rows = m.box.rows;
     p.cells = m.box.cells.data();
+    paint_sites(p, m.box);
     p.pad_x = l.edge;
     p.pad_y = l.pad_y;
     p.w = static_cast<int>(p.cols) * cw + 2 * p.pad_x;
@@ -1550,6 +1552,9 @@ void PluginsFeature::context_layout(int w, int h, FrameDesc& fd) {
     p.border_px = static_cast<float>(l.hair);
     p.ui = true;
     m.rect = {p.x, p.y, p.w, p.h};
+    paint_ground(fd, PaintPart::kMenu, {p.x, p.y, p.x + p.w, p.y + p.h}, "context menu");
+    for (int r = 0; r < static_cast<int>(m.items.size()); ++r)
+        if (const ContextItem& i = m.items[static_cast<size_t>(r)]; !i.label.empty()) paint_hit(fd, PaintPart::kMenu, {p.x, p.y + p.pad_y + r * ch, p.x + p.w, p.y + p.pad_y + (r + 1) * ch}, "item", i.label);
     frame_.float_menu(p);
 }
 

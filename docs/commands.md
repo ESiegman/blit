@@ -893,6 +893,7 @@ are show.
 | Put the scratchpad line's answer in the code… | `\c.` |  |  | Lists the answer each way it can be written, and puts the one you pick in the code. |
 | Change the number's base (hex, decimal, binary, octal) | `\cb` |  |  | Writes the number at the cursor in the next base. |
 | Change the value here in any form… | `\c#` |  |  | Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen. |
+| Show the floating-point value here bit by bit | `\c%` |  |  | Opens a tab on the number, hex bytes, register lane or wave value at the cursor: its bits, neighbours, rounding and ULP distance. |
 | Fold or unfold the block at the cursor | `\cz` |  |  | Folds the block at the cursor, or unfolds it. |
 | Restart the language server | `\cL` |  |  | Stops every language server and starts those the open files need. |
 | Restart this file's language server | `\cS` |  |  | Restarts the language server of the file in front. |
@@ -978,6 +979,7 @@ are show.
 | Convert the struct to another layout… | `\Cya` |  |  | Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays. |
 | Show who includes this file | `\Cw` |  |  | Lists the files that include the one in front, directly or through others. |
 | Show the file's include tree | `\Ct` |  |  | Shows the headers the file in front includes, as a tree. |
+| Show what the new #includes cost | `\C#` |  |  | Estimates, before you save, which translation units the added `#include` lines make longer, and how long those take to compile. |
 | Add the missing #include | `\Ca` |  |  | Adds the `#include` that the name at the cursor needs, from clangd's fixes. |
 | Remove the unused #includes | `\Cu` |  |  | Deletes the `#include` lines clangd marks as unused. |
 | Show the overload's candidates | `\Co` |  |  | Lists the candidates of a failed overload resolution, and why each was not chosen. |
@@ -1001,7 +1003,7 @@ are show.
 | Work out the generator expression | `\Cg` |  |  | Works out the CMake `$<...>` expression at the cursor for the active configuration. |
 | Show the CMake targets and their sources | `\CT` |  |  | Lists each CMake target's sources, with its type and what it makes. |
 | Debug the CMake configure | `\CD` |  |  | Runs CMake's configure under its own debugger, with breakpoints in `CMakeLists.txt`. |
-| Analyze the throughput of the selected instructions (llvm-mca) | `\CM` |  |  | Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`. |
+| Analyze the throughput of the selected instructions (llvm-mca) | `\CM` |  |  | Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`, in the assembly beside a file or in an assembly file. |
 | Add this file to a CMake target… | `\CA` |  |  | Adds the file in front to the sources of a CMake target you choose, in the nearest `CMakeLists.txt`. |
 | Install the Conan dependencies | `\Cn` |  |  | Runs `conan install` for the project. |
 | Lay a C struct over the bytes… | `\Cb` |  |  | Reads a hex view's bytes as a C struct, its fields coloured and listed with their values. |

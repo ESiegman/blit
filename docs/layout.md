@@ -91,6 +91,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
 - `askanswer.hpp`: What a question blit asks does with its answer
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
+- `asmsource.cpp, asmsource.hpp`: An assembly file as it is written (by hand, or a compiler's test), read to be given to llvm-mca
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
@@ -176,6 +177,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
 - `runfilter.cpp, runfilter.hpp`: A filter of the Recent Runs feed (fieldfilter.hpp's language)
+- `runlines.cpp, runlines.hpp`: The commands a compiler's test gives in its RUN lines (lit's: "; RUN: llc -mtriple=riscv64 < %s | FileCheck %s")
 - `runresults.cpp, runresults.hpp`: The result files of finished runs (the Recent Runs feed's, runfeed.hpp)
 - `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `settingdocs.cpp, settingdocs.hpp`: What each setting is, in words (settingdocs.cpp), under the headings the settings screen has
@@ -212,6 +214,7 @@ blit_view: what is drawn, as cells and pictures, without a window.
 - `font.cpp, font.hpp`: Monospace glyph atlas.
 - `grid.cpp, grid.hpp`: Turns the visible part of the document into a grid of cells for the GPU.
 - `gridshown.cpp`: Rows of the view that show something else than their part of their line's text (GridSpec::shown), laid over the cells of it, with what is selected and marked...
+- `paintindex.cpp, paintindex.hpp`: What a frame drew and where a click in it goes, kept for the inspector of blit's own interface (appuiinspect.cpp, Debug builds)
 - `shape.cpp, shape.hpp`: Text shaping through HarfBuzz, for ligatures and OpenType font features.
 
 ## src/syntax
@@ -537,6 +540,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `flashweardraw.cpp, flashweardraw.hpp`: A flash's wear drawn (flashwear.hpp has it)
 - `flashwearesp.cpp`: The wear of ESP-IDF's wear levelling (flashwear.hpp), the layer under FAT on an ESP32 (esp_vfs_fat_spiflash_mount_rw_wl).
 - `flashwearlfs.cpp`: LittleFS's wear (flashwear.hpp).
+- `floatscope.cpp, floatscope.hpp`: A floating-point value looked at closely, as a tab's text
 - `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
 - `floorplandef.cpp`: A chip's layout as a Floorplan (floorplan.hpp)
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
@@ -656,6 +660,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
 - `importtime.cpp, importtime.hpp`: How long a Python program's imports take ("Time a Python import…", apppyenv.cpp)
+- `includecost.cpp, includecost.hpp`: What the #include lines added to a file cost before it is saved
 - `insnheader.cpp`: The header a program includes to use the project's custom instructions (custominsn.hpp's insn_header)
 - `insnuse.cpp, insnuse.hpp`: Where a built program uses the project's custom instructions (custominsn.hpp)
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
@@ -876,6 +881,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
 - `packetrun.cpp, packetrun.hpp`: A sequence of packets run (packet.hpp)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
+- `paintnote.hpp`: What the painters tell the inspector of blit's own interface beyond what they draw (paintindex.hpp)
+- `paintsite.hpp`: Who painted what, in Debug builds
 - `panelplots.cpp, panelplots.hpp`: The plots in plugins' panels (blit.panel's rows with a plot)
 - `partsexport.cpp`: A parts list (partslist.hpp) as the two documents tools for one read
 - `partslist.cpp, partslist.hpp`: A parts list (SBOM) of a build
@@ -1347,6 +1354,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appflashdump.cpp, appflashdump.hpp`: The crash dump a board's firmware kept in its flash (appflashdump.cpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
+- `appfloats.cpp, appfloats.hpp`: "Show the floating-point value here bit by bit" (appfloats.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
@@ -1398,6 +1406,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphwscripts.cpp, apphwscripts.hpp`: Hardware for scripts (blit.hardware in Lua, luaapi_hardware.cpp)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp)
+- `appincludecost.cpp, appincludecost.hpp`: "Show what the new #includes cost" (appincludecost.cpp)
 - `appinsnparts.hpp`: What InsnFeature's two tabs share (appcustominsn.cpp, appirqlatency.cpp)
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
@@ -1611,6 +1620,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrig.cpp, apptrig.hpp`: "Trigger on one event after another…" (apptrig.cpp)
 - `apptriton.cpp`: Triton's kernels in the assembly tabs (part of AsmFeature)
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
+- `appuiinspect.cpp`: The inspector of blit's own interface ("Inspect blit's interface (on or off)", \ xI; Debug builds alone)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
 - `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed, skipped, gone back from), the About box and the manual

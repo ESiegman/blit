@@ -196,6 +196,9 @@ bool slow_headers_traced(SlowBuild* b);
 // The headers' costs (unless traced) and the advice, timed.
 void slow_build_time(SlowBuild* b, SlowTimer& t);
 
+// A page's tables with their columns lined up: it is read as it is written.
+std::string page_lined_up(std::string_view page);
+
 // It as a page of Markdown. `now`: seconds since 1970.
 std::string slow_build_markdown(const SlowBuild& b, i64 now);
 

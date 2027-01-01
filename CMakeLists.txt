@@ -439,6 +439,14 @@ if(BLIT_DEV)
   add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp src/editor/energy.cpp src/editor/omniprobe.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
+  # A test's RUN lines read for the tools they run (tests/runlines_test.cpp).
+  add_executable(blit_runlines_test tests/runlines_test.cpp)
+  target_link_libraries(blit_runlines_test PRIVATE blit_core)
+  add_test(NAME runlines COMMAND blit_runlines_test)
+  # An assembly file read for llvm-mca, and what it is given for one (tests/asmsource_test.cpp).
+  add_executable(blit_asmsource_test tests/asmsource_test.cpp)
+  target_link_libraries(blit_asmsource_test PRIVATE blit_core)
+  add_test(NAME asmsource COMMAND blit_asmsource_test)
   # Recordings read and programs recorded, perf a stand-in (tests/recording_test.cpp).
   add_executable(blit_recording_test tests/recording_test.cpp)
   target_link_libraries(blit_recording_test PRIVATE blit_core)
@@ -1020,6 +1028,10 @@ if(BLIT_DEV)
     add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
     target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
     add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
+    # What added #include lines cost before they are saved: who reads more for them, and how long that took (tests/includecost_test.cpp).
+    add_executable(blit_includecost_test tests/includecost_test.cpp src/editor/includecost.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
+    target_link_libraries(blit_includecost_test PRIVATE blit_core)
+    add_test(NAME includecost_parse COMMAND blit_includecost_test)
     # A source file of no project built and run alone (tests/loosefile_test.cpp);
     # how tests went, kept between runs (tests/testresults_test.cpp);
     # just's recipes and pixi's tasks, and TOML (tests/taskfiles_test.cpp); what
@@ -1067,6 +1079,15 @@ if(BLIT_DEV)
   add_executable(blit_framepace_test tests/framepace_test.cpp src/editor/framepace.cpp)
   target_link_libraries(blit_framepace_test PRIVATE blit_core)
   add_test(NAME framepace COMMAND blit_framepace_test)
+  # What a frame drew and where its clicks go, asked by pixel (tests/paintindex_test.cpp).
+  add_executable(blit_paintindex_test tests/paintindex_test.cpp)
+  target_link_libraries(blit_paintindex_test PRIVATE blit_core blit_view)
+  add_test(NAME paintindex COMMAND blit_paintindex_test)
+  # And none of it in a Release build: what the painters tell it is nothing there (tests/paintrelease_test.cpp, built as one).
+  add_executable(blit_paintrelease_test tests/paintrelease_test.cpp)
+  target_include_directories(blit_paintrelease_test PRIVATE ${CMAKE_SOURCE_DIR}/src/editor)
+  target_link_libraries(blit_paintrelease_test PRIVATE blit_core blit_view blit_gpu SDL3::SDL3)
+  add_test(NAME paintrelease COMMAND blit_paintrelease_test)
   # Libraries added to a project: the registries' searches read, the commands that add one, vcpkg.json changed (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
@@ -1718,6 +1739,10 @@ if(BLIT_DEV)
   add_executable(blit_valuedecode_test tests/valuedecode_test.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_valuedecode_test PRIVATE blit_core)
   add_test(NAME valuedecode COMMAND blit_valuedecode_test)
+  # A floating-point value looked at closely (tests/floatscope_test.cpp).
+  add_executable(blit_floatscope_test tests/floatscope_test.cpp src/editor/floatscope.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_floatscope_test PRIVATE blit_core)
+  add_test(NAME floatscope COMMAND blit_floatscope_test)
   # Bytes as numbers and times, and a C struct's fields over them (tests/bytevalues_test.cpp).
   add_executable(blit_bytevalues_test tests/bytevalues_test.cpp src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_bytevalues_test PRIVATE blit_core)
@@ -2516,6 +2541,8 @@ if(BLIT_DEV)
     blit_drive_test(irlink)
     # One compiler and one set of options for every view that compiles a file, builds of LLVM and GCC of one's own first (appfilecompile.cpp).
     blit_drive_test(ownbuilds)
+    # LLVM IR files through llc as their RUN lines have it, assembly files straight to llvm-mca (appasm.cpp, appmca.cpp).
+    blit_drive_test(llvmfiles)
     # A Triton kernel through its compile, an AMD and an NVIDIA GPU's: a Python line in every stage (apptriton.cpp).
     blit_drive_test(tritonstages)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).
@@ -2721,6 +2748,7 @@ if(BLIT_DEV)
     blit_drive_test(runs)
     # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.
     blit_drive_test(slowbuild)
+    blit_drive_test(includecost)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Zephyr: west's builds for boards of two architectures and native_sim, flashed and debugged through a stand-in west; real core dumps opened at their fault; the board other tools' projects name.
@@ -2899,6 +2927,8 @@ if(BLIT_DEV)
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
     blit_drive_test(perfhud)
+    # The inspector of blit's own interface: overlapping controls in an offscreen frame, what is seen at a pixel and what a click there is for, each with its source line and bounds; its overlays and keys.
+    blit_drive_test(paintinspect)
     # A soak test, its short run: round after round of a day's work, and nothing it uses grows; a leak planted is found (soaking.py; the nightly has the long run).
     blit_drive_test(soak)
     # Every suite sees the dark appearance, whatever the machine is set to
@@ -3065,6 +3095,8 @@ if(BLIT_DEV)
     list(REMOVE_ITEM blit_full ${blit_shared_sources})
     set_property(TARGET blit PROPERTY SOURCES ${blit_full} $<TARGET_OBJECTS:blit_shared>)
     add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)
+    # (Its headers' types have more in them in a Debug build, paintsite.hpp: a test that uses them sees the same ones.)
+    target_compile_definitions(blit_shared_lib INTERFACE BLIT_DEV=1)
     target_link_libraries(blit_shared_lib INTERFACE ${blit_libs})
     # (And the editor's folders, for the headers of the files it has.)
     target_include_directories(blit_shared_lib INTERFACE ${CMAKE_SOURCE_DIR}/src/app ${CMAKE_SOURCE_DIR}/src/editor)

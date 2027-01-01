@@ -67,6 +67,12 @@ std::string lane_text(const LaneType& t, std::string_view bytes, bool big);  // 
 // The tab: a bank's registers as rows, their lanes as columns; those whose
 // value is not what it was in `before` (the last stop's, by the register's
 // name) in the accent. `where`: whose they are ("main, worker 2").
-void vec_text(ViewText* out, const VecRegs& r, const VecBank& bank, const LaneType& t, const std::map<std::string, std::string>& before, const std::string& where);
+// `cells`: where each lane's value is in the text.
+struct VecCell {
+    u32 from = 0, to = 0;
+    size_t reg = 0, lane = 0;  // (reg: in VecRegs::regs)
+};
+void vec_text(ViewText* out, const VecRegs& r, const VecBank& bank, const LaneType& t, const std::map<std::string, std::string>& before, const std::string& where,
+              std::vector<VecCell>* cells = nullptr);
 
 }  // namespace blit

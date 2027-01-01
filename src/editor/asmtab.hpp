@@ -24,6 +24,8 @@ struct AsmTab {
     std::vector<std::string> extra;  // the compiler's options asked for besides its own: those set for the file (appfilecompile.hpp), or a column's
     std::string from;                // the build folder whose database gave its command (none: the plain compiler's)
     std::vector<std::string> argv;   // the command it was made with (llvm-mca's target and CPU are read from it)
+    size_t run = 0;                  // an LLVM IR file's: which of its RUN lines' runs of llc or opt it is made as (one more than its place among them; 0: the first that will do)
+    std::string run_said;            // (and that said, for the heading: "RUN line 1"; "": it has none)
     OwnCompilers own;                // the compilers in builds of your own that there were for it
     bool mangled = false;    // (names as the compiler wrote them)
     // An IR's: which one, which of its forms, and whether its debug

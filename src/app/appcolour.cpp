@@ -19,6 +19,7 @@
 #include "colourvalue.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
+#include "paintnote.hpp"
 #include "render.hpp"
 #include "uipaint.hpp"
 
@@ -534,6 +535,8 @@ void ColourFeature::layout(int w, int h, FrameDesc& fd) {
     pop = Popup{};
     pop.x = bx, pop.y = by, pop.w = box_w, pop.h = box_h;
     pop.cols = pop.rows = 1, pop.cells = &kNone, pop.pad_x = box_w;
+    paint_ground(fd, PaintPart::kPicker, {0, 0, w, h}, "shuts it");
+    paint_hit(fd, PaintPart::kPicker, {bx, by, bx + box_w, by + box_h}, "box");
     frame_.float_menu(pop);
     ui.over_popups();
     ui.clip(bx, by, bx + box_w, by + box_h);
@@ -562,6 +565,7 @@ void ColourFeature::layout(int w, int h, FrameDesc& fd) {
     for (int i = 0; i < 3; ++i) {
         rim(p.spots[i], p.part == i);
         draw(static_cast<size_t>(i), p.spots[i]);
+        paint_hit(fd, PaintPart::kPicker, {p.spots[i].x, p.spots[i].y, p.spots[i].x + p.spots[i].w, p.spots[i].y + p.spots[i].h}, "slider");
     }
     const int dot = frame_.pt(9);
     auto knob = [&](int x, int yy, int kw, int kh) {

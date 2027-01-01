@@ -53,6 +53,7 @@
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "pdfpassage.hpp"
 #include "picture.h"
 #include "regex.hpp"
@@ -1222,6 +1223,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     q.pad_x = pad_x, q.pad_y = pad_y;
     q.cols = v.box.cols, q.rows = v.box.rows;
     q.cells = v.box.cells.data();
+    paint_sites(q, v.box);
     q.border_px = 0;
     q.bg = theme.bg;
     if (!ready) return;
@@ -1265,6 +1267,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         o.pad_x = v.opad_x, o.pad_y = v.opad_y;
         o.cols = v.obox.cols, o.rows = v.obox.rows;
         o.cells = v.obox.cells.data();
+        paint_sites(o, v.obox);
         o.border_px = 0;
         if (lk.pill > 0) {
             o.pill = lk.pill;

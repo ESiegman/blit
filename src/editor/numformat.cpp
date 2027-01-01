@@ -4,7 +4,10 @@
 #include <bit>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
+#include <string>
 
 #include "strutil.hpp"
 
@@ -155,6 +158,152 @@ double num_float_step(double v, const NumFormat& f) {
     const i32 least = 1 - float_bias(f), most = static_cast<i32>(float_last(f) >> f.frac) - float_bias(f);
     const i32 e = v == 0 || !std::isfinite(v) ? least : std::clamp(std::ilogb(v), least, most);
     return std::ldexp(1.0, e - static_cast<i32>(f.frac));
+}
+
+FloatClass num_float_class(u64 raw, const NumFormat& f) {
+    const u64 size = raw & (f.mask() >> 1), last = float_last(f);
+    if (f.special == NumFormat::kNanMinusZero && (raw & f.mask()) == 1ull << (f.bits - 1)) return FloatClass::kNan;
+    if (size > last) {
+        if (f.special != NumFormat::kIeee) return FloatClass::kNan;
+        return size == last + 1 ? FloatClass::kInfinite : size >> (f.frac - 1) & 1 ? FloatClass::kQuietNan : FloatClass::kSignalNan;
+    }
+    return !size ? FloatClass::kZero : size >> f.frac ? FloatClass::kNormal : FloatClass::kSubnormal;
+}
+
+namespace {
+
+bool is_nan(FloatClass c) { return c == FloatClass::kQuietNan || c == FloatClass::kSignalNan || c == FloatClass::kNan; }
+
+// A decimal number's digits, with no zeros before or after them, and where
+// its point is: 0.DIGITS * 10^point. ("" for 0.) False: it is not one.
+bool decimal_read(std::string_view s, std::string* digits, i64* point) {
+    digits->clear();
+    *point = 0;
+    bool any = false, after = false;
+    size_t i = 0;
+    for (; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '.' && !after) after = true;
+        else if (c < '0' || c > '9') break;
+        else {
+            any = true;
+            if (c != '0' || !digits->empty()) *digits += c, *point += !after;
+            else if (after) --*point;
+        }
+    }
+    if (!any) return false;
+    if (i < s.size()) {
+        if (s[i] != 'e' && s[i] != 'E') return false;
+        ++i;
+        const bool less = i < s.size() && s[i] == '-';
+        if (i < s.size() && (s[i] == '-' || s[i] == '+')) ++i;
+        if (i == s.size()) return false;
+        i64 e = 0;
+        for (; i < s.size(); ++i) {
+            if (s[i] < '0' || s[i] > '9') return false;
+            e = std::min<i64>(e * 10 + (s[i] - '0'), 1'000'000'000);
+        }
+        *point += less ? -e : e;
+    }
+    while (digits->ends_with('0')) digits->pop_back();
+    return true;
+}
+
+}  // namespace
+
+bool num_float_next(u64 raw, const NumFormat& f, bool up, u64* out) {
+    if (is_nan(num_float_class(raw, f))) return false;
+    const u64 sign = 1ull << (f.bits - 1), size = raw & (f.mask() >> 1), end = float_last(f) + (f.special == NumFormat::kIeee);
+    if (!size) return *out = (up ? 0 : sign) | 1, true;
+    if (((raw & sign) != 0) != up) return size < end && (*out = (raw & sign) | (size + 1), true);
+    return *out = (size == 1 && f.special == NumFormat::kNanMinusZero ? 0 : raw & sign) | (size - 1), true;
+}
+
+bool num_float_apart(u64 a, u64 b, const NumFormat& f, u64* steps) {
+    if (is_nan(num_float_class(a, f)) || is_nan(num_float_class(b, f))) return false;
+    const u64 sign = 1ull << (f.bits - 1), x = a & (f.mask() >> 1), y = b & (f.mask() >> 1);
+    return *steps = (a & sign) != (b & sign) ? x + y : x > y ? x - y : y - x, true;
+}
+
+FloatMade num_float_make(bool negative, u64 sig, i32 exp, const NumFormat& f, FloatRound round) {
+    FloatMade out;
+    const u64 sign = negative ? 1ull << (f.bits - 1) : 0, last = float_last(f);
+    if (!sig) return out.raw = sign, out;
+    const i32 bias = float_bias(f), frac = static_cast<i32>(f.frac);
+    const i32 top = 63 - std::countl_zero(sig) + exp, e = std::max(top, 1 - bias);  // (the exponent; below the least: a subnormal's)
+    const i32 drop = e - frac - exp;                                                 // (sig's bits below the last one kept)
+    u64 kept = 0, rest = 0;
+    if (drop <= 0) kept = sig << -drop;
+    else if (drop < 64) kept = sig >> drop, rest = sig & ((1ull << drop) - 1);
+    else rest = sig;
+    if (rest) {
+        const u64 half = drop < 64 ? 1ull << (drop - 1) : ~0ull;
+        out.left = rest < half ? FloatMade::kLess : rest == half ? FloatMade::kTie : FloatMade::kMore;
+        const bool nearest = round == FloatRound::kEven || round == FloatRound::kAway;
+        const bool more = nearest ? out.left == FloatMade::kMore || (out.left == FloatMade::kTie && (round == FloatRound::kAway || kept & 1)) : round == (negative ? FloatRound::kDown : FloatRound::kUp);
+        const double part = std::ldexp(static_cast<double>(rest), -drop);
+        kept += more;
+        out.off = more ? 1 - part : part;
+        out.moved = more != negative ? 1 : -1;
+    }
+    // (The mantissa's leading 1, added in, makes the exponent one more.)
+    if (e <= bias + 1) out.raw = (static_cast<u64>(e + bias - 1) << f.frac) + kept;
+    if (e <= bias + 1 && out.raw <= last) return out.raw |= sign, out;
+    const bool held = round == FloatRound::kZero || round == (negative ? FloatRound::kUp : FloatRound::kDown);
+    out.too_large = true, out.off = 0;
+    out.raw = sign | (held ? last : last + 1);
+    out.moved = held != negative ? -1 : 1;
+    return out;
+}
+
+bool num_float_open(u64 raw, const NumFormat& f, bool* negative, u64* sig, i32* exp) {
+    const FloatClass c = num_float_class(raw, f);
+    if (c == FloatClass::kInfinite || is_nan(c)) return false;
+    const u64 size = raw & (f.mask() >> 1);
+    const i32 e = static_cast<i32>(size >> f.frac);
+    *negative = raw >> (f.bits - 1) & 1;
+    *sig = (size & ((1ull << f.frac) - 1)) | (e ? 1ull << f.frac : 0);
+    *exp = std::max(e, 1) - float_bias(f) - static_cast<i32>(f.frac);
+    return true;
+}
+
+FloatMade num_float_to(u64 raw, const NumFormat& from, const NumFormat& to, FloatRound round) {
+    bool negative = false;
+    u64 sig = 0;
+    i32 exp = 0;
+    if (num_float_open(raw, from, &negative, &sig, &exp)) return num_float_make(negative, sig, exp, to, round);
+    FloatMade out;
+    out.raw = (raw >> (from.bits - 1) & 1) << (to.bits - 1) | (float_last(to) + 1);
+    if (num_float_class(raw, from) == FloatClass::kInfinite) return out;
+    const u64 quiet = 1ull << (to.frac - 1), had = raw & ((1ull << (from.frac - 1)) - 1);
+    const i32 less = static_cast<i32>(from.frac) - static_cast<i32>(to.frac);
+    out.raw |= quiet | (less >= 0 ? had >> less : had << -less);
+    if (less > 0 && had & ((1ull << less) - 1)) out.left = FloatMade::kLess;
+    return out;
+}
+
+bool num_float_read(std::string_view text, const NumFormat& f, FloatRound round, FloatMade* out) {
+    const bool negative = text.starts_with('-');
+    if (negative || text.starts_with('+')) text.remove_prefix(1);
+    std::string digits, near;
+    i64 point = 0, at = 0;
+    if (!decimal_read(text, &digits, &point)) return false;
+    if (digits.empty()) return *out = num_float_make(negative, 0, 0, f, round), true;
+    // The nearest double, and on which side of it the number is: two bits
+    // more than a double has say all that rounding asks.
+    const double d = std::strtod(std::string(text).c_str(), nullptr);
+    if (!std::isfinite(d)) return *out = num_float_make(negative, 1, 2000, f, round), true;
+    if (d == 0) return *out = num_float_make(negative, 1, -2000, f, round), true;
+    char b[840];  // (a double's digits are 767 at most)
+    std::snprintf(b, sizeof b, "%.800e", d);
+    (void)decimal_read(b, &near, &at);
+    const int side = point != at ? (point > at ? 1 : -1) : digits.compare(near);
+    bool no = false;
+    u64 sig = 0;
+    i32 exp = 0;
+    (void)num_float_open(std::bit_cast<u64>(d), {NumFormat::kFloat, 64, 52}, &no, &sig, &exp);
+    *out = num_float_make(negative, sig * 4 + (side > 0 ? 1 : 0) - (side < 0 ? 1 : 0), exp - 2, f, round);
+    return true;
 }
 
 }  // namespace blit

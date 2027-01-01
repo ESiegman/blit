@@ -132,6 +132,23 @@ std::string parts_said(const char* name, u64 raw, const NumFormat& f) {
         std::snprintf(b, sizeof b, " (\xC3\x97%.6g)", (p.exponent ? 1.0 : 0.0) + std::ldexp(static_cast<double>(p.fraction), -static_cast<i32>(f.frac)));
         out += b;
     }
+    if (const FloatClass c = num_float_class(raw, f); c == FloatClass::kSubnormal || (special && p.fraction)) out += " (" + value_float_kind(raw, f) + ")";
+    return out;
+}
+
+// "next to it in f32: 0.99999994 and 1.0000001" ("" for a NaN)
+std::string next_said(const char* name, u64 raw, const NumFormat& f) {
+    std::string out;
+    for (const bool up : {false, true})
+        if (u64 to = 0; num_float_next(raw, f, up, &to)) out += (out.empty() ? "" : " and ") + shortest(to, f);
+    return out.empty() ? out : std::string("next to it in ") + name + ": " + out;
+}
+
+// A literal's digits with nothing between them, if it is a decimal one.
+std::string digits_of(std::string_view s) {
+    std::string out;
+    for (const char c : s)
+        if (c != '_' && c != '\'') out += c;
     return out;
 }
 
@@ -170,6 +187,10 @@ bool typed_float(std::string_view typed, const FloatOf& f, u64* raw, std::string
     if (t == "inf" || t == "+inf") return *raw = infinite, true;
     if (t == "-inf") return *raw = infinite | 1ull << (n.bits - 1), true;
     if (t == "nan") return *raw = infinite | 1ull << (n.frac - 1), true;
+    if (FloatMade m; num_float_read(t, n, FloatRound::kEven, &m)) {  // (from its digits: a double between would round it twice)
+        if (m.too_large) return *why = std::string("that is too large for ") + f.name, false;
+        return *raw = m.raw, true;
+    }
     CalcValue c;
     bool fits = true;
     // (-0.0, which the calculator would make 0 - 0.0.)
@@ -332,7 +353,8 @@ void time_forms(const Out& out, i64 seconds, i64 nanos, int digits, int unit, co
 
 void real_forms(const Number& m, std::string_view line, const ValueAsk& ask, const Out& out) {
     const double v = m.n.real;
-    out.form("decimal", std::string(line.substr(m.n.start, m.n.end - m.n.start - m.n.style.suffix.size())), id_of(kReal));
+    const std::string written(line.substr(m.n.start, m.n.end - m.n.start - m.n.style.suffix.size()));
+    out.form("decimal", written, id_of(kReal));
     char b[96];
     std::snprintf(b, sizeof b, "double %.17g", v);
     out.row(b, 0);
@@ -342,9 +364,9 @@ void real_forms(const Number& m, std::string_view line, const ValueAsk& ask, con
     for (const size_t i : {2u, 3u, 0u, 1u}) {
         const FloatOf& f = kFloats[i];
         const std::string name = f.name;
-        u64 raw = 0;
-        bool fits = true;
-        if (!num_encode({true, 0, v}, f.format, NumRound::kNearest, false, &raw, &fits) || !fits) continue;
+        FloatMade made;
+        if (!num_float_read(digits_of(written), f.format, FloatRound::kEven, &made) || made.too_large) continue;
+        const u64 raw = made.raw;
         out.form(name, shortest(raw, f.format), id_of(kFloatValue, i));
         out.form(name + " bits", hex(raw, f.format.bits), id_of(kFloatBits, i));
         const int parts = out.form(name + " sign exponent fraction", parts_text(raw, f.format), id_of(kFloatParts, i));
@@ -355,8 +377,13 @@ void real_forms(const Number& m, std::string_view line, const ValueAsk& ask, con
         split.emplace_back(parts_said(f.name, raw, f.format), parts);
     }
     if (!split.empty()) {
+        // (The numbers next to it: of the format it is written for.)
+        const FloatOf& own = kFloats[single ? 2 : 3];
+        FloatMade made;
+        const std::string next = num_float_read(digits_of(written), own.format, FloatRound::kEven, &made) && !made.too_large ? next_said(own.name, made.raw, own.format) : std::string();
         out.row(bits.substr(0, bits.size() - 1));
         for (auto& [text, at] : split) out.row(std::move(text), at);
+        if (!next.empty()) out.row(next);
         out.row(turned.substr(0, turned.size() - 1));
     }
     if (v >= static_cast<double>(kTimeFrom) && v < static_cast<double>(kTimeTo)) {
@@ -405,7 +432,10 @@ void whole_forms(const Number& m, std::string_view line, const ValueAsk& ask, co
         const u64 bits = m.raw(f.format.bits);
         out.form(f.name, shortest(bits, f.format), id_of(kFloatValue, i));
         const int parts = out.form(std::string(f.name) + " sign exponent fraction", parts_text(bits, f.format), id_of(kFloatParts, i));
-        if (f.split && !n.negative && m.digits_bits == f.format.bits && parts_of(bits, f.format).exponent) out.row(parts_said(f.name, bits, f.format), parts);
+        if (f.split && !n.negative && m.digits_bits == f.format.bits && parts_of(bits, f.format).exponent) {
+            out.row(parts_said(f.name, bits, f.format), parts);
+            if (std::string next = next_said(f.name, bits, f.format); !next.empty()) out.row(std::move(next));
+        }
     }
     if (turned >= 0 && m.digits_bits == w && swapped(raw, w) != raw) out.row("bytes swapped: " + out.v->forms[static_cast<size_t>(turned)].text, turned);
     if (const int unit = n.negative ? -1 : time_unit(n.value); unit >= 0) {
@@ -821,6 +851,59 @@ bool value_encode(std::string_view line, const DecodedValue& v, size_t form, std
         return put_whole(m, false, static_cast<u8>(c[0]), text, why);
     }
     return encode_number(m, id, typed, ask, text, why);
+}
+
+std::vector<NumFormat> value_floats() {
+    std::vector<NumFormat> out;
+    for (const FloatOf& f : kFloats) out.push_back(f.format);
+    return out;
+}
+
+std::string value_float_text(u64 raw, const NumFormat& f) { return shortest(raw, f); }
+
+std::string value_float_kind(u64 raw, const NumFormat& f) {
+    const auto payload = [&] { return ", payload " + hex_u64(raw & low_bits(f.frac - 1), 1); };
+    switch (num_float_class(raw, f)) {
+    case FloatClass::kZero: return raw >> (f.bits - 1) & 1 ? "negative zero" : "zero";
+    case FloatClass::kSubnormal: return "subnormal";
+    case FloatClass::kNormal: return "normal";
+    case FloatClass::kInfinite: return raw >> (f.bits - 1) & 1 ? "negative infinity" : "infinity";
+    case FloatClass::kQuietNan: return "quiet NaN" + payload();
+    case FloatClass::kSignalNan: return "signaling NaN" + payload();
+    default: return "NaN";
+    }
+}
+
+std::vector<ValueRow> value_float_rows(u64 raw, const NumFormat& f) {
+    const std::string name = f.text();
+    std::vector<ValueRow> out;
+    out.push_back({parts_said(name.c_str(), raw, f), -1, false});
+    if (std::string next = next_said(name.c_str(), raw, f); !next.empty()) out.push_back({std::move(next), -1, false});
+    return out;
+}
+
+bool value_float_bits(std::string_view typed, const NumFormat& f, u64* raw, std::string* why) {
+    const std::string_view t = str_trim(typed);
+    if (t.starts_with("0x") || t.starts_with("0X") || t.starts_with("0b")) return typed_bits(t, f.bits, raw, why);
+    for (const FloatOf& k : kFloats)
+        if (k.format == f) return typed_float(t, k, raw, why);
+    return *why = "blit looks at no number of this format", false;
+}
+
+bool value_float_at(std::string_view line, size_t at, bool c_octal, FloatHere* out) {
+    *out = {};
+    Number m;
+    if (!read_number(line, at, c_octal, &m)) return false;
+    const NumberStyle& s = m.n.style;
+    if (m.n.is_real || (s.base == 10 && s.prefix.empty())) {
+        out->written = digits_of(line.substr(m.n.start, m.n.end - m.n.start - s.suffix.size()));
+        out->format = kFloats[s.suffix == "f" || s.suffix == "F" ? 2 : 3].format;
+        return true;
+    }
+    out->bits = m.width <= 16 ? 16 : m.width <= 32 ? 32 : 64;
+    out->raw = m.raw(out->bits);
+    out->format = kFloats[out->bits == 16 ? 0 : out->bits == 32 ? 2 : 3].format;
+    return true;
 }
 
 }  // namespace blit

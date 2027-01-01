@@ -114,24 +114,24 @@ static void numbers() {
     check("eight bytes: each size, in both orders", values(bytes_of({0, 0, 0x80, 0x3f, 0xff, 0xff, 0xff, 0xff})),
           "at 0x40, read little-endian (~ swaps the order)\n"
           "byte    0x00  0  '\\x00'\n"
-          "        little-endian             big-endian\n"
-          "16-bit  0x0000                    0x0000\n"
-          "u16     0                         0\n"
-          "f16     0                         0\n"
-          "32-bit  0x3f800000                0x0000803f\n"
-          "u32     1065353216                32831\n"
-          "f32     1                         4.6006e-41\n"
-          "64-bit  0xffffffff3f800000        0x0000803fffffffff\n"
-          "u64     18446744070479937536      141012366262271\n"
-          "i64     -3229614080               141012366262271\n"
-          "f64     nan                       6.96693658089713e-310\n"
+          "        little-endian                   big-endian\n"
+          "16-bit  0x0000                          0x0000\n"
+          "u16     0                               0\n"
+          "f16     0                               0\n"
+          "32-bit  0x3f800000                      0x0000803f\n"
+          "u32     1065353216                      32831\n"
+          "f32     1                               4.6006e-41 subnormal\n"
+          "64-bit  0xffffffff3f800000              0x0000803fffffffff\n"
+          "u64     18446744070479937536            141012366262271\n"
+          "i64     -3229614080                     141012366262271\n"
+          "f64     nan quiet 0x7ffff3f800000       6.96693658089713e-310 subnormal\n"
           "time    2003-10-05 11:26:56 UTC  (u32, little-endian)\n");
     const std::string time = bytes_of({0x65, 0x53, 0xf1, 0x00});
-    check("swapped: the other order first", values(time, true).substr(0, 116), "at 0x40, read big-endian (~ swaps the order)\nbyte    0x65  101  'e'\n        big-endian                little-endian\n");
+    check("swapped: the other order first", values(time, true).substr(0, 122), "at 0x40, read big-endian (~ swaps the order)\nbyte    0x65  101  'e'\n        big-endian                      little-endian\n");
     check("a time, and which reading it is of", std::to_string(values(time).contains("time    2023-11-14 22:13:20 UTC  (u32, big-endian)\n")) + std::to_string(values(time, true).contains("time    2023-11-14 22:13:20 UTC  (u32, big-endian)\n")), "11");
     check("milliseconds in 64 bits", std::to_string(values(bytes_of({0, 0, 0x01, 0x8b, 0xcf, 0xe5, 0x68, 0x00}), true).contains("time    2023-11-14 22:13:20.000 UTC  (u64, big-endian)\n")), "1");
     const std::string three = values(bytes_of({0xff, 0xfe, 0x01}));
-    check("three bytes: the 16-bit ones, then the end", three.substr(three.find("16-bit")), "16-bit  0xfeff                    0xfffe\nu16     65279                     65534\ni16     -257                      -2\nf16     nan                       nan\n32-bit  (past the end)\n");
+    check("three bytes: the 16-bit ones, then the end", three.substr(three.find("16-bit")), "16-bit  0xfeff                          0xfffe\nu16     65279                           65534\ni16     -257                            -2\nf16     nan quiet 0xff                  nan quiet 0x1fe\n32-bit  (past the end)\n");
     check("a byte with a sign", three.substr(three.find("byte"), 25), "byte    0xff  255  i8 -1\n");
     // (Every word is read as a number, whatever text its digits would make.)
     u64 x = 0x9e3779b97f4a7c15;
