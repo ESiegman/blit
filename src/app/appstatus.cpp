@@ -326,16 +326,22 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // What is under way, said in one place (a build's run, a language
     // server's work, notes such as "Reading the stack usage…"): the newest,
     // and how many more. A click opens them out (progress_show).
-    std::string doing;
+    std::string doing, doing_time, doing_more;
     if (!start) {
-        const std::vector<std::string> items = progress_items();
-        if (!items.empty()) {
+        const std::vector<RunningJob> jobs = progress_jobs();
+        if (!jobs.empty()) {
             const char* busy = font.has(0x27F3) ? "\xE2\x9F\xB3 " : font.has(0x21BB) ? "\xE2\x86\xBB " : font.has(0x25CC) ? "\xE2\x97\x8C " : "* ";  // ⟳, ↻, ◌, or *
-            doing = busy + fit_text(items.front(), 36);
-            if (items.size() > 1) doing += " +" + std::to_string(items.size() - 1);
+            // (How far it is, and what is left of the room for its name.)
+            const RunningJob& j = jobs.front();
+            const std::string far = j.progress.empty() ? std::string() : (j.kind == "task" ? " " : ": ") + fit_text(j.progress, 24);
+            doing = busy + fit_text(j.name, std::max<u32>(12, 36 - std::min<u32>(24, width_of(far)))) + far;
+            if (const u64 ran = now_ns() - j.since_ns; ran >= 1'000'000'000ull) doing_time = running_time(ran);
+            if (jobs.size() > 1) doing_more = "+" + std::to_string(jobs.size() - 1);
         }
     }
     mix(std::hash<std::string>{}(doing));
+    mix(std::hash<std::string>{}(doing_time));
+    mix(std::hash<std::string>{}(doing_more));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
@@ -621,6 +627,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
             if (!armed.empty()) u.right.push_back({armed, ink::kWarning, kNone, 2, 4});
             if (!doing.empty()) u.right.push_back({doing, ink::kMuted, kProgress, 2, 3});
+            if (!doing_time.empty()) u.right.push_back({.text = doing_time, .in = ink::kMuted, .action = kProgress, .gap = 1, .keep = 3, .timing = true});
+            if (!doing_more.empty()) u.right.push_back({doing_more, ink::kMuted, kProgress, 1, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.
@@ -1046,28 +1054,46 @@ void App::set_language(Doc& d, const std::string& lang) {
 
 // ---------------------------------------------------------------- what is under way
 
-// What is under way, newest first: the task running (with how far it has
-// got: an engine's stage, Ninja's [n/m]), the language server of the file
-// in front at work ("clangd: indexing 1/2"), and the notes of what blit is
-// doing (applua.cpp's ScriptUi::doing). Empty with status.quiet_progress
-// off: each says so where it did before (the server's beside its name, a
-// note in a box).
-std::vector<std::string> App::progress_items() {
-    std::vector<std::string> out;
+// What is under way, for the status bar's one progress: the list of running
+// jobs (runningjobs.hpp) but for its quiet ones, the build's tasks first,
+// then the newest. Empty with status.quiet_progress off: each says so where
+// it did before (the server's beside its name, a note in a box).
+std::vector<RunningJob> App::progress_jobs() {
+    std::vector<RunningJob> out;
     if (!cfg_.quiet_progress) return out;
-    if (script_)
-        for (size_t i = script_->doing.size(); i-- > 0;) {
-            std::string t = script_->doing[i].text;
-            t.resize(t.size() - 3);  // (the ellipsis: the symbol before it says as much)
-            out.push_back(std::move(t));
-        }
-    if (buildui_)
-        if (std::string run = builds().build_now_words(); !run.empty()) out.insert(out.begin(), std::move(run));
+    // (The language server of the file in front, at work: "clangd: indexing 1/2".)
     bool ready = false;
     const Doc& d = *pane_->doc;
-    if (const std::string* server = lsp_->server_of(d.id, &ready); server && ready)
-        if (const std::string* busy = lsp_->progress_of(d.id)) out.push_back(*server + ": " + *busy);
+    const std::string* const server = lsp_->server_of(d.id, &ready);
+    const std::string* const busy = server && ready ? lsp_->progress_of(d.id) : nullptr;
+    RunningJobs& jobs = running_jobs();
+    if (busy && !jobs.has("server " + *server))
+        jobs.begin({.name = *server,
+                    .kind = "language server",
+                    .key = "server " + *server,
+                    .progress = [this, name = *server] { return server_progress(name); },
+                    .live = [this, name = *server] { return !server_progress(name).empty(); }});
+    jobs_follow();
+    out = jobs.list();
+    std::erase_if(out, [](const RunningJob& j) { return j.quiet; });
+    std::ranges::stable_partition(out, [](const RunningJob& j) { return j.kind == "task"; });
     return out;
+}
+
+// (The same in words, each with its time: first, as a narrow panel cuts a long one's end.)
+std::vector<std::string> App::progress_items() {
+    std::vector<std::string> out;
+    for (const RunningJob& j : progress_jobs())
+        out.push_back(running_time(now_ns() - j.since_ns) + "  " + j.name + (j.machine.empty() ? "" : " on " + j.machine) + (j.progress.empty() ? "" : ": " + j.progress));
+    return out;
+}
+
+// What a language server says it is at, of the file in front ("": nothing).
+std::string App::server_progress(const std::string& name) const {
+    bool ready = false;
+    const std::string* const server = lsp_->server_of(pane_->doc->id, &ready);
+    const std::string* const busy = server && ready && *server == name ? lsp_->progress_of(pane_->doc->id) : nullptr;
+    return busy ? *busy : std::string();
 }
 
 // The progress opened out: the Messages tool window (everything said, each

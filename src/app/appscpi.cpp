@@ -399,6 +399,15 @@ void ScpiFeature::log(ScpiUi& from) {
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;
+            running_jobs().begin({.name = "Logging " + u.logging + " of " + u.name, .kind = "recording", .key = "scpi log " + std::to_string(id), .progress = [this, id] {
+                const auto it = tabs_.find(id);
+                return it == tabs_.end() || !it->second->samples ? std::string() : std::to_string(it->second->samples) + " readings";
+            }, .live = [this, id] {
+                const auto it = tabs_.find(id);
+                return it != tabs_.end() && !it->second->logging.empty();
+            }, .stop = [this, id] {
+                if (const auto it = tabs_.find(id); it != tabs_.end()) stop_log(*it->second);
+            }});
             {
                 std::lock_guard l(u.mu);
                 u.log_query = q, u.log_every = every;

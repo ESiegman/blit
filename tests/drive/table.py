@@ -49,8 +49,8 @@ def test_reading(t):
 def test_said_and_hidden(t):
     """What a bad filter says is drawn at once; End stops at the last column on show."""
     p = setup(t)
-    got = run(t, "tablewait;key:l;frame;key:f;text:>;key:Return;frame;tabledump:widths", p)
-    t.check("a bad filter: said on the bottom row", got.split("| ")[-1], "Filter: nothing to compare with")
+    got = run(t, "tablewait;frame;key:l;key:f;text:>;key:Return;frame;findfoot", p)
+    t.check("a bad filter: said under the line", got.split(" ;; ")[-1], "nothing to compare with")
     got = run(t, "tablewait;key:End;key:-;key:Home;key:End;frame;tabledump", p)
     t.check("End, the last column hidden: the one before it", got.split(" | ")[1], "cursor 1,3")
 
@@ -182,7 +182,27 @@ def test_filtering(t):
             [["cursor 1,2 | filter city == Rome | filter note ~ two", "Filter on score removed"], ["cursor 1,3 | filter note ~ two", "Filter on city removed"],
              ["cursor 1,3 | filter note ~ two", "Filter: nothing to filter by"]])
     t.check("a filter nothing passes", run(t, "tablewait;key:l;key:f;text:> 100;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1], "No row passes the filter")
-    t.check("a filter that is not one", run(t, "tablewait;key:l;key:f;text:~ \\(;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1].split(":")[0], "Filter")
+    foot = lambda got: got.split(" ;; ")[-2]
+    t.check("a filter that is not one: said under the line, which stays", foot(run(t, "tablewait;key:l;key:f;text:~ (;key:Return;tablewait;frame;findfoot;key:Escape;tabledump", p)), "not a regular expression: (")
+    t.check("gf: the whole row, in the filter language", rows(run(t, "tablewait;key:g;key:f;text:score > 5 and not name = bob or cy;key:Return;tablewait;frame;tabledump", p)), "3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3")
+    t.check("gf: a column there is not", foot(run(t, "tablewait;key:g;key:f;text:scor > 5;key:Return;tablewait;frame;findfoot;key:Escape;tabledump", p)), "No column is called scor. There are name, score, city, note")
+    got = run(t, "tablewait;key:g;key:f;text:rome;key:Return;tablewait;key:l;key:f;text:> 10;key:Return;tablewait;frame;tabledump;key:g;key:f;frame;key:End;text: or paris;key:Return;tablewait;frame;tabledump;key:g;key:f;frame;key:cmd+a;key:Backspace;key:Return;tablewait;frame;tabledump", p)
+    t.check("gf: beside a column's own, changed, and taken off", [l.split(" | filter ", 1)[1].split(" | cols")[0] for l in got.split(" ;; ")], ["rome | filter score > 10", "score > 10 | filter rome or paris", "score > 10"])
+    t.write("src/main.cpp", "int main() {\n    return 0;\n}\n")
+    got = run(t, "tablewait;key:l;key:s;tablewait;key:s;tablewait;key:g;key:f;text:rome;key:Return;tablewait;key:g;key:g;key:j;key:shift+4;key:Return;tabledump:opened", p)
+    t.check("Enter after sorting and filtering: the row's own", got.split(" ;; ")[0], "opened: src/main.cpp:3")
+
+
+def test_rows_come_under_a_filter(t):
+    # Rows a feature adds (tablerows) while the whole row's filter and a sort
+    # are on, and while a wrong one is being put right: Enter gives the ID the
+    # feature gave the row, whatever its place.
+    p = setup(t)
+    got = run(t, "tablerows:a 5,b 9,c 1;tablewait;frame;key:g;key:f;frame;text:value > 4 and not b;key:Return;tablewait;frame;tablerows:+d 7,e 20,f 2;tablewait;frame;tabledump;key:Return;key:g;key:g;key:Return", p).split(" ;; ")
+    t.check("those that pass take their places, the cursor on its row", got[1].split(" | ")[1] + " | " + got[1].split(" | rows ")[-1], "cursor 3,1 | 5:e,20 4:d,7 1:a,5")
+    t.check("Enter: that row's ID, then an added one's", got[2:], ["entered: 100 a", "entered: 104 e"])
+    got = run(t, "tablerows:a 5,b 9,c 1;tablewait;frame;key:g;key:f;frame;text:value > ;key:Return;frame;findfoot;tablerows:+d 7;tablewait;frame;key:End;text:6;key:Return;tablewait;frame;tabledump", p).split(" ;; ")
+    t.check("rows that come while the line is open", [got[0], got[-1].split(" | rows ")[-1]], ["value: no value to compare with", "2:b,9 4:d,7"])
 
 
 def test_finding(t):

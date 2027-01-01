@@ -1625,6 +1625,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_numbuf_test PRIVATE blit_core)
   target_include_directories(blit_numbuf_test PRIVATE src/editor)
   add_test(NAME numbuf COMMAND blit_numbuf_test)
+  # The one filter language, the same filters over the same rows in every view that has it (tests/fieldfilter_test.cpp).
+  add_executable(blit_fieldfilter_test tests/fieldfilter_test.cpp src/editor/rowtable.cpp src/editor/logtable.cpp src/editor/logread.cpp src/editor/mpioutput.cpp
+    src/editor/pcapfile.cpp src/editor/pcapfields.cpp src/editor/pcapfilter.cpp src/editor/pcapstream.cpp src/editor/termblocks.cpp
+    src/editor/specrun.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp src/editor/specview.cpp src/editor/specpath.cpp
+    src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp
+    src/editor/timebus.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/sysview.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_fieldfilter_test PRIVATE blit_core)
+  add_test(NAME fieldfilter COMMAND blit_fieldfilter_test)
   # A table's filters, order and figures (tests/table_test.cpp), and a chart's ticks (tests/chart_test.cpp).
   add_executable(blit_table_test tests/table_test.cpp)
   target_link_libraries(blit_table_test PRIVATE blit_core)
@@ -1778,6 +1786,10 @@ if(BLIT_DEV)
   add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
   target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
   add_test(NAME giteaapi COMMAND blit_giteaapi_test)
+  # The list of what blit runs in the background: its rows, their stops, the notes said of them (tests/runningjobs_test.cpp).
+  add_executable(blit_runningjobs_test tests/runningjobs_test.cpp)
+  target_link_libraries(blit_runningjobs_test PRIVATE blit_base)
+  add_test(NAME runningjobs COMMAND blit_runningjobs_test)
   # A forward's ports read: ss's and lsof's, a terminal's, -L and -R as typed (tests/forwardspec_test.cpp).
   add_executable(blit_forwardspec_test tests/forwardspec_test.cpp src/editor/forwardspec.cpp)
   target_link_libraries(blit_forwardspec_test PRIVATE blit_core)
@@ -2067,6 +2079,11 @@ if(BLIT_DEV)
   add_executable(blit_testmatch_test tests/testmatch_test.cpp src/editor/testmatch.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_testmatch_test PRIVATE blit_core)
   add_test(NAME testmatch COMMAND blit_testmatch_test)
+  # What the Tests tab lists, in what order, and what of a row fits (tests/testrows_test.cpp).
+  add_executable(blit_testrows_test tests/testrows_test.cpp)
+  target_link_libraries(blit_testrows_test PRIVATE blit_core)
+  target_include_directories(blit_testrows_test PRIVATE src/editor)
+  add_test(NAME testrows COMMAND blit_testrows_test)
   # unittest's tests listed where pytest is not installed (tests/unittests_test.cpp).
   add_executable(blit_unittests_test tests/unittests_test.cpp src/editor/unittests.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_unittests_test PRIVATE blit_core)

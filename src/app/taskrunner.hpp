@@ -15,6 +15,7 @@
 #include "common.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "runningjobs.hpp"
 
 namespace blit {
 
@@ -51,13 +52,38 @@ public:
     // run, a file read): no thread, lock or list of its own. The work stops
     // when blit closes, or when the source given back is asked to (what it
     // gives is run then too: it says itself whether it is still wanted).
+    // (On the list of running jobs by the note said as it began: runningjobs.hpp.)
     std::stop_source job(std::function<std::function<void()>(std::stop_token)> work) {
-        return telling_job([work = std::move(work)](std::stop_token stop, const Tell&) { return work(std::move(stop)); });
+        const u64 id = running_jobs().work("work of blit's own", {kThreads});
+        return telling_job([id, work = std::move(work)](std::stop_token stop, const Tell&) -> std::function<void()> {
+            return [id, then = work(std::move(stop))] { running_jobs().work_over(id, then); };
+        });
     }
     // The same, for work that says how far it is: what it tells is run on
     // the main thread meanwhile, in order, all of it before what it gives back.
     using Tell = std::function<void(std::function<void()>)>;
     virtual std::stop_source telling_job(std::function<std::function<void()>(std::stop_token, const Tell& tell)> work) = 0;
+
+    // The same, on the list of running jobs by what it says of itself: for
+    // work a person would ask after (a check, a run, a search through much).
+    // Its stop, if it gives none, is the source given back: what the work
+    // gives back is then run, stopped or not, and has to say so itself.
+    std::stop_source telling_job(JobFacts facts, std::function<std::function<void()>(std::stop_token, const Tell& tell)> work) {
+        const bool own_stop = facts.stop != nullptr;
+        const u64 id = running_jobs().begin(std::move(facts), kThreads);
+        std::stop_source source = telling_job([id, work = std::move(work)](std::stop_token stop, const Tell& tell) -> std::function<void()> {
+            return [id, then = work(std::move(stop), tell)] {
+                running_jobs().end(id);
+                if (then) then();
+            };
+        });
+        if (!own_stop) running_jobs().set_stop(id, [source]() mutable { source.request_stop(); });
+        return source;
+    }
+    std::stop_source job(JobFacts facts, std::function<std::function<void()>(std::stop_token)> work) {
+        return telling_job(std::move(facts), [work = std::move(work)](std::stop_token stop, const Tell&) { return work(std::move(stop)); });
+    }
+    static constexpr const char* kThreads = "c and c++ tools";  // (the tests' waits' word for the threads these are on: App::busy_now)
 
     // The two above by where the work is: `far`, it waits on another machine;
     // else on a worker of its own, so that it waits for nothing asked of one.

@@ -121,9 +121,9 @@ static void folding() {
     b.open_all();
     check("all shown again", shown(b, t), all + " new|three");
     std::string why;
-    check("a pattern that is not one is refused, and why", TermFilter::make("/\\(/", &why) ? "taken" : why.empty() ? "no reason" : "refused", "refused");
-    check("either case", filter("ERR")->matches("an err") ? "yes" : "no", "no");
-    check("unless it has a capital", filter("err")->matches("an ERR") ? "yes" : "no", "yes");
+    check("a pattern that is not one is refused, and why", TermFilter::make("/(/", &why) ? "taken" : why.empty() ? "no reason" : "refused", "refused");
+    check("either case", filter("ERR")->matches("an err") && filter("err")->matches("an ERR") ? "yes" : "no", "yes");
+    check("a pattern's capital makes it exact", filter("/ERR/")->matches("an err") ? "yes" : "no", "no");
     check("a slash alone is text", filter("/")->matches("a/b") ? "yes" : "no", "yes");
 }
 

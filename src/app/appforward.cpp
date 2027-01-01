@@ -186,6 +186,7 @@ ForwardFeature::Reached ForwardFeature::reach(const std::string& host, const std
         std::shared_ptr<Reverse> r = Reverse::open(host, there, target, [] { wake(); });
         forwardui_->folder[r.get()] = folder;
         forwardui_->back.push_back(r);
+        listed("Port " + std::to_string(there) + " there reaches " + target + " here", host, r.get());
         return {{}, true};  // (said once it listens there: forward_sync)
     }
     std::string target;
@@ -207,6 +208,7 @@ ForwardFeature::Reached ForwardFeature::reach(const std::string& host, const std
     f->told = [] { wake(); };
     forwardui_->folder[f.get()] = folder;
     forwardui_->open.push_back(f);
+    listed(f->address() + " reaches " + target, host, f.get());
     return {f->address() + " here reaches " + target + " on " + hop_label(host) + busy, true};
 }
 
@@ -255,6 +257,15 @@ void ForwardFeature::preset_save(const std::string& host, const std::string& spe
         const auto now = workspace_.config().remote_ports.find(name);
         if (now != workspace_.config().remote_ports.end() && now->second == PortPreset{host, spec}) status_.notify("Saved as " + name + " in overrides.conf: \"Reach a port on the project's machine\xE2\x80\xA6\" offers it");
     });
+}
+
+// A port reached, on the list of running jobs until it no longer is.
+void ForwardFeature::listed(const std::string& name, const std::string& host, const void* port) {
+    const auto is = [port](const auto& p) { return p.get() == port; };
+    running_jobs().begin({.name = name, .kind = "port", .machine = hop_label(host), .live = [this, is] { return std::ranges::any_of(forwardui_->open, is) || std::ranges::any_of(forwardui_->back, is); }, .stop = [this, is] {
+        std::erase_if(forwardui_->open, is), std::erase_if(forwardui_->back, is);
+        if (forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();
+    }, .quiet = true});
 }
 
 void ForwardFeature::forward_stop_pick() {

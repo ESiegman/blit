@@ -584,6 +584,7 @@ void ProfileFeature::prof_record(bool built) {
     r.check = unoptimised_build;
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
+    job_listed();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
     perf_.profile_changed();
     status_.redraw();
@@ -644,6 +645,7 @@ void ProfileFeature::prof_attach(i64 pid, const std::string& name) {
     r.check = unoptimised_build;
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
+    job_listed();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
     perf_.profile_changed();
     status_.redraw();
@@ -914,6 +916,14 @@ void ProfileFeature::cpu_topology() {
             status_.notify(where + ": " + summary);
         };
     });
+}
+
+// The recording just begun, on the list of running jobs until it is read.
+void ProfileFeature::job_listed() {
+    const ProfileRequest& r = profui_->job->request();
+    std::string host, there;
+    if (!split_remote(r.program, &host, &there)) host.clear();
+    running_jobs().begin({.name = "Profile of " + std::string(path_base(r.program)), .kind = "recording", .machine = host, .key = "profile", .progress = [this] { return profui_->job ? profui_->job->status() : std::string(); }, .live = [this] { return profui_ && profui_->job; }, .stop = [this] { prof_stop(); }, .waits = {"profile"}});
 }
 
 void ProfileFeature::prof_stop() {

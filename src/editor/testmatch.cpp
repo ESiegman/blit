@@ -106,6 +106,20 @@ bool pytest_file_is(const std::string& root, std::string_view group, std::string
     return root == from || (root.starts_with(from) && root[from.size()] == '/');
 }
 
+std::vector<size_t> pytest_tests_in(const std::vector<TestCase>& tests, const std::string& root, const std::string& full, std::string* cls) {
+    std::vector<size_t> out;
+    for (size_t i = 0; i < tests.size(); ++i)
+        if (const TestCase& t = tests[i]; !t.adapter && t.runner == TestCase::kPytest && pytest_file_is(root, t.group, full)) out.push_back(i);
+    if (!cls) return out;
+    for (; !cls->empty(); cls->resize(cls->rfind("::") == std::string::npos ? 0 : cls->rfind("::"))) {
+        std::vector<size_t> its;
+        for (const size_t i : out)
+            if (tests[i].id.starts_with(tests[i].group + "::" + *cls + "::")) its.push_back(i);
+        if (!its.empty()) return its;
+    }
+    return {};
+}
+
 void match_defs(const std::vector<TestCase>& tests, const std::string& root, const std::string& full, const std::vector<std::pair<u32, std::string>>& defs, std::vector<std::pair<u32, int>>* at) {
     if (defs.empty()) return;
     std::vector<size_t> adapted;  // (each with its own way of saying so)

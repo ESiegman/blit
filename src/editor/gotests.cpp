@@ -140,6 +140,42 @@ std::vector<std::pair<u32, std::string>> find_go_tests(std::string_view text) {
     return out;
 }
 
+TestClass go_class_around(std::string_view text, u32 line) {
+    TestClass out;
+    const std::vector<std::string_view> lines = str_split(text, '\n');
+    const auto word = [](std::string_view s) {
+        size_t n = 0;
+        while (n < s.size() && (std::isalnum(static_cast<unsigned char>(s[n])) || s[n] == '_' || (s[n] & 0x80))) ++n;
+        return s.substr(0, n);
+    };
+    std::string_view type;
+    for (size_t i = 0; i < lines.size() && i <= line; ++i) {
+        const std::string_view l = lines[i];
+        if (l.starts_with("type ")) {
+            type = word(str_trim_left(l.substr(5)));
+        } else if (l.starts_with("func ")) {  // ("func (s *CartSuite) TestAdds() {")
+            const std::string_view rest = str_trim_left(l.substr(5));
+            std::string_view its = rest.starts_with('(') ? rest.substr(1, rest.find(')') - 1) : std::string_view{};
+            if (const size_t sp = its.find_last_of(" *"); sp != std::string_view::npos) its.remove_prefix(sp + 1);
+            type = word(its);
+        }
+    }
+    if (type.empty()) return out;
+    const std::vector<std::pair<u32, std::string>> defs = find_go_tests(text);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const size_t run = lines[i].find("suite.Run(");
+        if (run == std::string_view::npos || lines[i].substr(0, run).find("//") != std::string_view::npos) continue;
+        const std::string_view given = lines[i].substr(run);
+        bool is = false;  // (new(CartSuite), &CartSuite{})
+        for (size_t at = 0; !is && (at = given.find(type, at)) != std::string_view::npos; at += type.size()) is = word(given.substr(at)) == type && (given[at - 1] == '(' || given[at - 1] == '&');
+        if (!is) continue;
+        const auto after = std::ranges::find_if(defs, [&](const auto& d) { return d.first > i; });
+        if (after != defs.begin()) out.lines.push_back(std::prev(after)->first);
+    }
+    if (!out.lines.empty()) out.name = std::string(type);
+    return out;
+}
+
 std::vector<TestOutcome> parse_go_test_output(std::string_view text) {
     // The same reading as the output's as it comes, then what each printed:
     // the lines from its "=== RUN" to another's, its subtests' too.
@@ -211,7 +247,8 @@ const TestAdapter& go_test_adapter() {
                                   .defs = find_go_tests,
                                   .defined = go_defined,
                                   .debug_env = {"GODEBUG=asyncpreemptoff=1"},
-                                  .apart_unless = "go.work"};
+                                  .apart_unless = "go.work",
+                                  .around = go_class_around};
     return a;
 }
 

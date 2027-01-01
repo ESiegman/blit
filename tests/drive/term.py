@@ -835,7 +835,9 @@ def test_blocks(t):
     t.check("and only those lines on show", view(out[-1:]), ["$ sh b.sh|P1 long  # 2 of 40 lines with error|an Error 7|an Error 33|P2 short  (time)|one|two|P3|$"])
     pat = "command:Filter the command's output\u2026;text:%s;key:Return;"
     t.check("a pattern between slashes", lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "/row 1[2-4]$/"))[-1:], ["1 3 of 40 lines with /row 1[2-4]$/, timed | 5 timed"])
-    t.check("one that is not a pattern is said, and nothing changes", ["E54" in l or "Unmatched" in l for l in lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "/\\(/"))[-2:-1]], [True])
+    t.check("one that is not a pattern is said under the line, and nothing changes", lines(t, "%s;%s;%sframe;findfoot;key:Escape;frame;termblocks" % (ran, first, pat % "/(/"))[-2:],
+            ["not a regular expression: ("] + lines(t, "%s;%s;termblocks" % (ran, first))[-1:])
+    t.check("the filter language: text and not another", lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "error and not 33"))[-1:], ["1 1 of 40 lines with error and not 33, timed | 3 timed"])
     t.check("nothing typed: every line again", lines(t, "%s;%s;%scommand:Filter the command's output\u2026;key:%s;key:Backspace;key:Return;termblocks" % (ran, first, pat % "error", "cmd+a" if t.mac else "ctrl+a"))[-1:], ["1 timed"])
     t.check("every output longer than the terminal", lines(t, ran + ";command:Fold the terminal's long outputs;termblocks")[-2:], ["blit: Folded 1 output", "1 40 lines, timed | 2 timed"])
     t.check("all shown again", lines(t, ran + ";command:Fold the terminal's long outputs;command:Show the terminal's folded outputs;termblocks")[-1:], ["10 timed"])

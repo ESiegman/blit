@@ -1279,6 +1279,7 @@ std::vector<CppTestDef> find_cpp_tests(std::string_view text) {
         ++p;
         CppTestDef d;
         d.kind = m->suite ? CppTestDef::kSuite : m->kind;
+        const size_t first = p;
         if (m->suite) {
             const std::string_view suite = ident();
             p = past_blank(text, p);
@@ -1287,6 +1288,7 @@ std::vector<CppTestDef> find_cpp_tests(std::string_view text) {
             const std::string_view name = ident();
             if (name.empty()) continue;
             d.name = std::string(suite) + "." + std::string(name);
+            d.in = std::string(suite);
         } else {
             // (Past the arguments before it, their own commas in brackets.)
             int deep = 0;
@@ -1306,6 +1308,13 @@ std::vector<CppTestDef> find_cpp_tests(std::string_view text) {
             for (p = past_blank(text, p); p < text.size() && literal_at(text, p) && text[p] != '\''; p = past_blank(text, p)) p = past_literal(text, p, &d.name);  // ("two" "pieces")
             if (d.name.empty()) continue;
             d.name.insert(0, m->lead);
+            if (m->at) {  // (its fixture, before the name; METHOD_AS_TEST_CASE has "Class::method" there)
+                const size_t b = past_blank(text, first);
+                size_t e = b;
+                while (e < text.size() && (word_char(text[e]) || text[e] == ':')) ++e;
+                d.in = std::string(text.substr(b, e - b));
+                if (m->name == "METHOD_AS_TEST_CASE") d.in.resize(std::min(d.in.size(), d.in.rfind("::")));
+            }
         }
         line += static_cast<u32>(std::count(text.begin() + static_cast<std::ptrdiff_t>(counted), text.begin() + static_cast<std::ptrdiff_t>(from), '\n'));
         counted = from;
@@ -1313,6 +1322,29 @@ std::vector<CppTestDef> find_cpp_tests(std::string_view text) {
         out.push_back(std::move(d));
         i = p;
     }
+    return out;
+}
+
+TestClass cpp_class_around(std::string_view text, u32 line) {
+    const std::vector<CppTestDef> defs = find_cpp_tests(text);
+    TestClass out;
+    u32 from = 0;  // (the test at or above the line: a class written after it is the next ones')
+    for (const CppTestDef& d : defs)
+        if (d.line <= line) out.name = d.in, from = d.line + 1;
+    u32 at = 0;
+    for (const std::string_view l : str_split(text, '\n')) {
+        if (at > line) break;
+        if (at++ < from) continue;
+        std::string_view s = str_trim(l, " \t\r");
+        if (!s.starts_with("class ") && !s.starts_with("struct ")) continue;
+        s = str_trim(s.substr(s.find(' ')), " \t");
+        size_t n = 0;
+        while (n < s.size() && word_char(s[n])) ++n;
+        if (n && std::ranges::find(defs, s.substr(0, n), &CppTestDef::in) != defs.end()) out.name = std::string(s.substr(0, n));
+    }
+    if (out.name.empty()) return out;
+    for (const CppTestDef& d : defs)
+        if (d.in == out.name) out.lines.push_back(d.line);
     return out;
 }
 
@@ -1358,6 +1390,64 @@ std::string_view cpp_test_library(std::string_view text) {
     return {};
 }
 
+namespace {
+
+using PythonClasses = std::vector<std::pair<size_t, std::string>>;  // (how far in each is, its name)
+
+std::string python_word(std::string_view from, size_t at) {
+    while (at < from.size() && from[at] == ' ') ++at;
+    size_t end = at;
+    while (end < from.size() && word_char(from[end])) ++end;
+    return std::string(from.substr(at, end - at));
+}
+
+// Each line of a Python file, from its first word on, with the classes it is
+// in, from the outside in (a class's own line in it too). Lines in a string
+// over several are passed over: how far in they are says nothing.
+template <class Fn>
+void each_python_line(std::string_view text, Fn fn) {
+    PythonClasses classes;
+    std::string_view open;  // (the quotes of the string a line begins in)
+    u32 line = 0;
+    for (size_t at = 0; at < text.size(); ++line) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        const std::string_view l = text.substr(at, end - at);
+        at = end + 1;
+        const bool inside = !open.empty();
+        for (size_t i = 0; i < l.size();) {
+            if (!open.empty()) {
+                if (l[i] == '\\') i += 2;
+                else if (l.substr(i).starts_with(open)) i += open.size(), open = {};
+                else ++i;
+                continue;
+            }
+            if (l[i] == '#') break;
+            if (l[i] != '"' && l[i] != '\'') {
+                ++i;
+                continue;
+            }
+            const std::string_view three = l[i] == '"' ? "\"\"\"" : "\'\'\'";
+            open = l.substr(i).starts_with(three) ? three : three.substr(0, 1);
+            i += open.size();
+        }
+        if (open.size() == 1) open = {};  // (one that ends with its line)
+        if (inside) {
+            fn(line, std::string_view{}, classes);
+            continue;
+        }
+        size_t i = 0;
+        while (i < l.size() && (l[i] == ' ' || l[i] == '\t')) ++i;
+        const std::string_view s = l.substr(i);
+        if (!s.empty() && s != "\r" && !s.starts_with('#') && !s.starts_with(')'))  // (a ")": the end of a class's bases over several lines)
+            while (!classes.empty() && i <= classes.back().first) classes.pop_back();
+        if (s.starts_with("class ")) classes.emplace_back(i, python_word(s, 6));
+        fn(line, s, classes);
+    }
+}
+
+}  // namespace
+
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python) {
     std::vector<std::pair<u32, std::string>> out;
     if (!python) {
@@ -1367,39 +1457,25 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
     // (Python: the classes the lines are in, from the outside in, as pytest
     // names their tests. Which of them it collects is its to say: Test*, and
     // unittest's of any name, whose TestCase may be a base's in another file.)
-    std::vector<std::pair<size_t, std::string>> classes;  // (how far in each is, its name)
-    u32 line = 0;
-    for (size_t at = 0; at < text.size(); ++line) {
-        size_t end = text.find('\n', at);
-        if (end == std::string_view::npos) end = text.size();
-        const std::string_view l = text.substr(at, end - at);
-        at = end + 1;
-        size_t i = 0;
-        while (i < l.size() && (l[i] == ' ' || l[i] == '\t')) ++i;
-        const std::string_view s = l.substr(i);
-        auto ident = [&](std::string_view from, size_t* pos) {
-            while (*pos < from.size() && from[*pos] == ' ') ++*pos;
-            const size_t b = *pos;
-            while (*pos < from.size() && word_char(from[*pos])) ++*pos;
-            return std::string(from.substr(b, *pos - b));
-        };
-        if (!s.empty() && s != "\r" && !s.starts_with('#') && !s.starts_with(')'))  // (a ")": the end of a class's bases over several lines)
-            while (!classes.empty() && i <= classes.back().first) classes.pop_back();
-        if (s.starts_with("class ")) {
-            size_t p = 6;
-            classes.emplace_back(i, ident(s, &p));
-            continue;
-        }
-        std::string_view d = s;
+    each_python_line(text, [&](u32 line, std::string_view d, const PythonClasses& classes) {
         if (d.starts_with("async ")) d.remove_prefix(6);
-        if (!d.starts_with("def ")) continue;
-        size_t p = 4;
-        const std::string name = ident(d, &p);
-        if (!name.starts_with("test")) continue;
+        if (!d.starts_with("def ")) return;
+        const std::string name = python_word(d, 4);
+        if (!name.starts_with("test")) return;
         std::string id;
         for (const auto& [in, cls] : classes) id += cls + "::";
         out.emplace_back(line, id + name);
-    }
+    });
+    return out;
+}
+
+std::string python_class_around(std::string_view text, u32 line) {
+    std::string out;
+    each_python_line(text, [&](u32 at, std::string_view, const PythonClasses& classes) {
+        if (at > line) return;
+        out.clear();
+        for (const auto& [in, cls] : classes) out += (out.empty() ? "" : "::") + cls;
+    });
     return out;
 }
 

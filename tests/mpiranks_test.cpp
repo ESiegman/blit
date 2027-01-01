@@ -80,6 +80,13 @@ static std::string read(const char* text) {
     return lines_of(o);
 }
 
+static MpiFilter filter_of(std::string_view typed) {
+    MpiFilter f;
+    std::string why;
+    check("a filter", mpi_filter(typed, &f, &why) ? "" : why, "");
+    return f;
+}
+
 static void output() {
     check("Open MPI 5's", read("[1,0]<stdout>: hello\n[1,12]<stderr>: oh no\nprterun: note"), "0:hello|12!oh no|-:prterun: note|");
     check("Open MPI 4's, with where it runs", read("[1,0]<stdout>:hello\n[1,3][node7:4242]<stdout>:x [1] y\n[4]<stdout>: z"), "0:hello|3:x [1] y|4:z|");
@@ -91,12 +98,12 @@ static void output() {
     check("plain output is no rank's", read("[2024-01-02] started\nresult: 3"), "-:[2024-01-02] started|-:result: 3|");
     check("labelled", mpi_labelled("x\n[1,0]<stdout>: a\ny\nz") && mpi_labelled("[0] a\n[1] b\n") && !mpi_labelled("[12:30] a\nb\nc\n") && !mpi_labelled(""));
 
-    const auto said = [](std::string_view typed) { return mpi_filter_words(mpi_filter(typed)) + " / " + mpi_filter_typed(mpi_filter(typed)); };
+    const auto said = [](std::string_view typed) { return mpi_filter_words(filter_of(typed)) + " / " + mpi_filter_typed(filter_of(typed)); };
     check("ranks", said("0,3-5"), "ranks 0, 3-5 / 0,3-5");
     check("a rank and a text", said("rank 3 Error at"), "rank 3, lines with \"Error at\" / 3 Error at");
     check("a text", said("3rd step"), "lines with \"3rd step\" / 3rd step");
     check("from a rank on", said("6-"), "ranks 6 and up / 6-");
-    check("all", !mpi_filter("  ").any());
+    check("all", !filter_of("  ").any());
     check("ranks in words", mpi_ranks_words({7, 0, 1, 2, 3, 5, 6}), "0-3, 5-7");
 
     MpiOutput o;
@@ -113,7 +120,7 @@ static void output() {
     check("a part for each, the same ones together", t.text,
           "mpirun -np 4 ./a\nRanks 0-3\n\nRanks 0, 1, 3 \xC2\xB7 2 lines, the same from each\n  start\n  ok\n\nRank 2 \xC2\xB7 2 lines\n  start\n  failed\n\n");
     check("each line's rank", rank.size() == 11 && rank[3] == 0 && rank[7] == 2 && rank[9] == 2 && rank[0] == -1);
-    shown.by_rank = false, shown.filter = mpi_filter("1-2 FAIL");
+    shown.by_rank = false, shown.filter = filter_of("1-2 FAIL");
     t = {};
     mpi_output_text(&t, &rank, o, shown);
     check("filtered", t.text, "mpirun -np 4 ./a\nRanks 0-3 \xC2\xB7 only ranks 1-2, lines with \"FAIL\" (1 of 8 lines)\n\n2 \xE2\x94\x82 failed\n");

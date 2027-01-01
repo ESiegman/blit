@@ -53,6 +53,11 @@ std::string pytest_junit_name(std::string_view id);
 // its own, never from one inside it.
 bool pytest_file_is(const std::string& root, std::string_view group, std::string_view full);
 
+// pytest's tests of a file, or of a class in it (python_class_around's; the
+// one around it where that has none: a helper's in a test class), those it
+// has from a base in another file too. *cls: the class they are of.
+std::vector<size_t> pytest_tests_in(const std::vector<TestCase>& tests, const std::string& root, const std::string& full, std::string* cls = nullptr);
+
 // The tests a file's definitions (find_test_defs's) are, each line with
 // its test's index (-1: none known). A parametrised pytest test is a case
 // for each of its parameters, "test_x[1-2]": each is the def's, one after
