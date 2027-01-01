@@ -1038,7 +1038,9 @@ Qm.n is given) and IEEE float (for 16, 32 and 64 bits), leaving out those
 it has not got. A digit wholly x or z is `x` or `z`, one partly so `X` or
 `Z`; in a radix with no digits of its own, a value with any x is `x`
 (all z: `z`). A value with no name given is written in hex. Reals and
-strings are written as the dump has them.
+strings are written as the dump has them. "Show the floating-point value here
+bit by bit" (`\c%`) opens [a tab on the row's value](files.md#values-decoded) at
+the cursor: its parts, a NaN's payload, the numbers next to it and its rounding.
 
 ### Plots
 

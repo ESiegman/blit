@@ -70,6 +70,7 @@
 #include "picturelink.hpp"
 #include "nbview.hpp"
 #include "mathdraw.hpp"
+#include "paintnote.hpp"
 #include "remote.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
@@ -1237,6 +1238,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         q.pad_x = v.pad_x, q.pad_y = v.pad_y;
         q.cols = v.box.cols, q.rows = v.box.rows;
         q.cells = v.box.cells.data();
+        paint_sites(q, v.box);
         q.border_px = 0;
         q.bg = frame_.theme_bg();
         q.palette = &v.palette[0][0];

@@ -53,6 +53,7 @@
 #include "git.hpp"
 #include "grammars.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "regex.hpp"
 #include "syntax.hpp"
 #include "term.hpp"
@@ -3806,6 +3807,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     p.cols = f.box.cols;
     p.rows = f.box.rows;
     p.cells = f.box.cells.data();
+    paint_sites(p, f.box);
     p.pad_x = pad_x;
     p.pad_y = pad_y;
     p.w = static_cast<int>(p.cols) * cw + 2 * pad_x;
@@ -3830,6 +3832,14 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     p.code_inks = ((1u << kInkSyntaxEnd) - 1) & ~((1u << kInkSwatch) - 1);  // (the swatches' and the preview's)
     if (f.code_from.size() == p.rows) p.code_from = f.code_from.data();
     f.rect = {p.x, p.y, p.w, p.h};
+    paint_ground(fd, PaintPart::kFinder, {0, 0, w, h}, "shuts it");
+    paint_hit(fd, PaintPart::kFinder, {p.x, p.y, p.x + p.w, p.y + p.h}, "box");
+    for (u32 r = 0; r < f.list_rows && f.top + r < f.count(); ++r) {  // (as find_row_at has them)
+        const int y = p.y + pad_y + static_cast<int>(f.fields() + r) * ch, x1 = f.list_cols ? p.x + pad_x + static_cast<int>(f.list_cols) * cw : p.x + p.w;
+        if (!f.heading(f.top + r)) paint_hit(fd, PaintPart::kFinder, {p.x, y, x1, y + ch}, "row");
+    }
+    if (f.toggle_col) paint_hit(fd, PaintPart::kFinder, {p.x + pad_x + static_cast<int>(f.toggle_col) * cw, p.y + pad_y, p.x + pad_x + static_cast<int>(f.toggle_col + (f.toggle_sel ? 11 : 7)) * cw, p.y + pad_y + ch}, "toggles");
+    if (f.keep_case_col) paint_hit(fd, PaintPart::kFinder, {p.x + pad_x + static_cast<int>(f.keep_case_col) * cw, p.y + pad_y + ch, p.x + pad_x + static_cast<int>(f.keep_case_col + 2) * cw, p.y + pad_y + 2 * ch}, "toggle", "Ab");
     fx_float(p, kFxFinder);
 }
 

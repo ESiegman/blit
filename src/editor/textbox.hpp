@@ -6,6 +6,7 @@
 
 #include "font.hpp"
 #include "grid.hpp"
+#include "paintsite.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -50,12 +51,14 @@ struct TextBox {
     // Each row's cells from this column on are code (Popup::code_from):
     // empty while none is.
     std::vector<u16> code_from;
+    [[no_unique_address]] PaintSites sites;  // the line that wrote each (a Debug build's alone)
 
     void resize(u32 c, u32 r) {
         cols = c;
         rows = r;
         cells.assign(static_cast<size_t>(c) * r, 0);
         code_from.clear();
+        sites.assign(cells.size());
     }
     // A row's cells from `col` on in the code font (in a box drawn in the UI face).
     void code(u32 row, u32 col = 0) {
@@ -68,11 +71,12 @@ struct TextBox {
     // column after it. Each character takes the cells it takes in the text
     // (fill_grid): a mark goes over the character before it, over both
     // cells of a wide one; an emoji sequence takes its first emoji's two.
-    u32 put(Font& font, u32 row, u32 col, std::string_view s, u32 ink, u32 style = 0) {
+    u32 put(Font& font, u32 row, u32 col, std::string_view s, u32 ink, u32 style = 0, [[maybe_unused]] PaintSite by = PaintSite::current()) {
         if (row >= rows) return col;
         if (style && !font.ensure_style(style)) style = 0;
         const u8* p = reinterpret_cast<const u8*>(s.data());
-        u32* line = cells.data() + static_cast<size_t>(row) * cols;
+        const size_t row_at = static_cast<size_t>(row) * cols;
+        u32* line = cells.data() + row_at;
         // The character a mark goes over: its first cell, and whether it is
         // two cells wide. (Before the text, the cell before it, as one.)
         bool base = col > 0 && col <= cols, wide = false;
@@ -122,6 +126,7 @@ struct TextBox {
                 if (slot) {
                     for (u32 m = 1; m < n; ++m) j.width(seq[m]);
                     base = true, wide = true, at = col;
+                    sites.set(row_at + col, by), sites.set(row_at + col + 1, by);
                     line[col++] = slot | (ink << kCellInkShift);
                     line[col++] = (slot + 1) | (ink << kCellInkShift);
                     i = k;
@@ -131,8 +136,9 @@ struct TextBox {
             const u32 g = font.glyph(cp, style);
             const u32 slot = g & (Font::kWide - 1);
             base = true, wide = (g & Font::kWide) != 0, at = col;
+            sites.set(row_at + col, by);
             line[col++] = slot | (ink << kCellInkShift);
-            if (wide && col < cols) line[col++] = (slot + 1) | (ink << kCellInkShift);
+            if (wide && col < cols) sites.set(row_at + col, by), line[col++] = (slot + 1) | (ink << kCellInkShift);
         }
         return col;
     }

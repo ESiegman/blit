@@ -3,6 +3,7 @@
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appincludecost.hpp"
 #include "appcxxlayout.hpp"
 #include "appdatalayout.hpp"
 #include "appcxxmodules.hpp"
@@ -162,6 +164,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the class's virtual tables", {}, [cxx_layout] { cxx_layout(CxxLayout::kTables); });
     cmds.own("Show what exceptions add to each function", {}, [cxx_layout] { cxx_layout(CxxLayout::kExceptions); });
     cmds.own("Show who includes this file", {}, [this] { clang_tools().includers_show(); });
+    cmds.own("Show what the new #includes cost", {}, [this] { include_costs().show(); });
     cmds.own("Show the file's include tree", {}, [this] { clang_tools().include_tree_show(); });
     cmds.own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
     cmds.own("Apply the compiler's fix", {}, [this] { clang_tools().build_fix_apply(); });
@@ -197,7 +200,11 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the file's call graph", {}, [ir_graph] { ir_graph(IrGraphKind::kCalls); });
     cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(passes().file_in_front()); });
     cmds.own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
-    cmds.own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });
+    cmds.own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] {
+        u64 lo = 0, hi = 0;  // (Vim's Visual mode's, which the editor's own selection is not)
+        const bool visual = vim_selection(&lo, &hi);
+        mca().analyze([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); }, visual ? std::optional(std::pair(lo, hi)) : std::nullopt);
+    });
     cmds.own("Run the static analyzer on the file", {}, [this] { assembly().analyze(false); });
     cmds.own("Run the static analyzer on the project", {}, [this] { assembly().analyze(true); });
     cmds.own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });

@@ -2464,6 +2464,12 @@ def test_vector_registers(t):
         t.check(a + "what changed since the last, in the accent", [x for x in ("1.5", "2.5", "9", "36") if x in marked], ["1.5", "2.5", "9", "36"])
         t.check(a + "and nothing at the first stop", [x for x in ("1", "2", "0.5", "0.25") if x in re.split(r"[ ;|]+", tabs[0].split("in the accent: ")[-1])], [])
         t.check(a + "kept once the program has ended", tabs[3].split("|")[4:6], tabs[2].split("|")[4:6])
+        # A lane by its bits: the hover over it, and the tab of it.
+        got = t.once(a + "lua:blit.opt.editor.modal = true;debug:program=%s;break:7;key:F5;debugwait:stopped;command:Show the vector registers;embwait:vectors=lane;frame;"
+                     "vim:/ 0\\.25 <CR>l;text:K;frame;hoverdump:text;key:Escape;command:Show the floating-point value here bit by bit;frame;lsptext;key:shift+F5;debugwait:idle" % t.path("here/lanes"),
+                     t.path("here/lanes.c"), size="1600x900")
+        said = [re.sub(r" +", " ", l) for l in got if "0x3e800000" in l]
+        t.check(a + "a lane's bits, in the hover and the tab", [bool(re.search(r"(?:[xyz]mm|v|z)1 lane 1\b", l)) for l in said], [True, True])
     got = t.once("command:Show the vector registers;embdump:vectors", t.path("here/lanes.c"), size="900x600")
     t.check("nothing being debugged: said", "They are read when a native program stops" in " ".join(got), True)
 

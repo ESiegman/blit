@@ -235,7 +235,8 @@ std::vector<VecBank> vec_banks(const VecRegs& r) {
     return out;
 }
 
-void vec_text(ViewText* out, const VecRegs& r, const VecBank& bank, const LaneType& t, const std::map<std::string, std::string>& before, const std::string& where) {
+void vec_text(ViewText* out, const VecRegs& r, const VecBank& bank, const LaneType& t, const std::map<std::string, std::string>& before, const std::string& where,
+              std::vector<VecCell>* places) {
     const size_t lanes = bank.size / t.size;
     out->put("Vector registers " + bank.name, 3);
     out->put(" \xC2\xB7 " + std::to_string(bank.size * 8) + " bits, " + lane_type_words(t, bank.size) + (where.empty() ? "" : " \xC2\xB7 " + where));
@@ -265,7 +266,11 @@ void vec_text(ViewText* out, const VecRegs& r, const VecBank& bank, const LaneTy
         const auto was = before.find(reg.name);
         const bool known = was != before.end() && was->second.size() == reg.bytes.size();
         out->left(reg.name, name);
-        for (size_t l = 0; l < lanes; ++l) out->right(cells[k][l], w, known && was->second.compare(l * t.size, t.size, reg.bytes, l * t.size, t.size) != 0 ? 3 : 0);
+        for (size_t l = 0; l < lanes; ++l) {
+            out->right(cells[k][l], w, known && was->second.compare(l * t.size, t.size, reg.bytes, l * t.size, t.size) != 0 ? 3 : 0);
+            const u32 to = static_cast<u32>(out->text.size());
+            if (places) places->push_back({to - static_cast<u32>(cells[k][l].size()), to, bank.regs[k], l});
+        }
         out->end();
     }
 }
