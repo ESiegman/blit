@@ -28,11 +28,13 @@
 //   - Lattice's map report (.mrp, Radiant's and Diamond's): "Number of
 //     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
 //     (.twr): each FREQUENCY preference's maximum, its errors and score.
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
+#include "report.hpp"
 
 namespace blit {
 
@@ -119,7 +121,19 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
 
 // The Results tab, as Markdown: timing per clock, the resources used, the
 // run's problems, each set against the run before; and the files read.
-std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title);
+// `tables`: the rows of each table in it, in its order, each named by its
+// heading, for the table tab: figures without their marks (a share's "%", a
+// power's unit, which its column has).
+std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title, std::vector<ReportTable>* tables = nullptr);
+
+// Where the file `name` says each thing `r` took from it (its text given to
+// fpga_results_take just before): by the first cell of its row on the page
+// ("Slice LUTs", a clock's name, a rule's ID; "Design": its slacks).
+struct FpgaPlace {
+    std::string file;
+    u32 line = 0;  // (from 1)
+};
+void fpga_results_places(std::string_view name, std::string_view text, const FpgaResults& r, std::map<std::string, FpgaPlace>* places);
 
 // Its numbers as the Recent Runs feed keeps them at the commit (runfeed.hpp),
 // each named after the task: "synth: Slice LUTs" (used), "synth: WNS" (ns),

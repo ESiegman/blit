@@ -65,6 +65,13 @@ int main(int argc, char** argv) {
     has("a loop not pipelined", md, "- Loop `STORE_LOOP` is not pipelined: each of its 4 iterations takes 1 cycles in turn\n");
     has("a loop's row", md, "| \xC2\xB7 \xC2\xB7 loop MAC_LOOP | 3979 | 13.130 | 9 | 31 | 128 | yes | II | 2.43 |  |  |  |  |  |\n");
     has("co-simulation row", md, "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |\n");
+    const std::vector<ReportTable> tables = hls_tables(r);
+    std::string mac;
+    if (tables.size() == 2 && tables[0].rows.size() == 6)
+        for (const size_t k : {4, 0})
+            for (const std::string& c : tables[0].rows[k]) mac += c + "|";
+    check("its rows as a table's: what each is in, figures alone", mac, "MAC_LOOP|loop|fir_Pipeline_MAC_LOOP|3979|13.130|9|31|128|yes|II|2.43||||||fir|module||4115|13.578||4116||no|II|0.00|1|2|1021|1630||");
+    check("the co-simulation's", tables.size() == 2 && tables[1].rows.size() == 1 ? tables[1].name + " " + tables[1].rows[0].back() : "?", "C/RTL co-simulation 16463");
     if (hls_read_csynth("hello\n", &r, &why) || why.find("not a Vitis HLS") == std::string::npos) std::printf("FAIL: not a report: %s\n", why.c_str()), ++failed;
 
     // What Vitis HLS 2026.2 wrote: another order of columns, a heading over two of them, why an interval was missed.

@@ -677,6 +677,8 @@ target_sources(blit PRIVATE
   remotetable.cpp
   render.cpp
   report.cpp
+  reportrows.cpp
+  rowtable.cpp
   reqtrace.cpp
   rtlcheck.cpp
   rtleval.cpp

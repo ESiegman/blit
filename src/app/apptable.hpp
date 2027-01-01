@@ -8,6 +8,7 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "frameaccess.hpp"
@@ -25,6 +26,8 @@ namespace blit {
 class NumTable;
 struct ComputeModel;
 struct FrameDesc;
+struct TableRow;
+struct TableRows;
 struct TableView;
 
 class TableFeature {
@@ -50,6 +53,10 @@ public:
     u64 answer_in(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows, std::function<void(const std::string&)> enter = {});
     void database_changed(const std::string& db);  // written to: its tabs read again
     void show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
+    // Rows a feature hands over (rowtable.hpp) in a table tab of their own, its
+    // number given back; and rows added to it (false: it is closed).
+    u64 show_rows(TableRows rows);
+    bool add_rows(u64 doc, std::vector<TableRow> more);
     bool open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
     // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
     void cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);

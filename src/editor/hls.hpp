@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "report.hpp"
 
 namespace blit {
 
@@ -43,6 +44,9 @@ bool hls_read_cosim(std::string_view text, HlsReport* out);
 // The report as Markdown: its modules and loops, what needs looking at,
 // and the co-simulation.
 std::string hls_markdown(const HlsReport& r);
+// The rows of its tables, in the page's order, for the table tab: r.rows and
+// then r.cosim, each in its order, a count alone where the page has a share too.
+std::vector<ReportTable> hls_tables(const HlsReport& r);
 
 enum class HlsStep : u8 { kCsim, kSynth, kCosim };
 
