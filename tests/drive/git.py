@@ -1544,6 +1544,27 @@ def test_pull_request_tab(t):
     check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;gitwait;luawait;frame;finddump;key:Return;frame;key:Return;gitwait;luawait;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
 
 
+def ci_list(dump):
+    """A list of CI runs as dumped, the same whenever and wherever it is: how long ago left out, a Mac's Option key as Alt."""
+    return re.sub(r", (now|just now|[0-9]+ [a-z]+ ago)", ", AGO", dump).replace("Option+", "Alt+")
+
+
+def ci_sums(page):
+    """A run's tab as text: each job's name to the seconds it says it took, and what the lines under it add up to."""
+    out, job = {}, None
+    for l in page.split(" / "):
+        m = re.fullmatch(r"( *)(?:[\u2713\u2717] )?(.*?)  (?:([0-9]+) min )?([0-9]+) s", l)
+        if not m:
+            continue
+        took = int(m[3] or 0) * 60 + int(m[4])
+        if not m[1]:
+            job = m[2]
+            out[job] = (took, 0)
+        else:
+            out[job] = (out[job][0], out[job][1] + took)
+    return out
+
+
 def test_ci_runs(t):
     # CI runs, through the stand-in for gh: listed; one's jobs and steps in
     # a tab; Enter on the failed job, its log in a tab, read as a build's
@@ -1558,14 +1579,48 @@ def test_ci_runs(t):
     poem = t.path("ada/poem.txt")
     runs = "frame;gitwait;command:CI: Show the runs;luawait;frame"
     got = run(t, poem, runs + ";finddump")
-    check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
+    LOUD, MAIN, OK = "\u2717 tests #13  Loudest poem  \u00b7 loud, pull_request, AGO", "\u2717 tests #12  Louder poem  \u00b7 main, push, AGO", "\u2713 tests #11  Quieter poem  \u00b7 main, push, AGO"
+    check(t, "the branch's runs, the newest first, and the keys for the others", ci_list(got), "pick [] (Alt+A: all branches, Alt+F: only failed) 2 : >" + MAIN + " " + OK)
+    A, F = ";key:alt+a;luawait;frame", ";key:alt+f;luawait;frame"
+    t.check("Alt+A: every branch's; again: the branch's", [ci_list(l) for l in lines(t, runs + A + ";findprompt;finddump" + A + ";findprompt;finddump", poem)[-4:]],
+            ["CI runs of all branches", "pick [] (Alt+A: only main, Alt+F: only failed) 3 : >" + LOUD + " " + MAIN + " " + OK, "CI runs of main", "pick [] (Alt+A: all branches, Alt+F: only failed) 2 : >" + MAIN + " " + OK])
+    t.check("Alt+F: those that failed, of the branch, then of all (one timed out); again: the passed ones too", [ci_list(l) for l in lines(t, runs + F + ";findprompt;finddump" + A + ";findprompt;finddump" + F + ";findprompt", poem)[-5:]],
+            ["Failed CI runs of main", "pick [] (Alt+A: all branches, Alt+F: passed ones too) 1 : >" + MAIN, "Failed CI runs of all branches", "pick [] (Alt+A: only main, Alt+F: passed ones too) 2 : >" + LOUD + " " + MAIN, "CI runs of all branches"])
+    check(t, "what was typed stays", ci_list(run(t, poem, runs + ";text:loudest" + A + ";finddump")), "pick [loudest] (Alt+A: only main, Alt+F: only failed) 1 : >" + LOUD)
+    t.check("one of another branch's opens", "CI: tests #13" in joined(lines(t, runs + A + ";key:Return;luawait;frame;tabsdump", poem)), True)
+    t.check("closed while they are read: it stays closed", lines(t, runs + ";key:alt+a;key:Escape;luawait;frame;finddump", poem)[-1:], ["closed"])
+    git(t, "ada", "checkout", "-q", "-b", "quiet")
+    got = lines(t, runs + ";findprompt;finddump" + A + ";finddump", poem)
+    t.check("a branch with no runs: an empty list, the keys still there", [ci_list(l) for l in got[-3:]],
+            ["CI runs of quiet", "pick [] (Alt+A: all branches, Alt+F: only failed) 0 :", "pick [] (Alt+A: only quiet, Alt+F: only failed) 3 : >" + LOUD + " " + MAIN + " " + OK])
+    git(t, "ada", "checkout", "-q", "main")
+    git(t, "ada", "branch", "-q", "-D", "quiet")
     got = lines(t, runs + ";key:Return;luawait;frame;caretdump;lsptext", poem)
-    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 / https://github.com/o/r/actions/runs/7001 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
+    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 / https://github.com/o/r/actions/runs/7001 /  / \u2717 build  1 min 12 s /     \u2713 Set up job  2 s /     \u2717 Build  1 min 10 s / \u2713 lint  45 s /     \u2713 Lint  40 s /       outside its steps  5 s /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
+    t.check("each job's steps add up to it", ci_sums(got[-1] if got else ""), {"build": (72, 72), "lint": (45, 45)})
     t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*5:1")
     t.check("its page in the browser: the command, and Enter on its address", lines(t, runs + ";key:Return;luawait;frame;command:CI: Open the run in the browser;key:Up;key:Up;key:Return;frame", poem)[-2:], ["blit: opens https://github.com/o/r/actions/runs/7001"] * 2)
-    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump;caretdump;lsptext", poem))
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump;logdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
-    t.check("the cursor on the error", " ;; *6:1 ;; " in got, True)
+    SAID = ["1 info 2026-11-30T10:00:01.000Z Current runner version step=Set up job", "2 info 2026-11-30T10:00:02.000Z [1/2] Building CXX object poem.o step=Build",
+            "3 error 2026-11-30T10:00:03.000Z poem.txt:2:1: error: the poem is too loud step=Build", "4 info 2026-11-30T10:00:04.000Z ninja: build stopped: subcommand failed. step=Build"]
+    log_of = lambda l: l.split(" | ")[1:]
+    job = runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tablewait;"
+    t.check("in the log view: each line's time, level and step", log_of(got.split(" ;; ")[-1]), SAID)
+    only = lambda typed: log_of(run(t, poem, job + "key:f;text:%s;key:Return;tablewait;frame;logdump" % typed))
+    t.check("filtered by step", only('step="Set up job"'), SAID[:1])
+    t.check("by step and level", only("step=Build and level>=warning"), SAID[2:3])
+    t.check("v, its levels", log_of(run(t, poem, job + "key:v;key:v;tablewait;frame;logdump")), SAID[2:3])
+    t.check("the cursor on the error, and Enter on it goes to it in the file", lines(t, job + "key:Return;frame;tabsdump;caretdump", poem)[-2:], ["poem.txt | CI: tests #12 | CI log: tests #12 build", "*2:1"])
+    got = " ;; ".join(lines(t, job + "key:k;key:Return;frame;tabsdump;lsptext", poem))
+    t.check("on a line that says no place: the line whole", "CI log: tests #12 build:2" in got and "[1/2] Building CXX object poem.o" in got, True)
+    dump = run(t, poem, job + "key:t;tablewait;frame;tabledump")
+    t.check("t: the times counted from the line the cursor is on", re.findall(r"Z,([^,]*),", dump), ["-2 s", "-1 s", "0", "+1 s"])
+    got = lines(t, job + "key:f;text:step=Build;key:Return;tablewait;command:CI: Show the runs;luawait;frame;key:Return;luawait;frame;key:Return;luawait;frame;tablewait;tabsdump;logdump", poem)
+    t.check("read again: the same tab, its lines anew", [got[-2].count("CI log:"), log_of(got[-1])], [1, SAID])
+    lint = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Down;key:Down;key:Down;key:Return;luawait;frame;tablewait;logdump", poem))
+    t.check("steps gh does not know: told by their times", log_of(lint.split(" ;; ")[-1]), ["1 info 2026-11-30T10:00:01.000Z Waiting for a runner", "2 warning 2026-11-30T10:00:04.500Z a quiet word step=Lint"])
+    lines(t, job, poem)
     check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
     t.check("(every page of its artefacts)", "api repos/{owner}/{repo}/actions/runs/7001/artifacts?per_page=100 --paginate --jq .artifacts" in read(log).split("\n"), True)
     t.write("gh.log", "")
@@ -1730,7 +1785,7 @@ def test_gh_for_a_repository_on_another_machine(t):
     # (The status bar's pull request and checks, asked as well: "pr view -R
     # o/r", when it comes; left out here, as it may come first or not yet.)
     got = [l for l in read(log).split("\n") if l and not l.startswith("pr view ")]
-    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --search sort:updated-desc --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
+    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --search sort:updated-desc --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --branch main --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
 
 
 def test_git_not_installed_there(t):

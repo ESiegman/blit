@@ -36,6 +36,13 @@ struct PrNew {
     std::string branch, base, title, body;
 };
 
+// Which CI runs to list: of a branch ("": of any), only those that failed.
+struct CiRunsWanted {
+    std::string branch;
+    bool failed = false;
+    int most = 30;
+};
+
 struct GitStatus;  // (git.hpp)
 
 class ForgeServer {
@@ -73,9 +80,10 @@ public:
     // the background, so nothing said of a fault).
     virtual void pr_of_branch(const std::string& root, const std::string& branch, std::function<void(i64 number, const std::vector<PrCheck>& checks)> got) = 0;
 
-    // The latest CI runs (of a branch; "": of any), the newest first; one with
-    // its jobs; its artefacts, one of them unpacked into a folder; a job's log.
-    virtual void ci_runs(const std::string& branch, int most, Got<std::vector<CiRun>> got) = 0;
+    // The latest CI runs of those wanted, the newest first; one with its jobs;
+    // its artefacts, one of them unpacked into a folder; a job's log, each line
+    // with its step and time where the server says enough to know them.
+    virtual void ci_runs(const CiRunsWanted& want, Got<std::vector<CiRun>> got) = 0;
     virtual void ci_run(i64 run, Got<CiRunView> got) = 0;
     virtual void ci_artefacts(i64 run, Got<std::vector<CiArtefact>> got) = 0;
     virtual void ci_artefact(i64 run, const CiArtefact& a, const std::string& dir, Done done) = 0;

@@ -1792,7 +1792,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_toolchains_test PRIVATE blit_core)
   add_test(NAME toolchains COMMAND blit_toolchains_test)
   # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
-  add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
+  add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)
   add_test(NAME forgeread COMMAND blit_forgeread_test)
   # Which files a run's command says it writes, and which it read (tests/provlog_test.cpp).
@@ -1800,7 +1800,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_provlog_test PRIVATE blit_core)
   add_test(NAME provlog COMMAND blit_provlog_test)
   # Gitea's and Forgejo's API: requests, answers, addresses, runners' paths (tests/giteaapi_test.cpp).
-  add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
+  add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
   add_test(NAME giteaapi COMMAND blit_giteaapi_test)
   # The list of what blit runs in the background: its rows, their stops, the notes said of them (tests/runningjobs_test.cpp).

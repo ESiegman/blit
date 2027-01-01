@@ -69,7 +69,7 @@ CI: Cancel the run -- Stops the CI run in front.
 CI: Check the workflows (actionlint) -- Checks the workflow files with `actionlint` and lists what it finds in Problems.
 CI: Open the run in the browser -- Opens the page of the CI run in front, or of the GitLab pipeline, in the browser.
 CI: Run a workflow's job here (act)… -- Runs one job of a workflow on this machine, in a container, with `act`.
-CI: Show the runs -- Lists the repository's latest CI runs and how each went.
+CI: Show the runs -- Lists the latest CI runs of your branch, with a key for all branches and one for the failed runs.
 Calculator… -- Works out an expression with units, number bases and bit operations.
 Capture a frame -- Records one frame of a running Metal program to a file that Xcode opens.
 Capture a note… -- Adds a line to `Inbox.md` without leaving the code, with a link to where you are.

@@ -54,6 +54,7 @@ struct TableFeed {
     // While the cursor is on the last row and no column is sorted by, it
     // goes on to the last of those that come; to_end: to it now.
     bool follow = false, to_end = false;
+    u64 at = 0;  // the row the cursor is on as it opens
     std::function<void(u64 id, u32 col, const std::vector<std::string>& cells)> enter;  // (as TableRows's, when it opens)
 };
 

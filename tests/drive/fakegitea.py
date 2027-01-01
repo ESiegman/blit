@@ -86,15 +86,19 @@ def forgejo_run(n, number, state, title):
             "html_url": "http://HOST/ada/poem/actions/runs/%d" % number, "created": "2026-11-30T1%d:00:00Z" % (number % 10)}
 
 
+GITEA_LOUD = dict(gitea_run(7002, 13, "failure", "Loudest poem"), path="tests.yml@refs/heads/loud", head_branch="loud")
+FORGEJO_LOUD = dict(forgejo_run(902, 13, "failure", "Loudest poem"), prettyref="loud")
 GITEA_RUNS = [gitea_run(7001, 12, "failure", "Louder poem"), gitea_run(7000, 11, "success", "Quieter poem")]
 FORGEJO_RUNS = [forgejo_run(901, 12, "failure", "Louder poem"), forgejo_run(900, 11, "success", "Quieter poem")]
 
 OWN = {
     "gitea": {
-        "/actions/runs": {"total_count": 2, "workflow_runs": GITEA_RUNS},
+        "/actions/runs": {"total_count": 3, "workflow_runs": [GITEA_LOUD] + GITEA_RUNS},
         "/actions/runs/7001": GITEA_RUNS[0],
         "/actions/runs/7001/jobs": {"total_count": 2, "jobs": [
-            {"id": 8001, "run_id": 7001, "name": "build", "status": "completed", "conclusion": "failure", "steps": [{"name": "Set up job", "number": 0, "status": "completed", "conclusion": "success"}, {"name": "Build", "number": 1, "status": "completed", "conclusion": "failure"}]},
+            {"id": 8001, "run_id": 7001, "name": "build", "status": "completed", "conclusion": "failure", "started_at": "2026-11-30T11:00:00+01:00", "completed_at": "2026-11-30T11:01:12+01:00", "steps": [
+                {"name": "Set up job", "number": 0, "status": "completed", "conclusion": "success", "started_at": "2026-11-30T11:00:00+01:00", "completed_at": "2026-11-30T11:00:02+01:00"},
+                {"name": "Build", "number": 1, "status": "completed", "conclusion": "failure", "started_at": "2026-11-30T11:00:02+01:00", "completed_at": "2026-11-30T11:01:12+01:00"}]},
             {"id": 8002, "run_id": 7001, "name": "lint", "status": "completed", "conclusion": "success", "steps": None}]},
         "/actions/runs/7001/artifacts": {"total_count": 2, "artifacts": ARTS},
         "/actions/jobs/8001/logs": LOG,
@@ -103,7 +107,7 @@ OWN = {
         "/commits/%s/status" % SHA: status(7001),
     },
     "forgejo": {
-        "/actions/runs": {"total_count": 2, "workflow_runs": FORGEJO_RUNS},
+        "/actions/runs": {"total_count": 3, "workflow_runs": [FORGEJO_LOUD] + FORGEJO_RUNS},
         "/actions/runs/901": FORGEJO_RUNS[0],
         "/actions/runs/901/jobs": [{"id": 8001, "run_id": 901, "task_id": 71, "attempt": 1, "name": "build", "status": "failure", "needs": None, "runs_on": ["docker"]},
                                    {"id": 8002, "run_id": 901, "task_id": 72, "attempt": 1, "name": "lint", "status": "success", "needs": None, "runs_on": ["docker"]}],

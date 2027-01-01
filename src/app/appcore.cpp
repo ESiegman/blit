@@ -311,6 +311,7 @@
 #include "inspect.hpp"
 #include "git.hpp"
 #include "livewatch.hpp"
+#include "logread.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
 #include "missing.hpp"
@@ -842,6 +843,7 @@ struct App::Lent final : AppCore {
     bool table_add_rows(u64 tab, std::vector<TableRow> more) override { return app.tables().add_rows(tab, std::move(more)); }
     void table_feed(u64 tab, TableFeed feed) override { app.tables().feed(tab, std::move(feed)); }
     TableCursor table_cursor(u64 tab) override { return app.tables().cursor(tab); }
+    Doc* log_show(u64* id, LogGiven log) override { return app.system_log().show(id, std::move(log)); }
     std::vector<u64> table_shown(u64 tab) override { return app.tables().shown_ids(tab); }
     Doc* asm_tab_of(Doc* d) override { return app.assembly().asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
@@ -2594,7 +2596,7 @@ struct App::Features {
     CellDebugFeature cell_debug{core, core, core};
     GitHubServer github{core, core, core, core};
     GiteaServer gitea{core, core, core};
-    CiFeature ci{core, core, core, core, core, core, core};
+    CiFeature ci{core, core, core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
     ReportFeature fpga_reports{core, core, core, core, core};

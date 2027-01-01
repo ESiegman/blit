@@ -826,7 +826,7 @@ are show.
 | Git: Pull requests… | `\gGp` |  |  | Lists the repository's open pull requests, to check out, read, review or merge, with a row for the closed and merged ones. |
 | Git: Open a pull request by number… | `\gGN` |  |  | Asks for a pull request's number and opens it in a tab, open, closed or merged. |
 | Git: Make a pull request of this branch… | `\gGc` |  |  | Opens a pull request for the current branch, with a title and description you write, pushing the branch first if the server does not have it. |
-| CI: Show the runs | `\gGr` |  |  | Lists the repository's latest CI runs and how each went. |
+| CI: Show the runs | `\gGr` |  |  | Lists the latest CI runs of your branch, with a key for all branches and one for the failed runs. |
 | CI: Check the workflows (actionlint) | `\gGw` |  |  | Checks the workflow files with `actionlint` and lists what it finds in Problems. |
 | CI: Run a workflow's job here (act)… | `\gGj` |  |  | Runs one job of a workflow on this machine, in a container, with `act`. |
 | Git: Read the failed CI jobs' logs into Problems | `\gGf` |  |  | Reads the errors in the logs of the branch's failed CI jobs into the Problems tab. |
