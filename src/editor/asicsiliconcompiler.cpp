@@ -290,12 +290,15 @@ bool place(const FlowRun& r, const FlowStage& s, std::string* file, u32* line) {
 void nextpnr_metrics(std::string_view log, FlowMetrics* m) {
     FpgaResults r;
     if (!fpga_results_take({}, log, &r)) return;
+    std::optional<double> worst;
+    bool all = true;  // (each constrained clock's slack is known)
     for (const FpgaClock& c : r.clocks)
-        if (c.mhz > 0 && c.wanted > 0) {
-            const double slack = 1000 / c.wanted - 1000 / c.mhz;
-            const auto [it, fresh] = m->try_emplace("timing__setup__ws", slack);
-            if (!fresh) it->second = std::min(it->second, slack);
-        }
+        if (const std::optional<double> slack = fpga_clock_slack(c)) worst = std::min(worst.value_or(*slack), *slack);
+        else all = all && !(c.wanted > 0);
+    if (worst && (all || *worst < 0)) {  // (else the worst may be the one not known)
+        const auto [it, fresh] = m->try_emplace("timing__setup__ws", *worst);
+        if (!fresh) it->second = std::min(it->second, *worst);
+    }
     // (Its cells of logic: the one kind there are most of, as ICESTORM_LC, TRELLIS_COMB.)
     const FpgaUse* most = nullptr;
     for (const FpgaUse& u : r.use)

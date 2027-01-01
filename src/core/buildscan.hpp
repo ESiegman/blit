@@ -513,13 +513,15 @@ private:
     struct Clock {
         std::string name;
         double mhz = 0, wanted = 0;
+        bool opposite = false;  // (its worst path is between opposite edges: its slack is not known)
         bool pass = true;
         bool last = false;  // the routed design's: a miss said as an error or a warning (the estimate after placement: "Info: ")
         bool error = false;  // nextpnr stopped for it ("ERROR: Max frequency ..."), rather than let it fail
     };
     std::vector<Clock> clocks_;
+    std::vector<std::string> opposite_;  // (the clocks whose worst path, said before their frequency, is between opposite edges)
     u8 vivado_ = 0;  // 1 after its summary's heading, 2 after the dashes under it
-    double wns_ = 0, tns_ = 0, whs_ = 0;
+    double wns_ = 0, tns_ = 0, whs_ = 0;  // (NaN: not said)
     u32 failing_ = 0;
     bool vivado_read_ = false;
     bool routed_ = false;  // ("Estimated Timing Summary", the router's own, before a summary is asked for: wns_, tns_ and whs_ are its)
@@ -581,5 +583,20 @@ std::string tidy_path(std::string_view path);
 
 // The file of pins a nextpnr command names (its --pcf, --lpf, -o xdc=...), as written; "": none.
 std::string_view nextpnr_pins(std::string_view command);
+
+// The clock a line of nextpnr's log says the worst path of ("Critical path
+// report for clock 'clk' (negedge -> posedge):", its "Info: " left out),
+// "": none; and whether that path is between opposite edges, when the
+// clock's period less the path's delay is not its slack.
+inline std::string_view nextpnr_path_clock(std::string_view line, bool* opposite) {
+    static constexpr std::string_view kHead = "Critical path report for clock '";
+    if (!line.starts_with(kHead)) return {};
+    line.remove_prefix(kHead.size());
+    const size_t q = line.find("' (");
+    if (q == std::string_view::npos) return {};
+    const std::string_view edges = line.substr(q + 3);
+    *opposite = edges.starts_with("negedge -> posedge") || edges.starts_with("posedge -> negedge");
+    return line.substr(0, q);
+}
 
 }  // namespace blit

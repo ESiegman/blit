@@ -23,7 +23,9 @@
 // (Vivado's "Parsing XDC File [x]", nextpnr's --pcf or -o xdc= as make
 // echoes the command), else at the tool's name, a file that is nowhere.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 
 #include "amount.hpp"
 #include "buildscan.hpp"
@@ -213,6 +215,14 @@ std::string BuildScan::summary_of(const Outcome& o, const std::vector<SizeUsed>*
     return out;
 }
 
+// " BEFORE+1.00 nsAFTER", or "" where the slack is not known.
+static std::string slack_said(const char* before, double mhz, double wanted, bool opposite, const char* after) {
+    if (opposite || !(mhz > 0) || !(wanted > 0)) return {};
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%s%+.2f ns%s", before, 1000.0 / wanted - 1000.0 / mhz, after);
+    return buf;
+}
+
 void BuildScan::outcome_changed() {
     outcome_.tests = ctest_ || counted_;
     outcome_.passed = ctest_ ? ctest_passed_ : counted_passed_;
@@ -223,13 +233,16 @@ void BuildScan::outcome_changed() {
     t.clear();
     for (const Clock& c : clocks_) {
         char buf[160];
-        std::snprintf(buf, sizeof buf, "%s %.1f MHz, slack %+.2f ns", c.name.c_str(), c.mhz, c.wanted > 0 && c.mhz > 0 ? 1000.0 / c.wanted - 1000.0 / c.mhz : 0.0);
+        std::snprintf(buf, sizeof buf, "%s %.1f MHz", c.name.c_str(), c.mhz);
         t += (t.empty() ? "" : "; ") + std::string(buf);
+        if (c.opposite && c.wanted > 0) std::snprintf(buf, sizeof buf, ", %.1f asked, slack unknown", c.wanted), t += buf;
+        else t += slack_said(", slack ", c.mhz, c.wanted, c.opposite, "");
     }
     if (t.empty() && (vivado_read_ || routed_)) {
         char buf[120];
-        std::snprintf(buf, sizeof buf, "WNS %+.3f ns, TNS %+.3f ns, WHS %+.3f ns", wns_, tns_, whs_);
+        std::snprintf(buf, sizeof buf, "WNS %+.3f ns, TNS %+.3f ns", wns_, tns_);
         t = buf;
+        if (!std::isnan(whs_)) std::snprintf(buf, sizeof buf, ", WHS %+.3f ns", whs_), t += buf;
         if (!vivado_read_) t += " (estimated)";
     }
     outcome_.sim_end = sim_end_;
@@ -573,8 +586,7 @@ void BuildScan::test_end(bool ended) {
     for (const Clock& c : clocks_) {
         if (c.pass || (!ended && !c.last)) continue;
         char buf[200];
-        std::snprintf(buf, sizeof buf, "Timing not met: clock '%s' at %.2f MHz, %.2f MHz asked for (slack %+.2f ns)", c.name.c_str(), c.mhz, c.wanted,
-                      c.mhz > 0 && c.wanted > 0 ? 1000.0 / c.wanted - 1000.0 / c.mhz : 0.0);
+        std::snprintf(buf, sizeof buf, "Timing not met: clock '%s' at %.2f MHz, %.2f MHz asked for%s", c.name.c_str(), c.mhz, c.wanted, slack_said(" (slack ", c.mhz, c.wanted, c.opposite, ")").c_str());
         add(constraints_.empty() ? std::string_view("nextpnr") : std::string_view(constraints_), 1, 0, c.error ? 1 : 2, buf);
     }
 }
@@ -628,6 +640,13 @@ bool BuildScan::timing_line(std::string_view text) {
     // nextpnr's: "Info: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 48.31
     // MHz (PASS at 12.00 MHz)", once placed and again routed (the last is
     // the one); "ERROR: ..." when it fails, "Warning: ..." when let fail.
+    if (bool opposite = false; text.starts_with("Info: Critical path report for clock '")) {
+        if (const std::string clock(nextpnr_path_clock(text.substr(6), &opposite)); !clock.empty()) {
+            std::erase(opposite_, clock);
+            if (opposite && opposite_.size() < 32) opposite_.push_back(clock);
+        }
+        return false;
+    }
     static constexpr std::string_view kMax = "Max frequency for clock '";
     for (const std::string_view head : {"Info: ", "ERROR: ", "Warning: "}) {
         if (!text.starts_with(head) || !text.substr(head.size()).starts_with(kMax)) continue;
@@ -646,6 +665,7 @@ bool BuildScan::timing_line(std::string_view text) {
         if (full.starts_with('$')) c.name = std::string(full);  // (one yosys named: "$abc$125147$aiger$o100", nextpnr-xilinx's after a BUFG)
         c.mhz = mhz;
         c.wanted = wanted;
+        c.opposite = std::erase(opposite_, full) > 0;
         c.pass = verdict != "(FAIL";
         c.last = head != "Info: ";
         c.error = head == "ERROR: ";  // (nextpnr stopped for it: not let fail)
@@ -704,9 +724,9 @@ bool BuildScan::timing_line(std::string_view text) {
             std::string_view r = t.substr(at + key.size());
             return decimal(word(&r), v);
         };
-        double w = 0, n = 0, h = 0;
+        double w = 0, n = 0, h = std::numeric_limits<double>::quiet_NaN();
         if (figure("| WNS=", &w) && figure("| TNS=", &n)) {
-            (void)figure("| WHS=", &h);  // ("N/A" with no hold path)
+            if (!figure("| WHS=", &h)) h = std::numeric_limits<double>::quiet_NaN();  // ("N/A" with no hold path)
             wns_ = w, tns_ = n, whs_ = h, routed_ = true;
             outcome_changed();
         }

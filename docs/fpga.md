@@ -78,7 +78,8 @@ Vivado 2026.2's own reports of designs built for a Basys 3.)
 The task's row (and the Run button, where it has room) then reads, for
 example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
 (+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
-its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
+its slack, or `200.0 asked, slack unknown` where its worst path is between
+opposite edges), then the use of LUTs, registers, block RAM, URAM and DSPs
 (those with none used left out), each with its change since the task's
 run before, then the power (`0.072 W`, `0.735 mW`) and how many critical and other
 CDC and methodology findings there were. What each task's last run came to is kept in blit's cache, so
@@ -428,10 +429,16 @@ last FPGA build wrote (the Run button's task's, else the last one's). A
 tab that shows a build's paths shows the next build's when it ends.
 
 Setup's paths come first, then hold's, the worst first. Each line is a
-path: its slack (in the error colour when it fails; nextpnr's from the
-clock's constraint), a bar of ten cells for how its delay is split (logic
+path: its slack (in the error colour when it fails), a bar of ten cells for how its delay is split (logic
 solid, routing light), its logic levels, where it starts and where it
 ends, and its clock.
+
+nextpnr's reports give no slack, so blit works it out where the report
+says enough: for a path between two rising (or two falling) edges of one
+constrained clock, it is the clock's period (5 ns at 200 MHz) less the
+path's delay. A path between opposite edges, from one clock to another, or
+from or to no clock (`<async>`) has a slack of `?`, after those that are
+known: its delay is shown, and how long it may take is not known.
 
 Paths no constraint covers (`report_timing_summary -report_unconstrained`:
 their slack is `inf`) come last, under **Not constrained**, the longest
