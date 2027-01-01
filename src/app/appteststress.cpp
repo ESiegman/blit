@@ -114,23 +114,23 @@ void TestStress::ask(StressOf of) {
     for (const auto& [prop, value] : asked_.tests[0].ctest_shared)
         if (prop == "RESOURCE_LOCK" || (prop == "RUN_SERIAL" && value != std::vector<std::string>{"FALSE"})) alone = prop;
     if (!alone.empty()) offered.per_core = false, offered.at_once = 1;
-    question(stress_ask_text(offered), {});
+    question(stress_ask_text(offered));
     if (!alone.empty()) status_.find_ask_footer("one at a time, as it has " + alone);
 }
 
-void TestStress::question(const std::string& typed, const std::string& wrong) {
-    status_.ask("Stress " + asked_.tests[0].name, typed, [this](const std::string& answer) {
+void TestStress::question(const std::string& typed) {
+    status_.ask("Stress " + asked_.tests[0].name, typed, [this](const std::string& answer) -> std::string {
         StressAsk a = has_ask_ ? ask_ : StressAsk{};
         std::string why;
-        if (!stress_ask_read(answer, &a, &why)) return question(answer, why);
+        if (!stress_ask_read(answer, &a, &why)) return why;
         ask_ = a;
         has_ask_ = true;
-        if (readying_ || reading_ || ending_ || !hooks_.may_run()) return;
+        if (readying_ || reading_ || ending_ || !hooks_.may_run()) return {};
         of_ = asked_;
         begin(a, std::random_device{}() % kStressSeeds + 1, false);
+        return {};
     });
-    if (wrong.empty()) status_.find_ask_footer("or: 8 at once, 4 busy, count every failure");
-    else status_.find_ask_footer(wrong, true);
+    status_.find_ask_footer("or: 8 at once, 4 busy, count every failure");
 }
 
 // Run: what it needs built first, then its files written, then the terminal.

@@ -62,7 +62,9 @@ def test_sequence(t):
     t.check("one caret: told what to do", run(t, "s.txt", "a\nb", SEQ), "a / b @ *1:1 ! Put a caret on each line to fill, or select the lines")
     t.write("s.txt", "a\nb")
     t.check("the question says what may be typed", t.once("frame;%s;%s;findfoot" % (BELOW, SEQ), t.path("s.txt"), size="1000x600")[-1], "Start step base width, as in 0 1 hex 4")
-    t.check("not a number", run(t, "s.txt", "a\nb", "%s;%s;%s" % (BELOW, SEQ, answer("x"))), "a / b @ *1:1 2:1 ! Sequence: \"x\" is not a number")
+    t.check("not a number", run(t, "s.txt", "a\nb", "%s;%s;%s" % (BELOW, SEQ, answer("x"))), "a / b @ *1:1 2:1")
+    got = t.once("frame;%s;%s;%s;frame;finddump" % (BELOW, SEQ, answer("x")), t.path("s.txt"), size="1000x600")[-1]
+    t.check("said under it, the line still open", "[x]" in got and "(Sequence: \"x\" is not a number)" in got, True)
     t.check("Vim: a block's lines, what is in it replaced", run(t, "s.txt", "r = 00;\nr = 00;\nr = 00;", "key:Right;key:Right;key:Right;key:Right;key:ctrl+v;text:jjl;%s;%s" % (SEQ, answer("8 1 hex 2")), vim=True).split(" @ ")[0], "r = 08; / r = 09; / r = 0a;")
 
 

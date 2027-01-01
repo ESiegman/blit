@@ -29,7 +29,7 @@ public:
 private:
     void python(const std::string& how, const std::string& text, const std::string& path);
     void choose(std::vector<FilterFound> found, const std::string& where);
-    void ask(const FilterFound& f, const std::string& where, const std::string& typed, const std::string& wrong = {});
+    void ask(const FilterFound& f, const std::string& where, const std::string& typed);
     void make(const FilterFound& f, const std::string& where, const std::string& typed);
     BufferAccess& docs_;
     TaskRunner& tasks_;

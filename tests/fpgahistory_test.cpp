@@ -215,6 +215,35 @@ int main() {
                          trend_worse(wns, 0.01, -0.01), trend_worse(clk, 100, 99), trend_worse(clk, 100, 95), trend_worse(clk, NAN, 95)})
         said += w ? '1' : '0';
     check("worse by enough to say", said, "0110011010");
+    // A slack that is not known is no number of a run's: kept as none, and a gap in the trend, not a 0.
+    {
+        std::vector<FpgaRun> slacks;
+        std::vector<HistoryCommit> line;
+        for (const double setup : {0.5, std::nan(""), 0.0, -0.3}) {
+            FpgaResults f;
+            f.timing = true, f.wns = setup, f.whs = 0.1;
+            FpgaRun run;
+            run.task = "slack", run.commit = "c" + std::to_string(line.size()), run.at = 1;
+            run.numbers = fpga_run_numbers(f, {});
+            check("kept", fpga_run_add(*r.db, run, {}, &why) ? "" : why, "");
+            HistoryCommit c;
+            c.hash = run.commit;
+            if (!line.empty()) c.parents = {line.front().hash};
+            line.insert(line.begin(), c);
+        }
+        for (const FpgaRun& run : fpga_runs_of(*r.db))
+            if (run.task == "slack") slacks.push_back(run);
+        const FpgaTrend s = fpga_trend("slack", slacks, line, line.front().hash);
+        const auto at = std::ranges::find(s.metrics, std::string("WNS"), &TrendMetric::name);
+        std::string values;
+        for (const TrendPoint& p : s.points) {
+            const double v = at == s.metrics.end() ? std::nan("") : p.value[static_cast<size_t>(at - s.metrics.begin())];
+            char b[32];
+            std::snprintf(b, sizeof b, "%+.1f ", v);
+            values += std::isnan(v) ? "? " : b;
+        }
+        check("the trend of a slack not always known", values, "+0.5 ? +0.0 -0.3 ");
+    }
     r.db.reset();
     std::filesystem::remove_all(dir);
     if (!failed) std::printf("fpgahistory: ok\n");

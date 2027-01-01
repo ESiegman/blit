@@ -108,6 +108,8 @@ target_sources(blit PRIVATE
   zephyrproj.cpp
   devicetree.cpp
   dtfind.cpp
+  dtassign.cpp
+  dtpinload.cpp
   dtpinrules.cpp
   dtpins.cpp
   dtschematic.cpp
@@ -615,7 +617,10 @@ target_sources(blit PRIVATE
   picturelink.cpp
   picturestore.cpp
   pie.cpp
+  pinlist.cpp
+  pinproject.cpp
   pins.cpp
+  pinuse.cpp
   plantuml.cpp
   plantumlactivity.cpp
   plantumlgraph.cpp

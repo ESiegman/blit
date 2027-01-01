@@ -93,7 +93,7 @@ def test_added(t):
     t.check("both open", dumped(b, "folders"), both)
     tree = " ".join(b("key:cmd+shift+E;panel;treewait;frame;treedump"))
     t.check("in the Files tab", ("Diary.md" in tree, "Papers" in tree), (True, True))
-    ask = lambda path: toast(b, "command:Add a folder of notes…;frame;key:cmd+A;text:%s;key:Return;settle;frame;key:Return;settle;" % path)
+    ask = lambda path: toast(b, "command:Add a folder of notes…;frame;key:cmd+A;text:%s;key:Return;settle;frame;key:Return;settle;frame;finddump;key:Escape;" % path)
     t.check("the same again", "is open already, as Papers" in ask(shared), True)
     t.check("one in it", "is in Papers already" in ask(os.path.join(shared, "x")), True)
     t.check("one round it", "has the folder" in ask(t.dir), True)

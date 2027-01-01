@@ -150,16 +150,17 @@ NoteResult timing_of(const FpgaRun& r) {
     out.title = named("Timing", r.task);
     out.at = r.at, out.commit = r.commit.empty() ? r.sources.base : r.commit;
     double worst = 0;
-    bool slack = false;
+    bool slack = false, setup = false;
     for (const FeedMetric& m : r.numbers) {
         if (m.unit == "ns") {
-            worst = slack ? std::min(worst, m.value) : m.value, slack = true;
+            worst = slack ? std::min(worst, m.value) : m.value, slack = true, setup = setup || m.name != "WHS";
             out.facts.emplace_back(m.name == "WNS" ? "Worst setup slack" : m.name == "WHS" ? "Worst hold slack" : m.name, (m.value > 0 ? "+" : "") + number(m.value, 3) + " ns");
         } else if (m.unit == "MHz") {
             out.facts.emplace_back(m.name.starts_with("Fmax ") ? "Fastest clock, " + m.name.substr(5) : m.name, number(m.value, 1) + " MHz");
         }
     }
-    if (slack) out.how = worst >= 0 ? '+' : '-', out.said = worst >= 0 ? "met" : "not met, by " + number(-worst, 3) + " ns";
+    if (slack && worst >= 0 && !setup) out.said = "hold met, setup not known";
+    else if (slack) out.how = worst >= 0 ? '+' : '-', out.said = worst >= 0 ? "met" : "not met, by " + number(-worst, 3) + " ns";
     return out;
 }
 

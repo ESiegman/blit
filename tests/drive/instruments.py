@@ -446,13 +446,14 @@ def test_a_scope_not_read(t):
         (nobody, "The oscilloscope was not read: "),
         (psu.at, "blit has no description of this oscilloscope (\"RIGOL TECHNOLOGIES,DP832,DP8C000000000,00.01.14\"): one goes in .blit/instruments. "),
         (s.at + " 7", "Rigol DS1000Z has no channel 7"),
-        (s.at + " triple", "Not captured: \"triple\" is not \"single\", channels (1,3) or points=N"),
         (s.at, "CH2, 600000 samples, 20 ns apart. It had stopped before, so when is not known"),
     ):
         if typed == "somewhere":
             typed = "/dev/none-of-that-name"
         out = words(t.once("workdir:%s;%ssettle;messagewait:%s" % (p, CAPTURE % typed, said.split(";")[0]), p + "/main.c"))
         t.check(typed.split()[-1] + ": said", said in out or out, True)
+    got = t.once("workdir:%s;%ssettle;frame;finddump" % (p, CAPTURE % (s.at + " triple")), p + "/main.c")[-1]
+    t.check("triple: said under the line, which stays open", ("triple]" in got, "\"triple\" is not \"single\", channels (1,3) or points=N" in got) if "triple" in got else got, (True, True))
     t.check("a description that lacks something is named", "ACME scope: it does not say its" in words(t.once("workdir:%s;%ssettle" % (p, CAPTURE % psu.at), p + "/main.c")), True)
     t.check("the stopped one still stopped, and placed nowhere", (s.running, vcd(dumps(t, "scope")[-1])[0]), (False, None))
 
@@ -512,7 +513,7 @@ def test_supply_rails(t):
     t.check("set and on, by key", (e36.writes(), bool(re.search(r"3V3 +5\.000 V +0\.250 A +on +2\.5000 V +0\.2500 A +0\.6250 W", out)) or out), (["VOLT 5,(@1)", "CURR 0.25,(@1)", "OUTP ON,(@1)"], True))
     out = text("key:v;key:cmd+a;text:40;key:Return;settle;messagewait:Data out of range")
     t.check("what it will not have, said", '3V3 is not set to 40 V: the supply says -222,"Data out of range"' in out or out, True)
-    t.check("not volts", "Not volts: 3V3" in text("key:v;key:cmd+a;text:3V3;key:Return;settle"), True)
+    t.check("not volts", "Not volts: 3V3" in text("key:v;key:cmd+a;text:3V3;key:Return;settle;frame;finddump;key:Escape;frame"), True)
     e36.writes(), spd.writes()
     out = text("key:t;messagewait:The table has been run: 5 steps;settle;frame;docdump:20")
     t.check("the table, in its order", (e36.writes(), spd.writes()), (["CURR 0.5,(@1)", "VOLT 3.3,(@1)", "OUTP ON,(@1)", "CURR 1,(@2)", "VOLT 1.2,(@2)", "OUTP ON,(@2)", "VOLT 2.7,(@1)", "OUTP ON,(@1)"], ["CH1:VOLT 4.2", "OUTP CH1,ON", "OUTP CH1,OFF"]))

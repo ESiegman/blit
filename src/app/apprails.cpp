@@ -598,36 +598,37 @@ void RailsFeature::ask_value(bool volts) {
     const Rail rail = ui_->table.rails[static_cast<size_t>(r)];
     const RailNow& n = ui_->now[static_cast<size_t>(r)];
     const std::optional<double> is = volts ? n.set_volts : n.set_amps;
-    status_.ask(rail.name + (volts ? ": volts" : ": the most amps"), is ? instrument_number_text(*is) : std::string(), [this, r, rail, volts, w = std::weak_ptr<Ui>(ui_)](const std::string& typed) {
+    status_.ask(rail.name + (volts ? ": volts" : ": the most amps"), is ? instrument_number_text(*is) : std::string(), [this, r, rail, volts, w = std::weak_ptr<Ui>(ui_)](const std::string& typed) -> std::string {
         const auto u = w.lock();
-        if (typed.empty() || !u || u != ui_) return;
+        if (typed.empty() || !u || u != ui_) return {};
         double v = 0;
-        if (!rail_value(typed, volts ? 'V' : 'A', &v) || (!volts && v < 0)) return status_.notify("Not " + std::string(volts ? "volts" : "amps") + ": " + typed, 1);
-        if (!may("set the supply rail " + rail.name)) return;
+        if (!rail_value(typed, volts ? 'V' : 'A', &v) || (!volts && v < 0)) return "Not " + std::string(volts ? "volts" : "amps") + ": " + typed;
+        if (!may("set the supply rail " + rail.name)) return {};
         Op op{.kind = Op::kSet, .rail = static_cast<size_t>(r), .gate = status_.hardware_gate_here()};
         (volts ? op.volts : op.amps) = v;
         push(std::move(op));
+        return {};
     });
 }
 
 void RailsFeature::log_ask() {
     if (!ui_->log_path.empty()) return status_.notify("The rails are being logged already (x stops)");
-    status_.ask("Log the rails every how many seconds", "0.5", [this, w = std::weak_ptr<Ui>(ui_)](const std::string& typed) {
+    status_.ask("Log the rails every how many seconds", "0.5", [this, w = std::weak_ptr<Ui>(ui_)](const std::string& typed) -> std::string {
         const auto u = w.lock();
-        if (typed.empty() || !u || u != ui_ || !u->log_path.empty()) return;
+        if (typed.empty() || !u || u != ui_ || !u->log_path.empty()) return {};
         const double every = std::atof(typed.c_str());
-        if (!(every >= 0.01 && every <= 86400)) return status_.notify("How often is a number of seconds, 0.01 or more: " + typed, 1);
-        if (!may("log the supply rails")) return;
+        if (!(every >= 0.01 && every <= 86400)) return "How often is a number of seconds, 0.01 or more: " + typed;
+        if (!may("log the supply rails")) return {};
         std::string why;
         const std::string dir = cache_dir() + "/numbers";
-        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);
+        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1), std::string();
         static u32 made = 0;
         const std::string path = dir + "/rails-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
         std::vector<std::string> names;
         for (const Rail& r : u->table.rails) names.push_back(r.name);
         const i64 wall = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         const u64 began = now_ns();
-        if (!fs_write(path, rails_vcd_head(names, wall), &why)) return status_.notify("Cannot write " + path + ": " + why, 1);
+        if (!fs_write(path, rails_vcd_head(names, wall), &why)) return status_.notify("Cannot write " + path + ": " + why, 1), std::string();
         u->log_path = path, u->logged = 0;
         u->log_said = "every " + instrument_number_text(every) + " s";
         running_jobs().begin({.name = "Logging the supply rails", .kind = "recording", .key = "rails log", .live = [this] { return ui_ && !ui_->log_path.empty(); }, .stop = [this] { log_stop(); }});
@@ -640,6 +641,7 @@ void RailsFeature::log_ask() {
         panels_.show_waves(path, false, false);
         panels_.view_open(&tab_, "Supply rails");
         fill();
+        return {};
     });
 }
 

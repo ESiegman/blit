@@ -2095,8 +2095,8 @@ void Builds::build_watch_pick() {
             const size_t dot = leaf.rfind('.');
             globs = dot == std::string::npos || dot == 0 ? "**/*" : "**/*" + leaf.substr(dot);
         }
-        host_.ask_text("Files that rerun " + name, globs, [this, key](const std::string& typed) {
-            if (!trimmed(typed).empty() && !build_watch(key, typed)) host_.notify("No files to watch in \"" + trimmed(typed) + "\"", 1);
+        host_.ask_text("Files that rerun " + name, globs, [this, key](const std::string& typed) -> std::string {
+            return trimmed(typed).empty() || build_watch(key, typed) ? std::string() : "No files to watch in \"" + trimmed(typed) + "\"";
         });
     });
 }

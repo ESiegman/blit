@@ -29,6 +29,7 @@
 //     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
 //     (.twr): each FREQUENCY preference's maximum, its errors and score.
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,9 +44,13 @@ struct FeedMetric;
 struct FpgaClock {
     std::string name;
     bool slack = false;  // wns..ths are given (Vivado's)
-    double wns = 0, tns = 0, whs = 0, ths = 0;
+    double wns = 0, tns = 0, whs = 0, ths = 0;  // (NaN: not known)
     double mhz = 0, wanted = 0;  // its fastest (nextpnr's, Lattice's), and the frequency asked for; 0: not said
+    bool opposite = false;  // (its fastest is that of a path between opposite edges, which has some part of the period)
 };
+
+// A clock's slack (ns) by its fastest and the frequency asked for; none where that does not say it.
+std::optional<double> fpga_clock_slack(const FpgaClock& c);
 
 struct FpgaUse {
     std::string name;  // as the tool writes it ("Slice LUTs", "ICESTORM_LC", "Number of LUT4s")
@@ -73,7 +78,7 @@ struct FpgaResults {
     std::string device;  // as the report names it
     std::string state;   // Vivado's Design State: "Synthesized", "Placed", "Routed"
     bool timing = false;  // the design's own slacks are given (Vivado's)
-    double wns = 0, tns = 0, whs = 0, ths = 0;
+    double wns = 0, tns = 0, whs = 0, ths = 0;  // (NaN: not known, as hold's of a design with no hold path)
     u32 failing = 0;  // endpoints that fail setup (TNS Failing Endpoints), or Lattice's timing errors
     std::vector<FpgaClock> clocks;
     std::vector<FpgaUse> use;

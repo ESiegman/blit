@@ -604,12 +604,13 @@ void BusRegsFeature::write_ask(RegSpace::At at, const SvdField* f) {
     const auto v = ui_->values.find(reg_full(at));
     std::string now;
     if (v != ui_->values.end() && v->second.have) now = hex(f ? svd_field_value(*f, v->second.now) : v->second.now, bits);
-    status_.ask("Write " + name + (now.empty() ? std::string() : " (now " + now + ")"), {}, [this, space = ui_->space, at, f, bits](const std::string& typed) {
+    status_.ask("Write " + name + (now.empty() ? std::string() : " (now " + now + ")"), {}, [this, space = ui_->space, at, f, bits](const std::string& typed) -> std::string {
         u64 value = 0;
         std::string bad;
-        if (!value_typed(typed, bits, f, &value, &bad)) return status_.notify(bad, 1);
-        if (ui_->space != space) return status_.notify("The register maps have changed: write it again", 1);
+        if (!value_typed(typed, bits, f, &value, &bad)) return bad;
+        if (ui_->space != space) return status_.notify("The register maps have changed: write it again", 1), std::string();
         write(at, f, value);
+        return {};
     });
 }
 

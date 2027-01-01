@@ -128,13 +128,14 @@ void FloatsFeature::round_choose() {
 }
 
 void FloatsFeature::other_ask() {
-    status_.ask("Steps to which value (0.1, or its bits: 0x3f800000)", shown_.other, [this](const std::string& typed) {
+    status_.ask("Steps to which value (0.1, or its bits: 0x3f800000)", shown_.other, [this](const std::string& typed) -> std::string {
         const std::string t(str_trim(typed));
         u64 raw = 0;
         std::string why;
-        if (!t.empty() && !value_float_bits(t, shown_.format, &raw, &why)) return status_.notify("Not a value: " + why, 1);
+        if (!t.empty() && !value_float_bits(t, shown_.format, &raw, &why)) return "Not a value: " + why;
         shown_.other = t;
         fill();
+        return {};
     });
 }
 

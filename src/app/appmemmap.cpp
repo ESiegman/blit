@@ -96,11 +96,12 @@ void MemmapFeature::make() {
     status_.choose("A memory map for", std::move(names), [this](int k) {
         if (k < 0 || static_cast<size_t>(k) >= memmap_targets().size()) return;
         const std::string root = workspace_.work_root();
-        status_.ask("New memory map", (root.empty() ? "" : root + "/") + "board.memmap", [this, k](const std::string& typed) {
-            if (typed.empty()) return;
+        status_.ask("New memory map", (root.empty() ? "" : root + "/") + "board.memmap", [this, k](const std::string& typed) -> std::string {
+            if (typed.empty()) return {};
             const std::string path = typed.ends_with(".memmap") ? typed : typed + ".memmap";
-            if (fs_kind(path) != 0) return status_.notify(path + " is there already", 1);
+            if (fs_kind(path) != 0) return path + " is there already";
             (void)make_file(path, memmap_starter(memmap_targets()[static_cast<size_t>(k)], std::string(path_base(stem_of(path)))));
+            return {};
         });
     });
 }
@@ -131,10 +132,11 @@ void MemmapFeature::read_text(const std::string& from, const std::string& text) 
 void MemmapFeature::read_script() {
     const Doc* const d = docs_.front_doc();
     if (d && !d->diagram && memmap_script(d->ed.path)) return read_text(d->ed.path, text_of(*d));
-    status_.ask_file("Read which linker script?", workspace_.work_root(), [this](const std::string& path) {
+    status_.ask_file("Read which linker script?", workspace_.work_root(), [this](const std::string& path) -> std::string {
         std::string text;
-        if (!fs_read(path, &text, 16u << 20)) return status_.notify("Could not read " + path, 2);
+        if (!fs_read(path, &text, 16u << 20)) return "Could not read " + path;
         read_text(path, text);
+        return {};
     });
 }
 
@@ -197,14 +199,15 @@ void MemmapFeature::add(bool region) {
         }
         line = "section .name in " + in + " size 4K";
     }
-    status_.ask(region ? "Add a region" : "Add a section", line, [this, id = d->id, item](const std::string& typed) {
+    status_.ask(region ? "Add a region" : "Add a section", line, [this, id = d->id, item](const std::string& typed) -> std::string {
         Doc* const now = docs_.find_doc(id);
-        if (!now || typed.empty()) return;
+        if (!now || typed.empty()) return {};
         const std::string was = text_of(*now);
         TextChange c;
         std::string why;
-        if (!memmap_add(was, memmap_parse(was), item, typed, &c, &why)) return status_.notify("Not added: " + why, 1);
+        if (!memmap_add(was, memmap_parse(was), item, typed, &c, &why)) return "Not added: " + why;
         edit(id, c.at, c.to, c.with);
+        return {};
     });
     status_.find_ask_footer(region ? "region NAME rwx at ADDRESS size SIZE \"note\", or device NAME at ADDRESS size SIZE"
                                    : "section .name in REGION from REGION at ADDRESS size SIZE align N keep");
@@ -218,14 +221,15 @@ void MemmapFeature::change() {
     const MemMap m = memmap_parse(text);
     if (item < 0 || m.items[static_cast<size_t>(item)].kind >= MemItem::kScript) return status_.notify("Choose a region or a section to change first", 1);
     const std::string was = memmap_head(text, m.items[static_cast<size_t>(item)]);
-    status_.ask("Change " + m.items[static_cast<size_t>(item)].name, was, [this, id = d->id, item, was](const std::string& typed) {
+    status_.ask("Change " + m.items[static_cast<size_t>(item)].name, was, [this, id = d->id, item, was](const std::string& typed) -> std::string {
         Doc* const now = docs_.find_doc(id);
-        if (!now || typed.empty() || typed == was) return;
+        if (!now || typed.empty() || typed == was) return {};
         const std::string t = text_of(*now);
         TextChange c;
         std::string why;
-        if (!memmap_change(t, memmap_parse(t), item, typed, &c, &why)) return status_.notify("Not changed: " + why, 1);
+        if (!memmap_change(t, memmap_parse(t), item, typed, &c, &why)) return "Not changed: " + why;
         edit(id, c.at, c.to, c.with);
+        return {};
     });
 }
 

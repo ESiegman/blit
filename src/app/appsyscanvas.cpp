@@ -84,7 +84,7 @@ void SysCanvasFeature::make(u64 canvas, const SysEdit& e) {
     Doc* const c = docs_.find_doc(canvas);
     Doc* const d = c ? text_of(*c) : nullptr;
     if (!d) return status_.notify("The canvas's file is closed: open it to go on", 1);
-    if (!e.why.empty()) return status_.notify(e.why, 1);
+    if (!e.why.empty()) return status_.refuse(e.why);
     if (d->read_only || d->loading || d->vendor_locked()) return status_.notify(leaf(d->ed.path) + " is read-only", 1);
     if (!e.changes.empty()) {
         Editor& ed = d->ed;
@@ -121,13 +121,14 @@ void SysCanvasFeature::change(u64 canvas, const std::string& id) {
     const SysDesign& now = read(*d).design;
     const SysPick p = sys_pick(now, id);
     const std::string what = p.kind == SysPick::kBlock ? "Block (name \"label\")" : p.kind == SysPick::kPort ? "Port (in, out or io, name, type[width])" : p.kind == SysPick::kWire ? "The wire's label" : "The system's title";
-    status_.ask(what, sys_typed(now, p), [this, canvas, id](const std::string& typed) {
+    status_.ask(what, sys_typed(now, p), [this, canvas, id](const std::string& typed) -> std::string {
         const Doc* const c2 = docs_.find_doc(canvas);
         const Doc* const d2 = c2 ? text_of(*c2) : nullptr;
-        if (!d2) return make(canvas, {});
+        if (!d2) return make(canvas, {}), std::string();
         const SysPick to = sys_pick(read(*d2).design, id);
-        if (to.kind == SysPick::kNone && !id.empty()) return status_.notify("It is not there any more", 1);
+        if (to.kind == SysPick::kNone && !id.empty()) return status_.notify("It is not there any more", 1), std::string();
         make(canvas, sys_retype(text_in(*d2), to, typed));
+        return {};
     });
 }
 

@@ -1319,8 +1319,10 @@ def test_fake_memory_written_and_disassembly(t):
     env = {"BLIT_FAKE_DAP_MEMORY": "1"}
     start = "debug:program=%s/prog;key:F5;debugwait:stopped;" % F
     write = "command:Show memory at\u2026;text:0x2000;key:Return;debugwait:answers;frame;command:Write to memory at the cursor\u2026;text:%s;key:Return;debugwait:answers"
-    got = fake(t, start + write % "2a 0", env=env)
-    t.check("half a byte typed: said, nothing written", ("Not whole bytes" in got, len(logged(t, "writeMemory"))), (True, 0))
+    got = fake(t, start + write % "2a 0" + ";frame;finddump", env=env)
+    t.check("half a byte typed: said under it, nothing written", ("[2a 0]" in got and "(Not whole bytes" in got, len(logged(t, "writeMemory"))), (True, 0))
+    got = fake(t, start + "command:Show memory at\u2026;text:failing;key:Return;debugwait:answers;frame;finddump", env=env)
+    t.check("an address the debugger will not evaluate: why, under it", ("[failing]" in got, "(failing: can't evaluate" in got), (True, True))
     fake(t, start + write % "2a 00", env=env)
     t.check("whole bytes: written", logged(t, "writeMemory"), ['writeMemory {"memoryReference":"0x2000","data":"KgA="}'])
     # Enter on an instruction's breakpoint: the disassembly, there; the frame's again at the next stop.

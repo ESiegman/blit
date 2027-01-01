@@ -1378,13 +1378,14 @@ void LspFeature::sync_lsp() {
         } else {
             const std::string was = lsp_->rename_placeholder();
             a.rename_off = lsp_->rename_lo();
-            status_.ask("Rename " + was + " to", was, [this, was](const std::string& name) {
+            status_.ask("Rename " + was + " to", was, [this, was](const std::string& name) -> std::string {
                 Assist& x = *assist_;
-                if (name.empty() || name == was) return;
-                if (!lsp_->can_rename() || lsp_->front() != x.rename_doc) return status_.notify("The file changed: rename again");
+                if (name.empty() || name == was) return {};
+                if (!lsp_->can_rename() || lsp_->front() != x.rename_doc) return status_.notify("The file changed: rename again"), std::string();
                 x.rename_to = name;
                 x.rename_pending = true;
                 lsp_->rename(x.rename_off, name);
+                return {};
             });
         }
     }
@@ -5563,21 +5564,22 @@ void LspFeature::lsp_run_command() {
     status_.choose("Run a language server command", std::move(items), [this, list](int i) {
         if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
         const auto [name, server] = list[static_cast<size_t>(i)];
-        status_.ask("Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) {
+        status_.ask("Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) -> std::string {
             std::string args = typed;
             while (!args.empty() && args.back() == ' ') args.pop_back();
             json::Doc d, several;
             if (args.empty()) args = "[]";
             else if (d.parse(args) && d.root().is_array()) {}  // (a list: the arguments)
             else if (several.parse("[" + args + "]")) args = "[" + args + "]";  // (one value, or several with commas)
-            else return status_.notify("Not JSON: " + typed, 1);
+            else return "Not JSON: " + typed;
             std::string cmd = R"({"command":)";
             json::quote(cmd, name);
             cmd += R"(,"arguments":)" + args + "}";
-            if (!lsp_->run_command(cmd, server)) return status_.notify(name + " was not run: its language server is not up", 1);
+            if (!lsp_->run_command(cmd, server)) return status_.notify(name + " was not run: its language server is not up", 1), std::string();
             if (auto then = std::exchange(assist_->command_then, {})) then({}, true);  // (blit's own, asked before it: its answer will not come)
             assist_->command_asked = name;
             assist_->command_server = server;
+            return {};
         });
     });
 }

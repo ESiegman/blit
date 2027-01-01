@@ -885,7 +885,7 @@ def test_hex_find_bytes(t):
     at = [re.search(r"Ln (\d+), Col (\d+)", l).group(1, 2) for l in out if "Ln " in l]
     t.check("any byte; n, on from the start, N; a text", at, [("1", "54"), ("3", "29"), ("1", "54"), ("3", "29"), ("2", "48")])
     t.check("said where it went on from", any("searched on from the start" in l for l in out), True)
-    out = t.once("frame;command:Open the file as hex;frame;" + find % "7f 4" + "toastdump;" + find % "01 02 03" + "toastdump", t.path("f.bin"), size="1000x600", env=env)
+    out = t.once("frame;command:Open the file as hex;frame;" + find % "7f 4" + "finddump;" + find % "01 02 03" + "toastdump", t.path("f.bin"), size="1000x600", env=env)
     t.check("half a byte, and bytes not there: said", (any('a byte is two hex digits' in l for l in out), any("Not found: 01 02 03" in l for l in out)), (True, True))
     out = not_told(t.once("frame;command:Open the file as hex;frame;" + find % "'RIFF'" + "vim:/ad<CR>;frame;statusdump;key:n;text:n;frame;statusdump", t.path("f.bin"), size="1000x600", env=env))
     at = [re.search(r"Ln (\d+)", l).group(1) for l in out if "Ln " in l]
@@ -1439,8 +1439,8 @@ def test_values_decoded(t):
     out = got("%s;finddump;text:f32;key:Return;frame;text:2.5;key:Return;frame;lsptext;key:Escape;text:u;frame;lsptext" % pick, "x = 0x3FC00000;\n".replace("x = ", ""))
     t.check("a form chosen from the list, typed anew", out[-2], "0x40200000; / ")
     t.check("one undo step", out[-1], "0x3FC00000; / ")
-    said = [l for l in t.once("frame;%s;text:f16;key:Return;frame;text:1e9;key:Return;frame;lsptext" % pick, t.write("v.txt", "0x3C00\n"), size="1200x700", env={"BLIT_INIT": vim}) if l.startswith("blit: ") or " / " in l]
-    t.check("what does not fit: said, not written", said, ["blit: Not changed: that is too large for f16", "0x3C00 / "])
+    said = [l for l in t.once("frame;%s;text:f16;key:Return;frame;text:1e9;key:Return;frame;finddump;lsptext" % pick, t.write("v.txt", "0x3C00\n"), size="1200x700", env={"BLIT_INIT": vim}) if l.startswith(("blit: ", "input ")) or " / " in l]
+    t.check("what does not fit: said, not written", (len(said), "that is too large for f16)" in said[0], said[-1]), (2, True, "0x3C00 / "))
     t.check("a time, in local time too", [r for r in got("text:K;frame;hoverdump:text", "1700000000\n", {"TZ": "EST5"})[-1].split(" / ") if r.startswith(("time", "local"))],
             ["time 2023-11-14 22:13:20 UTC (seconds since 1970)", "local 2023-11-14 17:13:20 -05:00"])
     t.check("Base64", got("text:wlK;frame;hoverdump:text", 's "aGVsbG8gd29ybGQ="\n')[-1], "Base64: 11 bytes of text / hello world")

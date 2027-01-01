@@ -533,11 +533,11 @@ void App::carets_by_pattern(bool split) {
     if (cfg_.modal && vim_->visual()) carets_from_visual();
     Editor& ed = pane_->doc->ed;
     if (!ed.has_selection() && !ed.multi()) return notify("Select the text to look in first");
-    find_choose(kFindInput, split ? "Split by" : "Select", "", [this, split](const std::string& typed) {
-        if (typed.empty() || !pane_ || !pane_->doc) return;
+    find_choose(kFindInput, split ? "Split by" : "Select", "", [this, split](const std::string& typed) -> std::string {
+        if (typed.empty() || !pane_ || !pane_->doc) return {};
         Editor& e = pane_->doc->ed;
         const Vim::Pattern p = Vim::parse_pattern(typed);
-        if (!p.error.empty()) return notify(p.error);
+        if (!p.error.empty()) return p.error;
         std::vector<Editor::Caret> made;
         for (const Editor::Caret& c : e.all_carets()) {
             const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
@@ -554,13 +554,14 @@ void App::carets_by_pattern(bool split) {
             });
             if (split && hi > from) made.push_back({hi, from, ~0u});
         }
-        if (made.empty()) return notify(split ? "Nothing left between its matches" : "No match in what is selected");
+        if (made.empty()) return split ? "Nothing left between its matches" : "No match in what is selected";
         e.clear_carets();
         e.set_caret(made.back());
         made.pop_back();
         e.add_carets(made);
         if (cfg_.modal) carets_to_visual();
         dirty_ = true;
+        return {};
     });
 }
 

@@ -39,7 +39,7 @@ ParetoTable fpga_pareto(const std::vector<ParetoPoint>& pts) {
                 t.kinds.push_back(k);
                 break;
             }
-    const bool wns = std::ranges::any_of(pts, [](const ParetoPoint& p) { return p.built && p.fpga.timing; });
+    const bool wns = std::ranges::any_of(pts, [](const ParetoPoint& p) { return p.built && p.fpga.timing && !std::isnan(p.fpga.wns); });
     const bool fmax = !wns && std::ranges::any_of(pts, [](const ParetoPoint& p) { return p.built && std::ranges::any_of(p.fpga.clocks, [](const FpgaClock& c) { return c.mhz > 0; }); });
     t.timing = wns ? "WNS (ns)" : fmax ? "Fmax (MHz)" : "";
     std::vector<std::vector<double>> cost;

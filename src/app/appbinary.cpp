@@ -112,15 +112,18 @@ struct BinaryFeature::Tab : BinHost {
         f.status_.redraw();
     }
     void say(const std::string& text, int level) override { f.status_.notify(text, level); }
-    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+    void ask(const std::string& prompt, const std::string& typed, AskTake answer) override {
         f.status_.ask(prompt, typed, [w = self, v = view.get(), answer = std::move(answer)](const std::string& s) {
-            if (const auto t = w.lock(); t && t->view.get() == v) answer(s);
+            if (const auto t = w.lock(); t && t->view.get() == v) return answer(s);
+            return std::string();
         });
     }
-    void ask_file(const std::string& prompt, std::function<void(const std::string&)> picked) override {
+    AskRefuse ask_again() override { return f.status_.ask_again(); }
+    void ask_file(const std::string& prompt, AskTake picked) override {
         f.status_.ask_file(prompt, path.empty() ? std::string() : parent_of(path) + "/", [w = self, v = view.get(), picked = std::move(picked)](const std::string& s) {
             const auto t = w.lock();
-            if (t && t->view.get() == v && !s.empty()) picked(s[0] == '/' ? s : t->f.workspace_.build_root() + "/" + s);
+            if (t && t->view.get() == v && !s.empty()) return picked(s[0] == '/' ? s : t->f.workspace_.build_root() + "/" + s);
+            return std::string();
         });
     }
     void choose(const std::string& prompt, std::vector<std::string> rows, std::function<void(int)> chosen) override {
@@ -225,11 +228,11 @@ struct BinaryFeature::Tab : BinHost {
         const std::string beside = path.empty() ? f.workspace_.build_root() : parent_of(path);
         std::string folder(path_base(what));
         folder = folder.substr(0, folder.find('.')) + "-files";
-        f.status_.ask_folder("Take " + what + " out to", under.empty() ? archive_folder_free(beside + "/" + folder) : beside + "/", [w = self, what, files, under](std::string dir) {
+        f.status_.ask_folder("Take " + what + " out to", under.empty() ? archive_folder_free(beside + "/" + folder) : beside + "/", [w = self, what, files, under](std::string dir) -> std::string {
             const auto t = w.lock();
-            if (!t || dir.empty()) return;
+            if (!t || dir.empty()) return {};
             while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-            if (is_remote(dir)) return t->f.status_.notify("Files are taken out to a folder of this machine", 1);
+            if (is_remote(dir)) return "Files are taken out to a folder of this machine";
             BinaryFeature& feature = t->f;
             // (It goes on if the inspector is closed.)
             feature.job([&feature, files, under, dir](std::stop_token) -> std::function<void()> {
@@ -241,6 +244,7 @@ struct BinaryFeature::Tab : BinHost {
                     });
                 };
             });
+            return {};
         });
     }
     static void take_out(BinaryFeature& feature, const std::shared_ptr<const Archive>& files, const std::string& under, const std::string& dir, std::set<std::string> leave) {
@@ -258,13 +262,13 @@ struct BinaryFeature::Tab : BinHost {
     }
     void save(const std::string& prompt, const std::string& file, std::string contents) override {
         const std::string beside = path.empty() ? f.workspace_.build_root() : parent_of(path);
-        f.status_.ask(prompt, beside + "/" + file, [w = self, contents = std::make_shared<const std::string>(std::move(contents))](const std::string& typed) {
+        f.status_.ask(prompt, beside + "/" + file, [w = self, contents = std::make_shared<const std::string>(std::move(contents))](const std::string& typed) -> std::string {
             const auto t = w.lock();
-            if (!t || typed.empty()) return;
+            if (!t || typed.empty()) return {};
             BinaryFeature& feature = t->f;
             const std::string to = typed[0] == '/' ? typed : feature.workspace_.build_root() + "/" + typed;
-            if (fs_kind(to) == 2) return feature.status_.notify(to + " is a folder: type a file's name", 1);
-            if (fs_kind(to) == 1 && !feature.status_.confirm(base_of(to) + " is there already. Write over it?", "Write over it", "Cancel", false)) return;
+            if (fs_kind(to) == 2) return to + " is a folder: type a file's name";
+            if (fs_kind(to) == 1 && !feature.status_.confirm(base_of(to) + " is there already. Write over it?", "Write over it", "Cancel", false)) return {};
             feature.job([&feature, to, contents](std::stop_token) -> std::function<void()> {
                 std::string why;
                 const bool ok = fs_mkdirs(parent_of(to), &why) && fs_write(to, *contents, &why);
@@ -274,6 +278,7 @@ struct BinaryFeature::Tab : BinHost {
                     feature.panels_.panel_refresh();
                 };
             });
+            return {};
         });
     }
     std::string version() override { return f.workspace_.version(); }
@@ -426,11 +431,12 @@ void BinaryFeature::inspect() {
     if (Tab* const t = front()) return t->view ? t->view->show("Overview") : void();
     const std::string here = docs_.front_path();
     if (reads(here)) return void(open(here));
-    status_.ask_file("Inspect the program, library, object file, archive, firmware image or linker map", here.empty() ? workspace_.build_root() + "/" : parent_of(here) + "/", [this](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask_file("Inspect the program, library, object file, archive, firmware image or linker map", here.empty() ? workspace_.build_root() + "/" : parent_of(here) + "/", [this](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = typed[0] == '/' || is_remote(typed) ? full_path(typed) : workspace_.build_root() + "/" + typed;
-        if (far(path)) return status_.notify("A binary on another machine is not read here: copy it to this one first", 1);
+        if (far(path)) return "A binary on another machine is not read here: copy it to this one first";
         open(path);
+        return {};
     });
 }
 
@@ -445,11 +451,12 @@ void BinaryFeature::to_view(Then show, const std::string& prompt, bool any) {
     if (Tab* const t = front(); t && t->view) return show(*t->view);
     const std::string here = docs_.front_path();
     if (any ? !here.empty() && !far(here) && fs_kind(here) == 1 : reads(here)) return void(open(here, show));
-    status_.ask_file(prompt, workspace_.build_root() + "/", [this, show](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask_file(prompt, workspace_.build_root() + "/", [this, show](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string path = typed[0] == '/' || is_remote(typed) ? full_path(typed) : workspace_.build_root() + "/" + typed;
-        if (far(path)) return status_.notify("A file on another machine is not read here: copy it to this one first", 1);
+        if (far(path)) return "A file on another machine is not read here: copy it to this one first";
         open(path, show);
+        return {};
     });
 }
 void BinaryFeature::to_tab(const std::string& tab, const std::string& prompt) {

@@ -79,7 +79,7 @@ def test_asked_for(t):
     b("open:" + g + "/a.txt")
     t.check("a capture, read first", ask("frame.rdc")[1], "tab Command buffers: frame.rdc")
     b("open:" + g + "/a.txt")
-    t.check("another file: said", ask("a.txt")[0], "blit: a.txt is not a graph (.dot) or a graphics capture (.rdc, .zip.xml)")
+    t.check("another file: said", "a.txt is not a graph (.dot) or a graphics capture (.rdc, .zip.xml))" in b.one(GRAPH + "key:ctrl+U;text:" + g + "/a.txt;key:Return;graphicswait;settle;finddump"), True)
 
 
 def test_command_buffers(t):

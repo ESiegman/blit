@@ -168,7 +168,7 @@ def test_inputs_changed(t):
     t.check("a box ticked", (value(b, "flip"), near(colour(b), "#007fff")), ("on", "#007fff"))
     typed(b, "tint", "#ff0000")
     t.check("a colour typed", (value(b, "tint"), near(colour(b), "#00ffff")), ("#ff0000", "#00ffff"))
-    said = " ".join(b(to(b, "tint") + "key:Return;settle;key:cmd+A;text:red;key:Return"))
+    said = " ".join(b(to(b, "tint") + "key:Return;settle;key:cmd+A;text:red;key:Return;finddump;key:Escape"))
     t.check("what is no colour is said", "red is not 3 numbers or a colour like #ff8000" in said, True)
 
 

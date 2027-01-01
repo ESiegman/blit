@@ -155,7 +155,7 @@ public:
         if (!w.empty() && !*stop) return v_.show("Instructions", {BinGoal::kRange, section_, n, 0}), true;
         for (u32 i = 0; i < f.symbols.size(); ++i)
             if (!f.symbols[i].needed && (f.symbols[i].name == w || f.name_of(i) == w || f.name_of(i).starts_with(w + "("))) return v_.show("Instructions", {BinGoal::kSymbol, i, 0, 0}), true;
-        return v_.host.say("No function " + w + " in " + v_.name, 1), true;
+        return v_.host.ask_again()("No function " + w + " in " + v_.name), true;
     }
 
 private:

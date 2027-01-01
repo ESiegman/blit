@@ -2792,7 +2792,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return stream_health().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "healthwait: %s\n", stream_health().dump().c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
             if (!settle_until([&] { return !rtos().busy() && rtos().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos().dump().c_str());
-        } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
+        } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout; iocdump:package, what the package's bottom row says (appioc.cpp)
             std::fprintf(stderr, "%s\n", cubemx().dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
             if (!settle_until([&] { return !cubemx().busy() && cubemx().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", cubemx().dump({}).c_str());

@@ -66,26 +66,28 @@ void GitRemotesFeature::menu(const GitRemote& r, const std::vector<GitRemote>& a
 }
 
 void GitRemotesFeature::rename(const GitRemote& r, const std::vector<GitRemote>& all) {
-    status_.ask("Rename " + r.name + " to", r.name, [this, r, all](const std::string& to) {
-        if (to.empty() || to == r.name) return;
-        if (!git_remote_name_ok(to)) return status_.notify("Not a name git takes for a remote: " + to, 1);
-        if (std::ranges::contains(all, to, &GitRemote::name)) return status_.notify("There is a remote " + to + " already", 1);
+    status_.ask("Rename " + r.name + " to", r.name, [this, r, all](const std::string& to) -> std::string {
+        if (to.empty() || to == r.name) return {};
+        if (!git_remote_name_ok(to)) return "Not a name git takes for a remote: " + to;
+        if (std::ranges::contains(all, to, &GitRemote::name)) return "There is a remote " + to + " already";
         change(RemoteChange::kRename, r.name, to, "Rename " + r.name, [this, r, to] { status_.notify(r.name + " is " + to + " now"); });
+        return {};
     });
 }
 
 void GitRemotesFeature::add(const std::string& then) {
     read([this, then](const std::vector<GitRemote>& all) {
-        status_.ask("Name of the new remote", git_remote_name_new(all), [this, then, all](const std::string& name) {
-            if (name.empty()) return;
-            if (!git_remote_name_ok(name)) return status_.notify("Not a name git takes for a remote: " + name, 1);
-            if (std::ranges::contains(all, name, &GitRemote::name)) return status_.notify("There is a remote " + name + " already: \"Git: Remotes\xE2\x80\xA6\" changes it", 1);
+        status_.ask("Name of the new remote", git_remote_name_new(all), [this, then, all](const std::string& name) -> std::string {
+            if (name.empty()) return {};
+            if (!git_remote_name_ok(name)) return "Not a name git takes for a remote: " + name;
+            if (std::ranges::contains(all, name, &GitRemote::name)) return "There is a remote " + name + " already: \"Git: Remotes\xE2\x80\xA6\" changes it";
             ask_address("Address of " + name, {}, [this, then, name](const std::string& address) {
                 change(RemoteChange::kAdd, name, address, "Add " + name, [this, then, name, address] {
                     if (!then.empty()) return repo_.git_command(then, name);
                     status_.notify_act("Added the remote " + name + ": " + clone_shown(address), 0, "Fetch it", [this, name] { fetch(name); });
                 });
             });
+            return {};
         });
         if (!then.empty()) status_.find_ask_footer("There is no remote to push to yet: once added, this one is");
     });

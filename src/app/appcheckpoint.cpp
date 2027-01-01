@@ -167,13 +167,14 @@ void CheckpointFeature::prepare(bool said, std::function<void(ReadyPtr)> then) {
 
 void CheckpointFeature::run() {
     prepare(true, [this](const ReadyPtr& r) {
-        status_.ask("Save checkpoints of " + r->config.name + " (every 10us, or at: 1us 2.5us)", r->times.empty() ? "every 10us" : r->times, [this, r](const std::string& typed) {
+        status_.ask("Save checkpoints of " + r->config.name + " (every 10us, or at: 1us 2.5us)", r->times.empty() ? "every 10us" : r->times, [this, r](const std::string& typed) -> std::string {
             CheckpointTimes times;
             std::string why;
-            if (!checkpoint_times_read(typed, &times, &why)) return status_.notify(why, 1);
+            if (!checkpoint_times_read(typed, &times, &why)) return why;
             r->times = typed;
-            if (busy()) return status_.notify("The simulation with checkpoints is still running", 1);
+            if (busy()) return status_.notify("The simulation with checkpoints is still running", 1), std::string();
             record(r);
+            return {};
         });
     });
 }

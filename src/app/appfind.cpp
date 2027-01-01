@@ -1206,12 +1206,9 @@ void App::find_pick(std::vector<std::string> items, const std::string& prompt, b
     f.all = false;  // (a script's default is typed onto, as vim.ui.input's is)
 }
 
-// The box open now put aside, whole, for ssh's or a program's question to
-// take its place; put back as it was once that is answered; or, when
-// another box opens over the question, let go of as if it had been closed.
-void App::find_hold() {
-    Find& f = *find_;
-    Find::Held h;
+FindBox::Held FindBox::now() const {  // the box as it is, whole
+    const FindBox& f = *this;
+    Held h;
     h.mode = f.mode, h.back_to = f.back_to;
     h.typed = f.typed, h.prompt = f.prompt, h.question = f.question, h.waiting = f.waiting, h.copy_from = f.copy_from;
     h.sel = f.sel, h.top = f.top;
@@ -1220,13 +1217,28 @@ void App::find_hold() {
     h.in_sel = f.in_sel, h.pv_own = f.pv_own, h.pv_tall = f.pv_tall, h.into_pane = f.into_pane, h.file_doc = f.file_doc, h.file_from = f.file_from, h.sel_lo = f.sel_lo, h.sel_hi = f.sel_hi;
     h.moved_at = f.moved_at;
     h.items = f.items, h.item_notes = f.item_notes, h.item_reasons = f.item_reasons, h.item_heads = f.item_heads, h.swatch = f.swatch;
-    h.marks = std::move(f.marks);
-    h.chose = std::exchange(f.chose, nullptr), h.typed_changed = std::exchange(f.typed_changed, nullptr), h.on_tab = std::exchange(f.on_tab, nullptr);
-    h.chose_typed = std::exchange(f.chose_typed, nullptr), h.chose_item = std::exchange(f.chose_item, nullptr), h.moved = std::exchange(f.moved, nullptr);
-    h.chose_marked = std::exchange(f.chose_marked, nullptr), h.cancelled = std::exchange(f.cancelled, nullptr), h.on_side = std::exchange(f.on_side, nullptr);
-    h.on_alt = std::exchange(f.on_alt, nullptr), h.filter_by = std::exchange(f.filter_by, nullptr);
+    h.marks = f.marks;
+    h.chose = f.chose, h.typed_changed = f.typed_changed, h.on_tab = f.on_tab;
+    h.chose_typed = f.chose_typed, h.chose_item = f.chose_item, h.moved = f.moved;
+    h.chose_marked = f.chose_marked, h.cancelled = f.cancelled, h.on_side = f.on_side;
+    h.on_alt = f.on_alt, h.filter_by = f.filter_by;
+    return h;
+}
+
+FindBox::Given::~Given() {
+    if (box.secret) wipe(box.typed);
+}
+
+// The box open now put aside, whole, for ssh's or a program's question to
+// take its place; put back as it was once that is answered; or, when
+// another box opens over the question, let go of as if it had been closed.
+void App::find_hold() {
+    Find& f = *find_;
+    f.held = f.now();
+    f.marks.clear();
+    f.chose = nullptr, f.typed_changed = nullptr, f.on_tab = nullptr, f.chose_typed = nullptr, f.chose_item = nullptr, f.moved = nullptr;
+    f.chose_marked = nullptr, f.cancelled = nullptr, f.on_side = nullptr, f.on_alt = nullptr, f.filter_by = nullptr;
     if (f.secret) wipe(f.typed);  // (kept with the box alone)
-    f.held = std::move(h);
 }
 
 void App::find_unhold() {
@@ -1234,6 +1246,12 @@ void App::find_unhold() {
     if (!f.held) return;
     Find::Held h = std::move(*f.held);
     f.held.reset();
+    find_put_back(std::move(h));
+}
+
+template <class Held>
+void App::find_put_back(Held h) {
+    Find& f = *find_;
     f.items = std::move(h.items);
     f.prompt = h.prompt;
     find_open(h.mode, h.typed);
@@ -1534,7 +1552,7 @@ void App::Find::build_all(App& a) {
 // file, kFindFolder: a folder, kFindInput: what is typed after `prompt`).
 // (`onto`: `typed` is what was typed to open it, typed onto; else a line to
 // start from, selected.)
-void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto, AskKeep keep) {
+void App::find_choose(int mode, const std::string& prompt, const std::string& typed, AskTake chose, bool onto, AskKeep keep) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
     f.items.clear();
@@ -1547,9 +1565,52 @@ void App::find_choose(int mode, const std::string& prompt, const std::string& ty
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }
 
-void App::find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose) {
+void App::find_ask_hidden(const std::string& prompt, AskTake chose) {
     find_choose(kFindInput, prompt, {}, std::move(chose), false, AskKeep::kNever);
     find_->secret = true;
+}
+
+void App::find_give(CommandAnswer a, const AskTake& chose, const std::string& given) {
+    Find& f = *find_;
+    const auto g = std::make_shared<Find::Given>();
+    g->box = f.now(), g->typed_times = typed_times_;
+    g->take_back = command_answered(std::move(a));
+    if (f.mode == kFindInput) {
+        f.chose = nullptr;
+        if (f.secret) wipe(f.typed), f.secret = false;  // (a token: not left in the box)
+        find_open_ = false;  // (shut without a script hearing of it)
+        pane_->cache_rev = ~0ull;
+        dirty_ = true;
+    } else {
+        find_close(true);
+    }
+    const auto before = std::exchange(f.giving, g);
+    const std::string why = chose(given);
+    const AskRefuse again = find_ask_again();
+    f.giving = before;
+    if (!why.empty()) again(why);
+}
+
+AskRefuse App::find_ask_again() {
+    return [this, g = find_->giving](const std::string& why) {
+        if (!g || find_open_ || typed_times_ != g->typed_times) return notify(why, 1);  // (another box has come since, or the user types on: not taken from under them)
+        Find& f = *find_;
+        g->take_back();
+        find_put_back(g->box);
+        f.question = why, f.question_warns = true;
+        if (f.mode != kFindInput && f.mode != kFindPick) {  // (a file or a folder: its path is in the line, and would leave no room for why)
+            std::string path = f.typed;
+            while (path.size() > 1 && path.ends_with('/')) path.pop_back();
+            for (const std::string& p : {full_path(path), path})
+                if (const size_t at = p.size() > 1 ? f.question.find(p) : std::string::npos; at != std::string::npos) {
+                    f.question.replace(at, p.size(), path_base(p));
+                    break;
+                }
+        }
+        if (f.mode == kFindInput || f.mode == kFindPick) f.all = !f.typed.empty();  // (as it was opened: typing replaces it, an arrow keeps it)
+        f.touch();
+        dirty_ = true;
+    };
 }
 
 // (The box just opened for a file: a name not there is an answer too.)
@@ -1609,10 +1670,8 @@ int App::find_replay(const CommandAnswer& a, int how) {
         }
     } else {  // (a file or a folder)
         if (how == 2 && f.chose) {
-            auto chose = std::move(f.chose);
-            command_answered(a);
-            find_close(true);
-            chose(a.text);
+            const AskTake chose = f.chose;
+            find_give(a, chose, a.text);
             return kReplayDone;
         }
         f.typed = tilde_path(a.text);
@@ -1718,7 +1777,7 @@ void App::find_on_tab(std::function<void(const std::string&)> fn) {
 // A list of blit's own where what is typed is an answer too: Enter with no
 // row that has it gives it to fn (with nothing typed, Enter still does
 // nothing).
-void App::find_take_typed(std::function<void(const std::string&)> fn) {
+void App::find_take_typed(AskTake fn) {
     if (find_open_ && find_->mode == kFindPick) find_->chose_typed = std::move(fn);
 }
 
@@ -2482,27 +2541,18 @@ void App::find_accept() {
         return;
     }
     if (f.mode == kFindInput && f.chose) {
-        auto chose = std::move(f.chose);
+        const AskTake chose = f.chose;
         std::string typed = f.typed;
-        f.chose = nullptr;
-        if (f.secret) wipe(f.typed), f.secret = false;  // (a token: not left in the box)
-        find_open_ = false;  // (shut without a script hearing of it)
-        pane_->cache_rev = ~0ull;
-        dirty_ = true;
-        command_answered({kFindInput, {}, typed});  // (one that is a secret: not kept)
-        chose(typed);
+        find_give({kFindInput, {}, typed}, chose, typed);  // (one that is a secret: not kept)
         wipe(typed);
         return;
     }
     if (f.script()) {
         if (f.mode == kFindPick && f.sel >= f.entries.size()) {
             if (!f.chose_typed || f.typed.empty()) return;
-            auto chose = std::move(f.chose_typed);
+            const AskTake chose = f.chose_typed;
             const std::string typed = f.typed;
-            command_answered({kFindPick, {}, typed, true});
-            find_close(true);
-            chose(typed);
-            return;
+            return find_give({kFindPick, {}, typed, true}, chose, typed);
         }
         if (f.heading(f.sel)) return;
         const int index = f.mode == kFindPick ? static_cast<int>(f.entries[f.sel].index) : -1;
@@ -2589,21 +2639,15 @@ void App::find_accept() {
         return find_query();
     }
     if (e.kind == Find::Entry::kHere) {
-        if (auto chose = std::move(f.chose)) {
-            command_answered({f.mode, {}, here});
-            find_close(true);
-            return chose(here);
-        }
+        if (const AskTake chose = f.chose) return find_give({f.mode, {}, here}, chose, here);
         find_close(true);
         project_open(here);  // (its session, if it has one)
         return;
     }
     if (e.kind == Find::Entry::kNew && f.mode == kFindFolder && f.chose) {  // (a folder to be made: it, as typed)
-        auto chose = std::move(f.chose);
+        const AskTake chose = f.chose;
         const std::string path = f.dir + e.name;
-        command_answered({f.mode, {}, path});
-        find_close(true);
-        return chose(path);
+        return find_give({f.mode, {}, path}, chose, path);
     }
     const bool whole = f.mode == kFindOpen && ((f.chose && (e.name.ends_with(".trace") || uftrace_folder_of(f.dir + e.name) == f.dir + e.name)) || is_uftrace_folder(f.dir + e.name));
     if (e.dir && !whole) {  // into it (a machine: its home folder; a recording that is a folder, Instruments' .trace or uftrace's, is chosen whole)
@@ -2612,10 +2656,8 @@ void App::find_accept() {
     }
     const std::string path = f.dir + e.name;
     if (f.mode == kFindOpen && f.chose) {
-        auto chose = std::move(f.chose);
-        command_answered({f.mode, {}, path});
-        find_close(true);
-        return chose(path);
+        const AskTake chose = f.chose;
+        return find_give({f.mode, {}, path}, chose, path);
     }
     if (f.mode == kFindOpen) {
         find_close(true);
@@ -3317,7 +3359,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         if (toggles && f.pattern.bad()) {
             where = f.pattern.error;
             where_ink = ink::kError;
-        } else if ((f.mode == kFindPick || f.mode == kFindInput) && !f.question.empty()) {
+        } else if ((f.mode == kFindPick || f.mode == kFindInput || f.chose) && !f.question.empty()) {
             where = f.question;
             where_ink = f.question_warns ? ink::kWarning : ink::kAccentStrong;
         } else if (f.asking) {
@@ -3910,7 +3952,7 @@ std::string App::find_dump() {
         extra += std::string(" {") + kScopeName[f.scope] + (f.scope == kScopeFolder ? " " + f.scope_folder : std::string()) + (f.vendor_out ? " -vendor" : "") + "}";
     }
     if (f.asking) extra += " asking " + std::to_string(f.ask_hits) + " in " + std::to_string(f.ask_files);
-    if (f.mode == kFindPick && !f.question.empty()) extra += " (" + f.question + ")";
+    if ((f.mode == kFindPick || f.question_warns) && !f.question.empty()) extra += " (" + f.question + ")";
     if (f.mode == kFindFile) {
         finding().file_count();
         std::string out = "file [" + f.typed + "]" + extra;

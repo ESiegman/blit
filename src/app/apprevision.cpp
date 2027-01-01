@@ -53,12 +53,12 @@ void RevisionChooser::open(RevisionAsk ask, const RevisionsKnown& known, const s
         });
     box_ = box;
     if (box->ask.typed)
-        status_.choose_typed([this, box](const std::string& typed) {
+        status_.choose_typed([this, box](const std::string& typed) -> std::string {
             std::string why;
             const std::string rev = revision_read(typed, &why);
             if (rev.empty()) box_.reset();
-            if (!why.empty()) return status_.notify(why, 1);
             if (!rev.empty()) answer(box, rev, true);
+            return why;
         });
     status_.find_preview_own();
     FindBox& f = input_.find_state();
@@ -73,6 +73,7 @@ void RevisionChooser::open(RevisionAsk ask, const RevisionsKnown& known, const s
 // (HEAD~3), or in no row, it is the revision itself: no row stands before it,
 // and the preview is its own.
 std::string RevisionChooser::filter(const std::shared_ptr<Box>& box, const std::string& typed) {
+    box_ = box;  // (the list again, after an answer that would not do)
     FindBox& f = input_.find_state();
     f.moved_at = -1;  // (the row that is first now is shown, if it is the one shown before too)
     f.waiting = box->list.rows.empty() && typed.empty() ? kTypeOne : "";
@@ -140,9 +141,9 @@ void RevisionChooser::answer(const std::shared_ptr<Box>& box, const std::string&
     // (jj's own words in a Jujutsu repository, for git's hash.)
     std::vector<std::string> args = box->jj ? std::vector<std::string>{"jj", "log", "--no-graph", "-n", "1", "-T", "commit_id", "-r", rev}
                                             : std::vector<std::string>{"rev-parse", "--verify", "--quiet", rev + "^{commit}"};
-    repo_.git_ask(std::move(args), "Find " + rev, [this, box, rev](bool ok, const std::string& said) {
+    repo_.git_ask(std::move(args), "Find " + rev, [box, rev, refuse = status_.ask_again()](bool ok, const std::string& said) {
         const std::string hash = said.substr(0, std::min(said.find_first_of(" \r\n"), said.size()));
-        if (!ok || !is_object_id(hash)) return status_.notify("There is no revision \"" + rev + "\" here", 1);
+        if (!ok || !is_object_id(hash)) return refuse("There is no revision \"" + rev + "\" here");
         box->ask.chose(hash);
     });
 }

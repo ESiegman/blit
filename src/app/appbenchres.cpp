@@ -135,12 +135,13 @@ bool VariantFeature::bench_store(const std::string& root, const std::string& fro
 void VariantFeature::bench_keep() {
     const std::string path = docs_.front_doc() ? full_path(docs_.front_doc()->ed.path) : std::string();
     if (path.ends_with(".json") || path.ends_with(".jsonl")) return bench_keep_all({{path, {}, false}}, {}, {});
-    status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         const std::string* root = workspace_.open_folder();
         const std::string full = typed_path(root ? *root : std::string(), typed);
-        if (!is_remote(full) && fs_kind(full) != 1) return status_.notify("No such file: " + full, 1);
+        if (!is_remote(full) && fs_kind(full) != 1) return "No such file: " + full;
         bench_keep_all({{full, {}, false}}, {}, {});
+        return {};
     });
 }
 

@@ -357,22 +357,24 @@ void ColourFeature::set_format(size_t which) {
 }
 
 void ColourFeature::type_ask() {
-    status_.ask("Colour (#ff8800, rgb(255 136 0), 1.0, 0.53, 0.0, tomato)", {}, [this](const std::string& typed) {
-        if (!picker_) return;
+    status_.ask("Colour (#ff8800, rgb(255 136 0), 1.0, 0.53, 0.0, tomato)", {}, [this](const std::string& typed) -> std::string {
+        if (!picker_) return {};
         const std::optional<Colour> c = colour_typed(typed);
-        if (!c) return status_.notify("Not a colour: " + typed, 1);
+        if (!c) return "Not a colour: " + typed;
         picker_->set(*c);
         status_.redraw();
+        return {};
     });
 }
 
 void ColourFeature::against_ask() {
-    status_.ask("Contrast against (a colour)", picker_->against ? colour_text(ColourForm::kHex, picker_->against->colour) : "#ffffff", [this](const std::string& typed) {
-        if (!picker_) return;
+    status_.ask("Contrast against (a colour)", picker_->against ? colour_text(ColourForm::kHex, picker_->against->colour) : "#ffffff", [this](const std::string& typed) -> std::string {
+        if (!picker_) return {};
         const std::optional<Colour> c = colour_typed(typed);
-        if (!c) return status_.notify("Not a colour: " + typed, 1);
+        if (!c) return "Not a colour: " + typed;
         picker_->against = Partner{*c, "the one typed", false};
         status_.redraw();
+        return {};
     });
 }
 

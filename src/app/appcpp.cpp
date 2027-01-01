@@ -220,9 +220,11 @@ void CppDepthFeature::build_times_open(const std::string& given) {
 // (listening, as its client does) captured for the seconds asked, kept in
 // blit's cache (for Tracy's own window too), and its zones as a profile.
 void CppDepthFeature::tracy_capture_ask() {
-    status_.ask("Seconds to capture with Tracy (the program running here)", "10", [this](const std::string& said) {
+    status_.ask("Seconds to capture with Tracy (the program running here)", "10", [this](const std::string& said) -> std::string {
         const int seconds = std::atoi(said.c_str());
-        if (seconds > 0) tracy_capture(seconds);
+        if (seconds <= 0) return "Not a number of seconds: " + said;
+        tracy_capture(seconds);
+        return {};
     });
 }
 

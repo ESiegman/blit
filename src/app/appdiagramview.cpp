@@ -730,16 +730,16 @@ void DiagramViewFeature::save() {
         start = workspace_.work_root() + "/" + name;
     }
     if (v.page.diagrams.size() > 1) start += "-" + std::to_string(v.part + 1);
-    status_.ask("Save the diagram as (.png, .svg, .mmd: its text, .md: its text at the end)", start + ".png", [this, id = d->id](const std::string& typed) {
+    status_.ask("Save the diagram as (.png, .svg, .mmd: its text, .md: its text at the end)", start + ".png", [this, id = d->id](const std::string& typed) -> std::string {
         const Doc* const now = docs_.find_doc(id);
-        if (typed.empty() || !now || !now->diagram) return;
+        if (typed.empty() || !now || !now->diagram) return {};
         const DiagramView& view = *now->diagram;
         std::string path = full_path(typed);
         const bool svg = path.ends_with(".svg");
-        if (path.ends_with(".mmd") || path.ends_with(".md")) return save_text(path, view.page.diagrams[view.part].source);
+        if (path.ends_with(".mmd") || path.ends_with(".md")) return save_text(path, view.page.diagrams[view.part].source), std::string();
         if (!svg && !path.ends_with(".png")) path += ".png";
-        if (fs_kind(path) == 2) return status_.notify(path + " is a folder", 1);
-        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return;
+        if (fs_kind(path) == 2) return path + " is a folder";
+        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return {};
         DiagramPage page = view.page;
         if (view.follows) page.heading.clear(), page.diagrams[view.part].about.clear(), page.diagrams[view.part].name.clear();  // (a file's: the diagram alone)
         if (view.follows && page.diagrams.size() > 1) {
@@ -748,6 +748,7 @@ void DiagramViewFeature::save() {
         }
         const size_t part = view.follows ? 0 : view.part;
         save_drawing(path, [page = std::move(page), part](const DiagramStyle& st, Drawing* dr, std::string* why) { return diagram_tab_draw(page, part, -1, st, dr, nullptr, why); });
+        return {};
     });
 }
 
@@ -758,13 +759,14 @@ void DiagramViewFeature::save_schematic() {
     std::string name = d->title;
     for (char& c : name)
         if (c == '/' || c == ':' || c == ' ') c = '-';
-    status_.ask("Save the schematic as (.png, .svg)", workspace_.work_root() + "/" + name + ".svg", [this, drawn = d->drawn](const std::string& typed) {
+    status_.ask("Save the schematic as (.png, .svg)", workspace_.work_root() + "/" + name + ".svg", [this, drawn = d->drawn](const std::string& typed) -> std::string {
         std::string path = typed.empty() ? typed : full_path(typed);
-        if (path.empty()) return;
+        if (path.empty()) return {};
         if (!path.ends_with(".svg") && !path.ends_with(".png")) path += ".svg";
-        if (fs_kind(path) == 2) return status_.notify(path + " is a folder", 1);
-        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return;
+        if (fs_kind(path) == 2) return path + " is a folder";
+        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return {};
         save_drawing(path, [drawn](const DiagramStyle&, Drawing* dr, std::string*) { return *dr = *drawn, true; });
+        return {};
     });
 }
 

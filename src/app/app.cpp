@@ -1827,6 +1827,8 @@ bool App::save() {
         refactor_steps().saved(path);  // (what is left of the refactors' steps: counted again)
         board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
+        cubemx().saved(path);         // (a CubeMX project's text: its pins again)
+        embedded().saved(path);       // (what a pin's name is from: the GPIO pins again)
         host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
         sim_compare().saved(path);    // (what a simulator and the board are compared by)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)

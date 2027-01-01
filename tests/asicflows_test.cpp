@@ -342,6 +342,7 @@ static void siliconcompiler(const std::string& samples, const std::string& root)
     char b[300];
     if (!late.empty()) std::snprintf(b, sizeof b, "%zu, %s %.2f of %.2f ns, slack %+.2f, %u levels, %s to %s", late.size(), late[0].group.c_str(), late[0].delay, late[0].requirement, late[0].slack, late[0].levels, late[0].from.c_str(), late[0].to.c_str());
     check("its paths, from nextpnr's log", late.empty() ? "none" : b, "3, clk 17.76 of 5.00 ns, slack -12.76, 8 levels, a_q_SB_DFFSR_Q_1_DFFLC/O to product_SB_DFFSR_Q_DFFLC/I0");
+    check("those from no clock and to none: no slack, after the one that has it", late.size() == 3 && late[0].has_slack && !late[1].has_slack && !late[2].has_slack);
     check("its nets, where the sources have them", sources, "/fpga-slow/mac.v:6.29 /fpga-slow/mac.v:10.29 ");
     check("a pin with no place, in the constraints", cause(run("fpga-pins")), "file mac.pcf:1:0 from 3: IO 'rst' is unconstrained in PCF (override this error with --pcf-allow-unconstrained)");
 

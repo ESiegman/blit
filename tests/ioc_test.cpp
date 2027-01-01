@@ -51,6 +51,23 @@ int main(int argc, char** argv) {
     check("hz words", hz_words(32768) + " " + hz_words(16e6) + " " + hz_words(0) + " " + hz_words(1.5e6), "32.768 kHz 16 MHz 0 Hz 1.5 MHz");
     check("written back unchanged", ioc.write(), text);
 
+    // Each setting's line, and how many pins are assigned: the same with the package known or not.
+    const auto line = [&](const std::string& key) {
+        std::istringstream in(text);
+        std::string l;
+        for (u32 n = 1; std::getline(in, l); ++n)
+            if (l.starts_with(key + "=")) return n;
+        return 0u;
+    };
+    check("a pin's line", std::to_string(ioc.line_of("PA2.Signal")), std::to_string(line("PA2.Signal")));
+    check("and there is one", line("PA2.Signal") > 1 ? "yes" : "no", "yes");
+    check("no line", std::to_string(ioc.line_of("PB9.Signal")), "0");
+    check("counted with no pin data", ioc_count_words(ioc_count(ioc, nullptr)), "7 pins assigned");
+    McuPins part;
+    part.read(R"(<Mcu Package="LQFP48" RefName="X"><Pin Name="VDD" Position="1" Type="Power"/><Pin Name="PC13-TAMPER-RTC" Position="2" Type="I/O"/><Pin Name="PA2" Position="3" Type="I/O"/><Pin Name="PA5" Position="4" Type="I/O"/></Mcu>)", &why);
+    check("counted by the package", ioc_count_words(ioc_count(ioc, &part)), "2 of 3 I/O pins assigned");
+    check("a pin's own name", ioc_port_pin("PC14-OSC32_IN") + " " + ioc_port_pin("PA5") + " [" + ioc_port_pin("VDD") + "]", "PC14 PA5 []");
+
     // A pin assigned and labelled; one freed.
     check("GPIO: no peripheral to enable", ioc.assign("PA5", "GPIO_Output"), "");
     ioc.label("PA5", "LD2");

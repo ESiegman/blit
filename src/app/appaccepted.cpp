@@ -17,17 +17,37 @@
 #include "paths.hpp"
 #include "remote.hpp"
 #include "rowtable.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
-void accepted_ask(Status& status, const std::string& question, std::function<void(const std::string&, const std::string&)> then) {
-    status.ask(question, "", [&status, then = std::move(then)](const std::string& said) {
+void accepted_ask(Status& status, const std::string& question, std::function<void(const std::string&, const std::string&)> then, AskKeep keep,
+                  std::function<std::string(const std::string&)> refused) {
+    status.ask(question, "", [then = std::move(then), refused = std::move(refused)](const std::string& said) -> std::string {
         std::string until, why;
         const std::string reason = accepted_reason(said, &until, &why);
-        if (reason.empty()) return status.notify("Not waived: " + why, 1);
+        if (reason.empty()) return "Not waived: " + why;
+        if (std::string not_this = refused ? refused(reason) : std::string(); !not_this.empty()) return not_this;
         then(reason, until);
-    });
+        return {};
+    }, keep);
     status.find_ask_footer("The reason is kept with it. \"... until 2027-06-30\" ends it after that day");
+}
+
+void accepted_ask_until(Status& status, const std::string& until, std::function<void(const std::string&)> then) {
+    const auto take = [then = std::move(then)](const std::string& said) -> std::string {
+        const std::string day(str_trim(said));
+        if (!accepted_day(day)) return "Not accepted: an end date is written 2027-06-30";
+        if (day < accepted_today()) return "Not accepted: " + day + " is past";
+        then(day);
+        return {};
+    };
+    if (!until.empty()) {
+        if (const std::string why = take(until); !why.empty()) status.notify(why, 1);
+        return;
+    }
+    status.ask("Until which day?", accepted_in_days(90), take);
+    status.find_ask_footer("After that day it is listed again");
 }
 
 void accepted_keep(Status& status, const std::string& root, const Accepted& a, u64 now, std::function<void(const std::string&)> then) {
@@ -68,6 +88,7 @@ std::string words_of(const Accepted& a, const std::string& root) {
         case Accepted::kCrossing: return a.what + " \xE2\x86\x92 " + a.where;
         case Accepted::kReset: return a.what + " in " + a.where;
         case Accepted::kMessage: return a.words.empty() ? "anywhere" : "with \"" + a.words + "\"";
+        case Accepted::kSecret: return a.where + " (" + a.words.substr(0, 8) + "\xE2\x80\xA6)";
         default: break;
     }
     if (a.beside) return short_path(a.where, &root) + ":" + std::to_string(a.line);
@@ -88,7 +109,7 @@ std::string state_of(const Accepted& a, const AcceptedUse& u, const std::string&
     if (u.count == 0) return "Nothing";
     if (u.count > 0) return std::to_string(u.count) + (u.count == 1 ? " finding" : " findings");
     // (No run tells: the comments their tools go by and say nothing of.)
-    const bool told = a.kind <= Accepted::kMessage || (a.kind == Accepted::kVerilator && !a.beside) || a.kind == Accepted::kCppcheck;
+    const bool told = a.kind <= Accepted::kAdvisory || (a.kind == Accepted::kVerilator && !a.beside) || a.kind == Accepted::kCppcheck;
     return told ? "Not checked" : "Unknown";
 }
 
@@ -130,9 +151,12 @@ void RuleCheckFeature::accepted_page() {
             t.title = "Accepted findings";
             t.columns = {{"Checker"}, {"Rule"}, {"Where"}, {"Reason"}, {"Matches"}, {"Until"}, {"Kept in"}};
             size_t bare = 0, idle = 0;
-            for (size_t i = 0; i < roots.size(); ++i) {
-                const std::string& root = roots[i];
-                looks.every_mark(root, std::move(marks[i]));
+            // (The repository's, where neither folder is its own: what is kept there is of its secrets and packages.)
+            std::vector<std::string> all_roots = roots;
+            if (const std::string git = workspace_.git_root(); !git.empty() && !is_remote(git) && std::ranges::none_of(roots, [&](const std::string& r) { return accepted_same_root(r, git); })) all_roots.push_back(git);
+            for (size_t i = 0; i < all_roots.size(); ++i) {
+                const std::string& root = all_roots[i];
+                if (i < roots.size()) looks.every_mark(root, std::move(marks[i]));
                 const AcceptedStore store = accepted_load(root);
                 std::vector<Accepted> list = store.list;
                 for (Accepted& a : looks.marks(root)) list.push_back(std::move(a));

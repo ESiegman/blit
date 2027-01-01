@@ -386,7 +386,7 @@ std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {
             }
         }
         if (out.empty()) continue;
-        std::ranges::stable_sort(out, [](const TimingPath& a, const TimingPath& b) { return a.setup != b.setup ? a.setup : a.slack < b.slack; });
+        std::ranges::stable_sort(out, timing_before);
         // (Which signals its cells are of, by the layout that was timed: the stage's, or the last before it.)
         std::string design, text, why;
         for (size_t s = i + 1; s-- > 0 && design.empty();)
@@ -421,6 +421,7 @@ void flow_results(const FlowRun& r, FpgaResults* out) {
         const auto it = r.metrics.find(name);
         return it != r.metrics.end() && (*v = it->second * by, true);
     };
+    out->wns = out->tns = out->whs = out->ths = std::nan("");  // (those the run does not say stay unknown)
     const bool setup = get("timing__setup__ws", &out->wns, r.to_ns), hold = get("timing__hold__ws", &out->whs, r.to_ns);
     out->timing = setup || hold;
     (void)get("timing__setup__tns", &out->tns, r.to_ns), (void)get("timing__hold__tns", &out->ths, r.to_ns);
