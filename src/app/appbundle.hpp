@@ -8,9 +8,11 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
+#include "bundle.hpp"
 #include "debugaccess.hpp"
 #include "panelhost.hpp"
 #include "sessionaccess.hpp"
@@ -40,7 +42,7 @@ private:
     void write(const std::string& dest, const std::string& steps);
     void gather(BundleSource* s);
     void make(BundleSource s, const std::string& dest);
-    void take(const std::string& path, bool session);
+    void take(const std::string& path, bool session, std::vector<BundleLook> look = {});
     DebugFeature& debugging_;
     BufferAccess& docs_;
     PanelHost& panels_;

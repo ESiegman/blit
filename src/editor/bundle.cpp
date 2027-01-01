@@ -148,7 +148,7 @@ std::vector<std::string> elf_compilers(std::string_view b) {
     return out;
 }
 
-BundlePage bundle_page(const Bundle& b, const StopRecord* stop) {
+BundlePage bundle_page(const Bundle& b, const StopRecord* stop, const std::vector<BundleLook>& look) {
     BundlePage p;
     const auto put = [&p](std::string_view text, u8 style) {
         if (text.empty()) return;
@@ -168,6 +168,13 @@ BundlePage bundle_page(const Bundle& b, const StopRecord* stop) {
     put(b.name, 3), put("  a debug bundle, saved " + b.when + ", to read only", 4), end();
     if (!b.stopped.empty()) put("Stopped: ", 4), put(b.stopped, 0), end();
     if (b.version > kBundleVersion) put("Made by a later blit: what this one does not know of it is not shown", 5), end();
+    if (!look.empty()) {
+        heading("Look at these before you share it");
+        size_t wide = 0;
+        const auto place = [](const BundleLook& l) { return l.file + (l.line ? ":" + std::to_string(l.line) : std::string()); };
+        for (const BundleLook& l : look) wide = std::max(wide, std::min<size_t>(place(l).size(), 44));
+        for (const BundleLook& l : look) put("  " + padded(place(l), wide) + "  ", 0), put(l.what, 5), end({l.file, l.line});
+    }
     if (!b.steps.empty()) {
         heading("Steps");
         for (size_t i = 0; i < b.steps.size(); ++i) put("  " + std::to_string(i + 1) + "  ", 4), put(b.steps[i], 0), end();
