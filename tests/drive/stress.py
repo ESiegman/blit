@@ -10,6 +10,7 @@ import glob
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -402,6 +403,31 @@ def test_once_in_fifty_each_way(t):
     t.check("a run more", len(recent(b)), 5)
     b.close()
     t.check("nothing left of the runs", left(t), [])
+
+
+def test_the_real_rr(t):
+    # rr itself, where it is and may count: the failing run recorded, kept
+    # with its run, and replayed in the debugger by a blit opened later.
+    real = shutil.which("rr", path=t.env["PATH"])
+    if sys.platform != "linux" or not real or not shutil.which("gdb") or subprocess.run([real, "record", "-o", t.path("rr-try"), "true"], env=t.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        return t.skip("no rr that can record here")
+    Q, f = queue(t)
+    once = at(QUEUE_CPP, "TEST(Queue, Once)")
+    b = t.blit(f, size="1300x800")
+    b.do("workdir", Q)
+    b("frame;testdump;" + once)
+    got = "\n".join(b(ask("100 runs, under rr") + ";stressdump"))
+    got = got[got.rfind("Stress: "):]
+    t.check("found under rr, and recorded", (" 1 failed, " in got, "   recorded" in got) if seeds(got) else got, (True, True))
+    b("runsended;runswait")
+    b.close()
+    b = t.blit(f, size="1300x800")
+    b.do("workdir", Q)
+    recent(b, "key:Home;")
+    b("key:o;settle;frame;text:stress.json;key:Return;settle;runswait;stressdump")
+    got = "\n".join(b("key:r;debugwait:stopped;debugdump"))
+    t.check("replayed in the debugger", bool(re.search(r"stopped \([a-z ]+\); stack: ", got)) or got, True)
+    b.close()
 
 
 def test_rr_that_cannot_record(t):
