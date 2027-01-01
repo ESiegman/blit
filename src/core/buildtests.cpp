@@ -647,10 +647,9 @@ bool BuildScan::timing_line(std::string_view text) {
         }
         return false;
     }
-    static constexpr std::string_view kMax = "Max frequency for clock '";
     for (const std::string_view head : {"Info: ", "ERROR: ", "Warning: "}) {
-        if (!text.starts_with(head) || !text.substr(head.size()).starts_with(kMax)) continue;
-        std::string_view r = text.substr(head.size() + kMax.size());
+        std::string_view r = text.starts_with(head) ? nextpnr_fmax(text.substr(head.size())) : std::string_view();
+        if (r.empty()) continue;
         const size_t q = r.find("': ");
         if (q == std::string_view::npos) return false;
         const std::string_view full = r.substr(0, q);

@@ -536,9 +536,7 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
             if (other) opposite.push_back(clock);
             continue;
         }
-        static constexpr std::string_view kMax = "Max frequency for clock '";
-        if (t.starts_with(kMax)) {
-            std::string_view rest = t.substr(kMax.size());
+        if (const std::string_view rest = nextpnr_fmax(t); !rest.empty()) {
             const size_t q = rest.find("': ");
             if (q == std::string_view::npos) continue;
             const std::string_view full = rest.substr(0, q);

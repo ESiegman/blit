@@ -187,6 +187,13 @@ int main() {
     check("a known 0", clock("negedge -> negedge", "200.00 MHz (PASS at 200.00 MHz)"), "clk 200.0 MHz, slack +0.00 ns");
     check("opposite edges", clock("negedge -> posedge", "250.00 MHz (PASS at 200.00 MHz)"), "clk 250.0 MHz, 200.0 asked, slack unknown");
     check("and too slow", clock("posedge -> negedge", "150.00 MHz (FAIL at 200.00 MHz)"), "clk 150.0 MHz, 200.0 asked, slack unknown | Timing not met: clock 'clk' at 150.00 MHz, 200.00 MHz asked for");
+    BuildScan several("/w");  // (the shorter names set to the right, as nextpnr prints several clocks)
+    several.feed("Info: Max frequency for clock       'clk': 250.00 MHz (PASS at 200.00 MHz)\nWarning: Max frequency for clock 'pixel_clk': 80.00 MHz (FAIL at 100.00 MHz)\n"
+                 "Warning: Max frequency for clock       'spi': 40.00 MHz (FAIL at 50.00 MHz)\n");
+    several.finish();
+    std::string slow;
+    for (const auto& p : several.found()) slow += p.message + " | ";
+    check("several clocks: each of them", slow, "Timing not met: clock 'pixel_clk' at 80.00 MHz, 100.00 MHz asked for (slack -2.50 ns) | Timing not met: clock 'spi' at 40.00 MHz, 50.00 MHz asked for (slack -5.00 ns) | ");
     check("no frequency asked for", clock("", "250.00 MHz"), "clk 250.0 MHz");
 
     if (!failed) std::puts("buildscan_test: ok");

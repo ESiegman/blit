@@ -584,6 +584,17 @@ std::string tidy_path(std::string_view path);
 // The file of pins a nextpnr command names (its --pcf, --lpf, -o xdc=...), as written; "": none.
 std::string_view nextpnr_pins(std::string_view command);
 
+// What follows the quote that opens a clock's name in nextpnr's "Max
+// frequency for clock 'clk': 48.31 MHz (PASS at 12.00 MHz)" (its "Info: "
+// left out); "": not such a line. With several clocks, the shorter names
+// have spaces before their quote, so that the names end in one column.
+inline std::string_view nextpnr_fmax(std::string_view line) {
+    static constexpr std::string_view kHead = "Max frequency for clock ";
+    if (!line.starts_with(kHead)) return {};
+    const size_t quote = line.find_first_not_of(' ', kHead.size());
+    return quote == std::string_view::npos || line[quote] != '\'' ? std::string_view() : line.substr(quote + 1);
+}
+
 // The clock a line of nextpnr's log says the worst path of ("Critical path
 // report for clock 'clk' (negedge -> posedge):", its "Info: " left out),
 // "": none; and whether that path is between opposite edges, when the

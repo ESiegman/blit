@@ -100,6 +100,8 @@ static void log_paths() {
     check("to none", all(log_path("cross-domain path 'posedge clk$SB_IO_IN_$glb_clk' -> '<async>'") + clock), "clk \xE2\x86\x92 <async>: ? - 3.000 = ?");
     check("between clocks", all(log_path("cross-domain path 'posedge other' -> 'posedge clk$SB_IO_IN_$glb_clk'") + clock + log_clock("other", "90.00", "50.00")), "other \xE2\x86\x92 clk: ? - 3.000 = ?");
     check("a clock with no constraint said", all(log_path("clock 'clk' (posedge -> posedge)") + "Info: Max frequency for clock 'clk': 250.00 MHz\n"), "clk: ? - 3.000 = ?");
+    check("a name set to the right, beside a longer one",
+          all(log_path("clock 'clk' (posedge -> posedge)") + "Info: Max frequency for clock       'clk': 250.00 MHz (PASS at 200.00 MHz)\n" + log_clock("pixel_clk", "90.00", "50.00")), "clk: 5.000 - 3.000 = +2.000");
     check("its last constraint", all(log_clock("clk", "90.00", "50.00") + log_path("clock 'clk' (posedge -> posedge)") + log_clock("clk", "250.00", "200.00")), "clk: 5.000 - 3.000 = +2.000");
     check("a log cut off in the path", all(log_clock("clk", "250.00", "200.00") + log_path("clock 'clk' (posedge -> posedge)", "", false)), "clk: ? - 2.000 = ?");
     check("a round's edges, then the next's", all(log_path("clock 'clk' (posedge -> posedge)") + log_clock("clk", "250.00", "200.00") + log_path("clock 'clk' (negedge -> posedge)") + log_clock("clk", "250.00", "200.00")),
@@ -129,6 +131,8 @@ static void results() {
     check("on the page: left empty", tables.size() == 1 && tables[0].rows.size() == 1 && tables[0].rows[0].size() > 3 ? tables[0].rows[0][1] + "," + tables[0].rows[0][2] + "," + tables[0].rows[0][3] : "none", "250.00,200.000,");
     const std::string log = log_path("clock 'clk' (negedge -> posedge)") + log_clock("clk", "250.00", "200.00");
     check("a log's", fpga_results_words(read(log), nullptr), "clk 250.0 MHz, 200.0 asked, slack unknown");
+    check("several clocks, the shorter names set to the right",
+          fpga_results_words(read("Info: Max frequency for clock       'clk': 250.00 MHz (PASS at 200.00 MHz)\n" + log_clock("pixel_clk", "90.00", "50.00")), nullptr).contains("clk 250.0 MHz") ? "read" : "left out", "read");
     check("a later round's between same edges", fpga_results_words(read(log + log_path("clock 'clk' (posedge -> posedge)") + log_clock("clk", "250.00", "200.00")), nullptr), "clk 250.0 MHz, slack +1.00 ns");
     FpgaResults back;
     check("kept between sessions", fpga_results_parse(fpga_results_json(half), &back) ? fpga_results_words(back, nullptr) : "not read", "clk 250.0 MHz, 200.0 asked, slack unknown");

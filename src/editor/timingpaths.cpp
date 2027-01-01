@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "buildscan.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 
@@ -373,7 +374,7 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
                 break;
             }
         const std::string_view t = trim(l);
-        if (t.starts_with("Max frequency for clock '")) {
+        if (!nextpnr_fmax(t).empty()) {
             size_t at = 0;
             std::string clock(quoted(t, &at));
             double mhz = 0;
