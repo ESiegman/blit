@@ -1011,6 +1011,10 @@ if(BLIT_DEV)
     add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
     target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
     add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
+    # What added #include lines cost before they are saved: who reads more for them, and how long that took (tests/includecost_test.cpp).
+    add_executable(blit_includecost_test tests/includecost_test.cpp src/editor/includecost.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
+    target_link_libraries(blit_includecost_test PRIVATE blit_core)
+    add_test(NAME includecost_parse COMMAND blit_includecost_test)
     # A source file of no project built and run alone (tests/loosefile_test.cpp);
     # how tests went, kept between runs (tests/testresults_test.cpp);
     # just's recipes and pixi's tasks, and TOML (tests/taskfiles_test.cpp); what
@@ -2702,6 +2706,7 @@ if(BLIT_DEV)
     blit_drive_test(runs)
     # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.
     blit_drive_test(slowbuild)
+    blit_drive_test(includecost)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Zephyr: west's builds for boards of two architectures and native_sim, flashed and debugged through a stand-in west; real core dumps opened at their fault; the board other tools' projects name.

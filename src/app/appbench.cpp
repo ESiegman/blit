@@ -90,6 +90,7 @@
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appincludecost.hpp"
 #include "apptest.hpp"
 #include "apptestgolden.hpp"
 #include "appclang.hpp"
@@ -2115,6 +2116,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             cpp_depth().build_times_open(arg);
         } else if (verb == "slowbuildwait") {  // "Find what makes the build slow" has timed all it will (two minutes at most)
             settle_until([&] { return !slow_builds().busy(); }, 120'000);
+        } else if (verb == "includecostwait") {  // "Show what the new #includes cost" has its page (a minute at most)
+            settle_until([&] { return !include_costs().busy(); }, 60'000);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
             profiling().prof_insns();
         } else if (verb == "profstop") {

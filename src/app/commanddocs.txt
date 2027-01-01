@@ -1300,6 +1300,7 @@ Show what the compiler definition expands to -- Shows what a TableGen or GCC mac
 Show what the constraints cover -- Shows which clocks and ports each timing constraint applies to.
 Show what the hardware tests measured -- Shows each hardware test's measurements by board, with their limits.
 Show what the log points say -- Lists what the log points printed, with the time and the place.
+Show what the new #includes cost -- Estimates, before you save, which translation units the added `#include` lines make longer, and how long those take to compile.
 Show what the specification's check found -- Shows how each property went, and the steps that break it.
 Show what the trace's GPUs sent each other -- Draws which GPU sent which how much, over which link, and how much of the link that took.
 Show what this is -- Shows the type and documentation of what is at the cursor.

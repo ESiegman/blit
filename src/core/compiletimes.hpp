@@ -3,6 +3,7 @@
 // state.db (blitstate.hpp's compile_times table) as builds end, and which
 // files take longer than they did: since which commit, and by how much,
 // with the machine's own faster and slower days taken out.
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +28,10 @@ struct CompileTime {
 bool compile_times_add(StateDb& db, const GitHead& head, i64 at, const std::string& dir, const std::vector<std::pair<std::string, double>>& ms, std::string* why = nullptr);
 // Every one kept for the build folder, oldest first.
 std::vector<CompileTime> compile_times_of(StateDb& db, const std::string& dir);
+
+// How long each file usually takes, in ms: the median of its last five
+// times, so that one from a busy machine or a compiler's cache counts for little.
+std::map<std::string, double> compile_times_usual(const std::vector<CompileTime>& kept);
 
 struct CompileGrowth {
     struct File {

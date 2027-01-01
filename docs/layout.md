@@ -651,6 +651,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
 - `importtime.cpp, importtime.hpp`: How long a Python program's imports take ("Time a Python import…", apppyenv.cpp)
+- `includecost.cpp, includecost.hpp`: What the #include lines added to a file cost before it is saved
 - `insnheader.cpp`: The header a program includes to use the project's custom instructions (custominsn.hpp's insn_header)
 - `insnuse.cpp, insnuse.hpp`: Where a built program uses the project's custom instructions (custominsn.hpp)
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
@@ -1389,6 +1390,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphwscripts.cpp, apphwscripts.hpp`: Hardware for scripts (blit.hardware in Lua, luaapi_hardware.cpp)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp)
+- `appincludecost.cpp, appincludecost.hpp`: "Show what the new #includes cost" (appincludecost.cpp)
 - `appinsnparts.hpp`: What InsnFeature's two tabs share (appcustominsn.cpp, appirqlatency.cpp)
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)

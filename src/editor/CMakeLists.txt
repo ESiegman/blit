@@ -354,6 +354,7 @@ target_sources(blit PRIVATE
   ila.cpp
   imagetabs.cpp
   importtime.cpp
+  includecost.cpp
   inspect.cpp
   install.cpp
   instance.cpp

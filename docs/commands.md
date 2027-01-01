@@ -973,6 +973,7 @@ are show.
 | Convert the struct to another layout… | `\Cya` |  |  | Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays. |
 | Show who includes this file | `\Cw` |  |  | Lists the files that include the one in front, directly or through others. |
 | Show the file's include tree | `\Ct` |  |  | Shows the headers the file in front includes, as a tree. |
+| Show what the new #includes cost | `\C#` |  |  | Estimates, before you save, which translation units the added `#include` lines make longer, and how long those take to compile. |
 | Add the missing #include | `\Ca` |  |  | Adds the `#include` that the name at the cursor needs, from clangd's fixes. |
 | Remove the unused #includes | `\Cu` |  |  | Deletes the `#include` lines clangd marks as unused. |
 | Show the overload's candidates | `\Co` |  |  | Lists the candidates of a failed overload resolution, and why each was not chosen. |

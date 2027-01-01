@@ -284,6 +284,7 @@
 #include "apptest.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appincludecost.hpp"
 #include "appcxxlayout.hpp"
 #include "appdatalayout.hpp"
 #include "appcxxtools.hpp"
@@ -2536,6 +2537,7 @@ struct App::Features {
     DataLayoutFeature data_layouts{core, core, core, core, core, core, core, clang_tools};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
+    IncludeCostFeature include_costs{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     BazelFeature bazel{core, core, core, core};
@@ -2828,6 +2830,7 @@ SimCompareFeature& App::sim_compare() { return features().sim_compare; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
+IncludeCostFeature& App::include_costs() { return features().include_costs; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }
