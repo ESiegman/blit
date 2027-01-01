@@ -27,6 +27,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 
 #include "appasm.hpp"
@@ -43,16 +44,19 @@
 #include "buildscan.hpp"
 #include "cmakeproj.hpp"
 #include "datafile.hpp"
+#include "finishedruns.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
 #include "gpusample.hpp"
 #include "bankpattern.hpp"
 #include "isa.hpp"
+#include "json.hpp"
 #include "config.hpp"
 #include "match.hpp"
 #include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "sweepagain.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -89,6 +93,7 @@ struct GpuKitUi {
         std::string maker;               // (whose tool is to trace them, where the project says)
     };
     std::shared_ptr<SweepRun> sweep;
+    RunHandle sweep_kept;  // (the one running, for Recent runs)
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
     std::map<u64, std::pair<std::string, std::string>> made;  // (now, before)
 };
@@ -787,10 +792,38 @@ void AsmFeature::port_lint_text(const std::string& path, const std::string& text
 // runs in turn in the project's folder on its machine, its parameters in
 // its environment and {NAME} in the command; a tab shows each as it ends,
 // and at the end the table is written as CSV and opened (p plots a column).
+namespace {
+// The sweep to start instead of asking for one (sweep_again's).
+struct SweepGiven {
+    Sweep sw;
+    std::string line, pattern, dir;
+};
+std::optional<SweepGiven> g_sweep_given;
+}  // namespace
+
+// One of Recent runs: its line, the number it read and the folder it ran in.
+std::string sweep_again(AsmFeature& to, const FeedRun& r) {
+    json::Doc ask;
+    SweepGiven g;
+    std::string why;
+    if (!ask.parse(r.ask) || ask.root()["v"].integer() != 1) return "How " + r.name + " was run was kept by another blit: start it with \"Sweep a command over parameters\"";
+    if (!read_sweep(r.cmd, &g.sw, &why)) return why;
+    g.line = r.cmd, g.pattern = ask.root()["pattern"].str(), g.dir = r.dir;
+    g_sweep_given = std::move(g);
+    to.sweep_ask(ask.root()["kernels"].boolean());
+    g_sweep_given.reset();
+    return {};
+}
+
 void AsmFeature::sweep_ask(bool kernels) {
     GpuKitUi& u = kit(gpukit_);
     if (u.sweep && !u.sweep->done) return status_.notify("A sweep is running: \"Stop the sweep\" first", 1);
     sweep_kernels_ = kernels;
+    if (const std::optional<SweepGiven> given = std::exchange(g_sweep_given, std::nullopt)) {
+        if (given->dir != workspace_.build_root()) return status_.notify("That sweep ran in " + given->dir + ": open that folder to run it again", 1);
+        u.sweep_line = given->line;
+        return sweep_start(given->sw, given->pattern);
+    }
     status_.ask(kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
         Sweep sw;
         std::string why;
@@ -849,6 +882,10 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
         else if (s->arch) s->maker = "amd";
     }
     u.sweep = s;
+    FeedRun run;
+    run.kind = run.maker = "sweep", run.name = sw.command, run.cmd = u.sweep_line;
+    run.ask = std::string("{\"v\":1,\"kernels\":") + (s->kernels ? "true" : "false") + ",\"pattern\":" + json::quoted(pattern) + "}";
+    u.sweep_kept = finished_runs().begin(root, std::move(run));
     panels_.view_open(&u.sweep_doc, "Sweep");
     sweep_fill();
     std::string host, there;
@@ -901,14 +938,12 @@ void AsmFeature::sweep_stop() {
 
 bool AsmFeature::sweep_running() const { return gpukit_ && gpukit_->sweep && !gpukit_->sweep->done; }
 
-void AsmFeature::sweep_fill() {
-    GpuKitUi& u = kit(gpukit_);
-    Doc* d = docs_.find_doc(u.sweep_doc);
-    if (!d || !u.sweep) return;
-    const GpuKitUi::SweepRun& s = *u.sweep;
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
+namespace {
+// Its table as the tab has it: a line for each point run.
+void sweep_text(const GpuKitUi::SweepRun& s, std::string* to, std::vector<u32>* offs, std::vector<u8>* styles) {
+    std::string& text = *to;
+    std::vector<u32>& off = *offs;
+    std::vector<u8>& style = *styles;
     auto put = [&](const std::string& l, u8 st) {
         off.push_back(static_cast<u32>(text.size())), style.push_back(st);
         text += l + "\n";
@@ -958,6 +993,17 @@ void AsmFeature::sweep_fill() {
         l += r.status == 0 ? std::string("ok") : r.status < 0 ? std::string("not run") : "exit " + std::to_string(r.status);
         put(l, r.status != 0 ? 4 : r.seconds == best ? 3 : 0);
     }
+}
+}  // namespace
+
+void AsmFeature::sweep_fill() {
+    GpuKitUi& u = kit(gpukit_);
+    Doc* d = docs_.find_doc(u.sweep_doc);
+    if (!d || !u.sweep) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    sweep_text(*u.sweep, &text, &off, &style);
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
@@ -975,7 +1021,24 @@ void AsmFeature::sweep_done() {
     const bool kept = fs_mkdirs(dir, &why) && fs_write(file, csv, &why);
     if (kept) s->csv = file;
     sweep_fill();
+    // (One entry of Recent runs, its table with it; the trade-offs of FPGA builds are made of these below.)
+    const RunHandle run = std::exchange(gpukit_->sweep_kept, nullptr);
+    std::vector<RunResult> files = {{"sweep.csv", {}, csv}};
+    const auto over = [&] {
+        if (!run) return;
+        std::vector<u32> off;
+        std::vector<u8> style;
+        sweep_text(*s, &run->run.log, &off, &style);
+        const size_t bad = static_cast<size_t>(std::ranges::count_if(s->rows, [](const SweepRow& r) { return r.status != 0; }));
+        const auto first = std::ranges::find_if(s->rows, [](const SweepRow& r) { return r.status != 0; });
+        run->run.stopped = s->rows.size() < s->points.size();
+        run->run.status = first != s->rows.end() ? (first->status > 0 ? first->status : 1) : run->run.stopped ? -1 : 0;
+        run->run.summary = std::to_string(s->rows.size()) + (run->run.stopped ? " of " + std::to_string(s->points.size()) : std::string()) + (s->points.size() == 1 ? " point" : " points") + (bad ? ", " + std::to_string(bad) + " failed" : std::string());
+        run->results = std::move(files);
+        finished_runs().end(run);
+    };
     if (!kept) {
+        over();
         status_.notify("The sweep's table could not be written: " + why, 1);
     } else {
         const size_t failed = static_cast<size_t>(std::ranges::count_if(s->rows, [](const SweepRow& r) { return r.status != 0; }));
@@ -997,6 +1060,8 @@ void AsmFeature::sweep_done() {
             const std::string pcsv = base + "/pareto.csv", pmd = base + "/pareto.md";
             if (fs_write(pcsv, fpga_pareto_csv(params, s->fpga, t), &why) && fs_write(pmd, fpga_pareto_markdown(s->sw.command, params, s->fpga, t), &why)) {
                 const size_t front = static_cast<size_t>(std::ranges::count(t.front, true));
+                files.push_back({"pareto.csv", pcsv}), files.push_back({"pareto.md", pmd});
+                over();
                 status_.notify("Sweep: " + std::to_string(s->rows.size()) + " FPGA builds, " + std::to_string(front) + " on the front; the trade-offs in " + file_name(pmd));
                 docs_.open_file(pmd.c_str());
                 if (docs_.front_doc()) docs_.front_doc()->read_only = true;
@@ -1011,6 +1076,7 @@ void AsmFeature::sweep_done() {
                 return;
             }
         }
+        over();
         status_.notify("Sweep: " + std::to_string(s->rows.size()) + " of " + std::to_string(s->points.size()) + " points run" + (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "; its table in " +
                file_name(file) + " (p plots a column)");
         docs_.open_file(file.c_str());

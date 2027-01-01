@@ -174,6 +174,7 @@ struct SvFeature::SvUi {
         size_t next = 0;
         bool compiled = false, done = false, stopped = false;
         u64 started_ns = 0;
+        std::shared_ptr<struct RunUnderWay> kept;  // (for Recent runs: finishedruns.hpp)
     };
     std::shared_ptr<Regress> reg;
     u64 regress_doc = 0;

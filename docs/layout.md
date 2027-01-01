@@ -132,6 +132,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
+- `finishedruns.cpp, finishedruns.hpp`: Work that is no task's (a sweep, an MPI run, a check, a profile) handed to the Recent Runs feed as it ends
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
@@ -173,6 +174,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
+- `runfilter.cpp, runfilter.hpp`: A filter of the Recent Runs feed (fieldfilter.hpp's language)
+- `runresults.cpp, runresults.hpp`: The result files of finished runs (the Recent Runs feed's, runfeed.hpp)
 - `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `settingdocs.cpp, settingdocs.hpp`: What each setting is, in words (settingdocs.cpp), under the headings the settings screen has
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
@@ -1642,6 +1645,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `secretlook.cpp, secretlook.hpp`: The changes looked at for keys and tokens (secretscan.hpp), for a commit about to be made and for "Git
 - `sessionaccess.hpp`: SessionAccess: the session's files and window
 - `status.hpp`: Status: what the user is told and asked.
+- `sweepagain.hpp`: A sweep of Recent runs started once more
 - `taskrunner.hpp`: TaskRunner: work done apart from the frame.
 - `termaccess.hpp`: TermAccess: the terminals
 - `testaccess.hpp`: TestAccess: the tests

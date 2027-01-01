@@ -34,7 +34,7 @@ private:
     void live_run(const std::string& a, const std::string& b, const std::string& tol);
     void compare_run(const std::string& a, const std::string& b, const std::string& tol);
     struct Runs;
-    void formats_run(const std::string& command, const std::string& result, const std::string& formats);
+    void formats_run(const std::string& root, const std::string& command, const std::string& result, const std::string& formats);
     void formats_page(const std::string& full, const std::string& full_type, const std::vector<FormatFile>& files);
     BufferAccess& docs_;
     PanelHost& panels_;

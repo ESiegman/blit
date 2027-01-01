@@ -979,6 +979,10 @@ if(BLIT_DEV)
     add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
+    # The files finished runs made, under a limit, and the filter of the runs (tests/runresults_test.cpp).
+    add_executable(blit_runresults_test tests/runresults_test.cpp)
+    target_link_libraries(blit_runresults_test PRIVATE blit_core)
+    add_test(NAME runresults COMMAND blit_runresults_test)
     # What each module of an FPGA design uses, read from yosys and Vivado
     # (tests/moduleuse_test.cpp); its builds by commit, a planted regression
     # found in a git repository made there (tests/fpgahistory_test.cpp).

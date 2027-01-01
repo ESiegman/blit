@@ -478,12 +478,12 @@ void StateDb::put_cap() {
 
 u64 StateDb::trim_table(const StateCap& c) {
     u64 dropped = 0;
-    const std::string order = c.oldest + " DESC, rowid DESC";
-    if (c.rows && exec("DELETE FROM " + c.table + " WHERE rowid IN (SELECT rowid FROM " + c.table + " ORDER BY " + order + " LIMIT -1 OFFSET ?)", {c.rows}))
+    const std::string order = c.oldest + " DESC, rowid DESC", rows = c.table + (c.spare.empty() ? "" : " WHERE NOT (" + c.spare + ")");
+    if (c.rows && exec("DELETE FROM " + c.table + " WHERE rowid IN (SELECT rowid FROM " + rows + " ORDER BY " + order + " LIMIT -1 OFFSET ?)", {c.rows}))
         dropped += static_cast<u64>(sqlite3_changes64(db_));
     if (c.bytes && !c.size.empty() &&
         exec("DELETE FROM " + c.table + " WHERE rowid IN (SELECT r FROM (SELECT rowid AS r, sum(" + c.size + ") OVER (ORDER BY " + order + " ROWS UNBOUNDED PRECEDING) AS run FROM " +
-                 c.table + ") WHERE run > ?)",
+                 rows + ") WHERE run > ?)",
              {c.bytes}))
         dropped += static_cast<u64>(sqlite3_changes64(db_));
     return dropped;
@@ -502,9 +502,11 @@ u64 StateDb::trim() {
     for (const StateCap& c : schema_.caps) dropped += trim_table(c);
     for (int round = 0; schema_.file_bytes && round < 16 && used_bytes() > schema_.file_bytes; ++round) {
         u64 now = 0;
-        for (const StateCap& c : schema_.caps)
-            if (exec("DELETE FROM " + c.table + " WHERE rowid IN (SELECT rowid FROM " + c.table + " ORDER BY " + c.oldest + ", rowid LIMIT (SELECT (count(*) + 3) / 4 FROM " + c.table + "))"))
+        for (const StateCap& c : schema_.caps) {
+            const std::string rows = c.table + (c.spare.empty() ? "" : " WHERE NOT (" + c.spare + ")");
+            if (exec("DELETE FROM " + c.table + " WHERE rowid IN (SELECT rowid FROM " + rows + " ORDER BY " + c.oldest + ", rowid LIMIT (SELECT (count(*) + 3) / 4 FROM " + rows + "))"))
                 now += static_cast<u64>(sqlite3_changes64(db_));
+        }
         dropped += now;
         if (now == 0) break;
     }

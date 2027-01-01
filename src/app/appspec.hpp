@@ -22,6 +22,7 @@
 
 namespace blit {
 
+struct FeedRun;
 struct SpecChecker;
 struct SpecPlace;
 struct SpecRecord;
@@ -64,10 +65,12 @@ public:
     void missing(const std::string& language, const std::string& host);
     // Work on the feature's thread, said to go on in the status bar and the
     // tab; what it returns is done here at its end (nothing, where it was
-    // stopped or its why was said).
+    // stopped): take(), or could_not(). `run`: the check as Recent runs
+    // keeps it (finishedruns.hpp), of the project that `dir` is in.
     using Doing = std::function<void(const std::string&)>;
-    void work(const std::string& started, const std::string& host, std::function<std::function<void()>(std::stop_token, const Doing&)> job);
+    void work(const std::string& started, const std::string& host, const std::string& dir, FeedRun run, std::function<std::function<void()>(std::stop_token, const Doing&)> job);
     void take(const Shown& of, SpecReport report, const std::string& why);
+    void could_not(const std::string& why);  // the checker did not run: said
 
 private:
     struct Data;
@@ -78,6 +81,7 @@ private:
     void pick(const Asked& a);
     void pick_property(Asked a);
     void begin(const Asked& a);
+    void rerun(const FeedRun& r);
     void no_config(const Asked& a);
     void faults(const std::string& file, const std::string& checker, SpecReport* r);
     void fill(bool front_line = false);

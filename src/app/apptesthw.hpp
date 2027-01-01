@@ -97,6 +97,7 @@ private:
     std::string now_;  // (the test that is running: its id)
     u32 round_ = 0, passed_ = 0, failed_ = 0, skipped_ = 0;
     bool stopped_ = false;
+    std::shared_ptr<struct RunUnderWay> kept_;  // (for Recent runs: finishedruns.hpp)
     u64 problems_ = 0;  // (the Problems tab's group)
     u64 page_ = 0;      // (the page's tab)
 };

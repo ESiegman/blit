@@ -183,6 +183,11 @@ public:
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
     void build_settle();   // looked at now, and waited for
     std::vector<BuildTask> build_tasks();
+    // What the tasks and run configurations there are now set for what they
+    // run ("NAME=value"): not to be kept with a run (runfeed.hpp's KeptEnv).
+    // (whose: the one a run named `run` has them from: itself, or the
+    // configuration chosen, as tests have.)
+    std::vector<std::string> env_values(const std::string& run = {}, std::string* whose = nullptr) const;
     bool build_ready_for(const std::string& root);
     bool build_has_matlab() const;  // (the folder's tasks, as last looked at, run MATLAB: not waited for)
     void build_when_ready(std::function<void()> go);
@@ -239,6 +244,7 @@ public:
     // shell's own files set (cleanenv.hpp).
     void build_clean();
     void build_clean_pick();
+    bool run_clean_again(const std::string& name);  // the run "Build (clean)" once more (false: no task is called Build now)
     bool build_stop_named(const std::string& name);  // the run under way, if it is that task's: stopped, without asking
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);

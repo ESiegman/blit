@@ -442,6 +442,7 @@ command menu and the menu bar. The features stay; "off" only hides them.)lua"},
     {kSet, "the fewest timed runs of each command", "bench.runs"},
     {kSet, "more runs of a quick command, until they took this many seconds (1,000 runs at most)", "bench.seconds"},
     {kSet, "each run of a task or script kept with its commit, inputs and outputs, for \"Where did this file come from?\"", "build.provenance"},
+    {kSet, "the most the files kept with finished runs take, in MB, for each project: the oldest run's go first, a pinned run's never (0: none are kept)", "build.results_mb"},
 
     {kHead, "tests"},
     {kSet, "CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)", "test.jobs"},
