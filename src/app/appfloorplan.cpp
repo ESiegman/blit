@@ -565,12 +565,13 @@ bool FloorplanFeature::key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_SLASH:
             take();
-            status_.ask("Find a cell by its name or its module's", {}, [this](const std::string& typed) {
-                if (!ui_ || !ui_->plan || typed.empty()) return;
+            status_.ask("Find a cell by its name or its module's", {}, [this](const std::string& typed) -> std::string {
+                if (!ui_ || !ui_->plan || typed.empty()) return {};
                 const u32 c = floorplan_find(*ui_->plan, typed, ui_->shown.cell);
-                if (c == kFpNone) return status_.notify("No cell placed has \"" + typed + "\" in its name", 1);
+                if (c == kFpNone) return "No cell placed has \"" + typed + "\" in its name";
                 ui_->shown.show = FpShow::kModules;
                 choose(ui_->plan->cells[c].tile, c);
+                return {};
             });
             return true;
         case SDLK_R:

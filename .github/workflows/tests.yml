@@ -431,6 +431,10 @@ jobs:
       # is not done again by hand elsewhere (.github/ci/greps.py).
       - name: One place for each
         run: python3 .github/ci/greps.py
+      # A wrong answer to one of blit's questions is said under its line,
+      # which stays open, never in a message (.github/ci/asks.py).
+      - name: Wrong answers keep the line
+        run: python3 .github/ci/asks.py
       # A test, command, key, setting or function gone that no commit says is
       # meant, and what must not be public (.github/ci/change.py). (HEAD is the
       # merge GitHub made: its first parent is main.)

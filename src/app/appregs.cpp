@@ -513,47 +513,50 @@ void RegsFeature::snapshot_take() {
     status_.ask("Snapshot of (an address or an expression, and its length: rx_buf, or 0x20000000, 4K)", ui_->typed, [this](const std::string& typed) {
         std::string expr, why;
         u64 len = 0;
-        if (!memsnap_ask(typed, &expr, &len, &why)) return status_.notify("No snapshot: " + why, 1);
+        if (!memsnap_ask(typed, &expr, &len, &why)) return status_.refuse("No snapshot: " + why);
         ui_->typed = typed;
-        const auto take = [this, expr](u64 addr, u64 n) {
-            if (!n) return status_.notify("No snapshot: how long? \"" + expr + ", 256\"", 1);
-            if (n > kMemSnapMost) return status_.notify("No snapshot: " + expr + " is over 16 MB", 1);
-            snapshot_read(expr, addr, n, [this](MemSnapshot s) { snapshot_keep(s); });
+        const AskRefuse refuse = status_.ask_again();
+        const auto take = [this, expr, refuse](u64 addr, u64 n) {
+            if (!n) return refuse("No snapshot: how long? \"" + expr + ", 256\"");
+            if (n > kMemSnapMost) return refuse("No snapshot: " + expr + " is over 16 MB");
+            snapshot_read(expr, addr, n, [this](MemSnapshot s) { snapshot_keep(s); }, refuse);
         };
         char* end = nullptr;
         if (const u64 at = std::strtoull(expr.c_str(), &end, 0); std::isdigit(static_cast<unsigned char>(expr[0])) && !*end) return take(at, len);
         // Where it is: the object's address ("&x": the value itself), else its value; its size where none was typed.
         const bool of = expr[0] == '&';
         const std::string object = of ? expr.substr(1) : expr;
-        debug_.debugger_line("print/x &(" + object + ")", [this, take, len, object, expr](bool, std::string said) {
+        debug_.debugger_line("print/x &(" + object + ")", [this, take, refuse, len, object, expr](bool, std::string said) {
             u64 addr = 0;
             const bool lvalue = memsnap_number(said, &addr);
             const std::string next = lvalue ? "print/x sizeof(" + object + ")" : "print/x " + expr;
-            debug_.debugger_line(next, [this, take, len, lvalue, addr, expr](bool ok, std::string answer) {
+            debug_.debugger_line(next, [take, refuse, len, lvalue, addr, expr](bool ok, std::string answer) {
                 u64 v = 0;
-                if (!memsnap_number(answer, &v)) return status_.notify("No snapshot: " + (ok ? expr + " is not at an address" : answer), 1);
+                if (!memsnap_number(answer, &v)) return refuse("No snapshot: " + (ok ? expr + " is not at an address" : answer));
                 take(lvalue ? addr : v, len ? len : lvalue ? v : 0);
             });
         });
     });
 }
 
-// A stretch of memory read whole, unless a register whose read changes it is in it.
-void RegsFeature::snapshot_read(const std::string& name, u64 addr, u64 len, std::function<void(MemSnapshot)> then) {
+// A stretch of memory read whole, unless a register whose read changes it is
+// in it (`refuse`: the question it was typed in, to say so there).
+void RegsFeature::snapshot_read(const std::string& name, u64 addr, u64 len, std::function<void(MemSnapshot)> then, AskRefuse refuse) {
+    if (!refuse) refuse = [this](const std::string& why) { status_.notify(why, 1); };
     RegsUi& ui = *ui_;
     if (ui.taking) return status_.notify("A snapshot is being taken already", 1);
     if (index_ready())
         for (const SvdPeripheral& p : ui.index->svd().peripherals)
             for (const SvdRegister& r : p.registers)
                 if (r.read_clears && r.address < addr + len && r.address + r.size / 8 > addr)
-                    return status_.notify("No snapshot: reading " + p.name + "." + r.name + " changes it, and it is in there", 1);
+                    return refuse("No snapshot: reading " + p.name + "." + r.name + " changes it, and it is in there");
     ui.taking = true;
     debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     if (len > 1u << 20) status_.notify("Reading " + size_text(len) + "\xE2\x80\xA6");
-    debug_.read_memory(addr, len, [this, name, addr, len, then = std::move(then)](std::string bytes, u64) {
+    debug_.read_memory(addr, len, [this, name, addr, len, refuse, then = std::move(then)](std::string bytes, u64) {
         ui_->taking = false;
         status_.unnotify("Reading " + size_text(len) + "\xE2\x80\xA6");
-        if (bytes.empty()) return status_.notify("No snapshot: the memory of " + name + " could not be read", 1);
+        if (bytes.empty()) return refuse("No snapshot: the memory of " + name + " could not be read");
         if (bytes.size() < len) status_.notify("Only the first " + std::to_string(bytes.size()) + " of " + std::to_string(len) + " bytes of " + name + " could be read", 1);
         char when[32];
         const std::time_t now = std::time(nullptr);

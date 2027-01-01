@@ -503,18 +503,19 @@ bool App::hex_save(Doc& d, std::string* err) {
 void App::hex_goto() {
     if (!pane_->doc->hex) return notify("Go to offset: the tab in front is not a hex view (Open the file as hex)");
     const u64 id = pane_->doc->id;
-    find_choose(kFindInput, "Go to offset", {}, [this, id](const std::string& typed) {
+    find_choose(kFindInput, "Go to offset", {}, [this, id](const std::string& typed) -> std::string {
         Doc* d = find_doc(id);
-        if (!d) return;
+        if (!d) return {};
         CalcValue v;
         std::string why;
-        if (!calc_eval(typed, &v, &why) || v.is_float || v.i < 0) return notify("Go to offset: " + (why.empty() ? "an offset is a whole number" : why), 1);
+        if (!calc_eval(typed, &v, &why) || v.is_float || v.i < 0) return "Go to offset: " + (why.empty() ? "an offset is a whole number" : why);
         Pane* where = nullptr;
         size_t at = 0;
         find_doc(id, &where, &at);
         focus_pane(where);
         tab_show(at);
         hex_to(static_cast<u64>(v.i));
+        return {};
     });
 }
 
@@ -535,18 +536,19 @@ void App::hex_to(u64 want) {
 void App::hex_find() {
     Doc& d = *pane_->doc;
     if (!d.hex) return notify("Find bytes: the tab in front is not a hex view (Open the file as hex)");
-    find_choose(kFindInput, "Find bytes (7f 45 ?? 46, or \"text\")", d.hex->last_find, [this, id = d.id](const std::string& typed) {
+    find_choose(kFindInput, "Find bytes (7f 45 ?? 46, or \"text\")", d.hex->last_find, [this, id = d.id](const std::string& typed) -> std::string {
         Pane* where = nullptr;
         size_t at = 0;
         const Doc* const now = find_doc(id, &where, &at);
-        if (!now || !now->hex || typed.empty()) return;
+        if (!now || !now->hex || typed.empty()) return {};
         HexPattern p;
         std::string why;
-        if (!hex_pattern_parse(typed, &p, &why)) return notify("Find bytes: " + why, 1);
+        if (!hex_pattern_parse(typed, &p, &why)) return "Find bytes: " + why;
         focus_pane(where);
         tab_show(at);
         now->hex->last_find = typed, now->hex->find = std::move(p);
         hex_find_go(id, false, true);
+        return {};
     });
 }
 
@@ -713,8 +715,8 @@ void App::hex_struct(const std::string& spec) {
         });
     }
     d.hex->last_struct = spec;
-    struct_layout(spec, parent_of(d.hex->path), hex_abi(d), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
-        if (!s) return notify(why, 1);
+    struct_layout(spec, parent_of(d.hex->path), hex_abi(d), [this, refuse = find_ask_again(), id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
+        if (!s) return refuse(why);
         hex_struct_lay(id, at, *s);
     });
 }

@@ -355,10 +355,10 @@ void GitMoreFeature::patches_out(MailPatches mail) {
     ask.wants.said = [](const GitCommit&, size_t i) { return i == 0 ? std::string("this one") : "it and the " + std::to_string(i) + " after it"; };
     ask.none = "No commits to save";
     ask.chose = [this, root, mail = std::move(mail)](const std::string& from) {
-        status_.ask("Into the folder", root + "/patches", [this, from, root, mail](const std::string& typed) {
-            if (typed.empty()) return;
+        status_.ask("Into the folder", root + "/patches", [this, from, root, mail](const std::string& typed) -> std::string {
+            if (typed.empty()) return {};
             const std::string dir = path_for_repo(root, typed);
-            if (dir.empty()) return status_.notify("The folder must be on the repository's machine", 1);
+            if (dir.empty()) return "The folder must be on the repository's machine";
             // (The first commit of all has no parent: --root takes it.)
             repo_.git_ask({"rev-parse", "--verify", "-q", from + "^"}, "Patches", [this, from, root, typed, dir, mail](bool has_parent, std::string) {
                 std::vector<std::string> args = {"format-patch", "-o", dir};
@@ -373,6 +373,7 @@ void GitMoreFeature::patches_out(MailPatches mail) {
                     status_.notify_act(saved, 0, "Send by mail\xE2\x80\xA6", [root, typed, files, mail] { mail(root, typed, files); });
                 });
             });
+            return {};
         });
     };
     repo_.git_choose(std::move(ask));
@@ -389,21 +390,21 @@ void GitMoreFeature::patches_in() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
     const std::string root = st->root;
-    status_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this, root](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this, root](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         std::string text, why;
-        if (is_remote(typed)) return status_.notify("Copy the patch to this machine first, or apply it in a terminal there", 1);
+        if (is_remote(typed)) return "Copy the patch to this machine first, or apply it in a terminal there";
         // (All of it, or none: git takes a mailbox cut short for a whole one.)
-        if (!fs_read_whole(typed, &text, &why, kPatchMost, {})) return status_.notify("Cannot read " + typed + (why.empty() ? "" : ": " + why), 1);
-        if (text.empty()) return status_.notify(typed + " is empty", 1);
+        if (!fs_read_whole(typed, &text, &why, kPatchMost, {})) return "Cannot read " + typed + (why.empty() ? "" : ": " + why);
+        if (text.empty()) return typed + " is empty";
         const bool mbox = text.starts_with("From ") || (text.find("\nFrom ") != std::string::npos && text.find("\nSubject: ") != std::string::npos);
         if (mbox) {
             repo_.git_act({"am", "--3way"}, "Apply patches", std::move(text));
-            return;
+            return {};
         }
         // (git apply changes nothing unless all of it applies: what it says
         // when not is the Git tab's note, or the message.)
-        if (is_remote(root)) return repo_.git_act({"apply", "-"}, "Apply patch", std::move(text));
+        if (is_remote(root)) return repo_.git_act({"apply", "-"}, "Apply patch", std::move(text)), std::string();
         struct Before {
             PatchFile f;
             std::string text;
@@ -434,6 +435,7 @@ void GitMoreFeature::patches_in() {
             session_.reload_changed();
             status_.notify("Applied the patch: " + std::to_string(before.size()) + (before.size() == 1 ? " file" : " files") + (whole ? "" : " (one is too large for blit to undo it)"));
         });
+        return {};
     });
 }
 

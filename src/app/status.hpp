@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "askhistory.hpp"
 #include "common.hpp"
 #include "hwgate.hpp"
@@ -56,18 +57,29 @@ public:
     // nothing chosen (Esc, or another box in its place).
     virtual void choose_dropped(std::function<void()> dropped) = 0;
     // The list just opened by choose(): Enter where no item matches what
-    // is typed gives the typed text to `typed`.
-    virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
+    // is typed gives the typed text to `typed`, which refuses it as ask()'s
+    // answer does.
+    virtual void choose_typed(AskTake typed) = 0;
     // A line typed by the user, a file or a folder picked, in the box at
-    // the top, starting from `typed` (nothing called if it is closed). A
+    // the top, starting from `typed` (nothing called if it is closed).
+    // `answered` checks what was typed as it takes it: where that will not
+    // do it returns why (nothing done), and the box is there again with
+    // what was typed, the reason under it. Never a notify() for that: the
+    // user would type it all again (.github/ci/asks.py). A
     // line's answers are kept, for Up in the same question later and for
     // "Repeat the last command": keep says kNever for one that is, or may
     // have in it, a secret (a token, a key, a URL with one).
-    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep = AskKeep::kKeep) = 0;
+    virtual void ask(const std::string& prompt, const std::string& typed, AskTake answered, AskKeep keep = AskKeep::kKeep) = 0;
     // A secret typed by the user: hidden as it is typed, never kept with what is asked.
-    virtual void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) = 0;
-    virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
-    virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
+    virtual void ask_hidden(const std::string& prompt, AskTake answered) = 0;
+    virtual void ask_file(const std::string& prompt, const std::string& start, AskTake picked) = 0;
+    virtual void ask_folder(const std::string& prompt, const std::string& start, AskTake picked) = 0;
+
+    // Called in an answer that a job has to check: what the job's end tells
+    // why it will not do, for the same as returning it.
+    virtual AskRefuse ask_again() = 0;
+    // The same at once, for what an answer calls: with no answer being given, a message.
+    void refuse(const std::string& why) { ask_again()(why); }
 
     // A yes or no asked of the user, and waited for (Return: `yes`, or `no`
     // where enter_yes is false).

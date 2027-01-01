@@ -168,13 +168,14 @@ void PdfFeature::page_ask() {
     const Doc* const front = docs_.front_doc();
     if (!front || !front->pdf || PdfTabs::pages(*front->pdf) == 0) return status_.notify("No PDF in front", 1);
     const u64 id = front->id;
-    status_.ask("Page", {}, [this, id](const std::string& typed) {
+    status_.ask("Page", {}, [this, id](const std::string& typed) -> std::string {
         Doc* d = docs_.find_doc(id);
-        if (!d || !d->pdf) return;
+        if (!d || !d->pdf) return {};
         const int page = std::atoi(typed.c_str());
-        if (page < 1) return status_.notify("Not a page number: " + typed, 1);
+        if (page < 1) return "Not a page number: " + typed;
         PdfTabs::go_page(*d->pdf, page - 1);
         status_.redraw();
+        return {};
     });
 }
 

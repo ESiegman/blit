@@ -173,6 +173,29 @@ int main() {
     routed.feed(wns + "INFO: [Route 35-57] Estimated Timing Summary | WNS=5.480  | TNS=0.000  | WHS=0.239  | THS=0.000  |\n");
     check("a summary read: the estimate no longer", BuildScan::summary_of(routed.outcome()), "WNS -1.000 ns, TNS -4.000 ns, WHS +0.100 ns");
 
+    BuildScan no_hold("/w");
+    no_hold.feed("INFO: [Route 35-57] Estimated Timing Summary | WNS=0.000  | TNS=0.000  | WHS=N/A    | THS=N/A    |\n");
+    check("a known 0, and a hold slack that is not known", BuildScan::summary_of(no_hold.outcome()), "WNS +0.000 ns, TNS +0.000 ns (estimated)");
+    // nextpnr's slack: none for a clock whose worst path is between opposite edges, or with no frequency asked for.
+    const auto clock = [](const std::string& edges, const std::string& rest) {
+        BuildScan s("/w");
+        s.feed((edges.empty() ? "" : "Info: Critical path report for clock 'clk$g' (" + edges + "):\n") + "Info: Max frequency for clock 'clk$g': " + rest + "\n");
+        s.finish();
+        return BuildScan::summary_of(s.outcome()) + (s.found().empty() ? "" : " | " + s.found()[0].message);
+    };
+    check("the same edges", clock("posedge -> posedge", "250.00 MHz (PASS at 200.00 MHz)"), "clk 250.0 MHz, slack +1.00 ns");
+    check("a known 0", clock("negedge -> negedge", "200.00 MHz (PASS at 200.00 MHz)"), "clk 200.0 MHz, slack +0.00 ns");
+    check("opposite edges", clock("negedge -> posedge", "250.00 MHz (PASS at 200.00 MHz)"), "clk 250.0 MHz, 200.0 asked, slack unknown");
+    check("and too slow", clock("posedge -> negedge", "150.00 MHz (FAIL at 200.00 MHz)"), "clk 150.0 MHz, 200.0 asked, slack unknown | Timing not met: clock 'clk' at 150.00 MHz, 200.00 MHz asked for");
+    BuildScan several("/w");  // (the shorter names set to the right, as nextpnr prints several clocks)
+    several.feed("Info: Max frequency for clock       'clk': 250.00 MHz (PASS at 200.00 MHz)\nWarning: Max frequency for clock 'pixel_clk': 80.00 MHz (FAIL at 100.00 MHz)\n"
+                 "Warning: Max frequency for clock       'spi': 40.00 MHz (FAIL at 50.00 MHz)\n");
+    several.finish();
+    std::string slow;
+    for (const auto& p : several.found()) slow += p.message + " | ";
+    check("several clocks: each of them", slow, "Timing not met: clock 'pixel_clk' at 80.00 MHz, 100.00 MHz asked for (slack -2.50 ns) | Timing not met: clock 'spi' at 40.00 MHz, 50.00 MHz asked for (slack -5.00 ns) | ");
+    check("no frequency asked for", clock("", "250.00 MHz"), "clk 250.0 MHz");
+
     if (!failed) std::puts("buildscan_test: ok");
     return failed ? 1 : 0;
 }

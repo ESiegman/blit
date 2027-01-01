@@ -244,11 +244,12 @@ bool MatlabJobsFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_D: job(Do::kDelete); break;
         case SDLK_B: {
             const std::string root = workspace_.build_root();
-            status_.ask_file("Send a MATLAB file (.m) as a batch job", (root.empty() ? workspace_.default_workdir() : root) + "/", [this](const std::string& file) {
+            status_.ask_file("Send a MATLAB file (.m) as a batch job", (root.empty() ? workspace_.default_workdir() : root) + "/", [this](const std::string& file) -> std::string {
                 std::string source;
-                if (file.empty()) return;
-                if (!file.ends_with(".m") || !fs_read(file, &source, 16u << 20)) return status_.notify("Send a batch job: a MATLAB script or function (.m), not " + file, 1);
+                if (file.empty()) return {};
+                if (!file.ends_with(".m") || !fs_read(file, &source, 16u << 20)) return "Send a batch job: a MATLAB script or function (.m), not " + file;
                 send_file(file, source);
+                return {};
             });
             break;
         }
@@ -431,12 +432,13 @@ void MatlabJobsFeature::pool() {
             return matlab_.matlab_question("pool_stop", {}, done(busy, "The pool was not stopped", "MATLAB's parallel pool has stopped"));
         }
         profile_pick("Start a parallel pool on", false, [this, done](const std::string& profile) {
-            status_.ask("Workers (empty: as many as the profile " + profile + " says)", "", [this, done, profile](const std::string& typed) {
+            status_.ask("Workers (empty: as many as the profile " + profile + " says)", "", [this, done, profile](const std::string& typed) -> std::string {
                 const std::string n(str_trim(typed));
-                if (n.find_first_not_of("0123456789") != std::string::npos || n == "0") return status_.notify("A number of workers: " + n, 1);
+                if (n.find_first_not_of("0123456789") != std::string::npos || n == "0") return "A number of workers: " + n;
                 const std::string busy = "Starting a parallel pool on " + profile + "\xE2\x80\xA6";
                 status_.notify(busy);
                 matlab_.matlab_question("pool_start", {profile, n}, done(busy, "No parallel pool", "MATLAB's parallel pool is running"));
+                return {};
             });
         });
     });
@@ -460,17 +462,18 @@ void MatlabJobsFeature::send_file(const std::string& file, const std::string& so
 }
 
 void MatlabJobsFeature::send_with(const MlRunFile& f, const std::string& source, const std::string& profile) {
-    status_.ask("Workers for its parfor and spmd (0: none, it runs on one worker)", "0", [this, f, source, profile](const std::string& typed) {
+    status_.ask("Workers for its parfor and spmd (0: none, it runs on one worker)", "0", [this, f, source, profile](const std::string& typed) -> std::string {
         const std::string n = str_trim(typed).empty() ? "0" : std::string(str_trim(typed));
-        if (n.find_first_not_of("0123456789") != std::string::npos) return status_.notify("A number of workers: " + n, 1);
-        if (f.kind == MlRunFile::kScript) return send_now(f, profile, n, {});
+        if (n.find_first_not_of("0123456789") != std::string::npos) return "A number of workers: " + n;
+        if (f.kind == MlRunFile::kScript) return send_now(f, profile, n, {}), std::string();
         const std::string inputs = codegen_default_args(source);
-        if (inputs == "{}") return send_now(f, profile, n, inputs);
+        if (inputs == "{}") return send_now(f, profile, n, inputs), std::string();
         status_.ask("Inputs of " + f.name + ", as MATLAB (its workspace's variables can be named)", inputs, [this, f, profile, n](const std::string& in) {
             std::string cell(str_trim(in));
             if (!cell.starts_with('{')) cell = "{" + cell + "}";
             send_now(f, profile, n, cell);
         });
+        return {};
     });
 }
 

@@ -1023,8 +1023,9 @@ void App::structure_block() {
     vim_attach();
     vim_language();
     if (!cfg_.modal) vim_->shift = indent_unit(), vim_->read_only = false;  // (attaching sets these with modes on)
-    auto put = [this](const std::string& header) {
-        if (!pane_ || !pane_->doc) return;
+    auto put = [this](const std::string& header) -> std::string {  // (why it could not be)
+        if (!pane_ || !pane_->doc) return {};
+        std::string why;
         Editor& ed = pane_->doc->ed;
         if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_->keys(ed, vim_->visual() ? "Se" : "ysse");
@@ -1037,16 +1038,18 @@ void App::structure_block() {
                 vim_->feed(ed, VimKey{VimKey::kEnter, 0, false});
             }
         } else if (!vim_->structure(ed, StructEdit::kBlock, 1, ed.sel_min(), ed.sel_max(), header)) {
-            notify(vim_->message());
+            why = vim_->message();
         }
         vim_after(Vim::kHandled);
         scroll_to_cursor();
         dirty_ = true;
+        return why;
     };
-    if (!vim_->code->headed) return put({});
-    find_choose(kFindInput, vim_->code->colon ? "Block, such as if x or with open(p) as f" : "Block, such as if x or for k = 1:3", "", [put](const std::string& typed) {
-        if (!typed.empty()) put(typed);
-    });
+    if (!vim_->code->headed) {
+        if (const std::string why = put({}); !why.empty()) notify(why);
+        return;
+    }
+    find_choose(kFindInput, vim_->code->colon ? "Block, such as if x or with open(p) as f" : "Block, such as if x or for k = 1:3", "", [put](const std::string& typed) { return typed.empty() ? std::string() : put(typed); });
 }
 
 // The cursor has gone into lines folded away (a search, a jump, an edit):

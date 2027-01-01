@@ -37,7 +37,7 @@ private:
     void columns_ask(Doc& d);
     void entry_open(const LogEntry& e, const std::string& title);
     const LogEntry* entry_here(const Doc& d) const;
-    void filter_ask(u64 id, const std::string& typed, const std::string& wrong);
+    void filter_ask(u64 id, const std::string& typed);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

@@ -11,6 +11,10 @@ only a C compiler's preprocessor, and nothing where there is none.
 import os
 import re
 import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cubemx  # noqa: E402
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 TREE = "command:Show the devicetree"
@@ -110,9 +114,62 @@ def test_the_tree(t):
     t.check("p: its pins", "usart1" in b.last("key:p;settle;frame;embdump:dtcursor"), True)
     t.check("t: back in the tree", b.last("key:t;settle;frame;embdump:dtcursor")[5:].split("{")[0].strip(), "usart1: serial@40013800")
     # Its overlay taken off again.
-    b("key:a;settle;frame;text:Take off;key:Return")
+    b("key:l;settle;frame;text:Take off;key:Return")
     t.check("an overlay taken off", row(b, "devicetree", "current-speed"), "current-speed = <115200>;  plank.dts:25")
     t.check("and nothing is used twice", problems(b), ["none"])
+
+
+def test_a_pin_put_on_another(t):
+    """a in the pins' tab: the signal's other pin written at the line that sets it; where that is the board's file, which is Zephyr's, in the application's overlay."""
+    a = app(t)
+    b = opened(t, a, "app.overlay")
+    b(PINS)
+    put_on(b, "dtpins", "USART1_TX, was")
+    t.check("the pins it could be on", b.last("key:a;finddump"), "pick [] 1 : >PA9  (usart1_tx_pa9)")
+    got = b.last("key:Return;settle;frame;lua:print(blit.info(0).name, (blit.cursor()), blit.lines(0, (blit.cursor()), (blit.cursor()))[1])")
+    t.check("written on the overlay's line", got.split(None, 1)[1].split(None, 2), ["app.overlay", "3", "pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pb7>;"])
+    b("key:cmd+S;settle;frame")
+    t.check("saved: on its new pin", row(b, "dtpins", "USART1_TX").split("  ")[0], "PA9")
+    b(PINS)
+    led = row(b, "dtpins", "gpios").split("  ")[0]
+    put_on(b, "dtpins", led + " ")
+    b("key:a;settle;frame;text:PC5;key:Return;settle;frame")
+    got = b.last("lua:print(blit.info(0).name .. ': ' .. table.concat(blit.lines(0, -4, -1), ' '))")
+    t.check("the board's own: set again in the overlay", re.sub(r"\s+", " ", got).split("app.overlay: ")[-1].startswith("&") and "<&gpioc 5 " in got, True)
+    b("key:cmd+S;settle;frame")
+    t.check("and the tree has it there", "gpios" in row(b, "dtpins", "PC5"), True)
+
+
+STM32_PINCTRL = """#define STM32F1_PINMUX(port, line, mode) ((((port) - 'A') << 9) | ((line) << 5) | (mode))
+#define ACME_ALTERNATE 7
+#define ACME_INPUT 7
+"""
+
+
+def test_names_and_live_modes(t):
+    """The list of what each pin is for, of a Zephyr project: its devices beside the modes a stopped board's registers say, and the pin whose mode disagrees marked."""
+    a = app(t)
+    os.remove(a + "/app.overlay")
+    t.write("app/app.overlay", "/ { leds { compatible = \"gpio-leds\"; heater: heater { gpios = <&gpioa 5 0>; }; }; };\n")
+    # (The chip's pins written as an STM32F4's are, whose registers the board has.)
+    chip = t.path("zephyr/dts/acme/chip.dtsi")
+    with open(chip) as f:
+        text = f.read().replace("st,stm32f1-pinctrl", "st,stm32-pinctrl")
+    with open(chip, "w") as f:
+        f.write(text)
+    t.write("zephyr/include/zephyr/dt-bindings/pinctrl/acme-pinctrl.h", STM32_PINCTRL)
+    # PA9 AF7, PA10 left an input, PA5 an output; PB6 and PB7 analog.
+    env = cubemx.stopped_board(t, a, "STM32F411CEUx", {"A": cubemx.words((2 << 18) | (1 << 10), 0, 0, 0, 0, 1 << 5, 0, 0, 0, 7 << 4), "B": cubemx.words(0xF000, *[0] * 9), "C": cubemx.words(*[0] * 10)})
+    b = opened(t, a, "src/main.c", env=env)
+    b("command:Show the GPIO pins;embwait:gpio=heater")
+    b("runconfdump;key:F5;debugwait:stopped;embwait:gpio=at the last stop")
+    got = cubemx.gpio(b.last("embdump:gpio"))
+    t.check("the heading", got[0].split(" · ")[:2], ["GPIO pins", "plank (build)"])
+    t.check("a name and a live mode together", cubemx.pin(got, "PA9").split(" | ")[:4], ["PA9", "usart1", "USART1_TX", "AF7 push-pull, low speed"])
+    t.check("an LED's", cubemx.pin(got, "PA5"), "PA5 | heater | gpios | output push-pull, low speed | in 0 | out 1 | app.overlay:1")
+    t.check("the one that disagrees is marked", [w for w in cubemx.pin(got, "PA10").split(" | ") if not w.startswith("in ")][:5], ["PA10", "usart1", "USART1_RX", "input", "✗ set to be AF7"])
+    t.check("the heading counts those marked", got[1].split()[0], str(len([l for l in got if "✗" in l])))
+    b("key:shift+F5;debugwait:idle")
 
 
 def test_a_linux_board(t):

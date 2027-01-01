@@ -1888,37 +1888,37 @@ struct TableTabs::Impl {
     // A filter as it is said: with its column's name, or of the whole row.
     static std::string filter_said(const TableView& v, const TableFilter& f) { return f.col == TableFilter::kRows ? f.text : v.cols[f.col].name + " " + f.text; }
 
-    // What the column's cells are to be, or (kRows) the rows to have, asked;
-    // `wrong`: why the one typed is no filter.
-    void filter_ask(TableView& v, u32 col, const std::string& typed, const std::string& wrong) {
+    // What the column's cells are to be, or (kRows) the rows to have, asked.
+    void filter_ask(TableView& v, u32 col, const std::string& typed) {
         const bool rows = col == TableFilter::kRows;
         host.ask_text(v.doc, rows ? "Only rows with (" + v.src->filter_hint() + ")" : "Filter " + v.cols[col].name + (filtered(v, col) ? " (empty: off; " : " (") + "> 3, ~ regex, == x, null, !null)",
-                      [this, col](TableView& t, const std::string& s) { filter_typed(t, col, s); }, typed, wrong);
+                      [this, col](TableView& t, const std::string& s) { return filter_typed(t, col, s); }, typed);
     }
 
     // (the rows' filter there is, to be written again)
     void rows_filter_ask(TableView& v) {
         const auto now = std::ranges::find(v.filters, TableFilter::kRows, &TableFilter::col);
-        filter_ask(v, TableFilter::kRows, now == v.filters.end() ? std::string() : now->text, {});
+        filter_ask(v, TableFilter::kRows, now == v.filters.end() ? std::string() : now->text);
     }
 
-    void filter_typed(TableView& v, u32 col, const std::string& typed) {
+    std::string filter_typed(TableView& v, u32 col, const std::string& typed) {
         const bool rows = col == TableFilter::kRows;
-        if (!rows && col >= v.cols.size()) return;  // (another table by now)
+        if (!rows && col >= v.cols.size()) return {};  // (another table by now)
         if (typed.find_first_not_of(" \t") == std::string::npos && filtered(v, col)) {  // (nothing: the column's own taken off, the others kept)
             std::erase_if(v.filters, [&](const TableFilter& f) { return f.col == col && !f.kept; });
             refilter(v);
             say(v, rows ? "The rows' filter removed" : "Filter on " + v.cols[col].name + " removed");
-            return host.redraw();
+            return host.redraw(), std::string();
         }
         TableFilter f;
         std::string why;
-        if (typed.find_first_not_of(" \t") == std::string::npos) return say(v, "Filter: nothing to filter by", true), host.redraw();
-        if (!(rows ? v.src->filter_read(typed, &f, &why) : TableFilter::parse(col, typed, &f, &why))) return filter_ask(v, col, typed, why);
+        if (typed.find_first_not_of(" \t") == std::string::npos) return say(v, "Filter: nothing to filter by", true), host.redraw(), std::string();
+        if (!(rows ? v.src->filter_read(typed, &f, &why) : TableFilter::parse(col, typed, &f, &why))) return why;
         if (rows) std::erase_if(v.filters, [](const TableFilter& of) { return of.col == TableFilter::kRows; });  // (the one before it was in the line)
         v.filters.push_back(std::move(f));
         refilter(v);
         host.redraw();
+        return {};
     }
 };
 
@@ -2928,7 +2928,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
                 return done();
             }
             if (v.src->whole_rows()) m.rows_filter_ask(v);
-            else m.filter_ask(v, v.col, {}, {});
+            else m.filter_ask(v, v.col, {});
             return done();
         case SDLK_I:
             if (shift) return done();

@@ -51,7 +51,7 @@ private:
     void reopen(const FeedRun& r, const std::string& path);
     void split(const std::string& text, const std::string& title, const std::string& state);
     void fill();
-    void filter_ask(const std::string& typed, const std::string& wrong);
+    void filter_ask(const std::string& typed);
     void rank_tab(int rank);
     MpiMapFeature& map_;
     BufferAccess& docs_;

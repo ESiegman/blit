@@ -119,13 +119,14 @@ void HighlightFeature::save(const std::string& path, const PdfPassage& passage, 
             note_[file] = at[static_cast<size_t>(i)];
             put(path, entry, at[static_cast<size_t>(i)]);
         });
-        status_.choose_typed([this, path, entry, file](const std::string& typed) {
+        status_.choose_typed([this, path, entry, file](const std::string& typed) -> std::string {
             std::string why;
             const std::string name = note_new_place(typed, {}, notes_.folders(), &why);
-            if (!why.empty()) return status_.notify(why, 1);
-            if (name.empty()) return;
+            if (!why.empty()) return why;
+            if (name.empty()) return {};
             note_[file] = name;
             put(path, entry, name);
+            return {};
         });
         status_.find_ask_footer("A name none has: a new note");
     };

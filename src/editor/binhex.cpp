@@ -160,16 +160,19 @@ public:
                 return true;
             case '.':
             case ',':
-                if (!find_.bytes.empty()) return found(k, k.key == ',', false), true;
+                if (!find_.bytes.empty()) {
+                    if (const std::string why = found(k, k.key == ',', false); !why.empty()) v_.host.say(why, 1);
+                    return true;
+                }
                 [[fallthrough]];  // (nothing to find again: asked for)
             case 'f':
-                v_.host.ask("Find bytes (7f 45 ?? 46, or \"text\")", last_find_, [this, k](const std::string& typed) {
-                    if (typed.empty()) return;
+                v_.host.ask("Find bytes (7f 45 ?? 46, or \"text\")", last_find_, [this, k](const std::string& typed) -> std::string {
+                    if (typed.empty()) return {};
                     HexPattern p;
                     std::string why;
-                    if (!hex_pattern_parse(typed, &p, &why)) return v_.host.say("Find bytes: " + why, 1);
+                    if (!hex_pattern_parse(typed, &p, &why)) return "Find bytes: " + why;
                     last_find_ = typed, find_ = std::move(p);
-                    found(k, false, true);
+                    return found(k, false, true);
                 });
                 return true;
             case 'o':
@@ -215,10 +218,10 @@ public:
             const std::string called = digits + "(";  // (a C++ function, by its name alone)
             for (u32 i = 0; i < f.symbols.size(); ++i)
                 if (!f.symbols[i].needed && (f.symbols[i].name == digits || f.name_of(i) == digits || f.name_of(i).starts_with(called))) return v_.show("Hex", {BinGoal::kSymbol, i, 0, 0}), true;
-            return v_.host.say("No symbol " + digits + " in " + v_.name + ", and it is no number", 1), true;
+            return v_.host.ask_again()("No symbol " + digits + " in " + v_.name + ", and it is no number"), true;
         }
         if (whole_ || from_start) {
-            if (n >= bytes().size()) return v_.host.say("It has " + std::to_string(bytes().size()) + " bytes", 1), true;
+            if (n >= bytes().size()) return v_.host.ask_again()("It has " + std::to_string(bytes().size()) + " bytes"), true;
             at(n, 1);
             return v_.refresh(), true;
         }
@@ -228,17 +231,19 @@ public:
 
     // The bytes asked for, from the one under the cursor (or, again, after
     // it or before it) in the section or the file on show.
-    void found(const BinKey& k, bool back, bool fresh) {
+    // (Why there are none, where the bytes are only now typed.)
+    std::string found(const BinKey& k, bool back, bool fresh) {
         const std::string_view in = bytes();
         const u64 here = byte_at(k.line, k.col);
         bool around = false;
         const bool on_it = mark_ == find_.bytes.size() && want_mark_ == here;
         u64 to = fresh && !on_it ? hex_pattern_find(in, find_, here) : ~0ull;
         if (to == ~0ull) to = hex_pattern_next(in, find_, here, back, &around);
-        if (to == ~0ull) return v_.host.say("Not found in " + (whole_ ? std::string("the file") : "these bytes (w shows the whole file)") + ": " + last_find_, 1);
+        if (to == ~0ull) return "Not found in " + (whole_ ? std::string("the file") : "these bytes (w shows the whole file)") + ": " + last_find_;
         at(to, find_.bytes.size());
         v_.refresh();
         v_.host.say("Found at " + bin_hex(base() + to) + (!around ? "" : back ? " (searched on from the end)" : " (searched on from the start)"));
+        return {};
     }
 
     // A struct laid from the byte under the cursor ("": taken off).
@@ -248,8 +253,8 @@ public:
             take_off();
         } else {
             last_ = spec;
-            v_.host.layout(spec, [this, keep, whole = whole_, section = section_, from = run_.addr](const StructLayout* s, const std::string& why) {
-                if (!s) return v_.host.say(why, 1);
+            v_.host.layout(spec, [this, refuse = v_.host.ask_again(), keep, whole = whole_, section = section_, from = run_.addr](const StructLayout* s, const std::string& why) {
+                if (!s) return refuse(why);
                 if (whole_ != whole || section_ != section || run_.addr != from) return;  // (other bytes are on show by now)
                 laid_ = *s, laid_at_ = keep, big_ = s->big_endian;
                 want_ = keep;

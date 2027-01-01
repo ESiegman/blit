@@ -116,9 +116,9 @@ def test_refused(t):
     try:
         t.write("device/refuse", "")
         b = t.blit(p + "/main.c")
-        out = b("workdir:%s;%skey:u;settle;frame;text:%s;key:Return;messagewait:is no MCUboot image" % (p, OPEN, p + "/build/app.bin"))
-        t.check("not signed: not sent", heard(t), [])
-        out = b("key:u;settle;frame;key:Return;messagewait:did not take 1.1.0;settle;frame;docdump:40")
+        out = b("workdir:%s;%skey:u;settle;frame;text:%s;key:Return;settle;frame;finddump" % (p, OPEN, p + "/build/app.bin"))
+        t.check("not signed: not sent, and why under its path", (heard(t), "is no MCUboot image" in out[-1]), ([], True))
+        out = b("key:Escape;key:u;settle;frame;key:Return;messagewait:did not take 1.1.0;settle;frame;docdump:40")
         t.check("the bootloader's no, found out", (rows(out), "! The device did not take 1.1.0: 1.0.0 runs." in " / ".join(out)), (["0 1.0.0 running, confirmed"], True))
         out = b("desk;command:Close the tab;settle;frame;frame;desk")
         t.check("its tab closed, the port is let go of", (len(out), "the images tab of ttyACM3" in out[0], "the images tab" in out[-1]), (2, True, False))

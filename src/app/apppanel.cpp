@@ -37,6 +37,8 @@
 #include "apppython.hpp"
 #include "apparch.hpp"
 #include "apprefactorsteps.hpp"
+#include "appsecrets.hpp"
+#include "appvulns.hpp"
 #include "apparchive.hpp"
 #include "appbinary.hpp"
 #include "archive.hpp"
@@ -3005,6 +3007,10 @@ void App::problem_menu(int x, int y) {
         items.push_back({"Copy the message", font_ ? key_symbols("Cmd+C", *font_) : std::string(), [this] { problem_copy(); }});
         if (const std::string rule = problem_rule(static_cast<size_t>(i)); !rule.empty())
             items.push_back({"Hide " + rule, command_keys("Hide the problem's rule"), [this] { problem_hide_rule(); }});
+        if (const std::vector<BuildProblem>& built = builds().build_problems(); static_cast<size_t>(i) < built.size() && (secrets().has(built[static_cast<size_t>(i)]) || vulns().has(built[static_cast<size_t>(i)]))) {
+            constexpr const char* kAccept = "Accept the secret or the advisory\xE2\x80\xA6";
+            items.push_back({"Accept it\xE2\x80\xA6", command_keys(kAccept), [this] { (void)command_run_named(kAccept); }});
+        }
         items.push_back({});
     }
     const auto kind = [&](const char* label, u8 most) {

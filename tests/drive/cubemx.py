@@ -5,9 +5,12 @@ package drawn; a pin assigned, labelled or freed writes the .ioc; g runs
 CubeMX's code generator in script mode. The pin data is a stand-in
 (tests/stm32/, the STM32F103C8's LQFP48 pins with a few signals each),
 found through BLIT_STM32_PIN_DATA or fetched from a file: address; CubeMX
-a script that says what it was given.
+a script that says what it was given. And the list of what every pin is for
+("Show the GPIO pins", src/app/apppinlist.cpp): the project's names beside the
+modes a stopped board's registers say, the board a stand-in (tests/fake_dap.cpp).
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -72,21 +75,170 @@ def test_pins_and_clocks(t):
 def test_assign_and_label(t):
     p = setup(t)
     # (PA5 is position 15: the tab's line 19, from the top.)
-    got = last(t, p, OPEN + down(18) + ";key:Return;finddump")
-    t.check("Enter on a pin: GPIO, its signals, or free", got, "pick [] 6 : >GPIO_Output GPIO_Input GPIO_Analog ADC1_IN5 SPI1_SCK Reset_State (the pin freed)")
-    got = pins_of(last(t, p, OPEN + down(18) + ";key:Return;key:Return;iocwait:8 of 37;key:l;findwait;text:LD2;key:Return;iocwait:LD2;iocdump"))
+    got = last(t, p, OPEN + down(18) + ";key:a;finddump")
+    t.check("a on a pin: GPIO, its signals, or free", got, "pick [] 6 : >GPIO_Output GPIO_Input GPIO_Analog ADC1_IN5 SPI1_SCK Reset_State (the pin freed)")
+    got = pins_of(last(t, p, OPEN + down(18) + ";key:a;key:Return;iocwait:8 of 37;key:l;findwait;text:LD2;key:Return;iocwait:LD2;iocdump"))
     t.check("assigned and labelled", got[18] + " | " + got[0], "15 PA5 GPIO_Output LD2 | STM32F103C8Tx · LQFP48 · 8 of 37 I/O pins assigned · blinky.ioc")
     with open(t.path("blinky/blinky.ioc")) as f:
         text = f.read()
     t.check("written to the .ioc, sorted in", "PA3.Signal=USART2_RX\nPA5.GPIOParameters=GPIO_Label\nPA5.GPIO_Label=LD2\nPA5.Locked=true\nPA5.Signal=GPIO_Output\nPC13" in text and "Mcu.Pin8=PA5\nMcu.PinsNb=9\n" in text, True)
     # (PA2: line 16; freed.)
-    got = pins_of(last(t, p, OPEN + down(15) + ";key:Return;text:Reset;key:Return;iocwait:assigned;iocdump"))
+    got = pins_of(last(t, p, OPEN + down(15) + ";key:a;text:Reset;key:Return;iocwait:assigned;iocdump"))
     t.check("freed", got[15], "12 PA2")
     with open(t.path("blinky/blinky.ioc")) as f:
         text = f.read()
     t.check("its keys gone, the rest as it was", ("PA2." in text, "ProjectManager.ToolChainLocation=C\\:\\\\Users\\\\me\\\\tools\n" in text), (False, True))
-    t.check("a power pin: nothing to assign", last(t, p, OPEN + down(4) + ";key:Return"), "blit: VBAT is a power pin: nothing to assign")
-    t.check("a free pin's label: assigned first", last(t, p, OPEN + down(6) + ";key:l"), "blit: PC14-OSC32_IN is free: assign it first (Enter)")
+    t.check("a power pin: nothing to assign", last(t, p, OPEN + down(4) + ";key:a"), "blit: VBAT is a power pin: nothing to assign")
+    t.check("a free pin's label: assigned first", last(t, p, OPEN + down(6) + ";key:l"), "blit: PC14-OSC32_IN is free: assign it first (a)")
+
+
+def test_enter_goes_to_the_line(t):
+    # Enter on a pin: the .ioc's line that sets it, as text; on a free one,
+    # what does. The text typed in and not saved is not written over; saved,
+    # the Pins tab follows it.
+    p = setup(t)
+    with open(t.path("blinky/blinky.ioc")) as f:
+        lines = f.read().split("\n")
+    at = lines.index("PA2.Signal=USART2_TX") + 1
+    where = "settle;frame;lua:print(blit.info(0).name, (blit.cursor()), blit.lines(0, (blit.cursor()), (blit.cursor()))[1])"
+    got = last(t, p, OPEN + down(15) + ";key:Return;" + where).split()
+    t.check("the line that sets it", got[-3:], ["blinky.ioc", str(at), "PA2.Signal=USART2_TX"])
+    got = last(t, p, OPEN + down(15) + ";key:Return;settle;command:Show the CubeMX project's pins and clocks;iocwait:Pins;frame" + down(15) + ";key:Return;settle;tabsdump")
+    t.check("again: the same tab", got.count("blinky.ioc"), 2)
+    t.check("a free pin", last(t, p, OPEN + down(6) + ";key:Return"), "blit: PC14-OSC32_IN is free, so no line sets it: a assigns it")
+    edit = OPEN + down(15) + ";key:Return;settle;lua:blit.set_lines(0, %d, %d, {'PA2.Signal=GPIO_Input'});frame" % (at - 1, at)
+    got = run(t, p, edit + ";command:Show the CubeMX project's pins and clocks;iocwait:Pins;frame" + down(15) + ";key:a;key:Return;settle;frame")
+    t.check("not saved: nothing written over it", (got[-1], open(t.path("blinky/blinky.ioc")).read().split("\n")[at - 1]),
+            ("blit: Not written: blinky.ioc has changes in its tab that are not saved. Save it first", "PA2.Signal=USART2_TX"))
+    got = pins_of(last(t, p, edit + ";command:Save;settle;iocwait:GPIO_Input;iocdump"))
+    t.check("saved: the Pins tab has it", got[15], "12 PA2 GPIO_Input")
+
+
+def test_one_count(t):
+    # The pins assigned, and of how many: the same words on Pins and Package,
+    # before and after one more is.
+    p = setup(t)
+    got = run(t, p, OPEN + ";iocdump;iocdump:package" + down(18) + ";key:a;key:Return;iocwait:8 of 37;iocdump;iocdump:package")
+    said = [l.split("|")[0].split(" · ")[-2 if "blinky.ioc" in l else -1] for l in got if "assigned" in l]
+    t.check("Pins, Package; then again", said, ["7 of 37 I/O pins assigned"] * 2 + ["8 of 37 I/O pins assigned"] * 2)
+
+
+def words(*regs):
+    """MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR, BSRR, LCKR, AFRL, AFRH as they are in memory."""
+    return b"".join(r.to_bytes(4, "little") for r in regs).hex()
+
+
+OFF = words(*[0xABFFFFFF] * 10)  # (a port whose clock is off)
+
+
+def stopped_board(t, folder, chip, ports):
+    """A run configuration in `folder` of a board QEMU stands in for, whose
+    debugger is tests/fake_dap.cpp; the environment blit needs for it. `ports`:
+    each STM32F4 port's registers (words()); the others' clocks are off."""
+    dap = os.path.join(os.path.dirname(t.binary), "blit_fakedap")
+    if not os.access(dap, os.X_OK):
+        t.skip("no %s" % dap)
+    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % dap, 0o755)
+    t.write("fake/bin/qemu-system-arm", "#!/bin/sh\nexit 0\n", 0o755)
+    os.makedirs(os.path.join(folder, ".blit"), exist_ok=True)
+    with open(os.path.join(folder, "fw.elf"), "w") as f:
+        f.write("an ELF\n")
+    with open(os.path.join(folder, ".blit/run.json"), "w") as f:
+        json.dump({"configurations": [{"name": "fw", "program": "fw.elf", "board": {"chip": chip, "debug": {"preset": "qemu", "machine": "mps2-an385", "gdb": t.path("fake/bin/gdb")}}}]}, f)
+    t.write("fake/memory", "".join("0x%x %s\n" % (0x40020000 + 0x400 * i, ports.get(c, OFF)) for i, c in enumerate("ABCDEFGHI")))
+    return {"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "BLIT_FAKE_DAP_GDB": "1", "BLIT_FAKE_DAP_MEMORY": t.path("fake/memory"), "BLIT_FAKE_DAP_LOG": t.path("fake/log")}
+
+
+def gpio(said):
+    """The GPIO tab's lines, the blanks between its columns made one |."""
+    import re
+    return [re.sub(r"  +", " | ", l.strip()) for l in said[len("emb: "):].split("|")]
+
+
+def pin(lines, name):
+    return next((l for l in lines if l.split(" | ")[0] == name), "no line for " + name)
+
+
+BOARD_IOC = """#MicroXplorer Configuration settings - do not modify
+Mcu.Name=STM32F411C(C-E)Ux
+Mcu.Package=UFQFPN48
+Mcu.Pin0=PC13-ANTI_TAMP
+Mcu.Pin1=PA0-WKUP
+Mcu.Pin2=PA2
+Mcu.Pin3=PA5
+Mcu.PinsNb=4
+Mcu.UserName=STM32F411CEUx
+PA0-WKUP.GPIOParameters=GPIO_Label
+PA0-WKUP.GPIO_Label=BUTTON
+PA0-WKUP.Signal=GPIO_Input
+PA2.Signal=USART2_TX
+PA5.GPIOParameters=GPIO_Label
+PA5.GPIO_Label=HEATER
+PA5.Signal=GPIO_Output
+PC13-ANTI_TAMP.GPIOParameters=GPIO_Label
+PC13-ANTI_TAMP.GPIO_Label=LED
+PC13-ANTI_TAMP.Signal=GPIO_Output
+"""
+
+# PA0 an input, PA2 AF7, PA5 an input though the project makes it an output; PC13 an output.
+BOARD_PORTS = {"A": words(2 << 4, 0, 0, 0, 1, 0, 0, 0, 7 << 8, 0), "C": words(1 << 26, 0, 0, 0, 0, 0, 0, 0, 0, 0)}
+
+
+def test_names_and_live_modes(t):
+    # "Show the GPIO pins": the .ioc's names and the sources' beside the modes
+    # the board's registers say at the stop, and the pin whose mode is not the
+    # one it is set to marked. Before a stop, the names alone.
+    p = setup(t, pins=False)
+    t.write("blinky/blinky.ioc", BOARD_IOC)
+    t.write("blinky/Core/Inc/main.h", "#define RELAY_Pin GPIO_PIN_6\n#define RELAY_GPIO_Port GPIOA\n")
+    env = stopped_board(t, p, "STM32F411CEUx", BOARD_PORTS)
+    b = t.blit(size="1500x900", env=env, cwd=p)
+    b("workdir:%s;frame;command:Show the GPIO pins;embwait:gpio=LED" % p)
+    got = gpio(b.last("embdump:gpio"))
+    t.check("no board stopped: the names, and the line of each", (got[0], pin(got, "PA5")), ("GPIO pins · blinky.ioc · main.h · 5 pins are used", "PA5 | HEATER | GPIO_Output | blinky.ioc:16"))
+    t.check("and that it is not", any("No board is stopped" in l for l in got), True)
+    b("runconfdump;key:F5;debugwait:stopped;embwait:gpio=at the last stop")
+    got = gpio(b.last("embdump:gpio"))
+    t.check("the heading", got[:2], ["GPIO pins · blinky.ioc · main.h · 5 pins are used · modes at the last stop", "1 pin is not in the mode it is set to"])
+    t.check("a name and a live mode together", pin(got, "PA0"), "PA0 | BUTTON | GPIO_Input | input | in 1 | blinky.ioc:12")
+    t.check("a peripheral's", pin(got, "PA2"), "PA2 | USART2_TX | AF7 push-pull, low speed | in 0 | blinky.ioc:13")
+    t.check("the one that disagrees is marked", pin(got, "PA5"), "PA5 | HEATER | GPIO_Output | input | in 0 | ✗ set to be an output | blinky.ioc:16")
+    t.check("no other is", len([l for l in got if "✗" in l]), 1)
+    t.check("one the sources name", pin(got, "PA6"), "PA6 | RELAY | input | in 0 | main.h:1")
+    t.check("a pin nothing names", pin(got, "PA7"), "PA7 | input | in 0")
+    t.check("a port whose clock is off", any(l.startswith("Port B | its clock is off") for l in got), True)
+    # The next stop: read again, and the mark gone once the mode is right.
+    ports = dict(BOARD_PORTS, A=words((2 << 4) | (1 << 10), 0, 0, 0, 1, 0, 0, 0, 7 << 8, 0))
+    t.write("fake/memory", "".join("0x%x %s\n" % (0x40020000 + 0x400 * i, ports.get(c, OFF)) for i, c in enumerate("ABCDEFGHI")))
+    b("key:F10;debugwait:stopped;embwait:gpio=PA5   HEATER  GPIO_Output  output")
+    got = gpio(b.last("embdump:gpio"))
+    t.check("the next stop: none is marked", [l for l in got if "✗" in l or "not in the mode" in l], [])
+    b("key:shift+F5;debugwait:idle")
+
+
+def test_the_lists_keys(t):
+    # In the GPIO tab: Enter goes to the line that sets a pin, a assigns it in the .ioc, and the list follows.
+    p = setup(t, pins=False)
+    t.write("blinky/blinky.ioc", BOARD_IOC)
+    t.write("blinky/main.h", "#define RELAY_Pin GPIO_PIN_6\n#define RELAY_GPIO_Port GPIOA\n")
+    b = t.blit(size="1500x900", cwd=p)
+    b("workdir:%s;frame" % p)
+
+    def on(name):
+        b("command:Show the GPIO pins;embwait:gpio=LED;frame")
+        at = [l.split()[:1] for l in b.last("embdump:gpio")[len("emb: "):].split("|")].index([name])
+        b("lua:blit.set_cursor(%d, 1);frame" % (at + 1))
+    where = "settle;frame;lua:print(blit.info(0).name, (blit.cursor()), blit.lines(0, (blit.cursor()), (blit.cursor()))[1])"
+    on("PC13")
+    t.check("Enter: the .ioc's line", b.last("key:Return;" + where).split()[-3:], ["blinky.ioc", "19", "PC13-ANTI_TAMP.Signal=GPIO_Output"])
+    on("PA6")
+    t.check("Enter: the source's", b.last("key:Return;" + where).split()[-5:], ["main.h", "1", "#define", "RELAY_Pin", "GPIO_PIN_6"])
+    on("PC13")
+    t.check("a: what it can be", b.last("key:a;finddump"), "pick [] 4 : >GPIO_Output GPIO_Input GPIO_Analog Reset_State (the pin freed)")
+    b("text:GPIO_Input;key:Return;embwait:gpio=LED     GPIO_Input")
+    t.check("the list follows", pin(gpio(b.last("embdump:gpio")), "PC13"), "PC13 | LED | GPIO_Input | blinky.ioc:20")
+    with open(t.path("blinky/blinky.ioc")) as f:
+        t.check("written", "PC13-ANTI_TAMP.Signal=GPIO_Input" in f.read(), True)
 
 
 def test_pin_data_fetched(t):
@@ -318,7 +470,7 @@ def test_dma_buffers_and_clocks(t):
             ["emb: CubeMX's settings (blinky.ioc)", "  HSE 8 MHz (the crystal or clock in, HSE_VALUE)", "  HSI 8 MHz", "  PLL from HSE  \u00d79 \u2192 72 MHz", "  SYSCLK 72 MHz (from PLL)",
              "    \u2514 AHB (HCLK) \u2192 72 MHz", "      \u2514 APB2 \u2192 72 MHz", "      \u2514 APB1 /2 \u2192 36 MHz  (APB1CLKDivider)",
              "RCC's registers are read at each stop of an STM32H7 board's session"])
-    t.check("the GPIO pins: a stopped board wanted", last(t, p, "command:Show the GPIO pins;frame;embdump:gpio"), "emb: GPIO|No board is stopped: the pins are read at each stop (F5 starts a session)")
+    t.check("the GPIO pins: a stopped board wanted", "No board is stopped: the pins are read at each stop (F5 starts a session)" in last(t, p, "command:Show the GPIO pins;embwait:gpio=LED;embdump:gpio"), True)
     with open(t.path("blinky/blinky.ioc")) as f:
         ioc = f.read()
     t.write("blinky/blinky.ioc", ioc.replace("STM32F103C8Tx", "STM32H743ZITx").replace("STM32F103C(8-B)Tx", "STM32H743ZITx").replace("STM32F1", "STM32H7"))

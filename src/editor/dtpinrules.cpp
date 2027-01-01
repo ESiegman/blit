@@ -19,15 +19,15 @@ namespace {
 constexpr const char* kBuiltIn = R"json({
 "pins": [
   { "name": "STM32F1 (Zephyr)", "controller": ["st,stm32f1-pinctrl"],
-    "read": [ { "property": "pinmux", "pin": "c0[9:6] * 16 + c0[5:2]", "gpio": "c0[1:0] == 1 || c0[1:0] == 3" } ],
+    "read": [ { "property": "pinmux", "pin": "c0[9:6] * 16 + c0[5:2]", "gpio": "c0[1:0] == 1 || c0[1:0] == 3", "analog": "c0[1:0] == 2" } ],
     "named": "P{letter n / 16}{n % 16}",
     "gpio": [ { "controller": ["st,stm32-gpio"], "pin": "bank * 16 + c0" } ] },
   { "name": "STM32 (Zephyr)", "controller": ["st,stm32-pinctrl", "st,stm32h5-pinctrl", "st,stm32n6-pinctrl"],
-    "read": [ { "property": "pinmux", "pin": "c0[13:9] * 16 + c0[8:5]", "gpio": "c0[4:0] == 0x11" } ],
+    "read": [ { "property": "pinmux", "pin": "c0[13:9] * 16 + c0[8:5]", "gpio": "c0[4:0] == 0x11", "analog": "c0[4:0] == 0x10", "af": "c0[4:0]" } ],
     "named": "P{letter n / 16}{n % 16}",
     "gpio": [ { "controller": ["st,stm32-gpio"], "pin": "bank * 16 + c0" } ] },
   { "name": "STM32 (Linux)", "controller": ["st,stm32*-pinctrl"],
-    "read": [ { "property": "pinmux", "pin": "c0 >> 8", "gpio": "c0[7:0] == 0" } ],
+    "read": [ { "property": "pinmux", "pin": "c0 >> 8", "gpio": "c0[7:0] == 0", "analog": "c0[7:0] == 0x11", "af": "c0[7:0] - 1" } ],
     "named": "P{letter n / 16}{n % 16}" },
   { "name": "nRF (Zephyr)", "controller": ["nordic,nrf-pinctrl"],
     "read": [ { "property": "psels", "pin": "c0[8:0]", "none": "c0[8:0] == 0x1ff" } ],
@@ -131,6 +131,7 @@ struct RuleReader {
             if (d.property.empty()) fail("a \"read\" has no \"property\"");
             d.pin = expr(x, "pin", true);
             d.cells = expr(x, "cells", false), d.none = expr(x, "none", false), d.gpio = expr(x, "gpio", false);
+            d.analog = expr(x, "analog", false), d.function = expr(x, "af", false);
             d.refs = x["refs"].boolean();
             r.reads.push_back(std::move(d));
         }

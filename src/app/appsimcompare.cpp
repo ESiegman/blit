@@ -274,14 +274,15 @@ void SimCompareFeature::leave_out(bool at_point) {
 void SimCompareFeature::keep() {
     const std::string root = ui_->root;
     if (!ui_->ran.ok) return;
-    status_.ask("Keep the board's record as (from the project's folder)", "recordings/board.record", [this, root, text = compare_record_text(ui_->ran.b)](const std::string& typed) {
+    status_.ask("Keep the board's record as (from the project's folder)", "recordings/board.record", [this, root, text = compare_record_text(ui_->ran.b)](const std::string& typed) -> std::string {
         std::string to(str_trim(typed)), why;
-        if (to.empty()) return;
+        if (to.empty()) return {};
         if (!to.ends_with(".record")) to += ".record";
         const std::string at = to[0] == '/' ? to : root + "/" + to;
-        if (fs_kind(at) != 0 && !status_.confirm(to + " is there already", "Replace")) return;
-        if (!fs_mkdirs(parent_of(at), &why) || !fs_write(at, text, &why)) return status_.notify("The record was not kept: " + why, 1);
+        if (fs_kind(at) != 0 && !status_.confirm(to + " is there already", "Replace")) return {};
+        if (!fs_mkdirs(parent_of(at), &why) || !fs_write(at, text, &why)) return "The record was not kept: " + why;
         status_.notify("Kept as " + to + ". With \"board\": \"" + to + "\" in " + kCompareConfig + " the simulator is compared with it, and no board is needed");
+        return {};
     });
 }
 

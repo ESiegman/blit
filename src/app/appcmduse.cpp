@@ -230,22 +230,42 @@ void App::command_asks(const std::string& prompt, AskKeep keep) {
     b.walking = false;
 }
 
-void App::command_answered(CommandAnswer a) {
+std::function<void()> App::command_answered(CommandAnswer a) {
     CmdUse& u = cmd_use();
     CmdUse::Box& b = u.box;
+    const CmdUse::Box was = b;
     const std::string prompt = std::exchange(b.prompt, {});
-    if (prompt.empty()) return;
+    if (prompt.empty()) return [] {};
     a.prompt = ask_key(prompt);
     if (b.keep == AskKeep::kNever || ask_secret(a.text)) a.withheld = true;
     if (a.withheld) a.text.clear(), a.rows.clear();
     const bool line = a.mode == kFindInput && !a.withheld;
+    bool kept = false;  // (not one it had already)
     if (line && cfg_.history_answers) {
         command_uses_read();
+        kept = !std::ranges::contains(u.answers.list(prompt, b.command), a.text);
         if (u.answers.add(prompt, b.command, a.text) && blit_state()) state_run([row = AskAnswer{a.prompt, b.command, a.text}, now = wall_ms()] {
             if (StateDb* db = blit_state()) (void)ask_history_keep(*db, row, now);
         });
     }
-    if (std::exchange(b.owned, false) && u.owned && u.last.answers.size() < kAnswersMost) u.last.answers.push_back(std::move(a));
+    const std::string text = a.text, title = u.last.title;
+    const size_t before = u.last.answers.size();
+    const bool replayed = std::exchange(b.owned, false) && u.owned && before < kAnswersMost;
+    if (replayed) u.last.answers.push_back(std::move(a));
+    return [this, was, text, title, before, kept, replayed] {
+        CmdUse& now = cmd_use();
+        const u64 serial = now.box.serial;
+        now.box = was;
+        now.box.serial = serial;  // (the same question: one being repeated does not take it for the next)
+        if (now.last.title != title) now.box.owned = false;  // (another command was run meanwhile)
+        else if (replayed && now.last.answers.size() == before + 1) now.last.answers.pop_back();
+        if (!kept) return;
+        std::vector<AskAnswer> gone = now.answers.forget(was.prompt, was.command, text);
+        if (blit_state()) state_run([gone = std::move(gone)] {
+            if (StateDb* db = blit_state())
+                for (const AskAnswer& x : gone) (void)ask_history_drop(*db, x);
+        });
+    };
 }
 
 // Up (by 1) and Down (-1) in a line being asked for: the answers it had.

@@ -123,10 +123,10 @@ struct App::Waves final : WaveTabs::Host {
     u64 line_stamp(const WaveLine& l, const WaveLinePlace& at) override { return app.wave_scripts().stamp(l, at); }
     std::vector<WaveLineChoice> line_choices(const WaveLine& like, const WaveLinePlace& at) override { return app.wave_scripts().choices(like, at); }
     bool line_make(const std::string& name, const WaveLinePlace& at, std::string* what, std::string* why) override { return app.wave_scripts().make(name, at, what, why); }
-    void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) override {
+    void ask_text(u64 doc, const std::string& title, const std::string& typed, AskTakeOf<WaveView&> answer) override {
         app.find_choose(kFindInput, title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* d = app.find_doc(doc);
-            if (d && d->wave) answer(*d->wave, s);
+            return d && d->wave ? answer(*d->wave, s) : std::string();
         });
     }
 };

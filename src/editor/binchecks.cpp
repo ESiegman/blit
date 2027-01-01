@@ -105,7 +105,7 @@ public:
         if (k.key == 't' && k.shift) return table(), true;
         if (k.shift) return false;
         if (k.key == 'a') {
-            v_.host.ask("Checksums of: a section, a symbol, FROM..TO or FROM+LENGTH (addresses; with @ before, places in the file; nothing: all of it)", range_.typed, [this](const std::string& t) { choose(t); });
+            v_.host.ask("Checksums of: a section, a symbol, FROM..TO or FROM+LENGTH (addresses; with @ before, places in the file; nothing: all of it)", range_.typed, [this](const std::string& t) { return choose(t); });
             return true;
         }
         if (k.key == 'w') {
@@ -114,10 +114,13 @@ public:
             return true;
         }
         if (k.key == 'v') {
-            v_.host.ask("Which of these is (a value as hex, or a line of a checksum file; nothing: none)", typed_text_, [this](const std::string& t) {
-                typed_ = check_typed(t), typed_text_ = std::string(str_trim(t));
-                if (typed_.empty() && !typed_text_.empty()) v_.host.say(typed_text_ + " is not a value in hex", 1), typed_text_.clear();
+            v_.host.ask("Which of these is (a value as hex, or a line of a checksum file; nothing: none)", typed_text_, [this](const std::string& t) -> std::string {
+                const std::string text(str_trim(t));
+                const auto value = check_typed(t);
+                if (value.empty() && !text.empty()) return text + " is not a value in hex";
+                typed_ = value, typed_text_ = text;
                 v_.refresh(BinView::kHead);
+                return {};
             });
             return true;
         }
@@ -136,7 +139,7 @@ public:
         const auto& was = static_cast<const Checksums&>(tab);
         typed_ = was.typed_, typed_text_ = was.typed_text_;
         if (was.range_.is == Range::kFlashed) flashed();
-        else if (!was.range_.typed.empty()) choose(was.range_.typed, true);
+        else if (!was.range_.typed.empty()) (void)choose(was.range_.typed, true);
         else if (const u32 s = section_named(was.range_.name); s != ~0u) show({BinGoal::kSection, s, 0, 0});
     }
 
@@ -190,15 +193,14 @@ private:
         return {};
     }
 
-    void choose(const std::string& typed, bool quiet = false) {
+    // (Why what is typed is no range of it, and nothing changed.)
+    std::string choose(const std::string& typed, bool quiet = false) {
         const std::string t(str_trim(typed));
         const BinFile& f = *v_.file;
         const auto done = [&] {
             range_.typed = t;
             if (!quiet) v_.refresh(BinView::kHead);
-        };
-        const auto no = [&](const std::string& why) {
-            if (!quiet) v_.host.say(why, 1);
+            return std::string();
         };
         if (t.empty()) return show({BinGoal::kWhole, 0, 0, 0}), done();
         if (const u32 s = section_named(t); s != ~0u) return show({BinGoal::kSection, s, 0, 0}), done();
@@ -217,20 +219,20 @@ private:
             return !n.empty() && r.ec == std::errc() && r.ptr == n.data() + n.size();
         };
         const size_t cut = dots != std::string_view::npos ? dots : plus;
-        if (cut == std::string_view::npos || !number(s.substr(0, cut), &from) || !number(s.substr(cut + (cut == dots ? 2 : 1)), &to)) return no("No section or symbol is called " + t + ", and it is no range (0x100..0x1ff, 0x100+256)");
-        if (cut == dots && to < from) return no("A range ends after it starts: " + t);
+        if (cut == std::string_view::npos || !number(s.substr(0, cut), &from) || !number(s.substr(cut + (cut == dots ? 2 : 1)), &to)) return "No section or symbol is called " + t + ", and it is no range (0x100..0x1ff, 0x100+256)";
+        if (cut == dots && to < from) return "A range ends after it starts: " + t;
         const u64 len = cut == dots ? to - from + 1 : to;
-        if (!len || from + len < from) return no("A range has at least one byte: " + t);
+        if (!len || from + len < from) return "A range has at least one byte: " + t;
         Range r;
         if (places) {
             const std::string_view b = whole_view() ? std::string_view(*f.bytes) : all();
-            if (from >= b.size() || len > b.size() - from) return no(t + " runs past the end of the file, " + hex_u64(b.size()) + " bytes long");
+            if (from >= b.size() || len > b.size() - from) return t + " runs past the end of the file, " + hex_u64(b.size()) + " bytes long";
             r.is = Range::kView, r.view = b.substr(static_cast<size_t>(from), static_cast<size_t>(len)), r.addr = from, r.name = "in the file, " + bin_span(from, len);
         } else if (const std::string why = addresses(from, len, &r); !why.empty()) {
-            return no(why);
+            return why;
         }
         range_ = r, asked_ = false;
-        done();
+        return done();
     }
 
     // What a flasher writes, from its first address to its last, the gaps

@@ -465,13 +465,14 @@ void MatlabFeature::path() {
 
 void MatlabFeature::path_add() {
     const std::string root = workspace_.build_root();
-    status_.ask("Folder to add to MATLAB's path (addpath)", root.empty() ? workspace_.default_workdir() + "/" : root + "/", [this](const std::string& typed) {
+    status_.ask("Folder to add to MATLAB's path (addpath)", root.empty() ? workspace_.default_workdir() + "/" : root + "/", [this](const std::string& typed) -> std::string {
         std::string f = trimmed_line(typed);
         while (f.size() > 1 && f.ends_with('/')) f.pop_back();
-        if (f.empty()) return;
-        if (fs_kind(f) != 2) return status_.notify("No such folder: " + f, 1);
+        if (f.empty()) return {};
+        if (fs_kind(f) != 2) return "No such folder: " + f;
         command("addpath(" + matlab_quote(there(f)) + ")");
         if (matlabui_ && matlabui_->path_doc && panels_.tab_open(matlabui_->path_doc)) path();
+        return {};
     });
 }
 
@@ -663,10 +664,11 @@ void MatlabFeature::export_figure() {
     if (!ours) {
         const std::string root = workspace_.build_root();
         return status_.ask("Save the figure's picture as", (root.empty() ? workspace_.default_workdir() : root) + "/" + base + ".png",
-                           [this, path](const std::string& to) {
+                           [this, path](const std::string& to) -> std::string {
                                std::string bytes, err;
-                               if (!fs_read(path, &bytes, 256u << 20) || !fs_write(trimmed_line(to), bytes, &err)) return status_.notify("Not saved: " + err, 1);
+                               if (!fs_read(path, &bytes, 256u << 20) || !fs_write(trimmed_line(to), bytes, &err)) return "Not saved: " + err;
                                status_.notify("Saved " + trimmed_line(to));
+                               return {};
                            });
     }
     std::vector<std::string> items;
@@ -678,8 +680,8 @@ void MatlabFeature::export_figure() {
         status_.ask(std::string("Export as ") + p.fmt, (root.empty() ? workspace_.default_workdir() : root) + "/" + base + "." + p.fmt, [this, name, p](const std::string& to) {
             const std::string file = trimmed_line(to);
             if (file.empty()) return;
-            question("export", {name, there(file), p.fmt, std::to_string(p.w), std::to_string(p.h), std::to_string(p.dpi)}, [this, file](const std::string&, const std::string& why) {
-                if (!why.empty()) return status_.notify("Not exported: " + why, 1);
+            question("export", {name, there(file), p.fmt, std::to_string(p.w), std::to_string(p.h), std::to_string(p.dpi)}, [this, file, refuse = status_.ask_again()](const std::string&, const std::string& why) {
+                if (!why.empty()) return refuse("Not exported: " + why);
                 status_.notify("Exported " + file);
             });
         });
@@ -735,23 +737,24 @@ void MatlabFeature::mlx_live() {
     const Doc& d = *docs_.front_doc();
     if (!d.mlx || !is_mlx_path(d.ed.path)) return status_.notify("Save as plain text: a live script (.mlx) here", 1);
     const std::string from = full_path(d.ed.path);
-    status_.ask("Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         std::string to = full_path(typed);
         if (!to.ends_with(".m")) to += ".m";
-        if (fs_kind(to) != 0) return status_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
+        if (fs_kind(to) != 0) return to.substr(to.rfind('/') + 1) + " is there already: not written over";
         // (The tab's text as it is now, saved or not.)
         Doc* live = docs_.front_doc();
         std::string bytes, script, why, err;
         if (live && live->mlx_file && full_path(live->ed.path) == from) {
             script = mlx_live_of_text(live->ed.buf.text(0, live->ed.buf.size()));
         } else {
-            if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1);
-            if (!mlx_live_m(std::move(bytes), &script, &why)) return status_.notify("Not saved: " + why, 1);
+            if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1), std::string();
+            if (!mlx_live_m(std::move(bytes), &script, &why)) return status_.notify("Not saved: " + why, 1), std::string();
         }
-        if (!fs_write(to, script, &err)) return status_.notify("Not written: " + err, 1);
+        if (!fs_write(to, script, &err)) return "Not written: " + err;
         docs_.open_file(to.c_str());
         status_.notify("Saved as " + to.substr(to.rfind('/') + 1) + ", a plain-text live script (MATLAB R2025a or later opens it in the Live Editor)");
+        return {};
     });
 }
 
@@ -766,20 +769,21 @@ void MatlabFeature::mlx_make() {
     const std::string from = full_path(d.ed.path), text = mlx_text_of_script(d.ed.buf.text(0, d.ed.buf.size()));
     std::string to = from.substr(0, from.size() - 2);
     if (to.ends_with("Live")) to.resize(to.size() - 4);
-    status_.ask("Save as a live script (.mlx)", to + ".mlx", [this, text](const std::string& typed) {
-        if (typed.empty()) return;
+    status_.ask("Save as a live script (.mlx)", to + ".mlx", [this, text](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
         std::string file = full_path(typed), was, out, why, err;
         if (!is_mlx_path(file)) file += ".mlx";
         const std::string name = file.substr(file.rfind('/') + 1);
-        if (docs_.is_open(file)) return status_.notify(name + " is open: close it, or change it there", 1);
+        if (docs_.is_open(file)) return name + " is open: close it, or change it there";
         if (fs_kind(file) != 0) {
-            if (!fs_read(file, &was, 256u << 20)) return status_.notify("Not read: " + file, 1);
-            if (!status_.confirm(name + " is there already. Put this text into it?", "Put it in")) return;
+            if (!fs_read(file, &was, 256u << 20)) return "Not read: " + file;
+            if (!status_.confirm(name + " is there already. Put this text into it?", "Put it in")) return {};
         }
-        if (!mlx_edit_save(was, text, &out, &why)) return status_.notify("Not saved: " + why, 1);
-        if (!fs_write(file, out, &err)) return status_.notify("Not written: " + err, 1);
+        if (!mlx_edit_save(was, text, &out, &why)) return status_.notify("Not saved: " + why, 1), std::string();
+        if (!fs_write(file, out, &err)) return "Not written: " + err;
         docs_.open_file(file);
         status_.notify("Saved as " + name + ": MATLAB opens it in the Live Editor");
+        return {};
     });
 }
 

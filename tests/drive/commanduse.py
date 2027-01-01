@@ -155,6 +155,50 @@ def test_answers(t):
     t.check("history.answers off: none offered", "[]" in last(t, "command:Open a man page;key:Up;finddump"), True)
 
 
+KEEP = "command:Save perspective as;text:%s;key:Return;frame;"
+WRONG = "A perspective's name is a word or a few, with no slash"
+
+
+def test_a_wrong_answer_keeps_the_line(t):
+    """Refused, the line is there as it was, the reason under it, until it is right or given up."""
+    setup(t)
+    got = lines(t, KEEP % "a/b" + "finddump;findfoot;toastdump")
+    t.check("open, with what was typed and why", ("[a/b]" in got[0], "(%s)" % WRONG in got[0]), (True, True))
+    t.check("the reason under it, and no message", (WRONG in got[1], any(WRONG in x for x in got[2:])), (True, False))
+    got = last(t, KEEP % "a/b" + "text:one;key:Return;frame;finddump;command:Switch perspective;frame;finddump")
+    t.check("typed over, and taken", "pick" in got and "one" in got and "a/b" not in got, True)
+    got = last(t, KEEP % "a/b" + "key:End;key:BackSpace;key:BackSpace;key:Return;frame;command:Switch perspective;frame;finddump")
+    t.check("or changed where it is wrong", " a " in got.replace("(", " ").replace("|", " ").replace(">", " "), True)
+    got = lines(t, KEEP % "a/b" + "key:Return;frame;finddump;key:Escape;finddump")
+    t.check("refused again, then given up", (WRONG in got[-2], got[-1]), (True, "closed"))
+
+
+def test_up_after_a_wrong_answer(t):
+    setup(t)
+    lines(t, KEEP % "one" + KEEP % "two")
+    box = lambda script: [g.split("[", 1)[-1].split("]")[0] for g in lines(t, script) if g.startswith("input")]
+    t.check("Up brings back the earlier answers in the line kept open", box(KEEP % "a/b" + "key:Up;finddump;key:Up;finddump;key:Down;key:Down;finddump"), ["two", "one", "a/b"])
+    t.check("the wrong one is not among them, here or later", box(KEEP % "a/b" + "key:Escape;command:Save perspective as;key:Up;finddump"), ["two"])
+    t.check("nor in the file", rows(t, "SELECT answer FROM ask_history WHERE answer = 'a/b'"), [])
+    got = last(t, KEEP % "a/b" + "text:three;key:Return;frame;key:cmd+shift+';frame;finddump")
+    t.check("the command repeated has the one taken", "[three]" in got, True)
+
+
+def test_wrong_answers_of_other_kinds(t):
+    setup(t)
+    got = last(t, "command:Open a packet capture;key:cmd+a;text:%s;key:Return;frame;finddump" % t.path("work/notes.txt"))
+    t.check("a file: the box with its path, and why", ("notes.txt" in got.split("(notes")[0], "(notes.txt is not a packet capture (pcap or pcapng))" in got), (True, True))
+    got = lines(t, "command:Generate a table or test data;text:nonsense;key:Return;frame;finddump;findfoot")
+    t.check("typed in a list: the list, with what was typed", (got[-2].startswith("pick [nonsense]"), "nonsense" in got[-1]), (True, True))
+    # One a program has to check: the line again once that has said why, unless another is open by then.
+    got = last(t, "command:Try a regular expression (Python's re);text:(a;key:Return;settle;frame;finddump")
+    t.check("checked by a program", ("[(a]" in got, "does not compile: missing )" in got), (True, True))
+    got = lines(t, "command:Try a regular expression (Python's re);text:(a;key:Return;command:Save perspective as;text:x;settle;frame;finddump;toastdump")
+    t.check("another question open by then: left alone, and a message", ("[x]" in got[-2], "does not compile" in got[-1]), (True, True))
+    got = lines(t, "command:Try a regular expression (Python's re);text:(a;key:Return;text:x;settle;frame;finddump;toastdump")
+    t.check("text typed on in the file: the same", (got[-2], "does not compile" in got[-1]), ("closed", True))
+
+
 def test_one_forgotten(t):
     """Shift+Delete on an answer, or a search, brought back: that one is gone, here and from the file."""
     setup(t)

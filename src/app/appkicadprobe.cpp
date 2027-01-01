@@ -33,7 +33,9 @@
 #include "kicadpcb.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
+#include "pinproject.hpp"
 #include "pins.hpp"
+#include "pinuse.hpp"
 #include "project.hpp"
 #include "remote.hpp"
 #include "signalchain.hpp"
@@ -46,8 +48,7 @@ void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);  /
 
 namespace {
 
-constexpr u64 kMostText = 64u << 20, kMostSource = 1u << 20;
-constexpr size_t kMostSources = 3000;
+constexpr u64 kMostText = 64u << 20;
 constexpr const char* kFirmware = "firmware";
 
 using TextMap = std::map<std::string, std::string>;
@@ -94,38 +95,29 @@ ChainSource rtl_source(const std::string& root, const HdlIndex& ix, const std::s
 ChainSource firmware_source(const std::string& root, const std::function<bool(const std::string&, std::string*)>& read) {
     ChainSource s;
     s.name = kFirmware;
-    std::vector<std::pair<std::string, std::string>> files;
-    for (const std::string& f : found(root, fw_source_name)) {
-        if (files.size() == kMostSources) break;
-        std::string text;
-        if (read(f, &text) && text.size() <= kMostSource) files.emplace_back(f, std::move(text));
-    }
-    for (FwPin& p : fw_pins(files)) {
-        ChainSignal g;
-        g.name = p.name, g.words = std::move(p.words), g.pins = std::move(p.pins), g.file = std::move(p.file), g.line = p.line;
-        s.signals.push_back(std::move(g));
-    }
-    for (const std::string& f : found(root, [](std::string_view p) { return p.ends_with(".ioc"); })) {
-        std::string text, why;
-        Ioc ioc;
-        if (!read(f, &text) || !ioc.read(text, &why)) continue;
-        s.part = ioc.part();
-        for (const IocPin& p : ioc.pins()) {
-            const std::string pin = kicad_port_pin(p.name);
-            if (p.virt || p.signal.empty() || pin.empty()) continue;
-            const size_t at = text.find("\n" + p.name + ".Signal=");
-            const u32 line = at == std::string::npos ? 1 : static_cast<u32>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n')) + 2;
-            // (A name the sources have for the pin is the same signal, set here.)
-            bool had = false;
-            for (ChainSignal& g : s.signals)
-                if (std::ranges::find(g.pins, pin) != g.pins.end()) had = true, g.detail = p.signal, g.set_file = f, g.set_line = line;
-            if (had) continue;
+    PinList list;
+    pins_of_firmware(&list, pin_firmware(root, read));
+    Ioc ioc;
+    std::string text, why;
+    if (const std::string f = pin_ioc_file(root, {}); !f.empty() && read(f, &text) && ioc.read(text, &why)) s.part = ioc.part(), pins_of_ioc(&list, ioc, f);
+    for (const ChipPin& p : list.pins) {
+        // (A name the sources have for the pin is the same signal, set in the .ioc.)
+        const auto of = std::ranges::find(p.uses, PinUse::kCubeMx, &PinUse::from);
+        const PinUse* const set = of == p.uses.end() ? nullptr : &*of;
+        bool had = false;
+        for (const PinUse& u : p.uses) {
+            if (u.from != PinUse::kFirmware) continue;
             ChainSignal g;
-            g.name = p.label.empty() ? p.signal : p.label, g.detail = p.label.empty() ? std::string() : p.signal;
-            g.words = {g.name}, g.pins = {pin}, g.set_file = f, g.set_line = line;
+            g.name = u.name, g.words = u.words, g.pins = p.spellings, g.file = u.file, g.line = u.line;
+            if (set) g.detail = set->signal, g.set_file = set->file, g.set_line = set->line;
             s.signals.push_back(std::move(g));
+            had = true;
         }
-        break;
+        if (had || !set) continue;
+        ChainSignal g;
+        g.name = set->name.empty() ? set->signal : set->name, g.detail = set->name.empty() ? std::string() : set->signal;
+        g.words = {g.name}, g.pins = p.spellings, g.set_file = set->file, g.set_line = set->line;
+        s.signals.push_back(std::move(g));
     }
     return s;
 }

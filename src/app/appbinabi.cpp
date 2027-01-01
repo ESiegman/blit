@@ -46,9 +46,10 @@ void BinaryFeature::abi_file(const std::string& prompt, std::function<void(const
             if (i >= 0) go(found[static_cast<size_t>(i)]);
         });
     }
-    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [this, root, go](const std::string& typed) {
-        if (is_remote(typed)) return status_.notify(kAway, 1);
+    status_.ask_file(prompt + " (an ELF library or object)", root + "/", [root, go](const std::string& typed) -> std::string {
+        if (is_remote(typed)) return kAway;
         if (!typed.empty()) go(typed_path(root, typed));
+        return {};
     });
 }
 
@@ -100,8 +101,9 @@ void BinaryFeature::abi_commit(const std::string& file) {
         status_.choose_typed([this, file, top](const std::string& typed) {
             const std::string rev(str_trim(typed));
             if (rev.empty()) return;
-            tasks_.host_run({}, {"git", "-C", top, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}"}, {}, [this, file, top, rev](int code, const std::string& hash, const std::string&) {
-                if (code != 0 || first_line(hash).empty()) return status_.notify("Git knows no commit called " + rev, 1);
+            const AskRefuse refuse = status_.ask_again();
+            tasks_.host_run({}, {"git", "-C", top, "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}"}, {}, [this, file, top, rev, refuse](int code, const std::string& hash, const std::string&) {
+                if (code != 0 || first_line(hash).empty()) return refuse("Git knows no commit called " + rev);
                 abi_build(file, top, std::string(first_line(hash)), rev);
             });
         });

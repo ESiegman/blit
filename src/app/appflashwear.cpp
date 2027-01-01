@@ -58,16 +58,17 @@ void FlashWearFeature::from_board() {
     if (esp_.here()) return esp_.fs_save_then([this](const std::string& file, const EspPart& p, FsKind) { read(file, p.name, p.offset, true); });
     const BuildTask* const c = build_.board_config();
     if (!c) return status_.notify("Reading the flash needs a run configuration with a board, or an ESP-IDF project (Show the flash wear of an image\xE2\x80\xA6 takes a file)", 1);
-    status_.ask("The filesystem in the board's flash: its ADDRESS and SIZE", typed_.empty() ? std::string("0x10100000 1M") : typed_, [this, board = c->board](const std::string& text) {
+    status_.ask("The filesystem in the board's flash: its ADDRESS and SIZE", typed_.empty() ? std::string("0x10100000 1M") : typed_, [this, board = c->board](const std::string& text) -> std::string {
         char at[32] = "", size[32] = "";
-        if (std::sscanf(text.c_str(), "%31s %31s", at, size) != 2 || !fs_size_of(size)) return status_.notify("Not an address and a size (0x10100000 1M): " + text, 1);
+        if (std::sscanf(text.c_str(), "%31s %31s", at, size) != 2 || !fs_size_of(size)) return "Not an address and a size (0x10100000 1M): " + text;
         typed_ = text;
         const u64 from = std::strtoull(at, nullptr, 0);
         const u32 n = fs_size_of(size);
         const std::string dir = cache_dir() + "/fsimage", out = dir + "/flash.bin";
         std::string why;
-        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep what is read", 1);
+        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep what is read", 1), std::string();
         probe_located(tasks_, board, workspace_.build_root(), [this, from, n, out, name = std::string(at)](const Board& b) { save(b, from, n, out, name); });
+        return {};
     });
 }
 

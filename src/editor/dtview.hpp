@@ -19,7 +19,8 @@ struct DtRow {
     DtPlace at;      // where Enter goes
     DtPlace before;  // and b: to what it was before, or to the pin's other user
     int node = -1;
-    std::string prop;
+    std::string prop{};
+    int use = -1;  // (of DtPins::uses, in the pins' table)
 };
 struct DtHead {
     std::string name;                // "nrf52840dk/nrf52840 (build)"

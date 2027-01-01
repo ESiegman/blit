@@ -55,12 +55,13 @@ void StepCheckFeature::find() {
     }
     status_.ask("The command to run again and again", typed, [this](const std::string& command) {
         if (str_trim(command).empty() || !build_.run_config_trusted()) return;
-        status_.ask("How many times", d_->runs, [this, command](const std::string& runs) {
+        status_.ask("How many times", d_->runs, [this, command](const std::string& runs) -> std::string {
             StepsAsk ask{std::string(str_trim(command)), 0};
             std::string why;
-            if (!steps_runs_parse(runs, &ask.runs, &why)) return status_.notify(why, 1);
+            if (!steps_runs_parse(runs, &ask.runs, &why)) return why;
             d_->command = ask.command, d_->runs = runs;
             build_.build_first("the runs", [this, ask] { begin(workspace_.build_root(), ask); });
+            return {};
         });
     });
 }

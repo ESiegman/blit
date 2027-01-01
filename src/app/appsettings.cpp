@@ -369,7 +369,7 @@ void App::settings_change(const std::string& key) {
         return;
     }
     if (setting_pick(key, [this, key](const ConfigValue& v) { settings_write(key, &v); })) return;
-    find_choose(kFindInput, key, typed_of(now), [this, key, kind = now.kind](const std::string& typed) {
+    find_choose(kFindInput, key, typed_of(now), [this, key, kind = now.kind](const std::string& typed) -> std::string {
         ConfigValue v;
         v.kind = kind;
         const std::string_view t = trim(typed);
@@ -377,7 +377,7 @@ void App::settings_change(const std::string& key) {
             char* end = nullptr;
             const std::string s(t);
             v.number = std::strtod(s.c_str(), &end);
-            if (s.empty() || *end) return notify(key + ": not a number", kError);
+            if (s.empty() || *end) return key + ": not a number";
         } else if (kind == ConfigValue::kList) {
             for (size_t at = 0; at <= t.size();) {
                 size_t comma = t.find(',', at);
@@ -388,7 +388,10 @@ void App::settings_change(const std::string& key) {
         } else {
             v.text = std::string(t);
         }
+        Config probe = cfg_;
+        if (std::string wrong = config_set(probe, {key, config_literal(v), "Settings"}); !wrong.empty()) return wrong;
         settings_write(key, &v);
+        return {};
     }, false, AskKeep::kNever);  // (the value now is what is offered: and one may be a secret)
 }
 

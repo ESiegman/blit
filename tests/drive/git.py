@@ -1188,6 +1188,11 @@ def test_a_revision_typed(t):
     t.check("one that is not there", "No revision nothere here" in got or got, True)
     got = run(t, poem, compare + "text:--output=x;key:Return;gitwait;tabsdump")
     t.check("an option is no revision", got, "poem.txt")
+    got = run(t, poem, compare + "text:--output=x;key:Return;gitwait;frame;finddump")
+    t.check("the list still open, with what was typed and why", ("[--output=x]" in got, "is no revision)" in got), (True, True))
+    got = "\n".join(lines(t, "frame;gitwait;command:Git: Browse the files of a commit…;frame;text:nothere;key:Return;gitwait;frame;finddump;key:cmd+a;text:HEAD~1;gitwait;findwait;findpreview", poem, size="1600x800"))
+    t.check("one git does not know: the same", ("[nothere]" in got, 'There is no revision "nothere" here)' in got), (True, True))
+    t.check("and the list goes on: its preview", "Start" in got.split("\n")[-1] or got, True)
     got = run(t, poem, compare + "key:Down;key:Return;gitwait;command:Git: Compare the project with…;frame;finddump")
     t.check("the last chosen first, in the next question too", re.sub(r".*: >(\S+).*", r"\1", got), "HEAD")
 
@@ -1374,7 +1379,8 @@ def merged(t, poem, wait, rows):
     number = "frame;gitwait;command:Git: Open a pull request by number\u2026;frame;text:%s;key:Return" + wait + wait
     got = lines(t, number % "#13" + ";tabsdump;lsptext", poem)
     t.check("by its number", (got[-2], got[-1].split(" / ")[0], "merged" in got[-1]), ("poem.txt | PR #13", "# #13 Softly", True))
-    t.check("not a number: said", lines(t, number % "soft", poem)[-1:], ["blit: Not a pull request's number: soft"])
+    got = run(t, poem, number % "soft" + ";finddump")
+    t.check("not a number: said under it", ("[soft]" in got, "Not a pull request's number: soft)" in got), (True, True))
 
 
 def push_refused(t, poem, wait, posts):
@@ -1740,7 +1746,7 @@ def test_issues(t):
     t.write("gh.log", "")
     check(t, "one by its number", run(t, poem, number % "#7"), "poem.txt | Issue #7")
     t.check("(gh asked for it)", gh("issue view")[0].startswith("issue view 7 --json "), True)
-    t.check("not a number: said, nothing asked for", ("blit: Not an issue's number: seven" in lines(t, number % "seven", poem), len(gh("issue view"))), (True, 1))
+    t.check("not a number: said, nothing asked for", ("Not an issue's number: seven)" in run(t, poem, number % "seven" + ";finddump"), len(gh("issue view"))), (True, 1))
     page = "https://github.com/o/r/issues/7"
     t.check("its page in the browser", lines(t, tab + ";command:Git: Open the issue in the browser;frame", poem)[-1:], ["blit: opens " + page])
     got = lines(t, tab + ";tabsdump;lsptext", poem)
@@ -2130,8 +2136,8 @@ def test_patches_sent_by_mail(t):
     git(t, "ada", "config", "sendemail.to", "team@example.invalid")
     t.check("whom git's settings send to, to start with", lines(t, pick + ";findprompt;finddump", poem)[-2:], ["Send 2 patches to", "input [team@example.invalid] 0 :"])
     os.makedirs(t.path("none"), exist_ok=True)
-    got = lines(t, pick.replace(out, t.path("none")), poem)
-    t.check("a folder with none: said", got[-1:], ['blit: No patches (*.patch) in %s: "Git: Save commits as patches\u2026" makes them' % t.path("none")])
+    got = run(t, poem, pick.replace(out, t.path("none")) + ";findfoot")
+    t.check("a folder with none: said", 'No patches (*.patch) in none: "Git: Save commits as patches\u2026" makes them' in got or got, True)
 
 
 def test_remotes(t):
@@ -2151,8 +2157,8 @@ def test_remotes(t):
     add = "frame;gitwait;command:Git: Add a remote\u2026;gitwait;frame;"
     got = lines(t, add + "finddump;key:Return;frame;text:https://ada:s3cret@example.invalid/up.git;key:Return;gitwait;gitwait;frame", poem)
     t.check("a second one: upstream offered, no password shown", [fix(l) for l in got], ["input [upstream] 0 :", "blit: Added the remote upstream: https://example.invalid/up.git"])
-    t.check("a name there already, and one git does not take: said", (lines(t, add + "key:cmd+a;text:origin;key:Return;frame", poem)[-1:], lines(t, add + "key:cmd+a;text:a b;key:Return;frame", poem)[-1:]),
-            (['blit: There is a remote origin already: "Git: Remotes\u2026" changes it'], ["blit: Not a name git takes for a remote: a b"]))
+    t.check("a name there already, and one git does not take: said", (lines(t, add + "key:cmd+a;text:origin;key:Return;frame;finddump", poem)[-1:], lines(t, add + "key:cmd+a;text:a b;key:Return;frame;finddump", poem)[-1:]),
+            (['input [origin] (There is a remote origin already: "Git: Remotes\u2026" changes it) 0 :'], ["input [a b] (Not a name git takes for a remote: a b) 0 :"]))
     pick = "frame;gitwait;command:Git: Remotes\u2026;gitwait;frame;"
     check(t, "listed", run(t, poem, pick + "finddump").replace(t.dir, "DIR"), "pick [] 3 : >origin  DIR/server.git upstream  https://example.invalid/up.git Add a remote\u2026")
     up = pick + "key:Down;key:Return;frame;"
@@ -3263,8 +3269,8 @@ def test_a_repository_is_cloned(t):
     t.check("the file typed in meanwhile: offered, not opened", ("[Open it]" in joined(out), out[-1]), (True, "blit: " + t.path("bo")))
     out = lines(t, clone % (t.path("none.git"), t.path("work"), ""), poem)
     t.check("one that is not there: said", "Could not clone none: its terminal says why" in joined(out), True)
-    out = lines(t, "frame;gitwait;command:Git: Clone a repository…;frame;text:https://me:t0ken@example.invalid;key:Return;frame;toastdump", poem)
-    t.check("an address with no repository: said, its token not", out[-1], "Not a repository's address: https://example.invalid")
+    out = lines(t, "frame;gitwait;command:Git: Clone a repository…;frame;text:https://me:t0ken@example.invalid;key:Return;frame;findfoot", poem)
+    t.check("an address with no repository: said, its token not", ("Not a repository's address: https://example.invalid" in out[-1], "t0ken" in out[-1]), (True, False))
 
 
 def test_what_is_typed_while_a_commit_runs_stays(t):

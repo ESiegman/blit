@@ -59,8 +59,8 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
     const GitSummary g = repo_.git_summary();
     if (!g.repo || !full.starts_with(g.root + "/")) return;
     const std::string rel = full.substr(g.root.size() + 1);
-    repo_.git_ask(repo_.git_vcs().file_at(rev, rel), "show " + rev + ":" + rel, [this, full, rev, rel, root = g.root](bool ok, std::string was) {
-        if (!ok) return status_.notify("Compare by syntax: " + rel + " is not in " + vcs_short(rev), 1);
+    repo_.git_ask(repo_.git_vcs().file_at(rev, rel), "show " + rev + ":" + rel, [this, full, rev, rel, refuse = status_.ask_again(), root = g.root](bool ok, std::string was) {
+        if (!ok) return refuse("Compare by syntax: " + rel + " is not in " + vcs_short(rev));
         if (!docs_.is_open(full)) return status_.notify("Compare by syntax: " + rel + " is no longer open");
         std::string lang, text;
         if (!docs_.syntax_of(full, &lang, &text)) return status_.notify("Compare by syntax: no grammar for " + rel + " (\"Install a grammar\" adds one)");

@@ -78,7 +78,7 @@ def test_modules(t):
     t.check("/: a cell by its name", (f["cell"][:19], "lit" in f), ("last_SB_DFF_Q_DFFLC", False))
     t.check("Enter: its line in the sources", " Ln 27," in b.last("key:Return;frame;statusdump"), True)
     f = fields(b.last(SHOW + "key:/;frame;text:nothing like it;key:Return;" + DUMP))
-    t.check("a name no cell has: what was chosen stays, said", (f["cell"][:19], "No cell placed has" in b.one("toastdump")), ("last_SB_DFF_Q_DFFLC", True))
+    t.check("a name no cell has: what was chosen stays, said", (f["cell"][:19], "No cell placed has" in b.one("finddump;key:Escape")), ("last_SB_DFF_Q_DFFLC", True))
 
 
 def test_congestion(t):

@@ -66,14 +66,12 @@ void LibFuzzFeature::choose(const std::string& root, const std::vector<Target>& 
 }
 
 void LibFuzzFeature::ask_seconds(const std::string& root, const Target& target, const std::string& typed) {
-    status_.ask("Fuzz " + base(target.path) + " for how many seconds (0: until stopped)", typed, [this, target, root](const std::string& answer) {
+    status_.ask("Fuzz " + base(target.path) + " for how many seconds (0: until stopped)", typed, [this, target, root](const std::string& answer) -> std::string {
         double seconds = 600;
-        if (!answer.empty() && !fuzz_seconds(answer, &seconds)) {
-            status_.notify("Not a time: " + answer + " (seconds, or with a unit: 90, 10 min, 2 h)", 1);
-            return ask_seconds(root, target, answer);
-        }
+        if (!answer.empty() && !fuzz_seconds(answer, &seconds)) return "Not a time: " + answer + " (seconds, or with a unit: 90, 10 min, 2 h)";
         fuzz_seconds_ = answer.empty() ? "600" : answer;
         run(target, root, static_cast<int>(std::ceil(seconds)));
+        return {};
     });
 }
 

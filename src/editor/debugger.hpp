@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "build.hpp"
 #include "common.hpp"
 #include "debugtext.hpp"
@@ -101,7 +102,8 @@ public:
         // The find box: text typed (or a file's path, or a folder's), one of several chosen,
         // and what is typed in it now.
         enum Ask : u8 { kText, kFile, kFolder, kNewFile };  // (kFile: one there; kNewFile: where to write, there or not)
-        virtual void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
+        virtual void ask(Ask what, const std::string& prompt, const std::string& typed, AskTake answer) = 0;
+        virtual AskRefuse ask_again() = 0;  // (Status::ask_again: why the answer being given will not do)
         virtual void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) = 0;
         virtual void find_on_tab(std::function<void(const std::string&)> tab) = 0;
         virtual std::string find_typed() = 0;
@@ -567,7 +569,7 @@ public:
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_read(i64 line, i32 byte);
     void debug_memory_gpu(u64 addr, u64 count, i64 line, i32 byte);
-    void debug_memory_value(const std::string& expr, const std::string& name, const std::string& space);
+    void debug_memory_value(const std::string& expr, const std::string& name, const std::string& space, const AskRefuse& refuse);
     void debug_memory_write();
     void debug_memory_type();
     void debug_watch_open(u32 w, i32 k);

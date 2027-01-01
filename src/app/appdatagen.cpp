@@ -50,7 +50,10 @@ GenAs DatagenFeature::form(const Doc& d) {
 }
 
 void DatagenFeature::open(const std::string& recipe) {
-    if (!recipe.empty()) return make(recipe);
+    if (!recipe.empty()) {
+        if (const std::string why = make(recipe); !why.empty()) ask(recipe), status_.find_ask_footer(why, true);
+        return;
+    }
     if (const Doc* d = writable())
         if (const std::optional<GenBlock> b = block_at(all_text(*d), form(*d), d->ed.cursor())) return ask(b->recipe);
     const std::vector<GenPreset> presets = gen_presets(fresh_seed());
@@ -63,30 +66,28 @@ void DatagenFeature::open(const std::string& recipe) {
         if (i >= 0 && static_cast<size_t>(i) < presets.size()) ask(presets[static_cast<size_t>(i)].recipe);
     });
     status_.find_notes(std::move(notes));
-    status_.choose_typed([this](const std::string& typed) { make(typed); });
+    status_.choose_typed([this](const std::string& typed) { return make(typed); });
 }
 
-void DatagenFeature::ask(const std::string& recipe, const std::string& wrong) {
-    status_.ask("Generate", recipe, [this](const std::string& typed) {
-        if (!typed.empty()) make(typed);
-    });
-    status_.find_ask_footer(wrong.empty() ? "as=c, mem or plain; format=u8, i16, Q1.15, f32 ...; n values" : wrong, !wrong.empty());
+void DatagenFeature::ask(const std::string& recipe) {
+    status_.ask("Generate", recipe, [this](const std::string& typed) { return typed.empty() ? std::string() : make(typed); });
+    status_.find_ask_footer("as=c, mem or plain; format=u8, i16, Q1.15, f32 ...; n values");
 }
 
-void DatagenFeature::make(const std::string& recipe) {
+std::string DatagenFeature::make(const std::string& recipe) {
     Doc* d = writable();
     const GenAs file = d ? form(*d) : GenAs::kPlain;
     GenRecipe r;
     GenMade made;
     std::string why;
-    if (!gen_parse(recipe, file, fresh_seed(), &r, &why) || !gen_make(r, &made, &why)) return ask(recipe, why);
+    if (!gen_parse(recipe, file, fresh_seed(), &r, &why) || !gen_make(r, &made, &why)) return why;
 
     const std::string lang = d ? docs_.doc_language(*d) : std::string();
     const bool loose = d && lang.empty() && !memory_file(d->ed.path);  // (a file of no language takes any form)
     const bool here = d && lang != "verilog" && lang != "vhdl" && (r.as == file || r.as == GenAs::kPlain || loose);
     if (!here) {
         if (!d || d->ed.buf.size() || !d->ed.path.empty()) d = docs_.new_tab();
-        if (!d) return;
+        if (!d) return {};
         d->ed.insert(made.text);
         d->ed.move_to(0, false);
         docs_.vim_attach();
@@ -108,10 +109,11 @@ void DatagenFeature::make(const std::string& recipe) {
             if (blank && end < ed.buf.size()) lines.pop_back();  // (the line's own end is there)
             change = {start, blank ? end : start, gen_placed(lines, std::string_view(was).substr(0, word), ed.crlf())};
         }
-        if (!docs_.front_changes({change}, {change.at})) return;
+        if (!docs_.front_changes({change}, {change.at})) return {};
     }
     status_.notify("Generated " + made.said, made.clipped ? 1 : 0);
     status_.redraw();
+    return {};
 }
 
 void DatagenFeature::again() {
