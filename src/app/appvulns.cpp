@@ -2,12 +2,16 @@
 // over the project (every lockfile it reads), else pip-audit over its
 // requirements files (else its pyproject.toml); what they found on a page,
 // and each advisory a Problems row at the line of the file that names its
-// package. Both ask the databases over the network.
+// package, an error where it is high or critical. Both ask the databases over
+// the network. One the project accepts, with a reason and until a day
+// (accepted.hpp), is not in Problems, and apart on the page.
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include <unistd.h>
 
+#include "appaccepted.hpp"
 #include "appvulns.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
@@ -45,7 +49,7 @@ void VulnsFeature::scan() {
         if (tool == "none" || tool.empty())
             return status_.notify("Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)", 1);
         std::vector<VulnHit> hits;
-        std::vector<std::string> sources;
+        std::vector<std::string> sources, packages;
         std::string text, err;
         if (tool == "osv-scanner") {
             fs_read(dir + "/osv.json", &text, 64u << 20);
@@ -79,6 +83,7 @@ void VulnsFeature::scan() {
                 if (!fs_read(dir + "/pip-" + std::to_string(i) + ".json", &text, 64u << 20) || text.empty()) continue;
                 sources.push_back(src);
                 for (VulnHit& h : vuln_pip_audit(text, src)) hits.push_back(std::move(h));
+                for (std::string& name : vuln_pip_packages(text)) packages.push_back(std::move(name));
             }
             if (list.empty()) return status_.notify("pip-audit: no requirements file or pyproject.toml in the project", 1);
             if (sources.empty()) {
@@ -88,37 +93,94 @@ void VulnsFeature::scan() {
             }
         }
         // Each advisory at the line of the file that names its package.
-        std::vector<BuildProblem> problems;
+        found_.clear();
         std::map<std::string, VulnLines> read;  // (by the file's path: each read once)
-        for (const VulnHit& h : hits) {
+        for (VulnHit& h : hits) {
             BuildProblem b;
             b.path = h.source.starts_with("/") ? h.source : root + "/" + h.source;
             const auto [lines, fresh] = read.try_emplace(b.path);
             if (std::string file; fresh && fs_read(b.path, &file, 16u << 20)) lines->second = VulnLines(file);
             b.line = std::max(lines->second.line(h.name, h.version), 1u);
-            b.severity = 2;
-            std::string fix;
-            for (const std::string& f : h.fixed) fix += (fix.empty() ? "" : ", ") + f;
-            // (Its CVE named, where it has one: what the rest of the world calls it.)
-            std::string aka = h.aliases.empty() ? std::string() : h.aliases.front();
-            for (const std::string& a : h.aliases)
-                if (a.starts_with("CVE-")) {
-                    aka = a;
-                    break;
-                }
-            b.message = h.name + " " + h.version + ": " + h.id + (aka.empty() ? "" : " (" + aka + ")") + (h.summary.empty() ? "" : ", " + h.summary) +
-                        (fix.empty() ? std::string("; no fixed version known") : "; fixed in " + fix);
+            b.severity = vuln_high(h) ? 1 : 2;
+            b.message = vuln_message(h);
             b.code = h.id;
-            problems.push_back(std::move(b));
+            found_.push_back({std::move(h), std::move(b)});
         }
-        panels_.problems(&problems_, "Vulnerable packages", std::move(problems));
-        panels_.open_page("Vulnerable packages", vuln_markdown(hits, tool, sources));
-        size_t packages = 0;
-        for (size_t i = 0; i < hits.size(); ++i)
-            if (std::none_of(hits.begin(), hits.begin() + static_cast<std::ptrdiff_t>(i), [&](const VulnHit& o) { return o.name == hits[i].name && o.version == hits[i].version; })) ++packages;
-        status_.notify(hits.empty() ? "No known vulnerability in the packages (" + tool + ")"
-                            : std::to_string(hits.size()) + (hits.size() == 1 ? " advisory" : " advisories") + " in " + std::to_string(packages) + (packages == 1 ? " package" : " packages") + " (" + tool + "): see Problems",
-               hits.empty() ? 0 : 1);
+        root_ = root, tool_ = tool, sources_ = std::move(sources), looked_ = std::move(packages);
+        tell();
+        accepted_tell(panels_);
+        panels_.open_page(kPage, page());
+        std::set<std::string> of;
+        size_t left = 0;
+        const AcceptedStore accepted = accepted_load(root_);
+        for (const Found& f : found_)
+            if (!accepted.find(finding(f.hit))) ++left, of.insert(f.hit.name + " " + f.hit.version);
+        const std::string besides = left == found_.size() ? "" : "; " + std::to_string(found_.size() - left) + " accepted";
+        status_.notify((left == 0 ? "No known vulnerability in the packages (" + tool + ")"
+                                  : std::to_string(left) + (left == 1 ? " advisory" : " advisories") + " in " + std::to_string(of.size()) + (of.size() == 1 ? " package" : " packages") + " (" + tool + "): see Problems") + besides,
+                       left == 0 ? 0 : 1);
+    });
+}
+
+// An advisory as an entry is held against it: by any of its names.
+AcceptedFinding VulnsFeature::finding(const VulnHit& h) { return {Accepted::kAdvisory, h.id, h.name, {}, 0, h.aliases}; }
+
+void VulnsFeature::tell() {
+    const AcceptedStore accepted = accepted_load(root_);
+    std::vector<BuildProblem> problems;
+    for (const Found& f : found_)
+        if (!accepted.find(finding(f.hit))) problems.push_back(f.problem);
+    panels_.problems(&problems_, "Vulnerable packages", std::move(problems));
+    AcceptedLook look;
+    look.root = root_;
+    look.use = [this](const Accepted& a) -> AcceptedUse {
+        if (a.kind != Accepted::kAdvisory) return {};
+        const i64 n = std::ranges::count_if(found_, [&](const Found& f) { return accepted_matches(a, finding(f.hit)); });
+        // (pip-audit knows of Python's packages alone: nothing is said of one it did not look at.)
+        const auto same = [&](const std::string& name) { return accepted_matches(a, {Accepted::kAdvisory, a.what, name, {}, 0}); };
+        if (!n && tool_ != "osv-scanner" && std::ranges::none_of(looked_, same)) return {};
+        return {n, n ? "" : tool_ + " finds no " + a.what + " in " + a.where + " now"};
+    };
+    look.again = [this] { tell(); };
+    accepted_looks().put("Packages", std::move(look));
+}
+
+std::string VulnsFeature::page() const {
+    const AcceptedStore accepted = accepted_load(root_);
+    std::vector<VulnHit> hits;
+    std::vector<VulnAccepted> apart;
+    for (const Found& f : found_) {
+        if (const Accepted* a = accepted.find(finding(f.hit))) apart.push_back({f.hit, a->reason, a->until});
+        else hits.push_back(f.hit);
+    }
+    return vuln_markdown(hits, tool_, sources_, apart);
+}
+
+const VulnsFeature::Found* VulnsFeature::found(const BuildProblem& p) const {
+    for (const Found& f : found_)
+        if (p.code == f.problem.code && p.line == f.problem.line && p.path == f.problem.path && p.message == f.problem.message) return &f;
+    return nullptr;
+}
+
+bool VulnsFeature::has(const BuildProblem& p) const { return found(p) != nullptr; }
+
+void VulnsFeature::accept(const BuildProblem& p, std::function<void()> then) {
+    const Found* f = found(p);
+    if (!f) return;
+    Accepted a;
+    a.kind = Accepted::kAdvisory, a.what = f->hit.id, a.where = f->hit.name;
+    accepted_ask(status_, "Why is " + a.what + " in " + a.where + " accepted?", [this, a, root = root_, then = std::move(then)](const std::string& reason, const std::string& until) mutable {
+        a.reason = reason;
+        accepted_ask_until(status_, until, [this, a, root, then](const std::string& day) mutable {
+            a.until = day;
+            const u64 now = static_cast<u64>(std::ranges::count_if(found_, [&](const Found& x) { return accepted_matches(a, finding(x.hit)); }));
+            accepted_keep(status_, root, a, now, [this, a, then](const std::string& file) {
+                tell();
+                accepted_tell(panels_);
+                then();
+                status_.notify("Accepted until " + a.until + ": " + a.what + " in " + a.where + " (" + file + ")");
+            });
+        });
     });
 }
 

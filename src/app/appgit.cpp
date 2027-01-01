@@ -2335,13 +2335,13 @@ void GitFeature::browse_pick() {
 // (By its commit's own hash: a branch that moves on leaves what is being read as it is.)
 void GitFeature::browse(const std::string& rev) {
     Ui& g = *ui_;
-    if (rev.starts_with('-')) return status_.notify("\"" + rev + "\" is no revision", 1);
+    if (rev.starts_with('-')) return status_.refuse("\"" + rev + "\" is no revision");
     const bool jj = g.m().status.kind == VcsKind::kJj;
     std::vector<std::string> args = jj ? std::vector<std::string>{"jj", "log", "--no-graph", "-n", "1", "-T", "commit_id", "-r", rev}
                                        : std::vector<std::string>{"rev-parse", "--verify", "--quiet", rev + "^{commit}"};
-    repo_.git_ask(std::move(args), "Find " + rev, [this, rev, root = g.m().status.root](bool ok, const std::string& said) {
+    repo_.git_ask(std::move(args), "Find " + rev, [this, rev, refuse = status_.ask_again(), root = g.m().status.root](bool ok, const std::string& said) {
         const std::string hash(str_trim(std::string_view(said).substr(0, said.find('\n'))));
-        if (!ok || !is_object_id(hash)) return status_.notify("There is no revision \"" + rev + "\" here", 1);
+        if (!ok || !is_object_id(hash)) return refuse("There is no revision \"" + rev + "\" here");
         panels_.browse_tree(git_address(root, hash));
     });
 }

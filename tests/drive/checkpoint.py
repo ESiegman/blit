@@ -170,7 +170,7 @@ def test_what_is_missing(t):
     other = {"active": "q", "configs": [{**CONFIG["configs"][0], "name": "q", "simulator": "questa"}]}
     t.check("another simulator", told(config=other)[1], ["Checkpoints are saved in Verilator or Icarus, and q is simulated by Questa"])
     t.check("none saved yet", told(BACK)[1], ['No checkpoints of count yet: "Run the simulation with checkpoints…" saves them'])
-    t.check("not a time", told(RUN.replace("every 30ns", "soon"))[1], ['"soon" is not a time: 10us, 2.5 ms, 400 (ns), or "every" and a time'])
+    t.check("not a time", run(t, project(t), RUN.replace("every 30ns", "soon") + "finddump")[-1:], ['input [soon] ("soon" is not a time: 10us, 2.5 ms, 400 (ns), or "every" and a time) 0 :'])
     t.check("too late a one", told(RUN.replace("every 30ns", "every 1us"))[1], ["count ended before its first checkpoint (every 1us): say an earlier time"])
     p = project(t)
     t.write("p/FAILS", "")

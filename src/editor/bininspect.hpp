@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "binfile.hpp"
 #include "common.hpp"
 #include "sizemap.hpp"
@@ -86,8 +87,9 @@ public:
     virtual ~BinHost() = default;
     virtual void filled() = 0;  // the page was made again
     virtual void say(const std::string& text, int level = 0) = 0;
-    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
-    virtual void ask_file(const std::string& prompt, std::function<void(const std::string&)> picked) = 0;
+    virtual void ask(const std::string& prompt, const std::string& typed, AskTake answer) = 0;
+    virtual void ask_file(const std::string& prompt, AskTake picked) = 0;
+    virtual AskRefuse ask_again() = 0;  // (Status::ask_again: why the answer being given will not do)
     virtual void choose(const std::string& prompt, std::vector<std::string> rows, std::function<void(int)> chosen) = 0;
     // Work done off the main thread, then what it gives back done on it (if
     // the inspector is still open).

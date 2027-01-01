@@ -56,9 +56,9 @@ void OscilloscopeFeature::start(const std::string& typed) {
     if (!status_.hardware_armed("capture an oscilloscope's traces")) return;
     auto j = std::make_shared<Job>();
     std::string why;
-    if (!scope_ask_read(typed, &j->ask, &why)) return status_.notify("Not captured: " + why, 1);
+    if (!scope_ask_read(typed, &j->ask, &why)) return status_.refuse("Not captured: " + why);
     j->address = scpi_address(j->ask.address, &why);
-    if (j->address.kind == ScpiAddress::kNone) return status_.notify("Not an instrument's address: " + why, 1);
+    if (j->address.kind == ScpiAddress::kNone) return status_.refuse("Not an instrument's address: " + why);
     if (cache_dir().empty() || !fs_mkdirs(cache_dir() + "/numbers", &why)) return status_.notify("Nowhere to keep the traces", 1);
     static u32 made = 0;
     j->path = cache_dir() + "/numbers/scope-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";

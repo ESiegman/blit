@@ -4,8 +4,9 @@
 // the clocks CubeMX stored (no clock tree is solved here), and beside it
 // the package drawn from ST's pin data (an mcu/NAME.xml of
 // STM32_open_pin_data, found where CubeMX keeps its own, else fetched once
-// asked). A pin is assigned, labelled or freed in the tab (the .ioc
-// written at once, the rest of it as it was), and g runs CubeMX's code
+// asked). Enter goes to the .ioc's line that sets a pin; a pin is
+// assigned, labelled or freed in the tab (the .ioc written at once, the
+// rest of it as it was), and g runs CubeMX's code
 // generator in script mode (STM32CubeMX -q: config load, project generate).
 #include <memory>
 #include <sys/stat.h>
@@ -42,7 +43,7 @@ struct IocFeature::IocUi {
     bool have_mcu = false;
     std::string mcu_why;  // (no pin data: why, as the tab says it)
     u64 doc = 0, pic_doc = 0, gen = 0;
-    std::string picture;
+    std::string picture, picture_says;  // (the package drawn, and its bottom row)
     std::vector<std::string> lines;  // (each line's pin; "" none)
     bool fetching = false;
     int busy = 0;  // paintings and fetches under way
@@ -86,6 +87,29 @@ int pin_kind(const McuPin* m, const std::string& signal) {
     return 2;
 }
 
+// ST's pin data of an MCU, where it is (false: `why`).
+bool mcu_read(const std::string& name, McuPins* out, std::string* why) {
+    if (name.empty()) return *why = "The project names no MCU (Mcu.Name)", false;
+    for (const std::string& dir : pin_data_dirs()) {
+        const std::string f = dir + "/" + name + ".xml";
+        std::string xml, wrong;
+        if (!is_file(f) || !fs_read(f, &xml, 32u << 20)) continue;
+        if (out->read(xml, &wrong)) return true;
+        return *why = f + ": " + wrong, false;
+    }
+    return *why = "ST's pin data for " + name + " is not here (CubeMX's db/mcu, or one fetched): f fetches " + name + ".xml (15 to 150 KB) from github.com/STMicroelectronics/STM32_open_pin_data (BSD-3-Clause)", false;
+}
+
+bool ioc_read(const std::string& path, Ioc* out, std::string* why) {
+    std::string text;
+    if (!fs_read(path, &text, 16u << 20)) return *why = "Cannot read " + path, false;
+    if (!out->read(text, why)) return *why = file_name(path) + ": " + *why, false;
+    return true;
+}
+
+// What a pin that is not an I/O is ("" it is one).
+std::string fixed_pin(const McuPin* m) { return !m || m->io() ? std::string() : m->type == "Power" ? "power" : m->type; }
+
 }  // namespace
 
 // "Show the CubeMX project's pins and clocks": the .ioc in front, else the
@@ -113,10 +137,9 @@ void IocFeature::show() {
 }
 
 bool IocFeature::open(const std::string& path) {
-    std::string text, why;
-    if (!fs_read(path, &text, 16u << 20)) return status_.notify("Cannot read " + path, 1), false;
+    std::string why;
     Ioc ioc;
-    if (!ioc.read(text, &why)) return status_.notify(file_name(path) + ": " + why, 1), false;
+    if (!ioc_read(path, &ioc, &why)) return status_.notify(why, 1), false;
     if (!iocui_) iocui_ = std::make_shared<IocUi>();
     IocUi& ui = *iocui_;
     ui.path = path;
@@ -146,22 +169,8 @@ bool IocFeature::open(const std::string& path) {
 // The MCU's pin data, where it is.
 void IocFeature::find_mcu() {
     IocUi& ui = *iocui_;
-    ui.have_mcu = false;
-    const std::string name = ui.ioc.mcu();
-    if (name.empty()) return void(ui.mcu_why = "The project names no MCU (Mcu.Name)");
-    for (const std::string& dir : pin_data_dirs()) {
-        const std::string f = dir + "/" + name + ".xml";
-        std::string xml, why;
-        if (!is_file(f) || !fs_read(f, &xml, 32u << 20)) continue;
-        if (!ui.mcu.read(xml, &why)) {
-            ui.mcu_why = f + ": " + why;
-            return;
-        }
-        ui.have_mcu = true;
-        ui.mcu_why.clear();
-        return;
-    }
-    ui.mcu_why = "ST's pin data for " + name + " is not here (CubeMX's db/mcu, or one fetched): f fetches " + name + ".xml (15 to 150 KB) from github.com/STMicroelectronics/STM32_open_pin_data (BSD-3-Clause)";
+    ui.mcu_why.clear();
+    ui.have_mcu = mcu_read(ui.ioc.mcu(), &ui.mcu, &ui.mcu_why);
 }
 
 // The tab's lines: the MCU, its package and how many pins are assigned;
@@ -184,18 +193,8 @@ void IocFeature::fill(i64 at) {
     const std::vector<IocPin> pins = ui.ioc.pins();
     std::map<std::string, const IocPin*> by_name;
     for (const IocPin& p : pins) by_name[p.name] = &p;
-    size_t io = 0, assigned = 0;
-    if (ui.have_mcu)
-        for (const McuPin& m : ui.mcu.pins)
-            if (m.type == "I/O" || m.type == "MonoIO") {
-                ++io;
-                if (const auto it = by_name.find(m.name); it != by_name.end() && !it->second->signal.empty()) ++assigned;
-            }
-    if (!ui.have_mcu)
-        for (const IocPin& p : pins) assigned += !p.virt && !p.signal.empty();
-    std::string head = ui.ioc.part() + " \xC2\xB7 " + ui.ioc.package() + " \xC2\xB7 " + std::to_string(assigned) + (ui.have_mcu ? " of " + std::to_string(io) + " I/O pins" : std::string(" pins")) + " assigned \xC2\xB7 " + file_name(ui.path);
-    add(head, 0), line({});
-    add("Enter assigns a pin \xC2\xB7 l labels it \xC2\xB7 g generates the code with CubeMX", 4), line({});
+    add(ui.ioc.part() + " \xC2\xB7 " + ui.ioc.package() + " \xC2\xB7 " + ioc_count_words(ioc_count(ui.ioc, ui.have_mcu ? &ui.mcu : nullptr)) + " \xC2\xB7 " + file_name(ui.path), 0), line({});
+    add("Enter goes to the line that sets a pin \xC2\xB7 a assigns it \xC2\xB7 l labels it \xC2\xB7 g generates the code with CubeMX", 4), line({});
     if (!ui.mcu_why.empty()) add(ui.fetching ? "Fetching ST's pin data for " + ui.ioc.mcu() + "\xE2\x80\xA6" : ui.mcu_why, 3), line({});
     add("", 0), line({});
     add("Pins", 3), line({});
@@ -403,9 +402,8 @@ void IocFeature::painted(u64 gen, const std::vector<u8>& rgba, int w, int h) {
     panels_.picture_made(ui.picture, rgba.data(), w, h, true);
     if (d->image) {
         ImageTabs::repoint(*d->image, ui.picture);
-        size_t used = 0;
-        for (const IocPin& p : ui.ioc.pins()) used += !p.signal.empty();
-        ImageTabs::footer(*d->image, ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + std::to_string(used) + " of " + std::to_string(ui.mcu.pins.size()) + " pins assigned",
+        ui.picture_says = ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + ioc_count_words(ioc_count(ui.ioc, &ui.mcu));
+        ImageTabs::footer(*d->image, ui.picture_says,
                           {{"+ - 0", "zoom"}, {"1", "actual size"}});
     }
     status_.redraw();
@@ -413,13 +411,74 @@ void IocFeature::painted(u64 gen, const std::vector<u8>& rgba, int w, int h) {
 
 bool IocFeature::busy() const { return iocui_ && iocui_->busy > 0; }
 
-// The .ioc written with the change made, and shown again.
-void IocFeature::save() {
-    IocUi& ui = *iocui_;
+// A change made to a project: to the file as it is now, which is written,
+// and shown again. Not over what is typed in its text and not saved.
+bool IocFeature::change(const std::string& path, const std::function<void(Ioc&)>& how) {
+    for (const Doc* const d : docs_.open_docs())
+        if (d->ed.path == path && d->ed.modified()) return status_.notify("Not written: " + file_name(path) + " has changes in its tab that are not saved. Save it first", 1), false;
+    Ioc ioc;
     std::string why;
-    if (!fs_write(ui.path, ui.ioc.write(), &why)) return status_.notify("Cannot write " + ui.path + ": " + why, 1);
+    if (!ioc_read(path, &ioc, &why)) return status_.notify(why, 1), false;
+    how(ioc);
+    if (!fs_write(path, ioc.write(), &why)) return status_.notify("Cannot write " + path + ": " + why, 1), false;
+    if (iocui_ && iocui_->path == path) iocui_->ioc = std::move(ioc), again();
+    if (written_) written_(path);
+    return true;
+}
+
+void IocFeature::again() {
     fill(-1);
     paint();
+}
+
+void IocFeature::saved(const std::string& path) {
+    if (!iocui_ || iocui_->path != path || !panels_.tab_open(iocui_->doc)) return;
+    Ioc ioc;
+    std::string why;
+    if (!ioc_read(path, &ioc, &why)) return status_.notify(why, 1);
+    const bool other = ioc.mcu() != iocui_->ioc.mcu();
+    iocui_->ioc = std::move(ioc);
+    if (other) find_mcu();
+    again();
+}
+
+void IocFeature::go_to_line(const std::string& path, u32 line) {
+    // (As text: opened by its name alone it is this tab.)
+    if (docs_.is_open(path)) docs_.go_to(path, line, 1);
+    else docs_.open_place(path, line, 1);
+}
+
+// What the pin can be, by ST's pin data where it is here, and the .ioc
+// written with the one chosen.
+void IocFeature::assign(const std::string& path, const std::string& pin) {
+    Ioc ioc;
+    McuPins mcu;
+    std::string why;
+    if (!ioc_read(path, &ioc, &why)) return status_.notify(why, 1);
+    const bool have = mcu_read(ioc.mcu(), &mcu, &why);
+    // (As the project names it: PC14-OSC32_IN.)
+    std::string name;
+    const McuPin* m = nullptr;
+    const auto same = [&](const std::string& n) { return n == pin || (!ioc_port_pin(n).empty() && ioc_port_pin(n) == pin); };
+    for (const McuPin& p : mcu.pins)
+        if (have && !m && same(p.name)) m = &p, name = p.name;
+    for (const IocPin& p : ioc.pins())
+        if (name.empty() && !p.virt && same(p.name)) name = p.name;
+    if (name.empty()) return status_.notify(have ? pin + " is not a pin of " + ioc.part() + "'s package" : why, 1);
+    if (const std::string is = fixed_pin(m); !is.empty()) return status_.notify(name + " is a " + is + " pin: nothing to assign");
+    std::vector<std::string> items = {"GPIO_Output", "GPIO_Input", "GPIO_Analog"};
+    if (m)
+        for (const std::string& s : m->signals)
+            if (s != "GPIO" && std::ranges::find(items, s) == items.end()) items.push_back(s);
+    items.push_back("Reset_State (the pin freed)");
+    const std::string now = ioc.value(name + ".Signal");
+    status_.choose(name + (now.empty() ? std::string(" (free)") : " (" + now + ")"), items, [this, path, name, items](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= items.size()) return;
+        const std::string& s = items[static_cast<size_t>(i)];
+        std::string off;
+        if (!change(path, [&](Ioc& x) { off = x.assign(name, s.starts_with("Reset_State") ? std::string() : s); })) return;
+        if (!off.empty()) status_.notify(off + " is not enabled in the project: open the .ioc in CubeMX to set its mode, or CubeMX drops " + name + " and generates no code for it", 1);
+    });
 }
 
 void IocFeature::fetch() {
@@ -505,30 +564,23 @@ bool IocFeature::key(const SDL_KeyboardEvent& k) {
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
         panels_.key_taken();
         if (pin.empty()) return true;
-        if (m && m->type != "I/O" && m->type != "MonoIO") return status_.notify(pin + " is a " + (m->type == "Power" ? std::string("power") : m->type) + " pin: nothing to assign"), true;
-        std::vector<std::string> items = {"GPIO_Output", "GPIO_Input", "GPIO_Analog"};
-        if (m)
-            for (const std::string& s : m->signals)
-                if (s != "GPIO" && std::ranges::find(items, s) == items.end()) items.push_back(s);
-        items.push_back("Reset_State (the pin freed)");
-        const std::string now = ui.ioc.value(pin + ".Signal");
-        status_.choose(pin + (now.empty() ? std::string(" (free)") : " (" + now + ")"), items, [this, pin, items](int i) {
-            if (!iocui_ || i < 0 || static_cast<size_t>(i) >= items.size()) return;
-            const std::string& s = items[static_cast<size_t>(i)];
-            const std::string off = iocui_->ioc.assign(pin, s.starts_with("Reset_State") ? std::string() : s);
-            save();
-            if (!off.empty()) status_.notify(off + " is not enabled in the project: open the .ioc in CubeMX to set its mode, or CubeMX drops " + pin + " and generates no code for it", 1);
-        });
+        if (const u32 at = ui.ioc.value(pin + ".Signal").empty() ? 0 : ui.ioc.line_of(pin + ".Signal")) go_to_line(ui.path, at);
+        else if (const std::string is = fixed_pin(m); !is.empty()) status_.notify(pin + " is a " + is + " pin: no line sets it");
+        else status_.notify(pin + " is free, so no line sets it: a assigns it");
+        return true;
+    }
+    if (k.key == SDLK_A && !shift) {
+        panels_.key_taken();
+        if (!pin.empty()) assign(ui.path, pin);
         return true;
     }
     if (k.key == SDLK_L && !shift) {
         panels_.key_taken();
         if (pin.empty()) return true;
-        if (ui.ioc.value(pin + ".Signal").empty()) return status_.notify(pin + " is free: assign it first (Enter)"), true;
+        if (ui.ioc.value(pin + ".Signal").empty()) return status_.notify(pin + " is free: assign it first (a)"), true;
         status_.ask("Label for " + pin + " (nothing: none)", ui.ioc.value(pin + ".GPIO_Label"), [this, pin](const std::string& typed) {
             if (!iocui_) return;
-            iocui_->ioc.label(pin, typed);
-            save();
+            change(iocui_->path, [&](Ioc& x) { x.label(pin, typed); });
         });
         return true;
     }
@@ -560,6 +612,7 @@ std::string IocFeature::dump(const std::string& what) {
                           " gen " + std::to_string(iocui_->gen) + (iocui_->busy ? " busy" : "");
         return out;
     }
+    if (what == "package") return iocui_->picture_says;
     if (!panels_.tab_open(iocui_->doc)) return "no pins";
     std::string out = panels_.tab_text(iocui_->doc);
     for (char& c : out)

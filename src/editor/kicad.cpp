@@ -97,13 +97,7 @@ Sx sx_parse(std::string_view t) {
     return std::move(stack[0]);
 }
 
-std::string kicad_port_pin(std::string_view n) {
-    if (n.size() < 3 || n[0] != 'P' || n[1] < 'A' || n[1] > 'K') return {};
-    size_t i = 2;
-    while (i < n.size() && i < 4 && n[i] >= '0' && n[i] <= '9') ++i;
-    if (i == 2 || (i < n.size() && ((n[i] >= '0' && n[i] <= '9') || (n[i] >= 'A' && n[i] <= 'Z') || (n[i] >= 'a' && n[i] <= 'z')))) return {};
-    return std::string(n.substr(0, i));
-}
+std::string kicad_port_pin(std::string_view n) { return ioc_port_pin(n); }
 
 namespace {
 

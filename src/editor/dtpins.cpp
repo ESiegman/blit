@@ -209,6 +209,27 @@ public:
         return std::move(out_);
     }
 
+    std::vector<DtGpioPin> gpios() const {
+        std::vector<DtGpioPin> out;
+        for (size_t i = 0; i < t_.nodes.size(); ++i) {
+            const int n = static_cast<int>(i);
+            if (t_.nodes[i].gone || t_.nodes[i].labels.empty() || !t_.nodes[i].prop("gpio-controller") || !reached(n)) continue;
+            // (One with no "ngpios" has up to 32: those named as the next port's are not its own.)
+            const auto port = [](const std::string& name) { return name.substr(0, name.find_last_not_of("0123456789") + 1); };
+            std::string first;
+            const u32 count = static_cast<u32>(std::min<u64>(t_.number(n, "ngpios", 32), 256));
+            for (u32 k = 0; k < count; ++k) {
+                DtPinUse u;
+                gpio_named(&u, Line{n, {k, 0}});
+                if (u.name.empty() || u.key.contains('#')) break;  // (an expander's, which is not the chip's)
+                if (!k) first = port(u.name);
+                if (port(u.name) != first) break;
+                out.push_back({u.key, u.name, n, k});
+            }
+        }
+        return out;
+    }
+
 private:
     const DtNode& node(int n) const { return t_.nodes[static_cast<size_t>(n)]; }
     bool reached(int n) const {
@@ -377,6 +398,9 @@ private:
             if (u.name.empty()) u.name = pad;
             const std::string words = it ? it->name : std::string();
             u.gpio = (!read.gpio.empty() && read.gpio.eval(scope).yes()) || ends_as_gpio(words) || ends_as_gpio(comment);
+            u.analog = !u.gpio && !read.analog.empty() && read.analog.eval(scope).yes();
+            if (!u.gpio && !u.analog && !read.function.empty())
+                if (const ChipValue f = read.function.eval(scope); f.known() && f.v < 64) u.function = static_cast<int>(f.v);
             if (pad.empty()) u.signal = signal(it, comment, g, st);
             else if (!u.gpio) u.signal = has_role(dt_words(pad)) ? pad : signal({}, comment, g, st);
             add(std::move(u));
@@ -500,10 +524,13 @@ private:
         DtPinUse u;
         u.node = n, u.by = what, u.gpio = true, u.signal = signal;
         u.pin = u.taken = at_line(p.at, line), u.on = turned_on(n);
-        gpio_named(&u, l);
+        std::string unnamed;
+        gpio_named(&u, l, &unnamed);
+        if (!unnamed.empty()) unnamed_.emplace(u.key, unnamed);
         add(std::move(u));
     }
-    void gpio_named(DtPinUse* u, const Line& l) {
+    // (`unnamed`: what its GPIO controller calls a pin that has no name.)
+    void gpio_named(DtPinUse* u, const Line& l, std::string* unnamed = nullptr) const {
         const DtNode& c = node(l.controller);
         // Which of a pin controller's pins they are, as the tree itself says it.
         if (const DtProp* const ranges = c.prop("gpio-ranges")) {
@@ -513,7 +540,7 @@ private:
                 const DtPinRule* const rule = to < 0 ? nullptr : rule_of(to);
                 if (!rule || l.cells[0] < r[i + 1].v || l.cells[0] - r[i + 1].v >= r[i + 3].v) continue;
                 put_name(u, *rule, to, r[i + 2].v + l.cells[0] - r[i + 1].v);
-                if (u->name.empty()) unnamed_.emplace(u->key, t_.title(l.controller) + " " + std::to_string(l.cells[0]));
+                if (u->name.empty() && unnamed) *unnamed = t_.title(l.controller) + " " + std::to_string(l.cells[0]);
                 return;
             }
         }
@@ -546,7 +573,7 @@ private:
         for (size_t i = 0; i < numbers; ++i) u->name += " " + std::to_string(l.cells[i]), u->key += "#" + std::to_string(l.cells[i]);
     }
     // The GPIO controller lists the pin's node: its cells have the pin.
-    bool through(DtPinUse* u, const DtPinRule& rule, const DtPinRule::Gpio& g, const Line& l) {
+    bool through(DtPinUse* u, const DtPinRule& rule, const DtPinRule::Gpio& g, const Line& l) const {
         const DtProp* const list = node(l.controller).prop(g.through);
         const DtPinRule::Read* read = nullptr;
         for (const DtPinRule::Read& r : rule.reads)
@@ -813,6 +840,15 @@ bool dt_name_less(std::string_view a, std::string_view b) {
         ++i, ++j;
     }
     return a.size() - i < b.size() - j;
+}
+
+std::vector<DtGpioPin> dt_gpio_pins(const DtTree& t, const std::vector<const DtPinRule*>& rules) { return PinReader(t, rules, nullptr).gpios(); }
+
+bool dt_label_pin(std::string_view label, std::string* pin, std::string* signal) {
+    std::vector<std::string> rest;
+    *pin = pin_in(dt_words(label), &rest);
+    *signal = signal_in(label);
+    return !pin->empty() && !signal->empty();
 }
 
 DtPins dt_pins(const DtTree& t, const std::vector<const DtPinRule*>& rules, const std::function<const std::vector<std::string>*(int file)>& lines) { return PinReader(t, rules, lines).read(); }

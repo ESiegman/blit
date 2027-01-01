@@ -184,13 +184,13 @@ void dt_tree_text(ChipText* out, std::vector<DtRow>* rows, const DtTree& t, cons
     x.head(head, "Devicetree");
     if (head.clashes) x.line(counted(head.clashes, "pin is", "pins are") + " used twice: p shows them", kFault);
     if (!t.files.empty()) x.line("Enter goes to the line that set it, b to what it was before", kQuiet);
-    x.line(std::string("o ") + (show.overlays ? "shows all of it" : "only what is laid over the board") + ", e " + (show.on ? "the devices that are off too" : "only the devices that are on") + ", a lays an overlay over it, p the pins", kQuiet);
+    x.line(std::string("o ") + (show.overlays ? "shows all of it" : "only what is laid over the board") + ", e " + (show.on ? "the devices that are off too" : "only the devices that are on") + ", l lays an overlay over it, p the pins", kQuiet);
     x.end();
     if (!t.problems.empty()) {
         for (const DtProblem& p : t.problems) x.line((p.at.there() ? x.place(p.at) + ": " : "") + p.message, kFault, {p.at, {}, -1, {}});
         x.end();
     }
-    if (show.overlays && t.layers.size() < 2) x.line("Nothing is laid over the board: a lays an overlay over it"), x.end();
+    if (show.overlays && t.layers.size() < 2) x.line("Nothing is laid over the board: l lays an overlay over it"), x.end();
     TreeText(x, t, show).node(0, 0);
 }
 
@@ -198,8 +198,8 @@ void dt_pins_text(ChipText* out, std::vector<DtRow>* rows, const DtTree& t, cons
     Text x(out, rows, t);
     x.head(head, "Devicetree pins");
     if (board) x.line(board->ref.empty() ? board->schematic + ": " + board->why : "Against " + board->schematic + ", where the chip is " + board->ref + (board->value.empty() ? "" : " (" + board->value + ")"), board->ref.empty() ? kFault : kPlain);
-    if (!t.files.empty()) x.line("Enter goes to the pin's line, b to the line of the device that takes it", kQuiet);
-    x.line(std::string("t shows the device in the tree, a lays an overlay over it, ") + (board ? "s leaves the schematic out" : "s holds the pins against the schematic (KiCad)"), kQuiet);
+    if (!t.files.empty()) x.line("Enter goes to the line that sets a pin, a puts it on another one, b goes to the line of the device that takes it", kQuiet);
+    x.line(std::string("t shows the device in the tree, l lays an overlay over it, ") + (board ? "s leaves the schematic out" : "s holds the pins against the schematic (KiCad)"), kQuiet);
     x.end();
 
     if (!pins.clashes.empty()) {
@@ -208,7 +208,7 @@ void dt_pins_text(ChipText* out, std::vector<DtRow>* rows, const DtTree& t, cons
             const DtPinUse& u = pins.uses[c.second];
             x.put("  " + c.message + (c.shared ? ": meant?" : ""), c.shared ? kPlain : kFault);
             x.put("  " + x.place(c.at), kQuiet);
-            x.end({c.at, pins.uses[c.first].pin, u.node, {}});
+            x.end({c.at, pins.uses[c.first].pin, u.node, {}, static_cast<int>(c.second)});
         }
         x.end();
     }
@@ -285,7 +285,7 @@ void dt_pins_text(ChipText* out, std::vector<DtRow>* rows, const DtTree& t, cons
         if (i && pins.uses[i - 1].key == u.key) table[i].pin.clear();
         row(table[i], x.place(u.pin), twice.contains(i) ? kFault : std::max({u.pin.layer, u.taken.layer, u.on.layer}) > 0 ? kAccent : kPlain, kQuiet);
         if (w && !w->note.empty()) x.put("  " + w->note, w->severity == 2 ? kFault : kQuiet);
-        x.end({u.pin, u.taken, u.node, {}});
+        x.end({u.pin, u.taken, u.node, {}, static_cast<int>(i)});
     }
 
     std::vector<std::string> left;

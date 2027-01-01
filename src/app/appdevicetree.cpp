@@ -5,7 +5,8 @@
 //   - "Show the devicetree": the final tree, each property with the file
 //     and line that set it and what it was before;
 //   - "Show the devicetree's pins": the pins each device that is on takes
-//     (dtpins.hpp), where an overlay moved them, and those taken twice;
+//     (dtpins.hpp), where an overlay moved them, and those taken twice; a
+//     puts one on another pin (dtassign.hpp);
 //   - "Check the devicetree against the schematic (KiCad)": the same table
 //     with the net each pin is on (dtschematic.hpp).
 //
@@ -20,7 +21,10 @@
 #include "appdevicetree.hpp"
 #include "appkicad.hpp"
 #include "buildscan.hpp"
+#include "doc.hpp"
+#include "dtassign.hpp"
 #include "dtfind.hpp"
+#include "dtpinload.hpp"
 #include "dtview.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
@@ -53,10 +57,7 @@ struct DevicetreeFeature::Ui {
     std::array<bool, kViews> wanted{};  // (to be opened once it is read)
 
     // The tree, as read last.
-    DtLoaded tree;
-    std::vector<DtPinRule> own;
-    std::string rules_why;
-    DtPins pins, before;
+    std::shared_ptr<const DtPinsLoaded> read = std::make_shared<DtPinsLoaded>();
 
     // The schematic it is held against.
     std::string sch;
@@ -72,13 +73,13 @@ struct DevicetreeFeature::Ui {
     }
     void hold() {  // (the pins against the schematic's)
         board.reset();
-        if (!design || !tree.ok) return;
-        board = dt_board(tree.tree, pins, *design);
+        if (!design || !read->tree.ok) return;
+        board = dt_board(read->tree.tree, read->pins, *design);
         board->schematic = path_base(sch);
     }
     bool chosen() const { return !source.files.empty() || !source.made.empty(); }
     bool made_of(const std::string& path) const {
-        return std::ranges::find(source.files, path) != source.files.end() || std::ranges::find(tree.tree.files, path) != tree.tree.files.end();
+        return std::ranges::find(source.files, path) != source.files.end() || std::ranges::find(read->tree.tree.files, path) != read->tree.tree.files.end();
     }
 };
 
@@ -176,32 +177,9 @@ void DevicetreeFeature::take(DtSource s, View v) {
 // Read on a worker; `again`: as a file was saved, with nothing said and no tab opened.
 void DevicetreeFeature::load(bool again) {
     Ui& ui = *ui_;
-    struct Read {
-        DtLoaded tree;
-        std::vector<DtPinRule> own;
-        std::string why;
-        DtPins pins, before;
-    };
     ++ui.busy;
     tasks_.job([this, s = ui.source, root = workspace_.build_root(), again, n = ++ui.asked](std::stop_token stop) -> std::function<void()> {
-        auto r = std::make_shared<Read>();
-        r->tree = dt_load(s, stop);
-        if (std::string text; !root.empty() && fs_read(root + "/.blit/pins.json", &text, 1u << 20)) dt_pin_rules_read(text, &r->own, &r->why);
-        std::vector<const DtPinRule*> rules;
-        for (const DtPinRule& p : r->own) rules.push_back(&p);
-        for (const DtPinRule& p : dt_pin_rules()) rules.push_back(&p);
-        const auto pins = [&](const DtTree& t) {
-            std::map<int, std::vector<std::string>> lines;
-            return dt_pins(t, rules, [&](int file) -> const std::vector<std::string>* {
-                const auto [it, fresh] = lines.try_emplace(file);
-                std::string text;
-                if (fresh && static_cast<size_t>(file) < t.files.size() && fs_read(t.files[static_cast<size_t>(file)], &text, 16u << 20))
-                    for (const std::string_view l : str_split(text, '\n')) it->second.emplace_back(l);
-                return &it->second;
-            });
-        };
-        if (r->tree.ok) r->pins = pins(r->tree.tree);
-        if (r->tree.ok && !r->tree.board.nodes.empty()) r->before = pins(r->tree.board);
+        auto r = std::make_shared<const DtPinsLoaded>(dt_load_pins(s, root, stop));
         return [this, r, again, n] {
             Ui& now = *ui_;
             --now.busy;
@@ -209,9 +187,8 @@ void DevicetreeFeature::load(bool again) {
             const bool lost = !r->tree.ok;
             if (lost && !again && !r->tree.missing.empty()) status_.notify(not_installed(r->tree.missing, "") + " (" + r->tree.why + ")", 1);
             else if (lost && !again) status_.notify("Cannot read " + now.source.name + ": " + r->tree.why, 1);
-            if (!lost && !r->why.empty() && !again) status_.notify(".blit/pins.json: " + r->why, 1);
-            now.tree = std::move(r->tree), now.own = std::move(r->own), now.rules_why = r->why;
-            now.pins = std::move(r->pins), now.before = std::move(r->before);
+            if (!lost && !r->rules_why.empty() && !again) status_.notify(".blit/pins.json: " + r->rules_why, 1);
+            now.read = r;
             now.hold();
             if (lost && !panels_.tab_open(now.doc[kTree]) && !panels_.tab_open(now.doc[kPins])) {
                 now.wanted.fill(false), now.source = {};
@@ -224,8 +201,8 @@ void DevicetreeFeature::load(bool again) {
                 i64 line = -1;
                 if (fresh) {
                     open(v);
-                    const auto it = std::ranges::find(now.tree.tree.files, now.from);
-                    if (v == kTree && !now.from.empty() && it != now.tree.tree.files.end()) line = -2 - (it - now.tree.tree.files.begin());
+                    const auto it = std::ranges::find(now.read->tree.tree.files, now.from);
+                    if (v == kTree && !now.from.empty() && it != now.read->tree.tree.files.end()) line = -2 - (it - now.read->tree.tree.files.begin());
                 }
                 fill(v, line);
             }
@@ -248,15 +225,15 @@ void DevicetreeFeature::fill(View v, i64 line) {
     ChipText t;
     std::vector<DtRow>& rows = ui.rows[v];
     rows.clear();
-    if (!ui.tree.ok) {
+    if (!ui.read->tree.ok) {
         t.put(ui.source.name), t.end();
-        t.put(ui.tree.why, 5), t.end();
+        t.put(ui.read->tree.why, 5), t.end();
         rows.resize(2);
     } else {
-        DtHead head{ui.source.name, ui.tree.notes, ui.pins.clashes.size(), ui.tree.tree.problems.size()};
-        if (!ui.rules_why.empty()) head.notes.push_back(".blit/pins.json: " + ui.rules_why);
-        if (v == kTree) dt_tree_text(&t, &rows, ui.tree.tree, head, ui.show);
-        else dt_pins_text(&t, &rows, ui.tree.tree, ui.pins, ui.tree.board.nodes.empty() ? nullptr : &ui.tree.board, ui.tree.board.nodes.empty() ? nullptr : &ui.before, ui.board ? &*ui.board : nullptr, head);
+        DtHead head{ui.source.name, ui.read->tree.notes, ui.read->pins.clashes.size(), ui.read->tree.tree.problems.size()};
+        if (!ui.read->rules_why.empty()) head.notes.push_back(".blit/pins.json: " + ui.read->rules_why);
+        if (v == kTree) dt_tree_text(&t, &rows, ui.read->tree.tree, head, ui.show);
+        else dt_pins_text(&t, &rows, ui.read->tree.tree, ui.read->pins, ui.read->tree.board.nodes.empty() ? nullptr : &ui.read->tree.board, ui.read->tree.board.nodes.empty() ? nullptr : &ui.read->before, ui.board ? &*ui.board : nullptr, head);
     }
     if (line <= -2) {
         line = dt_row_at(rows, static_cast<int>(-2 - line), ui.from_line);
@@ -274,7 +251,7 @@ void DevicetreeFeature::fill(View v, i64 line) {
 void DevicetreeFeature::problems() {
     Ui& ui = *ui_;
     std::vector<BuildProblem> out;
-    const DtTree& t = ui.tree.tree;
+    const DtTree& t = ui.read->tree.tree;
     const std::string root = workspace_.build_root();
     const bool rooted = !ui.source.files.empty() && under(ui.source.files.back(), root);
     const auto say = [&](const DtPlace& at, u8 severity, std::string message) {
@@ -288,11 +265,11 @@ void DevicetreeFeature::problems() {
         out.push_back(std::move(p));
     };
     for (const DtProblem& p : t.problems) say(p.at, 1, p.message);
-    for (const DtClash& c : ui.pins.clashes) say(c.at, c.shared ? 3 : 2, c.message);
+    for (const DtClash& c : ui.read->pins.clashes) say(c.at, c.shared ? 3 : 2, c.message);
     if (ui.board && !ui.board->ref.empty())
         for (size_t i = 0; i < ui.board->uses.size(); ++i) {
             const DtWire& w = ui.board->uses[i];
-            const DtPinUse& u = ui.pins.uses[i];
+            const DtPinUse& u = ui.read->pins.uses[i];
             if (w.severity) say(u.pin, static_cast<u8>(w.severity), u.name + ", " + t.title(u.node) + (u.signal.empty() || u.signal == t.title(u.node) ? "'s " + u.by : "'s " + u.signal) + ": " + w.note + " (" + ui.board->schematic + ", " + ui.board->ref + ")");
         }
     panels_.problems(&ui.problems, "Devicetree", std::move(out));
@@ -301,7 +278,7 @@ void DevicetreeFeature::problems() {
 void DevicetreeFeature::schematic(const std::string& sch) {
     kicad_.design(sch, false, [this, sch](const KicadDesign& d, const KicadDrawn&) {
         Ui& ui = *ui_;
-        if (ui.sch != sch || !ui.tree.ok) return;
+        if (ui.sch != sch || !ui.read->tree.ok) return;
         ui.design = std::make_shared<const KicadDesign>(d);
         ui.hold();
         problems();
@@ -315,9 +292,11 @@ void DevicetreeFeature::schematic(const std::string& sch) {
 void DevicetreeFeature::saved(const std::string& path) {
     Ui& ui = *ui_;
     if (!ui.chosen()) return;
+    // (The application's overlay, written since: the build takes it in.)
+    if (path == ui.source.app_overlay && !ui.source.files.empty() && std::ranges::find(ui.source.files, path) == ui.source.files.end()) ui.source.files.push_back(path);
     if (!ui.sch.empty() && ui.design && path.ends_with(".kicad_sch")) return schematic(ui.sch);
     // (One it could not find may be this one.)
-    const bool lacked = devicetree_file(path) || path.ends_with(".h") ? !ui.tree.ok || !ui.tree.tree.problems.empty() : false;
+    const bool lacked = devicetree_file(path) || path.ends_with(".h") ? !ui.read->tree.ok || !ui.read->tree.tree.problems.empty() : false;
     if (lacked || ui.made_of(path) || path == workspace_.build_root() + "/.blit/pins.json") load(true);
 }
 
@@ -349,6 +328,55 @@ void DevicetreeFeature::lay() {
     });
 }
 
+std::optional<DtSource> DevicetreeFeature::chosen(const std::string& root) const { return ui_->chosen() && ui_->root == root ? std::optional(ui_->source) : std::nullopt; }
+
+// Where a pin is set by the project's own file, that line is changed; in
+// one of the system's (a board of Zephyr's), the property is set again in
+// the application's overlay. In the file's tab, to be looked at and saved.
+void DevicetreeFeature::assign(std::shared_ptr<const DtPinsLoaded> read, const DtSource& source, size_t use) {
+    const DtTree& t = read->tree.tree;
+    const DtPinMove move = dt_pin_move(t, read->rules(), read->pins, use);
+    const std::string file = move.at.there() && static_cast<size_t>(move.at.file) < t.files.size() ? t.files[static_cast<size_t>(move.at.file)] : std::string();
+    if (move.choices.empty()) {
+        if (!file.empty() && use < read->pins.uses.size()) docs_.go_to(file, move.at.line, 1);
+        return status_.notify(move.why, 1);
+    }
+    if (file.empty()) return status_.notify("No source is known for this pin, so it cannot be changed", 1);
+    const std::string root = workspace_.build_root();
+    const bool own = under(file, root) && !under(file, source.system);
+    const std::string overlay = own ? std::string() : source.app_overlay;
+    if (!own && !under(overlay, root)) {
+        docs_.go_to(file, move.at.line, 1);
+        return status_.notify(std::string(path_base(file)) + " is not the project's own, and no overlay of the project is known to set the pin in: lay one over it first", 1);
+    }
+    const DtPinUse& u = read->pins.uses[use];
+    std::vector<std::string> items;
+    for (const DtPinChoice& c : move.choices) items.push_back(c.pin + "  (" + c.ref + (c.number.empty() ? "" : " " + c.number) + (c.used.empty() ? ")" : ", has " + c.used + " on it)"));
+    status_.choose(move.device + (move.signal.empty() || move.signal == move.device ? "" : " " + move.signal) + " is on " + u.name + ": put it on", std::move(items), [this, read, move, file, overlay](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= move.choices.size()) return;
+        const DtPinChoice& to = move.choices[static_cast<size_t>(i)];
+        const std::string& into = overlay.empty() ? file : overlay;
+        if (overlay.empty() ? !docs_.go_to(file, move.at.line, 1) : !docs_.open_file(into)) return;
+        Doc* const d = docs_.front_doc();
+        if (!d || d->ed.path != into || docs_.vendor_refuse(*d)) return;
+        Editor& ed = d->ed;
+        if (overlay.empty()) {
+            const u64 line = move.at.line - 1, from = line < ed.buf.line_count() ? ed.buf.line_start(line) : 0, end = line < ed.buf.line_count() ? ed.line_end(line) : 0;
+            const std::string with = dt_move_line(ed.buf.text(from, end - from), move, to);
+            if (with.empty()) return status_.notify("Not changed: &" + move.ref + " is not on this line any more. Save the file, so that it is read again", 1);
+            ed.replace(from, end, with);
+            ed.move_to(from, false);
+        } else {
+            const u64 end = ed.buf.size();
+            const std::string before = !end ? "" : ed.buf.text(end - 1, 1) == "\n" ? "\n" : "\n\n";
+            ed.replace(end, end, before + dt_move_overlay(read->tree.tree, move, to));
+            ed.move_to(end + before.size(), false);
+        }
+        docs_.cursor_shown();
+        status_.notify(move.device + " is put on " + to.pin + " in " + std::string(path_base(into)) + ": save it to keep it");
+    });
+}
+
 bool DevicetreeFeature::key(const SDL_KeyboardEvent& k) {
     Ui& ui = *ui_;
     const View v = ui.doc[kTree] && panels_.tab_in_front(ui.doc[kTree]) ? kTree : kPins;
@@ -356,7 +384,7 @@ bool DevicetreeFeature::key(const SDL_KeyboardEvent& k) {
     const i64 line = panels_.tab_cursor_line(ui.doc[v]);
     const DtRow row = line >= 0 && static_cast<size_t>(line) < ui.rows[v].size() ? ui.rows[v][static_cast<size_t>(line)] : DtRow{};
     const auto go = [&](const DtPlace& at, const char* none) {
-        const std::vector<std::string>& files = ui.tree.tree.files;
+        const std::vector<std::string>& files = ui.read->tree.tree.files;
         if (!at.there() || static_cast<size_t>(at.file) >= files.size()) return status_.notify(none, 1);
         docs_.go_to(files[static_cast<size_t>(at.file)], at.line, 1);
     };
@@ -371,7 +399,13 @@ bool DevicetreeFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER: panels_.key_taken(), go(row.at, "No source is known for this line"); return true;
         case SDLK_B: panels_.key_taken(), go(row.before, v == kTree ? "Nothing set it before" : "No source is known for what takes it"); return true;
-        case SDLK_A: panels_.key_taken(), lay(); return true;
+        case SDLK_L: panels_.key_taken(), lay(); return true;
+        case SDLK_A:
+            panels_.key_taken();
+            if (v == kTree) return lay(), true;
+            if (row.use >= 0) assign(ui.read, ui.source, static_cast<size_t>(row.use));
+            else status_.notify("No pin of a device is on this line", 1);
+            return true;
         case SDLK_O:
         case SDLK_E:
             if (v != kTree) return false;

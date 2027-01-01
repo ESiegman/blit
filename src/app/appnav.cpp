@@ -382,12 +382,12 @@ void App::git_pickaxe(bool regex) {
     find_choose(kFindInput, regex ? "Commits that changed a line matching" : "Commits that added or removed", start, [this, dir, regex](const std::string& what) {
         if (what.empty()) return;
         notify("Searching the history for " + what + "\xE2\x80\xA6");
-        listed_job({.name = "Searching the history for " + what, .kind = "search", .note = "Searching the history for " + what + "\xE2\x80\xA6"}, [dir, regex, what](std::stop_token stop) -> std::function<void(App&)> {
+        listed_job({.name = "Searching the history for " + what, .kind = "search", .note = "Searching the history for " + what + "\xE2\x80\xA6"}, [dir, regex, what, refuse = find_ask_again()](std::stop_token stop) -> std::function<void(App&)> {
             std::string out, err, why;
             int code = 0;
             const bool ran = run_in(dir, {"git", "log", (regex ? "-G" : "-S") + what, "--date=short", "--format=%H%x09%h%x09%ad%x09%an%x09%s"}, stop, &out, &err, &code, &why);
             return [=](App& a) {
-                if (!ran || code != 0) return a.notify("git log: " + (ran ? err.substr(0, err.find('\n')) : why), 1);
+                if (!ran || code != 0) return refuse("git log: " + (ran ? err.substr(0, err.find('\n')) : why));  // (a pattern it cannot read)
                 std::vector<std::string> hashes, rows;
                 for (size_t at = 0; at < out.size();) {
                     size_t nl = out.find('\n', at);

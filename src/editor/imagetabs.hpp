@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "askanswer.hpp"
 #include "common.hpp"
 #include "look.hpp"
 
@@ -42,7 +43,7 @@ public:
         virtual TabLooks looks() = 0;
         virtual float scroll_lines() = 0;  // lines a notch of the mouse wheel
         // A value typed (the inspector's threshold): answer(text), or nothing if it is let go.
-        virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
+        virtual void ask(const std::string& prompt, const std::string& typed, AskTake answer) = 0;
         // The picture put on the clipboard (y, Cmd+C): `make` gives it on a worker.
         virtual void copy(std::function<bool(std::stop_token, PictureCopy*)> make) = 0;
     };

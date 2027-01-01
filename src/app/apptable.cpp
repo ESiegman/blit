@@ -49,26 +49,25 @@ struct TableFeature::Tables final : TableTabs::Host {
     void copy(const std::string& text) override {
         feature.input_.clip_set(text);
     }
-    void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer, const std::string& typed = {}, const std::string& wrong = {}) override {
+    void ask_text(u64 doc, const std::string& title, AskTakeOf<TableView&> answer, const std::string& typed = {}) override {
         feature.status_.ask(title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* d = feature.docs_.find_doc(doc);
-            if (d && d->table) answer(*d->table, s);
+            return d && d->table ? answer(*d->table, s) : std::string();
         });
-        if (!wrong.empty()) feature.status_.find_ask_footer(wrong, true);
     }
-    void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, const std::string&)> answer) override {
+    void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, AskTakeOf<TableView&> answer) override {
         const std::string dir = of.empty() || is_remote(of) ? feature.workspace_.work_root() : parent_of(full_path(of));
         std::string file = name;
         for (char& c : file)
             if (c == '/' || c == ':') c = '-';
-        feature.status_.ask(title, dir + "/" + file, [this, doc, answer = std::move(answer)](const std::string& typed) {
-            if (typed.empty()) return;
+        feature.status_.ask(title, dir + "/" + file, [this, doc, answer = std::move(answer)](const std::string& typed) -> std::string {
+            if (typed.empty()) return {};
             std::string path = full_path(typed);
             if (!path.ends_with(".csv") && !path.ends_with(".tsv")) path += ".csv";
-            if (fs_kind(path) == 2) return feature.status_.notify(path + " is a folder", 1);
-            if (fs_kind(path) == 1 && !feature.status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return;
+            if (fs_kind(path) == 2) return path + " is a folder";
+            if (fs_kind(path) == 1 && !feature.status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return {};
             Doc* d = feature.docs_.find_doc(doc);
-            if (d && d->table) answer(*d->table, path);
+            return d && d->table ? answer(*d->table, path) : std::string();
         });
     }
     void saved(const std::string& said, const std::string& path) override { feature.status_.notify(said, path.empty() ? 1 : 0, path); }

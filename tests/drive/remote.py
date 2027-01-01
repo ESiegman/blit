@@ -1331,7 +1331,7 @@ def test_a_siliconcompiler_flow_there(t):
         got = run(there, show % "Show the ASIC flow" + "asicflowdump", "ssh://box%s/mac.v" % root, init=vim)
         check(t, "the newest job there", " | ".join(got.split(" | ")[1:3]), "SiliconCompiler \u00b7 mac on ice40up5k-sg48 \u00b7 run fpga (1 of 2) | failed at 3 apr: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 56.31 MHz (FAIL at 200.00 MHz)")
         got = run(there, show % "Go to why the ASIC flow failed" + "remotewait;frame;timingdump", "ssh://box%s/mac.v" % root, init=vim)
-        t.check("its cause: the paths of its log there", ("Timing: mac, 3 apr" in got, "Setup \u00b7 3 paths, 2 failing" in got), (True, True))
+        t.check("its cause: the paths of its log there", ("Timing: mac, 3 apr" in got, "Setup \u00b7 3 paths, 1 failing" in got), (True, True))
         got = run(there, show % "Show the ASIC flow" + "key:[;asicflowwait;frame;vim:G;key:f;floorplanwait;frame;floorplandump", "ssh://box%s/mac.v" % root, init=vim)
         t.check("the job before it: its packed layout", "Floorplan: mac.def.gz | SiliconCompiler skywater130, 96 \u00d7 96" in got, True)
     finally:

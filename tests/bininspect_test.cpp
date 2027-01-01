@@ -42,7 +42,7 @@ std::shared_ptr<const BinFile> file(const std::string& name) {
 
 // What it is asked is kept; what is typed is given at once; work is done there and then.
 struct Window : BinHost {
-    std::string said, typed, picked, opened, gone, tabled, offered;
+    std::string said, refused, typed, picked, opened, gone, tabled, offered;
     int choice = -1;
     u64 edited = ~0ull;
     size_t part = ~size_t{0};
@@ -50,8 +50,14 @@ struct Window : BinHost {
     std::string listed;
     void filled() override { ++fills; }
     void say(const std::string& text, int) override { said = text; }
-    void ask(const std::string&, const std::string&, std::function<void(const std::string&)> answer) override { answer(typed); }
-    void ask_file(const std::string&, std::function<void(const std::string&)> to) override { to(picked); }
+    void ask(const std::string&, const std::string&, AskTake answer) override { given(answer(typed)); }
+    AskRefuse ask_again() override {
+        return [this](const std::string& why) { given(why); };
+    }
+    void given(const std::string& why) {
+        if (!why.empty()) refused = why;
+    }
+    void ask_file(const std::string&, AskTake to) override { given(to(picked)); }
     void choose(const std::string&, std::vector<std::string> rows, std::function<void(int)> chosen) override {
         offered.clear();
         for (const std::string& r : rows) offered += (offered.empty() ? "" : "|") + r;
@@ -225,7 +231,7 @@ void hex() {
     check("edited there", s.w.edited == 0x10);
     s.w.typed = "0x7fffffff";
     s.press('a');
-    check("past its end", s.w.said.find("bytes") != std::string::npos);
+    check("past its end", s.w.refused.find("bytes") != std::string::npos);
     Seen m("prog-x64.macho");  // (addresses past 32 bits)
     m.v.show("Hex", {BinGoal::kRange, 0, 0x100000622, 1});
     check("a longer address's columns", m.v.page().col == 1 + 10 + 6 && m.text().find("100000620  07 01 02") != std::string::npos, m.text());
@@ -384,7 +390,7 @@ void code() {
     s.want("an address's function", {"add_up  0x000015f0"});
     s.w.typed = "nothing_so_named";
     s.press('a');
-    check("no such function", s.w.said.find("No function") != std::string::npos, s.w.said);
+    check("no such function", s.w.refused.find("No function") != std::string::npos, s.w.refused);
     Seen f("flash", bin_of_image([] {
                FwImage i;
                i.format = "read back", i.ranges.push_back({0x08000000, std::string("\x01\x20\x70\x47", 4), {}});
@@ -499,14 +505,14 @@ void checksums() {
     s.want("none of them", {"is none of these"});
     s.w.typed = "not hex";
     s.press('v');
-    check("not a value", s.w.said.find("not a value") != std::string::npos, s.w.said);
+    check("not a value", s.w.refused.find("not a value") != std::string::npos, s.w.refused);
     s.w.typed = "@0x0+16";
     s.press('a');
     s.want("a range", {"in the file, 0x00000000\xE2\x80\x93" "0x0000000f", "16 B"});
     for (const char* bad : {"nothing", "0x10..0x1", "@0xFFFFFFF+4", "0x1+0"}) {
-        s.w.said.clear(), s.w.typed = bad;
+        s.w.refused.clear(), s.w.typed = bad;
         s.press('a');
-        check((std::string("refused: ") + bad).c_str(), !s.w.said.empty());
+        check((std::string("refused: ") + bad).c_str(), !s.w.refused.empty());
     }
     s.press('t', {}, true);
     check("as a table", s.w.tabled.find("ESP image: all of it\tSHA-256\t") != std::string::npos && s.w.tabled.find("in the file, ") != std::string::npos, s.w.tabled);

@@ -286,7 +286,7 @@ void SerialFeature::speed_pick() {
         SerialConfig c = t->config();
         std::string words = text.substr(0, text.find("  ("));
         if (words.ends_with(" flow control")) words.resize(words.size() - 13);
-        if (!serial_parse(words, &c)) return status_.notify("Not a speed or a framing: " + text, 1);
+        if (!serial_parse(words, &c)) return status_.refuse("Not a speed or a framing: " + text);
         t->set_config(c);
         terms_.term_sync();
     };
@@ -350,13 +350,14 @@ void SerialFeature::log_pick(bool raw) {
         if (c == ' ' || c == ':' || c == '/') c = '-';
     const std::string start = dir + (sd && link_of(*sd) ? "/rtt-" : "/serial-") + name + "-" + when + (raw ? ".bin" : ".log");
     std::weak_ptr<StreamTab> w = s;
-    status_.ask(raw ? "Log the raw bytes to" : "Log to", start, [this, w, raw](const std::string& typed) {
+    status_.ask(raw ? "Log the raw bytes to" : "Log to", start, [this, w, raw](const std::string& typed) -> std::string {
         const std::shared_ptr<StreamTab> tab = w.lock();
-        if (!tab || typed.empty()) return;
+        if (!tab || typed.empty()) return {};
         std::string why;
         const std::string path = full_path(typed);
-        if (!tab->log_to(path, &why, raw)) return status_.notify(why, 1);
+        if (!tab->log_to(path, &why, raw)) return why;
         status_.notify((raw ? "Logging the raw bytes to " : "Logging to ") + path);
+        return {};
     });
 }
 
@@ -374,13 +375,14 @@ void SerialFeature::watch_pick() {
     const std::shared_ptr<StreamTab> s = stream_here();
     if (!s) return;
     std::weak_ptr<StreamTab> w = s;
-    status_.ask("Watch " + s->name() + " for (a text or a pattern)", "", [this, w](const std::string& typed) {
+    status_.ask("Watch " + s->name() + " for (a text or a pattern)", "", [this, w](const std::string& typed) -> std::string {
         const std::shared_ptr<StreamTab> tab = w.lock();
-        if (!tab || typed.empty()) return;
+        if (!tab || typed.empty()) return {};
         std::string why;
-        if (!tab->watch(typed, &why)) return status_.notify(why, 1);
+        if (!tab->watch(typed, &why)) return why;
         status_.notify("Watching " + tab->name() + " for " + typed);
         status_.redraw();
+        return {};
     });
 }
 
@@ -463,17 +465,18 @@ void SerialFeature::file_pick(const std::string& what, std::function<void(Doc& t
     if (!s || !d) return;
     std::string start = workspace_.build_root();
     if (start.empty() || is_remote(start)) start = workspace_.default_workdir();
-    status_.ask_file(what, start + "/", [this, doc = d->id, send = std::move(send)](const std::string& path) {
+    status_.ask_file(what, start + "/", [this, doc = d->id, send = std::move(send)](const std::string& path) -> std::string {
         Doc* const to = port_doc(doc);
         const std::shared_ptr<SerialTab> port = to ? serial_of(*to) : nullptr;
-        if (!port || path.empty()) return;
-        if (is_remote(path)) return status_.notify("Only a file here can be sent to the port", 1);
+        if (!port || path.empty()) return {};
+        if (is_remote(path)) return "Only a file here can be sent to the port";
         std::string bytes;
         std::string why;
         // (Whole or not at all: the start of a firmware image is worse than none.)
-        if (!fs_read_whole(path, &bytes, &why, 64u << 20, {})) return status_.notify("Cannot send " + path + ": " + why, 1);
-        if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+        if (!fs_read_whole(path, &bytes, &why, 64u << 20, {})) return "Cannot send " + path + ": " + why;
+        if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1), std::string();
         send(*to, path, std::move(bytes));
+        return {};
     });
 }
 
@@ -498,17 +501,18 @@ void SerialFeature::send_paced_pick() {
     file_pick("Send to the port, a line at a time", [this](const Doc& to, const std::string& path, const std::string& bytes) {
         if (bytes.find('\0') != std::string::npos) return status_.notify(base_name(path) + " is not a text file: \"Send a file to the serial port\u2026\" sends its bytes as they are", 1);
         if (bytes.empty()) return status_.notify(base_name(path) + " is empty", 1);
-        status_.ask("Line wait: ms or prompt", line_wait_, [this, doc = to.id, name = base_name(path), bytes](const std::string& typed) {
+        status_.ask("Line wait: ms or prompt", line_wait_, [this, doc = to.id, name = base_name(path), bytes](const std::string& typed) -> std::string {
             LineWait wait;
-            if (typed.empty()) return;
-            if (!line_wait_parse(typed, &wait)) return status_.notify("Not a wait of up to a minute, nor a prompt: " + typed, 1);
+            if (typed.empty()) return {};
+            if (!line_wait_parse(typed, &wait)) return "Not a wait of up to a minute, nor a prompt: " + typed;
             Doc* const at = port_doc(doc);
             const std::shared_ptr<SerialTab> port = at ? serial_of(*at) : nullptr;
-            if (!port) return;
-            if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
+            if (!port) return {};
+            if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1), std::string();
             line_wait_ = typed;
-            if (!terms_.term_send_paced(*at, name, bytes, wait)) return status_.notify("A file is being sent to the port already (\"Stop sending the file to the serial port\" ends it)", 1);
+            if (!terms_.term_send_paced(*at, name, bytes, wait)) return status_.notify("A file is being sent to the port already (\"Stop sending the file to the serial port\" ends it)", 1), std::string();
             status_.notify("Sending " + name + " to " + base_name(port->device()) + " a line at a time, each ended with " + serial_return_name(port->return_mode()));
+            return {};
         });
     });
 }

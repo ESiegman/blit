@@ -570,14 +570,15 @@ void HostLogicFeature::keep() {
     const HostLogic c = ui_ ? ui_->config : *hostlogic_find(all);
     const std::string from = hostlogic_folder(root, c) + "/last.calls";
     if (fs_kind(from) != 1) return status_.notify("No recording of hardware calls here yet: each run with the board makes one", 1);
-    status_.ask("Keep the recording as (from the project's folder)", "recordings/" + c.name + ".calls", [this, root, from](const std::string& typed) {
+    status_.ask("Keep the recording as (from the project's folder)", "recordings/" + c.name + ".calls", [this, root, from](const std::string& typed) -> std::string {
         std::string to(str_trim(typed)), why;
-        if (to.empty()) return;
+        if (to.empty()) return {};
         if (!to.ends_with(".calls")) to += ".calls";
         if (to[0] != '/') to = root + "/" + to;
-        if (fs_kind(to) != 0 && !status_.confirm(from_root(root, to) + " is there already", "Replace")) return;
-        if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(from, to, &why, {})) return status_.notify("The recording was not kept: " + why, 1);
+        if (fs_kind(to) != 0 && !status_.confirm(from_root(root, to) + " is there already", "Replace")) return {};
+        if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(from, to, &why, {})) return "The recording was not kept: " + why;
         status_.notify("Kept as " + from_root(root, to));
+        return {};
     });
 }
 
@@ -600,11 +601,12 @@ void HostLogicFeature::need_link(std::function<void(const std::string&)> then) {
             status_.choose("The way to the board", rows, [then, links](int i) {
                 if (i >= 0 && static_cast<size_t>(i) < links.size()) then(links[static_cast<size_t>(i)]);
             });
-            status_.choose_typed([this, then](const std::string& text) {
+            status_.choose_typed([then](const std::string& text) -> std::string {
                 std::string t(str_trim(text));
                 if (t.starts_with("/")) t = "serial:" + t;
-                if (HostLink l; !host_link_read(t, &l)) return status_.notify("Not a way to a board: " + t, 1);
+                if (HostLink l; !host_link_read(t, &l)) return "Not a way to a board: " + t;
                 then(t);
+                return {};
             });
             status_.find_ask_footer("Or type one: /dev/ttyACM0 115200, gdb:127.0.0.1:3333, openocd:127.0.0.1:6666");
         };

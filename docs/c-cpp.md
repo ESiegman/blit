@@ -840,11 +840,21 @@ go.sum and others) and asks OSV's database; without it, `pip-audit` over
 the project's requirements files (else its pyproject.toml), which asks
 PyPI's. A pinned requirements file is checked as it is; one with ranges is
 resolved by pip-audit first. Each advisory is a row of the Problems tab
-at the line that names its package, with its CVE and the versions that
-fix it, and a page lists them by package, each linked to its page on
-osv.dev. Both need the network. (pip-audit's report is a real one's;
+at the line that names its package, with its CVE, its severity and the
+versions that fix it, and a page lists them by package, each linked to its
+page on osv.dev. One of high or critical severity (a CVSS score of 7 or more)
+is an error, the others are warnings; pip-audit gives no severity, so its
+are all warnings. Both need the network. (pip-audit's report is a real one's;
 osv-scanner's is the shape its documentation gives, not yet checked
 against a run.)
+
+An advisory with no fix yet, or one that does not concern the project, is
+accepted from its row: **Accept the secret or the advisory…** (`\ x a`, or
+*Accept it…* in the row's menu) asks why, and until which day (90 days on,
+unless you say another). It is then one of the project's [accepted
+findings](#accepted-findings), for both tools, whichever of its names each
+gives it. It leaves the Problems tab, and the page lists it apart, under
+*Accepted*, with the reason. After that day it is listed again.
 
 **Check the code against MISRA C (cppcheck)** (`\ x C`) runs cppcheck's
 misra addon over the project as a build runs: over its
@@ -973,6 +983,8 @@ rule ERR33-C tests/** until 2027-06-30: the new logger says it
 crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
 reset top.rst_n in clk_b: the board's supervisor lets it go in step
 message Synth 8-3331 "u_debug": the debug port is left open on purpose
+secret aws-access-key-id tests/keys.py 0123456789abcdef0123456789abcdef: made up for the tests
+advisory GHSA-462w-v97r-4m45 jinja2 until 2027-06-30: no template here is a user's
 ```
 
 - `rule RULE PATH`: a [rule check's](#rules-of-the-projects-own)
@@ -982,6 +994,12 @@ message Synth 8-3331 "u_debug": the debug port is left open on purpose
   problem](hdl.md#clock-domains).
 - `message ID` or `message ID "WORDS"`: a [Vivado
   message](fpga.md#vivados-messages).
+- `secret RULE PATH HASH`: what looks like a [secret](git.md#secrets-before-a-commit)
+  and is none. The hash is of its text, which is never written; blit writes
+  the entry for you.
+- `advisory ID PACKAGE until DAY`: a package's known vulnerability, by any of
+  its names (GHSA, PYSEC, CVE). It needs its end date: without one it accepts
+  nothing.
 
 `until 2027-06-30` before the colon ends an entry after that day; typed at
 the end of a reason, it does the same. A line with no reason accepts
@@ -1003,7 +1021,9 @@ tab under *Accepted findings*, and so is one that has ended or has no
 reason. blit says so only after a check that looked for it: a rule check of
 the whole project, the design's clock domains, a run of Vivado that ended
 well and wrote messages of that kind, a lint by Verilator (run a second
-time without the `.vlt` files), or cppcheck's own word on its suppressions.
+time without the `.vlt` files), cppcheck's own word on its suppressions, a
+scan for secrets (which looks in the file an entry names, by blit's own
+rules), or a check of the packages (by pip-audit, of those it looked at).
 clang-tidy, semgrep and ast-grep do not say which of their comments are
 still needed, nor does Verilator of its comments: the page has
 "Unknown" for those.

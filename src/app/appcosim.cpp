@@ -391,9 +391,10 @@ void CosimFeature::set_up_registers(std::shared_ptr<SetUp> s) {
                 std::snprintf(hex, sizeof hex, "0x%08llx", static_cast<unsigned long long>(b[0]));
                 guess = hex;
             }
-        status_.ask("Where the firmware has " + s->module.name + "'s registers (0x40000000, or 0x40000000+0x1000; a comma between several)", guess, [this, s](const std::string& typed) {
-            if (!cosim_windows_read(typed, &s->registers)) return status_.notify("Not an address: " + typed, 1);
+        status_.ask("Where the firmware has " + s->module.name + "'s registers (0x40000000, or 0x40000000+0x1000; a comma between several)", guess, [this, s](const std::string& typed) -> std::string {
+            if (!cosim_windows_read(typed, &s->registers)) return "Not an address: " + typed;
             set_up_done(*s);
+            return {};
         });
     });
 }

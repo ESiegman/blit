@@ -61,7 +61,9 @@ bool ends_with_nocase(std::string_view s, std::string_view end) {
 bool Ioc::read(std::string_view text, std::string* why) {
     lines_.clear(), kv_.clear();
     size_t at = 0;
+    u32 nth = 0;  // (the line, as the file has them)
     while (at < text.size()) {
+        const u32 first = ++nth;
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
         std::string line(text.substr(at, nl - at));
@@ -77,7 +79,7 @@ bool Ioc::read(std::string_view text, std::string* why) {
             nl = text.find('\n', at);
             if (nl == std::string_view::npos) nl = text.size();
             std::string_view next = text.substr(at, nl - at);
-            at = nl + 1;
+            at = nl + 1, ++nth;
             while (!next.empty() && (next.front() == ' ' || next.front() == '\t')) next.remove_prefix(1);
             if (!next.empty() && next.back() == '\r') next.remove_suffix(1);
             line.pop_back();
@@ -86,14 +88,14 @@ bool Ioc::read(std::string_view text, std::string* why) {
         size_t s = 0;
         while (s < line.size() && (line[s] == ' ' || line[s] == '\t')) ++s;
         if (s == line.size() || line[s] == '#' || line[s] == '!') {
-            lines_.push_back({{}, line});
+            lines_.push_back({{}, line, first});
             continue;
         }
         size_t eq = s;
         while (eq < line.size() && line[eq] != '=' && line[eq] != ':') eq += line[eq] == '\\' ? 2 : 1;
         const std::string key = unescape(std::string_view(line).substr(s, std::min(eq, line.size()) - s));
         const std::string val = eq < line.size() ? unescape(std::string_view(line).substr(eq + 1)) : std::string();
-        if (!kv_.contains(key)) lines_.push_back({key, line});
+        if (!kv_.contains(key)) lines_.push_back({key, line, first});
         kv_[key] = val;
     }
     if (!kv_.contains("Mcu.Name") && !kv_.contains("Mcu.Family")) return *why = "not an STM32CubeMX project (no Mcu.Name)", false;
@@ -140,6 +142,11 @@ std::string Ioc::write() const {
 const std::string* Ioc::get(std::string_view key) const {
     const auto it = kv_.find(key);
     return it == kv_.end() ? nullptr : &it->second;
+}
+
+u32 Ioc::line_of(std::string_view key) const {
+    const auto it = std::ranges::find(lines_, key, &Line::key);
+    return it == lines_.end() || key.empty() ? 0 : it->at;
 }
 
 void Ioc::set(const std::string& key, const std::string& value) { kv_[key] = value; }
@@ -279,6 +286,27 @@ void Ioc::label(const std::string& pin, const std::string& text) {
         set(pin + ".GPIOParameters", joined);
     }
 }
+
+std::string ioc_port_pin(std::string_view n) {
+    if (n.size() < 3 || n[0] != 'P' || n[1] < 'A' || n[1] > 'K') return {};
+    size_t i = 2;
+    while (i < n.size() && i < 4 && n[i] >= '0' && n[i] <= '9') ++i;
+    if (i == 2 || (i < n.size() && std::isalnum(static_cast<unsigned char>(n[i])))) return {};
+    return std::string(n.substr(0, i));
+}
+
+IocCount ioc_count(const Ioc& ioc, const McuPins* mcu) {
+    IocCount n;
+    std::set<std::string, std::less<>> assigned;
+    for (const IocPin& p : ioc.pins())
+        if (!p.virt && !p.signal.empty()) assigned.insert(p.name);
+    if (!mcu) return n.assigned = assigned.size(), n;
+    for (const McuPin& m : mcu->pins)
+        if (m.io()) ++n.of, n.assigned += assigned.contains(m.name);
+    return n;
+}
+
+std::string ioc_count_words(const IocCount& n) { return std::to_string(n.assigned) + (n.of ? " of " + std::to_string(n.of) + " I/O pins" : std::string(n.assigned == 1 ? " pin" : " pins")) + " assigned"; }
 
 std::string hz_words(double hz) {
     const char* unit = "Hz";

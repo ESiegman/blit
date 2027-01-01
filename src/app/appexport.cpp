@@ -433,16 +433,17 @@ void ExportFeature::profile_new(u64 doc) {
     const Doc* const d = docs_.find_doc(doc);
     if (!d) return;
     if (d->read_only) return status_.notify("A profile is kept in the document, which cannot be changed here", 1);
-    status_.ask("New export profile: its name (handout, web)", {}, [this, doc](const std::string& typed) {
+    status_.ask("New export profile: its name (handout, web)", {}, [this, doc](const std::string& typed) -> std::string {
         const Doc* const there = docs_.find_doc(doc);
         ExportProfile p;
         p.name = str_trim(typed);
-        if (!there || p.name.empty()) return;
-        if (const std::string why = export_name_wrong(p.name); !why.empty()) return status_.notify("Not a name for a profile: " + why, 1);
+        if (!there || p.name.empty()) return {};
+        if (const std::string why = export_name_wrong(p.name); !why.empty()) return "Not a name for a profile: " + why;
         std::vector<std::string> wrong;
         for (const ExportProfile& o : export_profiles(there->ed.buf.text(0, there->ed.buf.size()), &wrong))
-            if (str_lower(o.name) == str_lower(p.name)) return status_.notify("The document has a profile \"" + o.name + "\" already: it is in its front matter", 1);
+            if (str_lower(o.name) == str_lower(p.name)) return "The document has a profile \"" + o.name + "\" already: it is in its front matter";
         profile_format(doc, p);
+        return {};
     });
 }
 

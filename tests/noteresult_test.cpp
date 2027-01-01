@@ -247,6 +247,8 @@ void test_runs(const Place& p) {
 
     // The timing of two tools' builds: slack, and fastest clocks.
     FpgaRun f;
+    f.task = "hold alone", f.at = kDay + 150, f.numbers = {{"WHS", 0.05, "ns"}};
+    (void)fpga_run_add(*db, f, {});
     f.task = "Vivado", f.commit = "abcdef0123456789", f.at = kDay + 200, f.numbers = {{"LUT", 100, ""}, {"WNS", -0.112, "ns"}, {"WHS", 0.05, "ns"}};
     (void)fpga_run_add(*db, f, {});
     f.task = "nextpnr", f.at = kDay + 201, f.numbers = {{"LUT", 90, ""}, {"Fmax clk", 83.25, "MHz"}};
@@ -255,12 +257,13 @@ void test_runs(const Place& p) {
     (void)fpga_run_add(*db, f, {});
     s = p.get("timing: ~/lab/cpu\ntask: Vivado");
     check("slack", s.result.said + "; " + s.result.facts[0].first + " " + s.result.facts[0].second + "; " + s.result.facts[1].second, "not met, by 0.112 ns; Worst setup slack -0.112 ns; +0.050 ns");
+    check("hold's alone: no word that the timing was met", p.get("timing: ~/lab/cpu\ntask: hold alone").result.said, "hold met, setup not known");
     s = p.get("timing: ~/lab/cpu");
     check("the last with timing, its clock", s.result.title + ": " + s.result.facts[0].first + " " + s.result.facts[0].second, "Timing nextpnr: Fastest clock, clk 83.2 MHz");
 
     std::string found;
     for (const NoteResultFound& r : note_results_of(cpu)) found += std::string(note_result_word(r.ask.kind)) + " " + r.ask.target + " " + r.ask.task + "\n";
-    check("what a project has", found, "test ~/lab/cpu py\ntest ~/lab/cpu unit\nbuild ~/lab/cpu firmware\nbuild ~/lab/cpu other\ntiming ~/lab/cpu nextpnr\ntiming ~/lab/cpu Vivado\n");
+    check("what a project has", found, "test ~/lab/cpu py\ntest ~/lab/cpu unit\nbuild ~/lab/cpu firmware\nbuild ~/lab/cpu other\ntiming ~/lab/cpu nextpnr\ntiming ~/lab/cpu Vivado\ntiming ~/lab/cpu hold alone\n");
     check("a folder with nothing", std::to_string(note_results_of(p.home + "/lab").size()), "0");
 
     // On another machine: the notes are there, the project is not.

@@ -89,6 +89,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `amdgpus.cpp, amdgpus.hpp`: Every AMD GPU a compiler of ROCm's or LLVM's can build for, a row each (amdgpus.cpp)
 - `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
 - `armtools.cpp, armtools.hpp`: Where Arm's GCC for a microcontroller (arm-none-eabi-gcc) is when the PATH has not got it
+- `askanswer.hpp`: What a question blit asks does with its answer
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
@@ -495,7 +496,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `docsearch.cpp, docsearch.hpp`: "Search the documentation" as text in and rows out
 - `docsources.cpp, docsources.hpp`: Where "Search the documentation" looks (docsearch.hpp says how what is found is told apart and listed)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
+- `dtassign.cpp, dtassign.hpp`: A device's signal put on another pin in a devicetree
 - `dtfind.cpp, dtfind.hpp`: The devicetrees of a folder, and one read
+- `dtpinload.cpp, dtpinload.hpp`: A devicetree read from its files with the pins its devices take (dtfind.hpp, dtpins.hpp), by blit's descriptions of pin controllers and the project's own (.b...
 - `dtpinrules.cpp`: How each pin controller writes a pin in a devicetree (dtpins.hpp), as data, and the reading of its JSON, a project's .blit/pins.json too.
 - `dtpins.cpp, dtpins.hpp`: The chip's pins as a devicetree uses them
 - `dtschematic.cpp, dtschematic.hpp`: A devicetree's pins held against the board's schematic
@@ -894,8 +897,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `picturelink.cpp, picturelink.hpp`: A picture put into a document
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
+- `pinlist.cpp, pinlist.hpp`: The pins of a project as one list (pinuse.hpp), as a tab's text
 - `pinouts.cpp, pinouts.hpp`: Pinout cards: what is on each pin of a connector or a board, drawn as its pins lie, and searched by the connector's name, a pin's or a signal's (apppinouts.c...
+- `pinproject.cpp, pinproject.hpp`: What a folder's project says its chips' pins are for (pinuse.hpp)
 - `pins.cpp, pins.hpp`: An FPGA design's pins (native-fpga.md 10)
+- `pinuse.cpp, pinuse.hpp`: What a chip's pins are for
 - `pipechain.cpp, pipechain.hpp`: A shell pipeline read from a text (pure)
 - `pipepage.cpp, pipepage.hpp`: A pipeline's steps run one at a time and shown (pure)
 - `pipereads.cpp`: The commands known to only read (pipechain.hpp), which a pipeline built step by step runs by itself.
@@ -1478,6 +1484,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appperfhud.cpp`: The performance HUD (perf.hud, "Performance HUD (on or off)", \ xh)
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through the parts of AppCore it takes.
 - `apppicturelink.cpp, apppicturelink.hpp`: Pictures put into a Markdown document (apppicturelink.cpp, over picturelink.hpp)
+- `apppinlist.cpp, apppinlist.hpp`: "Show the GPIO pins" (apppinlist.cpp)
 - `apppinouts.cpp, apppinouts.hpp`: "Look up a pinout…" (apppinouts.cpp, pinouts.hpp)
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)

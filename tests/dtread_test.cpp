@@ -17,6 +17,7 @@
 
 #include "chipviews.hpp"
 #include "devicetree.hpp"
+#include "dtassign.hpp"
 #include "dtfind.hpp"
 #include "dtpins.hpp"
 #include "dtschematic.hpp"
@@ -323,6 +324,54 @@ static void rules() {
     check("one pin, two spellings", dt_pin_key("PTA05") == dt_pin_key("PA5") && dt_pin_key("P0_06") == dt_pin_key("P0.6") ? "one" : "two", "one");
 }
 
+// The function a pin controller's setting chooses, and a pin put on another one.
+static void moving() {
+    const DtTree t = read("/ { pc: pinctrl { compatible = \"st,stm32-pinctrl\";\n"
+                          "gpioa: gpio@40020000 { compatible = \"st,stm32-gpio\"; reg = <0x40020000 0x400>; gpio-controller; #gpio-cells = <2>; ngpios = <4>; };\n"
+                          "gpiob: gpio@40020400 { compatible = \"st,stm32-gpio\"; reg = <0x40020400 0x400>; gpio-controller; #gpio-cells = <2>; ngpios = <2>; };\n"
+                          "usart1_tx_pa1: usart1_tx_pa1 { pinmux = <((1 << 5) | 7)>; };\n"
+                          "/omit-if-no-ref/ usart1_tx_pb1: usart1_tx_pb1 { pinmux = <((1 << 9) | (1 << 5) | 8)>; };\n"
+                          "adc_in2_pa2: adc_in2_pa2 { pinmux = <((2 << 5) | 16)>; };\n"
+                          "};\n"
+                          "usart1: serial { pinctrl-0 = <&usart1_tx_pa1>; };\n"
+                          "adc: adc { pinctrl-0 = <&adc_in2_pa2>; };\n"
+                          "leds { compatible = \"gpio-leds\"; led: led_0 { gpios = <&gpioa 3 1>; }; };\n"
+                          "};\n");
+    std::vector<const DtPinRule*> rules;
+    for (const DtPinRule& r : dt_pin_rules()) rules.push_back(&r);
+    const DtPins p = pins_of(t, {});
+    check("read", problems(t), "");
+    const auto use = [&](const std::string& key) { return static_cast<size_t>(std::ranges::find(p.uses, key, &DtPinUse::key) - p.uses.begin()); };
+    const size_t tx = use("PA1"), adc = use("PA2"), led = use("PA3");
+    if (std::max({tx, adc, led}) >= p.uses.size()) return check("the pins", uses(t, p), "PA1, PA2 and PA3");
+    check("its function", std::to_string(p.uses[tx].function) + (p.uses[tx].analog ? " analog" : "") + " " + std::to_string(p.uses[adc].function) + (p.uses[adc].analog ? " analog" : ""), "7 -1 analog");
+    std::string all;
+    for (const DtGpioPin& g : dt_gpio_pins(t, rules)) all += g.name + " ";
+    check("the chip's GPIOs", all, "PA0 PA1 PA2 PA3 PB0 PB1 ");
+
+    const auto choices = [](const DtPinMove& m) {
+        std::string s = m.why;
+        for (const DtPinChoice& c : m.choices) s += c.pin + "=" + c.ref + (c.number.empty() ? "" : " " + c.number) + (c.used.empty() ? "" : " (" + c.used + ")") + "|";
+        return s;
+    };
+    const DtPinMove mux = dt_pin_move(t, rules, p, tx);
+    check("another state of the signal", choices(mux), "PB1=usart1_tx_pb1|");
+    if (mux.choices.size() == 1) {
+        check("written", dt_move_line("usart1: serial { pinctrl-0 = <&usart1_tx_pa1>; };", mux, mux.choices[0]), "usart1: serial { pinctrl-0 = <&usart1_tx_pb1>; };");
+        check("a longer name is another", dt_move_line("pinctrl-0 = <&usart1_tx_pa10 &usart1_tx_pa1>;", mux, mux.choices[0]), "pinctrl-0 = <&usart1_tx_pa10 &usart1_tx_pb1>;");
+        check("not on the line any more", dt_move_line("status = \"okay\";", mux, mux.choices[0]), "");
+        check("in an overlay", dt_move_overlay(t, mux, mux.choices[0]), "&usart1 {\n\tpinctrl-0 = <&usart1_tx_pb1>;\n};\n");
+    }
+    has("a signal with one pin", choices(dt_pin_move(t, rules, p, adc)), "no other pin for");
+    const DtPinMove io = dt_pin_move(t, rules, p, led);
+    check("a GPIO goes to any", choices(io), "PA0=gpioa 0|PA1=gpioa 1 (usart1 USART1_TX)|PA2=gpioa 2 (adc ADC_IN2)|PB0=gpiob 0|PB1=gpiob 1|");
+    if (io.choices.size() == 5) {
+        check("its number too", dt_move_line("\tgpios = <&gpioa 3 GPIO_ACTIVE_LOW>;", io, io.choices[3]), "\tgpios = <&gpiob 0 GPIO_ACTIVE_LOW>;");
+        check("a number in brackets", dt_move_line("gpios = <&gpioa (1 + 2) 1>;", io, io.choices[0]), "gpios = <&gpioa 0 1>;");
+        check("its flags are kept", dt_move_overlay(t, io, io.choices[3]), "&led {\n\tgpios = <&gpiob 0 1>;\n};\n");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return std::puts("usage: dtread_test tests/devicetree"), 2;
     const char* const t = std::getenv("TMPDIR");
@@ -333,6 +382,7 @@ int main(int argc, char** argv) {
     linux_tree(argv[1]);
     builds(argv[1], tmp);
     rules();
+    moving();
     std::filesystem::remove_all(tmp);
     if (!failed) std::puts("dtread: all passed");
     return failed ? 1 : 0;
