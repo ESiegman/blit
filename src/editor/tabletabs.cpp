@@ -44,6 +44,7 @@
 #include "remote.hpp"
 #include "remotetable.hpp"
 #include "render.hpp"
+#include "rowtable.hpp"
 #include "sql.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
@@ -250,6 +251,7 @@ struct TableDone {
     std::string why;
     std::vector<u32> order;
     bool all = true;
+    TableSort sort;  // (kRead: what `order` is by, where the rows come sorted)
     i64 keep = -1;  // (the row the cursor was on, where it is now in the order)
     i64 found = -1;
     TableStats stats;
@@ -436,6 +438,11 @@ struct TableView {
     bool message_bad = false;
     std::string clip, opened;
     std::function<void(const std::string&)> on_enter;  // (rows from elsewhere: Enter on one, given its first cell)
+    // Rows a feature handed over (rowtable.hpp), those added since included:
+    // `src` is these, or fewer of them until grow() has taken the rest in.
+    std::shared_ptr<RowTable> given;
+    std::function<void(u64, u32, const std::vector<std::string>&)> on_row;  // (Enter on one: its ID, the column, its cells)
+    bool growing = false;  // (the rows are being put in order for those added)
     u64 rows_gen = 0;  // (counts up as the rows shown change)
     std::unordered_map<u64, u32> inks;  // cells' own inks, by (source row << 20 | column): cell_inks()
 
@@ -988,7 +995,7 @@ struct TableTabs::Impl {
     void job(TableView& v, const char* what, std::function<void(std::stop_token, TableDone&)> fn) {
         const u64 gen = ++v.job_gen;
         v.job_what = what;
-        v.ordering = false;
+        v.ordering = v.growing = false;
         v.after = {};
         v.worker.start(v.sh, [gen, fn = std::move(fn)](std::stop_token stop, TableDone& d) {
             d.gen = gen;
@@ -1002,7 +1009,7 @@ struct TableTabs::Impl {
         v.worker.stop();
         ++v.job_gen;
         v.job_what.clear();
-        v.ordering = false;
+        v.ordering = v.growing = false;
         v.after = {};
     }
 
@@ -1354,6 +1361,39 @@ struct TableTabs::Impl {
         v.ordering = true;
     }
 
+    // The rows added since taken in: at the end, or where the sort and the
+    // filters put them. Not while a job is at work on the rows (it would be
+    // stopped, and rows that keep coming would never let one end) nor while a
+    // block is being chosen, whose ends are places on show.
+    void grow(TableView& v) {
+        if (!v.given || !v.src || v.reading || v.visual || !v.job_what.empty() || v.src == v.given) return;
+        const bool few = v.src->rows() < 200;  // (as many as widths() reads)
+        v.src = v.given;
+        if (few) {
+            const std::vector<bool> hidden = v.hidden;
+            widths(v);
+            v.hidden = hidden;
+        }
+        ++v.rows_gen;
+        ++v.gen;
+        if (!v.sort.empty() || !v.filters.empty()) reorder(v), v.growing = true;
+        if (v.info) count(v);
+    }
+
+    // The rows in their new order for those added: the cursor on the row it
+    // is on now (it may have moved since they were asked for), as far down
+    // the window as it was.
+    static void grown(TableView& v, std::vector<u32> order) {
+        const u64 down = v.row - std::min(v.top, v.row);
+        const i64 on = v.shown() ? static_cast<i64>(v.source_row(std::min(v.row, v.shown() - 1))) : -1;
+        v.order = std::move(order);
+        v.all = false;
+        const auto at = std::ranges::find(v.order, on, [](u32 r) { return static_cast<i64>(r); });
+        v.row = at == v.order.end() ? 0 : static_cast<u64>(at - v.order.begin());
+        // (no rows left above for want of room that there is below)
+        v.top = std::min(v.row - std::min(down, v.row), v.shown() - std::min<u64>(v.shown(), v.data_rows()));
+    }
+
     // A job whose rows could not all be read has no answer, but why.
     static void troubled(const std::shared_ptr<TableSource>& src, TableDone& d) {
         std::string why = cells_trouble(src);
@@ -1608,6 +1648,15 @@ struct TableTabs::Impl {
     void enter(TableView& v) {
         if (v.col >= v.cols.size()) return say(v, "The table has no columns");
         if (v.src && v.src->orders_itself() && v.row < v.shown() && !v.src->here(v.source_row(v.row))) return say(v, "The row is still being read");
+        if (v.on_row) {
+            if (v.row >= v.shown()) return;
+            const auto& rows = static_cast<const RowTable&>(*v.src);
+            const u64 r = v.source_row(v.row), id = rows.id(r);
+            std::vector<std::string> cells;
+            rows.row(r, cells);
+            v.opened = "row id " + std::to_string(id);
+            return v.on_row(id, v.col, cells);
+        }
         if (v.on_enter) {
             const std::string name = cell(v, v.row, 0);
             v.opened = "row " + name;
@@ -1900,6 +1949,31 @@ std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::
     return v;
 }
 
+std::shared_ptr<TableView> TableTabs::open_rows(TableRows rows, u64 doc) {
+    auto v = std::make_shared<TableView>();
+    v->on_row = std::move(rows.enter);
+    v->doc = doc;
+    v->gpu = &impl_->gpu;
+    v->name = std::move(rows.title);
+    v->given = std::make_shared<RowTable>(std::move(rows.columns), std::move(rows.rows));
+    impl_->read(*v, [src = v->given, sort = std::move(rows.sort)](std::stop_token stop, TableDone& d) {
+        d.src = src;
+        if (sort.empty()) return;
+        d.order.resize(src->rows());
+        for (u32 i = 0; i < d.order.size(); ++i) d.order[i] = i;
+        table_sort(*src, d.order, sort, stop);
+        d.sort = sort;
+    });
+    return v;
+}
+
+void TableTabs::add_rows(TableView& v, std::vector<TableRow> more) {
+    if (!v.given || more.empty()) return;
+    v.given = v.given->with(std::move(more));
+    impl_->grow(v);
+    impl_->host.redraw();
+}
+
 void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers) {
     v.plot_markers = markers;
     v.plot_wanted.assign(1, x);
@@ -1973,6 +2047,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     if (!d.table.empty() || !v.members) v.table = d.table;
                 }
                 m.show(v, src, std::min(d.row, src->rows() ? src->rows() - 1 : 0));
+                if (!d.sort.empty()) v.sort = std::move(d.sort), v.order = std::move(d.order), v.all = false;
                 if (d.col) v.col = d.col, v.left = d.left, m.show_col(v);
                 v.stored = d.stored;
                 if (d.compute) {
@@ -2072,12 +2147,17 @@ void TableTabs::sync(std::span<TableView* const> all) {
             if (d.gen != v.job_gen) continue;  // (a job since asked for in its place)
             v.job_what.clear();
             v.ordering = false;
+            const bool growing = std::exchange(v.growing, false);
             const std::function<void()> after = std::exchange(v.after, {});
             if (d.kind == TableDone::kOrder) {
                 ++v.rows_gen;
-                v.order = std::move(d.order);
-                v.all = d.all;
-                v.row = d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
+                if (growing) {
+                    Impl::grown(v, std::move(d.order));
+                } else {
+                    v.order = std::move(d.order);
+                    v.all = d.all;
+                    v.row = d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
+                }
                 if (!d.why.empty()) m.say(v, d.why, true);
                 else if ((v.order.empty() && !v.all) || (v.src && v.src->orders_itself() && !v.src->rows() && !v.filters.empty())) m.say(v, "No row passes the filter");
                 m.show_row(v);
@@ -2103,6 +2183,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
             if (after) after();
             else if (d.kind == TableDone::kOrder || d.kind == TableDone::kFound || d.kind == TableDone::kCopied || d.reset) m.recount(v);  // (a count that another job took the place of)
         }
+        m.grow(v);
     }
     if (changed) m.host.redraw();
 }
@@ -2124,6 +2205,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             v.mem_image = v.roof_image = v.plot_image = 0;
             v.mem_asked = v.roof_asked = v.plot_asked = 0;
         }
+        m.grow(v);  // (rows that waited for a block to be let go of)
         if (p.w < cw * 12 || p.h < ch * 4) continue;
         const u32 cols = static_cast<u32>(p.w / cw), rows = static_cast<u32>(p.h / ch);
         v.x = p.x, v.y = p.y, v.w = p.w, v.h = p.h;

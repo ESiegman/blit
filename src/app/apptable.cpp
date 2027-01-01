@@ -28,6 +28,7 @@
 #include "numbuf.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "rowtable.hpp"
 #include "table.hpp"
 #include "tabletabs.hpp"
 #include "tfevents.hpp"
@@ -272,6 +273,21 @@ void TableFeature::show_source(const std::string& title, std::unique_ptr<TableSo
         d.title = title;
         d.table = t.tabs.open_source(title, std::move(src), d.id);
     });
+}
+
+u64 TableFeature::show_rows(TableRows rows) {
+    Tables& t = made();
+    return layout_.view_tab_add([&](Doc& d) {
+        d.title = rows.title;
+        d.table = t.tabs.open_rows(std::move(rows), d.id);
+    })->id;
+}
+
+bool TableFeature::add_rows(u64 doc, std::vector<TableRow> more) {
+    Doc* d = docs_.find_doc(doc);
+    if (!d || !d->table) return false;
+    made().tabs.add_rows(*d->table, std::move(more));
+    return true;
 }
 
 u64 TableFeature::plot_numbers(const std::string& title, std::unique_ptr<NumTable> numbers, i64 x, bool markers, u64 in_doc) {

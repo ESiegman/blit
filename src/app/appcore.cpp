@@ -315,6 +315,7 @@
 #include "missing.hpp"
 #include "scripthooks.hpp"
 #include "streamtab.hpp"
+#include "rowtable.hpp"
 #include "table.hpp"
 #include "termtabs.hpp"
 #include "tests.hpp"
@@ -328,6 +329,7 @@
 #include "serialtab.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
+#include "rowtable.hpp"
 #endif
 
 namespace blit {
@@ -634,6 +636,7 @@ struct App::Lent final : AppCore {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
+    void open_page_tables(const std::string& title, std::string markdown, PageTables tables) override { app.docs().open(title, std::move(markdown), {}, std::move(tables)); }
     u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
     void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
     bool diagram_click(Doc& d, float px, float py, int clicks) override { return app.sys_canvas().down(d, px, py, clicks) || (!app.sys_canvas().canvas(d) && app.diagram_tabs().click(d, px, py)); }
@@ -834,6 +837,8 @@ struct App::Lent final : AppCore {
     bool build_live() override { return app.build_live(); }
     bool debug_running() override { return app.dbg().debug_running(); }
     void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) override { app.tables().show_source(title, std::move(src)); }
+    u64 table_show_rows(TableRows rows) override { return app.tables().show_rows(std::move(rows)); }
+    bool table_add_rows(u64 tab, std::vector<TableRow> more) override { return app.tables().add_rows(tab, std::move(more)); }
     Doc* asm_tab_of(Doc* d) override { return app.assembly().asm_tab_of(d); }
     void save_docs(const std::vector<u64>& ids) override { app.save_docs(ids); }
     void matlab_console() override { app.matlab().console(); }
@@ -904,7 +909,7 @@ struct App::Lent final : AppCore {
     TabLooks tab_looks() override { return app.tab_looks(); }
     std::string build_chosen() override { return app.build_chosen(); }
     void build_results(u64 doc, const std::string& words) override { app.builds().build_results(doc, words); }
-    void docs_replace(const std::string& title, std::string markdown) override { app.docs().replace(title, std::move(markdown)); }
+    void docs_replace(const std::string& title, std::string markdown, PageTables tables) override { app.docs().replace(title, std::move(markdown), std::move(tables)); }
     void picture_tab(const std::string& title, const std::string& picture) override {
         for (const std::unique_ptr<Pane>& pane : app.panes_)
             for (size_t i = 0; i < pane->docs.size(); ++i)

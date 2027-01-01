@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "docsaccess.hpp"
 
 namespace blit {
 
@@ -28,6 +29,8 @@ struct ImageView;
 struct PdfPassage;
 struct PictureInfo;
 struct TabLooks;
+struct TableRow;
+struct TableRows;
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
 // replaced with.
@@ -54,6 +57,8 @@ public:
     // a dump's waves (in a split, in the place of its tab `in_at`, if one is
     // given); a trace in the Profile tab.
     virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
+    // The same, with the rows of each table in it, in their order (docsaccess.hpp).
+    virtual void open_page_tables(const std::string& title, std::string markdown, PageTables tables) = 0;
     // A feature's diagrams in a tab of their own, drawn by blit
     // (appdiagramview.cpp), which it gives; that tab's page given again, as
     // what it is of changed (the diagram and the node chosen are kept); a
@@ -155,6 +160,11 @@ public:
 
     // Rows made here (a JSON array's) in a table tab of their own.
     virtual void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) = 0;
+    // Rows a feature hands over (rowtable.hpp: typed columns, IDs of their
+    // own, what Enter on one opens) in a table tab of their own, its number
+    // given back; and rows added to it while it is open (false: it is closed).
+    virtual u64 table_show_rows(TableRows rows) = 0;
+    virtual bool table_add_rows(u64 tab, std::vector<TableRow> more) = 0;
 
     // A web address opened with the system's opener (a test run says it
     // instead): one that blit made.

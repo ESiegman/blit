@@ -141,7 +141,7 @@ Report report_read(std::string_view text) {
                 // (Titles have a border under them. A table with none under
                 // its first row has no titles: Vivado's power summary.)
                 if (tab.header.empty() && borders == 1 && tab.rows.empty() && j + 1 < n && trim(lines[j + 1]).starts_with("+")) tab.header = std::move(c);
-                else tab.rows.push_back(std::move(c));
+                else tab.rows.push_back(std::move(c)), tab.lines.push_back(j);
             }
             tab.last = j - 1;
             if (tab.header.empty() && !tab.rows.empty()) {
@@ -186,7 +186,7 @@ Report report_read(std::string_view text) {
                 tab.first = i - 1;
             }
             u32 j = i + 2;
-            for (; j < n && !trim(lines[j]).empty(); ++j) tab.rows.push_back(cut(lines[j]));
+            for (; j < n && !trim(lines[j]).empty(); ++j) tab.rows.push_back(cut(lines[j])), tab.lines.push_back(j);
             tab.last = j - 1;
             if (cols.size() >= 2 && !tab.rows.empty()) r.tables.push_back(std::move(tab));
             i = j - 1;
@@ -218,6 +218,7 @@ Report report_read(std::string_view text) {
                     row.push_back(v);
                 }
                 tab.rows.push_back(std::move(row));
+                tab.lines.push_back(j);
             }
             tab.last = j - 1;
             if (tab.rows.size() >= 2) {
@@ -245,6 +246,7 @@ Report report_read(std::string_view text) {
                 const size_t sp = u.find_last_of(" \t");
                 if (u.empty() || sp == std::string::npos || !std::isdigit(static_cast<unsigned char>(u.back()))) break;
                 tab.rows.push_back({trim(std::string_view(u).substr(0, sp)), trim(std::string_view(u).substr(sp + 1))});
+                tab.lines.push_back(j);
             }
             tab.last = j - 1;
             if (tab.rows.size() >= 2) {

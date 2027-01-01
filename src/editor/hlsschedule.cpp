@@ -291,4 +291,41 @@ const std::vector<HlsScheduleTool>& hls_schedule_tools() {
     return tools;
 }
 
+std::string hls_loops_page(const HlsSchedule& s, ReportTable* rows, std::vector<HlsPlace>* places) {
+    rows->name = "Loops";
+    rows->header = {"Loop", "In", "Latency (cycles)", "Cycles of a pass", "II", "II wanted", "Trip count", "Pipelined", "What keeps the passes apart", "Line"};
+    std::string md = "# HLS: " + (s.functions.empty() ? s.tool : s.functions.front().name) + "\n\n" + s.tool + "\n\n## Loops\n\n";
+    bool about = false;
+    for (const HlsFunction& f : s.functions)
+        for (const HlsLoop& l : f.loops) {
+            std::string why;
+            for (const HlsLimit& w : l.limits) why += (why.empty() ? "" : "; ") + w.text;
+            const std::string line = !l.line ? std::string() : (l.about ? "~" : "") + std::string(path_base(l.file)) + ":" + std::to_string(l.line);
+            about = about || (l.line && l.about);
+            rows->rows.push_back({l.name, l.parent == kHlsNone ? f.name : f.loops[l.parent].name, l.latency, std::to_string(l.last - l.first + 1), l.pipelined && l.ii ? std::to_string(l.ii) : std::string(),
+                                  l.target ? std::to_string(l.target) : std::string(), l.trip, l.pipelined ? "yes" : "no", why, line});
+            places->push_back({l.file, l.line});
+        }
+    if (rows->rows.empty()) return md + "It has no loops.\n";
+    const auto put = [&md](const std::vector<std::string>& cells) {
+        md += "|";
+        for (std::string c : cells) {
+            for (char& ch : c)
+                if (ch == '|' || ch == '\n') ch = ' ';
+            md += " " + c + " |";
+        }
+        md += "\n";
+    };
+    put(rows->header);
+    md += "|";
+    for (size_t k = 0; k < rows->header.size(); ++k) md += "---|";
+    md += "\n";
+    for (const std::vector<std::string>& r : rows->rows) put(r);
+    md += "\nII is the initiation interval: how many cycles apart a loop starts its iterations.\n";
+    if (about) md += "\n~ before a line: worked out from the source, as the tool names none.\n";
+    if (!s.notes.empty()) md += "\n";
+    for (const std::string& n : s.notes) md += "- " + n + "\n";
+    return md;
+}
+
 }  // namespace blit

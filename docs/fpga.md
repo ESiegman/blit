@@ -26,8 +26,14 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
 ![Vivado's utilization report read into sections, one table opened below it and sorted by Util%](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/fpgareport.png)
 
 - `gO` lists the sections; one chosen is gone to.
-- **Enter** on a table's line opens that table in the table view, to sort
-  and filter, named by the report and its section. Enter on another line
+- **Enter** on a table's line opens that table in the table tab, to sort,
+  filter, group and plot, named by the report and its section. It opens
+  with what to look at first on top: the least slack, else the highest
+  percent, latency or count, whichever the table has a column of; `s` puts
+  the report's order back. A cell that is no number in a column of numbers
+  (`-`, `<0.01`) is shown as written and sorted last. **Enter** on a row
+  there goes to what the cell under the cursor names in the design's
+  sources, else to the row's line in the report. Enter on another line
   goes to what the word under the cursor names in the design's sources (a
   cell, a net, a register; a pin's `/C` left off), as the path map finds
   it (see Waves).
@@ -85,6 +91,11 @@ available, its percent, the run before's figure and the change; the power
 (now, and its change); the clock domain crossings, methodology and DRC
 findings, each rule with its count and change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
+**Enter** on one of its tables opens that table in the table tab, sorted as
+a report's is. Enter on a row there goes to where the design declares the
+clock or the instance, else to the line of the report that says it. (Of a
+row read from the run's output alone, there is no such line, and that is
+said.)
 
 **Show the placed design** and **Show the routed design** show nextpnr's
 pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
@@ -288,6 +299,16 @@ tab, as **Show the HLS report** (`\hvx`) does for the last run:
   pipelined, the tool's issue and slack, and BRAM, DSP, FF, LUT and URAM;
 - **C/RTL co-simulation**: each RTL simulated, passed or failed, its
   latency and interval (min, average and max) and total cycles.
+
+**Enter** on either table opens it in the table tab, the loops sorted by
+their latency, the longest first, each with the module it is in. Enter on a
+row there goes to the loop or the module in the C++: the line the run's
+schedule gives it, else its label or its function's definition in the
+project's sources.
+
+Bambu writes no such report. Where a folder has a run of it and none of
+Vitis HLS's, **Show the HLS report** shows the loops of its schedule (below)
+as a page, whose table opens the same way.
 
 The reports of the versions before 2026 and of 2026.2, laid out anew, are
 both read. A step asked for while a report is still being read runs after it.

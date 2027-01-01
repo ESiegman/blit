@@ -429,7 +429,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     {
         const int tw = ui.text(x0 + pt(14), y0, hh, title, 12.5f, c.text, true);
         std::string of;
-        if (r.tool != kRightMessages && r.tool != kRightScript && !d.ed.path.empty()) of = std::string(base_name(d.ed.path));
+        if (r.tool != kRightMessages && r.tool != kRightScript) of = !d.ed.path.empty() ? std::string(base_name(d.ed.path)) : d.table ? d.title : std::string();
         if (sp) of = sp->subtitle;
         if (!of.empty()) ui.text(x0 + pt(14) + tw + pt(8), y0, hh, of, 11.5f, c.muted, false, width - tw - pt(70));
         const int b = pt(22), bx = x0 + width - pt(8) - b, by = y0 + (hh - b) / 2;

@@ -1014,6 +1014,7 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   (`.github/ci/whole.py`), and the `suites` check holds a pull request
   against main (`.github/ci/change.py`: what is gone and no commit says is
   meant, and what must not be public).
+  Main takes only pull requests whose `macos`, `linux` and `suites` passed.
   [Which to run yourself, and when](architecture.md#ci-checks-you-will-hit).
 - **nightly** (on main): every test under AddressSanitizer and
   UndefinedBehaviorSanitizer (at -O1, with asserts; `BLIT_SANITIZED` tells
@@ -1034,6 +1035,9 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   (labelled `flaky`). It also writes each test's seconds per OS
   (`test-seconds-linux.txt`, `test-seconds-macos.txt`), which the next
   runs split the parts by.
+- **test timings** (Mondays): the same times, for the copies kept in
+  `.github/ci/`, pushed to the branch `test-timings` when they changed; a
+  pull request from it is opened by hand.
 - **agents** (a change to the agents' sources): the agents built for
   Linux on x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and
   for Windows on x86_64 (MinGW-w64), and for Macs, arm64 and x86_64, on a

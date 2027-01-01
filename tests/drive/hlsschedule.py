@@ -71,6 +71,16 @@ def test_vitis_hls(t):
     t.check("into the call", shown(b("key:g;key:g;key:Return" + DUMP))[0], "diagram 2 of 2 fir_Pipeline_MAC")
 
 
+def test_loops_table(t):
+    """Bambu's run, which has no report: its loops as a page, that as a table, Enter to the C line."""
+    d = project(t, "p", "bambu")
+    b = open_at(t, d, "bambu/dot.c")
+    out = b("command:Show the HLS report;diagramwait;frame;vim:/at line 3;key:Return;key:Return;tablewait;frame;tabledump")
+    t.check("titled by the run, its loop", (out[-1].split(" 1 rows")[0], "1:at line 3,dot," in out[-1]), ("HLS: dot \u00b7 Loops", True))
+    t.check("sorted: by its pass's cycles, as the graphs say no latency", "| sorted Cycles of a pass down |" in out[-1], True)
+    t.check("Enter: the loop in the C", "dot.c | Ln 3," in b("key:Return;frame;statusdump")[-1], True)
+
+
 def test_without_the_log(t):
     """Vitis HLS's log gone: said, and the reasons are the schedule's own."""
     d = project(t, "p", "vitis")

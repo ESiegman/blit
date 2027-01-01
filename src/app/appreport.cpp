@@ -2,22 +2,25 @@
 // Diamond's and Radiant's .twr and .mrp, nextpnr's and yosys's output kept
 // as a file) read as its sections and tables (report.hpp). In the report's
 // tab, gO lists its sections; Enter on a table's line opens that table in
-// the table view (to sort and filter), Enter elsewhere goes to what the
+// the table tab (rowtable.hpp: sorted, to filter and plot; Enter on a row
+// there goes to what it names, else to its line in the report), Enter elsewhere goes to what the
 // word under the cursor names in the design's sources (the HDL path map: a
 // cell, a net, a register), as gd does on a cell of such a table; "Show the
 // report's tables" (and Cmd+Shift+V) lists them all.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <memory>
 
 #include "appreport.hpp"
-#include "csv.hpp"
 #include "doc.hpp"
-#include "fsio.hpp"
 #include "lsp.hpp"
 #include "report.hpp"
+#include "reportrows.hpp"
+#include "rowtable.hpp"
+#include "strutil.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -28,6 +31,13 @@ namespace {
 std::string design_name(std::string word) {
     if (const size_t pin = word.rfind('/'); pin != std::string::npos && pin + 1 < word.size() && word.size() - pin <= 3) word.resize(pin);
     return word;
+}
+
+// The name a table's cell is, "" for a number or several words.
+std::string name_in(const std::string& cell) {
+    const std::string_view s = str_trim(cell, " \t");
+    if (s.find_first_of(" \t") != std::string_view::npos || std::ranges::none_of(s, [](unsigned char c) { return std::isalpha(c) || c == '_'; })) return {};
+    return std::string(s);
 }
 
 }  // namespace
@@ -44,24 +54,22 @@ const Report* ReportFeature::here() {
     return rep.get();
 }
 
-// A table of the report in the table view (a CSV of it in blit's cache), named by the report and its section.
+// A table of the report in the table tab, named by the report and its section.
 void ReportFeature::table(const ReportTable& t) {
-    std::string csv;
-    for (size_t k = 0; k < t.header.size(); ++k) csv += (k ? "," : "") + csv_field(t.header[k].empty() ? "column " + std::to_string(k + 1) : t.header[k]);
-    csv += "\n";
-    for (const auto& row : t.rows) {
-        for (size_t k = 0; k < t.header.size(); ++k) csv += (k ? "," : "") + csv_field(k < row.size() ? row[k] : std::string());
-        csv += "\n";
-    }
-    const std::string dir = cache_dir() + "/reports";
-    std::string err;
-    if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
-    const std::string file = docs_.front_doc()->ed.path.substr(docs_.front_doc()->ed.path.find_last_of('/') + 1);
-    const std::string out = dir + "/table-" + std::to_string(++tables_made_) + ".csv";
-    if (!fs_write(out, csv, &err)) return status_.notify(err, 1);
-    if (!docs_.open_file(out.c_str())) return;
-    docs_.front_doc()->title = "Report: " + file + (t.name.empty() ? std::string() : " \xC2\xB7 " + t.name);
+    const std::string path = docs_.front_doc()->ed.path;
+    TableRows rows = rows_of(t, "Report: " + std::string(path_base(path)) + (t.name.empty() ? std::string() : " \xC2\xB7 " + t.name));
+    rows.enter = [this, path, lines = t.lines](u64 id, u32 col, const std::vector<std::string>& cells) {
+        row(path, id < lines.size() ? lines[id] + 1 : 1, col < cells.size() ? cells[col] : std::string());
+    };
+    tables_.insert(panels_.table_show_rows(std::move(rows)));
     status_.redraw();
+}
+
+// What the cell names in the design's sources, else the row's own line in the report.
+void ReportFeature::row(const std::string& path, u32 line, const std::string& cell) {
+    const std::string word = name_in(cell);
+    if (word.empty()) return (void)docs_.go_to(path, line, 1);
+    hdl_tools_.hdl_go_path(design_name(word), path, line);
 }
 
 // "Show the report's tables": each (its section, how many rows), one chosen opened.
@@ -123,14 +131,12 @@ bool ReportFeature::key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-// gd on a cell of a report's table (one report_table wrote): what it names in the design's sources.
+// gd on a cell of a report's table (one table() opened): what it names in the design's sources.
 bool ReportFeature::cell_source(u64 doc, const std::string& cell) {
     const Doc* d = docs_.find_doc(doc);
-    if (!d || !d->ed.path.starts_with(cache_dir() + "/reports/table-")) return false;
-    const size_t a = cell.find_first_not_of(" \t"), b = cell.find_last_not_of(" \t");
-    if (a == std::string::npos) return false;
-    std::string word = cell.substr(a, b - a + 1);
-    if (word.find_first_of(" \t") != std::string::npos) return false;  // (words, not a name)
+    if (!d || !d->table || !tables_.contains(doc)) return false;
+    std::string word = name_in(cell);
+    if (word.empty()) return false;
     hdl_tools_.hdl_go_path(design_name(std::move(word)));
     return true;
 }
