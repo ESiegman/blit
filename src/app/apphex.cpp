@@ -22,6 +22,8 @@
 #include "app.hpp"
 #include "appbinary.hpp"
 #include "appcommands.hpp"
+#include "appdebugdata.hpp"
+#include "appfloats.hpp"
 #include "applsp.hpp"
 #include "appterm.hpp"
 #include "apphex.hpp"
@@ -825,23 +827,46 @@ void App::bytes_swap() {
     dirty_ = true;
 }
 
-// The hover over a byte, in the hex view and the binary inspector's: the
-// numbers and the time that begin there. False: the tab in front shows none.
-bool App::bytes_hover(u64 off, bool mouse, ValueHover* out) {
+// The bytes at a place of the hex view, or of the binary inspector's (none:
+// it is on none; `on`: on their own digits). False: the tab in front shows no bytes.
+bool App::bytes_here(u64 off, BytesHere* out, bool* on) {
     const Doc& d = *pane_->doc;
-    BytesHere here;
-    bool on = false;
-    if (d.hex) {
-        HexEdit& h = *d.hex;
-        here.at = hex_byte_at(h, d.ed, off, &on);
-        here.bytes = hex_bytes_from(h, d.ed, here.at, 8);
-        here.big = h.big;
-    } else if (!binary().hex_in_front()) {
-        return false;
-    } else if (!binary().bytes_at(off, &here, &on)) {
+    *on = false;
+    if (!d.hex) {
+        if (!binary().hex_in_front()) return false;
+        (void)binary().bytes_at(off, out, on);
         return true;
     }
-    if (mouse && !on) return true;  // (beside the bytes: the offsets, the notes)
+    HexEdit& h = *d.hex;
+    out->at = hex_byte_at(h, d.ed, off, on);
+    out->bytes = hex_bytes_from(h, d.ed, out->at, 8);
+    out->big = h.big;
+    return true;
+}
+
+// The value at the cursor, looked at closely: where the tab has its bytes,
+// by those, else what floats() finds itself.
+void App::float_look() {
+    FloatLook l;
+    BytesHere here;
+    bool on = false;
+    if (bytes_here(pane_->doc->ed.cursor(), &here, &on)) {
+        l.bytes = std::move(here.bytes), l.big = here.big, l.memory = true;
+        l.format.bits = 0;
+        l.from = "at " + hex_u64(here.at, 1);
+        return floats().look(std::move(l));
+    }
+    if (debug_data().lane_look(pane_->doc->ed.cursor(), &l)) return floats().look(std::move(l));
+    floats().look();
+}
+
+// The hover over a byte: the numbers and the time that begin there. False:
+// the tab in front shows none.
+bool App::bytes_hover(u64 off, bool mouse, ValueHover* out) {
+    BytesHere here;
+    bool on = false;
+    if (!bytes_here(off, &here, &on)) return false;
+    if (here.bytes.empty() || (mouse && !on)) return true;  // (beside the bytes: the offsets, the notes)
     for (ValueRow& r : byte_values(here)) out->rows.push_back({std::move(r.text), -2, r.muted});
     return true;
 }

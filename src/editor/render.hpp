@@ -21,6 +21,8 @@
 
 namespace blit {
 
+class PaintLog;
+
 class Renderer {
 public:
     // (Renderer::kDrawn and the rest: frame.hpp.)
@@ -113,6 +115,13 @@ public:
         return kept_;
     }
 
+#if BLIT_DEV
+    // Each frame from now on also as what it drew and where its clicks go,
+    // in `log` (paintindex.hpp); null: no longer. Kept beside the draws,
+    // from the frame's description before it is made into them.
+    void keep_paint(PaintLog* log) { paint_ = log; }
+#endif
+
     const char* driver() const;
     // How it draws (the window's format, how many images are under way):
     // a line for --doctor.
@@ -153,6 +162,12 @@ private:
     std::vector<GridNote> notes_tr_, inserts_tr_;  // (a zoomed view's notes, put in its font)
     std::vector<u32> note_cells_tr_;
     void translate_notes(const Font& from, Font& to, GridSpec& g);
+#if BLIT_DEV
+    PaintLog* paint_ = nullptr;
+    // (This frame's: what each view, box and picture is in the index, a picture by its turn to be drawn.)
+    std::vector<int> paint_views_, paint_boxes_, paint_pictures_;
+    void note_paint(Font& font, const FrameDesc& fd, const u32* cells, const u32* view_base, int w, int h);
+#endif
     int keep_view_ = -1;
     std::vector<u32> kept_;
     u32 kept_cols_ = 0;

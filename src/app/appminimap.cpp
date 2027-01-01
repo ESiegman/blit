@@ -15,6 +15,7 @@
 #include "app.hpp"
 #include "applsp.hpp"
 #include "fnv.hpp"
+#include "paintnote.hpp"
 #include "render.hpp"
 #include "symbolfilter.hpp"
 
@@ -230,6 +231,7 @@ void App::minimap_layout(FrameDesc& fd) {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0, lp = 0;
         double top = 0;
         if (!minimap_place(p, &x0, &y0, &x1, &y1, &top, &lp)) continue;
+        paint_hit(fd, &p == drawer_pane() ? PaintPart::kDrawer : PaintPart::kMinimap, {x0, y0, x1, y1}, "minimap");
         Doc& d = *p.doc;
         if (!d.minimap) d.minimap = std::make_shared<Minimap>();
         Minimap& m = *d.minimap;

@@ -570,7 +570,13 @@ void App::windows_draw() {
         WindowScope s(*this, static_cast<int>(w.id));
         if (!s.on) continue;
         FrameStats st;
+#if BLIT_DEV
+        ui_inspect_frame();
+#endif
         const Renderer::Result r = gpu_->draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+#if BLIT_DEV
+        ui_inspect_drawn();
+#endif
         if (r == Renderer::kLost) {
             window_lost_ = true;  // (frame() makes the device again)
             break;

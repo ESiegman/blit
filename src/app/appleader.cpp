@@ -30,6 +30,7 @@
 #include "render.hpp"
 #include "scripthooks.hpp"
 #include "look.hpp"
+#include "paintnote.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
@@ -525,6 +526,7 @@ std::vector<Leaf> leader_tree() {
     cmd("c.", "answer into the code\xE2\x80\xA6", "Put the scratchpad line's answer in the code\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("c#", "value, any form\xE2\x80\xA6", "Change the value here in any form\xE2\x80\xA6");
+    cmd("c%", "float, bit by bit", "Show the floating-point value here bit by bit");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cS", "restart this file's server", "Restart this file's language server");
@@ -615,6 +617,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Cya", "another layout\xE2\x80\xA6", "Convert the struct to another layout\xE2\x80\xA6");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
+    cmd("C#", "new #includes' cost", "Show what the new #includes cost");
     cmd("Ca", "add #include", "Add the missing #include");
     cmd("Cu", "remove unused #includes", "Remove the unused #includes");
     cmd("Co", "overload candidates", "Show the overload's candidates");
@@ -1570,6 +1573,9 @@ std::vector<Leaf> leader_tree() {
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");
     cmd("xs", "blit's own state", "Show blit's own state");
     cmd("xh", "performance HUD", "Performance HUD (on or off)");
+#if BLIT_DEV
+    cmd("xI", "inspect blit's interface", "Inspect blit's interface (on or off)");
+#endif
     cmd("xj", "stop a job\xE2\x80\xA6", "Stop a background job\xE2\x80\xA6");
     cmd("xN", "network log", "Show the network log");
     cmd("xl", "language servers", "Show the language servers");
@@ -2332,6 +2338,8 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
     u.rows.clear();
     u.caps.clear();
+    if (u.open) paint_ground(fd, PaintPart::kLeader, {0, 0, w, h}, "shuts it");
+    if (u.open) paint_hit(fd, PaintPart::kLeader, {x0, y0, x0 + card_w, y0 + card_h}, "card");
 
     static constexpr u32 kNone = 0;
     Popup& p = fd.popups[fd.popup_count++];
@@ -2365,6 +2373,7 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
             if (i > 0 && i <= typed.size()) to += typed[i - 1];
             const int cw2 = cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size());
             if (u.open) u.caps.push_back({x, y + (head_h - row_h) / 2, cw2, row_h, to});
+            if (u.open) paint_hit(fd, PaintPart::kLeader, {x, y + (head_h - row_h) / 2, x + cw2, y + (head_h - row_h) / 2 + row_h}, "key", trail[i]);
             x += cw2 + frame_.pt(5);
         }
         ui.text(x + frame_.pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
@@ -2381,6 +2390,7 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         const int x = x0 + pad + col * col_w, y = top + rr * row_h;
         if (u.open) {
             u.rows.push_back({x - frame_.pt(6), y, col_w - frame_.pt(10), row_h, r.raw});
+            paint_hit(fd, PaintPart::kLeader, {x - frame_.pt(6), y, x + col_w - frame_.pt(16), y + row_h}, "command", r.label);
             if (r.raw == u.hover) ui.rect(x - frame_.pt(6), y, col_w - frame_.pt(10), row_h, c.active, static_cast<float>(frame_.pt(4)));
         }
         const int kw = std::max(frame_.pt(22), ui.text_w(r.key, key_pt, true) + frame_.pt(12));

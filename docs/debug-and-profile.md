@@ -565,6 +565,9 @@ accent.
 - **b** chooses other registers, where there are several: the same ones by
   a narrower name (`xmm0` for the low half of `ymm0`), or a wide one's low
   bits alone.
+- **K** on a lane, or the mouse resting on it, shows it as a floating-point
+  number by its bits; "Show the floating-point value here bit by bit"
+  (`\c%`) opens [all of it](files.md#values-decoded) in a tab.
 
 Which registers there are and how wide is what the program's own machine
 says (the debugger's *target description*), not something blit knows of

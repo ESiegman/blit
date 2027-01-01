@@ -52,6 +52,18 @@ std::vector<CompileTime> compile_times_of(StateDb& db, const std::string& dir) {
     return out;
 }
 
+std::map<std::string, double> compile_times_usual(const std::vector<CompileTime>& kept) {
+    std::map<std::string, std::vector<double>> files;  // (oldest first, as they are kept)
+    for (const CompileTime& t : kept)
+        if (t.ms > 0) files[t.out].push_back(t.ms);
+    std::map<std::string, double> out;
+    for (auto& [file, v] : files) {
+        if (v.size() > 5) v.erase(v.begin(), v.end() - 5);
+        out[file] = median(std::move(v));
+    }
+    return out;
+}
+
 CompileGrowth compile_growth(const std::vector<CompileTime>& kept) {
     CompileGrowth g;
     constexpr double kTimes = 1.3, kLeast = 200;  // (ms)

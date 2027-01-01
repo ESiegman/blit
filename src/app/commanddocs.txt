@@ -34,7 +34,7 @@ Align the lines on every match of… -- Lines up every occurrence of a sign in t
 Align the lines on… -- Lines up a sign, such as `=`, in one column over the lines selected or around the cursor.
 Align this tab's time with the shared cursor -- Lines this tab's time up with the shared cursor.
 Allow editing this vendored file -- Lets you change a file of a vendor folder, which opens read only.
-Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`.
+Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`, in the assembly beside a file or in an assembly file.
 Annotate the Cython file (cython -a) -- Shows which lines of the Cython file call into Python, and the C code made of each.
 Answer the cell's input() -- Puts the keyboard in the box where the cell that is running asks for a line.
 Apply the compiler's fix -- Applies the fix the compiler suggested for the problem at the cursor or chosen in Problems.
@@ -1169,6 +1169,7 @@ Show the first step whose result changes -- Opens the report of the last such se
 Show the flash layout -- Draws what the flash will hold (bitstream, bootloader, firmware, partitions) and what overlaps.
 Show the flash wear from the board -- Reads the board's flash and draws how often each sector was erased.
 Show the flash wear of an image… -- Draws how often each sector was erased, from a flash image in a file.
+Show the floating-point value here bit by bit -- Opens a tab on the number, hex bytes, register lane or wave value at the cursor: its bits, neighbours, rounding and ULP distance.
 Show the floorplan -- Draws where on the chip each module's cells were placed.
 Show the function's control-flow graph -- Draws the basic blocks of the function at the cursor and the jumps between them.
 Show the function's dominator tree -- Draws the function's dominator tree: which blocks every path to a block goes through.
@@ -1299,6 +1300,7 @@ Show what the compiler definition expands to -- Shows what a TableGen or GCC mac
 Show what the constraints cover -- Shows which clocks and ports each timing constraint applies to.
 Show what the hardware tests measured -- Shows each hardware test's measurements by board, with their limits.
 Show what the log points say -- Lists what the log points printed, with the time and the place.
+Show what the new #includes cost -- Estimates, before you save, which translation units the added `#include` lines make longer, and how long those take to compile.
 Show what the specification's check found -- Shows how each property went, and the steps that break it.
 Show what the trace's GPUs sent each other -- Draws which GPU sent which how much, over which link, and how much of the link that took.
 Show what this is -- Shows the type and documentation of what is at the cursor.
