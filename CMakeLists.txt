@@ -2617,6 +2617,8 @@ if(BLIT_DEV)
     blit_drive_test(notebook)
     blit_drive_test(images)
     blit_drive_test(remote PARTS 2)
+    # A save there, its file changed, deleted or made read-only meanwhile, or the connection gone.
+    blit_drive_test(remotesaves)
     blit_drive_test(agent)
     blit_drive_test(profile)
     blit_drive_test(profviews)

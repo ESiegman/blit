@@ -377,11 +377,13 @@ struct Serial {
     std::deque<std::function<void()>> jobs;
     bool running = false;
 };
+std::atomic<int> serial_running{0};  // (how many of them are at work)
 
 void in_order(const std::shared_ptr<Serial>& q, std::function<void()> f) {
     std::unique_lock lock(q->mu);
     q->jobs.push_back(std::move(f));
     if (std::exchange(q->running, true)) return;
+    ++serial_running;
     auto work = [q] {
         std::unique_lock held(q->mu);
         while (!q->jobs.empty()) {
@@ -392,10 +394,19 @@ void in_order(const std::shared_ptr<Serial>& q, std::function<void()> f) {
             held.lock();
         }
         q->running = false;
+        --serial_running;
     };
     if (blit::thread_started(work)) return;
     lock.unlock();
     work();  // (no thread to be had: written here, and what else there is waits for it, rather than a save lost)
+}
+
+// Before the agent ends: what is being written finished, and a file half
+// written let go of, so that no part of one is left beside it. Not for ever:
+// a disk that no longer answers holds up no agent.
+void serials_done() {
+    for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10); serial_running && std::chrono::steady_clock::now() < end;)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
 // ---------------------------------------------------------------- waves
@@ -793,16 +804,17 @@ void run_query(const std::string& path, const std::string& sql, uint64_t most, W
 // somewhere else; through a link to the file it names; where it is when
 // that keeps what a new file would lose (hard links, another owner's file, a
 // folder that cannot be written in). A read-only file is written all the
-// same, as a save from blit asks for (blit asks first on this machine).
+// same, as what blit writes for itself asks for; a save (kChecked) says
+// whether it is to be, and what it takes to be there.
 // Its text comes whole (kWrite) or a part at a time (kWritePart).
 struct Writing {
     blit::SafeWrite file;
     std::string path, err;  // (err: why it failed, once it has: what comes after is dropped)
 
-    bool begin(std::string p, unsigned flags = blit::SafeWrite::kForce) {
+    bool begin(std::string p, unsigned flags = blit::SafeWrite::kForce, blit::FileWant want = {}) {
         path = std::move(p);
         err.clear();
-        if (file.begin(path, flags) != blit::SafeWrite::kOpen) {
+        if (file.begin(path, flags, want) != blit::SafeWrite::kOpen) {
             err = std::format("cannot save {}: {}", path, file.why());
             return false;
         }
@@ -814,10 +826,8 @@ struct Writing {
     bool finish(std::string* why, int64_t* modified) {
         if (err.empty() && !file.commit()) err = std::format("cannot save {}: {}", path, file.why());
         file.abort();
-        if (!err.empty()) return *why = err, false;
-        struct stat st{};
-        if (::stat(file.path().c_str(), &st) == 0) *modified = mtime_ns(st);
-        return true;
+        *modified = file.modified();
+        return err.empty() || (*why = err, false);
     }
 };
 
@@ -2299,20 +2309,31 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const uint32_t number = r.u32();
             const uint8_t part = r.u8();
             std::string path = r.str();
+            blit::FileWant want;
+            unsigned flags = blit::SafeWrite::kForce;
+            if (part & kChecked) {
+                want.kind = static_cast<blit::FileWant::Kind>(std::min<uint8_t>(r.u8(), blit::FileWant::kNone));
+                want.modified = r.i64();
+                if (!r.u8()) flags = 0;
+            }
             const uint32_t k = r.u32();
             std::string data(r.p, std::min<size_t>(k, r.n));
             if (!cl->writes) cl->writes = std::make_shared<Writes>();
-            in_order(cl->writes, [cl, q = cl->writes, id, number, part, path = std::move(path), data = std::move(data)]() mutable {
+            in_order(cl->writes, [cl, q = cl->writes, id, number, part, want, flags, path = std::move(path), data = std::move(data)]() mutable {
                 Writing& f = q->open[number];
-                if (part & kFirst) f.begin(std::move(path));
+                // (A read-only file this user could not write even so: tried, for the
+                // system's own "Permission denied", to which blit offers the sudo there.)
+                if (!flags && blit::file_read_only(path) && !blit::read_only_writable(path)) flags = blit::SafeWrite::kForce;
+                if (part & kFirst) f.begin(std::move(path), flags, want);
                 f.add(data);
                 if (!(part & kLast)) return;
                 std::string err;
                 int64_t m = 0;
                 const bool ok = f.finish(&err, &m);
+                const int how = f.file.how();
                 q->open.erase(number);
                 Writer out;
-                out.u8(ok).str(err).i64(m);
+                out.u8(ok).str(err).i64(m).u8(static_cast<uint8_t>(how));
                 reply(*cl, id, out);
             });
             return;
@@ -3081,6 +3102,8 @@ int serve_here() {
     edits.end();
     questions.end();
     wave_files_gone(nullptr);
+    serials_done();
+    if (!serial_running) cl->writes.reset();  // (told to end with one half written)
     std::_Exit(0);  // (no waiting for the finder's threads)
 }
 
@@ -3115,6 +3138,7 @@ int serve(const std::string& path) {
     edits.end();
     questions.end();
     wave_files_gone(nullptr);
+    serials_done();
     std::_Exit(0);
 }
 

@@ -23,6 +23,7 @@
 #include "mlx.hpp"
 #include "remote.hpp"
 #include "safewrite.hpp"
+#include "strutil.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -53,7 +54,7 @@ bool App::autosave_wants(Doc& d) {
     if (d.hex || d.dired || d.pins_list || d.macro || d.results || d.diagram || d.merge || d.for_git() || d.app || d.mlx || is_mlapp_path(d.ed.path)) return false;
     if (d.disk_moved || d.gone || d.renamed_from || sharing().owned(d)) return false;
     if (cfg_.autosave == "pause" && (d.ed.buf.size() > kPauseMost || script_runs(d.ed.path))) return false;  // (a script half typed is not run)
-    if (is_remote(d.ed.path)) return d.disk_stamp != 0 && !remote().saving(d.id);  // (what is there now is looked at there)
+    if (is_remote(d.ed.path)) return d.disk_stamp != 0 && !remote().saving(d.id) && !remote().read_only_there(d.id);  // (what is there now is looked at there)
     const std::string full = full_path(d.ed.path);
     const i64 now = file_stamp(d.ed.path);
     if (!now || file_read_only(full)) return false;
@@ -65,7 +66,8 @@ bool App::autosave_wants(Doc& d) {
 
 bool App::autosave_conflict(Doc& d) {
     if (!autosave_sent(d)) return false;
-    disk_changed_under(d);
+    if (remote().read_only_there(d.id)) notify(std::string(path_base(d.ed.path)) + " is read-only there: its changes here are kept, and saving asks first", 1);  // (said once: not tried again until it is saved by hand)
+    else disk_changed_under(d);
     return true;
 }
 
