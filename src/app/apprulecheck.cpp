@@ -391,7 +391,7 @@ void RuleCheckFeature::tell(Check& c) {
     // and none only where the whole project was looked through for its rule.
     AcceptedLook look;
     look.root = c.root;
-    look.use = [this, &c](const Accepted& a) -> AcceptedUse {
+    look.use = [&c](const Accepted& a) -> AcceptedUse {
         if (a.kind != Accepted::kRule) return {};
         const i64 n = std::ranges::count_if(c.hits, [&](const RuleHit& h) { return accepted_matches(a, finding(c, h)); });
         if (!n && !(c.whole && c.rules.contains(a.what))) return {};

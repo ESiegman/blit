@@ -275,8 +275,10 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
     setups::drop_owner(s.mark_sources, who);
     setups::drop_owner(s.doc_sources, who);
     // The Build tab's systems and patterns, the Tests tab's runners, the New project tab's kinds.
-    const bool builds = setups::drop_owner(s.build_hooks, who) | setups::drop_owner(s.build_hidden, who);
-    const bool runners = setups::drop_owner(s.test_runners, who) | setups::drop_owner(s.test_hidden, who);
+    bool builds = setups::drop_owner(s.build_hooks, who);
+    builds = setups::drop_owner(s.build_hidden, who) || builds;
+    bool runners = setups::drop_owner(s.test_runners, who);
+    runners = setups::drop_owner(s.test_hidden, who) || runners;
     setups::drop_owner(s.build_matchers, who);
     setups::drop_owner(s.project_hooks, who);
     setups::drop_owner(s.project_hidden, who);
