@@ -242,7 +242,7 @@ def test_a_workspace(t):
     out = t.once("workdir:%s;buildsettle;frame;command:Run the tests;testdump;buildproblemsdump" % t.path("w"), f, size="1400x900")
     t.check("each crate's tests", last(out[:-1]), "c-a (lib): +tests::adds xtests::fails -tests::later | c-a (tests/it.rs): +outside | "
             "c-b (lib): +tests::adds xtests::fails -tests::later | c-b (tests/it.rs): xoutside | here: 2x")
-    t.check("a failure's place, though cargo names it from the crate's folder", "/w/crates/b/tests/it.rs:3:5 outside: assertion" in out[-1] and "/w/crates/a/src/lib.rs:17:9 tests::fails" in out[-1], True)
+    t.check("a failure's place, though cargo names it from the crate's folder", re.search(r"/w/crates/b/tests/it\.rs:3:5 assertion [^|]*\(outside\)", out[-1]) is not None and re.search(r"/w/crates/a/src/lib\.rs:17:9 assertion [^|]*\(tests::fails\)", out[-1]) is not None, True)
 
 
 def test_the_borrow_error_as_it_is_written(t):

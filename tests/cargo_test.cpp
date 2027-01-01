@@ -282,7 +282,7 @@ static void test_problems() {
        "/p/bor/src/main.rs:5:9 2 unused variable: `unused`\n"
        "  :0 note: `#[warn(unused_variables)]` on by default\n");
     is("a failed test's place", problems(kRun, "/p"),
-       "/p/src/geo/mod.rs:2:13 1 geo::area: assertion failed: 1 > 2\n"
+       "/p/src/geo/mod.rs:2:13 1 assertion failed: 1 > 2 (geo::area)\n"
        "/p/src/lib.rs:16:9 1 tests::adds: assertion `left == right` failed: sum; left: 3; right: 4\n");
     is("a panic before Rust 1.73", problems("thread 'main' panicked at 'oh, no', src/main.rs:3:5\n", "/p"), "/p/src/main.rs:3:5 1 oh, no\n");
     is("a panic at the end of the output", problems("thread 'main' (7) panicked at src/main.rs:3:5:\noh no\n", "/p"), "/p/src/main.rs:3:5 1 oh no\n");

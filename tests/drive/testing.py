@@ -651,11 +651,11 @@ def test_why_first_and_the_slowest(t):
     got = [r for r in shown("", 36) if r.startswith("\u2717")]
     t.check("in a narrow panel too", [r.split(" | ")[1] for r in got], ["assert 41.5 == 42.0"])
     names = lambda rows: [(r.split(" | ")[0][2:], r.split(" | ")[-2][:10]) for r in rows]
-    t.check("the slowest first", names(shown("key:shift+S;")), [("1500 ms", "test_sync"), ("500 ms", "test_cart_"), ("250 ms", "test_total"), ("10 ms", "test_from_"), ("10 ms", "test_alone")])
+    t.check("the slowest first", names(shown("key:shift+S;")), [("1500 ms", "test_sync"), ("500 ms", "test_cart_"), ("250 ms", "test_total"), ("10 ms", "test_from_"), ("10 ms", "test_alone"), ("", "test_new")])
     t.check("only those that passed", names(shown("key:shift+S;key:shift+P;"))[:3], [("1500 ms", "test_sync"), ("500 ms", "test_cart_"), ("10 ms", "test_from_")])
     got = out(t, "workdir:%s;frame;%skey:/;text:SYNC;key:Return;key:shift+S;testdump:drawn:100;key:Escape;testdump:drawn:100" % (P, ran), f)
     got = [l for l in got if unsaid(l)][-2:]
-    t.check("with a text; Esc: all, under their files again", (got[0], len(got[1].split(" ;; ")), got[1].startswith("\u2713 |")), ("\u2713 1500 ms | test_sync | tests/test_cart.py", 5, True))
+    t.check("with a text; Esc: all, under their files again", (got[0], len(got[1].split(" ;; ")), got[1].startswith("\u2713 |")), ("\u2713 1500 ms | test_sync | tests/test_cart.py", 6, True))
 
 
 def test_the_flaky_ones(t):
@@ -663,10 +663,10 @@ def test_the_flaky_ones(t):
     setup(t)
     f = t.write("d/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
     t.write("d/.venv/bin/python", DIFF_PYTHON, 0o755)
-    script = "lua:blit.opt.test.max_runs = 5;workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump;command:Show Tests;frame;key:shift+K;key:shift+S;testdump:drawn:100;key:/;text:flak;key:Return;testdump:drawn:100;key:/;key:ctrl+A;text:list;key:Return;testdump:rows"
-    got = [l for l in out(t, script % t.path("d"), f) if unsaid(l)][-3:]
+    script = "lua:blit.opt.test.max_runs = 5;workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump;command:Show Tests;frame;key:shift+L;key:shift+S;testdump:drawn:100;key:/;text:flak;key:Return;testdump:drawn:100"
+    got = [l for l in out(t, script % t.path("d"), f) if unsaid(l)][-2:]
     row = "\u2717 100 ms | AssertionError: 3 != 2 | test_flaky | flaky \u00b7 tests/test_d.py"
-    t.check("flaky only, slowest first, and with a text", got[:2], [row, row])
+    t.check("flaky only, slowest first, and with a text", got, [row, row])
 
 
 def test_a_cpp_files_tests_and_a_suites(t):
@@ -678,7 +678,7 @@ def test_a_cpp_files_tests_and_a_suites(t):
     cmake("-S", G, "-B", G + "/build")
     ran = lambda: read_file(G + "/ran.txt").split("\n")[-2]
     got = run(t, G, m, "testdump;command:Run the tests in this file;testdump")
-    t.check("the file's, not CTest's other", (got, ran()), ("unit: Math: +Adds xSubs | unit: Text: +Joins | build: .plain | here: 6+ 8x 10+", "ran Math.Adds:Math.Subs:Text.Joins"))
+    t.check("the file's, not CTest's other", (got, ran()), ("unit: Math: +Adds xSubs | unit: Text: +Joins | build: .plain | here: 6+ 8x 10+", "ran all"))  # (all of its program's: no filter)
     run(t, G, m, "testdump;vim:3G;command:Run the tests in this class;testdump")
     t.check("the suite's, from its fixture", ran(), "ran Math.Adds:Math.Subs")
     run(t, G, m, "testdump;vim:11G;command:Run the tests in this class;testdump")

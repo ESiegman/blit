@@ -464,7 +464,7 @@ struct TestsFeature::TestUi {
     // What the list shows: headings shut (Left; Right opens), by their key;
     // the tests whose name has what is typed (/), only those that failed
     // (Shift+F), have not run (Shift+N), passed (Shift+P) or are flaky
-    // (Shift+K); the slowest first (Shift+S). Esc shows them all again.
+    // (Shift+L); the slowest first (Shift+S). Esc shows them all again.
     std::set<std::string> shut;
     bool shut_many = false;  // (a compiler's suites' were, once, as there are so many)
     std::string reading_checks;  // (the test whose checks are being read, to be shown)
@@ -3967,7 +3967,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             if (!(k.mod & SDL_KMOD_SHIFT)) return false;
             only(TestShown::kPassed);
             break;
-        case SDLK_K:  // with Shift: only the flaky ones
+        case SDLK_L:  // with Shift: only the flaky ones
             if (!(k.mod & SDL_KMOD_SHIFT)) return false;
             only(TestShown::kFlaky);
             break;

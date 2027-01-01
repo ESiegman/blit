@@ -200,7 +200,7 @@ int main() {
     is("without -v", problems(kQuiet, &counts), "/p/geo/geo_test.go:11 got 2, want 3 (TestFails) (2)\n/p/geo/geo_test.go:18 inner (TestSub/one_two) (6)\n");
     is("the failed ones' count", counts, "0 passed, 2 failed, 0 skipped");
     is("one that ran out of time", results(kSlow), "example.com/shapes/geo TestQuick passed\nexample.com/shapes/geo TestSlow FAILED: panic: test timed out after 1s\n");
-    is("where it was", problems(kSlow, &counts), "/p/geo/geo_test.go:30 TestSlow: panic: test timed out after 1s (4)\n");
+    is("where it was", problems(kSlow, &counts), "/p/geo/geo_test.go:30 panic: test timed out after 1s (TestSlow) (4)\n");
     is("a program that ended in a test", results("=== RUN   TestExits\nFAIL\tx/y\t0.01s\n"), "x/y TestExits FAILED: failed, and did not say why\n");
     is("a run that was stopped", results("=== RUN   TestExits\n"), "");
     is("another tool's lines", results("--- FAIL: something else\n=== RUN things\nok  then\n"), "");

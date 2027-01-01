@@ -1349,7 +1349,7 @@ Up and Down go through the tests and their headings
 (a build folder, a file, a class): Enter on a heading runs every test
 under it, Left shuts it and Right opens it again. / shows only the
 tests whose name has what is typed, Shift+F only those that failed,
-Shift+N only those not run, Shift+P only those that passed, Shift+K only the
+Shift+N only those not run, Shift+P only those that passed, Shift+L only the
 [flaky](#until-it-fails) ones (again: all). Shift+S lists the slowest first,
 in one list with each test's time before it and its file after (again: under
 their files). That order, one of those filters and what is typed go together:
