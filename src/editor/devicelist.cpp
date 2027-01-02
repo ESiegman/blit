@@ -162,7 +162,9 @@ DeviceId scpi_device(const ScpiAddress& a) {
 
 std::string DeviceRow::users() const {
     std::string out;
-    for (const DeviceClaim& c : used) out += (out.empty() ? "" : " \xC2\xB7 ") + c.what;
+    for (const bool port : {false, true})  // (a debugger before a serial monitor: a narrow list shows the first)
+        for (const DeviceClaim& c : used)
+            if ((c.part == DevicePart::kPort) == port) out += (out.empty() ? "" : " \xC2\xB7 ") + c.what;
     std::vector<i32> said;
     for (const DeviceOutside& o : outside) {
         if (std::ranges::find(said, o.who.pid) != said.end()) continue;  // (both of its ports)

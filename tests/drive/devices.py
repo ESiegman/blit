@@ -88,7 +88,7 @@ def test_an_arm_probe(t):
         b("workdir:%s;frame;command:Open the board's serial monitor;serialstate:open;command:Start or continue debugging;debugwait:stopped" % P)
         t.check("a debug session and a serial monitor on one probe", desk(b("desk")), ["debug: debugging fw | port: the serial monitor on ttyACM9"])
         out = b("command:Choose the probe;probewait;findnotes;findfoot;key:Escape;frame")
-        t.check("the probe the debugger holds, said where one is chosen", (out[-2].startswith("in use: debugging fw · the serial monitor on"), "Lent to a flash or a debug session" in out[-1]) if len(out) > 1 else out, (True, True))
+        t.check("the probe the debugger holds, said where one is chosen", (out[-2].startswith("in use: debugging fw · the serial"), "Lent to a flash or a debug session" in out[-1]) if len(out) > 1 else out, (True, True))
         t.check("(flashed for it with the port let go of, then served)", told(t), "probe-rs download: port opened | probe-rs download: done | probe-rs gdb: serving")
         t.write("log", "")
         b("command:Flash anyway;flashwait;buildwait;debugwait:stopped;serialstate:open")

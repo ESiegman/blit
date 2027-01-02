@@ -212,6 +212,10 @@ int main() {
     check("a picker's row: the one held", says(rows, "ST-LINK"), "in use: debugging fw \xC2\xB7 minicom (pid 401) / Another program has it open: close it there first");
     check("held by blit alone: lent", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {claims[0]}), "ST-LINK"),
           "in use: debugging fw / Lent to a flash or a debug session that needs it");
+    DeviceClaim monitor = claims[0];
+    monitor.part = DevicePart::kPort, monitor.what = "the serial monitor on ttyACM9";
+    check("a debugger before a serial monitor, however they came", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {monitor, claims[0]}), "ST-LINK"),
+          "in use: debugging fw \xC2\xB7 the serial monitor on tt\xE2\x80\xA6 / Lent to a flash or a debug session that needs it");
     DeviceClaim measuring = claims[0];
     measuring.what = "recording", measuring.busy = "a recording would be cut short";
     check("one that is not lent", says(device_rows({DeviceHost{.host = {}, .usb = here.usb, .fpga = {}, .outside = {}, .shut = {}, .why = {}}}, {}, {measuring}), "ST-LINK"),
