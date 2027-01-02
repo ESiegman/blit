@@ -1053,7 +1053,7 @@ def test_no_perf_for_top_down(t):
     subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" perf', "sh", t.here, bare], check=True)
     cmd = "prof:program=/usr/bin/true;command:Show where the Profile tab's program's pipeline slots go (top-down);settle;toastdump"
     said = lambda path: [l for l in t.once(cmd, size="1600x900", env={"PATH": path}) if "perf" in l and "Running" not in l][-1]
-    t.check("no perf: said", said(bare).split("blit: ")[-1], "Top-down: perf is not installed on this machine")
+    t.check("no perf: said", said(bare).split("blit: ")[-1], "Top-down: perf is not installed on this machine [Install]")
     t.write("fakebin/perf", "#!/bin/sh\nexit 0\n", 0o755)
     t.check("a perf that knows no such groups", "has no top-down metrics for its CPU" in said(t.path("fakebin") + os.pathsep + bare), True)
 
