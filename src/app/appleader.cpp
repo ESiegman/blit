@@ -1326,6 +1326,7 @@ std::vector<Leaf> leader_tree() {
     group("h&", "firmware + design");
     cmd("hT", "targets panel", "Show Targets");
     cmd("hN", "look for targets again", "Look for targets again");
+    cmd("h>", "switch to the file's target", "Switch to the open file's target");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
     cmd("hZ", "plot as CSV\xE2\x80\xA6", "Save the plot's numbers as CSV\xE2\x80\xA6");
     cmd("hJ", "stop RTT server", "Stop the board's RTT server");

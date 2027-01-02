@@ -272,8 +272,11 @@ folder), else the only connection, else the one you pick.
 
 Each machine has a colour, made from its name
 (the same each time and on every computer), which tints its tabs' icons
-on the tab bar, a line along the foot of its tabs in the toolbar frame,
-and its name on the status bar, so that a file on `prod` is not taken for
+on the tab bar (they have a small server's icon as well, or `⇄` without the
+toolbar, whatever the colours are), a line along the foot of its tabs in the toolbar frame,
+its name on the toolbar ([where a run takes
+place](editing.md#where-a-run-takes-place)) and over the Build and Debug
+tabs, and on the status bar, so that a file on `prod` is not taken for
 one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
 (`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
 turns them off.

@@ -82,6 +82,12 @@ public:
         virtual bool front() = 0;  // the window is in front
         virtual bool toolbar() = 0;  // the frame's toolbar shows the chosen task (in place of the Run button: appstudio.cpp)
         virtual std::string root() = 0;  // the folder worked in (else the default one)
+        // Why nothing may be started for that folder ("" it may): a machine
+        // chosen that the folder is not on, or the one asked for that could
+        // not be reached; and by the connection to the folder's own machine
+        // alone (down_only: not while it is still being made).
+        virtual std::string run_elsewhere(const std::string&) { return {}; }
+        virtual std::string machine_refuses(const std::string&, const std::string&, bool) { return {}; }
         virtual bool several_folders() { return false; }  // folders are added beside the first in the session (the Build tab names whose tasks it shows)
         virtual TaskVars vars() = 0;     // what a task's command may name, from the file in front
         virtual bool notify_runs() = 0;      // (build.notify: a run that ends behind another window said by the system)
@@ -312,6 +318,15 @@ public:
     std::string build_wait_left() const;
     bool build_busy() const;
     bool build_live() const;  // (a run of any task still going)
+    // Why `what` may not start now ("" it may), so that it is never done by
+    // the tasks of another folder, or here in place of a machine that is not
+    // connected: its folder's tasks are not read yet (waits: that is no
+    // reason, they are waited for, or done without), its machine is down.
+    // starts: what is started without the folder's tasks is not to take the
+    // last folder's for them.
+    std::string run_refused(const std::string& what, bool waits = false, bool starts = false);
+    const BuildTask* build_current() const;  // the task the Run button runs, of the folder worked in (null: none, or not read yet)
+    std::string build_ran_in() const;  // the folder the last run ran in ("" none has)
     u64 build_overs() const;  // (how often a run ended and left none going: one that began and ended between two looks at build_live is counted)
 
 private:

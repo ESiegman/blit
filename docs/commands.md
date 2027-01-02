@@ -1670,6 +1670,7 @@ are show.
 | Read the schematic from Vivado | `\h$v` |  |  | Has the Tcl console's Vivado write the netlist that the schematic is drawn from. |
 | Show Targets | `\hT` | `Cmd+Option+G` | `Ctrl+Alt+G` | Opens the Targets tab: what the project's build systems can build and run. |
 | Look for targets again | `\hN` |  |  | Asks the build systems for their targets again. |
+| Switch to the open file's target | `\h>` |  |  | Chooses the target the open file belongs to, which the toolbar names beside what Run does; for a file on another machine, asks for the folder there. |
 | Stop plotting the tab's numbers | `\hX` |  |  | Ends the plot of the serial port's numbers. |
 | Save the plot's numbers as CSV… | `\hZ` |  |  | Saves the numbers plotted from the port as a CSV file. |
 | Stop the board's RTT server | `\hJ` |  |  | Ends the server that reads the board's RTT channels. |

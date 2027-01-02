@@ -1402,6 +1402,7 @@ Switch clangd between the host's and the GPU's view of HIP files -- Has clangd r
 Switch my farm board's power off and on -- Switches the power of the farm board you have reserved off and on.
 Switch perspective… -- Puts a saved arrangement of splits and tabs back.
 Switch the variant… -- Chooses which of a block's alternative versions runs; the others are commented out.
+Switch to the open file's target -- Chooses the target the open file belongs to, which the toolbar names beside what Run does; for a file on another machine, asks for the folder there.
 Take a memory snapshot… -- Keeps a copy of a stretch of the board's memory, to compare later.
 Take back the last caret added -- Takes away the caret that was added last.
 Take the struct off the bytes -- Takes away the struct laid over a hex view's bytes.

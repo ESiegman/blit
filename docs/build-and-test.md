@@ -51,7 +51,8 @@ task away.
 
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** on the toolbar runs
-(`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
+(`▶ Build (debug)`, or `■ Stop` while it runs; the toolbar names [the
+machine too](editing.md#where-a-run-takes-place)), and **Cmd+Shift+B** runs
 that one from anywhere. Only Space (and a folder's first run, when none is
 chosen yet) changes what the button runs: a task run with Enter, a
 configure blit runs for a CMake configuration, or the tests' build leave

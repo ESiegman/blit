@@ -858,7 +858,10 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             TabBar::Span& s = t.spans[i];
             s.x0 = at;
             const int label_cols = studio ? (ui_->text_w(labels[i], 12.5f) + cw - 1) / cw : static_cast<int>(width_of(labels[i]));
-            s.mark = at + 4 + label_cols + 1;
+            // (One on another machine: its mark and a space before the name, whatever its colour.)
+            s.machine = !RemoteFeature::doc_host(*pane_->docs[i]).empty() && !tree_address(pane_->docs[i]->ed.path);
+            s.name = at + (s.machine ? 6 : 4);
+            s.mark = s.name + label_cols + 1;
             s.x1 = s.mark + 2;
             at = s.x1;
         }
@@ -930,7 +933,8 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             // and muted, like the others, in the rest: that is how to tell
             // which one has it.)
             const Ink name = front && keys ? ink::kStrong : ink::kMuted;
-            text(s.x0 + 4, labels[i], name.ink, name.style);
+            if (s.machine) text(s.x0 + 4, font.has(0x21C4) ? "\xE2\x87\x84" : "@", ink::kText.ink, 0);
+            text(s.name, labels[i], name.ink, name.style);
             // A file with unsaved changes shows a dot; the tab in front and
             // the one under the mouse show the cross that closes them.
             const bool under = static_cast<int>(i) == t.hover;

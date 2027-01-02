@@ -1023,11 +1023,37 @@ menu, every command a click at a time); the project's folder (a click chooses
 another) and Git branch (a click switches it); the activity field, which
 says what the Build tab's chosen task is doing (Ready, its stage and
 percent while it runs, its errors after), and opens the Build tool on a
-click (Problems after a failure); the task and
-the target it runs on, each a menu; Build, Run, Debug and Stop (Run is the
+click (Problems after a failure); what Run does and the machine it does it
+on ([below](#where-a-run-takes-place)), each a menu; Build, Run, Debug and Stop (Run is the
 **Run button** the rest of this manual means; Flash for a board, when the
 project has one that is set up); Search everywhere (Cmd+K); and buttons that
 show or hide the side panel and the bottom panel, and open Settings.
+
+#### Where a run takes place
+
+The toolbar says it in one line: *Build app* | *My Mac* (*This machine* on
+Linux). The first half is what the Run button does and to what: its menu
+chooses the task. The second is the machine it does it on, with what the
+Flash button does when a board is chosen (*My Mac · Program Basys 3*): its
+menu chooses the target. Another machine is named with a server's icon, in
+[its colour](remote.md#each-machines-colour); *box (connecting)* and *box
+(offline)* say that nothing can be run on it now.
+
+Both halves are about what is chosen, whatever file is in front. When the
+open file belongs to another target (an FPGA's source while the program for
+this machine is chosen), or is on another machine, the line has an amber
+frame and a third part, *Switch to Basys 3*. Only a click there, or *Switch
+to the open file's target* (`\ h >`), changes anything: the target is
+chosen, and with it a task that is for it if the chosen one is not. For a
+file on another machine it asks for the folder to open there.
+
+Nothing is run in place of what the line says. While the folder's machine
+is out of reach, or its tasks are still being read, Run, Build, Flash and
+Debug say why they did not start, and run nothing on this machine instead;
+Run and Build are not run later either, once the machine is back. (A task of a folder
+that was read before its connection dropped runs in a terminal that says the
+connection was lost.) The same goes for a machine chosen in the target menu
+that the folder is not on.
 
 On Linux the window's Wayland app_id and X11 class are `blit` (as
 `blit.desktop` names it, for a window manager's rules and the dock's icon),

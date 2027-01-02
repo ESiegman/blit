@@ -2167,6 +2167,9 @@ struct App::Lent final : AppCore {
     size_t lab_selected() override { return app.lab_selected(); }
     void lab_select(size_t i) override { app.lab_select(i); }
     std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) override { return app.lab_menu(i); }
+    RunPlace run_place() override { return app.run_place(); }
+    std::string run_held(const std::string& what, RunWait wait) override { return app.builds().run_refused(what, wait != RunWait::kNone, wait == RunWait::kStarts); }
+    void run_place_switch() override { app.run_place_switch(); }
     bool lab_allows(std::string_view command) override { return app.lab_allows(command); }
     bool lab_ready(int kind) override { return app.lab_ready(kind); }
     bool lab_run(const std::string& command) override { return app.lab_run(command); }

@@ -1303,6 +1303,7 @@ Debugger::~Debugger() = default;
 u64 Debugger::debug_stops() const { return s_->stops; }
 bool Debugger::debug_stopped() const { return s_ && s_->state == State::kStopped; }
 
+const std::string& Debugger::debug_on_host() const { return s_->remote; }
 bool Debugger::debug_running() const {
     if (!s_) return false;
     return s_->state != State::kIdle || std::ranges::any_of(s_->others, [](const DebugSession& s) { return s.state != State::kIdle; });
@@ -8443,6 +8444,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     static const char* const kState[] = {"Not running", "Starting\xE2\x80\xA6", "Running", "Stopped"};
     std::string status = kState[u.state];
     if (u.state == State::kStarting && !u.remote.empty()) status = "Starting on " + u.remote.substr(u.remote.find("://") + 3) + "\xE2\x80\xA6";  // (ssh://host, docker://name)
+    if ((u.state == State::kRunning || u.state == State::kStopped) && !u.remote.empty()) status += " on " + u.remote.substr(u.remote.find("://") + 3);
     if (u.state == State::kStopped && !u.reason.empty()) status += " (" + u.reason + ")";
     if (u.state == State::kIdle && u.exit_code >= 0) status += ": exited with code " + std::to_string(u.exit_code);
     if (u.state == State::kIdle && !u.after_gone.empty()) status = "Waiting for the last session to let go of the probe\xE2\x80\xA6";
