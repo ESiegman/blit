@@ -2649,8 +2649,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             nd->image = images().compare_view(a, b, a.substr(a.find_last_of('/') + 1), b.substr(b.find_last_of('/') + 1));
             tab_show(pane_->tab + 1);
             dirty_ = true;
-        } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how
-            std::fprintf(stderr, "%s\n", images().dump().c_str());
+        } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how (:under, the pixel under the mouse; :bar, its colour bars)
+            std::fprintf(stderr, "%s\n", images().dump(arg).c_str());
         } else if (verb == "imageframes") {  // imageframes:MS, MS milliseconds of the main loop: how many frames it drew (an animation's)
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)

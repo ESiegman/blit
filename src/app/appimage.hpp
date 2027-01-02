@@ -87,7 +87,7 @@ public:
     bool mouse_down(const SDL_MouseButtonEvent& b);
     bool mouse_motion(const SDL_MouseMotionEvent& m);
     void mouse_up();
-    std::string dump();
+    std::string dump(const std::string& what = {});  // ("under": the pixel under the mouse; "bar": its colour bars)
 
 private:
     struct Pictures;

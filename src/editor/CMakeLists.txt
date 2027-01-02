@@ -620,6 +620,7 @@ target_sources(blit PRIVATE
   framepace.cpp
   pgo.cpp
   picturelink.cpp
+  picturepixels.cpp
   picturestore.cpp
   pie.cpp
   pinlist.cpp

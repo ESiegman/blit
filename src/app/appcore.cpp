@@ -2570,7 +2570,7 @@ struct App::Features {
     NoteMoveFeature note_moves{notes, core, core, core, core, core};
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
     NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
-    HexDiffFeature hexdiffs{core, core, core, core, core, core};
+    HexDiffFeature hexdiffs{core, core, core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
