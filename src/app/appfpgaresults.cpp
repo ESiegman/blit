@@ -13,6 +13,8 @@
 // project's state.db at the commit of the sources it read, as they were
 // when it began (appfpgakeep.hpp), for "Show utilization by module" and
 // "Show utilization and timing by commit" (appfpgause.cpp).
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -29,6 +31,7 @@
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
 #include "accepted.hpp"
+#include "moduleuse.hpp"
 #include "remote.hpp"
 #include "reportrows.hpp"
 #include "rowtable.hpp"
@@ -42,11 +45,18 @@
 namespace blit {
 
 // A Results page: its text, the rows of each table in it, and where in the
-// reports, in the folder `dir`, each row was read.
+// reports, in the folder `dir`, each row was read; and what its entries
+// open: the run's worst paths (said to be from `source`, with the layout
+// `design` where that is known), its terminal (its problems'), and whether
+// each module's use of a kind is known.
 struct FpgaPage {
     std::string text, dir;
     std::vector<ReportTable> tables;
     std::map<std::string, FpgaPlace> places;
+    std::vector<TimingPath> paths;
+    std::string source, design;
+    u64 term = 0;  // (0: no run of blit's)
+    std::array<bool, kUseKinds> modules{};
 };
 
 namespace {
@@ -78,6 +88,21 @@ struct FpgaRead {
 
 bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
 
+// What of the page has something to open. (Good while `p` is.)
+FpgaOpens opens_of(const FpgaPage& p) {
+    return [&p](std::string_view what) {
+        const size_t colon = std::min(what.find(':'), what.size());
+        const std::string_view kind = what.substr(0, colon), of = what.substr(std::min(colon + 1, what.size()));
+        if (kind == "setup" || kind == "hold") return timing_worst_of(p.paths, kind == "setup", of) >= 0;
+        if (kind == "rule") return p.places.contains(std::string(what)) || p.places.contains(std::string(of));
+        if (kind == "module") return true;  // (the sources are asked when it is opened)
+        if (kind == "errors" || kind == "warnings") return p.term != 0;
+        for (size_t k = 0; kind == "use" && k < kUseKinds; ++k)
+            if (use_kind_name(static_cast<UseKind>(k)) == of) return p.modules[k];
+        return false;
+    };
+}
+
 constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
 
 // Where a task's last results are kept (and the ones before them).
@@ -85,7 +110,8 @@ std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + st
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
 FpgaRead read_results(const FpgaLook& l, SourceState sources) {
-    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {{}, l.dir, {}, {}}, {}, {}, {}, {}, false, {}};
+    FpgaRead out;
+    out.term = l.term, out.key = l.key, out.name = l.name, out.dir = l.dir, out.page.dir = l.dir, out.page.term = l.term;
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
@@ -164,7 +190,9 @@ FpgaRead read_results(const FpgaLook& l, SourceState sources) {
     }
     feed_keep_metrics(l.root, fpga_results_metrics(r, l.name));  // (its numbers at the commit: "what changed")
     if (out.words.empty()) out.words = fpga_results_words(r, before ? &was : nullptr);  // (a flow that failed: where)
-    out.page.text = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name, &out.page.tables);
+    out.page.paths = out.paths, out.page.source = "the last run of " + l.name;
+    if (out.run_kept && !modules.empty()) out.page.modules = modules.has;
+    out.page.text = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name, &out.page.tables, opens_of(out.page));
     return out;
 }
 
@@ -178,6 +206,7 @@ struct FpgaResultsFeature::FpgaUi {
     bool busy = false;       // (mu) a run's being read
     std::vector<FpgaLook> ended;  // runs ended, their output still to be taken from their terminals
     std::map<std::string, std::pair<std::string, FpgaPage>> pages;  // each task's last results: its name, and the page
+    std::pair<std::string, FpgaPage> found;  // (the page of the reports in the project, shown last: as those)
     struct Paths {
         std::string name, dir;
         std::vector<TimingPath> paths;
@@ -307,6 +336,7 @@ void FpgaResultsFeature::sync() {
         if (open) panels_.open_page_tables(title, r.page.text, tables);
         build_.build_results(r.term, r.words);
         if (r.page.text.empty()) continue;  // (a flow that failed before it measured anything)
+        if (fpgaui_->found.first == r.name) fpgaui_->found = {};
         pages_.docs_replace(title, r.page.text, tables);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
@@ -366,15 +396,62 @@ PageTables FpgaResultsFeature::tables_of(const std::string& title, const FpgaPag
     return out;
 }
 
+void FpgaResultsFeature::open_entry(const std::string& page, const std::string& link) {
+    const FpgaPage* p = nullptr;
+    if (fpgaui_) {
+        for (const auto& [key, named] : fpgaui_->pages)
+            if ("Results: " + named.first == page && (!p || key == fpgaui_->last)) p = &named.second;
+        if ("Results: " + fpgaui_->found.first == page && !fpgaui_->found.second.text.empty()) p = &fpgaui_->found.second;
+    }
+    // (A newer run may have taken the page's place behind an older one gone back to.)
+    const std::string what = p ? fpga_entry_named(link, p->tables) : std::string();
+    if (what.empty() || !opens_of(*p)(what)) return status_.notify("That is from an older run: \"Show the run's results\" shows the last one's", 1);
+    const size_t colon = std::min(what.find(':'), what.size());
+    const std::string kind = what.substr(0, colon), of = what.substr(std::min(colon + 1, what.size()));
+    const auto report = [&](const std::string& key, std::string* file) {
+        const auto at = p->places.find(key);
+        if (at == p->places.end()) return u32{0};
+        *file = p->dir + "/" + at->second.file;
+        return at->second.line;
+    };
+    std::string file;
+    if (kind == "setup" || kind == "hold") {
+        timing_set(p->paths, p->source, p->dir, p->term != 0, p->design);
+        timing_worst(kind == "setup", of);
+    } else if (kind == "rule") {
+        u32 line = report(what, &file);
+        if (!line) line = report(of, &file);
+        docs_.go_to(file, line, 1);
+    } else if (kind == "module") {
+        const u32 line = report(of, &file);
+        hdl_tools_.hdl_go_path(of, file, line);
+    } else if (kind == "use") {
+        hdl_tools_.fpga_modules(of);
+    } else {
+        const std::vector<BuildProblem>& all = build_.build_problems();
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].severity == (kind == "errors" ? 1 : 2) && build_.build_problem_doc(i) == p->term) {
+                panels_.panel_show_problems();
+                return panels_.panel_problem_seen(i);
+            }
+        status_.notify("Its " + kind + " are not in the Problems tab any more: run it again", 1);
+    }
+}
+
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.
 void FpgaResultsFeature::show_results() {
     const auto show = [this](const std::string& name, const FpgaPage& page) { panels_.open_page_tables("Results: " + name, page.text, tables_of("Results: " + name, page)); };
-    FpgaPage page;
-    if (fpgaui_) {
+    if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
+    {
         auto it = fpgaui_->pages.find(build_.build_chosen());
         if (it == fpgaui_->pages.end()) it = fpgaui_->pages.find(fpgaui_->last);
-        if (it != fpgaui_->pages.end()) return show(it->second.first, it->second.second);
+        if (it != fpgaui_->pages.end()) return fpgaui_->found = {}, show(it->second.first, it->second.second);
     }
+    FpgaPage page;
+    const auto keep = [&](const std::string& name) {
+        fpgaui_->found = {name, std::move(page)};
+        show(name, fpgaui_->found.second);
+    };
     // (None blit ran: a chip flow's newest run; else the reports a build left in the project, by make in
     // a terminal or a source at the Tcl console: build/'s, else a Vivado
     // project's runs', the newest of each kind.)
@@ -384,8 +461,9 @@ void FpgaResultsFeature::show_results() {
         FpgaResults r;
         flow_results(run, &r);
         if (!r.empty()) {
-            page.text = fpga_results_markdown(r, nullptr, "Results: " + run.design + " (" + run.flow + "'s run " + run.id + ")", &page.tables);
-            return show(run.design, page);
+            page.dir = root, page.paths = flow_paths(run), page.design = flow_design(run), page.source = run.design + ", run " + run.id;
+            page.text = fpga_results_markdown(r, nullptr, "Results: " + run.design + " (" + run.flow + "'s run " + run.id + ")", &page.tables, opens_of(page));
+            return keep(run.design);
         }
     }
     if (!root.empty() && !is_remote(root)) {
@@ -393,16 +471,21 @@ void FpgaResultsFeature::show_results() {
         std::erase_if(found, [](const SimDump& f) { return !(f.path.ends_with(".rpt") || f.path.ends_with(".twr") || f.path.ends_with(".mrp")) || f.path.find("/.") != std::string::npos; });
         if (found.size() > kMostFiles) found.resize(kMostFiles);
         FpgaResults r;
+        ModuleUse modules;
         for (auto it = found.rbegin(); it != found.rend(); ++it) {  // (oldest first: of two of the same stage, the newer's taken)
             std::string text;
-            if (fs_read(root + "/" + it->path, &text, 64u << 20) && fpga_results_take(it->path, text, &r)) fpga_results_places(it->path, text, r, &page.places);
+            if (!fs_read(root + "/" + it->path, &text, 64u << 20)) continue;
+            modules_take(text, &modules);
+            if (fpga_results_take(it->path, text, &r)) fpga_results_places(it->path, text, r, &page.places);
+            if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) page.paths = std::move(p), page.source = it->path;
         }
+        if (!modules.empty()) page.modules = modules.has;
         if (!r.empty()) {
             r.when = found.front().when;
             const std::string name = root.substr(root.rfind('/') + 1);
             page.dir = root;
-            page.text = fpga_results_markdown(r, nullptr, "Results: " + name + " (from the reports in the project)", &page.tables);
-            return show(name, page);
+            page.text = fpga_results_markdown(r, nullptr, "Results: " + name + " (from the reports in the project)", &page.tables, opens_of(page));
+            return keep(name);
         }
     }
     status_.notify("No FPGA build's results yet: run its synthesis or place and route", 1);

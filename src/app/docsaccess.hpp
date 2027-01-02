@@ -53,6 +53,7 @@ public:
     // (false: none there).
     virtual void page_language(Doc& d, const std::string& lang) = 0;
     virtual bool library_link(const std::string& url) = 0;
+    virtual void results_link(const std::string& page, const std::string& link) = 0;  // (an FPGA build's results': fpga:)
     virtual bool devdocs_open(const std::string& slug, const std::string& path) = 0;
     virtual bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) = 0;
     virtual bool docset_lookup(const std::string& name) = 0;

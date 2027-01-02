@@ -25,7 +25,7 @@ class FpgaUseFeature {
 public:
     FpgaUseFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, GitAccess& git)
         : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), git_(git) {}
-    void modules();
+    void modules(const std::string& kind = {});  // (kind: "LUT", "FF"..., the one shown first)
     void compare_pick();
     void trend(const std::string& task = {});
     void done();

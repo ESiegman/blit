@@ -36,7 +36,8 @@ struct TimingPath {
     std::string from, to;  // the start's and the end's pins ("n_reg[1]/C"), or cells
     std::string from_signal, to_signal;  // (as a hop's)
     std::string group;     // the clock (pair) it is in
-    double requirement = 0;  // (0: not known)
+    double requirement = 0;  // the time it may take, ns (of no meaning without has_requirement: hold's is often 0)
+    bool has_requirement = false;
     double delay = 0, logic = 0, route = 0;
     u32 levels = 0;
     std::vector<TimingHop> hops;  // the data path's
@@ -54,6 +55,11 @@ inline bool timing_before(const TimingPath& a, const TimingPath& b) {
 
 // Every path the text has (Vivado's report, nextpnr's JSON or log, or OpenSTA's report), worst slack first within setup, then hold; then those no constraint times, the longest first.
 std::vector<TimingPath> timing_paths(std::string_view text);
+
+// The worst of setup's paths (else hold's) that a constraint times, of `clock`
+// ("": of the design; a path between a clock's two edges is its own, one
+// between two clocks neither's), in paths as timing_paths gives them; -1: none.
+int timing_worst_of(const std::vector<TimingPath>& paths, bool setup, std::string_view clock = {});
 
 // The cell a pin is of ("u_cnt/q_reg[3]/C" is u_cnt/q_reg[3]): the name less its last part when that is a pin's (short, after a /).
 std::string timing_cell(std::string_view pin);

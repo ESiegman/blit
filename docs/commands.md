@@ -1619,6 +1619,7 @@ are show.
 | Show the VIO probes | `\hvv` |  |  | Shows the VIO's inputs in the FPGA and sets its outputs. |
 | Show what the build reads | `\hv<` |  |  | Draws the source files and constraints that the design's build reads. |
 | Show what the constraints cover | `\hv>` |  |  | Shows which clocks and ports each timing constraint applies to. |
+| Constrain a clock… | `\hv+` |  |  | Writes the speed of a clock no constraint covers into its constraint file, from the board or as you type it. |
 | Trigger on one event after another… | `\hvS` |  |  | Edits an ILA trigger that waits for one event, then another. |
 | Run the HLS C simulation | `\hvj` |  |  | Runs the HLS function's C testbench. |
 | Run HLS synthesis | `\hvy` |  |  | Makes RTL from the C or C++ function with Vitis HLS. |

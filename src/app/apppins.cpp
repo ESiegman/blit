@@ -203,21 +203,13 @@ bool PinsFeature::prepare(std::string* why) {
     {
         std::string run;
         fs_read(u.root + "/.blit/run.json", &run, 1u << 20);
-        for (const FpgaBoard& b : fpga_boards())
-            for (const std::string& f : u.files)  // (made for it by New project: its part, and its file)
-                if (!u.board && run.find("\"" + b.part + "\"") != std::string::npos && stem_of(f) == b.file) u.board = &b;
-        for (const FpgaBoard& b : fpga_boards())
-            if (!u.board && !b.ofl.empty() && run.find("\"" + b.ofl + "\"") != std::string::npos) u.board = &b;
-        for (const FpgaBoard& b : fpga_boards())
-            for (const std::string& f : u.files)
-                if (!u.board && stem_of(f) == b.file && b.part == u.part) u.board = &b;
-        // (Else as the constraint files say it, in their names or their first comments.)
+        std::vector<std::pair<std::string, std::string>> files;
         for (const std::string& f : u.files) {
             std::string text;
-            if (u.board || !fs_read(f, &text, 8u << 20)) continue;
-            const FpgaBoard* b = fpga_board_in(stem_of(f), text);
-            if (b && b->mhz && (u.part.empty() || b->part == u.part)) u.board = b;
+            (void)fs_read(f, &text, 8u << 20);  // (one that cannot be read has its name)
+            files.emplace_back(stem_of(f), std::move(text));
         }
+        u.board = fpga_board_of(run, u.part, files);
         for (const FpgaBoard& b : fpga_boards())
             if (!u.board && b.mhz && b.part == u.part) u.board = &b;
         if (u.board && u.part.empty()) u.part = u.board->part;

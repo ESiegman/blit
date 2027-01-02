@@ -117,6 +117,9 @@ public:
     // where they are from.
     virtual void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) = 0;
 
+    // Each module's use in the Utilization tab, by a kind ("LUT": a resource's in the run's results).
+    virtual void fpga_modules(const std::string& kind) = 0;
+
     // One of the Timing tab's paths drawn on the floorplan (appfloorplan.cpp).
     virtual void floorplan_path(size_t which) = 0;
     // One drawn from the netlist the vendor's tool made (appnetlist.cpp).

@@ -39,6 +39,7 @@ public:
     void sync();
     u64 runs_kept() const;  // (goes up as a run is kept in the project's state.db)
     void show_results();
+    void open_entry(const std::string& page, const std::string& link);  // an entry of a results page (fpga_results_markdown's links), by the page's title
     void open_when_read(const std::string& task);  // (a task's results, once its run about to start has ended and they are read)
     void picture(bool routed);
     bool busy() const;
@@ -50,7 +51,7 @@ public:
     // The layout the Timing tab's paths are of, where whoever gave them said it (a chip flow's stage's), and its folder.
     std::string timing_design(std::string* dir) const;
     // The Timing tab's cursor on the worst path of setup's (else hold's), its hops open.
-    void timing_worst(bool setup);
+    void timing_worst(bool setup, const std::string& clock = {});  // (that clock's)
     // The last chip flow blit ran, as it ended (null: none); how many there were, and its terminal.
     std::shared_ptr<const FlowRun> flow(u64* flows, u64* term) const;
 

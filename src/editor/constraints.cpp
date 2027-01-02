@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
+#include <string_view>
+#include <utility>
 
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
@@ -429,6 +432,62 @@ std::string constraint_words(const Constraint& x) {
 }
 
 }  // namespace
+
+std::string constraint_clock_file(const ConLinks& l, const Constraints& c, size_t which, const std::vector<std::string>& files) {
+    const auto fits = [&](const std::string& f) { return constraint_times(f) && std::ranges::find(files, f) != files.end(); };
+    for (const ConPort& p : l.ports)
+        if (p.name == l.clocks[which].name && fits(p.pin_file)) return p.pin_file;
+    for (const Constraint& x : c.list)
+        if (x.kind == Kind::kClock && fits(x.file)) return x.file;
+    for (const bool any : {false, true})
+        for (const std::string& f : files)
+            if (constraint_times(f) && (any || str_lower(f).ends_with(".sdc"))) return f;
+    return {};
+}
+
+std::string constraint_clock_line(const ConLinks& l, const Constraints& c, size_t which, std::string_view path, double period, std::string* why) {
+    const ConClock& k = l.clocks[which];
+    const CdcClock* const d = k.design >= 0 ? &l.clocks_of[static_cast<size_t>(k.design)] : nullptr;
+    const bool port = !d || d->from == CdcClock::kPort;
+    std::string name = k.name;
+    if (port)  // (a VHDL port's name, lower case in the design: as the files that place it write it)
+        for (const PinSetting& s : c.pins)
+            if (str_lower(s.name) == str_lower(name)) name = s.name;
+    char said[32];
+    const std::string low = str_lower(path);
+    if (low.ends_with(".lpf") || low.ends_with(".pcf")) {
+        std::snprintf(said, sizeof said, "%.6g", 1000.0 / period);
+        return low.ends_with(".lpf") ? std::string("FREQUENCY ") + (port ? "PORT" : "NET") + " \"" + name + "\" " + said + " MHZ;" : "set_frequency " + name + " " + said;
+    }
+    if (d && d->from == CdcClock::kDivided) {
+        *why = k.name + " is divided from " + (d->of.empty() ? std::string("another clock") : d->of[0]) + " by a register: it wants a create_generated_clock that says by how much, not a create_clock";
+        return {};
+    }
+    std::snprintf(said, sizeof said, "%.3f", period);
+    const auto taken = [&](const std::string& n) { return std::ranges::any_of(c.list, [&](const Constraint& x) { return (x.kind == Kind::kClock || x.kind == Kind::kMadeClock) && x.name == n; }); };
+    std::string as = name.substr(name.rfind('.') + 1);
+    if (taken(as) && as != name) as = name;
+    while (taken(as)) as += "_clk";
+    const auto word = [](const std::string& s) { return s.find_first_of("[]$ ") == std::string::npos ? s : "{" + s + "}"; };
+    if (!port) std::ranges::replace(name, '.', '/');
+    return "create_clock -name " + word(as) + " -period " + said + " [" + (port ? "get_ports " : "get_nets ") + word(name) + "]";
+}
+
+std::optional<double> clock_period_typed(std::string_view text) {
+    const std::string s = str_lower(str_trim(text, " \t"));
+    char* end = nullptr;
+    const double v = std::strtod(s.c_str(), &end);
+    if (end == s.c_str() || !std::isfinite(v) || v <= 0) return {};
+    const std::string_view unit = str_trim(std::string_view(end), " \t");
+    static constexpr std::pair<std::string_view, double> kPeriods[] = {{"", 1}, {"ns", 1}, {"ps", 1e-3}, {"us", 1e3}, {"ms", 1e6}}, kRates[] = {{"ghz", 1}, {"mhz", 1e3}, {"khz", 1e6}, {"hz", 1e9}};
+    double period = 0;
+    for (const auto& [u, ns] : kPeriods)
+        if (u == unit) period = v * ns;
+    for (const auto& [u, ns] : kRates)
+        if (u == unit) period = ns / v;
+    if (period < 0.001 || period > 1e9) return {};  // (under a picosecond, over a second: no clock's)
+    return period;
+}
 
 DiagramPage constraint_page(const ConLinks& l, const Constraints& c, const std::string& root, const std::string& file, u32 line, const std::string& name) {
     DiagramPage page;

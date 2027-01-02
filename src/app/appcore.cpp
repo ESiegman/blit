@@ -653,6 +653,7 @@ struct App::Lent final : AppCore {
     bool diagram_drop() override { return app.sys_canvas().up(); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
+    std::string diagram_chosen() override { return app.diagram_tabs().chosen_about(); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -790,6 +791,7 @@ struct App::Lent final : AppCore {
     std::shared_ptr<const FileList> hdl_project_list(std::string* path, const std::string& folder) override { return app.hdl().hdl_project_list(path, folder); }
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
     void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
+    void panel_show_problems() override { app.panel_show_problems(); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
     void library_sync(bool again) override { app.doc_library().sync(again); }
     bool reread_text(u64 id, const std::string& text) override {
@@ -1092,6 +1094,7 @@ struct App::Lent final : AppCore {
     void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
     void find_reasons(std::vector<std::string> why) override { app.find_reasons(std::move(why)); }
     void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
+    void fpga_modules(const std::string& kind) override { app.fpga_use().modules(kind); }
     void floorplan_path(size_t which) override { app.floorplan().show_path(which); }
     void netlist_path(size_t which) override { app.netlist().show_path(which); }
     bool vim_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
@@ -1781,6 +1784,7 @@ struct App::Lent final : AppCore {
         app.pane_ = keys;
     }
     bool library_link(const std::string& url) override { return app.highlights().follow(url) || app.doc_library().link(url); }
+    void results_link(const std::string& page, const std::string& link) override { app.fpga_runs().open_entry(page, link); }
     bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
     bool docset_lookup(const std::string& name) override { return app.docset_pages().lookup(name); }

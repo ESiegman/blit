@@ -60,7 +60,7 @@ namespace {
 // A page's text; one whose tables open as tables says so under its title.
 std::string page_text(const std::string& markdown, const PageTables& tables) {
     std::string text = docs_markdown(markdown);
-    if (const size_t at = text.find("\n\n"); tables && !tables->empty() && at != std::string::npos) text.insert(at + 2, "*Enter on a table opens it, to sort, filter and plot.*\n\n");
+    if (const size_t at = text.find("\n\n"); tables && !tables->empty() && at != std::string::npos) text.insert(at + 2, std::string(text.contains("](fpga:") ? "*Enter on a link opens what it names; elsewhere on a table it opens the table" : "*Enter on a table opens it") + ", to sort, filter and plot.*\n\n");
     return text;
 }
 
@@ -396,6 +396,7 @@ void DocsFeature::replace(const std::string& title, std::string markdown, PageTa
 void DocsFeature::follow(const Doc& tab, const std::string& link, bool outside) {
     if (!tab.docs) return;
     const DocsTab& t = *tab.docs;
+    if (link.starts_with("fpga:")) return t.at < t.pages.size() ? pages_.results_link(t.pages[t.at].title, link) : void();  // (an entry of a run's results: no address)
     const std::string whole = t.at < t.pages.size() && !t.pages[t.at].url.empty() ? url_join(t.pages[t.at].url, link) : link;
     if (outside) panels_.open_link_outside(whole);
     else url(whole);

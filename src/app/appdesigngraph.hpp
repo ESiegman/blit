@@ -27,6 +27,7 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), build_(build) {}
     void sources();
     void constraints();
+    void constrain_clock();  // (one nothing says the speed of, in its constraint file, unsaved)
     void saved(const std::string& path);  // (a file of either's saved: its tab made again)
     bool busy() const { return busy_ > 0; }
 
@@ -49,6 +50,11 @@ private:
     std::string front_path();
     void make_sources(bool again);
     void make_constraints(bool again);
+    struct Cover;
+    struct Covered;
+    bool cover(Cover* k, std::string* why);
+    static Covered covered(const Cover& k);
+    void constrain(const std::shared_ptr<const Covered>& r, size_t clock, const struct FpgaBoard* board);
     void work(Shown* to, bool again, std::function<Made()> make);
     BufferAccess& docs_;
     PanelHost& panels_;

@@ -79,6 +79,8 @@ public:
     // The tab of the file the diagram tab in front follows (0: it is none,
     // or follows none), and the node chosen in it ("": none).
     virtual u64 diagram_follows(std::string* node) = 0;
+    // What the diagram in front says of the node chosen in it ("": none).
+    virtual std::string diagram_chosen() = 0;
     virtual void open_waves(const std::string& path, Pane* in = nullptr, size_t in_at = 0) = 0;
     virtual void open_trace(const std::string& path) = 0;
     // A dump that is being written shown in the Waves tab (front: brought
@@ -141,7 +143,9 @@ public:
     // The side panel has the keyboard.
     virtual bool panel_has_keyboard() = 0;
 
-    // The Problems tab's row for a problem gone to, picked.
+    // The Problems tab shown, with the keyboard; its row for a problem gone
+    // to, picked.
+    virtual void panel_show_problems() = 0;
     virtual void panel_problem_seen(size_t i) = 0;
 
     // The side panel given the keyboard (false: the text in front has it

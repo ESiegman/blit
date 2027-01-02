@@ -92,6 +92,12 @@ available, its percent, the run before's figure and the change; the power
 (now, and its change); the clock domain crossings, methodology and DRC
 findings, each rule with its count and change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
+**Enter** on an entry that is a link (or a click on it in the rendered
+page) opens what it names: a slack, or a clock's fastest, its worst path
+in [the Timing tab](#the-timing-tab); a resource used, each module's use
+of it; an instance's power, its module in the sources; a rule, its first
+message in the report; the run's errors or warnings, the first of them in
+Problems. What the run wrote nothing more of is no link.
 **Enter** on one of its tables opens that table in the table tab, sorted as
 a report's is. Enter on a row there goes to where the design declares the
 clock or the instance, else to the line of the report that says it. (Of a
@@ -431,7 +437,9 @@ tab that shows a build's paths shows the next build's when it ends.
 
 Setup's paths come first, then hold's, the worst first. Each line is a
 path: its slack (in the error colour when it fails), a bar of ten cells for how its delay is split (logic
-solid, routing light), its logic levels, where it starts and where it
+solid, routing light), the same in ns (the logic's, the routing's and the
+whole delay) and the time the path may take (`Needs`: the requirement;
+`-` where it is not known), its logic levels, where it starts and where it
 ends, and its clock.
 
 nextpnr's reports give no slack, so blit works it out where the report
@@ -653,6 +661,18 @@ link. Clocks with no constraint, and constraints that name a port or a
 clock the design has not got, are in the Problems tab too. The constraint
 the cursor is on, or the port or clock at the cursor in a source, is
 chosen as it opens.
+
+**Constrain a clock…** (`\ h v +`) gives one of those clocks its speed:
+the one picked in Problems, chosen in the diagram or at the cursor, else
+the only one, else one of a list. The line goes at the end of the file
+that sets its pin (else the one that has the other clocks, else an
+`.sdc`), as that kind of file has it: `create_clock` in an XDC or an SDC,
+`FREQUENCY` in an LPF, `set_frequency` in a PCF. Its period is that of the
+board's clock where the project says which board it is for and the clock is
+on that pin; otherwise blit asks for it, in ns or as a frequency
+(`48 MHz`). The file is left unsaved, to look at.
+A clock a register divides wants a `create_generated_clock` in an XDC or
+an SDC, and blit says so and writes nothing.
 
 The formats are SDC, XDC, Lattice's LPF (`FREQUENCY`, `PERIOD`,
 `INPUT_SETUP`, `CLOCK_TO_OUT`, `MAXDELAY`, `MULTICYCLE`, `BLOCK`) and PDC
