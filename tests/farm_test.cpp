@@ -8,6 +8,7 @@
 #include <string>
 
 #include "farm.hpp"
+#include "missing.hpp"
 
 using namespace blit;
 
@@ -313,7 +314,7 @@ int main() {
     const FarmPage p = farm_page(farms, 1798050000);
     check("the tab", p.text.substr(p.text.find('\n') + 1),
           "\nLabgrid\n  linux-gw         free\n  nucleo-1 (left)  yours                                arch=arm, board=nucleo-h743zi  on the left shelf\n"
-          "  nucleo-2         lab-pc/dana has it, you are in line  arch=arm, board=nucleo-h743zi\n  nucleo-3         kept for lab-pc/dana\n\nJumpstarter: jmp is not installed (pip install jumpstarter-cli)\n");
+          "  nucleo-2         lab-pc/dana has it, you are in line  arch=arm, board=nucleo-h743zi\n  nucleo-3         kept for lab-pc/dana\n\nJumpstarter: " + not_installed_quiet("jmp", "") + "\n");
     farms[0].boards.clear(), farms[0].why = "Could not connect";
     check("a farm that is away", farm_page(farms, 0).text.find("Labgrid\n  Could not connect\n") != std::string::npos ? "said" : "", "said");
     if (!failed) std::printf("farm: all good\n");

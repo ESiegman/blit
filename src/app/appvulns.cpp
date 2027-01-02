@@ -16,6 +16,7 @@
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "vulnscan.hpp"
@@ -26,28 +27,39 @@ void VulnsFeature::scan() {
     std::string root = workspace_.git_root();
     if (root.empty() && workspace_.open_folder()) root = *workspace_.open_folder();
     if (root.empty() || is_remote(root)) return status_.notify("Checking the packages: a project folder on this machine", 1);
+    python_.python_exe_when(root, [this, root](const std::string& python) { scan(root, python); });
+}
+
+void VulnsFeature::scan(const std::string& root, const std::string& python) {
     const std::string dir = cache_dir() + "/vulns";
     std::string why;
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     for (const std::string& f : files_under(dir, {".json", ".list", ".err"}, 0, 1000)) ::unlink((f.starts_with("/") ? f : dir + "/" + f).c_str());
     const std::string d = sh_word(dir);
-    const std::string pa = "pip-audit -f json --progress-spinner off";
+    // (pip-audit: the one beside the project's Python, where Install puts it, else the PATH's.)
+    const std::string beside = python.empty() ? std::string() : sh_word(parent_of(python) + "/pip-audit");
+    const std::string pa = "\"$A\" -f json --progress-spinner off";
     // (pip-audit: a pinned file checked as it is, --no-deps --disable-pip;
     // one it cannot take so, resolved in a virtual environment of its own.)
     const std::string cmd =
+        "A=pip-audit; " + (beside.empty() ? std::string() : "[ -x " + beside + " ] && A=" + beside + "; ") +
         "if command -v osv-scanner >/dev/null 2>&1; then echo osv-scanner; "
         "osv-scanner scan source -r --format json . > " + d + "/osv.json 2> " + d + "/osv.err || [ -s " + d + "/osv.json ] || osv-scanner --format json -r . > " + d + "/osv.json 2>> " + d + "/osv.err; "
-        "elif command -v pip-audit >/dev/null 2>&1; then echo pip-audit; i=0; "
+        "elif command -v \"$A\" >/dev/null 2>&1; then echo pip-audit; i=0; "
         "for f in requirements*.txt requirements/*.txt; do [ -f \"$f\" ] || continue; i=$((i+1)); echo \"$f\" >> " + d + "/pip.list; "
         + pa + " --no-deps --disable-pip -r \"$f\" > " + d + "/pip-$i.json 2>> " + d + "/pip.err || [ -s " + d + "/pip-$i.json ] || " + pa + " -r \"$f\" > " + d + "/pip-$i.json 2>> " + d + "/pip.err; done; "
         "if [ $i = 0 ] && [ -f pyproject.toml ]; then echo pyproject.toml >> " + d + "/pip.list; " + pa + " . > " + d + "/pip-1.json 2>> " + d + "/pip.err; fi; "
         "else echo none; fi";
     status_.notify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
-    tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, root, dir](int, const std::string& out, const std::string&) {
+    tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, root, dir, python](int, const std::string& out, const std::string&) {
         status_.unnotify("Checking the packages for known vulnerabilities\xE2\x80\xA6");
         std::string tool = out.substr(0, out.find('\n'));
-        if (tool == "none" || tool.empty())
-            return status_.notify("Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)", 1);
+        if (tool == "none" || tool.empty()) {
+            // (Offered: pip-audit for a Python project, which it is enough for.)
+            const bool py = fs_kind(root + "/pyproject.toml") == 1 || fs_kind(root + "/requirements.txt") == 1 || fs_kind(root + "/requirements") == 2;
+            missing_note(py ? python_need("pip-audit", python) : "osv-scanner", "");
+            return status_.notify((py ? "Neither osv-scanner nor pip-audit is installed on " : "Neither pip-audit nor osv-scanner is installed on ") + machine_name(""), 1);
+        }
         std::vector<VulnHit> hits;
         std::vector<std::string> sources, packages;
         std::string text, err;

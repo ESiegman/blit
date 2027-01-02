@@ -1,6 +1,8 @@
 // A CAN log sent onto a bus again (canreplay.hpp).
 
 #include "canreplay.hpp"
+#include "missing.hpp"
+#include "paths.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -147,7 +149,7 @@ def say(*what):
 try:
     import can
 except ImportError:
-    say("error", "python3 has no python-can (pip install python-can)")
+    say("none")
     sys.exit(1)
 try:
     more = {"fd": True} if sys.argv[3] == "1" else {}
@@ -181,7 +183,7 @@ finally:
 
 class PythonCan : public CanSink {
 public:
-    static std::unique_ptr<CanSink> open(const std::string& interface, const std::string& channel, bool fd, std::function<bool()> stop, std::string* why) {
+    static std::unique_ptr<CanSink> open(const std::string& interface, const std::string& channel, bool fd, const std::string& python, std::function<bool()> stop, std::string* why) {
         auto out = std::make_unique<PythonCan>();
         out->stop_ = std::move(stop);
         ProcessSpec spec;
@@ -190,11 +192,13 @@ public:
         const thread_time_constraint_policy_data_t want = on_time();
         for (const u32 n : {want.period, want.computation, want.constraint, static_cast<u32>(want.preemptible)}) spec.argv.push_back(std::to_string(n));
 #endif
+        spec.argv = python_argv(std::move(spec.argv), python, "can");
         spec.in = spec.out = Stdio::kPipe;
         spec.group = true;
-        if (!process_start(spec, &out->p_, why)) return *why = "python3 could not start: " + *why, nullptr;
+        if (!process_start(spec, &out->p_, why)) return *why = program_on_path("python3").empty() ? not_installed("python3", "") : "python3 could not start: " + *why, nullptr;
         std::string line;
         if (!out->line(&line, kOpenMs, why)) return nullptr;
+        if (line == "none") return *why = python_not_installed("python-can", python.empty() ? "python3" : python, ""), nullptr;
         if (line != "ready") return *why = said(line), nullptr;
         return out;
     }
@@ -249,10 +253,10 @@ private:
 
 }  // namespace
 
-std::unique_ptr<CanSink> can_sink(const std::string& bus, bool fd, const std::function<bool()>& stop, std::string* why) {
+std::unique_ptr<CanSink> can_sink(const std::string& bus, bool fd, const std::function<bool()>& stop, std::string* why, const std::string& python) {
     std::string interface, channel;
     if (bus.empty() || bus.starts_with('-')) return *why = "no bus is said", nullptr;
-    if (can_python(bus, &interface, &channel)) return PythonCan::open(interface, channel, fd, stop, why);
+    if (can_python(bus, &interface, &channel)) return PythonCan::open(interface, channel, fd, python, stop, why);
 #ifdef __linux__
     return SocketCan::open(bus, fd, stop, why);
 #else

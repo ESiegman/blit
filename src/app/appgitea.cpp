@@ -16,6 +16,7 @@
 #include "giteaapi.hpp"
 #include "httpask.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "netlog.hpp"
 #include "process.hpp"
 #include "tokens.hpp"
@@ -55,7 +56,7 @@ public:
         std::string out, err;
         const int code = process_run(std::move(spec), &out, static_cast<int>(ask.timeout_ms) + 5000, stop_, curl.input, &err);
         std::ranges::fill(curl.input, '\0');
-        if (code == kProcessFailed) return {"curl, which blit asks " + site_.host + " with, is not installed here"};
+        if (code == kProcessFailed) return {not_installed("curl", "") + ", which blit asks " + site_.host + " with"};
         HttpAnswer a = http_answer(ask, code, out, err);
         status_ = a.status;
         const auto total = std::ranges::find_if(a.headers, [](const auto& h) { return h.first == "x-total-count"; });

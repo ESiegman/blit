@@ -287,7 +287,7 @@ void PyToolsFeature::py_build_dist() {
     }
     const std::string cmd = "if [ ! -e pyproject.toml ] && [ ! -e setup.py ]; then echo 'No pyproject.toml or setup.py here: nothing to build' >&2; exit 2; fi; "
                             "if " + std::string(kUvProjectSh) + " && command -v uv >/dev/null 2>&1; then uv build; elif " + py->command + " -c 'import build' 2>/dev/null; then " + py->command +
-                            " -m build; elif command -v uv >/dev/null 2>&1; then uv build; else echo 'Neither uv nor the build module is installed (pip install build)' >&2; exit 127; fi";
+                            " -m build; elif command -v uv >/dev/null 2>&1; then uv build; else echo \"build is not installed in $(" + py->command + " -c 'import sys; print(sys.executable)')\" >&2; exit 127; fi";
     tasks_.run_command(py->root, cmd, "Build the package", [this, root = py->root](int status) {
         if (status != 0) return;
         tasks_.job([this, root](std::stop_token) -> std::function<void()> {

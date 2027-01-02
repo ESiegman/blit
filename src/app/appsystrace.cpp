@@ -24,6 +24,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "streamplot.hpp"
 #include "systrace.hpp"
@@ -82,7 +83,7 @@ void ProfileFeature::systrace_run(const std::string& command) {
     if (is_remote(dir)) return status_.notify("System calls are traced on this machine: the folder is another's", 1);
 #if defined(__linux__)
     const char* tool = "strace";
-    if (Lsp::find_program(tool).empty()) return status_.notify("strace is not installed (your package manager has it: pacman -S strace, apt install strace)", 1);
+    if (Lsp::find_program(tool).empty()) return status_.notify(not_installed("strace", ""), 1);
     const std::string prog = fs_usage_name(command);
 #elif defined(__APPLE__)
     const char* tool = "fs_usage";
@@ -138,7 +139,7 @@ void ProfileFeature::systrace_attach(i64 pid, const std::string& name) {
     std::string prog = fs_usage_name(name);
     if (prog.empty()) prog = "process";
 #if defined(__linux__)
-    if (Lsp::find_program("strace").empty()) return status_.notify("strace is not installed (your package manager has it: pacman -S strace, apt install strace)", 1);
+    if (Lsp::find_program("strace").empty()) return status_.notify(not_installed("strace", ""), 1);
     // (Yama's ptrace_scope above 0 lets a process be traced by none but its
     // parent: as root then, sudo asking in the terminal.)
     std::string scope;
@@ -183,7 +184,7 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
     if (!sysui_) sysui_ = std::make_shared<SysUi>();
     SysUi& u = *sysui_;
     if (u.reading) return status_.notify("A bpftrace program is running: Ctrl+C in its terminal first", 1);
-    if (Lsp::find_program("bpftrace").empty()) return status_.notify("bpftrace is not installed (your package manager has it: pacman -S bpftrace, apt install bpftrace)", 1);
+    if (Lsp::find_program("bpftrace").empty()) return status_.notify(not_installed("bpftrace", ""), 1);
     u.program = program;
     std::string why;
     const std::string folder = cache_folder("/systrace", &why), plots = cache_folder("/numbers", &why);

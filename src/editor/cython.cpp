@@ -65,7 +65,7 @@ std::string cython_command(const std::string& python, const std::string& source,
         which = "if [ -x " + beside + " ]; then set -- " + beside + "; elif " + py + " -c 'import Cython' 2>/dev/null; then set -- " + py + " -m cython; el";
     }
     return which + "if command -v cython >/dev/null 2>&1; then set -- cython; elif python3 -c 'import Cython' 2>/dev/null; then set -- python3 -m cython; "
-           "else echo 'Cython is not installed (pip install cython)' >&2; exit 127; fi; "
+           "else echo 'cython is not installed' >&2; exit 127; fi; "
            "\"$@\" -a" + std::string(cpp ? " --cplus" : "") + " -o " + sh_quote(out_c) + " " + sh_quote(source);
 }
 

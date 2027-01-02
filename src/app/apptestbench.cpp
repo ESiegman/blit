@@ -25,6 +25,7 @@
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "svconfig.hpp"
@@ -46,10 +47,10 @@ std::string relative_to(const std::string& path, const std::string& dir) {
     return r.empty() ? path : r;
 }
 
-// A simulator chosen that is not on the PATH, said ("": it is; `bin`: the folder a configuration has it in).
+// A simulator chosen that is not installed, said ("": it is; `bin`: the folder a configuration has it in).
 std::string not_here(const std::string& tool, const std::string& bin) {
     const std::string program(sim_tool_program(tool));
-    return bin.empty() && Lsp::find_program(program).empty() ? std::string(sim_tool_name(tool)) + "'s " + program + " is not on the PATH" : std::string();
+    return bin.empty() && Lsp::find_program(program).empty() ? std::string(sim_tool_name(tool)) + "'s " + not_installed(program, "") : std::string();
 }
 
 bool vhdl_file(const std::string& f) { return f.ends_with(".vhd") || f.ends_with(".vhdl"); }
@@ -197,11 +198,14 @@ void TestbenchFeature::write_cocotb(const HdlModule& m) {
     with.defines = d.defines;
     if (!write_all("the cocotb testbench", folder, tb_cocotb(d.plan, with))) return;
     docs_.open_file(test, true);
-    std::string missing;
-    if (Lsp::find_program("cocotb-config").empty()) missing = "cocotb is not on the PATH (pip install cocotb)";
-    if (!found) missing += (missing.empty() ? "" : "; ") + std::string("no simulator cocotb drives was found: the Makefile says ") + with.sim;
-    else if (const std::string no = not_here(with.sim, {}); !no.empty()) missing += (missing.empty() ? "" : "; ") + no;
-    status_.notify("Written: " + relative_to(test, d.root) + ", for " + std::string(sim_tool_name(with.sim)) + (missing.empty() ? ". The Tests tab runs it" : ". " + missing), missing.empty() ? 0 : 1);
+    // (cocotb where the project's Python has it: cocotb-config is beside that one.)
+    python_.python_exe_when(d.root, [this, found, sim = with.sim, written = relative_to(test, d.root)](const std::string& python) {
+        std::string missing;
+        if (Lsp::find_program("cocotb-config").empty() && (python.empty() || fs_kind(parent_of(python) + "/cocotb-config") != 1)) missing = python_not_installed("cocotb", python, "");
+        if (!found) missing += (missing.empty() ? "" : "; ") + std::string("no simulator cocotb drives was found: the Makefile says ") + sim;
+        else if (const std::string no = not_here(sim, {}); !no.empty()) missing += (missing.empty() ? "" : "; ") + no;
+        status_.notify("Written: " + written + ", for " + std::string(sim_tool_name(sim)) + (missing.empty() ? ". The Tests tab runs it" : ". " + missing), missing.empty() ? 0 : 1);
+    });
 }
 
 // ---------------------------------------------------------------- UVM

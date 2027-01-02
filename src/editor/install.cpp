@@ -30,12 +30,12 @@ namespace {
 // names as dnf), openSUSE Tumbleweed, Alpine, Homebrew and MacPorts. One the
 // machine's lists don't have is passed over for the next way.
 struct Way {
-    const char* manager;  // "pacman", "apt", "dnf" (and yum), "zypper", "apk", "brew", "port", "uv", "npm", "venv" (blit's venv for a program's Python packages) or "release"
+    const char* manager;  // "pacman", "apt", "dnf" (and yum), "zypper", "apk", "brew", "port", "uv", "npm", "venv" (blit's venv for a program's Python packages), "project" (the environment of the Python the key names: python_need) or "release"
     const char* packages; // space between several
 };
 
 struct Recipe {
-    const char* key;
+    const char* key;            // the program; with other names it goes by after it ("pio platformio"): one row a program
     std::vector<Way> ways;      // tried in order: the first the machine has, whose packages are there
     // Whatever follows is written by its name (.about = "..."): given by its
     // place instead, it stops here and does not compile.
@@ -63,6 +63,9 @@ constexpr Release kReleases[] = {
      "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4", "js-debug", "Microsoft's js-debug 1.151.0 (MIT, 1.3 MB)"},
 };
 
+// The package managers a machine is asked for.
+constexpr const char* kManagers = "brew port pacman apt-get dnf yum zypper apk uv npm";
+
 constexpr const char* kOssCad = "YosysHQ's OSS CAD Suite has it, for Linux and macOS (github.com/YosysHQ/oss-cad-suite-build)";
 
 const std::vector<Recipe>& recipes() {
@@ -74,13 +77,29 @@ const std::vector<Recipe>& recipes() {
         {"conan", {{"uv", "conan"}, {"dnf", "conan"}, {"brew", "conan"}}},
         {"make", {{"pacman", "make"}, {"apt", "make"}, {"dnf", "make"}, {"zypper", "make"}, {"apk", "make"}}},
         {"cc", {{"pacman", "gcc"}, {"apt", "build-essential"}, {"dnf", "gcc"}, {"zypper", "gcc"}, {"apk", "build-base"}}},
-        {"gcc", {{"pacman", "gcc"}, {"apt", "g++"}, {"dnf", "gcc-c++"}, {"zypper", "gcc-c++"}, {"apk", "g++"}, {"brew", "gcc"}}},
-        {"clang", {{"pacman", "clang"}, {"apt", "clang"}, {"dnf", "clang"}, {"zypper", "clang"}, {"apk", "clang"}, {"brew", "llvm"}}},
+        {"gcc g++", {{"pacman", "gcc"}, {"apt", "g++"}, {"dnf", "gcc-c++"}, {"zypper", "gcc-c++"}, {"apk", "g++"}, {"brew", "gcc"}}},
+        {"c++", {{"pacman", "gcc"}, {"apt", "g++"}, {"dnf", "gcc-c++"}, {"zypper", "gcc-c++"}, {"apk", "g++"}}},
+        {"clang clang++", {{"pacman", "clang"}, {"apt", "clang"}, {"dnf", "clang"}, {"zypper", "clang"}, {"apk", "clang"}, {"brew", "llvm"}}},
         {"git", {{"pacman", "git"}, {"apt", "git"}, {"dnf", "git"}, {"zypper", "git"}, {"apk", "git"}, {"brew", "git"}, {"port", "git"}}},
         {"curl", {{"pacman", "curl"}, {"apt", "curl"}, {"dnf", "curl"}, {"zypper", "curl"}, {"apk", "curl"}, {"brew", "curl"}, {"port", "curl"}}},
         {"pkg-config", {{"pacman", "pkgconf"}, {"apt", "pkg-config"}, {"dnf", "pkgconf-pkg-config"}, {"zypper", "pkgconf-pkg-config"}, {"apk", "pkgconf"}, {"brew", "pkgconf"}, {"port", "pkgconf"}}},
         {"uv", {{"pacman", "uv"}, {"dnf", "uv"}, {"apk", "uv"}, {"brew", "uv"}, {"port", "uv"}}},
         {"python3", {{"pacman", "python"}, {"apt", "python3 python3-venv"}, {"dnf", "python3"}, {"zypper", "python3"}, {"apk", "python3"}, {"brew", "python"}}},
+        {"pip3", {{"pacman", "python-pip"}, {"apt", "python3-pip"}, {"dnf", "python3-pip"}, {"zypper", "python3-pip"}, {"apk", "py3-pip"}, {"brew", "python"}}},
+        {"go", {{"pacman", "go"}, {"apt", "golang-go"}, {"dnf", "golang"}, {"zypper", "go"}, {"apk", "go"}, {"brew", "go"}, {"port", "go"}}},
+        {"java", {{"pacman", "jre-openjdk"}, {"apt", "default-jre"}, {"dnf", "java-25-openjdk"}, {"zypper", "java-25-openjdk"}, {"apk", "openjdk21-jre"}, {"brew", "openjdk"}}},
+        {"lua", {{"pacman", "lua"}, {"apt", "lua5.4"}, {"dnf", "lua"}, {"zypper", "lua54"}, {"apk", "lua5.4"}, {"brew", "lua"}, {"port", "lua"}}},
+        {"luajit", {{"pacman", "luajit"}, {"apt", "luajit"}, {"dnf", "luajit"}, {"apk", "luajit"}, {"brew", "luajit"}, {"port", "luajit"}}},
+        {"nm", {{"pacman", "binutils"}, {"apt", "binutils"}, {"dnf", "binutils"}, {"zypper", "binutils"}, {"apk", "binutils"}}},
+        {"bazel", {{"pacman", "bazel"}, {"apk", "bazel"}, {"brew", "bazel"}, {"port", "bazel"}}},
+        {"spack", {{"zypper", "spack"}, {"brew", "spack"}}},
+        {"synctex", {{"pacman", "texlive-bin"}, {"apt", "texlive-binaries"}, {"dnf", "texlive-synctex"}, {"brew", "texlive"}, {"port", "texlive-bin"}}},
+        {"mpirun mpiexec", {{"pacman", "openmpi"}, {"apt", "openmpi-bin"}, {"apk", "openmpi"}, {"brew", "open-mpi"}}},
+        {"mpicc", {{"pacman", "openmpi"}, {"apt", "libopenmpi-dev"}, {"apk", "openmpi-dev"}, {"brew", "open-mpi"}}},
+        {"ngspice", {{"pacman", "ngspice"}, {"apt", "ngspice"}, {"dnf", "ngspice"}, {"zypper", "ngspice"}, {"apk", "ngspice"}, {"brew", "ngspice"}, {"port", "ngspice"}}},
+        {"strace", {{"pacman", "strace"}, {"apt", "strace"}, {"dnf", "strace"}, {"zypper", "strace"}, {"apk", "strace"}, {"brew", "strace"}}},
+        {"bpftrace", {{"pacman", "bpftrace"}, {"apt", "bpftrace"}, {"dnf", "bpftrace"}, {"zypper", "bpftrace"}, {"apk", "bpftrace"}}},
+        {"mtools", {{"pacman", "mtools"}, {"apt", "mtools"}, {"dnf", "mtools"}, {"zypper", "mtools"}, {"apk", "mtools"}, {"brew", "mtools"}, {"port", "mtools"}}},
         {"psql", {{"pacman", "postgresql-libs"}, {"apt", "postgresql-client"}, {"dnf", "postgresql"}, {"zypper", "postgresql"}, {"apk", "postgresql-client"}, {"brew", "libpq"}, {"port", "postgresql18"}}},
         {"gdb", {{"pacman", "gdb"}, {"apt", "gdb"}, {"dnf", "gdb"}, {"zypper", "gdb"}, {"apk", "gdb"}, {"port", "gdb"}}},
         {"lldb", {{"pacman", "lldb"}, {"apt", "lldb"}, {"dnf", "lldb"}, {"zypper", "lldb"}, {"apk", "lldb"}, {"brew", "llvm"}}},
@@ -88,7 +107,7 @@ const std::vector<Recipe>& recipes() {
         {"llvm-objdump", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm"}, {"zypper", "llvm"}, {"apk", "llvm"}, {"brew", "llvm"}}},
         {"clang-format", {{"pacman", "clang"}, {"apt", "clang-format"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "clang-format"}}},
         {"clangd", {{"pacman", "clang"}, {"apt", "clangd"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}}},
-        {"cargo", {{"pacman", "rust"}, {"apt", "cargo"}, {"dnf", "cargo"}, {"zypper", "cargo"}, {"apk", "cargo"}, {"brew", "rust"}, {"port", "cargo"}}},
+        {"cargo rustc", {{"pacman", "rust"}, {"apt", "cargo"}, {"dnf", "cargo"}, {"zypper", "cargo"}, {"apk", "cargo"}, {"brew", "rust"}, {"port", "cargo"}}},
         {"rust-analyzer", {{"pacman", "rust-analyzer"}, {"apt", "rust-analyzer"}, {"dnf", "rust-analyzer"}, {"apk", "rust-analyzer"}, {"brew", "rust-analyzer"}, {"port", "rust-analyzer"}}},
         {"cargo-nextest", {{"pacman", "cargo-nextest"}, {"apk", "cargo-nextest"}, {"brew", "cargo-nextest"}}},
         {"valgrind", {{"pacman", "valgrind"}, {"apt", "valgrind"}, {"dnf", "valgrind"}, {"zypper", "valgrind"}, {"apk", "valgrind"}, {"port", "valgrind"}}},
@@ -121,13 +140,11 @@ const std::vector<Recipe>& recipes() {
         {"ty", {{"uv", "ty"}, {"pacman", "ty"}, {"brew", "ty"}}},
         {"mypy", {{"uv", "mypy"}, {"pacman", "mypy"}, {"apt", "mypy"}, {"dnf", "python3-mypy"}, {"brew", "mypy"}}},
         {"ruff", {{"uv", "ruff"}, {"pacman", "ruff"}, {"dnf", "ruff"}, {"apk", "ruff"}, {"brew", "ruff"}}},
-        {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
-        {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
+        {"esptool esptool.py espefuse espsecure", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         // (Ubuntu's PlatformIO, 4.3.4, is too old for any Python it has: apt's is left out.)
         {.key = "arduino-cli", .ways = {{"pacman", "arduino-cli"}, {"brew", "arduino-cli"}, {"port", "arduino-cli"}, {"apt", "arduino-cli"}, {"apk", "arduino-cli"}}, .about = "about 10 MB; each board's core is fetched on its own"},
-        {.key = "platformio", .ways = {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, .title = "PlatformIO", .about = "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
+        {.key = "platformio pio", .ways = {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, .title = "PlatformIO", .about = "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
         {"mpremote", {{"uv", "mpremote"}, {"brew", "mpremote"}}},
-        {.key = "pio", .ways = {{"uv", "platformio"}, {"pacman", "platformio-core"}, {"brew", "platformio"}, {"port", "platformio"}, {"apk", "platformio-core"}}, .about = "0.4 MB and the packages it needs; it fetches each board's compiler itself, the first time it is built for"},
         {"cppcheck", {{"pacman", "cppcheck"}, {"apt", "cppcheck"}, {"dnf", "cppcheck"}, {"zypper", "cppcheck"}, {"apk", "cppcheck"}, {"brew", "cppcheck"}, {"port", "cppcheck"}}},
         {"clang-tidy", {{"pacman", "clang"}, {"apt", "clang-tidy"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}, {"uv", "clang-tidy"}}},
         {"semgrep", {{"uv", "semgrep"}, {"brew", "semgrep"}}},
@@ -143,6 +160,9 @@ const std::vector<Recipe>& recipes() {
         {"west", {{"uv", "west"}, {"apt", "west"}}},
         {"arm-none-eabi-gcc", {{"pacman", "arm-none-eabi-gcc arm-none-eabi-newlib"}, {"apt", "gcc-arm-none-eabi"}, {"dnf", "arm-none-eabi-gcc-cs"}, {"apk", "gcc-arm-none-eabi"},
                                {"brew", "arm-none-eabi-gcc"}, {"port", "arm-none-eabi-gcc"}}},
+        {"arm-none-eabi-g++", {{"pacman", "arm-none-eabi-gcc arm-none-eabi-newlib"}, {"apt", "gcc-arm-none-eabi"}, {"dnf", "arm-none-eabi-gcc-cs-c++"}, {"apk", "g++-arm-none-eabi"},
+                               {"brew", "arm-none-eabi-gcc"}, {"port", "arm-none-eabi-gcc"}}},
+        {"arm-none-eabi-gdb", {{"pacman", "arm-none-eabi-gdb"}, {"brew", "arm-none-eabi-gdb"}}},
         {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
         // The open-source FPGA tools: place and route, and the bitstreams'
@@ -170,7 +190,7 @@ const std::vector<Recipe>& recipes() {
         {"glslc", {{"pacman", "shaderc"}, {"apt", "glslc"}, {"dnf", "glslc"}, {"zypper", "shaderc"}, {"apk", "shaderc"}, {"brew", "shaderc"}, {"port", "shaderc"}}},
         {"spirv-dis", {{"pacman", "spirv-tools"}, {"apt", "spirv-tools"}, {"dnf", "spirv-tools"}, {"zypper", "spirv-tools"}, {"apk", "spirv-tools"}, {"brew", "spirv-tools"}}},
         {"dxc", {{"pacman", "directx-shader-compiler"}, {"apt", "dxc"}}},
-        {"slangc", {{"pacman", "shader-slang"}}},
+        {"slangc", {{"pacman", "shader-slang"}, {"apt", "slang-compiler"}}},
         {"naga", {{"brew", "naga-cli"}}},
         {"nvcc", {{"pacman", "cuda"}, {"apt", "nvidia-cuda-toolkit"}}},
         {"nvdisasm", {{"pacman", "cuda"}, {"apt", "nvidia-cuda-toolkit"}}},
@@ -179,10 +199,7 @@ const std::vector<Recipe>& recipes() {
         {"llvm-mca", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm"}, {"zypper", "llvm"}, {"apk", "llvm"}, {"brew", "llvm"}}},
         {"llvm-tblgen", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm-devel"}, {"zypper", "llvm-devel"}, {"brew", "llvm"}}},
         {"glslangValidator", {{"pacman", "glslang"}, {"apt", "glslang-tools"}, {"dnf", "glslang"}, {"zypper", "glslang-devel"}, {"apk", "glslang"}, {"brew", "glslang"}, {"port", "glslang"}}},
-        {"glslc", {{"pacman", "shaderc"}, {"apt", "glslc"}, {"dnf", "glslc"}, {"zypper", "shaderc"}, {"apk", "shaderc"}, {"brew", "shaderc"}, {"port", "shaderc"}}},
         {"spirv-cross", {{"pacman", "spirv-cross"}, {"apt", "spirv-cross"}, {"apk", "spirv-cross"}, {"brew", "spirv-cross"}, {"port", "spirv-cross"}}},
-        {"slangc", {{"pacman", "shader-slang"}, {"apt", "slang-compiler"}}},
-        {"dxc", {{"pacman", "directx-shader-compiler"}, {"apt", "dxc"}}},
         {"qemu-system-arm", {{"pacman", "qemu-system-arm"}, {"apt", "qemu-system-arm"}, {"dnf", "qemu-system-arm"}, {"zypper", "qemu-arm"}, {"apk", "qemu-system-arm"}, {"brew", "qemu"}, {"port", "qemu"}}},
         {"pandoc", {{"pacman", "pandoc-cli"}, {"apt", "pandoc"}, {"dnf", "pandoc"}, {"apk", "pandoc-cli"}, {"brew", "pandoc"}, {"port", "pandoc"}}},
         {"asciidoctor", {{"pacman", "asciidoctor"}, {"apt", "asciidoctor"}, {"dnf", "rubygem-asciidoctor"}, {"brew", "asciidoctor"}}},
@@ -194,6 +211,26 @@ const std::vector<Recipe>& recipes() {
         {"fusesoc", {{"uv", "fusesoc"}}},
         {"candump", {{"pacman", "can-utils"}, {"apt", "can-utils"}, {"dnf", "can-utils"}, {"apk", "can-utils"}}},
         {"iverilog", {{"pacman", "iverilog"}, {"apt", "iverilog"}, {"dnf", "iverilog"}, {"zypper", "iverilog"}, {"apk", "iverilog"}, {"brew", "icarus-verilog"}, {"port", "iverilog"}}},
+        // Python's, into the environment of the Python that runs them (its key
+        // names it: python_need). One that works from anywhere has other ways
+        // after it, for a project with no environment of its own.
+        {"cython", {{"project", "cython"}, {"uv", "cython"}, {"pacman", "cython"}, {"apt", "cython3"}, {"dnf", "python3-cython"}, {"apk", "cython"}, {"brew", "cython"}}},
+        {"pip-audit", {{"project", "pip-audit"}, {"uv", "pip-audit"}, {"brew", "pip-audit"}}},
+        {"osv-scanner", {{"pacman", "osv-scanner"}, {"zypper", "osv-scanner"}, {"apk", "osv-scanner"}, {"brew", "osv-scanner"}, {"port", "osv-scanner"}}},
+        {"mutmut", {{"project", "mutmut"}}},
+        {"cocotb", {{"project", "cocotb"}}},
+        {"python-can", {{"project", "python-can"}, {"apt", "python3-can"}}},
+        {"spidev", {{"project", "spidev"}, {"apt", "python3-spidev"}}},
+        {"pyftdi", {{"project", "pyftdi"}}},
+        {.key = "pyvisa", .ways = {{"project", "pyvisa pyvisa-py"}, {"apt", "python3-pyvisa python3-pyvisa-py"}}, .title = "PyVISA"},
+        {"memray", {{"project", "memray"}, {"uv", "memray"}}},
+        {.key = "viztracer", .ways = {{"project", "viztracer"}}, .title = "VizTracer"},
+        {"line_profiler", {{"project", "line_profiler"}}},
+        {"vl-convert", {{"project", "vl-convert-python"}}},
+        {"build", {{"project", "build"}}},
+        {.key = "siliconcompiler", .ways = {{"project", "siliconcompiler"}, {"uv", "siliconcompiler"}}, .title = "SiliconCompiler"},
+        {"labgrid-client", {{"uv", "labgrid"}}},
+        {"jmp", {{"uv", "jumpstarter-cli"}}},
         // ROCm's: AMD's own repositories (apt, dnf, zypper) name them by
         // ROCm's version from 10 on (amdrocm-profiler10.1), as before by the tool.
         {"rocprofv3", {{"apt", "amdrocm-profiler-base{rocm}"}, {"apt", "rocprofiler-sdk"}, {"dnf", "amdrocm-profiler-base{rocm}"}, {"dnf", "rocprofiler-sdk"},
@@ -211,9 +248,18 @@ const std::vector<Recipe>& recipes() {
     return r;
 }
 
+// A key without the Python it is wanted in ("cython in /p/.venv/bin/python": "cython"), and that Python.
+std::string_view without_python(std::string_view key) { return key.substr(0, key.find(kPythonNeedIn)); }
+std::string_view python_of(std::string_view key) {
+    const size_t at = key.find(kPythonNeedIn);
+    return at == std::string_view::npos ? std::string_view() : key.substr(at + kPythonNeedIn.size());
+}
+
 const Recipe* recipe(std::string_view key) {
+    key = without_python(key);
     for (const Recipe& r : recipes())
-        if (key == r.key) return &r;
+        for (const std::string_view name : str_words(r.key, " "))
+            if (key == name) return &r;
     return nullptr;
 }
 
@@ -301,6 +347,15 @@ InstallStep venv_step(const std::string& program, const InstallHost& h) {
     return {"a venv of " + program + "'s requirements.txt", s, false};
 }
 
+// What a Python says of where it installs.
+constexpr const char* kPythonAsk =
+    "import importlib.util, os, sys, sysconfig\n"
+    "print('blit-exe=' + sys.executable)\n"
+    "print('blit-prefix=' + sys.prefix)\n"
+    "if sys.prefix != getattr(sys, 'base_prefix', sys.prefix): print('blit-venv')\n"
+    "if os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')): print('blit-managed')\n"
+    "if importlib.util.find_spec('pip'): print('blit-pip')\n";
+
 InstallStep release_step(const Release& r) {
     std::string s = "set -e; d=\"$HOME/.local/share/blit/" + std::string(r.name) + "\"; mkdir -p \"${d%/*}\"; t=$(mktemp -d); trap 'rm -rf \"$t\"' EXIT; ";
     s += "curl -fsSL --retry 2 --connect-timeout 20 -o \"$t/it.tar.gz\" " + sh_quote(r.url) + "; ";
@@ -352,7 +407,7 @@ bool install_probe(const std::string& host, InstallHost* out, std::string* why) 
     s += "echo \"root=$(id -u)\"; ";
     s += "if command -v sudo >/dev/null 2>&1; then echo sudo=1; sudo -n true 2>/dev/null && echo sudo_free=1; fi; ";
     s += "if command -v doas >/dev/null 2>&1; then echo doas=1; doas -n true 2>/dev/null && echo doas_free=1; fi; ";
-    s += "for m in ${BLIT_INSTALL_MANAGERS:-brew port pacman apt-get dnf yum zypper apk uv npm}; do command -v $m >/dev/null 2>&1 && echo \"manager=$m\"; done; ";  // (the tests: only their stand-ins)
+    s += "for m in ${BLIT_INSTALL_MANAGERS:-" + std::string(kManagers) + "}; do command -v $m >/dev/null 2>&1 && echo \"manager=$m\"; done; ";  // (the tests: only their stand-ins)
     s += "echo \"kernel=$(uname -r)\"; ";
     s += "for v in /opt/rocm/.info/version /opt/rocm/core*/.info/version; do [ -r \"$v\" ] && echo \"rocm=$(head -n1 \"$v\")\"; done; ";
     s += "r=$(readlink -f /opt/rocm 2>/dev/null); case $r in */rocm-[0-9]*) echo \"rocm=${r##*/rocm-}\";; esac; ";
@@ -376,7 +431,32 @@ std::string install_title(std::string_view key) {
     if (key.starts_with("matlab:")) return std::string(key.substr(7));
     if (IdfWanted w; idf_wanted(key, &w)) return idf_title(w);
     const Recipe* r = recipe(key);
-    return r && r->title ? std::string(r->title) : std::string(key);
+    return r && r->title && without_python(key) == str_words(r->key, " ")[0] ? std::string(r->title) : std::string(without_python(key));
+}
+
+std::vector<std::string> install_names() {
+    std::vector<std::string> out;
+    for (const Recipe& r : recipes())
+        for (const std::string_view name : str_words(r.key, " ")) out.emplace_back(name);
+    return out;
+}
+
+bool install_ways(std::string_view key, const InstallHost& h) {
+    if (!recipe(key)) return install_known(key);
+    return std::ranges::any_of(recipe(key)->ways, [&](const Way& w) {
+        const std::string_view m = w.manager;
+        if (m == "venv" || m == "release") return true;
+        if (m == "project") return !python_of(key).empty();
+        return h.has(m) || (m == "dnf" && h.has("yum")) || (m == "npm" && key != "npm" && install_ways("npm", h));
+    });
+}
+
+std::vector<std::string> install_managers_here() {
+    const char* only = std::getenv("BLIT_INSTALL_MANAGERS");  // (the tests: only their stand-ins)
+    std::vector<std::string> out;
+    for (const std::string_view m : str_words(only ? only : kManagers, " "))
+        if (!program_on_path(m, path_with_installs()).empty()) out.emplace_back(m == "apt-get" ? std::string_view("apt") : m);
+    return out;
 }
 
 bool InstallPlan::root() const {
@@ -422,6 +502,37 @@ static InstallPlan idf_plan(const std::string& host, const InstallHost& h, const
     return p;
 }
 
+// A Python package into the environment of the Python its key names, by that
+// one's own pip, else by uv. False where it takes none, *why: it is not
+// known, does not run, or is the system's own, which only the system's
+// package manager installs into (PEP 668).
+static bool project_plan(const InstallHost& h, const std::string& key, const std::vector<std::string>& packages, InstallPlan* p, std::string* why) {
+    const std::string python(python_of(key));
+    if (python.empty()) return *why = p->title + " goes into the Python environment of the project, and the project has none that blit knows", false;
+    const EngineSaid said = run_sh(p->host, install_path() + sh_quote(python) + " -c " + sh_quote(kPythonAsk), "", nullptr, {}, 30'000);
+    std::string exe, prefix;
+    bool venv = false, managed = false, pip = false;
+    for (const std::string_view line : str_words(said.out, "\n")) {
+        if (line.starts_with("blit-exe=")) exe = line.substr(9);
+        else if (line.starts_with("blit-prefix=")) prefix = line.substr(12);
+        else if (line == "blit-venv") venv = true;
+        else if (line == "blit-managed") managed = true;
+        else if (line == "blit-pip") pip = true;
+    }
+    if (said.exit.code != 0 || exe.empty()) return *why = python + " could not say what it installs into" + (said.out.empty() ? std::string() : ": " + last_lines(said.out, 1)), false;
+    if (managed && !venv)
+        return *why = exe + " is the system's own Python, which takes packages from the system's package manager only: give the project an environment of its own (python3 -m venv .venv), then try again", false;
+    if (!pip && !h.has("uv")) return *why = exe + " has no pip, and there is no uv on " + machine_name(p->host), false;
+    std::string list, shown;
+    for (const std::string& k : packages) list += " " + sh_quote(k), shown += (shown.empty() ? "" : " ") + k;
+    if (!h.home.empty() && prefix.starts_with(h.home + "/")) prefix.replace(0, h.home.size(), "~");
+    p->froms.push_back(shown + " from PyPI, into " + (venv ? "the project's environment, " : "") + prefix);
+    if (pip) p->steps.push_back({"python -m pip install " + shown, sh_quote(exe) + " -m pip install --disable-pip-version-check" + list, false});
+    else p->steps.push_back({"uv pip install " + shown, "uv pip install --python " + sh_quote(exe) + list, false});
+    p->programs.push_back(p->key);
+    return true;
+}
+
 InstallPlan install_plan(const std::string& host, const InstallHost& h, const std::string& key) {
     if (IdfWanted w; idf_wanted(key, &w)) return idf_plan(host, h, key, w);
     InstallPlan p;
@@ -450,6 +561,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         std::vector<std::string> pkgs;
     };
     std::vector<Cand> cands;
+    std::string no_python;  // (why the Python it is for takes no package)
     for (const Way& w : r->ways) {
         const std::string m = w.manager;
         if (m == "venv") {
@@ -465,6 +577,10 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             p.froms.push_back(what + (h.has("uv") ? ", into a venv with uv's Python 3.12" : ", into a venv") + " (~/.local/share/blit/venvs/" + w.packages + ")");
             p.programs.push_back(w.packages);
             return p;
+        }
+        if (m == "project") {
+            if (project_plan(h, key, words(w.packages), &p, &no_python)) return p;
+            continue;
         }
         if (m == "release") {
             for (const Release& rel : kReleases)
@@ -502,8 +618,9 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
     if (cands.empty()) {  // (none of the package managers that have it is there: said, and nothing is installed)
         std::string ms;
         for (const Way& w : r->ways)
-            if (std::string_view(w.manager) != "venv" && ms.find(w.manager) == std::string::npos) ms += (ms.empty() ? "" : ", ") + std::string(w.manager);
-        p.why = "blit knows no way to install " + p.title + " on " + machine_name(host) + " (" + h.name + "): it has none of " + ms + ", the package managers that have it" + other;
+            if (std::string_view(w.manager) != "venv" && std::string_view(w.manager) != "project" && ms.find(w.manager) == std::string::npos) ms += (ms.empty() ? "" : ", ") + std::string(w.manager);
+        if (ms.empty() && !no_python.empty()) return p.why = no_python, p;
+        p.why = "blit knows no way to install " + p.title + " on " + machine_name(host) + " (" + h.name + "): it has none of " + ms + ", the package managers that have it" + other + (no_python.empty() ? "" : ". " + no_python);
         return p;
     }
 
@@ -572,7 +689,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             for (const std::string& w : c.pkgs) pk += (pk.empty() ? "" : " ") + w;
             tried += (tried.empty() ? "" : ", ") + c.manager + " " + pk;
         }
-        p.why = "no package of " + p.title + " is in " + machine_name(host) + "'s lists (" + tried + ")" + other;
+        p.why = "no package of " + p.title + " is in " + machine_name(host) + "'s lists (" + tried + ")" + other + (no_python.empty() ? "" : ". " + no_python);
         return p;
     }
     const Cand& c = cands[found];

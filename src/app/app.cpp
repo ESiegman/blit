@@ -56,6 +56,7 @@
 #include "appdiag.hpp"
 #include "notify.hpp"
 #include "appdocs.hpp"
+#include "appdoctor.hpp"
 #include "apphistory.hpp"
 #include "appdired.hpp"
 #include "apprefactor.hpp"
@@ -2755,6 +2756,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     matlab_code().marks(fd);  // what MATLAB's checker says of a .m file
     signatures().marks(fd);   // the declarations and definitions that no longer match
     speed().marks(fd);        // what became of the loops, the fields that share a cache line
+    doctor_tools().marks(fd, *font_);    // the toolchains' report: an Install after an absent program
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
         history().tick();     // (typed in for a while: a version of it kept)

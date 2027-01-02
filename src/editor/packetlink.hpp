@@ -26,12 +26,16 @@ struct PacketWay {
     HwLinkSpec link;       // what is held open (none: `holds` is false)
     DeviceClaim claim;
     bool holds = true;
+    std::string module;       // the Python module its program needs ("": it is not one of Python's), and the package that has it
+    std::string package;
     bool says_ready = false;  // its program says "ready" once it is
     int settle_ms = 0;     // else how long after it is open before it hears everything
     bool echoes = false;   // what is sent comes back as a frame that came
     bool runs = false;     // a packet is sent by a program run for it (packet_run_argv), not written to the link
     std::string what;      // "SPI /dev/spidev0.0, 1 MHz, mode 0"
 };
+// Whether a link is spoken to by a program of blit's that needs a Python package.
+bool packet_uses_python(const PacketLink& link);
 // False, and why, for a device written as none that is known.
 bool packet_way(const PacketLink& link, const SerialPortId& port, const SerialConfig& serial, PacketWay* out, std::string* why);
 

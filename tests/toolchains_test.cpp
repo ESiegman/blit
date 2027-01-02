@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -202,6 +203,18 @@ int main() {
         const std::string qt = toolchain_text(q, 12);
         check_has("no version: what it said", qt, "toolchains  java  ?       /usr/bin/java  (Unable to locate a Java Runtime.)\n");
         check_has("versions in a column", qt, "            go    1.23.1  /x/go\n");
+    }
+    {
+        // ---- those asked for and not there, with whether blit can install each
+        ToolchainReport q;
+        q.tools = {ToolSeen{"cc", {"/x/cc"}, "cc 1.2.3", "1.2.3"}};
+        const auto can = [](const std::string& name) { return name == "ninja"; };
+        q.absent = tools_absent({{"cc", "--version"}, {"ninja", "--version"}, {"gdb", "--version"}}, q.tools, can);
+        std::vector<size_t> at;
+        const std::string qt = toolchain_text(q, 12, &at);
+        check_has("absent", qt, "\nabsent      ninja  blit can install it\n            gdb    not on PATH; blit knows no way to install it here\n");
+        check("their lines", at.size() == 2 ? std::to_string(at[0]) + " " + std::to_string(at[1]) : "", "1 2");
+        check("none can, unasked", std::to_string(std::ranges::count_if(tools_absent({{"ninja", ""}}, {}, {}), &ToolAbsent::installs)), "0");
     }
     check_has("text hides", text, "                hides " + t + "/b/cc\n");
     check_has("text mismatch", text, "mismatches  " + t + "/proj/build: C is GCC 14.2.1");

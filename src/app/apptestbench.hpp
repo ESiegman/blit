@@ -10,6 +10,7 @@
 
 #include "bufferaccess.hpp"
 #include "hdlaccess.hpp"
+#include "pythonaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -31,8 +32,8 @@ std::string tb_listed(HdlAccess& hdl_tools, const std::string& path, const std::
 
 class TestbenchFeature {
 public:
-    TestbenchFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, WriteAccess& writes)
-        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), writes_(writes) {}
+    TestbenchFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, WriteAccess& writes, PythonAccess& python)
+        : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), writes_(writes), python_(python) {}
     void cocotb();
     void uvm();
     void replay();
@@ -51,6 +52,7 @@ private:
     Workspace& workspace_;
     HdlAccess& hdl_tools_;
     WriteAccess& writes_;
+    PythonAccess& python_;
     bool replaying_ = false;
 };
 

@@ -1835,6 +1835,10 @@ if(BLIT_DEV)
   add_executable(blit_toolchains_test tests/toolchains_test.cpp src/editor/toolchains.cpp)
   target_link_libraries(blit_toolchains_test PRIVATE blit_core)
   add_test(NAME toolchains COMMAND blit_toolchains_test)
+  # The install recipes: one row a program, the ways of each (tests/install_test.cpp).
+  add_executable(blit_install_test tests/install_test.cpp src/editor/install.cpp src/editor/toolchains.cpp src/editor/espidf.cpp src/editor/mltbx.cpp)
+  target_link_libraries(blit_install_test PRIVATE blit_core)
+  add_test(NAME installrecipes COMMAND blit_install_test)
   # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
   add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)

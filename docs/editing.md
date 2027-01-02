@@ -245,7 +245,14 @@ ssh's questions are asked. A program that needs Python packages it can't
 find (rocprof-compute's analyze step) gets a venv of blit's own,
 `~/.local/share/blit/venvs/NAME`, made with uv where it is there (with
 Python 3.12) and else with the newest `python3.N` there; blit runs that
-program with it from then on. ROCm's tools come from AMD's repository
+program with it from then on. A Python package a feature needs (Cython,
+mutmut, pip-audit, cocotb, python-can, PyVISA, memray, VizTracer,
+line_profiler and others) goes into the project's own environment, by the
+pip there or by uv, and the question says which environment that is. A
+Python that is the system's own, which takes packages from the system's
+package manager only, is left alone: blit says to make the project an
+environment (`python3 -m venv .venv`), or has uv install the program for
+you where it works from anywhere (pip-audit). ROCm's tools come from AMD's repository
 where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
 rocprof-compute), so they match the ROCm there. While one is being
 installed, its message has a **Stop** button (and "Install a missing

@@ -41,6 +41,11 @@ public:
 
     virtual void python_when(const std::string& dir, std::function<void()> then) = 0;
 
+    // The interpreter a folder here runs (its path), for a program of blit's
+    // own that needs a Python package: `then` once it is known, with "" where
+    // there is no folder, it is on another machine, or nothing runs in it.
+    virtual void python_exe_when(const std::string& dir, std::function<void(const std::string& exe)> then) = 0;
+
     virtual void python_again(bool full) = 0;
 
     virtual std::string python_named(const std::string& python, const std::string& root) = 0;

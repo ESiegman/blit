@@ -186,7 +186,7 @@ def test_missing(t):
     for tool in ("sh", "uname", "head", "readlink"):  # (and no mpicc of this machine's)
         os.symlink(shutil.which(tool), t.path("few/" + tool))
     b = started(t, d, PATH=t.path("few"))
-    t.check("no mpicc", "mpicc is not installed, and Open MPI's builds blit's recorder" in said(bin_ + "/mpirun -np 2 ./solver", "mpicc is not"), True)
+    t.check("no mpicc", "mpicc is not installed on " + t.machine + ", and Open MPI's builds blit's recorder" in said(bin_ + "/mpirun -np 2 ./solver", "mpicc is not"), True)
 
 
 def test_run_configuration(t):

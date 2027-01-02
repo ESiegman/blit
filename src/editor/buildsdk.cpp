@@ -783,7 +783,7 @@ bool find_micropython(const std::string& root, const std::vector<FsEntry>& files
     std::string missing, setup;
     if (Engine::which(m.host, "mpremote").empty()) {
         if (is_file(m, m.home + "/.local/bin/mpremote")) setup = "export PATH=" + sh_word(m.home + "/.local/bin") + ":\"$PATH\"";
-        else missing = "mpremote is not installed on " + machine_name(m.host) + " (pip install mpremote, or pipx or uv tool install mpremote)";
+        else missing = "mpremote is not installed on " + machine_name(m.host);
     }
     Adder a{out, "MicroPython", setup, missing, "mpremote"};
     Board b;
