@@ -80,7 +80,32 @@ bool picture_for_web(std::string bytes, std::string* out, std::string* mime) {
     return true;
 }
 
-std::string format_said(const std::string& format) { return format == "pdf" ? "PDF" : "HTML"; }
+// A profile as a list of them has it: "handout: PDF, without code, in report.md".
+std::string profile_said(const ExportProfile& p) {
+    std::string out = p.name + (p.format == "pdf" ? ": PDF" : ": HTML");
+    for (size_t i = 0; i < p.leave_out.size(); ++i) out += (i ? ", " : ", without ") + p.leave_out[i];
+    return out + (p.from.empty() ? "" : ", in " + p.from);
+}
+
+bool web_template(const std::string& from) {
+    const std::string name = str_lower(from);
+    return name.ends_with(".html") || name.ends_with(".htm");
+}
+
+// One that makes a page, for a PDF: what it leaves out, in its template if
+// that is Markdown, beside the document (its `to` is the page's).
+ExportProfile profile_as_pdf(ExportProfile p) {
+    if (p.format == "pdf") return p;
+    p.format = "pdf", p.to.clear();
+    if (web_template(p.from)) p.from.clear();
+    return p;
+}
+
+// The file beside the document with its name and this ending.
+std::string beside(const std::string& path, const char* ending) {
+    const std::string_view name = path_base(path);
+    return path.substr(0, path.size() - name.size()) + std::string(name.substr(0, name.rfind('.'))) + ending;
+}
 
 // The time now as a PDF has it: "D:20261222183000Z".
 std::string made_now() {
@@ -96,7 +121,7 @@ std::string made_now() {
 struct ExportFeature::Work {
     std::string text, path, to, folder;
     FileWrite out;                        // (`to`, once it may be written)
-    ExportProfile profile;                // (of no name: "Export to PDF")
+    ExportProfile profile;                // (of no name: all of it, "Export to PDF" and "Export to HTML")
     std::vector<std::string> templates;   // the folders its template is looked for in
     std::string note;    // a note's path from the notes folder ("": it is none), and what it embeds is found with
     NoteSources notes;
@@ -146,7 +171,7 @@ std::shared_ptr<ExportFeature::Work> ExportFeature::work_of(const Doc& d) {
     const Config& cfg = workspace_.config();
     w->text = d.ed.buf.text(0, d.ed.buf.size());
     w->path = full_path(d.ed.path), w->folder = parent_of(w->path);
-    w->to = w->path.substr(0, w->path.rfind('.')) + ".pdf";
+    w->to = beside(w->path, ".pdf");
     w->cites = cites_.ask_of(d, &w->style);
     w->font = cfg.markdown_pdf_font, w->paper = cfg.markdown_paper;
     w->code_font = frame_.font().path(), w->code_index = frame_.font().index();
@@ -156,8 +181,40 @@ std::shared_ptr<ExportFeature::Work> ExportFeature::work_of(const Doc& d) {
     return w;
 }
 
+std::shared_ptr<ExportFeature::Work> ExportFeature::work_of(const Doc& d, const ExportProfile& p) {
+    std::shared_ptr<Work> w = work_of(d);
+    w->profile = p, w->to = export_file(w->path, p), w->templates = template_folders(w->path);
+    return w;
+}
+
 void ExportFeature::to_pdf() {
-    if (const Doc* const d = front()) go({work_of(*d)});
+    const Doc* const d = front();
+    if (!d) return;
+    std::vector<ExportProfile> all;
+    if (!profiles_of(*d, &all) && all.empty()) return go({work_of(*d)});
+    std::vector<std::string> rows, notes;
+    for (ExportProfile& p : all) {
+        p = profile_as_pdf(std::move(p));
+        rows.push_back(profile_said(p));
+        notes.emplace_back(path_base(export_file(d->ed.path, p)));
+    }
+    rows.emplace_back("Plain PDF: all of it"), notes.emplace_back(path_base(beside(d->ed.path, ".pdf")));
+    status_.choose("Export " + std::string(path_base(d->ed.path)) + " to PDF", std::move(rows), [this, all, id = d->id](int i) {
+        const Doc* const doc = docs_.find_doc(id);
+        if (i < 0 || !doc) return;
+        const size_t at = static_cast<size_t>(i);
+        go({at < all.size() ? work_of(*doc, all[at]) : work_of(*doc)});
+    });
+    status_.find_notes(std::move(notes));
+}
+
+// All of it, as a page beside it: in one step, whatever profiles it has.
+void ExportFeature::to_html() {
+    const Doc* const d = front();
+    if (!d) return;
+    const std::shared_ptr<Work> w = work_of(*d);
+    w->profile.format = "html", w->to = beside(w->path, ".html");
+    go({w});
 }
 
 // The notebook in front (or whose view is), or a script's "# %%" cells: all
@@ -173,7 +230,7 @@ void ExportFeature::notebook() {
     if (under_way_) return status_.notify("A document is still being exported", 1);
     const std::shared_ptr<Work> w = work_of(*d);
     w->text.clear();
-    w->to = w->path.substr(0, w->path.size() - path_base(w->path).size()) + std::string(path_base(w->path).substr(0, path_base(w->path).rfind('.'))) + ".html";
+    w->to = beside(w->path, ".html");
     w->profile.format = "html";
     w->cells = std::move(page);
     if (std::ranges::none_of(w->cells->cells, [](const NotebookCell& c) { return c.outputs && web_plots_in(*c.outputs); })) return go({w});
@@ -242,8 +299,7 @@ void ExportFeature::make(Work& w, Made* made, std::stop_token stop) {
         if (!fs_read_whole(file, &from, &why, kMostTemplate, stop)) return void(made->failed = "its template " + p.from + " cannot be read: " + why);
         from_folder = parent_of(file);
     }
-    const std::string ending = str_lower(p.from);
-    const bool web_page = ending.ends_with(".html") || ending.ends_with(".htm");
+    const bool web_page = web_template(p.from);
     if (web_page && pdf) return void(made->failed = "its template " + p.from + " is a web page, which a PDF is not made from: one in Markdown is");
     const FrontMatter set = web_page ? FrontMatter() : front_matter(from);
     const auto setting = [&](std::string_view key) {
@@ -387,23 +443,26 @@ void ExportFeature::done(const Work& w, const Made& made) {
 
 // ---------------------------------------------------------------- the document's profiles
 
+// Those it has. True: some of what it says of them is wrong, which is said.
+bool ExportFeature::profiles_of(const Doc& d, std::vector<ExportProfile>* all) {
+    std::vector<std::string> wrong;
+    *all = export_profiles(d.ed.buf.text(0, d.ed.buf.size()), &wrong);
+    if (wrong.empty()) return false;
+    std::string lines = wrong[0];
+    for (size_t k = 1; k < wrong.size(); ++k) lines += "\n" + wrong[k];
+    status_.notify(wrong[0] + (wrong.size() > 1 ? " (and " + std::to_string(wrong.size() - 1) + " more: see the messages)" : ""), 1, lines);
+    return true;
+}
+
 void ExportFeature::with_profile() {
     const Doc* const d = front();
     if (!d) return;
     const std::string path = full_path(d->ed.path);
-    std::vector<std::string> wrong;
-    const std::vector<ExportProfile> all = export_profiles(d->ed.buf.text(0, d->ed.buf.size()), &wrong);
-    if (!wrong.empty()) {
-        std::string lines = wrong[0];
-        for (size_t k = 1; k < wrong.size(); ++k) lines += "\n" + wrong[k];
-        status_.notify(wrong[0] + (wrong.size() > 1 ? " (and " + std::to_string(wrong.size() - 1) + " more: see the messages)" : ""), 1, lines);
-    }
-    if (all.empty() && wrong.empty()) return profile_new(d->id);
+    std::vector<ExportProfile> all;
+    if (!profiles_of(*d, &all) && all.empty()) return profile_new(d->id);
     std::vector<std::string> rows, notes;
     for (const ExportProfile& p : all) {
-        std::string out;
-        for (const std::string& l : p.leave_out) out += (out.empty() ? ", without " : ", ") + l;
-        rows.push_back(p.name + ": " + format_said(p.format) + out + (p.from.empty() ? "" : ", in " + p.from));
+        rows.push_back(profile_said(p));
         notes.emplace_back(path_base(export_file(path, p)));
     }
     if (all.size() > 1) rows.push_back("Every profile, " + std::to_string(all.size()) + " files"), notes.emplace_back();
@@ -415,11 +474,7 @@ void ExportFeature::with_profile() {
         if (at >= all.size() && at != every) return profile_new(id);
         std::vector<std::shared_ptr<Work>> work;
         for (size_t k = 0; k < all.size(); ++k)
-            if (k == at || at == every) {
-                work.push_back(work_of(*doc));
-                Work& w = *work.back();
-                w.profile = all[k], w.to = export_file(w.path, all[k]), w.templates = template_folders(w.path);
-            }
+            if (k == at || at == every) work.push_back(work_of(*doc, all[k]));
         go(std::move(work));
     });
     status_.find_notes(std::move(notes));
@@ -497,9 +552,7 @@ void ExportFeature::profile_put(u64 doc, const ExportProfile& p) {
     if (!d->ed.become(export_profile_put(d->ed.buf.text(0, d->ed.buf.size()), p))) return status_.notify("The profile could not be written into the document", 2);
     session_.save_docs({doc});
     if (under_way_) return status_.notify("The profile \"" + p.name + "\" is kept; another document is still being exported", 1);
-    const std::shared_ptr<Work> w = work_of(*d);
-    w->profile = p, w->to = export_file(w->path, p), w->templates = template_folders(w->path);
-    go({w});
+    go({work_of(*d, p)});
 }
 
 }  // namespace blit

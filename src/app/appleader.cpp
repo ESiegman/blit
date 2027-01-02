@@ -811,6 +811,7 @@ std::vector<Leaf> leader_tree() {
     cmd("NE", "edit the properties\xE2\x80\xA6", "Edit this note's properties\xE2\x80\xA6");
     cmd("NQ", "query of the notes\xE2\x80\xA6", "Insert a query of the notes\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("N5", "export to HTML", "Export to HTML");
     cmd("NX", "export as a notebook\xE2\x80\xA6", "Export the note as a Jupyter notebook\xE2\x80\xA6");
     cmd("NJ", "import a notebook\xE2\x80\xA6", "Import a Jupyter notebook as a note\xE2\x80\xA6");
     cmd("NW", "export with a profile\xE2\x80\xA6", "Export with a profile\xE2\x80\xA6");

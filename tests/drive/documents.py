@@ -1,8 +1,8 @@
 """Documents: citations from a .bib file (drawn in the preview in two
 styles, a key completed after @, its entry in the hover and gone to, one
 chosen from a list, the .bib file followed as it changes), a picture pasted
-or dropped saved beside the document and linked, and "Export to PDF", its
-links, pictures and what it could not do. (The reading and the pages
+or dropped saved beside the document and linked, "Export to PDF", its
+links, pictures and what it could not do, and "Export to HTML". (The reading and the pages
 themselves: tests/citations_test.cpp and tests/docpdf_test.cpp.)
 """
 
@@ -187,6 +187,33 @@ def test_export(t):
     t.check("another's: asked", "blit did not write it" in b("asked")[-1], True)
     b("open:%s;frame;command:Export to PDF;docwait;messagewait:this is neither" % t.write("a.txt", "x"))
     t.check("not of text", os.path.exists(t.path("a.pdf")), False)
+    b.close()
+
+
+def test_export_page(t):
+    # To a page of HTML beside it, in one step: the document is not changed, nor saved.
+    paper = setup(t)
+    put(t, "doc/p.png", png())
+    with open(paper, "a") as f:
+        f.write("\n![p](p.png)\n\n```mermaid\nflowchart LR\n  A --> B\n```\n")
+    before = read(paper, "rb")
+    b = t.blit(paper)
+    out = b("frame;command:Export to HTML;docwait;messagewait:Exported paper.html;frame;finddump")
+    t.check("said", any("nothing said" in l for l in out), False)
+    page = read(t.path("doc/paper.html"))
+    t.check("one file with everything in it", [w in page for w in ("<!-- Written by blit -->", "<title>Paper</title>", "data:image/png;base64,", "<svg", "Go To Statement Considered Harmful")], [True] * 5)
+    t.check("the document is as it was, to the byte", read(paper, "rb") == before, True)
+    b(END + "text:More words;command:Export to HTML;docwait;frame")
+    t.check("again, without asking, as it is in the tab", (b("asked")[-1], "More words" in read(t.path("doc/paper.html"))), ("nothing asked", True))
+    t.check("and the document not saved by it", read(paper, "rb") == before, True)
+    t.write("doc/paper.html", "<p>mine</p>")
+    b("answer:no;command:Export to HTML;docwait;frame")
+    t.check("another's: asked", "paper.html is there already, and blit did not write it" in b("asked")[-1], True)
+    t.check("and kept, told no", read(t.path("doc/paper.html")), "<p>mine</p>")
+    b.close()
+    b = t.blit(t.write("a.txt", "x"))
+    b("frame;command:Export to HTML;docwait;messagewait:this is neither;frame")
+    t.check("not of text", os.path.exists(t.path("a.html")), False)
     b.close()
 
 

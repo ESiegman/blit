@@ -158,7 +158,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NSs` | Start or continue the runbook |
 | | `\NSn` | Do the runbook's next step |
 | | `\NSk`, `\NSf` | Skip the runbook's step…, or mark it as failed… |
-| | `\Ne`, `\NW` | Export to PDF, or with a profile… |
+| | `\Ne`, `\N5`, `\NW` | Export to PDF, to HTML, or with a profile… |
 | | `\Nq` | Review the cards in notes |
 | | `\NC` | Check the notes for problems |
 | | `\Nc` | Capture a note… |

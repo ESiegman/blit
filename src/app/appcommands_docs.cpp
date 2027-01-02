@@ -124,6 +124,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
     cmds.own("Edit this note's properties\xE2\x80\xA6", {}, [this] { note_props().edit(); }).needs |= kNeedText;
     cmds.own("Insert a query of the notes\xE2\x80\xA6", {}, [this] { note_queries().insert(); }).needs |= kNeedText;
+    cmds.own("Export to HTML", {}, [this] { exports().to_html(); });
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Export the note as a Jupyter notebook\xE2\x80\xA6", {}, [this] { note_notebooks().give_out(); }).needs |= kNeedText;
     cmds.own("Import a Jupyter notebook as a note\xE2\x80\xA6", {}, [this] { note_notebooks().take_in(); });
